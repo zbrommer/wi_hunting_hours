@@ -234,11 +234,14 @@ const natCall=(m,o={})=>{const P=CAP.Plugins?.LocalNotifications;return P?.[m]?P
 if(NATIVE){document.documentElement.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
 const ONMSG=NATIVE?'Alert on. It works even when the app is closed.':'Alert on. Keep this page open — the screen can lock.';
 const installed=NATIVE||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+// iPhone/iPad visitors (in a browser or a Home Screen web app) get pointed to the App Store app instead. Android/desktop unchanged until the Play app is live.
+const APPSTORE='https://apps.apple.com/app/id6839327754',appOffer=isIOS&&!NATIVE;
+function getApp(){try{window.goatcounter?.count?.({path:'app-store-click',title:'App Store link',event:true})}catch(e){}window.open(APPSTORE,'_blank')||(location.href=APPSTORE)}
 const SHARE='<svg class="ico" width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M10 14V2M6 6l4-4 4 4"/><path d="M6 9H3v11h14V9h-3"/></svg>';
 // Step-by-step help when alerts can't be turned on (web pages can't open the phone's Settings app themselves).
 const HELP={
  install:['Add WI Hours to your Home Screen',[`Tap the Share button ${SHARE} (bottom of Safari, or by the address bar in Chrome).`,'Scroll down, tap <b>Add to Home Screen</b>, then <b>Add</b>.','Open <b>WI Hours</b> from your Home Screen and tap <b>Notify me</b>.'],
-   'iPhones only allow website alerts from Home Screen apps (iOS 16.4 or later). Already added it? Open it from the icon, not Safari. If you added it before the site moved to wishootinghours.com, delete that icon and add it again.'],
+   `Easier: get the free <a href="${APPSTORE}" target="_blank" rel="noopener">WI Hours app</a> on the App Store. Its alerts work even when the app is closed. Otherwise, iPhones only allow website alerts from Home Screen apps (iOS 16.4 or later). Already added it? Open it from the icon, not Safari. If you added it before the site moved to wishootinghours.com, delete that icon and add it again.`],
  iosBlocked:['Turn on notifications for WI Hours',['Open the <b>Settings</b> app.','Tap <b>Notifications</b>, then <b>WI Hours</b>.','Turn on <b>Allow Notifications</b>.','Close WI Hours fully (swipe up from the bottom and flick it away), then open it again from the icon.'],
    'Already on? Do step 4 anyway: iPhones may only notice the change after the app restarts. The switch turns on by itself once alerts are allowed.'],
  oldIOS:['Update your iPhone',['Alerts need iOS 16.4 or later. Open <b>Settings</b> → <b>General</b> → <b>Software Update</b>.'],''],
@@ -253,7 +256,7 @@ const HELP={
    'Installed as an app? Long-press its icon → App info → Notifications.']};
 function help(k){const [title,steps,nt]=HELP[k],d=$('help');
   if(!d.showModal){note(title);return}
-  $('helpt').textContent=title;$('helpsteps').innerHTML=steps.map(s=>`<li>${s}</li>`).join('');$('helpnote').textContent=nt;d.showModal()}
+  $('helpt').textContent=title;$('helpsteps').innerHTML=steps.map(s=>`<li>${s}</li>`).join('');$('helpnote').innerHTML=nt;d.showModal()}
 async function toggleAlert(){
   if(alertOn){setAlert(false);note('Alert off.');return}
   if(NATIVE){let p;try{p=(await natCall('checkPermissions')).display;if(p!=='granted'&&p!=='denied')p=(await natCall('requestPermissions')).display}catch(e){}
@@ -402,12 +405,16 @@ $('alertsw').addEventListener('click',toggleAlert);
 $('helpok').addEventListener('click',()=>$('help').close());
 // Home Screen button: Chrome/Android's own install prompt when offered, otherwise step-by-step help. Hidden once installed.
 let installEvt=null;
-if(!installed)$('addhome').hidden=false;
-try{if(!installed&&!(Date.now()-(+localStorage.getItem('wiPromo')||0)<30*864e5))$('promo').hidden=false}catch(e){}
-$('promox').addEventListener('click',()=>{$('promo').hidden=true;try{localStorage.setItem('wiPromo',Date.now())}catch(e){}});
+// On iPhone/iPad both become App Store links (also shown in a Home Screen web app, since the app's alerts work when closed).
+const PKEY=appOffer?'wiPromoApp':'wiPromo';
+if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Hours iPhone app';$('promo').querySelector('small').textContent='Alerts work even when it’s closed';$('promogo').textContent='Get';
+  $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
+if(appOffer||!installed)$('addhome').hidden=false;
+try{if((appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
+$('promox').addEventListener('click',()=>{$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});
-function addHome(){if(installEvt){installEvt.prompt();installEvt=null;return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
+function addHome(){if(appOffer){getApp();return}if(installEvt){installEvt.prompt();installEvt=null;return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
