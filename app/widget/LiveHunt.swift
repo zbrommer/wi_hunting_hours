@@ -6,6 +6,7 @@
 import ActivityKit
 import Capacitor
 import Foundation
+import StoreKit
 import UIKit
 
 @objc(LiveHuntPlugin)
@@ -15,7 +16,20 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
     public let pluginMethods: [CAPPluginMethod] = [
         CAPPluginMethod(name: "start", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "stop", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "review", returnType: CAPPluginReturnPromise),
     ]
+
+    /// Apple's "Enjoying WI Hours?" star prompt. iOS decides whether it actually appears (max 3 times a year).
+    @objc func review(_ call: CAPPluginCall) {
+        Task { @MainActor in
+            if let scene = UIApplication.shared.connectedScenes
+                .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
+                if #available(iOS 16.0, *) { AppStore.requestReview(in: scene) }
+                else { SKStoreReviewController.requestReview(in: scene) }
+            }
+            call.resolve()
+        }
+    }
 
     @objc func start(_ call: CAPPluginCall) {
         // The banner is drawn by the widget extension, which needs iOS 17.
