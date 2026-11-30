@@ -2,9 +2,11 @@
 // The web page calls LiveHunt.start({spot, open, close}) (times in ms since 1970) each time the app comes
 // to the front; iOS only lets an app start a Live Activity while it's open. The banner's countdowns tick
 // on their own, and iOS ends it after about 8 hours, so the page restarts it on every open.
+// Resolves {ok, why}; the page shows a status line from it.
 import ActivityKit
 import Capacitor
 import Foundation
+import UIKit
 
 @objc(LiveHuntPlugin)
 public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -16,29 +18,45 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
     ]
 
     @objc func start(_ call: CAPPluginCall) {
-        guard #available(iOS 16.2, *) else { call.resolve(["ok": false, "why": "ios"]); return }
+        // The banner is drawn by the widget extension, which needs iOS 17.
+        guard #available(iOS 17.0, *) else { call.resolve(["ok": false, "why": "ios"]); return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { call.resolve(["ok": false, "why": "off"]); return }
         guard let spot = call.getString("spot"), let o = call.getDouble("open"), let c = call.getDouble("close") else {
             call.reject("spot, open and close are required"); return
         }
         let open = Date(timeIntervalSince1970: o / 1000), close = Date(timeIntervalSince1970: c / 1000)
         guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
-        Task {
+        Task { @MainActor in
+            // The page can call this while the app is still coming to the front; iOS refuses until it's active.
+            await Self.waitUntilActive()
             await Self.endAll()
             let state = HuntAttributes.ContentState(started: Date(), open: open, close: close)
-            do {
-                _ = try Activity.request(attributes: HuntAttributes(spot: spot),
-                                         content: ActivityContent(state: state, staleDate: close))
-                call.resolve(["ok": true])
-            } catch {
-                call.resolve(["ok": false, "why": error.localizedDescription])
+            var why = ""
+            for _ in 0..<3 {
+                do {
+                    _ = try Activity.request(attributes: HuntAttributes(spot: spot),
+                                             content: ActivityContent(state: state, staleDate: close))
+                    call.resolve(["ok": true]); return
+                } catch {
+                    why = "\(error) (\(error.localizedDescription))"
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             }
+            call.resolve(["ok": false, "why": why])
         }
     }
 
     @objc func stop(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else { call.resolve(); return }
         Task { await Self.endAll(); call.resolve() }
+    }
+
+    @MainActor static func waitUntilActive() async {
+        var tries = 0
+        while UIApplication.shared.applicationState != .active && tries < 50 {
+            tries += 1
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     @available(iOS 16.2, *)
