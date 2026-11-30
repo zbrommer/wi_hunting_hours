@@ -95,6 +95,10 @@ def main():
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
     print("wrote dist/index.html +", ", ".join(STATIC))
+    # iOS Lock Screen widget (app/widget): same Zone A times, flattened to one [open, close] per day of the year.
+    widget = {"year": a.year, **{k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in data.items()}}
+    (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")
+    print("wrote app/widget/hours.json")
 
 
 if __name__ == "__main__":

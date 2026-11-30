@@ -36,6 +36,7 @@ jobs:
           npx cap sync ios
           python3 ios_patch.py
           ruby add_sound.rb
+          ruby add_widget.rb
       - name: App Store Connect key
         env:
           ASC_KEY: ${{ secrets.ASC_KEY }}

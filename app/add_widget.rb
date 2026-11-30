@@ -1,0 +1,47 @@
+# Adds the Lock Screen / Home Screen widget extension (app/widget) to the generated Xcode project
+# and embeds it in the app (run in CI after `npx cap add ios`, from app/).
+# Bundle ID com.wishootinghours.app.widget; iOS 17+ (older iPhones just don't offer the widget).
+require 'fileutils'
+require 'xcodeproj'
+
+NAME = 'WIHoursWidget'
+FileUtils.mkdir_p("ios/App/#{NAME}")
+%w[WIHoursWidget.swift Info.plist hours.json].each { |f| FileUtils.cp("widget/#{f}", "ios/App/#{NAME}/#{f}") }
+
+project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
+abort "#{NAME} already added" if project.targets.any? { |t| t.name == NAME }
+app = project.targets.find { |t| t.name == 'App' }
+
+widget = project.new_target(:app_extension, NAME, :ios, '17.0', nil, :swift)
+group = project.main_group.new_group(NAME, NAME)
+widget.add_file_references([group.new_file('WIHoursWidget.swift')])
+widget.add_resources([group.new_file('hours.json')])
+group.new_file('Info.plist')
+
+widget.build_configurations.each do |c|
+  c.build_settings.merge!(
+    'PRODUCT_NAME' => NAME,
+    'PRODUCT_BUNDLE_IDENTIFIER' => 'com.wishootinghours.app.widget',
+    'INFOPLIST_FILE' => "#{NAME}/Info.plist",
+    'GENERATE_INFOPLIST_FILE' => 'NO',
+    'IPHONEOS_DEPLOYMENT_TARGET' => '17.0',
+    'TARGETED_DEVICE_FAMILY' => '1',
+    'SWIFT_VERSION' => '5.0',
+    'SKIP_INSTALL' => 'YES',
+    'APPLICATION_EXTENSION_API_ONLY' => 'YES',
+    'CODE_SIGN_STYLE' => 'Automatic',
+    'LD_RUNPATH_SEARCH_PATHS' => ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks'],
+    # Overridden from the workflow's command line, like the app's; they must match the app's.
+    'MARKETING_VERSION' => '1.0',
+    'CURRENT_PROJECT_VERSION' => '1'
+  )
+end
+
+app.add_dependency(widget)
+embed = app.copy_files_build_phases.find { |p| p.name == 'Embed Foundation Extensions' } ||
+        app.new_copy_files_build_phase('Embed Foundation Extensions')
+embed.symbol_dst_subfolder_spec = :plug_ins
+embed.add_file_reference(widget.product_reference, true).settings = { 'ATTRIBUTES' => ['RemoveHeadersOnCopy'] }
+
+project.save
+puts "added #{NAME}"
