@@ -51,15 +51,15 @@ struct SpotIntent: WidgetConfigurationIntent {
 
 // MARK: - Shooting-hours math
 
+/// One year of hours.json ({"2026": {...}, "2027": {...}}; years after the newest DNR chart are computed by build.py).
 struct Hours: Decodable {
-    let year: Int
     let big: [String: [[Int]]]
     let bird: [String: [[Int]]]
 
-    static let shared: Hours? = {
+    static let byYear: [String: Hours] = {
         guard let url = Bundle.main.url(forResource: "hours", withExtension: "json"),
-              let data = try? Data(contentsOf: url) else { return nil }
-        return try? JSONDecoder().decode(Hours.self, from: data)
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: Hours].self, from: data)) ?? [:]
     }()
 }
 
@@ -81,9 +81,9 @@ let clockFmt: DateFormatter = {
 func clock(_ d: Date) -> String { clockFmt.string(from: d) }
 func shortClock(_ d: Date) -> String { String(clock(d).dropLast(3)) }  // "6:21"
 
-/// Legal open/close for the calendar day (Wisconsin time) containing `day`, or nil past the chart's year.
+/// Legal open/close for the calendar day (Wisconsin time) containing `day`, or nil past the last year in hours.json.
 func window(on day: Date, _ spot: SpotIntent) -> (open: Date, close: Date)? {
-    guard let hours = Hours.shared, chicago.component(.year, from: day) == hours.year,
+    guard let hours = Hours.byYear[String(chicago.component(.year, from: day))],
           let doy = chicago.ordinality(of: .day, in: .year, for: day),
           let table = (spot.kind == .big ? hours.big : hours.bird)[spot.area.rawValue],
           doy <= table.count, table[doy - 1].count == 2 else { return nil }

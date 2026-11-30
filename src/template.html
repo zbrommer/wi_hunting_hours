@@ -49,6 +49,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .bar .now{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
 .note{font-size:14px;color:var(--mute);margin-top:10px}
+.note.est{color:var(--blazeInk)}
 h2{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:26px 0 6px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -110,7 +111,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn done" id="helpok">Got it</button></dialog>
 <main class="wrap">
 <h1>Wisconsin shooting hours</h1>
-<p class="sub">__YEAR__ · deer, bear, small game, turkey &amp; waterfowl</p>
+<p class="sub"><span id="yr"></span> · deer, bear, small game, turkey &amp; waterfowl</p>
 <div class="promo" id="promo" hidden><img src="icons/icon-180.png" width="44" height="44" alt=""><span class="promo-t"><b>Put WI Hours on your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
 
 <section class="spotbox" id="spotbox" aria-label="Your spot settings">
@@ -154,7 +155,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <section class="tag" aria-live="polite">
   <div class="dayrow">
     <button class="btn nav" id="prev" aria-label="Previous day">‹</button>
-    <div class="dpick"><span id="dayname"></span><input type="date" id="date" min="__YEAR__-01-01" max="__YEAR__-12-31" aria-label="Pick a date"></div>
+    <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
     <button class="btn nav" id="next" aria-label="Next day">›</button>
   </div>
   <div class="times">
@@ -164,6 +165,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
   <div class="bar" id="bar"><div class="win" id="win"></div><div class="now" id="now" hidden></div></div>
   <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
   <p class="note"><span id="len"></span> <button type="button" class="linkbtn" id="today" hidden>Back to today</button></p>
+  <p class="note est" id="est" hidden></p>
 </section>
 
 <h2>Next 14 days</h2>
@@ -171,11 +173,12 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <button type="button" class="btn addhome" id="addhome" hidden><img src="icons/icon-180.png" width="40" height="40" alt=""><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
 
 <p class="note" id="livest" hidden></p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a></p>
 </main>
 <script>
 {
-const D=__DATA__;
+// D[year][kind][region][month][day] = [open, close], Zone A minutes. EST years are computed from sunrise/sunset (build.py).
+const D=__DATA__,EST=new Set(__EST__),YRS=Object.keys(D).sort(),FIRST=YRS[0]+'-01-01',LAST=YRS.at(-1)+'-12-31';
 const ZONES=[
  {z:'A',add:0,lon:'East of 88°',N:'Door Co., Marinette',S:'Milwaukee, Kenosha, Sheboygan, Manitowoc'},
  {z:'B',add:4,lon:'88°–89°',N:'Shawano, Florence',S:'Waukesha, Fond du Lac, Oshkosh, Appleton'},
@@ -196,15 +199,15 @@ const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZ
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
 const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
 const clock=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(ss).padStart(2,'0')};
-const clampIso=iso=>iso<'__YEAR__-01-01'?'__YEAR__-01-01':iso>'__YEAR__-12-31'?'__YEAR__-12-31':iso;
+const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
 const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?h+' hr ':'')+(mm||!h?mm+' min':'')};
-const get=iso=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[kind][region][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zone).add;return [r[0]+add,r[1]+add]};
+const get=iso=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][region][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zone).add;return [r[0]+add,r[1]+add]};
 const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace')}catch(e){}};
 const sname=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
-$('date').value=clampIso(chi().iso);
+$('date').min=FIRST;$('date').max=LAST;$('date').value=clampIso(chi().iso);
 
 function renderZones(){
   $('zones').innerHTML=ZONES.map(z=>`<button type="button" data-z="${z.z}" aria-pressed="${z.z===zone}">${z.z}<small>+${z.add} min</small></button>`).join('');
@@ -352,10 +355,12 @@ function render(){
   $('dayname').textContent=(isToday?'Today · ':'')+sname(iso);$('today').hidden=isToday;
   n.hidden=!isToday;if(isToday)n.style.left=pct(now.min)+'%';
   $('len').textContent=`${hm(c-o)} of legal shooting time.`;
+  const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
+  $('est').hidden=!est;if(est)$('est').textContent=`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`;
   let rows='',prev=get(addDays(iso,-1));
   for(let i=0;i<14;i++){const d=addDays(iso,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}</td><td>${plain(r[0])}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+    rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   $('rows').innerHTML=rows;
 }
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');try{localStorage.setItem('wiZone',zone)}catch(e){}renderZones();render()});

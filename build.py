@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Rebuild dist/index.html from the DNR shooting-hours PDFs.
 
-Usage:  python build.py [--year 2026]
+Usage:  python build.py
 Needs:  pip install pypdf zipcodes
+Every year with all four PDFs in data/ is used as-is; the EXTRA_YEARS years after the newest chart are
+computed from sunrise/sunset (marked "estimated" on the page) so the site keeps working until new charts come out.
 """
-import argparse, calendar, collections, json, re, shutil, sys
+import calendar, collections, datetime as dt, json, math, re, shutil, sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
@@ -52,6 +54,59 @@ def parse_chart(pdf: Path):
     return out
 
 
+# Years without a DNR chart: NOAA sunrise/sunset at one reference point per area (Zone A), fitted to the
+# 2026 charts. Rounding differs per area because that's what matched. Every 2026 time came out within 1 minute.
+SUN_FIT = {"N": (45.67, -87.40, math.ceil), "S": (43.72, -87.72, round)}
+EXTRA_YEARS = 2
+
+
+def sun_utc(d: dt.date, lat, lon, rising):
+    """Sunrise or sunset on date d, minutes after UTC midnight (NOAA / Meeus solar calculator; lon negative west)."""
+    jd = d.toordinal() + 1721424.5
+    def at(utmin):
+        T = (jd + utmin / 1440 - 2451545) / 36525
+        L0 = (280.46646 + T * (36000.76983 + 0.0003032 * T)) % 360
+        M = math.radians(357.52911 + T * (35999.05029 - 0.0001537 * T))
+        e = 0.016708634 - T * (0.000042037 + 0.0000001267 * T)
+        C = math.sin(M) * (1.914602 - T * (0.004817 + 0.000014 * T)) + math.sin(2 * M) * (0.019993 - 0.000101 * T) + math.sin(3 * M) * 0.000289
+        om = math.radians(125.04 - 1934.136 * T)
+        lam = math.radians(L0 + C - 0.00569 - 0.00478 * math.sin(om))
+        eps = math.radians(23 + (26 + (21.448 - T * (46.815 + T * (0.00059 - T * 0.001813))) / 60) / 60 + 0.00256 * math.cos(om))
+        dec = math.asin(math.sin(eps) * math.sin(lam))
+        y, L0r = math.tan(eps / 2) ** 2, math.radians(L0)
+        eqt = 4 * math.degrees(y * math.sin(2 * L0r) - 2 * e * math.sin(M) + 4 * e * y * math.sin(M) * math.cos(2 * L0r)
+                               - 0.5 * y * y * math.sin(4 * L0r) - 1.25 * e * e * math.sin(2 * M))
+        la = math.radians(lat)
+        ha = math.degrees(math.acos(math.cos(math.radians(90.833)) / (math.cos(la) * math.cos(dec)) - math.tan(la) * math.tan(dec)))
+        return 720 - 4 * (lon + ha if rising else lon - ha) - eqt
+    t = at(720)
+    t = at(t)
+    return at(t)
+
+
+def us_dst(d: dt.date):
+    """US daylight saving (date level): second Sunday of March to first Sunday of November."""
+    def sunday(month, n):
+        first = dt.date(d.year, month, 1)
+        return first + dt.timedelta((6 - first.weekday()) % 7 + 7 * (n - 1))
+    return sunday(3, 2) <= d < sunday(11, 1)
+
+
+def computed_chart(year, area, kind):
+    """Same shape as parse_chart, from sunrise/sunset: open 30 min before sunrise, close at sunset (+20 for big)."""
+    lat, lon, rnd = SUN_FIT[area]
+    out = []
+    for m in range(1, 13):
+        col = []
+        for day in range(1, calendar.monthrange(year, m)[1] + 1):
+            d = dt.date(year, m, day)
+            off = (-5 if us_dst(d) else -6) * 60
+            col.append([rnd(sun_utc(d, lat, lon, True) + off) - 30,
+                        rnd(sun_utc(d, lat, lon, False) + off) + (20 if kind == "big" else 0)])
+        out.append(col)
+    return out
+
+
 def build_places():
     """Wisconsin towns from ZIP data: [name, county, lat, lon_west]."""
     import zipcodes
@@ -74,19 +129,37 @@ def build_places():
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--year", type=int, default=2026)
-    a = ap.parse_args()
-    MDAYS[1] = 29 if calendar.isleap(a.year) else 28
-    data = {
-        kind: {
-            "N": parse_chart(ROOT / "data" / f"{a.year}-northern-{part}.pdf"),
-            "S": parse_chart(ROOT / "data" / f"{a.year}-southern-{part}.pdf"),
-        }
-        for kind, part in KINDS.items()
-    }
+    pdfs = ROOT / "data"
+    chart_years = sorted({int(p.name[:4]) for p in pdfs.glob("*-*-shooting-hours.pdf")})
+    if not chart_years:
+        sys.exit("no DNR charts in data/")
+    data = {}
+    for y in chart_years:
+        MDAYS[1] = 29 if calendar.isleap(y) else 28
+        data[str(y)] = {}
+        for kind, part in KINDS.items():
+            files = {r: pdfs / f"{y}-{name}-{part}.pdf" for r, name in (("N", "northern"), ("S", "southern"))}
+            if missing := [f.name for f in files.values() if not f.exists()]:
+                sys.exit(f"{y}: missing {', '.join(missing)}")
+            data[str(y)][kind] = {r: parse_chart(f) for r, f in files.items()}
+    last = chart_years[-1]
+    est_years = list(range(last + 1, last + 1 + EXTRA_YEARS))
+    for y in est_years:
+        data[str(y)] = {k: {r: computed_chart(y, r, k) for r in "NS"} for k in KINDS}
+    # Check the formula against the newest real chart.
+    diffs = [abs(a - b) for k in KINDS for r in "NS"
+             for mc, mr in zip(computed_chart(last, r, k), data[str(last)][k][r]) for dc, dr in zip(mc, mr) for a, b in zip(dc, dr)]
+    off = sum(1 for x in diffs if x)
+    print(f"computed vs {last} charts: {off} of {len(diffs)} times differ, worst by {max(diffs)} min")
+    if max(diffs) > 2:
+        print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
+    years = ", ".join(map(str, chart_years))
+    est = f"{est_years[0]}–{est_years[-1]}"
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
-    t = t.replace("__YEAR__", str(a.year))
+    t = t.replace("__YEAR__", years)
+    t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
+                                  f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
+    t = t.replace("__EST__", json.dumps([str(y) for y in est_years]))
     t = t.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     t = t.replace("__PLACES__", json.dumps(build_places(), separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
@@ -94,9 +167,9 @@ def main():
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
-    print("wrote dist/index.html +", ", ".join(STATIC))
-    # iOS Lock Screen widget (app/widget): same Zone A times, flattened to one [open, close] per day of the year.
-    widget = {"year": a.year, **{k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in data.items()}}
+    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join(STATIC))
+    # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.
+    widget = {y: {k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in kinds.items()} for y, kinds in data.items()}
     (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")
     print("wrote app/widget/hours.json")
 
