@@ -8,7 +8,6 @@
 
 PYTHON ?= python
 PORT ?= 8000
-YEAR ?= 2026
 
 .PHONY: serve build icons help
 .DEFAULT_GOAL := serve
@@ -18,7 +17,7 @@ serve: build
 	$(PYTHON) -m http.server $(PORT) --bind 127.0.0.1 -d dist
 
 build:
-	$(PYTHON) build.py --year $(YEAR)
+	$(PYTHON) build.py
 
 icons:
 	$(PYTHON) tools/make_icons.py

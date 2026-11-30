@@ -6,6 +6,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="WI Hours">
 <title>WI Shooting Hours</title>
+<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -70,7 +71,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .spot small{display:block;font-size:13px;color:var(--mute);font-weight:500}.spot b{font-weight:600}
 .spot .chg{flex:none;color:var(--blazeInk);font-weight:600;white-space:nowrap}
 .regions button small{display:block;font:500 13px/1.2 Barlow,sans-serif;opacity:.75;margin-top:2px}
-.done{width:100%}
+.done{width:100%}.pair .btn{width:100%}
 .addhome{width:100%;display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;margin-top:24px;padding:10px 14px;line-height:1.25}
 .addhome img{border-radius:9px;flex:none}
 /* Top banner pushing new visitors to install; ✕ hides it for 30 days (localStorage wiPromo) */
@@ -103,6 +104,16 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 @media(max-width:600px){.zones{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .app .topbar{padding-top:env(safe-area-inset-top)}
 @media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .3s,width .3s}}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
+:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#d8402f;--mute:#9a3326;--line:#3b0e08;--blaze:#9e2414;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
+.night .topbar,.night .topbar.on{background:#120100;color:var(--ink);border-bottom-color:var(--blaze)}
+.night .topbar.on{background:#3a0802}
+.night .sw,.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
+.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
+.night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
+.night .bar .win{background:#6a1307}.night tr.sel td{background:#1c0300}
+.night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
 </style></head><body>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
   <div class="tb-in"><div class="tb-text"><b id="tbmain"></b><span id="tbsub"></span><span id="tbnote" hidden></span></div>
@@ -148,7 +159,13 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
     <div class="zones" id="zones" role="group" aria-labelledby="zl"></div>
     <div class="zonehint" id="zonehint"></div>
   </div>
-  <button type="button" class="btn done" id="done">Done</button>
+  <div>
+    <label id="dl">Screen</label>
+    <div class="regions" id="display" role="group" aria-labelledby="dl">
+      <button type="button" id="nightbtn" aria-pressed="false">Night mode<small>dim red, for before dawn</small></button><button type="button" id="wakebtn" aria-pressed="false" hidden>Keep screen on<small>while this is open</small></button>
+    </div>
+  </div>
+  <div class="pair"><button type="button" class="btn" id="share">Share this spot</button><button type="button" class="btn" id="done">Done</button></div>
 </div>
 </section>
 
@@ -173,7 +190,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <button type="button" class="btn addhome" id="addhome" hidden><img src="icons/icon-180.png" width="40" height="40" alt=""><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
 
 <p class="note" id="livest" hidden></p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a> · <a href="https://github.com/zbrommer/wi_hunting_hours/issues" target="_blank" rel="noopener">Suggest a feature or report a problem</a></p>
 </main>
 <script>
 {
@@ -195,6 +212,11 @@ const NORTH=new Set(['Pierce','Dunn','Eau Claire','Clark','Marathon','Shawano','
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false;
 try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k in KINDS)kind=k}catch(e){}
+// Shared link (?area=N&zone=C&type=bird&place=Wausau): use and remember those settings, then tidy the address bar.
+try{const u=new URLSearchParams(location.search),a=u.get('area'),z=u.get('zone'),k=u.get('type');
+  if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='bird')kind=k;place=(u.get('place')||'').slice(0,60);saved=true;
+    try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind);place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
+    history.replaceState(null,'',location.pathname+location.hash)}}catch(e){}
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
 const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
@@ -443,6 +465,28 @@ function rateCheck(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);rateCheck()}});recheck();rateCheck();
 $('alertsw').addEventListener('click',toggleAlert);
+// Share a link that opens on this area/zone/hunt type. Typed coordinates are left out so a stand's exact spot isn't shared.
+$('share').addEventListener('click',()=>{
+  const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',kind);
+  const p=/\d/.test(place)?'':place;if(p)u.searchParams.set('place',p);
+  const text=`Legal shooting hours for ${p?p+', ':''}${region==='N'?'Northern':'Southern'} Zone ${zone} (${KINDS[kind].short})`;
+  const copied=()=>note('Link copied. Paste it in a text to your hunting party.');
+  const show=()=>{$('found').textContent='Copy this link: '+u.href};
+  if(navigator.share){navigator.share({title:'WI Shooting Hours',text,url:u.href}).catch(e=>{if(e?.name!=='AbortError')navigator.clipboard?.writeText(u.href).then(copied,show)});return}
+  if(navigator.clipboard)navigator.clipboard.writeText(u.href).then(copied,show);else show();
+});
+// Night mode (dim red) and keep-the-screen-on, both remembered on this device.
+let night=false,wantWake=false,lock=null;
+try{night=localStorage.getItem('wiNight')==='1';wantWake=localStorage.getItem('wiWake')==='1'}catch(e){}
+const theme=document.querySelector('meta[name=theme-color]'),themeDay=theme.content;
+function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}}
+async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
+function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
+$('nightbtn').addEventListener('click',()=>setNight(!night));
+$('wakebtn').addEventListener('click',()=>setWake(!wantWake));
+if('wakeLock' in navigator){$('wakebtn').hidden=false;setWake(wantWake);document.addEventListener('visibilitychange',wake)}
+else $('nightbtn').parentElement.style.gridTemplateColumns='1fr';
+setNight(night);
 $('helpok').addEventListener('click',()=>$('help').close());
 // Home Screen button: Chrome/Android's own install prompt when offered, otherwise step-by-step help. Hidden once installed.
 let installEvt=null;

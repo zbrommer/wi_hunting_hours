@@ -1,7 +1,45 @@
-// Minimal service worker: lets the page show notifications on Android (which requires one).
-// No fetch handler, so it doesn't cache anything or change how the page loads.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+// Service worker: offline use and Android notifications.
+// Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
+// or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
+// Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
+const CACHE = 'wi-v1';
+const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+
+self.addEventListener('install', e => {
+  self.skipWaiting();
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}));
+});
+self.addEventListener('activate', e => e.waitUntil(
+  caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim())));
+
+self.addEventListener('fetch', e => {
+  const req = e.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === location.origin) {
+    // Every page visit (any ?area=… link included) is stored as the one page.
+    const key = req.mode === 'navigate' ? './' : url.pathname;
+    const net = fetch(req).then(r => {
+      if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }
+      return r;
+    });
+    e.waitUntil(net.catch(() => {}));
+    e.respondWith(new Promise(resolve => {
+      let done = false;
+      const fromCache = () => caches.match(key).then(r => r || (req.mode === 'navigate' ? caches.match('./') : null));
+      const timer = setTimeout(() => fromCache().then(r => { if (r && !done) { done = true; resolve(r); } }), 4000);
+      net.then(r => { if (!done) { done = true; clearTimeout(timer); resolve(r); } },
+        () => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
+    }));
+  } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
+    e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(r => {
+      if (r.ok || r.type === 'opaque') { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(req, c))); }
+      return r;
+    })));
+  }
+});
+
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true })
