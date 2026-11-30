@@ -50,6 +50,13 @@ if old not in text:
     sys.exit("Main.storyboard: CAPBridgeViewController not found (Capacitor template changed?)")
 board.write_text(text.replace(old, 'customClass="MainViewController" customModule="App" customModuleProvider="target"'), encoding="utf-8")
 
+# Also register the in-app LiveHunt plugin the way Capacitor loads npm plugins (packageClassList, read at
+# launch), in case MainViewController's registration doesn't run: an unregistered plugin's calls are dropped silently.
+cfg_path = APP / "capacitor.config.json"
+cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+cfg["packageClassList"] = sorted(set(cfg.get("packageClassList", [])) | {"LiveHuntPlugin"})
+cfg_path.write_text(json.dumps(cfg, indent="\t"), encoding="utf-8")
+
 # Alerts vibrate but make no sound (like the website), so they don't spook game.
 with wave.open(str(APP / "silence.wav"), "wb") as w:
     w.setnchannels(1); w.setsampwidth(2); w.setframerate(8000); w.writeframes(b"\x00\x00" * 4000)

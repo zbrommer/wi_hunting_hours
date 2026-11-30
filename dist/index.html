@@ -307,7 +307,12 @@ function liveSync(force){
   const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,key=[iso,spot].join();
   if(!force&&key===liveKey)return;
   liveKey=key;
-  CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1])}).then(r=>{
+  liveNote('Starting the Lock Screen banner…');
+  let call;try{call=CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1])})}catch(e){call=Promise.reject(e)}
+  // Capacitor drops calls to a plugin it doesn't have without answering, so don't wait forever.
+  const late=new Promise(ok=>setTimeout(()=>ok({ok:false,why:'the app didn’t answer (banner code '+
+    (JSON.stringify(CAP.PluginHeaders||[]).includes('"LiveHunt"')?'registered':'not registered')+')'}),1e4));
+  Promise.race([call,late]).then(r=>{
     if(r?.ok)return liveNote('Lock Screen banner is on: lock your phone to see the countdown.');
     liveKey='';
     liveNote(r?.why==='off'?'Lock Screen banner is off. To see the countdown there, turn on Settings → WI Hours → Live Activities.'
