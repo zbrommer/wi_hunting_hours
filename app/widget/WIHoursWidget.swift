@@ -4,6 +4,7 @@
 // The spot is picked in the widget's own settings (long-press → Edit Widget). Times come from hours.json,
 // written by build.py from the same DNR charts as the website: Zone A minutes after local midnight,
 // one [open, close] pair per day of the year; each zone adds 4 minutes per step west.
+import ActivityKit
 import AppIntents
 import SwiftUI
 import WidgetKit
@@ -230,7 +231,90 @@ struct WIHoursWidget: Widget {
     }
 }
 
+// MARK: - Live Activity (Lock Screen banner + Dynamic Island), started by the app (LiveHunt.swift)
+
+/// Two countdowns that iOS ticks on its own: to legal light, then to the end of shooting hours.
+/// The view can't change after it's started, so both rows are always shown.
+struct HuntRows: View {
+    let s: HuntAttributes.ContentState
+    var beforeOpen: Bool { s.started < s.open }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Legal light \(clock(s.open))")
+                Spacer()
+                if beforeOpen {
+                    Text(timerInterval: s.started...s.open, countsDown: true)
+                        .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 96, alignment: .trailing)
+                } else {
+                    Text("Legal now").bold().foregroundStyle(blaze)
+                }
+            }
+            HStack {
+                Text("Shooting ends \(clock(s.close))")
+                Spacer()
+                Text(timerInterval: max(s.started, s.open)...s.close, countsDown: true)
+                    .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 96, alignment: .trailing)
+            }
+            ProgressView(timerInterval: s.open...s.close, countsDown: false, label: { EmptyView() },
+                         currentValueLabel: { EmptyView() })
+                .tint(blaze)
+        }
+        .font(.subheadline.weight(.semibold))
+    }
+}
+
+/// Countdown to whichever comes next when the banner started (compact Dynamic Island).
+struct NextTimer: View {
+    let s: HuntAttributes.ContentState
+    var body: some View {
+        Text(timerInterval: s.started...(s.started < s.open ? s.open : s.close), countsDown: true)
+            .monospacedDigit().multilineTextAlignment(.trailing).frame(maxWidth: 64)
+    }
+}
+
+struct HuntLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: HuntAttributes.self) { ctx in
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("WI Hours").font(.caption.bold()).foregroundStyle(blaze)
+                    Spacer()
+                    Text(ctx.attributes.spot).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                HuntRows(s: ctx.state)
+            }
+            .padding(16)
+            .foregroundStyle(.white)
+            .activityBackgroundTint(night)
+            .activitySystemActionForegroundColor(.white)
+        } dynamicIsland: { ctx in
+            DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) {
+                    Text("WI Hours").font(.caption.bold()).foregroundStyle(blaze)
+                }
+                DynamicIslandExpandedRegion(.trailing) {
+                    Text(ctx.attributes.spot).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    HuntRows(s: ctx.state)
+                }
+            } compactLeading: {
+                Image(systemName: "scope").foregroundStyle(blaze)
+            } compactTrailing: {
+                NextTimer(s: ctx.state)
+            } minimal: {
+                Image(systemName: "scope").foregroundStyle(blaze)
+            }
+        }
+    }
+}
+
 @main
 struct WIHoursBundle: WidgetBundle {
-    var body: some Widget { WIHoursWidget() }
+    var body: some Widget {
+        WIHoursWidget()
+        HuntLiveActivity()
+    }
 }

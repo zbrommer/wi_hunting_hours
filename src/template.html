@@ -292,6 +292,22 @@ function natSync(){
     if(due.length)await natCall('schedule',{notifications:due});
   }).catch(()=>{natKey=''});
 }
+// iOS app: Lock Screen / Dynamic Island banner (Live Activity, app/widget/LiveHunt.swift) for today's hours,
+// or tomorrow's once today's have ended (if legal light is within 12 hours). iOS only lets the app start it
+// while open and ends it after ~8 hours, so it's restarted whenever the app comes to the front.
+let liveKey='';
+function liveSync(force){
+  if(!NATIVE)return;
+  const now=chi(),nowMs=Date.now();let iso=now.iso,t=get(iso);
+  if(t&&now.sec>=t[1]*60){iso=addDays(now.iso,1);t=get(iso)}
+  const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
+  const at=m=>Date.UTC(y,mo-1,dd)+m*6e4-off*36e5;
+  if(!t||at(t[0])-nowMs>12*36e5){if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
+  const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,key=[iso,spot].join();
+  if(!force&&key===liveKey)return;
+  liveKey=key;
+  CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1])}).catch(()=>{liveKey=''});
+}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;return}
@@ -313,7 +329,7 @@ function tick(){
   last={key,phase};
 }
 function render(){
-  tick();natSync();
+  tick();natSync();liveSync();
   const iso=$('date').value||clampIso(chi().iso);
   const t=get(iso);if(!t)return;
   const [o,c]=t;
@@ -400,7 +416,7 @@ async function recheck(){
   if(ok){setAlert(true);note(ONMSG)}}
 // iOS app: alerts were on but notifications have since been turned off in Settings.
 if(NATIVE&&alertOn)natCall('checkPermissions').then(p=>{if(p.display!=='granted'){setAlert(false);wantAlert=true;try{localStorage.setItem('wiAlert','want')}catch(e){}}}).catch(()=>{});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)recheck()});recheck();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true)}});recheck();
 $('alertsw').addEventListener('click',toggleAlert);
 $('helpok').addEventListener('click',()=>$('help').close());
 // Home Screen button: Chrome/Android's own install prompt when offered, otherwise step-by-step help. Hidden once installed.

@@ -37,9 +37,18 @@ info.update({
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UIStatusBarStyle": "UIStatusBarStyleLightContent",  # white status bar text over the dark countdown bar
     "UIViewControllerBasedStatusBarAppearance": False,
+    "NSSupportsLiveActivities": True,  # Lock Screen / Dynamic Island banner (widget/LiveHunt.swift)
 })
 info.pop("UISupportedInterfaceOrientations~ipad", None)
 plist.write_bytes(plistlib.dumps(info))
+
+# Use our CAPBridgeViewController subclass (widget/LiveHunt.swift), which registers the in-app LiveHunt plugin.
+board = APP / "Base.lproj" / "Main.storyboard"
+old = 'customClass="CAPBridgeViewController" customModule="Capacitor"'
+text = board.read_text(encoding="utf-8")
+if old not in text:
+    sys.exit("Main.storyboard: CAPBridgeViewController not found (Capacitor template changed?)")
+board.write_text(text.replace(old, 'customClass="MainViewController" customModule="App" customModuleProvider="target"'), encoding="utf-8")
 
 # Alerts vibrate but make no sound (like the website), so they don't spook game.
 with wave.open(str(APP / "silence.wav"), "wb") as w:

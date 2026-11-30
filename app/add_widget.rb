@@ -6,7 +6,7 @@ require 'xcodeproj'
 
 NAME = 'WIHoursWidget'
 FileUtils.mkdir_p("ios/App/#{NAME}")
-%w[WIHoursWidget.swift Info.plist hours.json].each { |f| FileUtils.cp("widget/#{f}", "ios/App/#{NAME}/#{f}") }
+%w[WIHoursWidget.swift HuntAttributes.swift LiveHunt.swift Info.plist hours.json].each { |f| FileUtils.cp("widget/#{f}", "ios/App/#{NAME}/#{f}") }
 
 project = Xcodeproj::Project.open('ios/App/App.xcodeproj')
 abort "#{NAME} already added" if project.targets.any? { |t| t.name == NAME }
@@ -14,9 +14,12 @@ app = project.targets.find { |t| t.name == 'App' }
 
 widget = project.new_target(:app_extension, NAME, :ios, '17.0', nil, :swift)
 group = project.main_group.new_group(NAME, NAME)
-widget.add_file_references([group.new_file('WIHoursWidget.swift')])
+shared = group.new_file('HuntAttributes.swift')  # Live Activity data: compiled into both targets
+widget.add_file_references([group.new_file('WIHoursWidget.swift'), shared])
 widget.add_resources([group.new_file('hours.json')])
 group.new_file('Info.plist')
+# App side: the LiveHunt plugin and MainViewController (Main.storyboard is pointed at it by ios_patch.py).
+app.add_file_references([group.new_file('LiveHunt.swift'), shared])
 
 widget.build_configurations.each do |c|
   c.build_settings.merge!(
@@ -35,6 +38,12 @@ widget.build_configurations.each do |c|
     'MARKETING_VERSION' => '1.0',
     'CURRENT_PROJECT_VERSION' => '1'
   )
+end
+
+# The app still supports iOS 15, which has no ActivityKit: link it weakly so the app launches there.
+app.build_configurations.each do |c|
+  flags = Array(c.build_settings['OTHER_LDFLAGS'] || '$(inherited)')
+  c.build_settings['OTHER_LDFLAGS'] = flags + ['-weak_framework', 'ActivityKit']
 end
 
 app.add_dependency(widget)
