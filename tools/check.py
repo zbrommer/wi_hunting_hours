@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Checks the built site before it ships. Run after build.py:  python tools/check.py
+Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
+"""
+import calendar, datetime as dt, json, re, shutil, subprocess, sys, tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+import build  # noqa: E402
+
+fails = []
+def check(ok, msg):
+    if not ok:
+        fails.append(msg)
+
+html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
+D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
+EST = json.loads(re.search(r"EST=new Set\((\[.*?\])\)", html).group(1))
+PLACES = json.loads(re.search(r"const PLACES=(\[.*?\]);", html).group(1))
+NORTH = set(re.findall(r"'([^']+)'", re.search(r"const NORTH=new Set\(\[(.*?)\]\)", html).group(1)))
+
+years = sorted(D)
+check(len(years) >= 3, f"expected at least one chart year plus 2 estimated years, got {years}")
+check(EST == years[-len(EST):] and len(EST) == build.EXTRA_YEARS, f"estimated years {EST} should be the last {build.EXTRA_YEARS} of {years}")
+check([int(y) for y in years] == list(range(int(years[0]), int(years[-1]) + 1)), f"years have a gap: {years}")
+
+
+def dst_days(y):
+    """Days where the clock changes (the first day of DST and the first day back on standard time)."""
+    return {d for d in (dt.date(y, 1, 1) + dt.timedelta(i) for i in range(1, 366 + calendar.isleap(y)))
+            if d.year == y and build.us_dst(d) != build.us_dst(d - dt.timedelta(1))}
+
+
+for y in years:
+    yi = int(y)
+    changes = dst_days(yi)
+    check(len(changes) == 2, f"{y}: expected 2 DST change days, got {changes}")
+    for kind in ("big", "bird"):
+        for r in "NS":
+            months = D[y][kind][r]
+            where = f"{y} {kind} {r}"
+            check(len(months) == 12, f"{where}: {len(months)} months")
+            for m, col in enumerate(months, 1):
+                check(len(col) == calendar.monthrange(yi, m)[1], f"{where}: month {m} has {len(col)} days")
+            prev = None
+            for m, col in enumerate(months, 1):
+                for d, (o, c) in enumerate(col, 1):
+                    day = dt.date(yi, m, d)
+                    check(240 <= o <= 510 and 960 <= c <= 1290 and o < c, f"{where} {day}: odd times {o}-{c}")
+                    if prev and (abs(o - prev[0]) > 3 or abs(c - prev[1]) > 3):
+                        check(day in changes, f"{where} {day}: jumps {prev} -> {[o, c]} but clocks don't change that day")
+                    if day in changes and prev:
+                        check(abs(abs(o - prev[0]) - 60) <= 3, f"{where} {day}: clocks change but open only moves {o - prev[0]} min")
+                    prev = (o, c)
+    # Waterfowl / spring turkey: same open, close exactly 20 min before deer & small game.
+    for r in "NS":
+        for m in range(12):
+            for d, (b, w) in enumerate(zip(D[y]["big"][r][m], D[y]["bird"][r][m]), 1):
+                check(b[0] == w[0] and b[1] - w[1] == 20, f"{y} {r} {m+1}/{d}: waterfowl {w} vs deer {b} (expected same open, close 20 min earlier)")
+
+# A few times read off the 2026 DNR charts by hand, in case the PDF parser ever misreads a column.
+ANCHORS = {("2026", 1, 1): {"N": [421, 997], "S": [415, 1005]},
+           ("2026", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
+           ("2026", 3, 8): {"N": [406, 1147], "S": [405, 1149]},
+           ("2026", 11, 30): {"N": [399, 988], "S": [394, 995]},
+           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]}}
+for (y, m, d), want in ANCHORS.items():
+    if y in D and y not in EST:
+        for r, v in want.items():
+            check(D[y]["big"][r][m - 1][d - 1] == v, f"{y}-{m}-{d} {r}: deer hours {D[y]['big'][r][m-1][d-1]}, chart says {v}")
+
+# The sunrise/sunset formula used for estimated years must still match the newest real chart.
+last = max((y for y in years if y not in EST), default=None)
+if last:
+    worst = max(abs(a - b) for k in ("big", "bird") for r in "NS"
+                for mc, mr in zip(build.computed_chart(int(last), r, k), D[last][k][r]) for dc, dr in zip(mc, mr) for a, b in zip(dc, dr))
+    check(worst <= 2, f"estimate formula is off from the {last} charts by up to {worst} min; refit SUN_FIT in build.py")
+
+# Widget data must be the same times.
+widget = json.loads((ROOT / "app" / "widget" / "hours.json").read_text(encoding="utf-8"))
+check(sorted(widget) == years, f"hours.json years {sorted(widget)} != page years {years}")
+for y in years:
+    for k in ("big", "bird"):
+        for r in "NS":
+            check(widget.get(y, {}).get(k, {}).get(r) == [x for mo in D[y][k][r] for x in mo], f"hours.json {y} {k} {r} differs from the page")
+
+# Towns: Wisconsin only, every county known, the Northern list spelled the way the town data spells it.
+counties = {p[1] for p in PLACES}
+check(len(PLACES) > 500, f"only {len(PLACES)} towns")
+check(len(counties) == 72, f"{len(counties)} counties in the town list, Wisconsin has 72")
+check(NORTH <= counties, f"Northern counties not in the town data: {sorted(NORTH - counties)}")
+check(len(NORTH) == 30, f"{len(NORTH)} Northern counties, expected 30")
+for name, county, lat, lon in PLACES:
+    check(42.4 <= lat <= 47.1 and 86.7 <= lon <= 92.95, f"{name}: {lat}, {lon} is outside Wisconsin")
+for town, county in (("Madison", "Dane"), ("Wausau", "Marathon"), ("Superior", "Douglas"), ("Kenosha", "Kenosha")):
+    check(any(p[0] == town and p[1] == county for p in PLACES), f"{town} ({county}) missing from the town list")
+
+# JavaScript must at least parse (needs Node; GitHub runners have it).
+node = shutil.which("node")
+if node:
+    scripts = re.findall(r"<script(?: [^>]*)?>(.*?)</script>", html, re.S)
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, s in enumerate([s for s in scripts if s.strip()] + [(ROOT / "dist" / "sw.js").read_text(encoding="utf-8")]):
+            f = Path(tmp) / f"s{i}.js"
+            f.write_text(s, encoding="utf-8")
+            r = subprocess.run([node, "--check", str(f)], capture_output=True, text=True)
+            check(r.returncode == 0, f"script {i} doesn't parse: {r.stderr.strip()[:300]}")
+else:
+    print("note: node not found, skipped the JavaScript syntax check")
+
+for s in build.STATIC:
+    check((ROOT / "dist" / s).exists(), f"dist/{s} missing")
+
+if fails:
+    print(f"{len(fails)} problem(s):")
+    for f in fails[:50]:
+        print(" -", f)
+    sys.exit(1)
+print(f"all checks passed ({', '.join(years)}; estimated {', '.join(EST)}; {len(PLACES)} towns)")

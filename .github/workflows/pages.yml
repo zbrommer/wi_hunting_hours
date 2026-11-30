@@ -1,4 +1,4 @@
-# Publishes dist/ (the built, self-contained page) to GitHub Pages on every push to main.
+# Builds, checks and publishes the site (dist/) to GitHub Pages on every push to main.
 # Upload and deploy are separate jobs: with both in one job, deploy-pages sometimes
 # looked for the artifact before GitHub had registered it ("No artifacts named github-pages").
 name: Deploy to GitHub Pages
@@ -23,6 +23,22 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v5
+      # Build the page from src/ and data/ here, so a template change can't ship without a rebuild,
+      # then check it (tools/check.py). A failed check stops the deploy and the live site stays as it was.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          pip install -r requirements.txt
+          python build.py
+      - name: Check
+        run: python tools/check.py
+      - name: Committed dist/ up to date?
+        run: git diff --stat --exit-code -- dist app/widget/hours.json || echo "::warning::dist/ in the repo was stale; deployed a fresh build. Run python build.py and commit dist/."
       # Same as actions/upload-pages-artifact, but keeps dot-folders: that action always
       # drops them, and Android needs dist/.well-known/assetlinks.json.
       - name: Archive dist
