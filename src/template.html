@@ -208,6 +208,8 @@ const KINDS={big:{name:'Deer, bear, small game & fall turkey',short:'Deer & smal
  bird:{name:'Waterfowl & spring turkey',short:'Waterfowl & spring turkey',rule:'30 min before sunrise to sunset'}};
 let kind='big';
 const PLACES=__PLACES__;
+// Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
+const AREALINE=__AREALINE__;
 const NORTH=new Set(['Pierce','Dunn','Eau Claire','Clark','Marathon','Shawano','Oconto','Door','Burnett','Washburn','Sawyer','Price','Vilas','Oneida','Forest','Florence','Marinette','Langlade','Lincoln','Taylor','Rusk','Barron','Polk','St. Croix','Chippewa','Douglas','Bayfield','Ashland','Iron','Menominee']);
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false;
@@ -391,17 +393,24 @@ const NP=PLACES.map(p=>norm(p[0]));
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
 const dist2=(p,lat,lon)=>(p[2]-lat)**2+((p[3]-lon)*0.7)**2;
 const nearest=(lat,lon)=>{let best=0,bd=1e9;PLACES.forEach((p,i)=>{const d=dist2(p,lat,lon);if(d<bd){bd=d;best=i}});return best};
+// lon is degrees west (positive) everywhere on this page.
+const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]],x=-lon;let c=false;
+  for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
+  t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
 const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
-function choose(name,county,lat,lon,exact){
-  region=NORTH.has(county)?'N':'S';zone=zoneFor(lon);setPlace(name.replace(/^Your location, near /,'Near '));
+function choose(name,county,lat,lon,exact,acc){
+  // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
+  region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
+  const km=lineKm(lat,lon);zone=zoneFor(lon);setPlace(name.replace(/^Your location, near /,'Near '));
   try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region)}catch(e){}
   const edge=Math.abs(lon-Math.round(lon))<0.06&&lon>87.5&&lon<92.5;
-  // Area comes from the nearest town's county; flag spots where nearby towns fall in different areas.
-  const areaEdge=exact&&PLACES.some(p=>dist2(p,lat,lon)<0.078&&NORTH.has(p[1])!==(region==='N'));
-  $('found').innerHTML=`<b>${name}</b> (${county} Co.) → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
+  // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
+  const areaEdge=exact?km<Math.max(0.3,(acc||0)/1000):km<5;
+  $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, pick that zone below.</span>`)+
-    (areaEdge?`<span class="warn">You're near the Northern/Southern Area line. The area is based on the nearest town's county, so check it below if you're in a different county.</span>`:'');
+    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';renderZones();render();
 }
 function suggest(){
@@ -425,7 +434,7 @@ $('loc').addEventListener('click',()=>{
     b.disabled=false;const lat=pos.coords.latitude,lon=-pos.coords.longitude;
     if(!inWI(lat,lon)){f.textContent='You don’t appear to be in Wisconsin. Type a town or pick an area and zone below.';return}
     const i=nearest(lat,lon);$('q').value='';
-    choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true);
+    choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,pos.coords.accuracy);
   },err=>{
     b.disabled=false;
     f.textContent=err.code===1?'Location permission was denied. Allow it in your browser settings, or type a town instead.':

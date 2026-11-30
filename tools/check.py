@@ -97,6 +97,28 @@ for name, county, lat, lon in PLACES:
 for town, county in (("Madison", "Dane"), ("Wausau", "Marathon"), ("Superior", "Douglas"), ("Kenosha", "Kenosha")):
     check(any(p[0] == town and p[1] == county for p in PLACES), f"{town} ({county}) missing from the town list")
 
+# Northern/Southern Area line (same test as inNorth in the page): towns land in their county's area.
+LINE = json.loads(re.search(r"const AREALINE=(\[.*?\]\]);", html).group(1))
+check(LINE == json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], "page area line differs from data/area-line.json")
+check(LINE[0][0] < -92.2 and LINE[-1][0] > -87.2, f"area line runs {LINE[0]} to {LINE[-1]}, should cross the whole state")
+POLY = LINE + [[-86, LINE[-1][1]], [-86, 48], [-93.5, 48], [-93.5, LINE[0][1]]]
+def in_north(lat, lon):
+    x, c, j = -lon, False, len(POLY) - 1
+    for i in range(len(POLY)):
+        (xi, yi), (xj, yj) = POLY[i], POLY[j]
+        if (yi > lat) != (yj > lat) and x < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+            c = not c
+        j = i
+    return c
+for name, lat, lon, north in (("Wausau", 44.959, 89.630, True), ("Stevens Point", 44.524, 89.574, False),
+                              ("Eau Claire", 44.811, 91.498, True), ("Black River Falls", 44.295, 90.851, False),
+                              ("Green Bay", 44.513, 88.016, False), ("Sturgeon Bay", 44.834, 87.377, True),
+                              ("Shawano", 44.782, 88.609, True), ("Marshfield", 44.669, 90.172, False),
+                              ("Menomonie", 44.876, 91.919, True), ("Superior", 46.721, 92.104, True), ("Madison", 43.073, 89.401, False)):
+    check(in_north(lat, lon) == north, f"area line puts {name} in the {'Northern' if not north else 'Southern'} Area")
+wrong = [p[0] for p in PLACES if in_north(p[2], p[3]) != (p[1] in NORTH)]
+check(len(wrong) <= 5, f"{len(wrong)} town centers fall on the wrong side of the area line: {wrong[:10]}")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:
