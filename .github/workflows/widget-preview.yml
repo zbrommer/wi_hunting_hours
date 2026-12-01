@@ -105,6 +105,8 @@ jobs:
         working-directory: app
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the metadata step compares against the 1.1.2 widget source
       # Pinned toolchain: Xcode 26.6 (iphoneos SDK 26.5) via xcode-select; on an image without it (e.g. the Intel fallback) the newest Xcode 26.x installed.
       - name: Select Xcode
         run: |
@@ -147,3 +149,35 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -n 30 "$RUNNER_TEMP/build.log"; exit 1; }
           grep -E "warning:.*app/widget|warning:.*WIHoursWidget/|warning:.*App/PrivacyInfo" "$RUNNER_TEMP/build.log" | sort -u | head -40 || true
           tail -n 3 "$RUNNER_TEMP/build.log"
+      # The widget's App Intents metadata (what iOS reads to build the Edit Widget settings and hand SpotIntent to
+      # the timeline provider). Prints the appex contents and the SpotIntent / enum entries, then rebuilds with the
+      # 1.1.2 (build 22) WIHoursWidget.swift and diffs the two, so a metadata regression shows up here (board q9).
+      - name: Widget App Intents metadata
+        run: |
+          set -uo pipefail
+          APPEX=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphoneos/App.app/PlugIns/WIHoursWidget.appex)
+          echo "== $APPEX"; find "$APPEX" -maxdepth 2 | sed "s|$APPEX|.|" | sort
+          dump() { python3 - "$1" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          def walk(o, path=""):
+              if isinstance(o, dict):
+                  for k, v in o.items(): walk(v, f"{path}.{k}")
+              elif isinstance(o, list):
+                  for i, v in enumerate(o): walk(v, f"{path}[{i}]")
+              else:
+                  print(f"{path} = {json.dumps(o)[:160]}")
+          walk(d)
+          PY
+          }
+          M="$APPEX/Metadata.appintents/extract.actionsdata"
+          [ -f "$M" ] || { echo "::error::no Metadata.appintents/extract.actionsdata in the widget appex"; exit 1; }
+          dump "$M" > "$RUNNER_TEMP/meta-now.txt"
+          echo "== current metadata: $(wc -l < "$RUNNER_TEMP/meta-now.txt") values"
+          grep -iE "SpotIntent|HuntKind|caseDisplay|\.cases|defaultValue|identifier|title" "$RUNNER_TEMP/meta-now.txt" | head -150
+          git show 3c892ed:app/widget/WIHoursWidget.swift > ios/App/WIHoursWidget/WIHoursWidget.swift
+          xcodebuild build -project ios/App/App.xcodeproj -scheme App -configuration Release             -destination generic/platform=iOS TARGETED_DEVICE_FAMILY=1 -derivedDataPath "$RUNNER_TEMP/dd"             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/build-old.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/build-old.log" | sort -u | head; exit 0; }
+          dump "$M" > "$RUNNER_TEMP/meta-old.txt"
+          echo "== diff 1.1.2 source (<) vs current (>)"
+          diff "$RUNNER_TEMP/meta-old.txt" "$RUNNER_TEMP/meta-now.txt" && echo "(identical)"
+          exit 0
