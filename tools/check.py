@@ -211,6 +211,18 @@ for fn in ("setAlert", "setLead", "setNight", "setWake"):
     m = re.search(rf"function {fn}\([^\n]*", html)
     check(bool(m) and "alertSum()" in m.group(0), f"{fn} must refresh the Alerts & screen summary (alertSum)")
 
+# Notify me vs the extra warning (owner: "Off" read as alerts being off): the warning is an add-on nested under Notify me,
+# its no-lead chip says "None" (wiLead 0), a hint says the main alerts still come, and the summary says "early warning".
+check("<small>Alert at legal light and when hours end</small>" in html and 'aria-label="Notify me: alert at legal light and when hours end"' in html,
+      "Notify me (card row and top-bar switch label) must say it alerts at legal light and when hours end")
+lb = re.search(r'<div id="alertopts" hidden>\s*<div id="leadbox">\s*<label id="ll">Extra warning before(.*?)</div>\s*</div>', html, re.S)
+check(bool(lb) and '<button type="button" data-l="0">None</button>' in lb.group(0) and ">Off<" not in lb.group(0)
+      and "You’ll still get the alert at legal light and close." in lb.group(0),
+      "the lead chips must sit in #leadbox under 'Extra warning before', with 'None' (not 'Off') and the still-alerted hint")
+check(re.search(r"#leadbox\{[^}]*border-left:", html) and re.search(r"\.leads button\{[^}]*min-height:(4[4-9]|[5-9]\d)px", html),
+      "#leadbox must be visibly nested (border-left) and the lead chips at least 44px tall")
+check("min early warning`" in html and "heads-up`" not in html, "the Alerts & screen summary must say 'N min early warning'")
+
 # Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
 check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();setSub(sub);" in html,
       "top bar main/sub lines must be white-space:nowrap, the main line fitted (fitMain) and the sub line fitted/shortened (setSub, QA B21)")

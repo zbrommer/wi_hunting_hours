@@ -82,7 +82,8 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .zones button[aria-pressed=true] small{color:var(--spruce)}
 .zonehint{font-size:14px;color:var(--mute);margin-top:6px}
 /* "Alerts & screen": its own collapsed summary row under "Your spot" (same .spotbox/.spot style, own open/close, open state in
-   sessionStorage wiAlertsOpen); the body holds Notify me, heads-up minutes, Keep screen on, Night mode */
+   sessionStorage wiAlertsOpen); the body holds Notify me, its nested "Extra warning before" minutes (an add-on: the alerts at legal light and close
+   still come with None), Keep screen on, Night mode */
 .setcard{padding:0 14px 8px}
 .spotbox+.spotbox{margin-top:-10px}#alertbtn{min-height:48px;padding:4px 14px}
 .cardh{font:700 22px/1.1 var(--cond);margin:8px 0 4px}
@@ -92,8 +93,10 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--mute);transition:left .2s}
 .srow[aria-pressed=true] .tog,.srow[aria-checked=true] .tog{background:var(--ink);border-color:var(--ink)}
 .srow[aria-pressed=true] .tog::after,.srow[aria-checked=true] .tog::after{left:25px;background:var(--card)}
-#alertopts{padding:8px 0 10px;border-bottom:1px solid var(--line)}
-.zones.leads{grid-template-columns:repeat(5,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px}
+#alertopts{padding:10px 0 10px;border-bottom:1px solid var(--line)}
+#leadbox{margin-left:6px;padding:2px 0 2px 12px;border-left:3px solid var(--line)}#leadbox label small{font-weight:500;color:var(--mute);font-size:14px}
+#leadhint{margin-top:6px}
+.zones.leads{grid-template-columns:repeat(5,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px;padding:0 2px}
 /* Area and zone usually come from the place, so they sit behind a disclosure */
 #adjust summary{min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--blazeInk);font-weight:600;cursor:pointer}
 #adjust summary small{color:var(--mute);font-weight:500;font-size:14px}
@@ -210,7 +213,7 @@ html{scroll-padding-top:100px}
 </style></head><body>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
   <div class="tb-in"><div class="tb-text"><b id="tbmain"></b><span id="tbsub"></span><span id="tbnote" hidden></span></div>
-  <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me when the countdown hits zero"><span class="knob"></span><span id="swlbl">Notify me</span></button></div>
+  <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end"><span class="knob"></span><span id="swlbl">Notify me</span></button></div>
 </div>
 <dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn done" id="helpok">Got it</button></dialog>
 <main class="wrap">
@@ -266,10 +269,13 @@ html{scroll-padding-top:100px}
   <span><small id="ach">Alerts &amp; screen</small><b id="alertsum"></b></span><span class="chg" id="alertchg">Change</span>
 </button>
 <div class="setcard" id="alertbody" hidden>
-  <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>At legal light and when hours end</small></span><span class="tog"></span></button>
+  <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>Alert at legal light and when hours end</small></span><span class="tog"></span></button>
   <div id="alertopts" hidden>
-    <label id="ll">Heads-up alert before legal light and before hours end</label>
-    <div class="zones leads" id="leads" role="group" aria-labelledby="ll"><button type="button" data-l="0">Off</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
+    <div id="leadbox">
+    <label id="ll">Extra warning before <small>legal light and close</small></label>
+    <div class="zones leads" id="leads" role="group" aria-labelledby="ll" aria-describedby="leadhint"><button type="button" data-l="0">None</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
+    <div class="zonehint" id="leadhint">You’ll still get the alert at legal light and close.</div>
+    </div>
     <div class="zonehint" id="alertnote"></div>
   </div>
   <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Hours is open</small></span><span class="tog"></span></button>
@@ -407,9 +413,9 @@ function picked(){saveSpot();if(first){first=false;showFirst()}}
 function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
 // "Alerts & screen" row: opens only its own card; open/closed is kept for this session only (returning visitors see it closed).
 function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.toggle('open',o);$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
-// Its summary ("Notify on · 10 min heads-up · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
+// Its summary ("Notify on · 10 min early warning · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
 function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
-  if(on('alertrow')&&lead)p.push(`${lead} min heads-up`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');
+  if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');
   if(on('nightbtn')||p.length<2)p.push(`Night mode ${on('nightbtn')?'on':'off'}`);$('alertsum').textContent=p.join(' · ')}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
@@ -423,7 +429,8 @@ function notify(title,body){
   (sw?sw.getRegistration():Promise.resolve()).then(r=>r?r.showNotification(title,o):new Notification(title,o)).catch(()=>{try{new Notification(title,o)}catch(e){}});
 }
 function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
-// Heads-up: an extra alert this many minutes before legal light and before the end of hours (0 = off). localStorage wiLead.
+// "Extra warning before": one more alert this many minutes before legal light and before the end of hours (0 = None; the
+// alerts at legal light and close come either way). localStorage wiLead.
 function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}alertSum();natSync()}
 const leadText=(i,m,L=lead)=>i?`Shooting hours end in ${L} min (${plain(m)})`:`Legal light in ${L} min (${plain(m)})`;
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
