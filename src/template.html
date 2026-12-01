@@ -34,6 +34,11 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .sugg{display:grid;gap:4px;margin-top:6px}.sugg:empty{display:none}
 .sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:16px Barlow,sans-serif;cursor:pointer;display:flex;justify-content:space-between;gap:10px}
 .sugg button span{color:var(--mute);font-size:14px;white-space:nowrap}
+.minimap{margin-top:10px}.minimap svg{display:block;width:170px;height:auto}
+.minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round}.minimap .north{fill:var(--blaze);opacity:.13}
+.minimap .zl{stroke:var(--mute);stroke-width:.8;stroke-dasharray:3 3;opacity:.7}.minimap .al{fill:none;stroke:var(--blaze);stroke-width:1.6}
+.minimap text{fill:var(--mute);font:600 11px system-ui,sans-serif;text-anchor:middle}.minimap text.on{fill:var(--blazeInk);font-weight:800}
+.minimap .you{fill:var(--blaze);stroke:var(--card);stroke-width:2}.minimap .ring{fill:none;stroke:var(--blaze);stroke-width:1.5;opacity:.5}
 .found{font-size:15px;margin-top:8px}.found:empty{display:none}.found b{color:var(--blazeInk)}.found .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
 .zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:#fff}
 .zones button[aria-pressed=true] small{color:#fff}
@@ -210,6 +215,8 @@ let kind='big';
 const PLACES=__PLACES__;
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
 const AREALINE=__AREALINE__;
+// Wisconsin shoreline outline (Census), [lon, lat] rings, for the mini map.
+const WIMAP=__OUTLINE__;
 const NORTH=new Set(['Pierce','Dunn','Eau Claire','Clark','Marathon','Shawano','Oconto','Door','Burnett','Washburn','Sawyer','Price','Vilas','Oneida','Forest','Florence','Marinette','Langlade','Lincoln','Taylor','Rusk','Barron','Polk','St. Croix','Chippewa','Douglas','Bayfield','Ashland','Iron','Menominee']);
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false;
@@ -398,6 +405,17 @@ const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,4
   for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
+// Small map confirming the spot: state outline, Northern Area shaded, area line, zone lines A–F, a dot.
+function miniMap(lat,lon){
+  const S=40,X=v=>((92.95+v)*0.71*S).toFixed(1),Y=v=>((47.15-v)*S).toFixed(1),pt=([a,b])=>X(a)+','+Y(b),
+    path=r=>'M'+r.map(pt).join('L')+'Z',land=WIMAP.map(path).join(''),L=AREALINE,
+    north='M'+[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]].map(pt).join('L')+'Z',
+    zl=[88,89,90,91,92].map(z=>`<line class="zl" x1="${X(-z)}" y1="${Y(47.2)}" x2="${X(-z)}" y2="${Y(42.4)}"/>`).join(''),
+    lab=[['A',87.45],['B',88.5],['C',89.5],['D',90.5],['E',91.5],['F',92.45]].map(([z,c])=>`<text x="${X(-c)}" y="${Y(42.12)}"${z===zone?' class="on"':''}>${z}</text>`).join(''),
+    cx=X(-lon),cy=Y(lat);
+  return `<div class="minimap"><svg viewBox="0 0 ${X(-86.75)} ${Y(41.95)}" role="img" aria-label="Map of Wisconsin with your spot in the ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}">
+<defs><clipPath id="wiclip"><path d="${land}"/></clipPath></defs><path class="land" d="${land}"/><g clip-path="url(#wiclip)"><path class="north" d="${north}"/>${zl}<path class="al" d="M${L.map(pt).join('L')}"/></g>${lab}<circle class="ring" cx="${cx}" cy="${cy}" r="9"/><circle class="you" cx="${cx}" cy="${cy}" r="5"/></svg></div>`;
+}
 const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
 function choose(name,county,lat,lon,exact,acc){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
@@ -410,7 +428,7 @@ function choose(name,county,lat,lon,exact,acc){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, pick that zone below.</span>`)+
-    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
+    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'')+miniMap(lat,lon);
   $('sugg').innerHTML='';renderZones();render();
 }
 function suggest(){

@@ -163,6 +163,7 @@ def main():
     t = t.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     t = t.replace("__PLACES__", json.dumps(build_places(), separators=(",", ":")))
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
+    t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
