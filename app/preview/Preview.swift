@@ -1,0 +1,230 @@
+// CI-only preview renderer (.github/workflows/widget-preview.yml): a tiny simulator app that draws the real
+// Lock Screen / Dynamic Island / widget view structs from app/widget/HuntViews.swift with fixed sample data,
+// then writes one PNG per state (light and dark) to its Documents folder and a "done" file.
+// Timers are frozen at each sample's `now` through the frozenNow environment value; on the phone it's nil.
+// Not part of the app; never signed or uploaded.
+import SwiftUI
+import UIKit
+
+let wi: Calendar = {
+    var c = Calendar(identifier: .gregorian)
+    c.timeZone = chicagoZone
+    return c
+}()
+
+/// A Wisconsin clock time on a 2026 day.
+func t(_ mo: Int, _ d: Int, _ h: Int, _ m: Int, _ s: Int = 0) -> Date {
+    wi.date(from: DateComponents(year: 2026, month: mo, day: d, hour: h, minute: m, second: s))!
+}
+
+struct LA {
+    let name: String
+    let now: Date
+    let a: HuntAttributes
+    let s: HuntAttributes.ContentState
+    var stale = false
+    var phase: HuntPhase { s.display(isStale: stale, now: now) }
+}
+
+let eauClaire = HuntAttributes(spot: "Northern Zone E · Deer & small game", place: "Eau Claire", zone: "E", area: "N", kind: "big")
+let activities: [LA] = [
+    LA(name: "pre", now: t(11, 30, 5, 41, 48), a: eauClaire,
+       s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
+    LA(name: "legal", now: t(11, 30, 10, 14, 57), a: eauClaire,
+       s: .init(started: t(11, 30, 7, 30), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
+    // Started before legal light; staleDate (legal light) has passed: the headline has moved on to "Legal now".
+    LA(name: "legal-from-stale", now: t(11, 30, 7, 2, 10), a: eauClaire,
+       s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
+    // Started mid-day, stale at close − 30: "Last light".
+    LA(name: "last", now: t(11, 30, 16, 22, 13), a: eauClaire,
+       s: .init(started: t(11, 30, 14, 0), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
+    LA(name: "after", now: t(11, 30, 19, 30), a: eauClaire,
+       s: .init(started: t(11, 30, 19, 29, 45), open: t(12, 1, 6, 50), close: t(12, 1, 16, 41), tomorrow: true,
+                endedToday: t(11, 30, 16, 41))),
+    LA(name: "closed", now: t(11, 30, 16, 52), a: eauClaire,
+       s: .init(started: t(11, 30, 16, 20), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
+    LA(name: "teal", now: t(9, 5, 5, 20), a: HuntAttributes(spot: "Southern Zone B · Waterfowl & spring turkey",
+                                                            place: "Horicon", zone: "B", area: "S", kind: "bird"),
+       s: .init(started: t(9, 5, 5, 0), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27))),
+    // Long-name worst case for the brand row (place truncates before the brand) and GPS place text.
+    LA(name: "longplace", now: t(11, 30, 5, 41, 48),
+       a: HuntAttributes(spot: "Northern Zone E · Deer & small game", place: "Near Lac du Flambeau Reservation", zone: "E", area: "N", kind: "big"),
+       s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
+    LA(name: "noplace", now: t(11, 30, 10, 14, 57),
+       a: HuntAttributes(spot: "Northern Zone F · Deer & small game", place: "", zone: "F", area: "N", kind: "big"),
+       s: .init(started: t(11, 30, 7, 30), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
+]
+
+func model(_ phase: WidgetModel.Phase, now: Date) -> WidgetModel {
+    let open = t(11, 30, 6, 49), close = t(11, 30, 16, 41)
+    switch phase {
+    case .waiting:
+        return WidgetModel(phase: .waiting, date: now, target: open, open: open, close: close, ringFrom: t(11, 29, 16, 42),
+                           line: "6:49 AM – 4:41 PM", inline: "Legal 6:49 AM · Zone E", spotLine: "Zone E · Deer")
+    case .legal, .lastLight:
+        return WidgetModel(phase: phase, date: now, target: close, open: open, close: close,
+                           line: "until 4:41 PM", inline: "Legal until 4:41 PM", spotLine: "Zone E · Deer")
+    default:
+        return WidgetModel(phase: .tomorrow, date: now, target: t(12, 1, 6, 50), open: t(12, 1, 6, 50), close: t(12, 1, 16, 41),
+                           ringFrom: close, line: "Tomorrow 6:50 AM – 4:41 PM", inline: "Legal 6:50 AM tomorrow", spotLine: "Zone E · Deer")
+    }
+}
+let widgetStates: [(String, WidgetModel)] = [
+    ("pre", model(.waiting, now: t(11, 30, 5, 41, 48))),
+    ("legal", model(.legal, now: t(11, 30, 10, 14, 57))),
+    ("last", model(.lastLight, now: t(11, 30, 16, 22, 13))),
+    ("tomorrow", model(.tomorrow, now: t(11, 30, 19, 30))),
+]
+
+// MARK: - Backdrops (approximations of the system chrome around our content)
+
+struct Wallpaper: View {
+    let dark: Bool
+    var body: some View {
+        dark ? LinearGradient(colors: [Color(red: 0.17, green: 0.23, blue: 0.31), Color(red: 0.02, green: 0.03, blue: 0.04)],
+                              startPoint: .top, endPoint: .bottom)
+             : LinearGradient(colors: [Color(red: 0.74, green: 0.84, blue: 0.93), Color(red: 0.85, green: 0.80, blue: 0.70)],
+                              startPoint: .top, endPoint: .bottom)
+    }
+}
+
+func bannerShot(_ x: LA, dark: Bool, dim: Bool = false) -> some View {
+    BannerView(a: x.a, s: x.s, phase: x.phase)
+        .frame(width: 371)
+        .background(spruce)
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .environment(\.isLuminanceReduced, dim)
+        .padding(11)
+        .background(dim ? AnyView(Color.black) : AnyView(Wallpaper(dark: dark)))
+}
+
+func compactShot(_ x: LA) -> some View {
+    HStack(spacing: 0) {
+        IslandCompactLeading(phase: x.phase).frame(width: 52, alignment: .leading).padding(.leading, 8)
+        Color.black.frame(width: 126)
+        IslandCompactTrailing(s: x.s, phase: x.phase).frame(width: 52, alignment: .trailing).padding(.trailing, 8)
+    }
+    .frame(height: 37)
+    .background(Capsule().fill(.black).overlay(Capsule().stroke(blaze.opacity(0.6), lineWidth: 1)))
+    .padding(16)
+    .background(Wallpaper(dark: true))
+}
+
+func minimalShot(_ x: LA) -> some View {
+    HStack(spacing: 6) {
+        Capsule().fill(.black).frame(width: 126, height: 37)  // another app's island
+        IslandMinimal(s: x.s, phase: x.phase).frame(width: 37, height: 37).background(Circle().fill(.black))
+    }
+    .padding(16)
+    .background(Wallpaper(dark: true))
+}
+
+func expandedShot(_ x: LA) -> some View {
+    VStack(spacing: 0) {
+        HStack(alignment: .top) {
+            IslandExpandedLeading(s: x.s, phase: x.phase)
+            Spacer()
+            IslandExpandedTrailing(s: x.s, phase: x.phase)
+        }
+        IslandExpandedBottom(a: x.a, s: x.s, phase: x.phase).padding(.top, 10)
+    }
+    .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
+    .frame(width: 371)
+    .background(RoundedRectangle(cornerRadius: 44, style: .continuous).fill(.black)
+        .overlay(RoundedRectangle(cornerRadius: 44, style: .continuous).stroke(blaze.opacity(0.55), lineWidth: 1)))
+    .padding(11)
+    .background(Wallpaper(dark: true))
+}
+
+func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool) -> some View {
+    let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
+    return Group {
+        switch face {
+        case .inline:
+            WidgetFaceView(face: .inline, m: m).font(.system(size: 16, weight: .semibold)).frame(width: 300)
+        case .rectangular:
+            WidgetFaceView(face: .rectangular, m: m).padding(.horizontal, 8).padding(.vertical, 6)
+                .frame(width: 160, height: 72)
+                .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(dark ? 0.08 : 0.28)))
+        case .circular:
+            WidgetFaceView(face: .circular, m: m).padding(2).frame(width: 72, height: 72)
+                .background(Circle().fill(.white.opacity(dark ? 0.1 : 0.3)))
+        case .small:
+            WidgetFaceView(face: .small, m: m).padding(14).frame(width: 170, height: 170)
+                .background(WidgetFaceView.smallBackground(m))
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+    .foregroundStyle(ink).tint(ink)
+    .padding(16)
+    .background(Wallpaper(dark: dark))
+}
+
+// MARK: - Rendering
+
+@main
+class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let w = UIWindow(frame: UIScreen.main.bounds)
+        w.rootViewController = UIViewController()
+        w.makeKeyAndVisible()
+        window = w
+        Task { @MainActor in await renderAll(w) }
+        return true
+    }
+
+    @MainActor func shot<V: View>(_ name: String, _ now: Date, dark: Bool, in w: UIWindow, _ v: V) async {
+        let root = v.environment(\.frozenNow, now).environment(\.colorScheme, dark ? .dark : .light).fixedSize()
+        let host = UIHostingController(rootView: root)
+        host.overrideUserInterfaceStyle = dark ? .dark : .light
+        host.view.backgroundColor = .clear
+        let size = host.sizeThatFits(in: CGSize(width: 1000, height: 1000))
+        host.view.frame = CGRect(origin: CGPoint(x: 0, y: 0), size: size)
+        w.rootViewController!.addChild(host)
+        w.rootViewController!.view.addSubview(host.view)
+        host.didMove(toParent: w.rootViewController)
+        host.view.layoutIfNeeded()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        let fmt = UIGraphicsImageRendererFormat()
+        fmt.scale = 3
+        let img = UIGraphicsImageRenderer(bounds: host.view.bounds, format: fmt).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("\(name).png")
+        try? img.pngData()?.write(to: url)
+        host.willMove(toParent: nil)
+        host.view.removeFromSuperview()
+        host.removeFromParent()
+        print("wrote \(name).png \(Int(size.width))x\(Int(size.height))")
+    }
+
+    @MainActor func renderAll(_ w: UIWindow) async {
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        for x in activities {
+            for dark in [true, false] {
+                await shot("banner-\(x.name)-\(dark ? "dark" : "light")", x.now, dark: dark, in: w, bannerShot(x, dark: dark))
+            }
+        }
+        let by = Dictionary(uniqueKeysWithValues: activities.map { ($0.name, $0) })
+        await shot("banner-legal-alwayson", by["legal"]!.now, dark: true, in: w, bannerShot(by["legal"]!, dark: true, dim: true))
+        for n in ["pre", "legal", "last", "after", "teal"] {
+            let x = by[n]!
+            await shot("island-compact-\(n)", x.now, dark: true, in: w, compactShot(x))
+            await shot("island-minimal-\(n)", x.now, dark: true, in: w, minimalShot(x))
+            await shot("island-expanded-\(n)", x.now, dark: true, in: w, expandedShot(x))
+        }
+        for (n, m) in widgetStates {
+            for dark in [true, false] {
+                let mode = dark ? "dark" : "light"
+                for (f, face) in [("inline", WidgetFace.inline), ("rect", .rectangular), ("circle", .circular)] {
+                    await shot("widget-\(f)-\(n)-\(mode)", m.date, dark: dark, in: w, widgetShot(face, m, dark: dark))
+                }
+            }
+            await shot("widget-small-\(n)", m.date, dark: false, in: w, widgetShot(.small, m, dark: false))
+        }
+        try? "ok".write(to: docs.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
+        print("preview done")
+    }
+}

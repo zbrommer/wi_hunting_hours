@@ -1,7 +1,9 @@
 // App side of the Lock Screen / Dynamic Island banner (Live Activity).
-// The web page calls LiveHunt.start({spot, open, close}) (times in ms since 1970) each time the app comes
-// to the front; iOS only lets an app start a Live Activity while it's open. The banner's countdowns tick
-// on their own, and iOS ends it after about 8 hours, so the page restarts it on every open.
+// The web page calls LiveHunt.start({spot, open, close, tealOpen, tomorrow, endedToday, place, zone, area, kind})
+// (times in ms since 1970; tealOpen/endedToday may be null) each time the app comes to the front; iOS only lets
+// an app start a Live Activity while it's open. The banner's countdowns tick on their own, its staleDate is the
+// next boundary (so iOS redraws it there and the headline moves on a phase), and iOS ends it after about 8 hours,
+// so the page restarts it on every open.
 // Resolves {ok, why}; the page shows a status line from it.
 import ActivityKit
 import Capacitor
@@ -38,18 +40,27 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let spot = call.getString("spot"), let o = call.getDouble("open"), let c = call.getDouble("close") else {
             call.reject("spot, open and close are required"); return
         }
-        let open = Date(timeIntervalSince1970: o / 1000), close = Date(timeIntervalSince1970: c / 1000)
+        let ms = { (v: Double) in Date(timeIntervalSince1970: v / 1000) }
+        let open = ms(o), close = ms(c)
         guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
+        let tealOpen = call.getDouble("tealOpen").map(ms), endedToday = call.getDouble("endedToday").map(ms)
+        let tomorrow = call.getBool("tomorrow") ?? false
+        let attributes = HuntAttributes(spot: spot, place: call.getString("place") ?? "", zone: call.getString("zone") ?? "",
+                                        area: call.getString("area") ?? "", kind: call.getString("kind") ?? "big")
         Task { @MainActor in
             // The page can call this while the app is still coming to the front; iOS refuses until it's active.
             await Self.waitUntilActive()
             await Self.endAll()
-            let state = HuntAttributes.ContentState(started: Date(), open: open, close: close)
+            let state = HuntAttributes.ContentState(started: Date(), open: open, close: close, tealOpen: tealOpen,
+                                                    tomorrow: tomorrow, endedToday: endedToday)
             var why = ""
             for _ in 0..<3 {
                 do {
-                    _ = try Activity.request(attributes: HuntAttributes(spot: spot),
-                                             content: ActivityContent(state: state, staleDate: close))
+                    // Stale at the next boundary: iOS redraws then and the view moves the headline on one phase.
+                    // A middle relevance so we don't outrank a delivery or ride in the Dynamic Island.
+                    _ = try Activity.request(attributes: attributes,
+                                             content: ActivityContent(state: state, staleDate: state.nextBoundary,
+                                                                      relevanceScore: 50))
                     call.resolve(["ok": true]); return
                 } catch {
                     why = "\(error) (\(error.localizedDescription))"

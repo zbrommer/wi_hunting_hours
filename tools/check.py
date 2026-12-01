@@ -282,6 +282,22 @@ ids = set(re.findall(r'\bid="([\w-]+)"', html))
 missing = sorted(set(re.findall(r"\$\('([\w-]+)'\)", html)) - ids)
 check(not missing, f"script uses element ids missing from the page: {missing}")
 
+# Lock Screen banner: every key LiveHunt.swift reads is sent by liveSync, every widget Swift file is added to the
+# Xcode project by add_widget.rb (and to the preview renderer), and the brand name lives only in Brand.name.
+live = (ROOT / "app" / "widget" / "LiveHunt.swift").read_text(encoding="utf-8")
+keys = set(re.findall(r'call\.get(?:String|Double|Bool)\("(\w+)"\)', live))
+m = re.search(r"nativePromise\('LiveHunt','start',\{(.*?)\}\)", html, re.S)
+sent = set(re.findall(r"(?:^|,)\s*(\w+)(?=\s*[:,]|\s*$)", m.group(1))) if m else set()
+check(m and keys <= sent, f"liveSync doesn't send LiveHunt keys {sorted(keys - sent)}")
+add_widget = (ROOT / "app" / "add_widget.rb").read_text(encoding="utf-8")
+preview = (ROOT / ".github" / "workflows" / "widget-preview.yml").read_text(encoding="utf-8")
+for f in (ROOT / "app" / "widget").glob("*.swift"):
+    check(f.name in add_widget, f"app/add_widget.rb doesn't add {f.name}")
+    if f.name not in ("LiveHunt.swift", "WIHoursWidget.swift"):
+        check(f.name in preview, f"widget-preview.yml doesn't compile {f.name}")
+views = (ROOT / "app" / "widget" / "HuntViews.swift").read_text(encoding="utf-8")
+check(len(re.findall(r'"WI (?:Shooting )?Hours"', views)) == 1, "HuntViews.swift: put the brand name only in Brand.name")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:

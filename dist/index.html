@@ -515,10 +515,16 @@ function liveSync(force){
   const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
   const at=m=>Date.UTC(y,mo-1,dd)+m*6e4-off*36e5;
   if(!t||at(t[0])-nowMs>12*36e5){liveNote('');if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
-  const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,key=[iso,spot].join();
+  const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,isTeal=!!teal(iso),tomorrow=iso!==now.iso,
+    // Same privacy rule as Share: typed coordinates never leave the page ("Near X" from GPS is fine).
+    p=/\d/.test(place)?'':place,key=[iso,spot,p,isTeal].join();
   if(!force&&key===liveKey)return;
   liveKey=key;
-  let call;try{call=CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1])})}catch(e){call=Promise.reject(e)}
+  // Today's close, for "today ended 4:41" on a tomorrow banner.
+  let endedToday=null;if(tomorrow){const tt=get(now.iso),[y2,m2,d2]=now.iso.split('-').map(Number);
+    if(tt)endedToday=Date.UTC(y2,m2-1,d2)+tt[1]*6e4-chiOff(new Date(Date.UTC(y2,m2-1,d2,18)))*36e5}
+  let call;try{call=CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1]),
+    tealOpen:isTeal?at(t[0]+30):null,tomorrow,endedToday,place:p,zone,area:region,kind})}catch(e){call=Promise.reject(e)}
   // Capacitor drops calls to a plugin it doesn't have without answering, so don't wait forever.
   const late=new Promise(ok=>setTimeout(()=>ok({ok:false,why:'the app didn’t answer (banner code '+
     (JSON.stringify(CAP.PluginHeaders||[]).includes('"LiveHunt"')?'registered':'not registered')+')'}),1e4));

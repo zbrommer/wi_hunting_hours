@@ -1,0 +1,566 @@
+// The Lock Screen / Dynamic Island / widget views, built from plain values (HuntAttributes, its ContentState,
+// a HuntPhase, WidgetModel) so the same structs draw the real widget extension (WIHoursWidget.swift) and the
+// CI preview renderer (app/preview, .github/workflows/widget-preview.yml).
+// Only timer views move without the app: Countdown (Text(timerInterval:)), TimerBar and Ring
+// (ProgressView(timerInterval:)). Everything else is drawn once per render.
+import SwiftUI
+import WidgetKit
+
+// MARK: - Brand and colors
+
+enum Brand {
+    /// The name shown on the Lock Screen banner and wherever else the views name the app. Change it here only.
+    static let name = "WI Shooting Hours"
+}
+
+let spruce = Color(red: 0x13 / 255, green: 0x20 / 255, blue: 0x1B / 255)  // background, text on blaze
+let blaze = Color(red: 1, green: 0x5F / 255, blue: 0)                   // legal time only
+let flare = Color(red: 1, green: 0x8A / 255, blue: 0x3D / 255)          // brand word, "Legal now", teal
+let ink2 = Color.white.opacity(0.72)                                    // secondary text
+
+// MARK: - Clock text (always Wisconsin time; the charts are local clock time)
+
+let chicagoZone = TimeZone(identifier: "America/Chicago")!
+
+private func fmt(_ f: String) -> DateFormatter {
+    let d = DateFormatter()
+    d.timeZone = chicagoZone
+    d.locale = Locale(identifier: "en_US")
+    d.dateFormat = f
+    return d
+}
+private let clockFmt = fmt("h:mm a"), dayFmt = fmt("EEE")
+
+func clock(_ d: Date) -> String { clockFmt.string(from: d) }        // "6:49 AM"
+func shortClock(_ d: Date) -> String { String(clock(d).dropLast(3)) }  // "6:49"
+func ampm(_ d: Date) -> String { String(clock(d).suffix(2)) }          // "AM"
+func weekday(_ d: Date) -> String { dayFmt.string(from: d) }           // "Tue"
+
+/// a...b, never inverted (an inverted ClosedRange traps).
+func span(_ a: Date, _ b: Date) -> ClosedRange<Date> { a...max(a, b) }
+
+// MARK: - Timer views (frozen at a fixed moment only in the CI previews)
+
+private struct FrozenNowKey: EnvironmentKey { static let defaultValue: Date? = nil }
+extension EnvironmentValues {
+    /// Set only by the preview renderer, so snapshots show fixed sample times. nil on the phone: timers run.
+    var frozenNow: Date? {
+        get { self[FrozenNowKey.self] }
+        set { self[FrozenNowKey.self] = newValue }
+    }
+}
+
+private func fraction(_ r: ClosedRange<Date>, at t: Date, countsDown: Bool) -> Double {
+    let len = r.upperBound.timeIntervalSince(r.lowerBound)
+    let v = len > 0 ? min(max(t.timeIntervalSince(r.lowerBound) / len, 0), 1) : 1
+    return countsDown ? 1 - v : v
+}
+
+/// Self-ticking countdown to the end of `range`; it stops at 0:00 (unlike style: .timer, which counts back up).
+struct Countdown: View {
+    let range: ClosedRange<Date>
+    @Environment(\.frozenNow) private var frozen
+    var body: some View {
+        Text(timerInterval: range, pauseTime: frozen, countsDown: true)
+            .monospacedDigit()
+    }
+}
+
+/// Self-filling linear bar.
+struct TimerBar: View {
+    let range: ClosedRange<Date>
+    var countsDown = false
+    var tint: Color? = nil
+    @Environment(\.frozenNow) private var frozen
+    var body: some View {
+        Group {
+            if let f = frozen {
+                ProgressView(value: fraction(range, at: f, countsDown: countsDown))
+            } else {
+                ProgressView(timerInterval: range, countsDown: countsDown,
+                             label: { EmptyView() }, currentValueLabel: { EmptyView() })
+            }
+        }
+        .progressViewStyle(.linear)
+        .tint(tint)
+    }
+}
+
+/// Self-filling ring (Dynamic Island minimal, circular widget). Outside widgets iOS draws a determinate
+/// circular ProgressView as a spinner, so the frozen preview draws the ring itself.
+struct Ring: View {
+    let range: ClosedRange<Date>
+    var countsDown = false
+    var tint: Color? = nil
+    var width: CGFloat = 3
+    @Environment(\.frozenNow) private var frozen
+    var body: some View {
+        if let f = frozen {
+            ZStack {
+                Circle().stroke(Color.primary.opacity(0.25), lineWidth: width)
+                Circle().trim(from: 0, to: fraction(range, at: f, countsDown: countsDown))
+                    .stroke(tint ?? .primary, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+            .padding(width / 2)
+        } else {
+            ProgressView(timerInterval: range, countsDown: countsDown,
+                         label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                .progressViewStyle(.circular)
+                .tint(tint)
+        }
+    }
+}
+
+// MARK: - Brand mark: the app icon's half sun on the horizon (tools/make_icons.py)
+
+struct SunMark: View {
+    var w: CGFloat = 20
+    var sun: Color = blaze
+    var horizon: Color = flare
+    var body: some View {
+        let d = w * 0.65
+        VStack(spacing: 0) {
+            Circle().fill(sun).frame(width: d, height: d)
+                .frame(width: d, height: d / 2, alignment: .top).clipped()  // top half only
+            Capsule().fill(horizon).frame(width: w, height: max(1.5, w * 0.075))
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Live Activity copy
+
+@available(iOS 16.1, *)
+extension HuntAttributes {
+    var kindName: String { kind == "bird" ? "Waterfowl & spring turkey" : "Deer & small game" }
+    var kindShort: String { kind == "bird" ? "Waterfowl & turkey" : "Deer & small game" }
+    var areaName: String { area == "S" ? "Southern" : area == "N" ? "Northern" : "" }
+    /// "Eau Claire" / "Near Eau Claire", else "Northern"; then the zone goes after it.
+    var placeOrArea: String { place.isEmpty ? (areaName.isEmpty ? spot : areaName) : place }
+    var spotShort: String { zone.isEmpty ? placeOrArea : "\(placeOrArea) · Zone \(zone)" }
+}
+
+@available(iOS 16.1, *)
+extension HuntAttributes.ContentState {
+    var teal: Bool { tealOpen != nil }
+    /// The headline countdown's range: to legal light while waiting, else to close (lower bound already past).
+    func heroRange(_ p: HuntPhase) -> ClosedRange<Date> {
+        p == .waiting ? span(started, legalOpen) : span(legalOpen, close)
+    }
+    func target(_ p: HuntPhase) -> Date { p == .waiting ? legalOpen : close }
+    func label(_ p: HuntPhase) -> String {
+        switch p {
+        case .waiting:
+            if tomorrow { return teal ? "Tomorrow · teal legal in" : "Tomorrow · legal light in" }
+            return teal ? "Teal legal in" : "Legal light in"
+        case .legal: return "Legal now · ends in"
+        case .lastLight: return "Last light · ends in"
+        case .closed: return "Shooting hours ended"
+        }
+    }
+    func shortLabel(_ p: HuntPhase) -> String {
+        switch p {
+        case .waiting: return teal ? "Teal in" : "Legal in"
+        case .legal: return "Legal now"
+        case .lastLight: return "Last light"
+        case .closed: return "Ended"
+        }
+    }
+    /// What VoiceOver says before the countdown.
+    func spoken(_ p: HuntPhase) -> String {
+        switch p {
+        case .waiting: return "\(tomorrow ? "Tomorrow, " : "")\(teal ? "teal " : "")legal light at \(clock(legalOpen)), in"
+        case .legal: return "Legal now. Shooting hours end at \(clock(close)), in"
+        case .lastLight: return "Last light. Shooting hours end at \(clock(close)), in"
+        case .closed: return "Shooting hours ended at \(clock(close))"
+        }
+    }
+}
+
+// MARK: - Step track: wait → (teal) → legal → last 30 min, each segment its own self-filling bar
+
+/// Places each label centered under its anchor (a fraction of the width), kept inside the row and apart.
+struct AnchorRow: Layout {
+    var anchors: [CGFloat]
+    var gap: CGFloat = 6
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 300,
+               height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let w = subviews.map { $0.sizeThatFits(.unspecified).width }
+        var x = subviews.indices.map { i in min(max(anchors[i] * b.width - w[i] / 2, 0), b.width - w[i]) }
+        for i in x.indices.dropFirst() { x[i] = max(x[i], x[i - 1] + w[i - 1] + gap) }
+        for i in x.indices.reversed() {
+            x[i] = min(x[i], i == x.count - 1 ? b.width - w[i] : x[i + 1] - gap - w[i])
+        }
+        for i in subviews.indices {
+            subviews[i].place(at: CGPoint(x: b.minX + max(0, x[i]), y: b.minY), proposal: .unspecified)
+        }
+    }
+}
+
+@available(iOS 16.1, *)
+struct StepTrack: View {
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var bg: Color = spruce  // node rings match the background
+    @Environment(\.frozenNow) private var frozen
+
+    var showWait: Bool { s.started < s.open }
+    var fWait: CGFloat { showWait ? 0.26 : 0 }
+    var fTeal: CGFloat { s.teal ? 0.09 : 0 }
+    let fLast: CGFloat = 0.18
+
+    var body: some View {
+        let now = frozen ?? Date()
+        VStack(spacing: 4) {
+            GeometryReader { g in
+                let W = g.size.width
+                ZStack(alignment: .leading) {
+                    HStack(spacing: 0) {
+                        if showWait { seg(span(s.started, s.open), W * fWait, .white) }
+                        if let t = s.tealOpen { seg(span(s.open, t), W * fTeal, .white.opacity(0.5)) }
+                        seg(span(s.legalOpen, s.lastStart), W * (1 - fWait - fTeal - fLast), blaze)
+                        seg(span(s.lastStart, s.close), W * fLast, flare)
+                    }
+                    ForEach(nodes(now), id: \.x) { n in
+                        ZStack {
+                            Circle().fill(bg).frame(width: 12, height: 12)
+                            Circle().fill(n.c).frame(width: 8, height: 8)
+                        }
+                        .position(x: min(max(n.x * W, 6), W - 6), y: 6)
+                    }
+                }
+            }
+            .frame(height: 12)
+            labels
+        }
+        .accessibilityHidden(true)
+    }
+
+    struct Node { let x: CGFloat; let c: Color }
+    func nodes(_ now: Date) -> [Node] {
+        let dot = { (d: Date) in d <= now ? Color.white : Color.white.opacity(0.5) }
+        var n = [Node(x: 0, c: .white)]
+        if showWait { n.append(Node(x: fWait, c: dot(s.open))) }
+        if let t = s.tealOpen { n.append(Node(x: fWait + fTeal, c: dot(t))) }
+        n.append(Node(x: 1 - fLast, c: phase >= .lastLight ? blaze : dot(s.lastStart)))
+        n.append(Node(x: 1, c: dot(s.close)))
+        return n
+    }
+
+    func seg(_ r: ClosedRange<Date>, _ w: CGFloat, _ c: Color) -> some View {
+        TimerBar(range: r, tint: c).scaleEffect(x: 1, y: 1.5).frame(width: max(w, 0))
+    }
+
+    var labels: some View {
+        var items: [(CGFloat, String, Color)] = []
+        if let t = s.tealOpen {
+            items.append((fWait, shortClock(s.open), ink2))
+            items.append((fWait + fTeal, "\(shortClock(t)) teal", flare))
+        } else {
+            items.append((fWait, clock(s.legalOpen), ink2))
+        }
+        if phase == .legal || phase == .lastLight { items.append((1 - fLast, shortClock(s.lastStart), ink2)) }
+        items.append((1, clock(s.close), ink2))
+        return AnchorRow(anchors: items.map(\.0)) {
+            ForEach(items.indices, id: \.self) { i in
+                Text(items[i].1).foregroundStyle(items[i].2).lineLimit(1).fixedSize()
+            }
+        }
+        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+    }
+}
+
+// MARK: - Lock Screen banner
+
+@available(iOS 16.1, *)
+struct BannerView: View {
+    let a: HuntAttributes
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    @Environment(\.isLuminanceReduced) private var dim
+
+    var white: Color { dim ? .white.opacity(0.8) : .white }
+    var hot: Color { dim ? flare.opacity(0.8) : blaze }
+    var on: Bool { phase == .legal || phase == .lastLight }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 7) {
+                SunMark(w: 20)
+                Text(Brand.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(flare)
+                    .lineLimit(1).fixedSize().layoutPriority(2)  // the place text truncates first
+                Spacer(minLength: 8)
+                Text(a.spotShort).font(.system(size: 13, weight: .medium)).foregroundStyle(ink2)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+            .frame(height: 18)
+
+            HStack(alignment: .lastTextBaseline) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(s.label(phase)).font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(on ? flare : ink2).lineLimit(1)
+                        .accessibilityLabel(s.spoken(phase))
+                    hero
+                }
+                .layoutPriority(1)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 1) {
+                    if phase != .closed {
+                        (Text(shortClock(s.target(phase))).font(.system(size: 22, weight: .semibold, design: .rounded))
+                            + Text(" " + ampm(s.target(phase))).font(.system(size: 15, weight: .semibold)))
+                            .monospacedDigit().foregroundStyle(white)
+                            .accessibilityHidden(true)
+                    }
+                    Text(sub).font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(phase == .waiting && s.teal ? flare : ink2)
+                        .multilineTextAlignment(.trailing).lineLimit(2)
+                }
+                .fixedSize()
+            }
+            .accessibilityElement(children: .combine)
+            .padding(.top, 8)
+
+            StepTrack(s: s, phase: phase).padding(.top, 11)
+        }
+        .padding(14)
+        .foregroundStyle(white)
+    }
+
+    @ViewBuilder var hero: some View {
+        let font = Font.system(size: 40, weight: .bold, design: .rounded)
+        if phase == .closed {
+            Text(s.close, style: .time).font(font).monospacedDigit().foregroundStyle(ink2).lineLimit(1)
+        } else {
+            Countdown(range: s.heroRange(phase)).font(font).lineLimit(1)
+                .foregroundStyle(phase == .lastLight ? hot : white)
+        }
+    }
+
+    var sub: String {
+        switch phase {
+        case .waiting:
+            if s.teal { return "Geese & others \(shortClock(s.open))" }
+            if s.tomorrow {
+                return s.endedToday.map { "\(weekday(s.legalOpen)) · today ended \(shortClock($0))" } ?? weekday(s.legalOpen)
+            }
+            return a.kindName
+        case .legal, .lastLight: return "end of shooting"
+        case .closed: return "Open \(Brand.name)\nfor tomorrow"
+        }
+    }
+}
+
+// MARK: - Dynamic Island
+
+@available(iOS 16.1, *)
+struct IslandCompactLeading: View {
+    let phase: HuntPhase
+    var body: some View { SunMark(w: 24, sun: phase == .waiting ? .white : blaze).padding(.leading, 2) }
+}
+
+@available(iOS 16.1, *)
+struct IslandCompactTrailing: View {
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var body: some View {
+        Group {
+            if phase == .closed {
+                Text(shortClock(s.close)).foregroundStyle(ink2)
+            } else if s.tomorrow && phase == .waiting {
+                Text(shortClock(s.legalOpen)).foregroundStyle(.white)  // no seconds overnight; "11:20:15" won't fit
+            } else {
+                Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .waiting ? .white : blaze)
+            }
+        }
+        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+        .lineLimit(1).minimumScaleFactor(0.8)
+        .multilineTextAlignment(.trailing)
+        .frame(maxWidth: 50, alignment: .trailing)
+    }
+}
+
+@available(iOS 16.1, *)
+struct IslandMinimal: View {
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var body: some View {
+        let waiting = phase == .waiting
+        ZStack {
+            Ring(range: s.heroRange(phase), countsDown: !waiting, tint: waiting ? .white : blaze)
+            SunMark(w: 12, sun: waiting ? .white : blaze)
+        }
+        .frame(width: 24, height: 24)
+        .accessibilityLabel(s.spoken(phase))
+    }
+}
+
+@available(iOS 16.1, *)
+struct IslandExpandedLeading: View {
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            SunMark(w: 26)
+            Text(s.shortLabel(phase)).font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(phase == .waiting || phase == .closed ? ink2 : flare).lineLimit(1)
+        }
+        .padding(.top, 4)
+    }
+}
+
+@available(iOS 16.1, *)
+struct IslandExpandedTrailing: View {
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Group {
+                if phase == .closed {
+                    Text(shortClock(s.close)).foregroundStyle(ink2)
+                } else {
+                    Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .lastLight ? blaze : .white)
+                }
+            }
+            .font(.system(size: 28, weight: .bold, design: .rounded)).lineLimit(1)
+            .multilineTextAlignment(.trailing)
+            Text(phase == .closed ? "ended" : "until \(clock(s.target(phase)))")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(ink2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+@available(iOS 16.1, *)
+struct IslandExpandedBottom: View {
+    let a: HuntAttributes
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                (Text(a.zone.isEmpty ? a.placeOrArea : "\(a.placeOrArea) · ")
+                    + Text(a.zone.isEmpty ? "" : "Zone \(a.zone)").foregroundColor(flare))
+                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(a.kindShort).font(.system(size: 13, weight: .medium)).foregroundStyle(ink2)
+                    .lineLimit(1).fixedSize()
+            }
+            StepTrack(s: s, phase: phase, bg: .black)
+        }
+        .padding(.top, 6)
+    }
+}
+
+// MARK: - Home and Lock Screen widgets
+
+/// Everything a widget shows at one moment (built by status(at:) in WIHoursWidget.swift).
+struct WidgetModel {
+    enum Phase { case waiting, legal, lastLight, tomorrow, noData }
+    var phase: Phase
+    var date: Date             // the timeline entry's date
+    var target: Date?          // countdown target
+    var open: Date?            // the window shown (today's, or tomorrow's after close)
+    var close: Date?
+    var ringFrom: Date?        // start of the circular ring's range: yesterday's close while waiting
+    var line: String           // "6:49 AM – 4:41 PM" / "until 4:41 PM"
+    var inline: String         // "Legal 6:49 AM · Zone E"
+    var spotLine: String       // "Zone E · Deer"
+
+    var legal: Bool { phase == .legal || phase == .lastLight }
+    var label: String {
+        switch phase {
+        case .waiting: return "Legal in"
+        case .legal: return "Legal · ends in"
+        case .lastLight: return "Last light"
+        case .tomorrow: return "Tomorrow in"
+        case .noData: return "No hours yet"
+        }
+    }
+    var circleLabel: String { legal ? "ENDS" : phase == .noData ? "WI" : "LEGAL" }
+    var circleTime: String { target.map(shortClock) ?? "—" }
+    var ringRange: ClosedRange<Date>? {
+        guard let t = target else { return nil }
+        return legal ? span(open ?? date, t) : span(ringFrom ?? date, t)
+    }
+    var spoken: String {
+        guard let t = target else { return line }
+        return legal ? "Legal now. Shooting hours end at \(clock(t)), in" : "Legal light \(phase == .tomorrow ? "tomorrow " : "")at \(clock(t)), in"
+    }
+}
+
+enum WidgetFace { case inline, rectangular, circular, small }
+
+struct WidgetFaceView: View {
+    let face: WidgetFace
+    let m: WidgetModel
+
+    /// Home small background: blaze while legal (with spruce text, 5.5:1), else spruce.
+    static func smallBackground(_ m: WidgetModel) -> Color { m.legal ? blaze : spruce }
+
+    var body: some View {
+        switch face {
+        case .inline:
+            Label { Text(m.inline) } icon: { Image(systemName: m.legal ? "sunset.fill" : "sunrise.fill") }
+        case .rectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    SunMark(w: 14, sun: .primary, horizon: .primary).widgetAccentable()
+                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).widgetAccentable()
+                        .accessibilityLabel(m.spoken)
+                    Spacer(minLength: 2)
+                    if let t = m.target {
+                        Text(shortClock(t)).font(.system(size: 13, weight: .medium).monospacedDigit()).opacity(0.8)
+                            .accessibilityHidden(true)
+                    }
+                }
+                if let t = m.target {
+                    Countdown(range: span(m.date, t)).font(.system(size: 26, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.8)
+                } else {
+                    Text(m.line).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                }
+                if let o = m.open, let c = m.close { TimerBar(range: span(o, c)).accessibilityHidden(true) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        case .circular:
+            ZStack {
+                if let r = m.ringRange { Ring(range: r, countsDown: m.legal, width: 4) }
+                VStack(spacing: 0) {
+                    Text(m.circleLabel).font(.system(size: 11, weight: .bold))
+                    Text(m.circleTime).font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .padding(.horizontal, 6)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(m.target.map { m.legal ? "Legal until \(clock($0))" : "Legal light at \(clock($0))" } ?? m.line)
+        case .small:
+            let ink = m.legal ? spruce : Color.white
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 6) {
+                    SunMark(w: 18, sun: m.legal ? spruce : blaze, horizon: m.legal ? spruce : flare)
+                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        .accessibilityLabel(m.spoken)
+                }
+                if let t = m.target {
+                    Countdown(range: span(m.date, t)).font(.system(size: 34, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 6)
+                }
+                Spacer(minLength: 0)
+                if let o = m.open, let c = m.close { TimerBar(range: span(o, c), tint: m.legal ? spruce : blaze) }
+                Text(m.line).font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
+                Text(m.spotLine).font(.system(size: 12, weight: .medium)).opacity(0.75).lineLimit(1)
+            }
+            .foregroundStyle(ink)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
