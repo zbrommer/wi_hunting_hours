@@ -55,7 +55,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .bar .now{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
 .note{font-size:14px;color:var(--mute);margin-top:10px}
-.note.est{color:var(--blazeInk)}
+.note.est{color:var(--blazeInk)}.note.teal{color:var(--ink);border-left:4px solid var(--blaze);padding-left:8px}.note.teal b{color:var(--blazeInk)}td small.teal{display:block;color:var(--blazeInk)}
 h2{font:700 24px/1.1 "Barlow Condensed",sans-serif;margin:26px 0 6px}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -188,6 +188,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
   <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
   <p class="note"><span id="len"></span> <button type="button" class="linkbtn" id="today" hidden>Back to today</button></p>
   <p class="note est" id="est" hidden></p>
+  <p class="note teal" id="teal" hidden></p>
 </section>
 
 <h2>Next 14 days</h2>
@@ -195,7 +196,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <button type="button" class="btn addhome" id="addhome" hidden><img src="icons/icon-180.png" width="40" height="40" alt=""><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
 
 <p class="note" id="livest" hidden></p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a> · <a href="https://github.com/zbrommer/wi_hunting_hours/issues" target="_blank" rel="noopener">Suggest a feature or report a problem</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a> · <a href="https://github.com/zbrommer/wi_hunting_hours/issues" target="_blank" rel="noopener">Suggest a feature or report a problem</a></p>
 </main>
 <script>
 {
@@ -212,6 +213,10 @@ let region='N';
 const KINDS={big:{name:'Deer, bear, small game & fall turkey',short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset'},
  bird:{name:'Waterfowl & spring turkey',short:'Waterfowl & spring turkey',rule:'30 min before sunrise to sunset'}};
 let kind='big';
+// Early teal (DNR: sunrise to sunset, i.e. waterfowl open + 30 min; close unchanged). Early goose keeps the waterfowl hours.
+// TEAL = season dates confirmed in that year's DNR regulations; other years assume the usual Sept 1–9 and say to check.
+const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
+const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 const PLACES=__PLACES__;
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
 const AREALINE=__AREALINE__;
@@ -246,7 +251,7 @@ function renderZones(){
   $('zonehint').textContent=`Zone ${Z.z}: ${Z.lon} longitude — e.g. ${Z[region]}.`;
   for(const b of document.querySelectorAll('#regions button'))b.setAttribute('aria-pressed',b.dataset.r===region);
   for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===kind);
-  $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`;
+  $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`+(kind==='bird'?' Early teal: sunrise to sunset.':'');
   $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[kind].short}`;
 }
 function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
@@ -359,7 +364,7 @@ function tick(){
   if(!t){tb.hidden=true;return}
   tb.hidden=false;
   const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`;
-  let main,sub=`Today ${plain(o)} – ${plain(c)} · ${where}`,on=false;
+  let main,sub=`Today ${plain(o)} – ${plain(c)} · ${where}${teal(now.iso)?` · Early teal from ${plain(o+30)}`:''}`,on=false;
   if(s<o*60){main=`Opens in ${clock(o*60-s)}`}
   else if(s<c*60){on=true;main=`Legal · closes in ${clock(c*60-s)}`}
   else{const n=get(addDays(now.iso,1));
@@ -388,10 +393,14 @@ function render(){
   $('len').textContent=`${hm(c-o)} of legal shooting time.`;
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
   $('est').hidden=!est;if(est)$('est').textContent=`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`;
+  const tl=teal(iso),tp=$('teal');tp.hidden=!tl;
+  if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
+    tp.innerHTML=`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b> — 30 min later than shown, which is for geese and other waterfowl. Closes at sunset, as shown.`+
+      (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:'')}
   let rows='',prev=get(addDays(iso,-1));
   for(let i=0;i<14;i++){const d=addDays(iso,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+    rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   $('rows').innerHTML=rows;
 }
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');try{localStorage.setItem('wiZone',zone)}catch(e){}renderZones();render()});

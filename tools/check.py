@@ -71,6 +71,20 @@ for (y, m, d), want in ANCHORS.items():
         for r, v in want.items():
             check(D[y]["big"][r][m - 1][d - 1] == v, f"{y}-{m}-{d} {r}: deer hours {D[y]['big'][r][m-1][d-1]}, chart says {v}")
 
+# Early teal (sunrise to sunset): the page shows waterfowl open + 30 min. These are the DNR's 2026 early teal table
+# (dnr.wisconsin.gov/node/119971), Zone A, Sept 1/5/9: [Northern open, close, Southern open, close].
+TEAL_TABLE = {1: [371, 1168, 375, 1166], 5: [376, 1160, 379, 1159], 9: [381, 1153, 384, 1152]}
+if "2026" in D and "2026" not in EST:
+    for d, (no, nc, so, sc) in TEAL_TABLE.items():
+        for r, o, c in (("N", no, nc), ("S", so, sc)):
+            w = D["2026"]["bird"][r][8][d - 1]
+            check([w[0] + 30, w[1]] == [o, c], f"2026-9-{d} {r}: waterfowl {w} + 30 min != DNR early teal table {[o, c]}")
+teal = re.search(r"const TEAL=\{(.*?)\},TEAL_USUAL=\['(\d\d-\d\d)','(\d\d-\d\d)'\];", html)
+check(bool(teal), "TEAL constant not found in the page")
+if teal:
+    for y, a, b in re.findall(r"(\d{4}):\['(\d\d-\d\d)','(\d\d-\d\d)'\]", teal.group(1)):
+        check("09-01" <= a <= b <= "09-30", f"early teal {y} dates {a}..{b} look wrong")
+
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
 last = max((y for y in years if y not in EST), default=None)
 if last:
