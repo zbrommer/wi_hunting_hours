@@ -18,7 +18,9 @@ SITE = "https://wishootinghours.com/"
 def fill_seo(t: str, year: int) -> str:
     """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy)."""
     s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
-    s = {k: v.replace("{year}", str(year)) if isinstance(v, str) else v for k, v in s.items()}
+    yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
+    s = {k: yrs(v) if isinstance(v, str) else v for k, v in s.items()}
+    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"])} for f in s["faq"]]
     esc = lambda x: html.escape(x, quote=True)
     ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
@@ -28,7 +30,8 @@ def fill_seo(t: str, year: int) -> str:
     faq = {"@context": "https://schema.org", "@type": "FAQPage",
            "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
     for k, v in (("__SEO_TITLE__", s["title"]), ("__SEO_DESC__", s["description"]), ("__SEO_SHARE_TITLE__", s["share_title"]),
-                 ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"])):
+                 ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
+                 ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
     t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(faq))
     return t.replace("__SEO_FAQ__", "\n".join(f"<h3>{esc(f['q'])}</h3><p>{esc(f['a'])}</p>" for f in s["faq"]))

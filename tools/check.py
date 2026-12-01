@@ -197,6 +197,21 @@ import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
 check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/privacy.html"], f"sitemap.xml URLs: {locs}")
 
+check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
+
+# App privacy ("Data Not Collected"): Google Fonts and GoatCounter are only requested from if(!wiApp){...} blocks inside a
+# <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
+third = [m.start() for m in re.finditer(r"fonts\.googleapis\.com|fonts\.gstatic\.com|gc\.zgo\.at|goatcounter\.com/count", html)]
+check(len(third) >= 4, "Google Fonts / GoatCounter URLs not found in the page")
+appchk = html.find("var wiApp=")
+check(0 <= appchk < min(third or [0]), "the wiApp app check must come before any font or counter URL")
+check(all(s in html[appchk:appchk + 1500] for s in ("capacitor:", "android-app://com.wishootinghours.twa", "wiTwa")),
+      "the wiApp check must cover the iOS app (capacitor:) and the Android TWA (referrer + wiTwa)")
+for pos in third:
+    start = html.rfind("<script>", 0, pos)
+    check(start > html.rfind("</script>", 0, pos) and "if(!wiApp){" in html[start:pos],
+          f"font/counter URL loaded outside an if(!wiApp) script block: {html[pos - 60:pos + 30]!r}")
+
 # Every element the script looks up with $('id') must exist in the page.
 ids = set(re.findall(r'\bid="([\w-]+)"', html))
 missing = sorted(set(re.findall(r"\$\('([\w-]+)'\)", html)) - ids)

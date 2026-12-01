@@ -3,7 +3,9 @@
 // or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
 // The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (privacy.html) under their own path.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
-const CACHE = 'wi-v2';
+// The apps (iOS, Android TWA) never request Google Fonts or GoatCounter (wiApp in the page), so nothing reaches them via this worker.
+// wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
+const CACHE = 'wi-v3';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
