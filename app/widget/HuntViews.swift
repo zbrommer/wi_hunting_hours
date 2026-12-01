@@ -40,10 +40,12 @@ func weekday(_ d: Date) -> String { dayFmt.string(from: d) }           // "Tue"
 // MARK: - Dynamic Type
 // Text uses text styles where one has the same default size (.footnote 13, .subheadline 15, .title2 22 ...), else
 // scaledFont, so everything grows with the reader's text size. Each surface caps the size where its fixed space
-// would clip (TypeCap).
+// would clip (TypeCap). A view that reads dynamicTypeSize itself (for scaledFont) sees the size before its own
+// .dynamicTypeSize cap, so it passes min(dts, cap). Above the default size the step track drops its time labels
+// (the same times are in the text above it) so the banner and expanded island stay within iOS's height.
 
 enum TypeCap {
-    static let banner = DynamicTypeSize.xxLarge          // Lock Screen banner: iOS gives it at most 160 pt of height
+    static let banner = DynamicTypeSize.xLarge           // Lock Screen banner: iOS gives it at most 160 pt of height
     static let widget = DynamicTypeSize.xxLarge          // Home small and Lock Screen widgets: fixed size
     static let island = DynamicTypeSize.xLarge           // expanded Dynamic Island
     static let compact = DynamicTypeSize.large           // compact / minimal island: a fixed slot beside the camera
@@ -283,6 +285,7 @@ struct StepTrack: View {
     let phase: HuntPhase
     var bg: Color = spruce  // node rings match the background
     @Environment(\.frozenNow) private var frozen
+    @Environment(\.dynamicTypeSize) private var dts
 
     var showWait: Bool { s.started < s.open }
     var fWait: CGFloat { showWait ? 0.26 : 0 }
@@ -311,7 +314,7 @@ struct StepTrack: View {
                 }
             }
             .frame(height: 12)
-            labels
+            if dts <= .large { labels }
         }
         .accessibilityHidden(true)
     }
@@ -409,7 +412,7 @@ struct BannerView: View {
     }
 
     @ViewBuilder var hero: some View {
-        let font = scaledFont(40, .largeTitle, dts, weight: .bold, design: .rounded)
+        let font = scaledFont(40, .largeTitle, min(dts, TypeCap.banner), weight: .bold, design: .rounded)
         if phase == .closed {
             // Static close time in Wisconsin time (style: .time would use the phone's zone), with a small AM/PM.
             (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
@@ -457,7 +460,7 @@ struct IslandCompactTrailing: View {
                 Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .waiting ? .white : blaze)
             }
         }
-        .font(scaledFont(14, .callout, dts, weight: .semibold, design: .rounded).monospacedDigit())
+        .font(scaledFont(14, .callout, min(dts, TypeCap.compact), weight: .semibold, design: .rounded).monospacedDigit())
         .lineLimit(1).minimumScaleFactor(0.8)
         .multilineTextAlignment(.trailing)
         .frame(maxWidth: 50, alignment: .trailing)
@@ -623,7 +626,7 @@ struct WidgetFaceView: View {
                     }
                 }
                 if let t = m.target {
-                    Countdown(range: span(m.date, t)).font(scaledFont(26, .title1, dts, weight: .bold, design: .rounded))
+                    Countdown(range: span(m.date, t)).font(scaledFont(26, .title1, min(dts, TypeCap.widget), weight: .bold, design: .rounded))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 } else {
                     Text(m.line).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
@@ -637,7 +640,7 @@ struct WidgetFaceView: View {
                 if let r = m.ringRange { Ring(range: r, countsDown: m.legal, width: 4) }
                 VStack(spacing: 0) {
                     Text(m.circleLabel).font(.caption2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
-                    Text(m.circleTime).font(scaledFont(19, .title3, dts, weight: .bold, design: .rounded).monospacedDigit())
+                    Text(m.circleTime).font(scaledFont(19, .title3, min(dts, TypeCap.widget), weight: .bold, design: .rounded).monospacedDigit())
                         .lineLimit(1).minimumScaleFactor(0.6)
                 }
                 .padding(.horizontal, 6)

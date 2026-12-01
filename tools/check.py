@@ -341,6 +341,9 @@ check(bool(st) and "Self.same(" in st.group(0) and "Self.maxAge" in st.group(0)
 # background (StandBy) or tints it.
 check(views.count(".system(size:") == 1 and "func scaledFont(" in views,
       "HuntViews.swift: use text styles or scaledFont(...) instead of .system(size:) so text follows Dynamic Type")
+calls = re.findall(r"scaledFont\(\d+, \.\w+, ([^,]+),", views)
+check(calls and all(c.startswith("min(dts, TypeCap.") for c in calls),
+      "scaledFont calls must pass min(dts, TypeCap.x): a view's own dynamicTypeSize is read before its cap")
 for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact"):
     check(f".dynamicTypeSize(...{cap})" in views, f"HuntViews.swift: apply .dynamicTypeSize(...{cap})")
 cd = re.search(r"struct Countdown: View \{.*?\n\}\n", views, re.S)
