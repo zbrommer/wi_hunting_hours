@@ -155,7 +155,8 @@ jobs:
       - name: Widget App Intents metadata
         run: |
           set -uo pipefail
-          APPEX=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphoneos/App.app/PlugIns/WIHoursWidget.appex)
+          APPEX=$(find "$RUNNER_TEMP/dd/Build" -type d -name WIHoursWidget.appex | head -1)
+          [ -n "$APPEX" ] || { echo "::warning::WIHoursWidget.appex not found under DerivedData"; exit 0; }
           echo "== $APPEX"; find "$APPEX" -maxdepth 2 | sed "s|$APPEX|.|" | sort
           dump() { python3 - "$1" <<'PY'
           import json, sys
