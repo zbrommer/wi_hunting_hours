@@ -211,6 +211,8 @@ appchk = html.find("var wiApp=")
 check(0 <= appchk < min(third or [0]), "the wiApp app check must come before any font or counter URL")
 check(all(s in html[appchk:appchk + 1500] for s in ("capacitor:", "android-app://com.wishootinghours.twa", "wiTwa")),
       "the wiApp check must cover the iOS app (capacitor:) and the Android TWA (referrer + wiTwa)")
+check("sessionStorage.setItem('wiTwa'" in html and "localStorage.setItem('wiTwa'" not in html,
+      "wiTwa must live in sessionStorage: a TWA shares Chrome's localStorage, so it would stick to normal Chrome visits (QA B20)")
 for pos in third:
     start = html.rfind("<script>", 0, pos)
     check(start > html.rfind("</script>", 0, pos) and "if(!wiApp){" in html[start:pos],

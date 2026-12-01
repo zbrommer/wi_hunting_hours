@@ -30,12 +30,15 @@
 <script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
 // App check, decided here before anything third-party is requested. The iOS app (Capacitor) and the Android app (TWA of
 // this site) load no Google Fonts and no GoatCounter, so both can say "Data Not Collected"; they use system fonts (--sans/--cond).
-// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa remembers that for reloads and later pages.
+// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa in sessionStorage remembers that for reloads and
+// later pages (privacy.html and back) in the same app session only. The TWA shares Chrome's storage, so localStorage would make
+// later normal Chrome visits act as the app (QA B20); the old localStorage copy is removed.
 // Android + standalone (TWA or a Home Screen install) also counts as the app. Only these if(!wiApp) blocks may load fonts/counter.
 var wiApp=location.protocol==='capacitor:';
 try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
-try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;localStorage.setItem('wiTwa','1')}}catch(e){}
-try{if(localStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
+try{localStorage.removeItem('wiTwa')}catch(e){}
+try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
+try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
 try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
 if(wiApp)document.documentElement.classList.add('inapp');
 if(!wiApp){(function(h){
