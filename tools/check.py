@@ -386,9 +386,11 @@ check("group.new_file('PrivacyInfo.xcprivacy')" in add_widget and "FileUtils.cp(
       "add_widget.rb must add PrivacyInfo.xcprivacy to the widget and the app targets")
 ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
-    check("macos-latest" not in y and "runs-on: macos-26" in y and re.search(r'XCODE: "\d+\.\d+"', y)
+    check("runs-on: macos-26" not in y and "runs-on: macos-latest" in y and re.search(r'XCODE: "\d+\.\d+"', y)
           and 'xcode-select -s "/Applications/Xcode_${XCODE}.app"' in y,
-          f"{name}: pin the runner image (macos-26) and Xcode (XCODE + xcode-select)")
+          f"{name}: runs-on macos-latest (macos-26 never got a runner) with Xcode pinned (XCODE + xcode-select)")
+    check(re.search(r"^concurrency:\n  group: ios-mac\n  cancel-in-progress: false", y, re.M),
+          f"{name}: top-level concurrency group ios-mac with cancel-in-progress: false (board c28)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
 check("${{ github.run_number }} * 10 + ${{ github.run_attempt }}" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
