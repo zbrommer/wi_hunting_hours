@@ -143,8 +143,7 @@ func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool) -> some View {
         case .inline:
             WidgetFaceView(face: .inline, m: m).font(.system(size: 16, weight: .semibold)).frame(width: 300)
         case .rectangular:
-            WidgetFaceView(face: .rectangular, m: m).padding(.horizontal, 8).padding(.vertical, 6)
-                .frame(width: 160, height: 72)
+            WidgetFaceView(face: .rectangular, m: m).frame(width: 160, height: 72)  // accessory widgets have no margins
                 .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(dark ? 0.08 : 0.28)))
         case .circular:
             WidgetFaceView(face: .circular, m: m).padding(2).frame(width: 72, height: 72)

@@ -341,7 +341,9 @@ struct BannerView: View {
     @ViewBuilder var hero: some View {
         let font = Font.system(size: 40, weight: .bold, design: .rounded)
         if phase == .closed {
-            Text(s.close, style: .time).font(font).monospacedDigit().foregroundStyle(ink2).lineLimit(1)
+            // Static close time in Wisconsin time (style: .time would use the phone's zone), with a small AM/PM.
+            (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.system(size: 17, weight: .semibold)))
+                .monospacedDigit().foregroundStyle(ink2).lineLimit(1)
         } else {
             Countdown(range: s.heroRange(phase)).font(font).lineLimit(1)
                 .foregroundStyle(phase == .lastLight ? hot : white)
@@ -518,7 +520,8 @@ struct WidgetFaceView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     SunMark(w: 14, sun: .primary, horizon: .primary).widgetAccentable()
-                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).widgetAccentable()
+                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                        .widgetAccentable()
                         .accessibilityLabel(m.spoken)
                     Spacer(minLength: 2)
                     if let t = m.target {
@@ -532,7 +535,7 @@ struct WidgetFaceView: View {
                 } else {
                     Text(m.line).font(.system(size: 13, weight: .medium)).lineLimit(2)
                 }
-                if let o = m.open, let c = m.close { TimerBar(range: span(o, c)).accessibilityHidden(true) }
+                if let o = m.open, let c = m.close { TimerBar(range: span(o, c), tint: .primary).accessibilityHidden(true) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
