@@ -1,4 +1,4 @@
-// WI Hours Lock Screen / Home Screen widget (iOS 17+).
+// WI Shooting Hours Lock Screen / Home Screen widget (iOS 17+).
 // Shows today's legal shooting hours for a chosen hunt type, area and zone, with a countdown that iOS
 // ticks by itself (Text(timerInterval:)), so no server or app launch is needed. The views are in HuntViews.swift.
 // The spot is picked in the widget's own settings (long-press → Edit Widget). Times come from hours.json,
@@ -86,8 +86,8 @@ func window(on day: Date, _ spot: SpotIntent) -> (open: Date, close: Date)? {
 func status(at now: Date, _ spot: SpotIntent) -> WidgetModel {
     let spotLine = "Zone \(spot.zone.rawValue) · \(spot.kind.short)"
     guard let today = window(on: now, spot) else {
-        return WidgetModel(phase: .noData, date: now, line: "Update WI Hours for the new year",
-                           inline: "WI Hours: update the app", spotLine: spotLine)
+        return WidgetModel(phase: .noData, date: now, line: "Update WI Shooting Hours for the new year",
+                           inline: "Update WI Shooting Hours", spotLine: spotLine)
     }
     let range = "\(clock(today.open)) – \(clock(today.close))"
     if now < today.open {

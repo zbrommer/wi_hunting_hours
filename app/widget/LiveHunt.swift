@@ -21,7 +21,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "review", returnType: CAPPluginReturnPromise),
     ]
 
-    /// Apple's "Enjoying WI Hours?" star prompt. iOS decides whether it actually appears (max 3 times a year).
+    /// Apple's "Enjoying WI Hours?" (iOS uses the display name) star prompt. iOS decides whether it actually appears (max 3 times a year).
     @objc func review(_ call: CAPPluginCall) {
         Task { @MainActor in
             if let scene = UIApplication.shared.connectedScenes

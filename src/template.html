@@ -95,7 +95,7 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 #alertopts{padding:10px 0 10px;border-bottom:1px solid var(--line)}
 #leadbox{margin-left:6px;padding:2px 0 2px 12px;border-left:3px solid var(--line)}#leadbox label small{font-weight:500;color:var(--mute);font-size:14px}
 #leadhint{margin-top:6px}
-.zones.leads{grid-template-columns:repeat(5,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px;padding:0 2px}
+.zones.leads{grid-template-columns:minmax(max-content,1.2fr) repeat(4,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px;padding:0 2px}.leads button[data-l="0"]{padding:0 6px}.inapp .leads button{font-size:16px}
 /* Area and zone usually come from the place, so they sit behind a disclosure */
 #adjust summary{min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--blazeInk);font-weight:600;cursor:pointer}
 #adjust summary small{color:var(--mute);font-weight:500;font-size:14px}
@@ -218,7 +218,7 @@ html{scroll-padding-top:100px}
 <main class="wrap">
 <h1>__SEO_H1__</h1>
 <p class="sub"><span id="yr"></span> · __SEO_INTRO__</p>
-<div class="promo" id="promo" hidden><img src="icons/icon-180.png" width="44" height="44" alt=""><span class="promo-t"><b>Put WI Hours on your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
+<div class="promo" id="promo" hidden><img src="icons/icon-180.png" width="44" height="44" alt=""><span class="promo-t"><b>Put WI Shooting Hours on your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
 
 <section class="spotbox" id="spotbox" aria-label="Your spot settings">
 <button type="button" class="spot" id="spotbtn" aria-expanded="false" aria-controls="settings">
@@ -277,7 +277,7 @@ html{scroll-padding-top:100px}
     </div>
     <div class="zonehint" id="alertnote"></div>
   </div>
-  <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Hours is open</small></span><span class="tog"></span></button>
+  <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Shooting Hours is open</small></span><span class="tog"></span></button>
   <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
 </div>
 </section>
@@ -408,7 +408,7 @@ function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.togg
 // Its summary ("Notify on · 10 min early warning · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
 function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
   if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');
-  if(on('nightbtn')||p.length<2)p.push(`Night mode ${on('nightbtn')?'on':'off'}`);$('alertsum').textContent=p.join(' · ')}
+  if(on('nightbtn'))p.push('Night mode on');$('alertsum').textContent=p.join(' · ')}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
 let last=null;
@@ -430,10 +430,10 @@ const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform===
 const CAP=window.Capacitor,NATIVE=!!CAP?.isNativePlatform?.();
 const natCall=(m,o={})=>{const P=CAP.Plugins?.LocalNotifications;return P?.[m]?P[m](o):CAP.nativePromise('LocalNotifications',m,o)};
 if(NATIVE){document.documentElement.classList.add('app');document.querySelector('meta[name=viewport]').content+=',viewport-fit=cover'}
-const ONMSG=NATIVE?'Alert on. It works even when the app is closed.':'Alert on. It only works while WI Hours is open on screen.';
+const ONMSG=NATIVE?'Alert on. It works even when the app is closed.':'Alert on. It only works while WI Shooting Hours is open on screen.';
 // Web/Android (TWA): alerts come from this open page, so say so plainly. The iOS app schedules them on the phone.
 $('alertnote').textContent=NATIVE?'Alerts come even when the app is closed. Open it now and then to keep them coming.'
-  :'Alerts only work while WI Hours is open on screen.'+('wakeLock' in navigator?' Turn on Keep screen on below so the phone doesn’t sleep.':' Keep the screen from sleeping.');
+  :'Alerts only work while WI Shooting Hours is open on screen.'+('wakeLock' in navigator?' Turn on Keep screen on below so the phone doesn’t sleep.':' Keep the screen from sleeping.');
 const installed=NATIVE||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 // iPhone/iPad visitors (in a browser or a Home Screen web app) get pointed to the App Store app instead. Android/desktop unchanged until the Play app is live.
 const APPSTORE='https://apps.apple.com/app/id6839327754',appOffer=isIOS&&!NATIVE;
@@ -441,17 +441,17 @@ function getApp(){try{window.goatcounter?.count?.({path:'app-store-click',title:
 const SHARE='<svg class="ico" width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M10 14V2M6 6l4-4 4 4"/><path d="M6 9H3v11h14V9h-3"/></svg>';
 // Step-by-step help when alerts can't be turned on (web pages can't open the phone's Settings app themselves).
 const HELP={
- install:['Add WI Hours to your Home Screen',[`Tap the Share button ${SHARE} (bottom of Safari, or by the address bar in Chrome).`,'Scroll down, tap <b>Add to Home Screen</b>, then <b>Add</b>.','Open <b>WI Hours</b> from your Home Screen and tap <b>Notify me</b>.'],
-   `Easier: get the free <a href="${APPSTORE}" target="_blank" rel="noopener">WI Hours app</a> on the App Store. Its alerts work even when the app is closed. Otherwise, iPhones only allow website alerts from Home Screen apps (iOS 16.4 or later). Already added it? Open it from the icon, not Safari. If you added it before the site moved to wishootinghours.com, delete that icon and add it again.`],
- iosBlocked:['Turn on notifications for WI Hours',['Open the <b>Settings</b> app.','Tap <b>Notifications</b>, then <b>WI Hours</b>.','Turn on <b>Allow Notifications</b>.','Close WI Hours fully (swipe up from the bottom and flick it away), then open it again from the icon.'],
+ install:['Add WI Shooting Hours to your Home Screen',[`Tap the Share button ${SHARE} (bottom of Safari, or by the address bar in Chrome).`,'Scroll down, tap <b>Add to Home Screen</b>, then <b>Add</b>.','Open it from the new <b>WI Hours</b> icon on your Home Screen and tap <b>Notify me</b>.'],
+   `Easier: get the free <a href="${APPSTORE}" target="_blank" rel="noopener">WI Shooting Hours app</a> on the App Store. Its alerts work even when the app is closed. Otherwise, iPhones only allow website alerts from Home Screen apps (iOS 16.4 or later). Already added it? Open it from the icon, not Safari. If you added it before the site moved to wishootinghours.com, delete that icon and add it again.`],
+ iosBlocked:['Turn on notifications for WI Shooting Hours',['Open the <b>Settings</b> app.','Tap <b>Notifications</b>, then <b>WI Hours</b>.','Turn on <b>Allow Notifications</b>.','Close the app fully (swipe up from the bottom and flick it away), then open it again from the icon.'],
    'Already on? Do step 4 anyway: iPhones may only notice the change after the app restarts. The switch turns on by itself once alerts are allowed.'],
  oldIOS:['Update your iPhone',['Alerts need iOS 16.4 or later. Open <b>Settings</b> → <b>General</b> → <b>Software Update</b>.'],''],
- addIOS:['Add WI Hours to your Home Screen',[`Open this page in <b>Safari</b> and tap the Share button ${SHARE} (bottom of the screen; top right on iPad). In Chrome, it’s by the address bar.`,'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.','Open <b>WI Hours</b> from the new icon.'],
+ addIOS:['Add WI Shooting Hours to your Home Screen',[`Open this page in <b>Safari</b> and tap the Share button ${SHARE} (bottom of the screen; top right on iPad). In Chrome, it’s by the address bar.`,'Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.','Open it from the new <b>WI Hours</b> icon.'],
    'It opens full screen like an app. You’ll set your spot once more in it. It’s also needed for alerts on iPhone.'],
- addAndroid:['Add WI Hours to your Home Screen',['In <b>Chrome</b>, tap the <b>⋮</b> menu (top right).','Tap <b>Add to Home screen</b> or <b>Install app</b>, then <b>Install</b>.','Open <b>WI Hours</b> from the new icon.'],
+ addAndroid:['Add WI Shooting Hours to your Home Screen',['In <b>Chrome</b>, tap the <b>⋮</b> menu (top right).','Tap <b>Add to Home screen</b> or <b>Install app</b>, then <b>Install</b>.','Open it from the new <b>WI Hours</b> icon.'],
    'Samsung Internet: tap the ☰ menu → Add page to → Home screen.'],
- addOther:['Add WI Hours to your phone',[`<b>iPhone:</b> in Safari, tap Share ${SHARE} → <b>Add to Home Screen</b>.`,'<b>Android:</b> in Chrome, tap <b>⋮</b> → <b>Add to Home screen</b>.','<b>Computer:</b> in Chrome or Edge, click the install icon at the right of the address bar.'],''],
- appBlocked:['Turn on notifications for WI Hours',['Open the <b>Settings</b> app.','Tap <b>Apps</b> → <b>WI Hours</b> → <b>Notifications</b> (older iPhones: <b>Notifications</b> → <b>WI Hours</b>).','Turn on <b>Allow Notifications</b>, then come back here.'],
+ addOther:['Add WI Shooting Hours to your phone',[`<b>iPhone:</b> in Safari, tap Share ${SHARE} → <b>Add to Home Screen</b>.`,'<b>Android:</b> in Chrome, tap <b>⋮</b> → <b>Add to Home screen</b>.','<b>Computer:</b> in Chrome or Edge, click the install icon at the right of the address bar.'],''],
+ appBlocked:['Turn on notifications for WI Shooting Hours',['Open the <b>Settings</b> app.','Tap <b>Apps</b> → <b>WI Hours</b> → <b>Notifications</b> (older iPhones: <b>Notifications</b> → <b>WI Hours</b>).','Turn on <b>Allow Notifications</b>, then come back here.'],
    'The switch turns on by itself once alerts are allowed.'],
  blocked:['Allow notifications for this site',['Tap the icon at the left of the address bar (a lock or sliders).','Tap <b>Permissions</b> or <b>Site settings</b> → <b>Notifications</b> → <b>Allow</b>.','Reload the page and tap <b>Notify me</b> again.'],
    'Installed as an app? Long-press its icon → App info → Notifications.']};
@@ -764,7 +764,7 @@ $('helpok').addEventListener('click',()=>$('help').close());
 let installEvt=null;
 // On iPhone/iPad both become App Store links (also shown in a Home Screen web app, since the app's alerts work when closed).
 const PKEY=appOffer?'wiPromoApp':'wiPromo';
-if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Hours iPhone app';$('promo').querySelector('small').textContent='Alerts work even when it’s closed';$('promogo').textContent='Get';
+if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Shooting Hours iPhone app';$('promo').querySelector('small').textContent='Alerts work even when it’s closed';$('promogo').textContent='Get';
   $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
 if(appOffer||!installed)$('addhome').hidden=false;
 try{if(seen&&!first&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}

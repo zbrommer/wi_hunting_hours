@@ -223,6 +223,31 @@ check(re.search(r"#leadbox\{[^}]*border-left:", html) and re.search(r"\.leads bu
       "#leadbox must be visibly nested (border-left) and the lead chips at least 44px tall")
 check("min early warning`" in html and "heads-up`" not in html, "the Alerts & screen summary must say 'N min early warning'")
 
+# Alerts & screen summary (QA B24): Night mode is named only when it's on ("Notify on", not "Notify on · Night mode off").
+asum = re.search(r"function alertSum\(\)\{[^\n]*\n[^\n]*\n[^\n]*", html)
+check(bool(asum) and "Night mode off" not in asum.group(0) and "'Night mode on'" in asum.group(0),
+      "alertSum must list Night mode only when it's on (QA B24)")
+# Lead chips (QA B23): the "None" column sizes to its word so the apps' wider system font can't clip it.
+check(".zones.leads{grid-template-columns:minmax(max-content," in html, "the 'None' lead chip column must size to its content (QA B23)")
+
+# Brand (owner 2026-12-01): people read "WI Shooting Hours". "WI Hours" is only the icon label / the name iPhone Settings
+# shows: the Home Screen title meta, "the new <b>WI Hours</b> icon", and Settings paths (→ WI Hours / Notifications, then WI Hours).
+BRAND_OK = (r'<meta name="apple-mobile-web-app-title" content="WI Hours">', r"new <b>WI Hours</b> icon",
+            r"→ (?:<b>)?WI Hours", r"<b>Notifications</b>, then <b>WI Hours</b>")
+for name, txt in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")),
+                  ("src/privacy.html", (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")),
+                  ("src/seo.json", (ROOT / "src" / "seo.json").read_text(encoding="utf-8")),
+                  ("src/sw.js", (ROOT / "src" / "sw.js").read_text(encoding="utf-8"))):
+    for pat in BRAND_OK:
+        txt = re.sub(pat, "", txt)
+    check("WI Hours" not in txt, f"{name}: visible 'WI Hours' outside the icon label / Settings name; say 'WI Shooting Hours'")
+for f in (ROOT / "app" / "widget").glob("*.swift"):
+    code = "\n".join(l for l in f.read_text(encoding="utf-8").splitlines() if not l.lstrip().startswith("//"))
+    lits = re.findall(r'"(?:[^"\\\n]|\\.)*"', code)
+    check(not [x for x in lits if "WI Hours" in x], f"{f.name}: a string says 'WI Hours'; say 'WI Shooting Hours'")
+man = json.loads((ROOT / "src" / "manifest.webmanifest").read_text(encoding="utf-8"))
+check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Hours", "manifest: name 'WI Shooting Hours', short_name 'WI Hours' (icon label)")
+
 # Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
 check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();setSub(sub);" in html,
       "top bar main/sub lines must be white-space:nowrap, the main line fitted (fitMain) and the sub line fitted/shortened (setSub, QA B21)")
