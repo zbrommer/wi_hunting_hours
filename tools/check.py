@@ -196,6 +196,21 @@ check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text 
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
 
+# "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
+# hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
+check('class="spotbox" id="alertcard"' in html and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,
+      "Alerts & screen needs its summary row (#alertcard.spotbox > #alertbtn[aria-controls=alertbody] + #alertsum)")
+check("$('alertcard').hidden=first;" in html, "the Alerts & screen row must show whenever a spot is saved (showFirst)")
+so = re.search(r"function setOpen\(o\)\{[^\n]*", html)
+check(bool(so) and "alert" not in so.group(0), "Change (setOpen) must not open/close the Alerts & screen card")
+check("sessionStorage.setItem('wiAlertsOpen'" in html and "localStorage.setItem('wiAlertsOpen'" not in html,
+      "the Alerts & screen open state is for the session only (sessionStorage wiAlertsOpen)")
+mh = re.search(r"#alertbtn\{min-height:(\d+)px", html)
+check(bool(mh) and int(mh.group(1)) >= 44, "the Alerts & screen button must be at least 44px tall")
+for fn in ("setAlert", "setLead", "setNight", "setWake"):
+    m = re.search(rf"function {fn}\([^\n]*", html)
+    check(bool(m) and "alertSum()" in m.group(0), f"{fn} must refresh the Alerts & screen summary (alertSum)")
+
 # Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
 check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();setSub(sub);" in html,
       "top bar main/sub lines must be white-space:nowrap, the main line fitted (fitMain) and the sub line fitted/shortened (setSub, QA B21)")

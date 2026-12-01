@@ -81,8 +81,10 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
 .zones button[aria-pressed=true] small{color:var(--spruce)}
 .zonehint{font-size:14px;color:var(--mute);margin-top:6px}
-/* "Alerts & screen" card (shown with the spot settings): Notify me, heads-up minutes, Keep screen on, Night mode */
-.setcard{margin:0 0 18px;padding:6px 14px 8px;border:2px solid var(--line);border-radius:12px;background:var(--card)}
+/* "Alerts & screen": its own collapsed summary row under "Your spot" (same .spotbox/.spot style, own open/close, open state in
+   sessionStorage wiAlertsOpen); the body holds Notify me, heads-up minutes, Keep screen on, Night mode */
+.setcard{padding:0 14px 8px}
+.spotbox+.spotbox{margin-top:-10px}#alertbtn{min-height:48px;padding:4px 14px}
 .cardh{font:700 22px/1.1 var(--cond);margin:8px 0 4px}
 .srow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 0;margin:0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:16px/1.3 var(--sans);text-align:left;cursor:pointer}
 .srow:last-child{border-bottom:0}.srow b{display:block;font-weight:600}.srow small{display:block;font-size:14px;color:var(--mute);font-weight:500}
@@ -149,7 +151,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .spotbox.open .spot{border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
 .spot .chg::after{content:"";display:inline-block;width:7px;height:7px;margin:0 2px 3px 8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .spotbox.open .spot .chg::after{transform:rotate(-135deg);margin-bottom:-1px}
-@media(prefers-reduced-motion:no-preference){.spotbox.open .controls{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
+@media(prefers-reduced-motion:no-preference){.spotbox.open .controls,.spotbox.open .setcard{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
 .spot{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;min-height:56px;padding:8px 14px;margin:0;border:0;border-radius:10px;background:none;color:var(--ink);font:16px/1.3 var(--sans);cursor:pointer}
 .spot small{display:block;font-size:13px;color:var(--mute);font-weight:500}.spot b{font-weight:600}
 .spot .chg{flex:none;color:var(--blazeInk);font-weight:600;white-space:nowrap}
@@ -259,8 +261,11 @@ html{scroll-padding-top:100px}
 </div>
 </section>
 
-<section class="setcard" id="alertcard" aria-labelledby="ach" hidden>
-  <h2 class="cardh" id="ach">Alerts &amp; screen</h2>
+<section class="spotbox" id="alertcard" aria-labelledby="ach" hidden>
+<button type="button" class="spot" id="alertbtn" aria-expanded="false" aria-controls="alertbody">
+  <span><small id="ach">Alerts &amp; screen</small><b id="alertsum"></b></span><span class="chg" id="alertchg">Change</span>
+</button>
+<div class="setcard" id="alertbody" hidden>
   <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>At legal light and when hours end</small></span><span class="tog"></span></button>
   <div id="alertopts" hidden>
     <label id="ll">Heads-up alert before legal light and before hours end</label>
@@ -269,6 +274,7 @@ html{scroll-padding-top:100px}
   </div>
   <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Hours is open</small></span><span class="tog"></span></button>
   <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
+</div>
 </section>
 
 <section class="tag" id="card" aria-live="polite">
@@ -394,11 +400,17 @@ const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.fi
 function showFirst(){
   $('spotbox').classList.toggle('first',first);$('card').classList.toggle('example',first);$('rows').classList.toggle('example',first);
   $('exlbl').hidden=!first;if(first)$('exlbl').textContent=`Example: ${exName()}. Set your spot above to see your hours.`;
-  $('alertsw').hidden=first&&!alertOn;
+  $('alertsw').hidden=first&&!alertOn;$('alertcard').hidden=first;
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
-function picked(){saveSpot();if(first){first=false;showFirst();if(!$('settings').hidden)$('alertcard').hidden=false}}
-function setOpen(o){$('alertcard').hidden=!o||first;$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
+function picked(){saveSpot();if(first){first=false;showFirst()}}
+function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
+// "Alerts & screen" row: opens only its own card; open/closed is kept for this session only (returning visitors see it closed).
+function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.toggle('open',o);$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
+// Its summary ("Notify on · 10 min heads-up · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
+function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
+  if(on('alertrow')&&lead)p.push(`${lead} min heads-up`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');
+  if(on('nightbtn')||p.length<2)p.push(`Night mode ${on('nightbtn')?'on':'off'}`);$('alertsum').textContent=p.join(' · ')}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
 let last=null;
@@ -410,9 +422,9 @@ function notify(title,body){
   const sw=navigator.serviceWorker;
   (sw?sw.getRegistration():Promise.resolve()).then(r=>r?r.showNotification(title,o):new Notification(title,o)).catch(()=>{try{new Notification(title,o)}catch(e){}});
 }
-function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}natSync()}
+function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
 // Heads-up: an extra alert this many minutes before legal light and before the end of hours (0 = off). localStorage wiLead.
-function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}natSync()}
+function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}alertSum();natSync()}
 const leadText=(i,m,L=lead)=>i?`Shooting hours end in ${L} min (${plain(m)})`:`Legal light in ${L} min (${plain(m)})`;
 const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 // iOS app (Capacitor shell, see app/): alerts are scheduled on the phone, so they fire even when the app is closed.
@@ -699,6 +711,8 @@ $('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key===
 $('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
+$('alertbtn').addEventListener('click',()=>setAlertsOpen($('alertbody').hidden));
+try{setAlertsOpen(sessionStorage.getItem('wiAlertsOpen')==='1')}catch(e){setAlertsOpen(false)}
 {const w=wantAlert;setAlert(alertOn&&(!('Notification' in window)||Notification.permission==='granted'));if(w){wantAlert=true;try{localStorage.setItem('wiAlert','want')}catch(e){}}}
 // User asked for alerts but they were blocked: turn on as soon as they're allowed (checked on launch and when the app comes back to the front).
 async function recheck(){
@@ -733,9 +747,9 @@ $('share').addEventListener('click',()=>{
 let night=false,wantWake=false,lock=null;
 try{night=localStorage.getItem('wiNight')==='1';wantWake=localStorage.getItem('wiWake')==='1'}catch(e){}
 const theme=document.querySelector('meta[name=theme-color]'),themeDay=theme.content;
-function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}}
+function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}alertSum()}
 async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
-function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
+function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}alertSum();if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
 $('nightbtn').addEventListener('click',()=>setNight(!night));
 $('wakebtn').addEventListener('click',()=>setWake(!wantWake));
 if('wakeLock' in navigator){$('wakebtn').hidden=false;setWake(wantWake);document.addEventListener('visibilitychange',wake)}
