@@ -124,7 +124,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .night .topbar,.night .topbar.on{background:#120100;color:var(--ink);border-bottom-color:var(--blaze)}
 .night .topbar.on{background:#3a0802}
 .night .sw,.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
-.night .topbar.on .sw{border-color:var(--line);background:none}.night .topbar.on .sw .knob{background:rgba(255,255,255,.2)}.night .topbar.on .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
+.night .topbar.on .sw{color:var(--ink);border-color:var(--line);background:none}.night .topbar.on .sw .knob{background:rgba(255,255,255,.2)}.night .topbar.on .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after,.night .topbar.on .sw[aria-checked=true] .knob::after{background:#000}
 .night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
 .night .bar .win{background:#b4250f}.night .bar .goose{background:repeating-linear-gradient(135deg,#b4250f 0 5px,transparent 5px 10px)}.night tr.sel td{background:#1c0300}
 .night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
@@ -396,7 +396,7 @@ function tick(){
   else if(s<c*60){on=true;main=`Legal · closes in ${clock(c*60-s)}`}
   else{const n=get(addDays(now.iso,1));
     if(n){let left=86400-s+n[0]*60;left-=(chiOff(new Date(Date.now()+left*1000))-chiOff(new Date()))*3600;
-      main=`Closed · opens in ${clock(left)}`;sub=`Tomorrow opens ${plain(n[0])} · ${where}`}
+      main=`Closed · opens in ${clock(left)}`;sub=`Tomorrow opens ${plain(n[0])} · ${where}${teal(addDays(now.iso,1))?` · Early teal from ${plain(n[0]+30)}`:''}`}
     else{main='Closed for today';sub=`Ended at ${plain(c)} · ${where}`}}
   tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
@@ -421,7 +421,9 @@ function render(){
   const td=chi().iso;if(td!==dayNow){if($('date').value===clampIso(dayNow))$('date').value=clampIso(td);dayNow=td}
   const now=chi();
   {const tt=get(now.iso),tm=addDays(now.iso,1);
-    if(pinned!==now.iso&&$('date').value===now.iso&&tt&&now.sec>=tt[1]*60&&get(tm)){$('date').value=tm;rolled=now.iso}}
+    if(pinned!==now.iso&&$('date').value===now.iso&&tt&&now.sec>=tt[1]*60&&get(tm)){$('date').value=tm;rolled=now.iso}
+    // Rolled by itself, but the spot changed and today's close is still ahead: back to today.
+    else if(rolled===now.iso&&$('date').value===tm&&tt&&now.sec<tt[1]*60){$('date').value=now.iso;rolled=''}}
   const iso=$('date').value||clampIso(td);
   const t=get(iso);if(!t)return;
   const [o,c]=t,tl=teal(iso);

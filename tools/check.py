@@ -150,6 +150,16 @@ if nm:
     check(ratio("#000000", tok["blaze"]) >= 4.5, "night: black text on --blaze is under 4.5:1")
     win = re.search(r"\.night \.bar \.win\{background:(#[0-9a-f]{6})\}", html)
     check(bool(win) and ratio(win.group(1), "#120100") >= 3, "night legal window on the day bar is under 3:1")
+    # Night + legal top bar: its text and the Notify me label must be readable, and the knob dot dark.
+    tbo = re.search(r"\.night \.topbar\.on\{background:(#[0-9a-f]{6})\}", html)
+    tsw = re.search(r"\.night \.topbar\.on \.sw\{color:var\(--(\w+)\)", html)
+    check(bool(tbo and tsw), "night legal top bar rules (.night .topbar.on / .sw color) not found")
+    if tbo and tsw:
+        for what, k in (("text", "ink"), ("Notify me label", tsw.group(1))):
+            r = ratio(tok[k], tbo.group(1))
+            check(r >= 4.5, f"night legal top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
+    check(".night .topbar.on .sw[aria-checked=true] .knob::after{background:#000}" in html,
+          "night legal top bar: the switch knob dot isn't dark")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
 # JavaScript must at least parse (needs Node; GitHub runners have it).
