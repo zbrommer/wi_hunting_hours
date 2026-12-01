@@ -1,5 +1,7 @@
 {
   "_note": "Search/share copy, filled into src/template.html by build.py. {year} = newest DNR chart year, {next} and {next2} = the two estimated years after it. Plain text only (build.py escapes it). FAQ entries are shown on the page AND sent as FAQPage JSON-LD, so they always match. tools/check.py enforces title <= 60 and description <= 155 characters.",
+  "_note_operating_system": "JSON-LD WebApplication operatingSystem. Add \", Android\" only once the Play app is live (company rule: don't advertise the store apps until both are live; tools/check.py rejects Android until then).",
+  "operating_system": "Any (web browser), iOS",
   "title": "Wisconsin Shooting Hours Today: Deer, Duck & Turkey by Zone",
   "description": "Today's legal shooting hours for your Wisconsin zone, from the DNR charts: deer, bear, small game, turkey and waterfowl. Live countdown and alerts. Free.",
   "h1": "Wisconsin shooting hours today",

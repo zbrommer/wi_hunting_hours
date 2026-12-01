@@ -24,7 +24,7 @@ def fill_seo(t: str, year: int) -> str:
     esc = lambda x: html.escape(x, quote=True)
     ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
-           "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any (web browser), iOS, Android",
+           "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": s["operating_system"],
            "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
            "image": SITE + "icons/icon-512.png", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
     faq = {"@context": "https://schema.org", "@type": "FAQPage",

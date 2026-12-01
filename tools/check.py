@@ -188,6 +188,8 @@ for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', h
         check(False, f"JSON-LD doesn't parse: {e}")
 app = ld.get("WebApplication", {})
 check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {}).get("price") == "0" and app.get("name"), "WebApplication JSON-LD missing or incomplete")
+# Don't name the Android app before the Play app is live (both store apps live first). Drop this check then.
+check("android" not in app.get("operatingSystem", "android").lower(), f"JSON-LD operatingSystem names Android before the Play app is live: {app.get('operatingSystem')!r}")
 faq = ld.get("FAQPage", {}).get("mainEntity", [])
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
