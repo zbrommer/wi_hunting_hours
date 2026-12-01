@@ -133,7 +133,10 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .topbar.on .sw{color:var(--spruce);border-color:rgba(19,32,27,.45);background:rgba(19,32,27,.08)}.topbar.on .sw .knob{background:rgba(19,32,27,.35)}.topbar.on .sw[aria-checked=true] .knob{background:var(--spruce)}.topbar.on .sw[aria-checked=true] .knob::after{background:#fff}
 .tb-in{max-width:720px;margin:0 auto;padding:8px max(4vw,16px);display:flex;align-items:center;gap:12px}
 .tb-text{flex:1}
-#tbmain{display:block;font:700 clamp(26px,7.5vw,34px)/1.15 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+#tbmain{display:block;font:700 clamp(24px,7.5vw,32px)/1.05 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
+/* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
+.topbar.ask .tb-text{cursor:pointer}
+html{scroll-padding-top:88px}
 #tbsub,#tbnote{display:block;font-size:14px;font-weight:500;opacity:.92}#tbnote{font-weight:600;opacity:1}
 .sw{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;min-height:56px;padding:6px 8px;border:2px solid rgba(255,255,255,.4);border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font:600 13px/1.1 Barlow,sans-serif;cursor:pointer;white-space:nowrap}
 .sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.35)}
@@ -285,6 +288,8 @@ let first=!saved;
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
 const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
+// Top-bar countdown: "11 h 32 m" while an hour or more away, h:mm:ss style only in the last hour.
+const left=s=>s>=3600?`${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} m`:clock(s);
 const clock=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(ss).padStart(2,'0')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
@@ -314,7 +319,7 @@ function showFirst(){
   $('alertsw').hidden=first&&!alertOn;
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
-function picked(){saveSpot();if(first){first=false;showFirst()}}
+function picked(){saveSpot();if(first){first=false;showFirst();if(!$('settings').hidden)$('alertcard').hidden=false}}
 function setOpen(o){$('alertcard').hidden=!o||first;$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
@@ -433,20 +438,24 @@ function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;return}
   tb.hidden=false;
-  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`;
-  let main,sub=`Today ${plain(o)} – ${plain(c)} · ${where}${teal(now.iso)?` · Early teal from ${plain(o+30)}`:''}`,on=false;
-  if(s<o*60){main=`Opens in ${clock(o*60-s)}`}
-  else if(s<c*60){on=true;main=`Legal · closes in ${clock(c*60-s)}`}
+  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,tl=teal(now.iso)?` · Early teal from ${plain(o+30)}`:'';
+  // One short status line plus a sub-line; the spot itself is in "Your spot" just below, so it isn't repeated here.
+  let main,sub,on=false;
+  if(s<o*60){main=`Opens in ${left(o*60-s)}`;sub=`Today at ${plain(o)}${tl}`}
+  else if(s<c*60){on=true;main=`Legal · ${left(c*60-s)} left`;sub=`Closes at ${plain(c)}${s<(o+30)*60?tl:''}`}
   else{const n=get(addDays(now.iso,1));
-    if(n){let left=86400-s+n[0]*60;left-=(chiOff(new Date(Date.now()+left*1000))-chiOff(new Date()))*3600;
-      main=`Closed · opens in ${clock(left)}`;sub=`Tomorrow opens ${plain(n[0])} · ${where}${teal(addDays(now.iso,1))?` · Early teal from ${plain(n[0]+30)}`:''}`}
-    else{main='Closed for today';sub=`Ended at ${plain(c)} · ${where}`}}
-  if(first)sub=`Example: ${exName()} · set your spot below`;
+    if(n){let l=86400-s+n[0]*60;l-=(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
+      main=`Opens in ${left(l)}`;sub=`Tomorrow at ${plain(n[0])}${teal(addDays(now.iso,1))?` · Early teal from ${plain(n[0]+30)}`:''}`}
+    else{main='Closed for today';sub=`Ended at ${plain(c)}`}}
+  // First visit: ask, rather than count down the example spot as if it were the visitor's.
+  if(first){main='Where are you hunting?';sub='Pick your spot to see legal light';on=false}
+  tb.classList.toggle('ask',first);const tx=tb.querySelector('.tb-text');
+  if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
   tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
   // phase = how many have passed; on a step up, alert for the latest one passed (skipped if over 10 min late).
   const pts=[o-lead,o,c-lead,c],phase=pts.filter(m=>s>=m*60).length,key=now.iso+kind+region+zone+'|'+lead;
-  if(alertOn&&!NATIVE&&last&&last.key===key&&phase>last.phase){
+  if(alertOn&&!NATIVE&&!first&&last&&last.key===key&&phase>last.phase){
     const at=pts[phase-1]*60;
     if(s-at<600){[()=>notify(leadText(0,o),where),()=>notify('Legal shooting light',`${where}. Closes ${plain(c)}.`),
                   ()=>notify(leadText(1,c),where),()=>notify('Shooting hours have ended',`${where}. Ended ${plain(c)}.`)][phase-1]()}}
@@ -528,7 +537,7 @@ function choose(name,county,lat,lon,exact,acc){
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
-     exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, pick that zone below.</span>`)+
+     exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, open Adjust area or zone below.</span>`)+
     (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'')+miniMap(lat,lon);
   $('sugg').innerHTML='';renderZones();render();
 }
@@ -536,7 +545,7 @@ function suggest(){
   const raw=$('q').value.trim(),f=$('found');
   const m=raw.match(/^(-?\d{2}(?:\.\d+)?)\s*[, ]\s*(-?\d{2}(?:\.\d+)?)$/);
   if(m){let a=+m[1],b=+m[2];if(Math.abs(a)>Math.abs(b))[a,b]=[b,a];const lat=Math.abs(a),lon=Math.abs(b);
-    if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin.';return}
+    if(!inWI(lat,lon)){$('sugg').innerHTML='';f.textContent='Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
   const q=norm(raw);if(q.length<2){$('sugg').innerHTML='';return}
@@ -574,6 +583,10 @@ $('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().is
 // Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
 function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind)}catch(e){}}
 $('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(!o)saveSpot();setOpen(o)});
+// First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
+function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
+$('topbar').querySelector('.tb-text').addEventListener('click',askSpot);
+$('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();askSpot()}});
 $('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
@@ -626,7 +639,7 @@ const PKEY=appOffer?'wiPromoApp':'wiPromo';
 if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Hours iPhone app';$('promo').querySelector('small').textContent='Alerts work even when it’s closed';$('promogo').textContent='Get';
   $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
 if(appOffer||!installed)$('addhome').hidden=false;
-try{if(seen&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
+try{if(seen&&!first&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
 $('promox').addEventListener('click',()=>{$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});

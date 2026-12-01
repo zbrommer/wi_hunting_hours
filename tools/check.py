@@ -162,6 +162,10 @@ if nm:
           "night legal top bar: the switch knob dot isn't dark")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
+# First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
+check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
+check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
+
 # Every element the script looks up with $('id') must exist in the page.
 ids = set(re.findall(r'\bid="([\w-]+)"', html))
 missing = sorted(set(re.findall(r"\$\('([\w-]+)'\)", html)) - ids)
