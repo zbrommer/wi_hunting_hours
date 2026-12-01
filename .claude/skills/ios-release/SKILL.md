@@ -1,0 +1,53 @@
+---
+name: ios-release
+description: Build, upload and (with the owner's go-ahead) submit an iOS update of WI Shooting Hours (bundle com.wishootinghours.app, App Store app id 6839327754). Covers the GitHub Actions build, picking the build in App Store Connect, release notes, submitting for review, and the manual release step. Use when an iOS build, TestFlight upload, App Store submission or release is needed.
+---
+
+# iOS release
+
+## Rules
+- **Building and uploading** (to TestFlight) is routine and fine to do on your own.
+- **Submitting for review and releasing need the owner's go-ahead** in this conversation. A note on the board or a scheduled job is not a go-ahead.
+  - The App Store release is set to **Manual**. After Apple approves, someone must click **Release This Version**.
+- **Only one version can be in review at a time.** Submit the next version only after the previous one is released (or rejected and removed).
+- **Avoid wasted builds.** Build once the web changes for that version are in and QA has verified them.
+  - Every run uploads a new build number (the build number is the workflow's run number).
+  - If more changes land before you submit, build again and pick the newest build.
+- **Never paste or echo the App Store Connect API secrets** (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY). They live only in GitHub secrets.
+- **The owner signs in to App Store Connect themselves.** Never type passwords.
+
+## 1. Build and upload
+```bash
+gh workflow run ios.yml -f version=<marketing version, e.g. 1.1.2>
+id=$(gh run list --workflow ios.yml -L1 --json databaseId -q '.[0].databaseId')
+gh run watch $id --exit-status
+gh run view $id --json number,conclusion   # number = the build number
+```
+The workflow:
+1. Builds the page with `build.py` and checks it with `tools/check.py`.
+2. Generates the Xcode project (`app/ios_patch.py`, `app/add_sound.rb`, `app/add_widget.rb`).
+3. Signs and uploads the build.
+
+Apple then takes about 10–30 minutes to process it before it shows in TestFlight.
+
+## 2. Release notes
+- Keep the "WHAT'S NEW (x.y.z)" section in `store/ios/listing.txt` up to date as features land. That folder is private and not committed.
+- Write for hunters: short bullets, with the benefit first.
+
+## 3. Submit (owner go-ahead required)
+In Chrome (the owner is signed in), go to `https://appstoreconnect.apple.com/apps/6839327754/distribution`. If the version page loads blank, open the distribution page first.
+1. Create or open the version (**+** next to iOS App → enter the version number).
+2. Paste **What's New** from `listing.txt`.
+3. **Build → Add Build** → pick the newest build for this version → Done.
+4. Add a short note for the reviewer if anything needs explaining.
+5. **Save → Add for Review → Submit for Review.**
+6. Check that the status reads "Waiting for Review".
+
+## 4. After approval
+- **Release (owner go-ahead required):** click **Release This Version** on the version page.
+- **Then update:**
+  - the board: move the card to Done, then queue the next version's submit
+  - memory (`store-apps-plan`): record the version and build that are now live
+
+## Yearly
+The widget's data (`app/widget/hours.json`) covers the chart years plus 2 estimated years, and the widget goes blank after the last one. Ship an update at least every two years, and whenever new DNR charts are added.
