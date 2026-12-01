@@ -100,12 +100,17 @@ func durationWords(_ seconds: TimeInterval) -> String {
     return (s >= 60 ? hmWords : secWords).string(from: s) ?? ""
 }
 
-/// What VoiceOver says for a countdown to `target`: on the phone a live relative time ("1 hr, 7 min", read as
-/// hours and minutes) that stays right however long after the render it's read; fixed words in the frozen previews.
-func spokenLeft(_ target: Date, frozen: Date?) -> Text {
-    if let f = frozen { return Text(durationWords(target.timeIntervalSince(f))) }
-    return Text(target, style: .relative)
+/// What VoiceOver says for a countdown to `target` in the frozen CI previews ("1 hour, 7 minutes").
+/// On the phone there is no custom label: a relative-date Text as an accessibility label made
+/// WidgetKit drop every real entry and leave the widgets on the redacted placeholder (build 281, board q9), so
+/// VoiceOver reads the live timer itself, as in 1.1.2. Accessibility labels in widget / Live Activity views must be
+/// plain strings.
+func spokenLeft(_ target: Date, frozen: Date) -> String {
+    durationWords(target.timeIntervalSince(frozen))
 }
+
+/// A spoken phase line without its trailing ", in" (used where no countdown follows it).
+func withoutIn(_ s: String) -> String { s.hasSuffix(", in") ? String(s.dropLast(4)) : s }
 
 /// a...b, never inverted (an inverted ClosedRange traps).
 func span(_ a: Date, _ b: Date) -> ClosedRange<Date> { a...max(a, b) }
@@ -142,8 +147,8 @@ struct Countdown: View {
                 .accessibilityLabel(spokenLeft(range.upperBound, frozen: f))
         } else {
             // VoiceOver gets words, not the digits ("1 hour, 7 minutes").
+            // No accessibilityLabel here: see spokenLeft (q9). VoiceOver reads the live timer.
             Text(timerInterval: range, countsDown: true).monospacedDigit()
-                .accessibilityLabel(spokenLeft(range.upperBound, frozen: nil))
         }
     }
 }
@@ -487,8 +492,9 @@ struct IslandMinimal: View {
         }
         .frame(width: 24, height: 24)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(phase == .closed ? Text(s.spoken(phase))
-                            : Text(s.spoken(phase) + " ") + spokenLeft(s.target(phase), frozen: frozen))
+        .accessibilityLabel(phase == .closed ? s.spoken(phase)
+                            : frozen.map { s.spoken(phase) + " " + spokenLeft(s.target(phase), frozen: $0) }
+                                ?? withoutIn(s.spoken(phase)))
     }
 }
 

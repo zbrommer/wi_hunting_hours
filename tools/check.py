@@ -414,9 +414,17 @@ check(calls and all(c.startswith("min(dts, TypeCap.") for c in calls),
       "scaledFont calls must pass min(dts, TypeCap.x): a view's own dynamicTypeSize is read before its cap")
 for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact"):
     check(f".dynamicTypeSize(...{cap})" in views, f"HuntViews.swift: apply .dynamicTypeSize(...{cap})")
+wv0 = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 cd = re.search(r"struct Countdown: View \{.*?\n\}\n", views, re.S)
-check(bool(cd) and cd.group(0).count(".accessibilityLabel(spokenLeft(") == 2,
-      "Countdown must give VoiceOver words (spokenLeft), live and frozen")
+check(bool(cd) and cd.group(0).count(".accessibilityLabel(spokenLeft(") == 1,
+      "Countdown gives VoiceOver words (spokenLeft) only in the frozen previews; on the phone the timer reads itself")
+# q9: a date-styled Text (style: .relative / .timer / timerInterval) as an accessibility label left every widget
+# family on the redacted placeholder in build 281. Widget / Live Activity accessibility labels are plain strings.
+labels = re.findall(r"\.accessibilityLabel\((.*?)\)\n", views + wv0, re.S)
+check(labels and not any(re.search(r"Text\(|style:|timerInterval", a) for a in labels),
+      "widget views: accessibilityLabel takes plain strings only (no Text / date styles; board q9)")
+check("style: .relative" not in views and "spokenLeft(range.upperBound, frozen: nil)" not in views,
+      "widget views: no Text(date, style: .relative) (it went into accessibility labels; board q9)")
 wv = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 check("showsWidgetContainerBackground" in wv and "widgetRenderingMode" in wv and "look: look" in wv,
       "WIHoursView must pass the widget look (container background shown / rendering mode) to WidgetFaceView")
