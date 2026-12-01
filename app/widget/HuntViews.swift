@@ -61,8 +61,16 @@ struct Countdown: View {
     let range: ClosedRange<Date>
     @Environment(\.frozenNow) private var frozen
     var body: some View {
-        Text(timerInterval: range, pauseTime: frozen, countsDown: true)
-            .monospacedDigit()
+        if let f = frozen {
+            // Preview only: the time left at `f`, in the timer's own h:mm:ss / m:ss format
+            // (pauseTime shows the time elapsed instead, so it can't be used for this).
+            let left = Int(max(0, range.upperBound.timeIntervalSince(max(f, range.lowerBound))).rounded())
+            Text(left >= 3600 ? String(format: "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60)
+                              : String(format: "%d:%02d", left / 60, left % 60))
+                .monospacedDigit()
+        } else {
+            Text(timerInterval: range, countsDown: true).monospacedDigit()
+        }
     }
 }
 
@@ -183,7 +191,7 @@ extension HuntAttributes.ContentState {
 /// Places each label centered under its anchor (a fraction of the width), kept inside the row and apart.
 struct AnchorRow: Layout {
     var anchors: [CGFloat]
-    var gap: CGFloat = 6
+    var gap: CGFloat = 10
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         CGSize(width: proposal.width ?? 300,
                height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0)

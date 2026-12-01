@@ -180,6 +180,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         let host = UIHostingController(rootView: root)
         host.overrideUserInterfaceStyle = dark ? .dark : .light
         host.view.backgroundColor = .clear
+        host.safeAreaRegions = []  // draw from the top-left corner, not below the status bar
         let size = host.sizeThatFits(in: CGSize(width: 1000, height: 1000))
         host.view.frame = CGRect(origin: CGPoint(x: 0, y: 0), size: size)
         w.rootViewController!.addChild(host)
@@ -189,6 +190,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         try? await Task.sleep(nanoseconds: 400_000_000)
         let fmt = UIGraphicsImageRendererFormat()
         fmt.scale = 3
+        fmt.preferredRange = .standard  // sRGB PNGs, so colors read true in any viewer
         let img = UIGraphicsImageRenderer(bounds: host.view.bounds, format: fmt).image { _ in
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
