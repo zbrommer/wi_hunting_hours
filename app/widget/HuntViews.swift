@@ -623,7 +623,7 @@ struct WidgetFaceView: View {
                     }
                 }
                 if let t = m.target {
-                    Countdown(range: span(m.date, t)).font(scaledFont(26, .title, dts, weight: .bold, design: .rounded))
+                    Countdown(range: span(m.date, t)).font(scaledFont(26, .title1, dts, weight: .bold, design: .rounded))
                         .lineLimit(1).minimumScaleFactor(0.7)
                 } else {
                     Text(m.line).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
