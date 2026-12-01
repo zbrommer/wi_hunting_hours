@@ -148,7 +148,13 @@ struct Provider: AppIntentTimelineProvider {
 
 struct WIHoursView: View {
     @Environment(\.widgetFamily) var family
+    @Environment(\.showsWidgetContainerBackground) var showsBackground  // false in StandBy / iPad Lock Screen
+    @Environment(\.widgetRenderingMode) var renderingMode                // .accented on tinted / clear Home Screens
     let entry: Entry
+
+    var look: WidgetLook {
+        renderingMode != .fullColor ? .tinted : showsBackground ? .filled : .bare
+    }
 
     var face: WidgetFace {
         switch family {
@@ -160,7 +166,7 @@ struct WIHoursView: View {
     }
 
     var body: some View {
-        WidgetFaceView(face: face, m: entry.status).containerBackground(for: .widget) { background }
+        WidgetFaceView(face: face, m: entry.status, look: look).containerBackground(for: .widget) { background }
     }
 
     @ViewBuilder var background: some View {

@@ -278,6 +278,7 @@ html{scroll-padding-top:100px}
     <div class="zonehint" id="alertnote"></div>
   </div>
   <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Shooting Hours is open</small></span><span class="tog"></span></button>
+  <button type="button" class="srow" id="livebtn" aria-pressed="true" hidden><span><b>Lock Screen countdown</b><small>Today’s hours on the Lock Screen and Dynamic Island</small></span><span class="tog"></span></button>
   <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
 </div>
 </section>
@@ -407,7 +408,7 @@ function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open'
 function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.toggle('open',o);$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
 // Its summary ("Notify on · 10 min early warning · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
 function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
-  if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');
+  if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');if(on('livebtn')&&!$('livebtn').hidden)p.push('Lock Screen countdown');
   if(on('nightbtn'))p.push('Night mode on');$('alertsum').textContent=p.join(' · ')}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
@@ -498,10 +499,12 @@ function natSync(){
 }
 // iOS app: Lock Screen / Dynamic Island banner (Live Activity, app/widget/LiveHunt.swift) for today's hours,
 // or tomorrow's once today's have ended (if legal light is within 12 hours). iOS only lets the app start it
-// while open and ends it after ~8 hours, so it's restarted whenever the app comes to the front.
-let liveKey='';
+// while open and ends it after ~8 hours, so it's offered again whenever the app comes to the front (force);
+// LiveHunt.start keeps the running one (no flicker) unless the window/spot changed or it's over 6 hours old.
+// The "Lock Screen countdown" switch (localStorage wiLive, on unless set to '0') turns it off and ends it.
+let liveKey='',liveOn=true;try{liveOn=localStorage.getItem('wiLive')!=='0'}catch(e){}
 function liveSync(force){
-  if(!NATIVE||first)return;// no Lock Screen banner for the first-visit example spot
+  if(!NATIVE||first||!liveOn)return;// no Lock Screen banner for the first-visit example spot, or when switched off
   const now=chi(),nowMs=Date.now();let iso=now.iso,t=get(iso);
   if(t&&now.sec>=t[1]*60){iso=addDays(now.iso,1);t=get(iso)}
   const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
@@ -523,10 +526,10 @@ function liveSync(force){
   Promise.race([call,late]).then(r=>{
     if(r?.ok)return liveNote('');
     liveKey='';
-    liveNote(r?.why==='off'?'Lock Screen banner is off. To see the countdown there, turn on Settings → WI Hours → Live Activities.'
-      :r?.why==='ios'?'The Lock Screen banner needs iOS 17 or newer.'
-      :r?.why==='past'?'':'Lock Screen banner couldn’t start: '+(r?.why||'unknown error'));
-  },e=>{liveKey='';liveNote('Lock Screen banner couldn’t start: '+(e?.message||e))});
+    liveNote(r?.why==='off'?'Live Activities are off for this app. To see the Lock Screen countdown, turn on Settings → WI Hours → Live Activities.'
+      :r?.why==='ios'?'The Lock Screen countdown needs iOS 17 or newer.'
+      :r?.why==='past'?'':'Lock Screen countdown couldn’t start: '+(r?.why||'unknown error'));
+  },e=>{liveKey='';liveNote('Lock Screen countdown couldn’t start: '+(e?.message||e))});
 }
 // Top bar main line: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
 // digits are tabular, so a ticking countdown keeps its width).
@@ -756,6 +759,11 @@ function setNight(on){night=on;document.documentElement.classList.toggle('night'
 async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
 function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}alertSum();if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
 $('nightbtn').addEventListener('click',()=>setNight(!night));
+// Lock Screen countdown (iOS app only): off ends the banner now; on starts it again.
+function setLive(on){liveOn=on;$('livebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiLive',on?'1':'0')}catch(e){}alertSum();
+  liveKey='';if(!NATIVE)return;if(on)liveSync(true);else{liveNote('');CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}}
+$('livebtn').addEventListener('click',()=>setLive(!liveOn));
+if(NATIVE){$('livebtn').hidden=false;$('livebtn').setAttribute('aria-pressed',liveOn);alertSum()}
 $('wakebtn').addEventListener('click',()=>setWake(!wantWake));
 if('wakeLock' in navigator){$('wakebtn').hidden=false;setWake(wantWake);document.addEventListener('visibilitychange',wake)}
 setNight(night);

@@ -207,7 +207,7 @@ check("sessionStorage.setItem('wiAlertsOpen'" in html and "localStorage.setItem(
       "the Alerts & screen open state is for the session only (sessionStorage wiAlertsOpen)")
 mh = re.search(r"#alertbtn\{min-height:(\d+)px", html)
 check(bool(mh) and int(mh.group(1)) >= 44, "the Alerts & screen button must be at least 44px tall")
-for fn in ("setAlert", "setLead", "setNight", "setWake"):
+for fn in ("setAlert", "setLead", "setNight", "setWake", "setLive"):
     m = re.search(rf"function {fn}\([^\n]*", html)
     check(bool(m) and "alertSum()" in m.group(0), f"{fn} must refresh the Alerts & screen summary (alertSum)")
 
@@ -322,6 +322,33 @@ for f in (ROOT / "app" / "widget").glob("*.swift"):
         check(f.name in preview, f"widget-preview.yml doesn't compile {f.name}")
 views = (ROOT / "app" / "widget" / "HuntViews.swift").read_text(encoding="utf-8")
 check(len(re.findall(r'"WI (?:Shooting )?Hours"', views)) == 1, "HuntViews.swift: put the brand name only in Brand.name")
+
+# Lock Screen countdown switch (iOS app only): hidden on the web/Android, off (wiLive '0') skips liveSync and ends the
+# banner, and LiveHunt.start keeps a running banner for the same window instead of ending + restarting it every open.
+check('id="livebtn" aria-pressed="true" hidden>' in html and "if(NATIVE){$('livebtn').hidden=false;" in html,
+      "the Lock Screen countdown switch (#livebtn) must be hidden except in the iOS app")
+check("if(!NATIVE||first||!liveOn)return;" in html and "localStorage.getItem('wiLive')!=='0'" in html,
+      "liveSync must do nothing while the Lock Screen countdown switch is off (wiLive)")
+sl = re.search(r"function setLive\(on\)\{[^\n]*\n[^\n]*\n", html)
+check(bool(sl) and "nativePromise('LiveHunt','stop'" in sl.group(0), "turning the Lock Screen countdown off must end the banner (LiveHunt.stop)")
+st = re.search(r"@objc func start\(.*?\n    \}\n", live, re.S)
+check(bool(st) and "Self.same(" in st.group(0) and "Self.maxAge" in st.group(0)
+      and st.group(0).index("Self.same(") < st.group(0).index("await Self.endAll()"),
+      "LiveHunt.start must keep a running banner for the same window (same/maxAge) before ending and restarting it")
+
+# Widgets / banner / island (i2, i3): text scales with Dynamic Type (text styles or scaledFont, never a bare
+# .system(size:)), each surface caps it, countdowns speak words, and the Home small widget adapts when iOS drops its
+# background (StandBy) or tints it.
+check(views.count(".system(size:") == 1 and "func scaledFont(" in views,
+      "HuntViews.swift: use text styles or scaledFont(...) instead of .system(size:) so text follows Dynamic Type")
+for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact"):
+    check(f".dynamicTypeSize(...{cap})" in views, f"HuntViews.swift: apply .dynamicTypeSize(...{cap})")
+cd = re.search(r"struct Countdown: View \{.*?\n\}\n", views, re.S)
+check(bool(cd) and cd.group(0).count(".accessibilityLabel(spokenLeft(") == 2,
+      "Countdown must give VoiceOver words (spokenLeft), live and frozen")
+wv = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
+check("showsWidgetContainerBackground" in wv and "widgetRenderingMode" in wv and "look: look" in wv,
+      "WIHoursView must pass the widget look (container background shown / rendering mode) to WidgetFaceView")
 
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")

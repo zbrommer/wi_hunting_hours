@@ -4,6 +4,7 @@
 // Only timer views move without the app: Countdown (Text(timerInterval:)), TimerBar and Ring
 // (ProgressView(timerInterval:)). Everything else is drawn once per render.
 import SwiftUI
+import UIKit
 import WidgetKit
 
 // MARK: - Brand and colors
@@ -35,6 +36,70 @@ func clock(_ d: Date) -> String { clockFmt.string(from: d) }        // "6:49 AM"
 func shortClock(_ d: Date) -> String { String(clock(d).dropLast(3)) }  // "6:49"
 func ampm(_ d: Date) -> String { String(clock(d).suffix(2)) }          // "AM"
 func weekday(_ d: Date) -> String { dayFmt.string(from: d) }           // "Tue"
+
+// MARK: - Dynamic Type
+// Text uses text styles where one has the same default size (.footnote 13, .subheadline 15, .title2 22 ...), else
+// scaledFont, so everything grows with the reader's text size. Each surface caps the size where its fixed space
+// would clip (TypeCap).
+
+enum TypeCap {
+    static let banner = DynamicTypeSize.xxLarge          // Lock Screen banner: iOS gives it at most 160 pt of height
+    static let widget = DynamicTypeSize.xxLarge          // Home small and Lock Screen widgets: fixed size
+    static let island = DynamicTypeSize.xLarge           // expanded Dynamic Island
+    static let compact = DynamicTypeSize.large           // compact / minimal island: a fixed slot beside the camera
+}
+
+/// A system font of `size` points at the default text size that scales with Dynamic Type like `style`
+/// (for sizes no text style has: 14, 19, 26, 40). Pass the view's @Environment(\.dynamicTypeSize).
+func scaledFont(_ size: CGFloat, _ style: UIFont.TextStyle, _ dts: DynamicTypeSize,
+                weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+    let traits = UITraitCollection(preferredContentSizeCategory: contentSize(dts))
+    return .system(size: UIFontMetrics(forTextStyle: style).scaledValue(for: size, compatibleWith: traits),
+                   weight: weight, design: design)
+}
+
+private func contentSize(_ d: DynamicTypeSize) -> UIContentSizeCategory {
+    switch d {
+    case .xSmall: return .extraSmall
+    case .small: return .small
+    case .medium: return .medium
+    case .large: return .large
+    case .xLarge: return .extraLarge
+    case .xxLarge: return .extraExtraLarge
+    case .xxxLarge: return .extraExtraExtraLarge
+    case .accessibility1: return .accessibilityMedium
+    case .accessibility2: return .accessibilityLarge
+    case .accessibility3: return .accessibilityExtraLarge
+    case .accessibility4: return .accessibilityExtraExtraLarge
+    case .accessibility5: return .accessibilityExtraExtraExtraLarge
+    @unknown default: return .large
+    }
+}
+
+// MARK: - Spoken durations ("1 hour, 7 minutes", never "1:07:23")
+
+private let wordsFmt: DateComponentsFormatter = {
+    let f = DateComponentsFormatter()
+    f.unitsStyle = .full
+    var cal = Calendar(identifier: .gregorian)
+    cal.locale = Locale(identifier: "en_US")
+    f.calendar = cal
+    return f
+}()
+
+/// "1 hour, 7 minutes" / "45 seconds".
+func durationWords(_ seconds: TimeInterval) -> String {
+    let s = max(0, seconds.rounded())
+    wordsFmt.allowedUnits = s >= 60 ? [.hour, .minute] : [.second]
+    return wordsFmt.string(from: s) ?? ""
+}
+
+/// What VoiceOver says for a countdown to `target`: on the phone a live relative time ("1 hr, 7 min", read as
+/// hours and minutes) that stays right however long after the render it's read; fixed words in the frozen previews.
+func spokenLeft(_ target: Date, frozen: Date?) -> Text {
+    if let f = frozen { return Text(durationWords(target.timeIntervalSince(f))) }
+    return Text(target, style: .relative)
+}
 
 /// a...b, never inverted (an inverted ClosedRange traps).
 func span(_ a: Date, _ b: Date) -> ClosedRange<Date> { a...max(a, b) }
@@ -68,8 +133,11 @@ struct Countdown: View {
             Text(left >= 3600 ? String(format: "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60)
                               : String(format: "%d:%02d", left / 60, left % 60))
                 .monospacedDigit()
+                .accessibilityLabel(spokenLeft(range.upperBound, frozen: f))
         } else {
+            // VoiceOver gets words, not the digits ("1 hour, 7 minutes").
             Text(timerInterval: range, countsDown: true).monospacedDigit()
+                .accessibilityLabel(spokenLeft(range.upperBound, frozen: nil))
         }
     }
 }
@@ -278,7 +346,7 @@ struct StepTrack: View {
                 Text(items[i].1).foregroundStyle(items[i].2).lineLimit(1).fixedSize()
             }
         }
-        .font(.system(size: 12, weight: .semibold).monospacedDigit())
+        .font(.caption.weight(.semibold).monospacedDigit())
     }
 }
 
@@ -290,6 +358,7 @@ struct BannerView: View {
     let s: HuntAttributes.ContentState
     let phase: HuntPhase
     @Environment(\.isLuminanceReduced) private var dim
+    @Environment(\.dynamicTypeSize) private var dts
 
     var white: Color { dim ? .white.opacity(0.8) : .white }
     var hot: Color { dim ? flare.opacity(0.8) : blaze }
@@ -299,17 +368,17 @@ struct BannerView: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
                 SunMark(w: 20)
-                Text(Brand.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(flare)
+                Text(Brand.name).font(.footnote.weight(.semibold)).foregroundStyle(flare)
                     .lineLimit(1).fixedSize().layoutPriority(2)  // the place text truncates first
                 Spacer(minLength: 8)
-                Text(a.spotShort).font(.system(size: 13, weight: .medium)).foregroundStyle(ink2)
+                Text(a.spotShort).font(.footnote.weight(.medium)).foregroundStyle(ink2)
                     .lineLimit(1).truncationMode(.middle)
             }
-            .frame(height: 18)
+            .frame(minHeight: 18)
 
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(s.label(phase)).font(.system(size: 15, weight: .semibold))
+                    Text(s.label(phase)).font(.subheadline.weight(.semibold))
                         .foregroundStyle(on ? flare : ink2).lineLimit(1)
                         .accessibilityLabel(s.spoken(phase))
                     hero
@@ -318,12 +387,12 @@ struct BannerView: View {
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 1) {
                     if phase != .closed {
-                        (Text(shortClock(s.target(phase))).font(.system(size: 22, weight: .semibold, design: .rounded))
-                            + Text(" " + ampm(s.target(phase))).font(.system(size: 15, weight: .semibold)))
+                        (Text(shortClock(s.target(phase))).font(.system(.title2, design: .rounded).weight(.semibold))
+                            + Text(" " + ampm(s.target(phase))).font(.subheadline.weight(.semibold)))
                             .monospacedDigit().foregroundStyle(white)
                             .accessibilityHidden(true)
                     }
-                    Text(sub).font(.system(size: 13, weight: .medium))
+                    Text(sub).font(.footnote.weight(.medium))
                         .foregroundStyle(phase == .waiting && s.teal ? flare : ink2)
                         .multilineTextAlignment(.trailing).lineLimit(2)
                 }
@@ -336,16 +405,17 @@ struct BannerView: View {
         }
         .padding(14)
         .foregroundStyle(white)
+        .dynamicTypeSize(...TypeCap.banner)
     }
 
     @ViewBuilder var hero: some View {
-        let font = Font.system(size: 40, weight: .bold, design: .rounded)
+        let font = scaledFont(40, .largeTitle, dts, weight: .bold, design: .rounded)
         if phase == .closed {
             // Static close time in Wisconsin time (style: .time would use the phone's zone), with a small AM/PM.
-            (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.system(size: 17, weight: .semibold)))
-                .monospacedDigit().foregroundStyle(ink2).lineLimit(1)
+            (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
+                .monospacedDigit().foregroundStyle(ink2).lineLimit(1).minimumScaleFactor(0.7)
         } else {
-            Countdown(range: s.heroRange(phase)).font(font).lineLimit(1)
+            Countdown(range: s.heroRange(phase)).font(font).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(phase == .lastLight ? hot : white)
         }
     }
@@ -376,6 +446,7 @@ struct IslandCompactLeading: View {
 struct IslandCompactTrailing: View {
     let s: HuntAttributes.ContentState
     let phase: HuntPhase
+    @Environment(\.dynamicTypeSize) private var dts
     var body: some View {
         Group {
             if phase == .closed {
@@ -386,10 +457,11 @@ struct IslandCompactTrailing: View {
                 Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .waiting ? .white : blaze)
             }
         }
-        .font(.system(size: 14, weight: .semibold, design: .rounded).monospacedDigit())
+        .font(scaledFont(14, .callout, dts, weight: .semibold, design: .rounded).monospacedDigit())
         .lineLimit(1).minimumScaleFactor(0.8)
         .multilineTextAlignment(.trailing)
         .frame(maxWidth: 50, alignment: .trailing)
+        .dynamicTypeSize(...TypeCap.compact)
     }
 }
 
@@ -397,6 +469,7 @@ struct IslandCompactTrailing: View {
 struct IslandMinimal: View {
     let s: HuntAttributes.ContentState
     let phase: HuntPhase
+    @Environment(\.frozenNow) private var frozen
     var body: some View {
         let waiting = phase == .waiting
         ZStack {
@@ -404,7 +477,9 @@ struct IslandMinimal: View {
             SunMark(w: 12, sun: waiting ? .white : blaze)
         }
         .frame(width: 24, height: 24)
-        .accessibilityLabel(s.spoken(phase))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(phase == .closed ? Text(s.spoken(phase))
+                            : Text(s.spoken(phase) + " ") + spokenLeft(s.target(phase), frozen: frozen))
     }
 }
 
@@ -415,10 +490,11 @@ struct IslandExpandedLeading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             SunMark(w: 26)
-            Text(s.shortLabel(phase)).font(.system(size: 13, weight: .semibold))
+            Text(s.shortLabel(phase)).font(.footnote.weight(.semibold))
                 .foregroundStyle(phase == .waiting || phase == .closed ? ink2 : flare).lineLimit(1)
         }
         .padding(.top, 4)
+        .dynamicTypeSize(...TypeCap.island)
     }
 }
 
@@ -435,12 +511,13 @@ struct IslandExpandedTrailing: View {
                     Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .lastLight ? blaze : .white)
                 }
             }
-            .font(.system(size: 28, weight: .bold, design: .rounded)).lineLimit(1)
+            .font(.system(.title, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
             .multilineTextAlignment(.trailing)
             Text(phase == .closed ? "ended" : "until \(clock(s.target(phase)))")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(ink2)
+                .font(.caption.weight(.medium)).foregroundStyle(ink2).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
+        .dynamicTypeSize(...TypeCap.island)
     }
 }
 
@@ -454,15 +531,16 @@ struct IslandExpandedBottom: View {
             HStack(alignment: .firstTextBaseline) {
                 (Text(a.zone.isEmpty ? a.placeOrArea : "\(a.placeOrArea) · ")
                     + Text(a.zone.isEmpty ? "" : "Zone \(a.zone)").foregroundColor(flare))
-                    .font(.system(size: 15, weight: .semibold)).foregroundStyle(.white)
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                Text(a.kindShort).font(.system(size: 13, weight: .medium)).foregroundStyle(ink2)
+                Text(a.kindShort).font(.footnote.weight(.medium)).foregroundStyle(ink2)
                     .lineLimit(1).fixedSize()
             }
             StepTrack(s: s, phase: phase, bg: .black)
         }
         .padding(.top, 6)
+        .dynamicTypeSize(...TypeCap.island)
     }
 }
 
@@ -505,14 +583,28 @@ struct WidgetModel {
 
 enum WidgetFace { case inline, rectangular, circular, small }
 
+/// How iOS draws the Home small widget (WIHoursView picks it from the environment; the previews set it directly).
+/// - filled: our own container background (blaze while legal, else spruce).
+/// - bare: no container background, e.g. StandBy and iPad Lock Screen: content sits on black, so legal text
+///   is blaze instead of spruce (spruce on black is unreadable).
+/// - tinted: tinted / clear Home Screens (accented rendering): iOS recolors everything, so draw in .primary and
+///   mark the sun and countdown as the accent group.
+enum WidgetLook { case filled, bare, tinted }
+
 struct WidgetFaceView: View {
     let face: WidgetFace
     let m: WidgetModel
+    var look: WidgetLook = .filled
+    @Environment(\.dynamicTypeSize) private var dts
 
     /// Home small background: blaze while legal (with spruce text, 5.5:1), else spruce.
     static func smallBackground(_ m: WidgetModel) -> Color { m.legal ? blaze : spruce }
 
     var body: some View {
+        content.dynamicTypeSize(...TypeCap.widget)
+    }
+
+    @ViewBuilder var content: some View {
         switch face {
         case .inline:
             Label { Text(m.inline) } icon: { Image(systemName: m.legal ? "sunset.fill" : "sunrise.fill") }
@@ -520,20 +612,21 @@ struct WidgetFaceView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     SunMark(w: 14, sun: .primary, horizon: .primary).widgetAccentable()
-                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                    Text(m.label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
                         .widgetAccentable()
                         .accessibilityLabel(m.spoken)
                     Spacer(minLength: 2)
                     if let t = m.target {
-                        Text(shortClock(t)).font(.system(size: 13, weight: .medium).monospacedDigit()).opacity(0.8)
+                        Text(shortClock(t)).font(.footnote.weight(.medium).monospacedDigit()).opacity(0.8)
+                            .lineLimit(1).fixedSize()
                             .accessibilityHidden(true)
                     }
                 }
                 if let t = m.target {
-                    Countdown(range: span(m.date, t)).font(.system(size: 26, weight: .bold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.8)
+                    Countdown(range: span(m.date, t)).font(scaledFont(26, .title, dts, weight: .bold, design: .rounded))
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 } else {
-                    Text(m.line).font(.system(size: 13, weight: .medium)).lineLimit(2)
+                    Text(m.line).font(.footnote.weight(.medium)).lineLimit(2).minimumScaleFactor(0.8)
                 }
                 if let o = m.open, let c = m.close { TimerBar(range: span(o, c), tint: .primary).accessibilityHidden(true) }
             }
@@ -543,31 +636,39 @@ struct WidgetFaceView: View {
             ZStack {
                 if let r = m.ringRange { Ring(range: r, countsDown: m.legal, width: 4) }
                 VStack(spacing: 0) {
-                    Text(m.circleLabel).font(.system(size: 11, weight: .bold))
-                    Text(m.circleTime).font(.system(size: 19, weight: .bold, design: .rounded).monospacedDigit())
-                        .lineLimit(1).minimumScaleFactor(0.7)
+                    Text(m.circleLabel).font(.caption2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(m.circleTime).font(scaledFont(19, .title3, dts, weight: .bold, design: .rounded).monospacedDigit())
+                        .lineLimit(1).minimumScaleFactor(0.6)
                 }
                 .padding(.horizontal, 6)
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(m.target.map { m.legal ? "Legal until \(clock($0))" : "Legal light at \(clock($0))" } ?? m.line)
         case .small:
-            let ink = m.legal ? spruce : Color.white
+            let filled = look == .filled, tinted = look == .tinted
+            // Text: spruce on our blaze fill; blaze on black when iOS drops the fill; system color when tinted.
+            let ink: Color = tinted ? .primary : m.legal ? (filled ? spruce : blaze) : .white
+            let sun: Color = tinted ? .primary : m.legal && filled ? spruce : blaze
+            let horizon: Color = tinted ? .primary : m.legal && filled ? spruce : flare
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
-                    SunMark(w: 18, sun: m.legal ? spruce : blaze, horizon: m.legal ? spruce : flare)
-                    Text(m.label).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    SunMark(w: 18, sun: sun, horizon: horizon).widgetAccentable()
+                    Text(m.label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         .accessibilityLabel(m.spoken)
                 }
                 if let t = m.target {
-                    Countdown(range: span(m.date, t)).font(.system(size: 34, weight: .bold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 6)
+                    Countdown(range: span(m.date, t)).font(.system(.largeTitle, design: .rounded).weight(.bold))
+                        .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 6)
+                        .widgetAccentable()
                 }
                 Spacer(minLength: 0)
-                if let o = m.open, let c = m.close { TimerBar(range: span(o, c), tint: m.legal ? spruce : blaze) }
-                Text(m.line).font(.system(size: 13, weight: .semibold).monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.8).padding(.top, 7)
-                Text(m.spotLine).font(.system(size: 12, weight: .medium)).opacity(0.75).lineLimit(1)
+                if let o = m.open, let c = m.close {
+                    TimerBar(range: span(o, c), tint: tinted ? .primary : m.legal && filled ? spruce : blaze)
+                        .accessibilityHidden(true)
+                }
+                Text(m.line).font(.footnote.weight(.semibold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7).padding(.top, 7)
+                Text(m.spotLine).font(.caption.weight(.medium)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(ink)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

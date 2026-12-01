@@ -136,7 +136,7 @@ func expandedShot(_ x: LA) -> some View {
     .background(Wallpaper(dark: true))
 }
 
-func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool) -> some View {
+func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLook = .filled) -> some View {
     let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
     return Group {
         switch face {
@@ -149,14 +149,26 @@ func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool) -> some View {
             WidgetFaceView(face: .circular, m: m).padding(2).frame(width: 72, height: 72)
                 .background(Circle().fill(.white.opacity(dark ? 0.1 : 0.3)))
         case .small:
-            WidgetFaceView(face: .small, m: m).padding(14).frame(width: 170, height: 170)
-                .background(WidgetFaceView.smallBackground(m))
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            switch look {
+            case .filled:
+                WidgetFaceView(face: .small, m: m).padding(14).frame(width: 170, height: 170)
+                    .background(WidgetFaceView.smallBackground(m))
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            case .bare:
+                // StandBy: iOS drops the container background; the content sits on black.
+                WidgetFaceView(face: .small, m: m, look: .bare).padding(14).frame(width: 170, height: 170)
+            case .tinted:
+                // Tinted Home Screen (approximation): iOS draws the content in one tint color on a dark glass tile.
+                WidgetFaceView(face: .small, m: m, look: .tinted).padding(14).frame(width: 170, height: 170)
+                    .environment(\.colorScheme, .dark)
+                    .grayscale(1).colorMultiply(Color(red: 1, green: 0.85, blue: 0.6))
+                    .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.14)))
+            }
         }
     }
     .foregroundStyle(ink).tint(ink)
     .padding(16)
-    .background(Wallpaper(dark: dark))
+    .background(look == .bare ? AnyView(Color.black) : AnyView(Wallpaper(dark: dark || look == .tinted)))
 }
 
 // MARK: - Rendering
@@ -224,6 +236,27 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 }
             }
             await shot("widget-small-\(n)", m.date, dark: false, in: w, widgetShot(.small, m, dark: false))
+            await shot("widget-small-\(n)-standby", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .bare))
+            await shot("widget-small-\(n)-tinted", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .tinted))
+        }
+        // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
+        for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
+            for n in ["pre", "legal", "teal", "after"] {
+                let x = by[n]!
+                await shot("type-\(tag)-banner-\(n)", x.now, dark: true, in: w,
+                           bannerShot(x, dark: true).environment(\.dynamicTypeSize, size))
+            }
+            let x = by["legal"]!
+            await shot("type-\(tag)-island-expanded-legal", x.now, dark: true, in: w, expandedShot(x).environment(\.dynamicTypeSize, size))
+            await shot("type-\(tag)-island-compact-legal", x.now, dark: true, in: w, compactShot(x).environment(\.dynamicTypeSize, size))
+            for (n, m) in widgetStates where n == "pre" || n == "legal" {
+                await shot("type-\(tag)-widget-small-\(n)", m.date, dark: false, in: w,
+                           widgetShot(.small, m, dark: false).environment(\.dynamicTypeSize, size))
+                await shot("type-\(tag)-widget-rect-\(n)", m.date, dark: true, in: w,
+                           widgetShot(.rectangular, m, dark: true).environment(\.dynamicTypeSize, size))
+                await shot("type-\(tag)-widget-circle-\(n)", m.date, dark: true, in: w,
+                           widgetShot(.circular, m, dark: true).environment(\.dynamicTypeSize, size))
+            }
         }
         try? "ok".write(to: docs.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
         print("preview done")
