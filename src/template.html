@@ -171,7 +171,10 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .topbar.on .sw{color:var(--spruce);border-color:rgba(19,32,27,.45);background:rgba(19,32,27,.08)}.topbar.on .sw .knob{background:rgba(19,32,27,.35)}.topbar.on .sw[aria-checked=true] .knob{background:var(--spruce)}.topbar.on .sw[aria-checked=true] .knob::after{background:#fff}
 .tb-in{max-width:720px;margin:0 auto;padding:8px max(4vw,16px);display:flex;align-items:center;gap:12px}
 .tb-text{flex:1}
-#tbmain{display:block;font:700 clamp(24px,7.5vw,32px)/1.05 var(--cond);font-variant-numeric:tabular-nums}
+/* Main and sub line stay one line each in every font (the apps use system fonts, wider than Barlow Condensed): fitMain()
+   shrinks the main line to fit, the sub line ends in "…" if it must. Keeps the bar under the 100px scroll padding. */
+#tbmain{display:block;font:700 clamp(24px,7.5vw,32px)/1.05 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tbsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
 .topbar.ask .tb-text{cursor:pointer}
 html{scroll-padding-top:100px}
@@ -487,25 +490,31 @@ function liveSync(force){
       :r?.why==='past'?'':'Lock Screen banner couldn’t start: '+(r?.why||'unknown error'));
   },e=>{liveKey='';liveNote('Lock Screen banner couldn’t start: '+(e?.message||e))});
 }
+// Top bar main line: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
+// digits are tabular, so a ticking countdown keeps its width).
+function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('swlbl').textContent;
+  if(!force&&k===fitMain.k)return;fitMain.k=k;e.style.fontSize='';
+  if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(16,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
+addEventListener('resize',()=>fitMain());try{document.fonts.ready.then(()=>fitMain(true))}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;return}
   tb.hidden=false;
-  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,tl=teal(now.iso)?` · Early teal from ${plain(o+30)}`:'';
+  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,tl=teal(now.iso)?` · Teal at ${plain(o+30)}`:'';
   // One short status line plus a sub-line; the spot itself is in "Your spot" just below, so it isn't repeated here.
   let main,sub,on=false;
   if(s<o*60){main=`Opens in ${left(o*60-s)}`;sub=`Today at ${plain(o)}${tl}`}
   else if(s<c*60){on=true;main=`Legal · ${left(c*60-s)} left`;sub=`Closes at ${plain(c)}${s<(o+30)*60?tl:''}`}
   else{const n=get(addDays(now.iso,1));
     if(n){let l=86400-s+n[0]*60;l-=(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
-      main=`Opens in ${left(l)}`;sub=`Tomorrow at ${plain(n[0])}${teal(addDays(now.iso,1))?` · Early teal from ${plain(n[0]+30)}`:''}`}
+      main=`Opens in ${left(l)}`;sub=`Tomorrow at ${plain(n[0])}${teal(addDays(now.iso,1))?` · Teal at ${plain(n[0]+30)}`:''}`}
     else{main='Closed for today';sub=`Ended at ${plain(c)}`}}
   // First visit: ask, rather than count down the example spot as if it were the visitor's.
   if(first){main='Where are you hunting?';sub='Pick your spot to see legal light';on=false}
   tb.classList.toggle('ask',first);const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
-  tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;
+  tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;fitMain();
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
   // phase = how many have passed; on a step up, alert for the latest one passed (skipped if over 10 min late).
   const pts=[o-lead,o,c-lead,c],phase=pts.filter(m=>s>=m*60).length,key=now.iso+kind+region+zone+'|'+lead;

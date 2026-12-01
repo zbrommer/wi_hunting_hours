@@ -166,6 +166,10 @@ check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text 
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
 
+# Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
+check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();" in html,
+      "top bar main/sub lines must be white-space:nowrap and the main line fitted (fitMain)")
+
 # Search basics: title/description length, canonical, share tags, JSON-LD, FAQ visible on the page, robots + sitemap.
 title = re.search(r"<title>(.*?)</title>", html, re.S)
 desc = re.search(r'<meta name="description" content="([^"]*)">', html)
