@@ -180,7 +180,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .tb-in{max-width:720px;margin:0 auto;padding:8px max(4vw,16px);display:flex;align-items:center;gap:12px}
 .tb-text{flex:1}
 /* Main and sub line stay one line each in every font (the apps use system fonts, wider than Barlow Condensed): fitMain()
-   shrinks the main line to fit, the sub line ends in "…" if it must. Keeps the bar under the 100px scroll padding. */
+   shrinks the main line to fit; setSub() shrinks the sub line, then shortens its wording, so the teal time is never cut ("…" is a last resort). Keeps the bar under the 100px scroll padding. */
 #tbmain{display:block;font:700 clamp(24px,7.5vw,32px)/1.05 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tbsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
@@ -334,7 +334,8 @@ let kind='big';
 const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
 const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 const PLACES=__PLACES__;
-// Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, kind, open, status, opens_9am?}.
+// Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, label, region?, kind, open, status, opens_9am?}.
+// label = short subtitle ("" for statewide); region N/S only when the record clearly applies to just that area, else it shows in both.
 // Only these dates are ever shown; status "expected" = worked out from the DNR's rules but not yet published.
 const SEASONS=__SEASONS__;
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
@@ -507,7 +508,16 @@ function liveSync(force){
 function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('swlbl').textContent;
   if(!force&&k===fitMain.k)return;fitMain.k=k;e.style.fontSize='';
   if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(16,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
-addEventListener('resize',()=>fitMain());try{document.fonts.ready.then(()=>fitMain(true))}catch(e){}
+// Sub line (QA B21): the full wording shrunk to >= 12px, else the short wording ("Tmrw 5:56 AM · Teal 6:26 AM") shrunk to >= 11px.
+// Only touches the DOM when the text, the width or the switch label changes.
+function fitTo(e,min){e.style.fontSize='';if(e.scrollWidth>e.clientWidth&&e.clientWidth)
+  e.style.fontSize=Math.max(min,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px';return e.scrollWidth<=e.clientWidth}
+const subShort=s=>s.replace(/^Tomorrow at /,'Tmrw ').replace(/ at /g,' ');
+function setSub(sub,force){const e=$('tbsub'),k=sub+'|'+e.parentNode.clientWidth+'|'+$('swlbl').textContent;
+  if(!force&&k===setSub.k)return;setSub.k=k;setSub.s=sub;e.textContent=sub;
+  if(!fitTo(e,12)&&subShort(sub)!==sub){e.textContent=subShort(sub);fitTo(e,11)}}
+addEventListener('resize',()=>{fitMain();if(setSub.s!=null)setSub(setSub.s)});try{document.fonts.ready.then(()=>{if(setSub.s!=null)setSub(setSub.s,true)})}catch(e){}
+try{document.fonts.ready.then(()=>fitMain(true))}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
@@ -526,7 +536,7 @@ function tick(){
   if(first){main='Where are you hunting?';sub='Pick your spot to see legal light';on=false}
   tb.classList.toggle('ask',first);const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
-  tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;fitMain();
+  tb.classList.toggle('on',on);$('tbmain').textContent=main;fitMain();setSub(sub);
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
   // phase = how many have passed; on a step up, alert for the latest one passed (skipped if over 10 min late).
   const pts=[o-lead,o,c-lead,c],phase=pts.filter(m=>s>=m*60).length,key=now.iso+kind+region+zone+'|'+lead;
@@ -584,14 +594,14 @@ function render(){
 // Pheasant, quail, partridge and Southern rabbit openers start at 9:00 AM, not legal light. Hidden when none are left in the table.
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 function openers(now){
-  const list=SEASONS.filter(r=>r.kind===kind&&r.open>=now.iso).slice(0,3);
+  const list=SEASONS.filter(r=>r.kind===kind&&r.open>=now.iso&&(!r.region||r.region===region)).slice(0,3);
   $('opener').hidden=!list.length;if(!list.length)return;
   put('oph',list.length>1?'Next openers':'Next opener');
   put('oplist',list.map(r=>{
     const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=r.opens_9am?540:get(r.open)?.[0];
     const past=d===0&&t!=null&&now.min>=t,when=past?'':d>1?`in ${d} days`:d===1?'tomorrow':t==null?'':`in ${hm(t-now.min)}`;
     const date=(d===0?'today, ':'')+sname(r.open)+(r.open.slice(0,4)!==now.iso.slice(0,4)?', '+r.open.slice(0,4):'');
-    const sm=[/^statewide$/i.test(r.area)?'':esc(r.area),r.opens_9am?'Opening day starts at 9:00 AM, not at legal light':'',
+    const sm=[esc(r.label),r.opens_9am?'Opening day starts at 9:00 AM, not at legal light':'',
       r.status==='expected'?'<span class="exp">Expected</span>: not yet published, check the DNR regulations':''].filter(Boolean).join(' · ');
     return `<li><b>${esc(r.season)}</b> ${past?'opened':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
 }

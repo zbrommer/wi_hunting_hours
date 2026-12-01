@@ -100,6 +100,14 @@ for r in SEASONS:
     check(r.get("kind") in ("big", "bird"), f"{name}: kind {r.get('kind')!r} not big/bird")
     check(str(r.get("source_url", "")).startswith("https://"), f"{name}: no source_url")
     check(r.get("season") and r.get("area"), f"{name}: season and area are required")
+    # QA B22: the page shows `label` (short, plain) as the subtitle and filters by `region` (N/S, only when the record clearly
+    # applies to just that area; DNR goose/duck/rabbit zones, deer units and metro sub-units don't follow our area line, so they stay unfiltered).
+    lab = r.get("label")
+    check(isinstance(lab, str) and len(lab) <= 42 and not re.search(r"see|https?:", lab, re.I),
+          f"{name}: label must be a short plain string (<= 42 chars, no 'see …' or links)")
+    check(bool(lab) != r.get("area", "").lower().startswith("statewide"), f"{name}: label must be empty exactly for statewide records")
+    check(r.get("region") in (None, "N", "S") and not (r.get("region") and r.get("area", "").lower().startswith("statewide")),
+          f"{name}: region must be N or S (or absent) and never set on a statewide record")
     nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
     check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
@@ -189,8 +197,8 @@ check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (se
 check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
 
 # Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
-check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();" in html,
-      "top bar main/sub lines must be white-space:nowrap and the main line fitted (fitMain)")
+check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();setSub(sub);" in html,
+      "top bar main/sub lines must be white-space:nowrap, the main line fitted (fitMain) and the sub line fitted/shortened (setSub, QA B21)")
 
 # Search basics: title/description length, canonical, share tags, JSON-LD, FAQ visible on the page, robots + sitemap.
 title = re.search(r"<title>(.*?)</title>", html, re.S)

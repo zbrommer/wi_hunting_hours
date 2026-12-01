@@ -188,7 +188,7 @@ def main():
     t = t.replace("__DATA__", json.dumps(data, separators=(",", ":")))
     # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields.
     seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-    keep = ("season", "area", "kind", "open", "status", "opens_9am")
+    keep = ("season", "area", "label", "region", "kind", "open", "status", "opens_9am")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
     t = t.replace("__PLACES__", json.dumps(build_places(), separators=(",", ":")))
