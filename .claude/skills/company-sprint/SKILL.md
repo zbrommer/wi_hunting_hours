@@ -1,6 +1,6 @@
 ---
 name: company-sprint
-description: Run one sprint of the WI Shooting Hours "company". The main session acts as chief of staff, dispatches the department agents (competitive-intel, research, product-marketing, ui-ux, qa, engineering), triages their proposals onto the kanban board, gets Engineering's work verified by QA, and tells the owner only about exceptions. Use when asked to run a sprint, "work the board", or run the company.
+description: Run one sprint of the WI Shooting Hours "company". The main session acts as chief of staff, dispatches the department agents (competitive-intel, research, product-marketing, business-strategy, ui-ux, qa, engineering), triages their proposals onto the kanban board, gets Engineering's work verified by QA, and tells the owner only about exceptions. Use when asked to run a sprint, "work the board", or run the company.
 ---
 
 # Company sprint
@@ -11,7 +11,7 @@ You are the **chief of staff**. The owner wants to hear from you only when somet
 - **The board is single-writer: only you write it.** Its URL is in `CLAUDE.md`, and its state is the JSON inside the page.
   - Read it (Artifact `read`) before your first publish in a session.
   - Change it with small `edits` on a publish of its local file.
-  - Cards are `{id, col (backlog|next|doing|waiting|done), tag, owner (you|chief|eng|pm|rnd|ux|qa|intel), title, note, due}`.
+  - Cards are `{id, col (backlog|next|doing|waiting|done), tag, owner (you|chief|eng|pm|rnd|ux|qa|intel|biz), title, note, due}`.
 - **Only `engineering` changes code.** Dispatch one Engineering agent at a time, so pushes to main never race.
 - **Only one browser user at a time.** That's `qa` or `ui-ux`; queue the other.
 - **Department agents are defined in `.claude/agents/`.** Dispatch them with the Agent tool using their `subagent_type` name, run them in the background, and keep the brief short: their standing rules are in their definitions.
@@ -25,6 +25,7 @@ You are the **chief of staff**. The owner wants to hear from you only when somet
    - Pick 1–3 goals for the sprint.
 2. **Gather** (in parallel, only the departments that have a reason to run):
    - `competitive-intel` and `research`: at most monthly, or when a question comes up.
+   - `business-strategy`: monthly business review (growth, money, partnerships, risk; plan in `store/company/biz/plan.md`), and before seasonal pushes.
    - `product-marketing`: before launches, listing changes, or seasonal pushes.
    - `ui-ux` or `qa`: whichever is next in line for the browser.
 3. **Triage** each `BOARD PROPOSALS:` list:
