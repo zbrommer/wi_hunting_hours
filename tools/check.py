@@ -421,6 +421,15 @@ wv = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8
 check("showsWidgetContainerBackground" in wv and "widgetRenderingMode" in wv and "look: look" in wv,
       "WIHoursView must pass the widget look (container background shown / rendering mode) to WidgetFaceView")
 
+# iOS 26 app icon (Liquid Glass): ios_patch.py writes dark (transparent) and tinted (grayscale) appearance variants.
+patch = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
+check(all(x in patch for x in ('"AppIcon-1024-dark.png", "dark"', '"AppIcon-1024-tinted.png", "tinted"', '"appearance": "luminosity"')),
+      "ios_patch.py must add the dark and tinted app icon variants")
+sys.path.insert(0, str(ROOT / "tools"))
+import make_icons  # noqa: E402
+_d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted")
+check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:

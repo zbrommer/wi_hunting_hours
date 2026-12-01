@@ -23,8 +23,21 @@ def one_image_set(folder, name, data, extra):
     (folder / "Contents.json").write_text(json.dumps(
         {"images": [{"filename": name, "idiom": "universal", **extra}], "info": {"author": "xcode", "version": 1}}, indent=2))
 
-# App icon: one 1024px image, no transparency (App Store rule).
-one_image_set(ASSETS / "AppIcon.appiconset", "AppIcon-1024.png", png(1024), {"platform": "ios", "size": "1024x1024"})
+# App icon: the 1024px image (no transparency, App Store rule) plus the dark and tinted appearance variants
+# (iOS 18+; iOS 26 builds its Liquid Glass dark / tinted / clear looks from them instead of guessing from the
+# default). Dark has a transparent background, tinted is grayscale. Icon Composer's layered .icon needs a Mac.
+icons = ASSETS / "AppIcon.appiconset"
+for f in icons.glob("*.png"):
+    f.unlink()
+entries = []
+for variant, name, look in (("default", "AppIcon-1024.png", None), ("dark", "AppIcon-1024-dark.png", "dark"),
+                            ("tinted", "AppIcon-1024-tinted.png", "tinted")):
+    (icons / name).write_bytes(png(1024, variant=variant))
+    e = {"filename": name, "idiom": "universal", "platform": "ios", "size": "1024x1024"}
+    if look:
+        e["appearances"] = [{"appearance": "luminosity", "value": look}]
+    entries.append(e)
+(icons / "Contents.json").write_text(json.dumps({"images": entries, "info": {"author": "xcode", "version": 1}}, indent=2))
 # Launch screen: the page's dark background instead of Capacitor's logo (the storyboard fills the screen with it).
 one_image_set(ASSETS / "Splash.imageset", "splash.png", solid_png(16, (0x13, 0x20, 0x1B)), {})
 
