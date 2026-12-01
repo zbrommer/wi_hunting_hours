@@ -5,7 +5,27 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-title" content="WI Hours">
-<title>WI Shooting Hours</title>
+<link rel="icon" href="icons/icon-192.png">
+<!-- Search and share tags: copy lives in src/seo.json, filled in by build.py -->
+<title>__SEO_TITLE__</title>
+<meta name="description" content="__SEO_DESC__">
+<link rel="canonical" href="https://wishootinghours.com/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WI Shooting Hours">
+<meta property="og:url" content="https://wishootinghours.com/">
+<meta property="og:title" content="__SEO_SHARE_TITLE__">
+<meta property="og:description" content="__SEO_SHARE_DESC__">
+<meta property="og:image" content="https://wishootinghours.com/icons/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="__SEO_IMAGE_ALT__">
+<meta property="og:locale" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="__SEO_SHARE_TITLE__">
+<meta name="twitter:description" content="__SEO_SHARE_DESC__">
+<meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
+<meta name="twitter:image:alt" content="__SEO_IMAGE_ALT__">
+__SEO_JSONLD__
 <script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
@@ -96,6 +116,10 @@ tr.sel td{background:light-dark(#fff1e6,#33261b);font-weight:600}
 tr.dst td{border-top:2px dashed var(--blazeInk)}
 .fine{font-size:14px;color:var(--mute);margin-top:28px;line-height:1.5}
 .fine a{color:var(--blazeInk)}
+/* Rules + FAQ text at the bottom (crawlable copy): plain reading text, same tokens so night mode works */
+.about{margin-top:32px;padding-top:4px;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
+.about p,.about li{margin:0 0 10px}.about ul{padding-left:20px;margin:0 0 10px}.about a{color:var(--blazeInk)}
+.about h3{font:600 16px/1.3 Barlow,sans-serif;margin:16px 0 4px}
 /* "Your spot" header + its settings live in one card; open = blaze outline, so it's clear which fields belong to it */
 .spotbox{margin:0 0 18px;border:2px solid var(--line);border-radius:12px;background:var(--card)}
 .spotbox.open{border-color:var(--blaze);box-shadow:0 0 0 1px var(--blaze)}
@@ -246,6 +270,22 @@ html{scroll-padding-top:100px}
 <button type="button" class="btn addhome" id="addhome" hidden><img src="icons/icon-180.png" width="40" height="40" alt=""><span>Add to your Home Screen<small>See today’s hours in one tap</small></span></button>
 
 <p class="note" id="livest" hidden></p>
+<!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
+     FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
+<section class="about" aria-labelledby="abouth">
+<h2 id="abouth">How Wisconsin shooting hours work</h2>
+<p>Wisconsin's legal shooting hours follow sunrise and sunset, so they change every day. The Wisconsin DNR publishes them each year as charts for two areas, the <b>Northern area</b> and the <b>Southern area</b> (many hunters call them the Northern zone and Southern zone). This page shows the times from the DNR's __YEAR__ charts in big, easy-to-read type.</p>
+<ul>
+<li><b>Deer, bear, small game and fall turkey:</b> 30 minutes before sunrise to 20 minutes after sunset.</li>
+<li><b>Waterfowl and spring turkey:</b> 30 minutes before sunrise to sunset, 20 minutes earlier than deer hours. Early teal season is sunrise to sunset.</li>
+<li><b>Zones A–F by longitude:</b> the charts are for Zone A, east of 88° W. Add 4 minutes to both the opening and closing time for each zone west: Zone B (88–89° W) +4, Zone C (89–90° W) +8, Zone D (90–91° W) +12, Zone E (91–92° W) +16 and Zone F (west of 92° W) +20 minutes.</li>
+<li><b>Clock time:</b> all times are local Central time, with daylight saving already included.</li>
+</ul>
+<p><b>Northern area (Northern zone) counties:</b> Ashland, Barron, Bayfield, Burnett, Chippewa, Clark, Door, Douglas, Dunn, Eau Claire, Florence, Forest, Iron, Langlade, Lincoln, Marathon, Marinette, Menominee, Oconto, Oneida, Pierce, Polk, Price, Rusk, Sawyer, Shawano, St. Croix, Taylor, Vilas and Washburn. Every other county is in the Southern area (Southern zone).</p>
+<p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. Season dates and special opening-day hours aren't covered here.</p>
+<h2>Questions</h2>
+__SEO_FAQ__
+</section>
 <p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. Visits are counted with GoatCounter: no cookies, no personal data. <a href="privacy.html">Privacy</a> · <a href="https://github.com/zbrommer/wi_hunting_hours/issues" target="_blank" rel="noopener">Suggest a feature or report a problem</a></p>
 </main>
 <script>

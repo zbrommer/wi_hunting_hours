@@ -2,7 +2,7 @@
 """Checks the built site before it ships. Run after build.py:  python tools/check.py
 Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
 """
-import calendar, datetime as dt, json, re, shutil, subprocess, sys, tempfile
+import calendar, datetime as dt, html as htmllib, json, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -166,6 +166,37 @@ check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text 
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
 
+# Search basics: title/description length, canonical, share tags, JSON-LD, FAQ visible on the page, robots + sitemap.
+title = re.search(r"<title>(.*?)</title>", html, re.S)
+desc = re.search(r'<meta name="description" content="([^"]*)">', html)
+check(bool(title) and 10 <= len(htmllib.unescape(title.group(1))) <= 60, f"<title> missing or not 10-60 characters: {title and htmllib.unescape(title.group(1))!r}")
+check(bool(desc) and 50 <= len(htmllib.unescape(desc.group(1))) <= 155, f"meta description missing or not 50-155 characters: {desc and htmllib.unescape(desc.group(1))!r}")
+check('<link rel="canonical" href="https://wishootinghours.com/">' in html, "canonical link missing")
+for tag in ("og:title", "og:description", "og:image", "og:url", "twitter:card"):
+    check(re.search(rf'(property|name)="{tag}" content="[^"]+"', html), f"{tag} meta tag missing")
+check((ROOT / "dist" / "icons" / "og.png").read_bytes()[16:24] == (1200).to_bytes(4, "big") + (630).to_bytes(4, "big"), "icons/og.png isn't 1200x630")
+ld = {}
+for block in re.findall(r'<script type="application/ld\+json">(.*?)</script>', html, re.S):
+    try:
+        o = json.loads(block)
+        ld[o.get("@type")] = o
+    except ValueError as e:
+        check(False, f"JSON-LD doesn't parse: {e}")
+app = ld.get("WebApplication", {})
+check(app.get("url") == "https://wishootinghours.com/" and app.get("offers", {}).get("price") == "0" and app.get("name"), "WebApplication JSON-LD missing or incomplete")
+faq = ld.get("FAQPage", {}).get("mainEntity", [])
+check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
+text = htmllib.unescape(html)
+for q in faq:  # Google requires FAQ structured data to match text visible on the page
+    check(f"<h3>{q['name']}</h3><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
+about = re.search(r'<section class="about".*?</section>', html, re.S)
+check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
+robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
+check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
+import xml.etree.ElementTree as ET  # noqa: E402
+locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
+check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/privacy.html"], f"sitemap.xml URLs: {locs}")
+
 # Every element the script looks up with $('id') must exist in the page.
 ids = set(re.findall(r'\bid="([\w-]+)"', html))
 missing = sorted(set(re.findall(r"\$\('([\w-]+)'\)", html)) - ids)
@@ -174,7 +205,7 @@ check(not missing, f"script uses element ids missing from the page: {missing}")
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:
-    scripts = re.findall(r"<script(?: [^>]*)?>(.*?)</script>", html, re.S)
+    scripts = [b for a, b in re.findall(r"<script( [^>]*)?>(.*?)</script>", html, re.S) if "ld+json" not in a]
     with tempfile.TemporaryDirectory() as tmp:
         for i, s in enumerate([s for s in scripts if s.strip()] + [(ROOT / "dist" / "sw.js").read_text(encoding="utf-8")]):
             f = Path(tmp) / f"s{i}.js"

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://wishootinghours.com/sitemap.xml

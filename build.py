@@ -6,11 +6,32 @@ Needs:  pip install pypdf zipcodes
 Every year with all four PDFs in data/ is used as-is; the EXTRA_YEARS years after the newest chart are
 computed from sunrise/sunset (marked "estimated" on the page) so the site keeps working until new charts come out.
 """
-import calendar, collections, datetime as dt, json, math, re, shutil, sys
+import calendar, collections, datetime as dt, html, json, math, re, shutil, sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"]
+STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
+          "icons/og.png", "robots.txt", "sitemap.xml"]
+SITE = "https://wishootinghours.com/"
+
+
+def fill_seo(t: str, year: int) -> str:
+    """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy)."""
+    s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
+    s = {k: v.replace("{year}", str(year)) if isinstance(v, str) else v for k, v in s.items()}
+    esc = lambda x: html.escape(x, quote=True)
+    ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+    app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
+           "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": "Any (web browser), iOS, Android",
+           "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
+           "image": SITE + "icons/icon-512.png", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
+    faq = {"@context": "https://schema.org", "@type": "FAQPage",
+           "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
+    for k, v in (("__SEO_TITLE__", s["title"]), ("__SEO_DESC__", s["description"]), ("__SEO_SHARE_TITLE__", s["share_title"]),
+                 ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"])):
+        t = t.replace(k, esc(v))
+    t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(faq))
+    return t.replace("__SEO_FAQ__", "\n".join(f"<h3>{esc(f['q'])}</h3><p>{esc(f['a'])}</p>" for f in s["faq"]))
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
 
 # Chart kinds: key in the page data -> PDF file name part. Both use the same zones/offsets.
@@ -156,6 +177,7 @@ def main():
     years = ", ".join(map(str, chart_years))
     est = f"{est_years[0]}–{est_years[-1]}"
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    t = fill_seo(t, last)
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
                                   f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
