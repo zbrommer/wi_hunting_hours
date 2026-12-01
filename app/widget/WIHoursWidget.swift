@@ -254,7 +254,9 @@ struct HuntRows: View {
             HStack {
                 Text("Shooting ends \(clock(s.close))")
                 Spacer()
-                Text(timerInterval: max(s.started, s.open)...s.close, countsDown: true)
+                // Starts at `started`, not `open`: a range that starts in the future shows its
+                // full length frozen (9:48:00) until then, which reads as a stuck countdown.
+                Text(timerInterval: s.started...s.close, countsDown: true)
                     .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 96, alignment: .trailing)
             }
             ProgressView(timerInterval: s.open...s.close, countsDown: false, label: { EmptyView() },
