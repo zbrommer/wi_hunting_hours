@@ -162,6 +162,11 @@ if nm:
           "night legal top bar: the switch knob dot isn't dark")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
+# Every element the script looks up with $('id') must exist in the page.
+ids = set(re.findall(r'\bid="([\w-]+)"', html))
+missing = sorted(set(re.findall(r"\$\('([\w-]+)'\)", html)) - ids)
+check(not missing, f"script uses element ids missing from the page: {missing}")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:

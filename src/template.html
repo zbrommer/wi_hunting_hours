@@ -43,9 +43,33 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
 .zones button[aria-pressed=true] small{color:var(--spruce)}
 .zonehint{font-size:14px;color:var(--mute);margin-top:6px}
-/* Alert options (heads-up minutes + what to expect), shown only while Notify me is on */
-.alertbox{margin:0 0 14px;padding:12px 14px;border:2px solid var(--line);border-left:6px solid var(--blaze);border-radius:12px;background:var(--card)}
+/* "Alerts & screen" card (shown with the spot settings): Notify me, heads-up minutes, Keep screen on, Night mode */
+.setcard{margin:0 0 18px;padding:6px 14px 8px;border:2px solid var(--line);border-radius:12px;background:var(--card)}
+.cardh{font:700 22px/1.1 "Barlow Condensed",sans-serif;margin:8px 0 4px}
+.srow{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:56px;padding:8px 0;margin:0;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:16px/1.3 Barlow,sans-serif;text-align:left;cursor:pointer}
+.srow:last-child{border-bottom:0}.srow b{display:block;font-weight:600}.srow small{display:block;font-size:14px;color:var(--mute);font-weight:500}
+.tog{flex:none;position:relative;width:52px;height:30px;border:2px solid var(--mute);border-radius:999px;background:var(--card)}
+.tog::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--mute);transition:left .2s}
+.srow[aria-pressed=true] .tog,.srow[aria-checked=true] .tog{background:var(--ink);border-color:var(--ink)}
+.srow[aria-pressed=true] .tog::after,.srow[aria-checked=true] .tog::after{left:25px;background:var(--card)}
+#alertopts{padding:8px 0 10px;border-bottom:1px solid var(--line)}
 .zones.leads{grid-template-columns:repeat(5,minmax(0,1fr))}.leads button{min-height:48px;font-size:18px}
+/* Area and zone usually come from the place, so they sit behind a disclosure */
+#adjust summary{min-height:44px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:var(--blazeInk);font-weight:600;cursor:pointer}
+#adjust summary small{color:var(--mute);font-weight:500;font-size:14px}
+#adjust[open] summary{margin-bottom:8px}#adjust .agrp{margin-bottom:14px}
+.find .or{display:none}
+/* First visit: one question, "Where are you hunting?"; the default spot is only a faint example */
+.firsth{display:none}.first .firsth{display:block}.first .firsth .cardh{margin:0 0 2px}.firsth p{margin:0;color:var(--mute);font-size:15px}
+.spotbox.first .spot,.spotbox.first .pair{display:none}
+.first .find{display:flex;flex-direction:column}.first .qrow{display:contents}
+.first #loc{order:-2;width:100%;min-height:56px;display:flex;align-items:center;justify-content:center;gap:10px;border-color:var(--blaze);background:var(--blaze);color:var(--spruce);font-weight:700;font-size:18px}
+.night .first #loc{color:#000}
+.first .find .or{order:-1;display:flex;align-items:center;gap:10px;color:var(--mute);font-size:14px;margin:10px 0}.first .find .or::before,.first .find .or::after{content:"";flex:1;border-top:1px solid var(--line)}
+.first .kgrp{order:1}.first #adjust{order:2}.first .firsth{order:-1}
+#loc svg{display:none}.first #loc svg{display:block;flex:none}
+.exlbl{margin:0 0 10px;font-size:14px;font-weight:600;color:var(--ink)}
+.tag.example>:not(.exlbl),#rows.example{opacity:.5}
 .btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px Barlow,sans-serif;cursor:pointer}
 button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 .tag{background:var(--card);border:2px solid var(--line);border-top:10px solid var(--blaze);border-radius:14px;padding:18px 18px 20px}
@@ -139,19 +163,14 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 <p class="sub"><span id="yr"></span> · deer, bear, small game, turkey &amp; waterfowl</p>
 <div class="promo" id="promo" hidden><img src="icons/icon-180.png" width="44" height="44" alt=""><span class="promo-t"><b>Put WI Hours on your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="go" id="promogo">Add</button><button type="button" class="x" id="promox" aria-label="Not now">✕</button></div>
 
-<section class="alertbox" id="alertopts" aria-label="Alert options" hidden>
-  <label id="ll">Heads-up alert before legal light and before hours end</label>
-  <div class="zones leads" id="leads" role="group" aria-labelledby="ll"><button type="button" data-l="0">Off</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
-  <div class="zonehint" id="alertnote"></div>
-</section>
-
 <section class="spotbox" id="spotbox" aria-label="Your spot settings">
 <button type="button" class="spot" id="spotbtn" aria-expanded="false" aria-controls="settings">
   <span><small>Your spot</small><b id="spotsum"></b></span><span class="chg" id="spotchg">Change</span>
 </button>
 
 <div class="controls" id="settings" hidden>
-  <div>
+  <div class="firsth"><h2 class="cardh">Where are you hunting?</h2><p>Hours differ by area and zone, so set yours first.</p></div>
+  <div class="kgrp">
     <label id="kl">Hunting for</label>
     <div class="regions" id="kinds" role="group" aria-labelledby="kl">
       <button type="button" data-k="big">Deer &amp; small game<small>also bear, fall turkey</small></button><button type="button" data-k="bird">Waterfowl<small>also spring turkey</small></button>
@@ -159,37 +178,48 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
     <div class="zonehint" id="kindhint"></div>
   </div>
   <div class="find">
-    <label for="q">Where are you hunting?</label>
+    <label for="q">Town, or lat, long</label>
     <div class="qrow">
-      <input id="q" type="search" autocomplete="off" placeholder="Town, or lat, long" aria-describedby="found">
-      <button type="button" class="btn" id="loc">Use my location</button>
+      <input id="q" type="search" autocomplete="off" placeholder="e.g. Wausau" aria-describedby="found">
+      <span class="or" aria-hidden="true">or</span>
+      <button type="button" class="btn" id="loc"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Use my location</button>
     </div>
     <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
     <div class="found" id="found"></div>
   </div>
-  <div>
-    <label id="rl">Area</label>
-    <div class="regions" id="regions" role="group" aria-labelledby="rl">
-      <button type="button" data-r="N">Northern</button><button type="button" data-r="S">Southern</button>
+  <details id="adjust">
+    <summary>Adjust area or zone <small id="adjnow"></small></summary>
+    <div class="agrp">
+      <label id="rl">Area</label>
+      <div class="regions" id="regions" role="group" aria-labelledby="rl">
+        <button type="button" data-r="N">Northern</button><button type="button" data-r="S">Southern</button>
+      </div>
+      <div class="zonehint">Northern: Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto, Door and all counties north of them.</div>
     </div>
-    <div class="zonehint">Northern: Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto, Door and all counties north of them.</div>
-  </div>
-  <div>
-    <label id="zl">Zone</label>
-    <div class="zones" id="zones" role="group" aria-labelledby="zl"></div>
-    <div class="zonehint" id="zonehint"></div>
-  </div>
-  <div>
-    <label id="dl">Screen</label>
-    <div class="regions" id="display" role="group" aria-labelledby="dl">
-      <button type="button" id="nightbtn" aria-pressed="false">Night mode<small>dim red, for before dawn</small></button><button type="button" id="wakebtn" aria-pressed="false" hidden>Keep screen on<small>while this is open</small></button>
+    <div>
+      <label id="zl">Zone</label>
+      <div class="zones" id="zones" role="group" aria-labelledby="zl"></div>
+      <div class="zonehint" id="zonehint"></div>
     </div>
-  </div>
+  </details>
   <div class="pair"><button type="button" class="btn" id="share">Share this spot</button><button type="button" class="btn" id="done">Done</button></div>
 </div>
 </section>
 
-<section class="tag" aria-live="polite">
+<section class="setcard" id="alertcard" aria-labelledby="ach" hidden>
+  <h2 class="cardh" id="ach">Alerts &amp; screen</h2>
+  <button type="button" class="srow" id="alertrow" role="switch" aria-checked="false"><span><b>Notify me</b><small>At legal light and when hours end</small></span><span class="tog"></span></button>
+  <div id="alertopts" hidden>
+    <label id="ll">Heads-up alert before legal light and before hours end</label>
+    <div class="zones leads" id="leads" role="group" aria-labelledby="ll"><button type="button" data-l="0">Off</button><button type="button" data-l="5">5<small>min</small></button><button type="button" data-l="10">10<small>min</small></button><button type="button" data-l="15">15<small>min</small></button><button type="button" data-l="30">30<small>min</small></button></div>
+    <div class="zonehint" id="alertnote"></div>
+  </div>
+  <button type="button" class="srow" id="wakebtn" aria-pressed="false" hidden><span><b>Keep screen on</b><small>While WI Hours is open</small></span><span class="tog"></span></button>
+  <button type="button" class="srow" id="nightbtn" aria-pressed="false"><span><b>Night mode</b><small>Dim red, for before dawn</small></span><span class="tog"></span></button>
+</section>
+
+<section class="tag" id="card" aria-live="polite">
+  <p class="exlbl" id="exlbl" hidden></p>
   <div class="dayrow">
     <button class="btn nav" id="prev" aria-label="Previous day">‹</button>
     <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
@@ -241,14 +271,17 @@ const AREALINE=__AREALINE__;
 const WIMAP=__OUTLINE__;
 const NORTH=new Set(['Pierce','Dunn','Eau Claire','Clark','Marathon','Shawano','Oconto','Door','Burnett','Washburn','Sawyer','Price','Vilas','Oneida','Forest','Florence','Marinette','Langlade','Lincoln','Taylor','Rusk','Barron','Polk','St. Croix','Chippewa','Douglas','Bayfield','Ashland','Iron','Menominee']);
 const $=id=>document.getElementById(id);
-let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0;
+let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
-try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k in KINDS)kind=k;const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
+// wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
+try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k in KINDS)kind=k;const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
 // Shared link (?area=N&zone=C&type=bird&place=Wausau): use and remember those settings, then tidy the address bar.
 try{const u=new URLSearchParams(location.search),a=u.get('area'),z=u.get('zone'),k=u.get('type');
   if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='bird')kind=k;place=(u.get('place')||'').slice(0,60);saved=true;
     try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind);place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
     history.replaceState(null,'',location.pathname+location.hash)}}catch(e){}
+// First visit (no spot saved yet): the panel asks "Where are you hunting?" and the default spot is only a faint example.
+let first=!saved;
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
 const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
@@ -271,8 +304,18 @@ function renderZones(){
   for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===kind);
   $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`+(kind==='bird'?' Early teal: sunrise to sunset.':'');
   $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[kind].short}`;
+  $('adjnow').textContent=`now ${region==='N'?'Northern':'Southern'}, Zone ${zone}`;
+  showFirst();
 }
-function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
+const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
+function showFirst(){
+  $('spotbox').classList.toggle('first',first);$('card').classList.toggle('example',first);$('rows').classList.toggle('example',first);
+  $('exlbl').hidden=!first;if(first)$('exlbl').textContent=`Example: ${exName()}. Set your spot above to see your hours.`;
+  $('alertsw').hidden=first&&!alertOn;
+}
+// A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
+function picked(){saveSpot();if(first){first=false;showFirst()}}
+function setOpen(o){$('alertcard').hidden=!o||first;$('settings').hidden=!o;$('spotbox').classList.toggle('open',o);$('spotbtn').setAttribute('aria-expanded',o);$('spotchg').textContent=o?'Close':'Change'}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
 let last=null;
@@ -284,7 +327,7 @@ function notify(title,body){
   const sw=navigator.serviceWorker;
   (sw?sw.getRegistration():Promise.resolve()).then(r=>r?r.showNotification(title,o):new Notification(title,o)).catch(()=>{try{new Notification(title,o)}catch(e){}});
 }
-function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}natSync()}
+function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}natSync()}
 // Heads-up: an extra alert this many minutes before legal light and before the end of hours (0 = off). localStorage wiLead.
 function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}natSync()}
 const leadText=(i,m,L=lead)=>i?`Shooting hours end in ${L} min (${plain(m)})`:`Legal light in ${L} min (${plain(m)})`;
@@ -296,7 +339,7 @@ if(NATIVE){document.documentElement.classList.add('app');document.querySelector(
 const ONMSG=NATIVE?'Alert on. It works even when the app is closed.':'Alert on. It only works while WI Hours is open on screen.';
 // Web/Android (TWA): alerts come from this open page, so say so plainly. The iOS app schedules them on the phone.
 $('alertnote').textContent=NATIVE?'Alerts come even when the app is closed. Open it now and then to keep them coming.'
-  :'Alerts only work while WI Hours is open on screen.'+('wakeLock' in navigator?' Turn on Keep screen on (Change → Screen) so the phone doesn’t sleep.':' Keep the screen from sleeping.');
+  :'Alerts only work while WI Hours is open on screen.'+('wakeLock' in navigator?' Turn on Keep screen on below so the phone doesn’t sleep.':' Keep the screen from sleeping.');
 const installed=NATIVE||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 // iPhone/iPad visitors (in a browser or a Home Screen web app) get pointed to the App Store app instead. Android/desktop unchanged until the Play app is live.
 const APPSTORE='https://apps.apple.com/app/id6839327754',appOffer=isIOS&&!NATIVE;
@@ -364,7 +407,7 @@ function natSync(){
 // while open and ends it after ~8 hours, so it's restarted whenever the app comes to the front.
 let liveKey='';
 function liveSync(force){
-  if(!NATIVE)return;
+  if(!NATIVE||first)return;// no Lock Screen banner for the first-visit example spot
   const now=chi(),nowMs=Date.now();let iso=now.iso,t=get(iso);
   if(t&&now.sec>=t[1]*60){iso=addDays(now.iso,1);t=get(iso)}
   const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
@@ -398,6 +441,7 @@ function tick(){
     if(n){let left=86400-s+n[0]*60;left-=(chiOff(new Date(Date.now()+left*1000))-chiOff(new Date()))*3600;
       main=`Closed · opens in ${clock(left)}`;sub=`Tomorrow opens ${plain(n[0])} · ${where}${teal(addDays(now.iso,1))?` · Early teal from ${plain(n[0]+30)}`:''}`}
     else{main='Closed for today';sub=`Ended at ${plain(c)} · ${where}`}}
+  if(first)sub=`Example: ${exName()} · set your spot below`;
   tb.classList.toggle('on',on);$('tbmain').textContent=main;$('tbsub').textContent=sub;
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
   // phase = how many have passed; on a step up, alert for the latest one passed (skipped if over 10 min late).
@@ -451,7 +495,7 @@ function render(){
     rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   $('rows').innerHTML=rows;
 }
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');try{localStorage.setItem('wiZone',zone)}catch(e){}renderZones();render()});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 const NP=PLACES.map(p=>norm(p[0]));
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
@@ -477,11 +521,11 @@ const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
 function choose(name,county,lat,lon,exact,acc){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
-  const km=lineKm(lat,lon);zone=zoneFor(lon);setPlace(name.replace(/^Your location, near /,'Near '));
-  try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region)}catch(e){}
+  const km=lineKm(lat,lon);zone=zoneFor(lon);setPlace(name.replace(/^Your location, near /,'Near '));picked();
   const edge=Math.abs(lon-Math.round(lon))<0.06&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
   const areaEdge=exact?km<Math.max(0.3,(acc||0)/1000):km<5;
+  if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, pick that zone below.</span>`)+
@@ -498,7 +542,7 @@ function suggest(){
   const q=norm(raw);if(q.length<2){$('sugg').innerHTML='';return}
   const hits=[];NP.forEach((n,i)=>{if(n.startsWith(q))hits.push([0,i]);else if(n.includes(q))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
-  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or pick a zone below.</div>';
+  $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
 }
 $('q').addEventListener('input',suggest);
 $('loc').addEventListener('click',()=>{
@@ -507,7 +551,7 @@ $('loc').addEventListener('click',()=>{
   b.disabled=true;$('sugg').innerHTML='';f.textContent='Finding your location…';
   navigator.geolocation.getCurrentPosition(pos=>{
     b.disabled=false;const lat=pos.coords.latitude,lon=-pos.coords.longitude;
-    if(!inWI(lat,lon)){f.textContent='You don’t appear to be in Wisconsin. Type a town or pick an area and zone below.';return}
+    if(!inWI(lat,lon)){f.textContent='You don’t appear to be in Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true;return}
     const i=nearest(lat,lon);$('q').value='';
     choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,pos.coords.accuracy);
   },err=>{
@@ -521,7 +565,7 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
   $('q').blur()});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';setPlace('');try{localStorage.setItem('wiRegion',region)}catch(e){}renderZones();render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';setPlace('');picked();renderZones();render()});
 $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
 $('date').addEventListener('change',()=>{pin();render()});
 $('prev').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
@@ -550,7 +594,7 @@ function rateCheck(){
     if([3,10,25].includes(s.n))setTimeout(()=>CAP.nativePromise('LiveHunt','review',{}).catch(()=>{}),5e3)}catch(e){}
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);rateCheck()}});recheck();rateCheck();
-$('alertsw').addEventListener('click',toggleAlert);
+$('alertsw').addEventListener('click',toggleAlert);$('alertrow').addEventListener('click',toggleAlert);
 $('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setLead(+b.dataset.l)});
 setLead(lead);
 // Share a link that opens on this area/zone/hunt type. Typed coordinates are left out so a stand's exact spot isn't shared.
@@ -573,7 +617,6 @@ function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);tr
 $('nightbtn').addEventListener('click',()=>setNight(!night));
 $('wakebtn').addEventListener('click',()=>setWake(!wantWake));
 if('wakeLock' in navigator){$('wakebtn').hidden=false;setWake(wantWake);document.addEventListener('visibilitychange',wake)}
-else $('nightbtn').parentElement.style.gridTemplateColumns='1fr';
 setNight(night);
 $('helpok').addEventListener('click',()=>$('help').close());
 // Home Screen button: Chrome/Android's own install prompt when offered, otherwise step-by-step help. Hidden once installed.
@@ -583,7 +626,7 @@ const PKEY=appOffer?'wiPromoApp':'wiPromo';
 if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Hours iPhone app';$('promo').querySelector('small').textContent='Alerts work even when it’s closed';$('promogo').textContent='Get';
   $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
 if(appOffer||!installed)$('addhome').hidden=false;
-try{if((appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
+try{if(seen&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
 $('promox').addEventListener('click',()=>{$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});
