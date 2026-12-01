@@ -23,6 +23,8 @@ id=$(gh run list --workflow ios.yml -L1 --json databaseId -q '.[0].databaseId')
 gh run watch $id --exit-status
 gh run view $id --json number,attempt,conclusion   # build number = number*10 + attempt (also in the run summary)
 ```
+If the job sits queued with no runner (GitHub's Apple-silicon Macs were capacity-starved in Dec 2026; runs were auto-cancelled after ~15 min), rerun on the Intel fallback: `gh workflow run ios.yml -f version=<v> -f runner=macos-26-intel` (or `macos-15-intel`). On an image without the pinned Xcode the Select Xcode step takes the newest 26.x installed (warning in the run) and fails if the iOS SDK is below 26; the run summary shows the Xcode, SDK and runner used. `widget-preview.yml` takes the same `runner` input.
+
 The workflow:
 1. Builds the page with `build.py` and checks it with `tools/check.py`.
 2. Generates the Xcode project (`app/ios_patch.py`, `app/add_sound.rb`, `app/add_widget.rb`).

@@ -386,9 +386,14 @@ check("group.new_file('PrivacyInfo.xcprivacy')" in add_widget and "FileUtils.cp(
       "add_widget.rb must add PrivacyInfo.xcprivacy to the widget and the app targets")
 ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
-    check("runs-on: macos-26" not in y and "runs-on: macos-latest" in y and re.search(r'XCODE: "\d+\.\d+"', y)
-          and 'xcode-select -s "/Applications/Xcode_${XCODE}.app"' in y,
-          f"{name}: runs-on macos-latest (macos-26 never got a runner) with Xcode pinned (XCODE + xcode-select)")
+    runs = re.findall(r"runs-on: (.+)", y)
+    check(runs and all(r.strip() == "${{ inputs.runner || 'macos-latest' }}" for r in runs)
+          and re.search(r"runner:\n(?:        .*\n)*?        default: macos-latest\n", y)
+          and "- macos-26-intel" in y and "- macos-26\n" not in y
+          and re.search(r'XCODE: "\d+\.\d+"', y) and 'X="/Applications/Xcode_${XCODE}.app"' in y
+          and 'sudo xcode-select -s "$X"' in y and "ls -d /Applications/Xcode*; exit 1" in y,
+          f"{name}: runs-on the runner input (default macos-latest, Intel fallback macos-26-intel; macos-26 arm64 never got a runner) "
+          "with Xcode pinned (XCODE + xcode-select, newest 26.x if missing, fail listing versions)")
     check(re.search(r"^concurrency:\n  group: ios-mac\n  cancel-in-progress: false", y, re.M),
           f"{name}: top-level concurrency group ios-mac with cancel-in-progress: false (board c28)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
