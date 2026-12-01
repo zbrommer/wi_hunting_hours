@@ -22,7 +22,8 @@ self.addEventListener('fetch', e => {
     // The home page under './' (queries ignored); everything else under its own path.
     const home = url.pathname === new URL(self.registration.scope).pathname || url.pathname.endsWith('/index.html');
     const key = home ? './' : url.pathname;
-    const net = fetch(req).then(r => {
+    // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
+    const net = fetch(req, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }
       return r;
     });
