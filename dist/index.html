@@ -15,7 +15,7 @@
    PICTURE: big open/close times over a day bar showing the legal window and "now"
    COLOUR and TYPE: dark spruce ground, blaze orange accent, Barlow Condensed numerals
    LAYOUT: one column: zone + date, huge times, day bar, next 14 days list */
-:root{color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566)}
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
@@ -40,8 +40,8 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .minimap text{fill:var(--mute);font:600 11px system-ui,sans-serif;text-anchor:middle}.minimap text.on{fill:var(--blazeInk);font-weight:800}
 .minimap .you{fill:var(--blaze);stroke:var(--card);stroke-width:2}.minimap .ring{fill:none;stroke:var(--blaze);stroke-width:1.5;opacity:.5}
 .found{font-size:15px;margin-top:8px}.found:empty{display:none}.found b{color:var(--blazeInk)}.found .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
-.zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:#fff}
-.zones button[aria-pressed=true] small{color:#fff}
+.zones button[aria-pressed=true]{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
+.zones button[aria-pressed=true] small{color:var(--spruce)}
 .zonehint{font-size:14px;color:var(--mute);margin-top:6px}
 /* Alert options (heads-up minutes + what to expect), shown only while Notify me is on */
 .alertbox{margin:0 0 14px;padding:12px 14px;border:2px solid var(--line);border-left:6px solid var(--blaze);border-radius:12px;background:var(--card)}
@@ -55,6 +55,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .times b i{font-style:normal;font-size:.4em;margin-left:4px;color:var(--mute)}
 .bar{position:relative;height:46px;margin-top:16px;border-radius:8px;background:var(--night);overflow:hidden}
 .bar .win{position:absolute;top:0;bottom:0;background:linear-gradient(90deg,var(--blaze),#ff8a3d 12%,#ff8a3d 88%,var(--blaze))}
+.bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#ff8a3d 0 5px,transparent 5px 10px)}
+.legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,#ff8a3d 0 3px,var(--night) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
+.times .alt{display:block;margin:6px 0 0;font-size:15px;font-weight:600;color:var(--ink)}.times .alt b{font:700 24px/1 "Barlow Condensed",sans-serif;letter-spacing:0}
+.ended{display:inline-block;margin:0 0 10px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-size:14px;font-weight:600}
 .bar .now{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
 .note{font-size:14px;color:var(--mute);margin-top:10px}
@@ -85,7 +89,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 /* Top banner pushing new visitors to install; ✕ hides it for 30 days (localStorage wiPromo) */
 .promo{display:flex;align-items:center;gap:12px;margin:0 0 14px;padding:10px 6px 10px 12px;border-radius:12px;background:var(--night);color:#fff;border-left:6px solid var(--blaze);line-height:1.25}
 .promo img{border-radius:10px;flex:none}.promo-t{flex:1}.promo-t b{display:block;font-size:16px}.promo-t small{display:block;font-size:14px;opacity:.85;margin-top:2px}
-.promo .go{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--blaze);color:#fff;font:700 16px Barlow,sans-serif;cursor:pointer}
+.promo .go{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--blaze);color:var(--spruce);font:700 16px Barlow,sans-serif;cursor:pointer}
 .promo .x{min-width:40px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer}.addhome small{display:block;font-weight:500;font-size:14px;color:var(--mute)}
 .dayrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}
 .nav{font-size:24px;line-height:1}
@@ -100,7 +104,9 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 #help .helpnote{font-size:14px;color:var(--mute);margin:0 0 14px}#help .helpnote:empty{display:none}
 .ico{display:inline-block;vertical-align:-4px;margin:0 2px}
 .topbar{position:sticky;top:0;z-index:10;background:var(--night);color:#fff;border-bottom:3px solid var(--blaze)}
-.topbar.on{background:var(--blaze);border-bottom-color:#b33e00}
+.topbar.on{background:var(--blaze);color:var(--spruce);border-bottom-color:#b33e00}
+/* Dark spruce on blaze orange: 5.5:1 (white was 3.05:1) */
+.topbar.on .sw{color:var(--spruce);border-color:rgba(19,32,27,.45);background:rgba(19,32,27,.08)}.topbar.on .sw .knob{background:rgba(19,32,27,.35)}.topbar.on .sw[aria-checked=true] .knob{background:var(--spruce)}.topbar.on .sw[aria-checked=true] .knob::after{background:#fff}
 .tb-in{max-width:720px;margin:0 auto;padding:8px max(4vw,16px);display:flex;align-items:center;gap:12px}
 .tb-text{flex:1}
 #tbmain{display:block;font:700 clamp(26px,7.5vw,34px)/1.15 "Barlow Condensed",sans-serif;font-variant-numeric:tabular-nums}
@@ -114,13 +120,13 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 @media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .3s,width .3s}}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 /* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
-:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#d8402f;--mute:#9a3326;--line:#3b0e08;--blaze:#9e2414;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
+:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
 .night .topbar,.night .topbar.on{background:#120100;color:var(--ink);border-bottom-color:var(--blaze)}
 .night .topbar.on{background:#3a0802}
 .night .sw,.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
-.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
+.night .topbar.on .sw{border-color:var(--line);background:none}.night .topbar.on .sw .knob{background:rgba(255,255,255,.2)}.night .topbar.on .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
 .night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
-.night .bar .win{background:#6a1307}.night tr.sel td{background:#1c0300}
+.night .bar .win{background:#b4250f}.night .bar .goose{background:repeating-linear-gradient(135deg,#b4250f 0 5px,transparent 5px 10px)}.night tr.sel td{background:#1c0300}
 .night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
 </style></head><body>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
@@ -189,12 +195,14 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
     <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
     <button class="btn nav" id="next" aria-label="Next day">›</button>
   </div>
+  <span class="ended" id="ended" hidden></span>
   <div class="times">
-    <div><span>Opens</span><b id="open"></b></div>
-    <div><span>Closes</span><b id="close"></b></div>
+    <div><span id="openl">Opens</span><b id="open"></b><p class="alt" id="openalt" hidden></p></div>
+    <div><span>Closes</span><b id="close"></b><p class="alt" id="closealt" hidden>Same for teal</p></div>
   </div>
-  <div class="bar" id="bar"><div class="win" id="win"></div><div class="now" id="now" hidden></div></div>
+  <div class="bar" id="bar"><div class="win" id="win"></div><div class="goose" id="goose" hidden></div><div class="now" id="now" hidden></div></div>
   <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
+  <p class="legend" id="legend" hidden><i></i>Geese and other waterfowl only</p>
   <p class="note"><span id="len"></span> <button type="button" class="linkbtn" id="today" hidden>Back to today</button></p>
   <p class="note est" id="est" hidden></p>
   <p class="note teal" id="teal" hidden></p>
@@ -403,25 +411,37 @@ function tick(){
 // Write only when the text changes, so the aria-live card isn't re-announced every 30 s.
 const put=(id,v,html)=>{const e=$(id);if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
 let dayNow=chi().iso;
+// After today's hours end, the card moves on to tomorrow by itself (rolled = the day that happened on).
+// Choosing a date yourself (‹ › picker, Show today) pins it for the rest of the day.
+let rolled='',pinned='';
+const pin=()=>{pinned=chi().iso;rolled=''};
 function render(){
   tick();natSync();liveSync();
   // Past midnight (Chicago), move the card along if it was showing the old today.
   const td=chi().iso;if(td!==dayNow){if($('date').value===clampIso(dayNow))$('date').value=clampIso(td);dayNow=td}
+  const now=chi();
+  {const tt=get(now.iso),tm=addDays(now.iso,1);
+    if(pinned!==now.iso&&$('date').value===now.iso&&tt&&now.sec>=tt[1]*60&&get(tm)){$('date').value=tm;rolled=now.iso}}
   const iso=$('date').value||clampIso(td);
   const t=get(iso);if(!t)return;
-  const [o,c]=t;
-  put('open',fmt(o),1);put('close',fmt(c),1);
-  const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100));
-  $('win').style.left=pct(o)+'%';$('win').style.width=(pct(c)-pct(o))+'%';
-  const now=chi(),isToday=now.iso===iso,n=$('now');
-  put('dayname',(isToday?'Today · ':'')+sname(iso));$('today').hidden=isToday;
+  const [o,c]=t,tl=teal(iso);
+  // Early teal days (waterfowl): the big opening is teal's (sunrise, +30 min); geese & other waterfowl open on the chart time.
+  put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
+  $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
+  if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
+  const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100)),wo=tl?o+30:o;
+  $('win').style.left=pct(wo)+'%';$('win').style.width=(pct(c)-pct(wo))+'%';
+  if(tl){$('goose').style.left=pct(o)+'%';$('goose').style.width=(pct(wo)-pct(o))+'%'}
+  const isToday=now.iso===iso,isTom=addDays(now.iso,1)===iso,isRolled=isTom&&rolled===now.iso,n=$('now');
+  put('dayname',(isToday?'Today · ':isTom?'Tomorrow · ':'')+sname(iso));$('today').hidden=isToday;put('today',isRolled?'Show today':'Back to today');
+  const tt=get(now.iso);$('ended').hidden=!(isRolled&&tt);if(isRolled&&tt)put('ended',`Today’s hours ended at ${plain(tt[1])}`);
   n.hidden=!isToday;if(isToday)n.style.left=pct(now.min)+'%';
-  put('len',`${hm(c-o)} of legal shooting time.`);
+  put('len',tl?`${hm(c-o-30)} of teal shooting time (${hm(c-o)} for geese & other waterfowl).`:`${hm(c-o)} of legal shooting time.`);
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
   $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
-  const tl=teal(iso),tp=$('teal');tp.hidden=!tl;
+  const tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
-    put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b> — 30 min later than shown, which is for geese and other waterfowl. Closes at sunset, as shown.`+
+    put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b>, 30 min after geese and other waterfowl (${plain(o)}). Both close at sunset, as shown.`+
       (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:''),1)}
   let rows='',prev=get(addDays(iso,-1));
   for(let i=0;i<14;i++){const d=addDays(iso,i),r=get(d);if(!r)break;
@@ -501,12 +521,14 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   $('q').blur()});
 $('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';setPlace('');try{localStorage.setItem('wiRegion',region)}catch(e){}renderZones();render()});
 $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
-$('date').addEventListener('change',render);
-$('prev').addEventListener('click',()=>{$('date').value=clampIso(addDays($('date').value,-1));render()});
-$('next').addEventListener('click',()=>{$('date').value=clampIso(addDays($('date').value,1));render()});
-$('today').addEventListener('click',()=>{$('date').value=clampIso(chi().iso);render()});
-$('spotbtn').addEventListener('click',()=>setOpen($('settings').hidden));
-$('done').addEventListener('click',()=>{setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
+$('date').addEventListener('change',()=>{pin();render()});
+$('prev').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
+$('next').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,1));render()});
+$('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().iso);render()});
+// Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
+function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind)}catch(e){}}
+$('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(!o)saveSpot();setOpen(o)});
+$('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
 {const w=wantAlert;setAlert(alertOn&&(!('Notification' in window)||Notification.permission==='granted'));if(w){wantAlert=true;try{localStorage.setItem('wiAlert','want')}catch(e){}}}

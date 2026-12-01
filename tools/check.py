@@ -133,6 +133,25 @@ for name, lat, lon, north in (("Wausau", 44.959, 89.630, True), ("Stevens Point"
 wrong = [p[0] for p in PLACES if in_north(p[2], p[3]) != (p[1] in NORTH)]
 check(len(wrong) <= 5, f"{len(wrong)} town centers fall on the wrong side of the area line: {wrong[:10]}")
 
+# Contrast (WCAG AA): night-mode text tokens >= 4.5:1, night legal window >= 3:1, and no white text on blaze orange.
+def lum(h):
+    c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+def ratio(a, b):
+    x, y = sorted([lum(a), lum(b)], reverse=True)
+    return (x + 0.05) / (y + 0.05)
+nm = re.search(r":root\.night\{([^}]*)\}", html)
+check(bool(nm), "night-mode tokens not found")
+if nm:
+    tok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", nm.group(1)))
+    for k in ("ink", "mute", "blazeInk"):
+        check(ratio(tok[k], tok["card"]) >= 4.5, f"night --{k} on card is {ratio(tok[k], tok['card']):.2f}:1, under 4.5")
+    check(ratio("#000000", tok["blaze"]) >= 4.5, "night: black text on --blaze is under 4.5:1")
+    win = re.search(r"\.night \.bar \.win\{background:(#[0-9a-f]{6})\}", html)
+    check(bool(win) and ratio(win.group(1), "#120100") >= 3, "night legal window on the day bar is under 3:1")
+check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:
