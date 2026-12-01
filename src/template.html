@@ -119,6 +119,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#ff8a3d 0 5px,transparent 5px 10px)}
 .legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,#ff8a3d 0 3px,var(--night) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
 .times .alt{display:block;margin:6px 0 0;font-size:15px;font-weight:600;color:var(--ink)}.times .alt b{font:700 24px/1 var(--cond);letter-spacing:0}
+.opener{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+.oph{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--mute)}
+#oplist{list-style:none;margin:0;padding:0}#oplist li{margin:0 0 8px;font-size:15px;line-height:1.35}#oplist li:first-child{font-size:17px}
+#oplist b{font-weight:600}#oplist small{display:block;font-size:13px;color:var(--mute);font-weight:500}#oplist .exp{color:var(--blazeInk);font-weight:600}
+.opsrc{margin:2px 0 0;font-size:13px;color:var(--mute)}.opsrc a{color:var(--blazeInk)}
 .ended{display:inline-block;margin:0 0 10px;padding:3px 10px;border:1px solid var(--line);border-radius:999px;color:var(--ink);font-size:14px;font-weight:600}
 .bar .now{position:absolute;top:-2px;bottom:-2px;width:3px;background:var(--ink);box-shadow:0 0 0 2px var(--card)}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-top:4px}
@@ -283,6 +288,7 @@ html{scroll-padding-top:100px}
   <p class="note"><span id="len"></span> <button type="button" class="linkbtn" id="today" hidden>Back to today</button></p>
   <p class="note est" id="est" hidden></p>
   <p class="note teal" id="teal" hidden></p>
+  <div class="opener" id="opener" aria-live="off" hidden><p class="oph" id="oph"></p><ul id="oplist"></ul><p class="opsrc">Season dates: <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR</a></p></div>
 </section>
 
 <h2>Next 14 days</h2>
@@ -302,7 +308,7 @@ html{scroll-padding-top:100px}
 <li><b>Clock time:</b> all times are local Central time, with daylight saving already included.</li>
 </ul>
 <p><b>Northern area (Northern zone) counties:</b> Ashland, Barron, Bayfield, Burnett, Chippewa, Clark, Door, Douglas, Dunn, Eau Claire, Florence, Forest, Iron, Langlade, Lincoln, Marathon, Marinette, Menominee, Oconto, Oneida, Pierce, Polk, Price, Rusk, Sawyer, Shawano, St. Croix, Taylor, Vilas and Washburn. Every other county is in the Southern area (Southern zone).</p>
-<p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. Season dates and special opening-day hours aren't covered here.</p>
+<p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. The times card also lists the next season openers for your hunt type from the DNR's season dates, with a note where opening day starts at 9 a.m. instead of legal light. Other special opening-day hours aren't covered, so always check the regulations.</p>
 <h2>Questions</h2>
 __SEO_FAQ__
 </section>
@@ -328,6 +334,9 @@ let kind='big';
 const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
 const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 const PLACES=__PLACES__;
+// Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, kind, open, status, opens_9am?}.
+// Only these dates are ever shown; status "expected" = worked out from the DNR's rules but not yet published.
+const SEASONS=__SEASONS__;
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].
 const AREALINE=__AREALINE__;
 // Wisconsin shoreline outline (Census), [lon, lat] rings, for the mini map.
@@ -569,6 +578,22 @@ function render(){
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
     rows+=`<tr class="${i===0?'sel':''} ${dst&&i?'dst':''}"><td>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
   $('rows').innerHTML=rows;
+  openers(now);
+}
+// "Next opener(s)" under the times: the next 3 openers (today or later) for this hunt type, counted in days (Chicago date).
+// Pheasant, quail, partridge and Southern rabbit openers start at 9:00 AM, not legal light. Hidden when none are left in the table.
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+function openers(now){
+  const list=SEASONS.filter(r=>r.kind===kind&&r.open>=now.iso).slice(0,3);
+  $('opener').hidden=!list.length;if(!list.length)return;
+  put('oph',list.length>1?'Next openers':'Next opener');
+  put('oplist',list.map(r=>{
+    const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=r.opens_9am?540:get(r.open)?.[0];
+    const past=d===0&&t!=null&&now.min>=t,when=past?'':d>1?`in ${d} days`:d===1?'tomorrow':t==null?'':`in ${hm(t-now.min)}`;
+    const date=(d===0?'today, ':'')+sname(r.open)+(r.open.slice(0,4)!==now.iso.slice(0,4)?', '+r.open.slice(0,4):'');
+    const sm=[/^statewide$/i.test(r.area)?'':esc(r.area),r.opens_9am?'Opening day starts at 9:00 AM, not at legal light':'',
+      r.status==='expected'?'<span class="exp">Expected</span>: not yet published, check the DNR regulations':''].filter(Boolean).join(' · ');
+    return `<li><b>${esc(r.season)}</b> ${past?'opened':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
 }
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');

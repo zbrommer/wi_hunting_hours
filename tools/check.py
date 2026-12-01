@@ -85,6 +85,28 @@ if teal:
     for y, a, b in re.findall(r"(\d{4}):\['(\d\d-\d\d)','(\d\d-\d\d)'\]", teal.group(1)):
         check("09-01" <= a <= b <= "09-30", f"early teal {y} dates {a}..{b} look wrong")
 
+# Season openers (data/season-dates.json): ISO dates, open <= close, known status/kind, a source for every record,
+# 9 a.m. openers flagged, and the page carries exactly these openers (it never shows a date that isn't in the table).
+SEASONS = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
+check(isinstance(SEASONS, list) and SEASONS, "data/season-dates.json must be a non-empty list")
+for r in SEASONS:
+    name = f"season-dates {r.get('season')!r} ({r.get('area')}, {r.get('open')})"
+    try:
+        o, cl = dt.date.fromisoformat(r["open"]), dt.date.fromisoformat(r["close"])
+        check(o <= cl and len(r["open"]) == len(r["close"]) == 10, f"{name}: open {r['open']} after close {r['close']} or not YYYY-MM-DD")
+    except (KeyError, TypeError, ValueError):
+        check(False, f"{name}: open/close missing or not ISO dates")
+    check(r.get("status") in ("published", "expected"), f"{name}: status {r.get('status')!r} not published/expected")
+    check(r.get("kind") in ("big", "bird"), f"{name}: kind {r.get('kind')!r} not big/bird")
+    check(str(r.get("source_url", "")).startswith("https://"), f"{name}: no source_url")
+    check(r.get("season") and r.get("area"), f"{name}: season and area are required")
+    nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
+    check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
+page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
+check(sorted((s["open"], s["season"], s["area"]) for s in page_seasons) == sorted((s.get("open"), s.get("season"), s.get("area")) for s in SEASONS),
+      "the page's SEASONS differ from data/season-dates.json; rebuild")
+check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
+
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
 last = max((y for y in years if y not in EST), default=None)
 if last:
