@@ -195,6 +195,15 @@ check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
 check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
+# w1: the first town / location / coordinates pick closes the panel and scrolls to the times (only on the first pick,
+# and not when the result warns about a zone or area line; then today's times go in the result line instead).
+check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();" in html and "else if(wasFirst){" in html
+      and re.search(r"function showAnswer\(\)\{setOpen\(false\);.{0,120}?\$\('card'\)\.scrollIntoView\(\{block:'start'", html, re.S),
+      "the first pick must close the spot panel and scroll the times card into view (w1)")
+# w2: the chart-math line under the times (chart or sunrise/sunset formula + zone minutes); never claims to be official.
+mt = re.search(r"put\('math',[^\n]*", html)
+check('id="math"' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
+      "the times card must show the chart math line (#math), not worded as official (w2)")
 
 # "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
 # hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
@@ -342,8 +351,18 @@ check(bool(st) and "Self.same(" in st.group(0) and "Self.maxAge" in st.group(0)
 sq = re.search(r"@objc func start\(.*?\n    \}\n", live, re.S)
 check(bool(sq) and "let before = Self.startQueue" in sq.group(0) and "await before?.value" in sq.group(0)
       and "Self.startQueue = mine" in sq.group(0) and "await Self.run(" in sq.group(0)
-      and "@MainActor static var startQueue" in live and "await Self.startQueue?.value" in live,
+      and "@MainActor static var startQueue" in live,
       "LiveHunt.start must run one at a time (startQueue) so two overlapping calls can't leave two banners")
+# QA i12: stop joins the same queue (an off -> on within seconds can't end the new banner), and a start answers
+# within answerWithin (< the page's 10 s "didn't answer" timer) however long it waited in the queue.
+sp = re.search(r"@objc func stop\(.*?\n    \}\n", live, re.S)
+check(bool(sp) and "let before = Self.startQueue" in sp.group(0) and "Self.startQueue = mine" in sp.group(0)
+      and "await Self.endAll()" in sp.group(0), "LiveHunt.stop must go through startQueue (QA i12)")
+aw = re.search(r"static let answerWithin: TimeInterval = (\d+)", live)
+check(bool(aw) and int(aw.group(1)) < 10 and "1e4));" in html and "deadline: deadline)" in live
+      and "waitUntilActive(by: deadline" in live and "guard Date() < deadline" in live,
+      "LiveHunt.start must answer within answerWithin (< the page's 10 s timeout) (QA i12)")
+check("why==='busy'?'':" in html, "the page must stay quiet on a 'busy' LiveHunt answer (it retries on the next refresh)")
 
 # Banner / rect widget headers (QA i11): above the default text size they use the short labels so they don't truncate.
 check("s.label(phase, large: dts > .large)" in views and views.count("m.label(large: dts > .large)") == 2

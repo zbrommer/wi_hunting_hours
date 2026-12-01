@@ -8,7 +8,10 @@
 // maxAge old, it's kept (updated in place if its phase moved on); only otherwise is it ended and a new one started.
 // Resolves {ok, why, kept}; the page shows a status line from it. Calls run one at a time (startQueue): a second call
 // that arrives while the first is still waiting for the app to become active waits for it, then sees its activity,
-// so two overlapping calls can't leave two banners.
+// so two overlapping calls can't leave two banners. stop joins the same queue, so a quick off -> on can't end the new
+// banner. Each start answers within `answerWithin` of arriving (under the page's 10 s "didn't answer" timer): waiting
+// in the queue, for the app to become active and the retries all share that budget; if it's used up the start
+// resolves {ok: false, why: "busy"} and the page tries again on its next 30 s refresh.
 import ActivityKit
 import Capacitor
 import Foundation
@@ -60,6 +63,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         let attributes = HuntAttributes(spot: spot, place: call.getString("place") ?? "", zone: call.getString("zone") ?? "",
                                         area: call.getString("area") ?? "", kind: call.getString("kind") ?? "big")
         let reply = SendableCall(call: call)
+        let deadline = Date().addingTimeInterval(Self.answerWithin)
         Task { @MainActor in
             // One start at a time: wait for the one before (all on the main actor, so reading and replacing
             // startQueue can't interleave), then decide afresh with whatever activity it left.
@@ -67,22 +71,28 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
             let mine = Task { @MainActor in
                 await before?.value
                 await Self.run(reply, attributes, open: open, close: close, tealOpen: tealOpen, tomorrow: tomorrow,
-                               endedToday: endedToday)
+                               endedToday: endedToday, deadline: deadline)
             }
             Self.startQueue = mine
             await mine.value
         }
     }
 
-    /// The start call running or last run; the next one waits for it.
+    /// The start or stop call running or last run; the next one waits for it.
     @MainActor static var startQueue: Task<Void, Never>?
+
+    /// A start answers within this many seconds of arriving; the page gives up after 10.
+    static let answerWithin: TimeInterval = 8
 
     @available(iOS 17.0, *)
     @MainActor static func run(_ call: SendableCall, _ attributes: HuntAttributes, open: Date, close: Date,
-                               tealOpen: Date?, tomorrow: Bool, endedToday: Date?) async {
+                               tealOpen: Date?, tomorrow: Bool, endedToday: Date?, deadline: Date) async {
         guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
+        // Waited in the queue past the page's patience: answer now; the page retries on its next refresh.
+        guard Date() < deadline else { call.resolve(["ok": false, "why": "busy"]); return }
         // The page can call this while the app is still coming to the front; iOS refuses until it's active.
-        await Self.waitUntilActive()
+        // Leave a second of the budget for the request itself.
+        await Self.waitUntilActive(by: deadline.addingTimeInterval(-1))
         let state = HuntAttributes.ContentState(started: Date(), open: open, close: close, tealOpen: tealOpen,
                                                 tomorrow: tomorrow, endedToday: endedToday)
         // Same window and spot, and young enough: leave it up (no end + restart flicker on every open).
@@ -110,6 +120,8 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.resolve(["ok": true, "kept": false]); return
             } catch {
                 why = "\(error) (\(error.localizedDescription))"
+                // Retry after a second only if that still answers within the budget.
+                guard Date().addingTimeInterval(1) < deadline else { break }
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
             }
         }
@@ -120,15 +132,21 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         guard #available(iOS 16.2, *) else { call.resolve(); return }
         let reply = SendableCall(call: call)
         Task { @MainActor in
-            await Self.startQueue?.value  // let a start in flight finish first, so stop ends what it made
-            await Self.endAll(); reply.resolve()
+            // In the same queue as start: it ends what an earlier start made, and a start that comes after it
+            // (switch off, then quickly on) waits for it, so this can't end the new banner.
+            let before = Self.startQueue
+            let mine = Task { @MainActor in
+                await before?.value
+                await Self.endAll()
+            }
+            Self.startQueue = mine
+            await mine.value
+            reply.resolve()
         }
     }
 
-    @MainActor static func waitUntilActive() async {
-        var tries = 0
-        while UIApplication.shared.applicationState != .active && tries < 50 {
-            tries += 1
+    @MainActor static func waitUntilActive(by deadline: Date) async {
+        while UIApplication.shared.applicationState != .active && Date() < deadline {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
     }

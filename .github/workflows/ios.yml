@@ -29,7 +29,7 @@ jobs:
       ISSUER: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@v5
-      # Pinned toolchain (runner image macos-26, Xcode 26.6 = the iOS 26 SDK). Bump both together, on purpose.
+      # Pinned toolchain (runner image macos-26, Xcode 26.6, which reports iphoneos SDK 26.5). Bump both together, on purpose.
       - name: Select Xcode
         run: |
           sudo xcode-select -s "/Applications/Xcode_${XCODE}.app" || { echo "Xcode $XCODE isn't on this image:"; ls -d /Applications/Xcode*; exit 1; }

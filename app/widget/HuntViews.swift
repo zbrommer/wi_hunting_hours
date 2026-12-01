@@ -23,8 +23,8 @@ let ink2 = Color.white.opacity(0.72)                                    // secon
 
 let chicagoZone = TimeZone(identifier: "America/Chicago")!
 
-// DateFormatter isn't Sendable, but formatting with one that's never changed after setup is thread-safe
-// (Apple: iOS 7+), so these shared, read-only formatters are marked nonisolated(unsafe) for Swift 6.
+// Shared, read-only formatters: never changed after setup, so formatting from any thread is safe (Apple: iOS 7+).
+// The SDK marks Formatter Sendable, so a plain global let is fine (no nonisolated(unsafe) needed).
 private func fmt(_ f: String) -> DateFormatter {
     let d = DateFormatter()
     d.timeZone = chicagoZone
@@ -32,7 +32,7 @@ private func fmt(_ f: String) -> DateFormatter {
     d.dateFormat = f
     return d
 }
-nonisolated(unsafe) private let clockFmt = fmt("h:mm a"), dayFmt = fmt("EEE")
+private let clockFmt = fmt("h:mm a"), dayFmt = fmt("EEE")
 
 func clock(_ d: Date) -> String { clockFmt.string(from: d) }        // "6:49 AM"
 func shortClock(_ d: Date) -> String { String(clock(d).dropLast(3)) }  // "6:49"
@@ -92,7 +92,7 @@ private func wordsFmt(_ units: NSCalendar.Unit) -> DateComponentsFormatter {
     return f
 }
 // One fixed formatter per unit set (never changed after setup, so safe to share; see clockFmt).
-nonisolated(unsafe) private let hmWords = wordsFmt([.hour, .minute]), secWords = wordsFmt([.second])
+private let hmWords = wordsFmt([.hour, .minute]), secWords = wordsFmt([.second])
 
 /// "1 hour, 7 minutes" / "45 seconds".
 func durationWords(_ seconds: TimeInterval) -> String {
