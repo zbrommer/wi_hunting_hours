@@ -23,6 +23,8 @@ let ink2 = Color.white.opacity(0.72)                                    // secon
 
 let chicagoZone = TimeZone(identifier: "America/Chicago")!
 
+// DateFormatter isn't Sendable, but formatting with one that's never changed after setup is thread-safe
+// (Apple: iOS 7+), so these shared, read-only formatters are marked nonisolated(unsafe) for Swift 6.
 private func fmt(_ f: String) -> DateFormatter {
     let d = DateFormatter()
     d.timeZone = chicagoZone
@@ -30,7 +32,7 @@ private func fmt(_ f: String) -> DateFormatter {
     d.dateFormat = f
     return d
 }
-private let clockFmt = fmt("h:mm a"), dayFmt = fmt("EEE")
+nonisolated(unsafe) private let clockFmt = fmt("h:mm a"), dayFmt = fmt("EEE")
 
 func clock(_ d: Date) -> String { clockFmt.string(from: d) }        // "6:49 AM"
 func shortClock(_ d: Date) -> String { String(clock(d).dropLast(3)) }  // "6:49"
@@ -80,20 +82,22 @@ private func contentSize(_ d: DynamicTypeSize) -> UIContentSizeCategory {
 
 // MARK: - Spoken durations ("1 hour, 7 minutes", never "1:07:23")
 
-private let wordsFmt: DateComponentsFormatter = {
+private func wordsFmt(_ units: NSCalendar.Unit) -> DateComponentsFormatter {
     let f = DateComponentsFormatter()
     f.unitsStyle = .full
     var cal = Calendar(identifier: .gregorian)
     cal.locale = Locale(identifier: "en_US")
     f.calendar = cal
+    f.allowedUnits = units
     return f
-}()
+}
+// One fixed formatter per unit set (never changed after setup, so safe to share; see clockFmt).
+nonisolated(unsafe) private let hmWords = wordsFmt([.hour, .minute]), secWords = wordsFmt([.second])
 
 /// "1 hour, 7 minutes" / "45 seconds".
 func durationWords(_ seconds: TimeInterval) -> String {
     let s = max(0, seconds.rounded())
-    wordsFmt.allowedUnits = s >= 60 ? [.hour, .minute] : [.second]
-    return wordsFmt.string(from: s) ?? ""
+    return (s >= 60 ? hmWords : secWords).string(from: s) ?? ""
 }
 
 /// What VoiceOver says for a countdown to `target`: on the phone a live relative time ("1 hr, 7 min", read as
@@ -227,12 +231,13 @@ extension HuntAttributes.ContentState {
         p == .waiting ? span(started, legalOpen) : span(legalOpen, close)
     }
     func target(_ p: HuntPhase) -> Date { p == .waiting ? legalOpen : close }
-    func label(_ p: HuntPhase) -> String {
+    /// The banner headline label; `large` (text bigger than the default) uses shorter words so it fits (QA i11).
+    func label(_ p: HuntPhase, large: Bool = false) -> String {
         switch p {
         case .waiting:
-            if tomorrow { return teal ? "Tomorrow · teal legal in" : "Tomorrow · legal light in" }
+            if tomorrow { return large ? (teal ? "Tomorrow · teal" : "Tomorrow") : teal ? "Tomorrow · teal legal in" : "Tomorrow · legal light in" }
             return teal ? "Teal legal in" : "Legal light in"
-        case .legal: return "Legal now · ends in"
+        case .legal: return large ? "Ends in" : "Legal now · ends in"
         case .lastLight: return "Last light · ends in"
         case .closed: return "Shooting hours ended"
         }
@@ -294,7 +299,7 @@ struct StepTrack: View {
 
     var body: some View {
         let now = frozen ?? Date()
-        VStack(spacing: 4) {
+        VStack(spacing: 3) {
             GeometryReader { g in
                 let W = g.size.width
                 ZStack(alignment: .leading) {
@@ -381,7 +386,7 @@ struct BannerView: View {
 
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(s.label(phase)).font(.subheadline.weight(.semibold))
+                    Text(s.label(phase, large: dts > .large)).font(.subheadline.weight(.semibold))
                         .foregroundStyle(on ? flare : ink2).lineLimit(1)
                         .accessibilityLabel(s.spoken(phase))
                     hero
@@ -404,9 +409,10 @@ struct BannerView: View {
             .accessibilityElement(children: .combine)
             .padding(.top, 8)
 
-            StepTrack(s: s, phase: phase).padding(.top, 11)
+            StepTrack(s: s, phase: phase).padding(.top, 10)
         }
-        .padding(14)
+        // 10 pt at the bottom (not 14) keeps the default-size banner near 156 pt, under iOS's 160 pt (QA i11).
+        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
         .foregroundStyle(white)
         .dynamicTypeSize(...TypeCap.banner)
     }
@@ -563,12 +569,13 @@ struct WidgetModel {
     var spotLine: String       // "Zone E · Deer"
 
     var legal: Bool { phase == .legal || phase == .lastLight }
-    var label: String {
+    /// The header label; `large` (text bigger than the default) uses shorter words so it fits (QA i11).
+    func label(large: Bool = false) -> String {
         switch phase {
         case .waiting: return "Legal in"
-        case .legal: return "Legal · ends in"
+        case .legal: return large ? "Ends in" : "Legal · ends in"
         case .lastLight: return "Last light"
-        case .tomorrow: return "Tomorrow in"
+        case .tomorrow: return large ? "Tomorrow" : "Tomorrow in"
         case .noData: return "No hours yet"
         }
     }
@@ -615,7 +622,7 @@ struct WidgetFaceView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     SunMark(w: 14, sun: .primary, horizon: .primary).widgetAccentable()
-                    Text(m.label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
+                    Text(m.label(large: dts > .large)).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.85)
                         .widgetAccentable()
                         .accessibilityLabel(m.spoken)
                     Spacer(minLength: 2)
@@ -656,7 +663,7 @@ struct WidgetFaceView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     SunMark(w: 18, sun: sun, horizon: horizon).widgetAccentable()
-                    Text(m.label).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(m.label(large: dts > .large)).font(.footnote.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         .accessibilityLabel(m.spoken)
                 }
                 if let t = m.target {

@@ -6,12 +6,21 @@
 // (so iOS redraws it there and the headline moves on a phase), and iOS ends it after about 8 hours.
 // start doesn't flicker the banner on every open: if the one running shows the same window and spot and is under
 // maxAge old, it's kept (updated in place if its phase moved on); only otherwise is it ended and a new one started.
-// Resolves {ok, why, kept}; the page shows a status line from it.
+// Resolves {ok, why, kept}; the page shows a status line from it. Calls run one at a time (startQueue): a second call
+// that arrives while the first is still waiting for the app to become active waits for it, then sees its activity,
+// so two overlapping calls can't leave two banners.
 import ActivityKit
 import Capacitor
 import Foundation
 import StoreKit
 import UIKit
+
+/// A CAPPluginCall carried into a Task. CAPPluginCall isn't marked Sendable, but resolve/reject are safe from any
+/// thread (they hand the result to the bridge), and nothing else touches the call after it's boxed.
+struct SendableCall: @unchecked Sendable {
+    let call: CAPPluginCall
+    func resolve(_ data: PluginCallResultData = [:]) { call.resolve(data) }
+}
 
 @objc(LiveHuntPlugin)
 public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -25,13 +34,14 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
 
     /// Apple's "Enjoying WI Hours?" (iOS uses the display name) star prompt. iOS decides whether it actually appears (max 3 times a year).
     @objc func review(_ call: CAPPluginCall) {
+        let reply = SendableCall(call: call)
         Task { @MainActor in
             if let scene = UIApplication.shared.connectedScenes
                 .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene {
                 if #available(iOS 16.0, *) { AppStore.requestReview(in: scene) }
                 else { SKStoreReviewController.requestReview(in: scene) }
             }
-            call.resolve()
+            reply.resolve()
         }
     }
 
@@ -49,46 +59,70 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         let tomorrow = call.getBool("tomorrow") ?? false
         let attributes = HuntAttributes(spot: spot, place: call.getString("place") ?? "", zone: call.getString("zone") ?? "",
                                         area: call.getString("area") ?? "", kind: call.getString("kind") ?? "big")
+        let reply = SendableCall(call: call)
         Task { @MainActor in
-            // The page can call this while the app is still coming to the front; iOS refuses until it's active.
-            await Self.waitUntilActive()
-            let state = HuntAttributes.ContentState(started: Date(), open: open, close: close, tealOpen: tealOpen,
-                                                    tomorrow: tomorrow, endedToday: endedToday)
-            // Same window and spot, and young enough: leave it up (no end + restart flicker on every open).
-            let live = Activity<HuntAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
-            if live.count == 1, let a = live.first, Self.same(a, attributes, state),
-               let born = Self.born[a.id], Date().timeIntervalSince(born) < Self.maxAge {
-                let old = a.content.state
-                // Its phase moved on since it started (it's stale, or the app is back after a boundary): refresh it in
-                // place so its staleDate points at the next boundary again.
-                if a.activityState == .stale || old.phase(at: old.started) != state.phase(at: state.started) {
-                    await a.update(ActivityContent(state: state, staleDate: state.nextBoundary, relevanceScore: 50))
-                }
-                call.resolve(["ok": true, "kept": true]); return
+            // One start at a time: wait for the one before (all on the main actor, so reading and replacing
+            // startQueue can't interleave), then decide afresh with whatever activity it left.
+            let before = Self.startQueue
+            let mine = Task { @MainActor in
+                await before?.value
+                await Self.run(reply, attributes, open: open, close: close, tealOpen: tealOpen, tomorrow: tomorrow,
+                               endedToday: endedToday)
             }
-            await Self.endAll()
-            var why = ""
-            for _ in 0..<3 {
-                do {
-                    // Stale at the next boundary: iOS redraws then and the view moves the headline on one phase.
-                    // A middle relevance so we don't outrank a delivery or ride in the Dynamic Island.
-                    let a = try Activity.request(attributes: attributes,
-                                                 content: ActivityContent(state: state, staleDate: state.nextBoundary,
-                                                                          relevanceScore: 50))
-                    Self.born = [a.id: Date()]
-                    call.resolve(["ok": true, "kept": false]); return
-                } catch {
-                    why = "\(error) (\(error.localizedDescription))"
-                    try? await Task.sleep(nanoseconds: 1_000_000_000)
-                }
-            }
-            call.resolve(["ok": false, "why": why])
+            Self.startQueue = mine
+            await mine.value
         }
+    }
+
+    /// The start call running or last run; the next one waits for it.
+    @MainActor static var startQueue: Task<Void, Never>?
+
+    @available(iOS 17.0, *)
+    @MainActor static func run(_ call: SendableCall, _ attributes: HuntAttributes, open: Date, close: Date,
+                               tealOpen: Date?, tomorrow: Bool, endedToday: Date?) async {
+        guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
+        // The page can call this while the app is still coming to the front; iOS refuses until it's active.
+        await Self.waitUntilActive()
+        let state = HuntAttributes.ContentState(started: Date(), open: open, close: close, tealOpen: tealOpen,
+                                                tomorrow: tomorrow, endedToday: endedToday)
+        // Same window and spot, and young enough: leave it up (no end + restart flicker on every open).
+        let live = Activity<HuntAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
+        if live.count == 1, let a = live.first, Self.same(a, attributes, state),
+           let born = Self.born[a.id], Date().timeIntervalSince(born) < Self.maxAge {
+            let old = a.content.state
+            // Its phase moved on since it started (it's stale, or the app is back after a boundary): refresh it in
+            // place so its staleDate points at the next boundary again.
+            if a.activityState == .stale || old.phase(at: old.started) != state.phase(at: state.started) {
+                await a.update(ActivityContent(state: state, staleDate: state.nextBoundary, relevanceScore: 50))
+            }
+            call.resolve(["ok": true, "kept": true]); return
+        }
+        await Self.endAll()
+        var why = ""
+        for _ in 0..<3 {
+            do {
+                // Stale at the next boundary: iOS redraws then and the view moves the headline on one phase.
+                // A middle relevance so we don't outrank a delivery or ride in the Dynamic Island.
+                let a = try Activity.request(attributes: attributes,
+                                             content: ActivityContent(state: state, staleDate: state.nextBoundary,
+                                                                      relevanceScore: 50))
+                Self.born = [a.id: Date()]
+                call.resolve(["ok": true, "kept": false]); return
+            } catch {
+                why = "\(error) (\(error.localizedDescription))"
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+        call.resolve(["ok": false, "why": why])
     }
 
     @objc func stop(_ call: CAPPluginCall) {
         guard #available(iOS 16.2, *) else { call.resolve(); return }
-        Task { await Self.endAll(); call.resolve() }
+        let reply = SendableCall(call: call)
+        Task { @MainActor in
+            await Self.startQueue?.value  // let a start in flight finish first, so stop ends what it made
+            await Self.endAll(); reply.resolve()
+        }
     }
 
     @MainActor static func waitUntilActive() async {
@@ -100,7 +134,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @available(iOS 16.2, *)
-    static func endAll() async {
+    @MainActor static func endAll() async {
         for a in Activity<HuntAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
         born = [:]
     }

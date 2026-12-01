@@ -12,11 +12,20 @@ on:
 permissions:
   contents: read
 
+env:
+  XCODE: "26.6"  # same pinned toolchain as ios.yml
+
 jobs:
   preview:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v5
+      # Pinned toolchain (runner image macos-26, Xcode 26.6 = the iOS 26 SDK). Bump both together, on purpose.
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE}.app" || { echo "Xcode $XCODE isn't on this image:"; ls -d /Applications/Xcode*; exit 1; }
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - name: Build the preview app (simulator)
         run: |
           set -euo pipefail
@@ -68,12 +77,18 @@ jobs:
           if-no-files-found: warn
 
   app:
-    runs-on: macos-latest
+    runs-on: macos-26
     defaults:
       run:
         working-directory: app
     steps:
       - uses: actions/checkout@v5
+      # Pinned toolchain (runner image macos-26, Xcode 26.6 = the iOS 26 SDK). Bump both together, on purpose.
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE}.app" || { echo "Xcode $XCODE isn't on this image:"; ls -d /Applications/Xcode*; exit 1; }
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -100,5 +115,5 @@ jobs:
           xcodebuild build -project ios/App/App.xcodeproj -scheme App -configuration Release \
             -destination generic/platform=iOS TARGETED_DEVICE_FAMILY=1 \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > "$RUNNER_TEMP/build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/build.log" | sort -u | head -60; tail -n 30 "$RUNNER_TEMP/build.log"; exit 1; }
-          grep -E "warning:.*app/widget|warning:.*WIHoursWidget/" "$RUNNER_TEMP/build.log" | sort -u | head -40 || true
+          grep -E "warning:.*app/widget|warning:.*WIHoursWidget/|warning:.*App/PrivacyInfo" "$RUNNER_TEMP/build.log" | sort -u | head -40 || true
           tail -n 3 "$RUNNER_TEMP/build.log"

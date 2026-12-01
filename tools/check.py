@@ -227,6 +227,8 @@ check("min early warning`" in html and "heads-up`" not in html, "the Alerts & sc
 asum = re.search(r"function alertSum\(\)\{[^\n]*\n[^\n]*\n[^\n]*", html)
 check(bool(asum) and "Night mode off" not in asum.group(0) and "'Night mode on'" in asum.group(0),
       "alertSum must list Night mode only when it's on (QA B24)")
+check(bool(asum) and "'Lock Screen countdown on'" in asum.group(0) and "Lock Screen countdown off" not in asum.group(0),
+      "alertSum must name the Lock Screen countdown like Night mode: 'Lock Screen countdown on', only when on (QA i11)")
 # Lead chips (QA B23): the "None" column sizes to its word so the apps' wider system font can't clip it.
 check(".zones.leads{grid-template-columns:minmax(max-content," in html, "the 'None' lead chip column must size to its content (QA B23)")
 
@@ -331,10 +333,50 @@ check("if(!NATIVE||first||!liveOn)return;" in html and "localStorage.getItem('wi
       "liveSync must do nothing while the Lock Screen countdown switch is off (wiLive)")
 sl = re.search(r"function setLive\(on\)\{[^\n]*\n[^\n]*\n", html)
 check(bool(sl) and "nativePromise('LiveHunt','stop'" in sl.group(0), "turning the Lock Screen countdown off must end the banner (LiveHunt.stop)")
-st = re.search(r"@objc func start\(.*?\n    \}\n", live, re.S)
+st = re.search(r"@MainActor static func run\(.*?\n    \}\n", live, re.S)
 check(bool(st) and "Self.same(" in st.group(0) and "Self.maxAge" in st.group(0)
       and st.group(0).index("Self.same(") < st.group(0).index("await Self.endAll()"),
-      "LiveHunt.start must keep a running banner for the same window (same/maxAge) before ending and restarting it")
+      "LiveHunt.start (run) must keep a running banner for the same window (same/maxAge) before ending and restarting it")
+# QA i11: overlapping start calls (both waiting for the app to become active) must not make two banners: each start
+# waits for the one before it (startQueue) and only then decides; stop waits for a start in flight too.
+sq = re.search(r"@objc func start\(.*?\n    \}\n", live, re.S)
+check(bool(sq) and "let before = Self.startQueue" in sq.group(0) and "await before?.value" in sq.group(0)
+      and "Self.startQueue = mine" in sq.group(0) and "await Self.run(" in sq.group(0)
+      and "@MainActor static var startQueue" in live and "await Self.startQueue?.value" in live,
+      "LiveHunt.start must run one at a time (startQueue) so two overlapping calls can't leave two banners")
+
+# Banner / rect widget headers (QA i11): above the default text size they use the short labels so they don't truncate.
+check("s.label(phase, large: dts > .large)" in views and views.count("m.label(large: dts > .large)") == 2
+      and '"Tomorrow") : teal ? "Tomorrow · teal legal in"' in views and 'large ? "Ends in" : "Legal · ends in"' in views,
+      "banner and widget header labels must switch to short wording above the default text size (QA i11)")
+check(".padding(.bottom, 10)" in views, "the banner's bottom padding is 10 pt so the default banner stays under 160 pt (QA i11)")
+
+# iOS build hygiene (i4): privacy manifests in both targets, a pinned runner image + Xcode, unique build numbers,
+# Swift 6 prep (no static var in the widget).
+import plistlib
+for f, apis in (("app/privacy/PrivacyInfo.xcprivacy", {"NSPrivacyAccessedAPICategoryUserDefaults"}),
+                ("app/widget/PrivacyInfo.xcprivacy", set())):
+    pm = plistlib.loads((ROOT / f).read_bytes())
+    check(pm.get("NSPrivacyTracking") is False and pm.get("NSPrivacyTrackingDomains") == []
+          and pm.get("NSPrivacyCollectedDataTypes") == []
+          and {a["NSPrivacyAccessedAPIType"] for a in pm.get("NSPrivacyAccessedAPITypes", [])} == apis,
+          f"{f}: no tracking, no collected data, required-reason APIs exactly {sorted(apis) or 'none'}")
+check("UserDefaults" in live, "LiveHunt.swift no longer uses UserDefaults: drop it from app/privacy/PrivacyInfo.xcprivacy")
+check("group.new_file('PrivacyInfo.xcprivacy')" in add_widget and "FileUtils.cp('privacy/PrivacyInfo.xcprivacy'" in add_widget
+      and "app.add_resources(" in add_widget and "PrivacyInfo.xcprivacy]" in add_widget,
+      "add_widget.rb must add PrivacyInfo.xcprivacy to the widget and the app targets")
+ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8")
+for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
+    check("macos-latest" not in y and "runs-on: macos-26" in y and re.search(r'XCODE: "\d+\.\d+"', y)
+          and 'xcode-select -s "/Applications/Xcode_${XCODE}.app"' in y,
+          f"{name}: pin the runner image (macos-26) and Xcode (XCODE + xcode-select)")
+xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
+check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
+check("${{ github.run_number }} * 10 + ${{ github.run_attempt }}" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
+      and '[ "$BUILD" -gt 22 ]' in ios_yml,
+      "ios.yml build number must be run_number*10 + run_attempt (unique on re-runs, above build 22)")
+wsw = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
+check(not re.search(r"^\s*static var ", wsw + views, re.M), "Swift 6 prep: use static let, not static var, in the widget")
 
 # Widgets / banner / island (i2, i3): text scales with Dynamic Type (text styles or scaledFont, never a bare
 # .system(size:)), each surface caps it, countdowns speak words, and the Home small widget adapts when iOS drops its

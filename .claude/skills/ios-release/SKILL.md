@@ -11,7 +11,7 @@ description: Build, upload and (with the owner's go-ahead) submit an iOS update 
   - The App Store release is set to **Manual**. After Apple approves, someone must click **Release This Version**.
 - **Only one version can be in review at a time.** Submit the next version only after the previous one is released (or rejected and removed).
 - **Avoid wasted builds.** Build once the web changes for that version are in and QA has verified them.
-  - Every run uploads a new build number (the build number is the workflow's run number).
+  - Every run uploads a new build number (run number × 10 + attempt, e.g. run 23 → build 231; a re-run gets a new one too).
   - If more changes land before you submit, build again and pick the newest build.
 - **Never paste or echo the App Store Connect API secrets** (APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY). They live only in GitHub secrets.
 - **The owner signs in to App Store Connect themselves.** Never type passwords.
@@ -21,7 +21,7 @@ description: Build, upload and (with the owner's go-ahead) submit an iOS update 
 gh workflow run ios.yml -f version=<marketing version, e.g. 1.1.2>
 id=$(gh run list --workflow ios.yml -L1 --json databaseId -q '.[0].databaseId')
 gh run watch $id --exit-status
-gh run view $id --json number,conclusion   # number = the build number
+gh run view $id --json number,attempt,conclusion   # build number = number*10 + attempt (also in the run summary)
 ```
 The workflow:
 1. Builds the page with `build.py` and checks it with `tools/check.py`.

@@ -13,8 +13,8 @@ import WidgetKit
 
 enum HuntKind: String, AppEnum {
     case big, bird
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Hunting for"
-    static var caseDisplayRepresentations: [HuntKind: DisplayRepresentation] = [
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Hunting for"
+    static let caseDisplayRepresentations: [HuntKind: DisplayRepresentation] = [
         .big: "Deer, bear, small game & fall turkey",
         .bird: "Waterfowl & spring turkey",
     ]
@@ -23,16 +23,16 @@ enum HuntKind: String, AppEnum {
 
 enum Area: String, AppEnum {
     case north = "N", south = "S"
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Area"
-    static var caseDisplayRepresentations: [Area: DisplayRepresentation] = [
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Area"
+    static let caseDisplayRepresentations: [Area: DisplayRepresentation] = [
         .north: "Northern", .south: "Southern",
     ]
 }
 
 enum Zone: String, AppEnum {
     case a = "A", b = "B", c = "C", d = "D", e = "E", f = "F"
-    static var typeDisplayRepresentation: TypeDisplayRepresentation = "Zone"
-    static var caseDisplayRepresentations: [Zone: DisplayRepresentation] = [
+    static let typeDisplayRepresentation: TypeDisplayRepresentation = "Zone"
+    static let caseDisplayRepresentations: [Zone: DisplayRepresentation] = [
         .a: "A (east of 88°)", .b: "B (88°–89°)", .c: "C (89°–90°)",
         .d: "D (90°–91°)", .e: "E (91°–92°)", .f: "F (west of 92°)",
     ]
@@ -41,8 +41,8 @@ enum Zone: String, AppEnum {
 }
 
 struct SpotIntent: WidgetConfigurationIntent {
-    static var title: LocalizedStringResource = "Your spot"
-    static var description = IntentDescription("Pick the hunt type, area and zone to show.")
+    static let title: LocalizedStringResource = "Your spot"
+    static let description = IntentDescription("Pick the hunt type, area and zone to show.")
     // Same defaults as the website (Northern, Zone E, deer).
     @Parameter(title: "Hunting for", default: .big) var kind: HuntKind
     @Parameter(title: "Area", default: .north) var area: Area

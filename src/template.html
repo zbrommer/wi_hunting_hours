@@ -408,7 +408,7 @@ function setOpen(o){$('settings').hidden=!o;$('spotbox').classList.toggle('open'
 function setAlertsOpen(o){$('alertbody').hidden=!o;$('alertcard').classList.toggle('open',o);$('alertbtn').setAttribute('aria-expanded',o);$('alertchg').textContent=o?'Close':'Change';try{sessionStorage.setItem('wiAlertsOpen',o?'1':'0')}catch(e){}}
 // Its summary ("Notify on · 10 min early warning · Keep screen on"), read from the rows' own states so it can run before night/wake are set up.
 function alertSum(){const on=k=>$(k).getAttribute(k==='alertrow'?'aria-checked':'aria-pressed')==='true',p=[`Notify ${on('alertrow')?'on':'off'}`];
-  if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');if(on('livebtn')&&!$('livebtn').hidden)p.push('Lock Screen countdown');
+  if(on('alertrow')&&lead)p.push(`${lead} min early warning`);if(on('wakebtn')&&!$('wakebtn').hidden)p.push('Keep screen on');if(on('livebtn')&&!$('livebtn').hidden)p.push('Lock Screen countdown on');
   if(on('nightbtn'))p.push('Night mode on');$('alertsum').textContent=p.join(' · ')}
 // Sticky top bar: always today's status for the chosen area/zone/hunt type, ticking every second.
 // Optional alert when the countdown hits zero (legal light, end of hours). Static site, so it only works while the page is open.
