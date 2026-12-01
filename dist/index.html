@@ -379,24 +379,29 @@ function tick(){
                            :notify('Shooting hours have ended',`${where}. Ended ${plain(c)}.`)}}
   last={key,phase};
 }
+// Write only when the text changes, so the aria-live card isn't re-announced every 30 s.
+const put=(id,v,html)=>{const e=$(id);if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
+let dayNow=chi().iso;
 function render(){
   tick();natSync();liveSync();
-  const iso=$('date').value||clampIso(chi().iso);
+  // Past midnight (Chicago), move the card along if it was showing the old today.
+  const td=chi().iso;if(td!==dayNow){if($('date').value===clampIso(dayNow))$('date').value=clampIso(td);dayNow=td}
+  const iso=$('date').value||clampIso(td);
   const t=get(iso);if(!t)return;
   const [o,c]=t;
-  $('open').innerHTML=fmt(o);$('close').innerHTML=fmt(c);
+  put('open',fmt(o),1);put('close',fmt(c),1);
   const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100));
   $('win').style.left=pct(o)+'%';$('win').style.width=(pct(c)-pct(o))+'%';
   const now=chi(),isToday=now.iso===iso,n=$('now');
-  $('dayname').textContent=(isToday?'Today · ':'')+sname(iso);$('today').hidden=isToday;
+  put('dayname',(isToday?'Today · ':'')+sname(iso));$('today').hidden=isToday;
   n.hidden=!isToday;if(isToday)n.style.left=pct(now.min)+'%';
-  $('len').textContent=`${hm(c-o)} of legal shooting time.`;
+  put('len',`${hm(c-o)} of legal shooting time.`);
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
-  $('est').hidden=!est;if(est)$('est').textContent=`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`;
+  $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
   const tl=teal(iso),tp=$('teal');tp.hidden=!tl;
   if(tl){const y2=iso.slice(0,4),[a,b]=TEAL[y2]||TEAL_USUAL,ds=`Sept ${+a.slice(3)}–${+b.slice(3)}`;
-    tp.innerHTML=`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b> — 30 min later than shown, which is for geese and other waterfowl. Closes at sunset, as shown.`+
-      (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:'')}
+    put('teal',`<b>Early teal${tl==='yes'?` (${ds})`:''}: shooting starts at sunrise, ${plain(o+30)}</b> — 30 min later than shown, which is for geese and other waterfowl. Closes at sunset, as shown.`+
+      (tl==='maybe'?` Early teal is usually ${ds}; check the DNR’s ${y2} regulations for the dates.`:''),1)}
   let rows='',prev=get(addDays(iso,-1));
   for(let i=0;i<14;i++){const d=addDays(iso,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;

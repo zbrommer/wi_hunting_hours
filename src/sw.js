@@ -1,8 +1,9 @@
 // Service worker: offline use and Android notifications.
 // Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
 // or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
+// The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (privacy.html) under their own path.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
-const CACHE = 'wi-v1';
+const CACHE = 'wi-v2';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -18,8 +19,9 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin === location.origin) {
-    // Every page visit (any ?area=… link included) is stored as the one page.
-    const key = req.mode === 'navigate' ? './' : url.pathname;
+    // The home page under './' (queries ignored); everything else under its own path.
+    const home = url.pathname === new URL(self.registration.scope).pathname || url.pathname.endsWith('/index.html');
+    const key = home ? './' : url.pathname;
     const net = fetch(req).then(r => {
       if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }
       return r;
@@ -27,7 +29,7 @@ self.addEventListener('fetch', e => {
     e.waitUntil(net.catch(() => {}));
     e.respondWith(new Promise(resolve => {
       let done = false;
-      const fromCache = () => caches.match(key).then(r => r || (req.mode === 'navigate' ? caches.match('./') : null));
+      const fromCache = () => caches.match(key);
       const timer = setTimeout(() => fromCache().then(r => { if (r && !done) { done = true; resolve(r); } }), 4000);
       net.then(r => { if (!done) { done = true; clearTimeout(timer); resolve(r); } },
         () => { clearTimeout(timer); fromCache().then(r => { if (!done) { done = true; resolve(r || Response.error()); } }); });
