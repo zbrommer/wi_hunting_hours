@@ -131,8 +131,32 @@ def computed_chart(year, area, kind):
     return out
 
 
+# Mini map town tiers (m40): 1 = regional cities (labelled from 2x zoom), 2 = the 72 county seats (from 4x), 3 = the rest (8x).
+TOWN_TIER1 = {("Milwaukee", "Milwaukee"), ("Madison", "Dane"), ("Green Bay", "Brown"), ("Appleton", "Outagamie"),
+              ("Oshkosh", "Winnebago"), ("Eau Claire", "Eau Claire"), ("La Crosse", "La Crosse"), ("Wausau", "Marathon"),
+              ("Stevens Point", "Portage"), ("Superior", "Douglas"), ("Rhinelander", "Oneida"), ("Rice Lake", "Barron"),
+              ("Marinette", "Marinette"), ("Sheboygan", "Sheboygan"), ("Janesville", "Rock"), ("Platteville", "Grant")}
+COUNTY_SEATS = {
+    "Adams": "Friendship", "Ashland": "Ashland", "Barron": "Barron", "Bayfield": "Washburn", "Brown": "Green Bay",
+    "Buffalo": "Alma", "Burnett": "Siren", "Calumet": "Chilton", "Chippewa": "Chippewa Falls", "Clark": "Neillsville",
+    "Columbia": "Portage", "Crawford": "Prairie du Chien", "Dane": "Madison", "Dodge": "Juneau", "Door": "Sturgeon Bay",
+    "Douglas": "Superior", "Dunn": "Menomonie", "Eau Claire": "Eau Claire", "Florence": "Florence",
+    "Fond du Lac": "Fond du Lac", "Forest": "Crandon", "Grant": "Lancaster", "Green": "Monroe", "Green Lake": "Green Lake",
+    "Iowa": "Dodgeville", "Iron": "Hurley", "Jackson": "Black River Falls", "Jefferson": "Jefferson", "Juneau": "Mauston",
+    "Kenosha": "Kenosha", "Kewaunee": "Kewaunee", "La Crosse": "La Crosse", "Lafayette": "Darlington",
+    "Langlade": "Antigo", "Lincoln": "Merrill", "Manitowoc": "Manitowoc", "Marathon": "Wausau", "Marinette": "Marinette",
+    "Marquette": "Montello", "Menominee": "Keshena", "Milwaukee": "Milwaukee", "Monroe": "Sparta", "Oconto": "Oconto",
+    "Oneida": "Rhinelander", "Outagamie": "Appleton", "Ozaukee": "Port Washington", "Pepin": "Durand",
+    "Pierce": "Ellsworth", "Polk": "Balsam Lake", "Portage": "Stevens Point", "Price": "Phillips", "Racine": "Racine",
+    "Richland": "Richland Center", "Rock": "Janesville", "Rusk": "Ladysmith", "St. Croix": "Hudson", "Sauk": "Baraboo",
+    "Sawyer": "Hayward", "Shawano": "Shawano", "Sheboygan": "Sheboygan", "Taylor": "Medford", "Trempealeau": "Whitehall",
+    "Vernon": "Viroqua", "Vilas": "Eagle River", "Walworth": "Elkhorn", "Washburn": "Shell Lake",
+    "Washington": "West Bend", "Waukesha": "Waukesha", "Waupaca": "Waupaca", "Waushara": "Wautoma",
+    "Winnebago": "Oshkosh", "Wood": "Wisconsin Rapids"}
+
+
 def build_places():
-    """Wisconsin towns from ZIP data: [name, county, lat, lon_west]."""
+    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier] (tier: see TOWN_TIER1 / COUNTY_SEATS)."""
     import zipcodes
     g = collections.defaultdict(list)
     for z in zipcodes.filter_by(state="WI"):
@@ -149,6 +173,12 @@ def build_places():
         name = re.sub(r"^Mc ?([a-z])", lambda m: "Mc" + m.group(1).upper(), name.replace("Mc ", "Mc"))
         name = name.replace(" Du ", " du ").replace(" De ", " de ")
         out.append([name, county, round(lat, 3), round(-lon, 3)])
+    seats = {(t, c) for c, t in COUNTY_SEATS.items()}
+    have = {(p[0], p[1]) for p in out}
+    if len(COUNTY_SEATS) != 72 or not seats | TOWN_TIER1 <= have:
+        sys.exit(f"mini map towns missing from the town list: {sorted(seats | TOWN_TIER1 - have)}")
+    for p in out:
+        p.append(1 if (p[0], p[1]) in TOWN_TIER1 else 2 if (p[0], p[1]) in seats else 3)
     return sorted(out)
 
 

@@ -136,8 +136,17 @@ check(len(PLACES) > 500, f"only {len(PLACES)} towns")
 check(len(counties) == 72, f"{len(counties)} counties in the town list, Wisconsin has 72")
 check(NORTH <= counties, f"Northern counties not in the town data: {sorted(NORTH - counties)}")
 check(len(NORTH) == 30, f"{len(NORTH)} Northern counties, expected 30")
-for name, county, lat, lon in PLACES:
+for name, county, lat, lon, *tier in PLACES:
     check(42.4 <= lat <= 47.1 and 86.7 <= lon <= 92.95, f"{name}: {lat}, {lon} is outside Wisconsin")
+    check(tier in ([1], [2], [3]), f"{name}: town tier {tier} should be 1, 2 or 3 (mini map, m40)")
+# m40 mini map town tiers: tier 1 = build.TOWN_TIER1, tier 2 = the 72 county seats (one per county), tier 3 = the rest.
+_tiers = {(p[0], p[1]): p[4] for p in PLACES if len(p) > 4}
+check(len(build.COUNTY_SEATS) == 72 and set(build.COUNTY_SEATS) == counties, "COUNTY_SEATS must name one seat for each of the 72 counties")
+check(all(_tiers.get((t, c)) in (1, 2) for c, t in build.COUNTY_SEATS.items()), "every county seat must be in PLACES as tier 1 or 2")
+check(all(_tiers.get(t) == 1 for t in build.TOWN_TIER1) and sum(v == 1 for v in _tiers.values()) == len(build.TOWN_TIER1),
+      "every TOWN_TIER1 city must be in PLACES as tier 1 (and only those)")
+check(sum(v <= 2 for v in _tiers.values()) == len({(t, c) for c, t in build.COUNTY_SEATS.items()} | build.TOWN_TIER1),
+      "tier 1-2 towns must be exactly the regional cities plus the county seats")
 for town, county in (("Madison", "Dane"), ("Wausau", "Marathon"), ("Superior", "Douglas"), ("Kenosha", "Kenosha")):
     check(any(p[0] == town and p[1] == county for p in PLACES), f"{town} ({county}) missing from the town list")
 
@@ -261,9 +270,46 @@ check("on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' cla
       "the mini map must bold the cross-hair's zone while it's shown (QA B26)")
 # QA B27: a used map spot passes its tap tolerance separately (not as GPS accuracy) and gets map-spot wording.
 mu = re.search(r"\$\('mapuse'\)\.addEventListener\('click'.*?\n.*?\n", html)
-check(bool(mu) and ",true,0,Math.max(3,6*mapKmPx()));" in mu.group(0) and "This map spot is about" in html,
+check(bool(mu) and "tol=mapTol()" in mu.group(0) and ",true,0,tol);" in mu.group(0) and "This map spot is about" in html,
       "'Use this spot' must pass tapKm, not GPS accuracy, and word the area warning for a map spot (QA B27)")
 check("map" in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8").lower(), "privacy.html must mention map taps")
+# m40 mini map zoom (part 1): viewBox zoom up to 16x, 48 px +/-/whole-state buttons, "Zoom in here" on line warnings
+# below 8x, pinch / ctrl-wheel / keys, constant on-screen size, a tolerance that shrinks with zoom (also passed as tapKm),
+# town label caps, a separate polite zoom announcement, page font + tokens (night mode), and no outside requests.
+_mj = html[html.find("// Small map: state outline"):html.find("const inWI=")]
+check(len(_mj) > 2000 and "MZMAX=16" in _mj and "s.setAttribute('viewBox'" in _mj and "transform" not in _mj,
+      "mini map zoom must change the SVG viewBox (max 16x), not a CSS transform")
+for _id, _lbl in (("mapzi", "Zoom in"), ("mapzo", "Zoom out"), ("mapza", "Show whole state")):
+    check(re.search(rf'<button type="button" class="zb" id="{_id}" aria-label="{_lbl}"', html), f"mini map button #{_id} ({_lbl}) missing")
+check(".zb{width:48px;height:48px;" in html and ".zb[aria-disabled=true]{opacity:.4" in html and "aria-disabled',mz>=MZMAX" in _mj,
+      "mini map zoom buttons must be 48x48 and aria-disabled (not hidden) at the limits")
+check('class="btn mapzin" id="mapzin" hidden>Zoom in here<' in html and "$('mapzin').hidden=!(w.length&&far)" in _mj
+      and "far=mz<8" in _mj and "mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true)" in _mj,
+      "'Zoom in here' must show on line warnings below 8x and jump to 8x on the cross-hair")
+check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()" in _mj.split("function mapResult(){")[1][:600]
+      and "kmTxt(zkm)" in _mj and "kmTxt(akm)" in _mj and "zd*78.8<tapKm" in html,
+      "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance")
+check(".minimap{" in html and "touch-action:pan-y" in html.split(".minimap{")[1][:400] and ".minimap.zoomed{touch-action:none" in html
+      and "if(!(e.ctrlKey||e.metaKey))return;e.preventDefault()" in _mj and "{passive:false}" in _mj and "dblclick" not in _mj
+      and "MP.pinch" in _mj and "if(MP.moved&&mz>1.01)" in _mj,
+      "mini map gestures: page scrolls at 1x (pan-y), pans only when zoomed, pinch, ctrl/cmd-wheel only, no double-tap zoom")
+check("e.key==='+'||e.key==='='" in _mj and "e.key==='-'" in _mj and "e.key==='0'" in _mj and "(e.shiftKey?0.25:0.05)/mz" in _mj
+      and "setProbe(b[0]+k[0]*st,b[1]+k[1]*st,1)" in _mj, "mini map keys: + / - / 0 zoom, arrows step 0.05/zoom and the view follows")
+check(all(f".minimap .{c}{{" in html and "vector-effect:non-scaling-stroke" in html.split(f".minimap .{c}{{")[1].split("}")[0]
+          for c in ("land", "al", "probe", "you", "ring"))
+      and "font-size:${f(12*k)}px" in _mj and "r=\"${f(6*k)}\"" in _mj and "stroke-dasharray=\"${f(3*k)}" in _mj,
+      "mini map marks, labels (12 px) and line widths must stay a constant size on screen")
+check("c.slice(0,150)" in _mj and "nl<25" in _mj and "[0,2,4,8][p[4]]" in _mj and "measureText" in _mj,
+      "mini map towns: tiers from 2x/4x/8x, at most 150 dots and 25 measured labels per view")
+check('id="mapzoom" aria-live="polite"' in html and 'aria-describedby="maphint mapkeys maptxt"' in html and 'class="vh" id="mapkeys"' in html
+      and "$('mapzoom').textContent=" in _mj and "put('maptxt',`Zoomed" not in _mj,
+      "mini map a11y: zoom changes go to the hidden #mapzoom region, key hint in aria-describedby")
+check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "system-ui" not in html.split(".mapbox{")[1].split(".zlvl{")[0]
+      and not re.search(r"#[0-9a-f]{3,6}(?![\w-])", html.split(".mapbox{")[1].split(".zlvl{")[0]),
+      "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
+check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
+check("function setOpen(o){if(!o)mapReset();" in html and "spotPt=[lat,lon];probe=null;mapReset();" in html
+      and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when the panel closes, a spot is used, or area/zone is picked")
 
 # "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
 # hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
