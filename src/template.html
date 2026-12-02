@@ -71,7 +71,14 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .sugg{display:grid;gap:4px;margin-top:6px}.sugg:empty{display:none}
 .sugg button{text-align:left;min-height:46px;padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font:16px var(--sans);cursor:pointer;display:flex;justify-content:space-between;gap:10px}
 .sugg button span{color:var(--mute);font-size:14px;white-space:nowrap}
-.minimap{margin-top:10px}.minimap svg{display:block;width:170px;height:auto}
+/* Mini map: shows the picked spot (dot) and is tappable (Step A): a tap (or arrow keys, Enter) checks any spot's area,
+   zone and today's hours (probe cross-hair, #maptxt), and "Use this spot" picks it. No tiles, no requests. */
+.mapbox{margin-top:10px}.maphint{margin:0 0 4px;font-size:14px;color:var(--mute)}
+.minimap{width:min(100%,240px);border-radius:8px;cursor:crosshair;touch-action:manipulation}.minimap svg{display:block;width:100%;height:auto}
+.minimap:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+.minimap .probe{fill:none;stroke:var(--ink);stroke-width:2.2}
+.maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt b{color:var(--blazeInk)}.maptxt .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
+.mapuse{width:100%;margin-top:8px}.found:focus{outline:none}
 .minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round}.minimap .north{fill:var(--blaze);opacity:.13}
 .minimap .zl{stroke:var(--mute);stroke-width:.8;stroke-dasharray:3 3;opacity:.7}.minimap .al{fill:none;stroke:var(--blaze);stroke-width:1.6}
 .minimap text{fill:var(--mute);font:600 11px system-ui,sans-serif;text-anchor:middle}.minimap text.on{fill:var(--blazeInk);font-weight:800}
@@ -242,7 +249,10 @@ html{scroll-padding-top:100px}
       <button type="button" class="btn" id="loc"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Use my location</button>
     </div>
     <div class="sugg" id="sugg" role="listbox" aria-label="Matching places"></div>
-    <div class="found" id="found"></div>
+    <div class="found" id="found" tabindex="-1"></div>
+    <div class="mapbox"><p class="maphint" id="maphint">Or tap the map to check any spot.</p>
+      <div class="minimap" id="mapsvg" tabindex="0" role="group" aria-roledescription="map" aria-describedby="maphint maptxt"></div>
+      <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button></div>
   </div>
   <details id="adjust">
     <summary>Adjust area or zone <small id="adjnow"></small></summary>
@@ -379,7 +389,9 @@ const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
 const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?h+' hr ':'')+(mm||!h?mm+' min':'')};
-const get=iso=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][region][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zone).add;return [r[0]+add,r[1]+add]};
+// Hours for any area/zone (the map's tapped spot); get() = the chosen spot's.
+const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
+const get=iso=>hoursAt(iso,region,zone);
 const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace')}catch(e){}};
 const sname=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
@@ -394,7 +406,7 @@ function renderZones(){
   $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`+(kind==='bird'?' Early teal: sunrise to sunset.':'');
   $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[kind].short}`;
   $('adjnow').textContent=`now ${region==='N'?'Northern':'Southern'}, Zone ${zone}`;
-  showFirst();
+  showFirst();drawMap();
 }
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
 function showFirst(){
@@ -638,7 +650,7 @@ function openers(now){
       r.status==='expected'?'<span class="exp">Expected</span>: not yet published, check the DNR regulations':''].filter(Boolean).join(' · ');
     return `<li><b>${esc(r.season)}</b> ${past?'opened':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
 }
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';setPlace('');picked();renderZones();render()});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 const NP=PLACES.map(p=>norm(p[0]));
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
@@ -649,22 +661,62 @@ const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,4
   for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
-// Small map confirming the spot: state outline, Northern Area shaded, area line, zone lines A–F, a dot.
-function miniMap(lat,lon){
+// Small map: state outline, Northern Area shaded, area line, zone lines A–F, a dot at the picked spot (spotPt) and a
+// cross-hair at a tapped spot (probe). Both [lat, lon °W]. Map units: x = (92.95 − lon)·0.71·40, y = (47.15 − lat)·40.
+let spotPt=null,probe=null;
+function miniMap(sp,pr){
   const S=40,X=v=>((92.95+v)*0.71*S).toFixed(1),Y=v=>((47.15-v)*S).toFixed(1),pt=([a,b])=>X(a)+','+Y(b),
     path=r=>'M'+r.map(pt).join('L')+'Z',land=WIMAP.map(path).join(''),L=AREALINE,
     north='M'+[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]].map(pt).join('L')+'Z',
     zl=[88,89,90,91,92].map(z=>`<line class="zl" x1="${X(-z)}" y1="${Y(47.2)}" x2="${X(-z)}" y2="${Y(42.4)}"/>`).join(''),
     lab=[['A',87.45],['B',88.5],['C',89.5],['D',90.5],['E',91.5],['F',92.45]].map(([z,c])=>`<text x="${X(-c)}" y="${Y(42.12)}"${z===zone?' class="on"':''}>${z}</text>`).join(''),
-    cx=X(-lon),cy=Y(lat);
-  return `<div class="minimap"><svg viewBox="0 0 ${X(-86.75)} ${Y(41.95)}" role="img" aria-label="Map of Wisconsin with your spot in the ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}">
-<defs><clipPath id="wiclip"><path d="${land}"/></clipPath></defs><path class="land" d="${land}"/><g clip-path="url(#wiclip)"><path class="north" d="${north}"/>${zl}<path class="al" d="M${L.map(pt).join('L')}"/></g>${lab}<circle class="ring" cx="${cx}" cy="${cy}" r="9"/><circle class="you" cx="${cx}" cy="${cy}" r="5"/></svg></div>`;
+    dot=sp?`<circle class="ring" cx="${X(-sp[1])}" cy="${Y(sp[0])}" r="9"/><circle class="you" cx="${X(-sp[1])}" cy="${Y(sp[0])}" r="5"/>`:'',
+    px=pr&&+X(-pr[1]),py=pr&&+Y(pr[0]),
+    cross=pr?`<circle class="probe" cx="${px}" cy="${py}" r="6"/><path class="probe" d="M${px-11},${py}h7M${px+4},${py}h7M${px},${py-11}v7M${px},${py+4}v7"/>`:'';
+  return `<svg viewBox="0 0 ${X(-86.75)} ${Y(41.95)}" aria-hidden="true">
+<defs><clipPath id="wiclip"><path d="${land}"/></clipPath></defs><path class="land" d="${land}"/><g clip-path="url(#wiclip)"><path class="north" d="${north}"/>${zl}<path class="al" d="M${L.map(pt).join('L')}"/></g>${lab}${dot}${cross}</svg>`;
 }
+// Inside the Wisconsin outline (even-odd over its rings), for map taps.
+const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+// One screen pixel on the map in km (the map is ~240 px wide, so ~2 km); a tap is good to a few pixels.
+const mapKmPx=()=>{const w=$('mapsvg').getBoundingClientRect().width||240;return (92.95-86.75)*0.71*111/w};
+function drawMap(){
+  const m=$('mapsvg');m.innerHTML=miniMap(spotPt,probe);
+  m.setAttribute('aria-label',`Map of Wisconsin, ${spotPt?'your spot':'your area'}: ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}. Tap a spot, or use the arrow keys, to check its area, zone and hours.`);
+  mapResult();
+}
+// The tapped spot's answer: area (real area line), zone (longitude), today's hours for the current hunt type, line warnings.
+function mapResult(){
+  $('mapuse').hidden=true;if(!probe){put('maptxt','');return}
+  const [lat,lon]=probe;
+  if(!inLand(lat,lon)){put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
+  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],t=hoursAt(chi().iso,rg,zn),
+    tol=Math.max(3,6*mapKmPx()),edge=Math.abs(lon-Math.round(lon))<tol/79&&lon>87.5&&lon<92.5,areaEdge=lineKm(lat,lon)<tol;
+  put('maptxt',`<b>${lat.toFixed(2)}° N, ${lon.toFixed(2)}° W</b>, near ${esc(p[0])} → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
+    (t?`<span class="warn">Today (${KINDS[kind].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
+    (edge?`<span class="warn">Close to a zone line (${Math.round(lon)}° W). A tap can be a few miles off: use your location or type coordinates if you’re near it.</span>`:'')+
+    (areaEdge?`<span class="warn">Close to the Northern/Southern Area line (a county line). A tap can be a few miles off: check which county you’re in.</span>`:''),1);
+  $('mapuse').hidden=false;
+}
+// Map taps are counted on the website only (the apps send no analytics): an anonymous event, never where was tapped.
+function countTap(){if(wiApp||Date.now()-(countTap.t||0)<5e3)return;countTap.t=Date.now();try{window.goatcounter?.count?.({path:'map-tap',title:'Map tap',event:true})}catch(e){}}
+function setProbe(lat,lon){probe=[Math.max(41.95,Math.min(47.15,lat)),Math.max(86.75,Math.min(92.95,lon))];drawMap();countTap()}
+$('mapsvg').addEventListener('click',e=>{const s=$('mapsvg').querySelector('svg'),c=s?.getScreenCTM();if(!c)return;
+  const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(c.inverse());setProbe(47.15-q.y/40,92.95-q.x/(0.71*40))});
+// Keyboard: arrows move the cross-hair (Shift = farther), Enter uses the spot.
+$('mapsvg').addEventListener('keydown',e=>{const k={ArrowUp:[1,0],ArrowDown:[-1,0],ArrowLeft:[0,1],ArrowRight:[0,-1]}[e.key];
+  if(e.key==='Enter'&&probe&&!$('mapuse').hidden){e.preventDefault();$('mapuse').click();return}
+  if(!k)return;e.preventDefault();const st=e.shiftKey?0.25:0.05,b=probe||spotPt||[44.6,89.8];setProbe(b[0]+k[0]*st,b[1]+k[1]*st)});
+$('mapuse').addEventListener('click',()=>{if(!probe)return;const [lat,lon]=probe,i=nearest(lat,lon);$('q').value='';
+  choose(`Map spot, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,Math.max(3,6*mapKmPx())*1000);
+  // The button hides once used: keep focus on the result (unless the first pick already moved it to the times).
+  if(!$('settings').hidden)$('found').focus({preventScroll:true})});
 const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
 function choose(name,county,lat,lon,exact,acc){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
-  const km=lineKm(lat,lon),wasFirst=first;zone=zoneFor(lon);setPlace(name.replace(/^Your location, near /,'Near '));picked();
+  const km=lineKm(lat,lon),wasFirst=first;zone=zoneFor(lon);setPlace(name.replace(/^(Your location|Map spot), near /,'Near '));picked();
+  spotPt=[lat,lon];probe=null;
   const edge=Math.abs(lon-Math.round(lon))<0.06&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
   const areaEdge=exact?km<Math.max(0.3,(acc||0)/1000):km<5;
@@ -672,12 +724,12 @@ function choose(name,county,lat,lon,exact,acc){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, open Adjust area or zone below.</span>`)+
-    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'')+miniMap(lat,lon);
+    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';renderZones();render();
   // First pick (w1): show the answer. Close the panel (saved by picked) and bring the times card up under the top bar
   // (scroll-padding-top). Not when the result warns about a zone/area line: that has to be read, so the panel stays.
   if(wasFirst&&!edge&&!areaEdge)showAnswer();
-  else if(wasFirst){const t=get(chi().iso);if(t)$('found').querySelector('.warn,.minimap').insertAdjacentHTML('beforebegin',`<span class="ftimes">Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>. More below.</span>`)}
+  else if(wasFirst){const t=get(chi().iso);if(t)$('found').querySelector('.warn').insertAdjacentHTML('beforebegin',`<span class="ftimes">Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>. More below.</span>`)}
 }
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
@@ -714,7 +766,7 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
   $('q').blur()});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';setPlace('');picked();renderZones();render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;setPlace('');picked();renderZones();render()});
 $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
 $('date').addEventListener('change',()=>{pin();render()});
 $('prev').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,-1));render()});

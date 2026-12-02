@@ -205,6 +205,23 @@ mt = re.search(r"put\('math',[^\n]*", html)
 check('id="math"' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
       "the times card must show the chart math line (#math), not worded as official (w2)")
 
+# Map Step A: the mini map is tappable (pointer + keyboard), the tapped spot goes through the same inNorth + zone logic,
+# "Use this spot" is a real 44px+ button, the cross-hair uses a night-safe token, and taps are counted on the website only
+# as an anonymous GoatCounter event (no coordinates in it), never in the apps.
+check('id="mapsvg" tabindex="0" role="group"' in html and "$('mapsvg').addEventListener('click'" in html
+      and "$('mapsvg').addEventListener('keydown'" in html, "the mini map must take taps and arrow keys (#mapsvg, tabindex 0)")
+mr = re.search(r"function mapResult\(\)\{.*?\n\}", html, re.S)
+check(bool(mr) and "inNorth(lat,lon)" in mr.group(0) and "zoneFor(lon)" in mr.group(0) and "hoursAt(" in mr.group(0)
+      and "inLand(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
+check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
+      "'Use this spot' must be a .btn (at least 44px tall)")
+check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
+ct = re.search(r"function countTap\(\)\{[^\n]*", html)
+check(bool(ct) and ct.group(0).startswith("function countTap(){if(wiApp||") and "path:'map-tap'" in ct.group(0)
+      and not re.search(r"lat|lon|probe", ct.group(0)), "map-tap must be an anonymous GoatCounter event, website only (if wiApp return)")
+check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found result")
+check("map" in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8").lower(), "privacy.html must mention map taps")
+
 # "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
 # hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
 check('class="spotbox" id="alertcard"' in html and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,
