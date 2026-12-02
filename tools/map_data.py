@@ -14,10 +14,17 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
                              from it), always published
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   manifest.json              file names, sizes, sha256, as-of dates
-Removals fail closed: an entry for a built county that matches no parcel, an entry whose parcel is in a built county
-under another county name, a malformed list, or pending decoys for a county whose names are live all stop the build.
+Hours are never blocked by the map: this script exits 0 whenever it can and writes map_status to $GITHUB_OUTPUT
+(pages.yml opens / updates / closes the "Map data build failing" issue from it).
+Removals fail closed for the NAMES LAYER ONLY: an entry for a built county that matches no parcel, an entry whose parcel
+is in a built county under another county name, a malformed list, pending decoys for a county whose names are live, or no
+readable list while NAMES_LIVE is true -> no names file at all (every parcel "Private"), the last good ids file, the rest
+fresh; status "names-withheld". Never a stale names file after such a failure.
+A source / network / tool failure (V12, DNR, Protomaps, tippecanoe, ...) -> the last good map data is fetched back from
+the live site (LIVE; every file checked against the deployed manifest's sha256) and republished: status "restored", or
+"restored-no-names" when its names file can't be proven to match the current removal list, or "none" with no last good copy.
 """
-import argparse, datetime as dt, email.utils, hashlib, json, re, shutil, subprocess, sys, time, traceback
+import argparse, datetime as dt, email.utils, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
 import urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
@@ -26,6 +33,11 @@ UA = {"User-Agent": "wishootinghours-map-build"}
 
 # One county for the pilot. bbox = county extent + ~3 km (lon/lat, WGS84), measured in B1.
 COUNTIES = {"JACKSON": {"fips": "053", "name": "Jackson", "bbox": (-91.204, 44.0439, -90.2747, 44.624)}}
+
+# The deployed site: the last good map data is fetched back from here after a source failure (public files anyway).
+LIVE = "https://wishootinghours.com/map/data/"
+FILE_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids-\d{3}\.json|names-\d{3}-[0-9a-f]{12}\.json")
+SIMULATE = ("", "source", "privacy")   # workflow_dispatch dry runs (pages.yml input simulate_map_failure)
 
 V12_LINKS = "https://www.sco.wisc.edu/parcels/data-county/links_v1200.csv"   # next release: links_v1300.csv
 V12_HOST = "https://web.s3.wisc.edu/parcels/"
@@ -272,45 +284,118 @@ def write_json(path, obj):
     return b
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--county", default="JACKSON")
-    ap.add_argument("--out", default=str(ROOT / "dist" / "map" / "data"))
-    ap.add_argument("--cache", required=True)      # Actions-cached: basemap + DNR layers only
-    ap.add_argument("--work", required=True)       # scratch: raw V12 (has names); never cached, deleted after
-    ap.add_argument("--suppressions", default="")  # $RUNNER_TEMP/suppressions.json, or missing
-    ap.add_argument("--names-live", default="false")
-    ap.add_argument("--protomaps-build", required=True)
-    a = ap.parse_args()
-    county = a.county.upper()
-    cfg = COUNTIES[county]
-    names_live = a.names_live.strip().lower() == "true"
-    if not re.fullmatch(r"\d{8}", a.protomaps_build):
-        raise Fail("PROTOMAPS_BUILD must look like 20261201")
-    out, cache, work = Path(a.out), Path(a.cache), Path(a.work)
-    shutil.rmtree(out, ignore_errors=True)
-    shutil.rmtree(work, ignore_errors=True)
-    out.mkdir(parents=True)
-    work.mkdir(parents=True)
+def where(e):
+    """A printable description of an exception: a Fail's message (written to be safe), else only type and line."""
+    if isinstance(e, Fail):
+        return str(e)
+    tb = traceback.extract_tb(e.__traceback__)[-1] if e.__traceback__ else None
+    return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "")
 
-    supp = None
-    if a.suppressions and Path(a.suppressions).is_file():
-        try:
-            supp = json.loads(Path(a.suppressions).read_text(encoding="utf-8"))
-        except ValueError:
-            raise Fail("removal list: not valid JSON") from None
+
+def last_good(url, fetch=None):
+    """The deployed manifest (dict, raw bytes), checked: version 1, only expected file names, every file it points at listed."""
+    raw = (fetch or get)(url + "manifest.json")[0]
+    m = json.loads(raw)
+    files = m.get("files") if isinstance(m, dict) else None
+    if not isinstance(files, dict) or m.get("version") != 1 or not isinstance(m.get("counties"), list) or not m["counties"]:
+        raise Fail("last good map data: unexpected manifest format")
+    used = set()
+    for c in m["counties"]:
+        if not isinstance(c, dict) or not c.get("base") or not c.get("overlays"):
+            raise Fail("last good map data: a county has no base or overlays file")
+        used |= {c.get(k) for k in ("base", "overlays", "ids", "names") if c.get(k)}
+    for name, meta in files.items():
+        if not FILE_RE.fullmatch(name) or not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) \
+                or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("sha256"))):
+            raise Fail("last good map data: unexpected file entry in the manifest")
+    if used != set(files):
+        raise Fail("last good map data: manifest files and county entries disagree")
+    return m, raw
+
+
+def pull(url, name, meta, fetch=None):
+    b = (fetch or get)(url + name)[0]
+    if len(b) != meta["bytes"] or hashlib.sha256(b).hexdigest() != meta["sha256"]:
+        raise Fail("last good map data: a file doesn't match the deployed manifest")
+    return b
+
+
+def restore(url, out, names_key, fetch=None):
+    """Source failure: put the deployed (last good) map data back into out/. Its names file is kept only if names_key (the
+    removal list version read this run; passed only while NAMES_LIVE is true and the list parsed) equals the version that
+    names file was built with (county "removals"); otherwise it's dropped and the manifest rewritten with names null.
+    Returns the status."""
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    m, raw = last_good(url, fetch)
+    drop = set()
+    for c in m["counties"]:
+        if c.get("names") and (not names_key or c.get("removals") != names_key):
+            drop.add(c["names"])
+            c["names"] = None
+            c.pop("removals", None)
+    for name, meta in sorted(m["files"].items()):
+        if name not in drop:
+            (out / name).write_bytes(pull(url, name, meta, fetch))
+    if drop:
+        for n in drop:
+            m["files"].pop(n)
+        write_json(out / "manifest.json", m)
+        return "restored-no-names"
+    (out / "manifest.json").write_bytes(raw)   # byte-identical to the deployed one
+    return "restored"
+
+
+def last_ids(url, fips, fetch=None):
+    """(name, bytes) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
+    public list says nothing new, while a fresh one could reveal a removal before its decoys exist."""
+    try:
+        m, _ = last_good(url, fetch)
+        c = next((c for c in m["counties"] if c.get("fips") == fips and c.get("ids")), None)
+        return (c["ids"], pull(url, c["ids"], m["files"][c["ids"]], fetch)) if c else None
+    except Exception as e:
+        print(f"::warning::map data: couldn't fetch the last good ids file ({where(e)}); publishing none")
+        return None
+
+
+def guard(out, names_ok):
+    """Last line of defence: only expected files, every one listed in the manifest, a names file only when allowed."""
+    got = sorted(p.name for p in out.iterdir())
+    m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+    listed = sorted(list(m["files"]) + ["manifest.json"])
+    if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
+            or (not names_ok and any(n.startswith("names-") for n in got)):
+        raise Fail("dist/map/data has unexpected files")
+
+
+def build(a, county, cfg, out, work, supp, names_err, names_live):
+    """The normal build. Source problems raise; removal-list problems only withhold the names layer (returns the status)."""
+    if a.simulate == "source":
+        raise Fail("simulated source failure (dry run)")
     rows, parcel, v12_asof = v12(county, work)
-    names, st = plan(rows, county, supp, names_live)
+    if a.simulate == "privacy":
+        names_err = names_err or "simulated removal-list failure (dry run)"
+    names, st = None, None
+    if not names_err:
+        try:
+            names, st = plan(rows, county, supp, names_live)
+        except Fail as e:
+            names_err = str(e)
     del rows
-    print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
-          f"{st['named']} with an owner name")
-    if supp is None:
-        print("removal list: not available (owner names are not live, so continuing without names)")
-    else:
-        print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
-              f"matched {st['matched']} in this county")
+    if st:
+        print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
+              f"{st['named']} with an owner name")
+        if supp is None:
+            print("removal list: not available (owner names are not live, so continuing without names)")
+        else:
+            print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
+                  f"matched {st['matched']} in this county")
+    if names_err:
+        print(f"::error::map data: {names_err}. Names layer withheld: no names file (every parcel shows Private), "
+              f"last good ids file; the rest of the map data is fresh and the hours site still deploys.")
 
     fips = cfg["fips"]
+    cache = Path(a.cache)
     dnr_asof, layers = dnr_layers(cfg, cache)
     base = f"base-{fips}.pmtiles"
     basemap(cfg, cache, a.protomaps_build, out / base)
@@ -324,37 +409,104 @@ def main():
             cmd += ["-L", f"{name}:{f}"]
     run(cmd)
 
-    ids_name = f"ids-{fips}.json"
-    write_json(out / ids_name, sorted(names))
-    names_name = None
-    if names_live:
-        b = json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        names_name = f"names-{fips}-{hashlib.sha256(b).hexdigest()[:12]}.json"
-        (out / names_name).write_bytes(b)
-        print(f"names file: published, {st['shown']} parcels")
+    names_name, ids_name, removals = None, f"ids-{fips}.json", None
+    if names_err:
+        old = last_ids(a.last_good, fips)
+        ids_name = old[0] if old else None
+        if old:
+            (out / ids_name).write_bytes(old[1])
     else:
-        print(f"names file: not published (NAMES_LIVE is not true); {st['shown']} parcels would show a name")
+        write_json(out / ids_name, sorted(names))
+        if names_live:
+            b = json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+            names_name = f"names-{fips}-{hashlib.sha256(b).hexdigest()[:12]}.json"
+            (out / names_name).write_bytes(b)
+            removals = a.removals_key or None
+            print(f"names file: published, {st['shown']} parcels")
+        else:
+            print(f"names file: not published (NAMES_LIVE is not true); {st['shown']} parcels would show a name")
     del names
 
     files = {}
     for p in sorted(out.iterdir()):
         b = p.read_bytes()
         files[p.name] = {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
+    entry = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": base, "overlays": ov,
+             "ids": ids_name, "names": names_name,
+             "asof": {"parcels": v12_asof, "parcels_release": "V12", "dnr": dnr_asof, "basemap": a.protomaps_build}}
+    if removals:
+        entry["removals"] = removals   # the removal-list version these names were built with (restore() matches it)
     manifest = {"version": 1, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "counties": [{"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": base, "overlays": ov,
-                              "ids": ids_name, "names": names_name,
-                              "asof": {"parcels": v12_asof, "parcels_release": "V12", "dnr": dnr_asof,
-                                       "basemap": a.protomaps_build}}],
-                "files": files}
+                "counties": [entry], "files": files}
     write_json(out / "manifest.json", manifest)
-
-    # Last line of defence: exactly the expected files, and no names file unless names are live.
-    got = sorted(p.name for p in out.iterdir())
-    want = sorted([base, ov, ids_name, "manifest.json"] + ([names_name] if names_name else []))
-    if got != want or (not names_live and any(n.startswith("names-") for n in got)):
-        raise Fail("dist/map/data has unexpected files")
-    shutil.rmtree(work, ignore_errors=True)
+    guard(out, names_ok=names_live and not names_err)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
+    return "names-withheld" if names_err else "ok"
+
+
+def emit(status):
+    print(f"map data status: {status}")
+    for var, line in (("GITHUB_OUTPUT", f"map_status={status}\n"), ("GITHUB_STEP_SUMMARY", f"Map data: **{status}**\n")):
+        if os.environ.get(var):
+            with open(os.environ[var], "a", encoding="utf-8") as f:
+                f.write(line)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--county", default="JACKSON")
+    ap.add_argument("--out", default=str(ROOT / "dist" / "map" / "data"))
+    ap.add_argument("--cache", required=True)      # Actions-cached: basemap + DNR layers only
+    ap.add_argument("--work", required=True)       # scratch: raw V12 (has names); never cached, deleted after
+    ap.add_argument("--suppressions", default="")  # $RUNNER_TEMP/suppressions.json, or missing
+    ap.add_argument("--removals-key", default="")  # version hash of that list ("" if not read)
+    ap.add_argument("--names-live", default="false")
+    ap.add_argument("--protomaps-build", required=True)
+    ap.add_argument("--last-good", default=LIVE)   # the deployed map data, restored after a source failure
+    ap.add_argument("--simulate", default="")      # dry run (workflow_dispatch): source | privacy | none
+    a = ap.parse_args()
+    a.simulate = a.simulate.strip().lower()
+    if a.simulate == "none":
+        a.simulate = ""
+    if a.simulate not in SIMULATE:
+        raise Fail("--simulate must be source, privacy or none")
+    if a.simulate:
+        print(f"::warning::map data: DRY RUN, simulating a {a.simulate} failure")
+    county = a.county.upper()
+    cfg = COUNTIES[county]
+    names_live = a.names_live.strip().lower() == "true"
+    if not re.fullmatch(r"\d{8}", a.protomaps_build):
+        raise Fail("PROTOMAPS_BUILD must look like 20261201")
+    out, work = Path(a.out), Path(a.work)
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.rmtree(work, ignore_errors=True)
+    out.mkdir(parents=True)
+    work.mkdir(parents=True)
+
+    supp, names_err = None, None
+    if a.suppressions and Path(a.suppressions).is_file():
+        try:
+            supp = json.loads(Path(a.suppressions).read_text(encoding="utf-8"))
+        except ValueError:
+            names_err = "removal list: not valid JSON"
+    try:
+        status = build(a, county, cfg, out, work, supp, names_err, names_live)
+    except Exception as e:
+        print(f"::warning::map data: the build failed ({where(e)}). The hours site still deploys; "
+              f"restoring the last good map data from the live site.")
+        shutil.rmtree(work, ignore_errors=True)
+        key = a.removals_key if names_live and supp is not None and not names_err else ""
+        try:
+            status = restore(a.last_good, out, key)
+            guard(out, names_ok=names_live and bool(key))
+            m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+            print(f"restored the map data built {m.get('built')} ({len(m['files'])} files, each checked by sha256)")
+        except Exception as e2:
+            print(f"::warning::map data: couldn't restore the last good map data ({where(e2)}); publishing none")
+            shutil.rmtree(out, ignore_errors=True)
+            status = "none"
+    shutil.rmtree(work, ignore_errors=True)
+    emit(status)
 
 
 if __name__ == "__main__":

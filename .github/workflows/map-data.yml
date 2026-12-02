@@ -9,10 +9,18 @@
 # - No environment: on this job. The AWS role trusts only repo:zbrommer/wi_hunting_hours:ref:refs/heads/main, and an
 #   environment would change the OIDC subject.
 # - Logs print counts only. No artifact except github-pages.
+# - The map never blocks the hours site: a source/network failure republishes the last good map data from the live site;
+#   a removal-list (privacy) failure withholds only the names layer. map_status tells pages.yml (issue + marker).
 name: Site + map data
 
 on:
   workflow_call:
+    inputs:
+      simulate:
+        description: Dry run of the fallback ("", none, source or privacy); pages.yml's manual-run input.
+        type: string
+        required: false
+        default: ""
     secrets:
       REMOVALS_ROLE_ARN:
         required: false
@@ -22,6 +30,9 @@ on:
       removals_key:
         description: Hash of the removal list version this build used ("" if none); pages.yml remembers it.
         value: ${{ jobs.build.outputs.removals_key }}
+      map_status:
+        description: ok, names-withheld, restored, restored-no-names, none or error (see tools/map_data.py).
+        value: ${{ jobs.build.outputs.map_status }}
 
 permissions:
   contents: read
@@ -34,6 +45,7 @@ jobs:
       id-token: write   # OIDC token for the read-only removals role (no environment: here, see above)
     outputs:
       removals_key: ${{ steps.removals.outputs.key }}
+      map_status: ${{ steps.map.outputs.map_status }}
     env:
       ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
       PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
@@ -83,7 +95,7 @@ jobs:
           key: map-dnr-v1-${{ steps.month.outputs.m }}
 
       - if: env.ROLE != ''
-        # Not fatal here: without the list, map_data.py publishes no names (and fails if NAMES_LIVE is true).
+        # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
         continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
@@ -114,14 +126,22 @@ jobs:
             echo "removal list: no role configured"
           fi
           echo "key=$k" >> "$GITHUB_OUTPUT"
+      # Never fails the job (hours first): map_data.py falls back by itself; if it still crashes, no map data ships.
       - name: Map data (counts only)
+        id: map
         env:
           NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+          KEY: ${{ steps.removals.outputs.key }}
+          SIMULATE: ${{ inputs.simulate }}
         run: |
           python tools/map_data.py --county JACKSON --out dist/map/data \
             --cache "$RUNNER_TEMP/map-cache" --work "$RUNNER_TEMP/map-work" \
-            --suppressions "$RUNNER_TEMP/suppressions.json" --names-live "${NAMES_LIVE:-false}" \
-            --protomaps-build "$PROTOMAPS_BUILD"
+            --suppressions "$RUNNER_TEMP/suppressions.json" --removals-key "$KEY" --names-live "${NAMES_LIVE:-false}" \
+            --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" || {
+            rm -rf dist/map/data
+            echo "::error::map data: map_data.py crashed; publishing no map data (the hours site still deploys)"
+            echo "map_status=error" >> "$GITHUB_OUTPUT"
+          }
       - name: Delete the removal list and raw parcels
         if: always()
         run: rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"

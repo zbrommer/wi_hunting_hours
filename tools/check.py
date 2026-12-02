@@ -543,8 +543,8 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"removals", "upload", "deploy", "mark"} and set(mj) == {"build"},
-      f"pages.yml jobs should be removals/upload/deploy/mark and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"removals", "upload", "deploy", "mark", "map-alert"} and set(mj) == {"build"},
+      f"pages.yml jobs should be removals/upload/deploy/mark/map-alert and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
 for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
     check(("pages: write" in j) == (name == "deploy"), f"pages.yml/map-data.yml: only the deploy job gets pages: write ({name})")
     check(bool(re.search(r"^\s+environment:", j, re.M)) == (name == "deploy"),
@@ -647,6 +647,167 @@ check(map_data.owner("NOT AVAILABLE NOT AVAILABLE", "") is None and map_data.own
 check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") == "mfl-closed"
       and map_data.land_class("G1") is None,
       "map_data.land_class: AUXCLASS W5/W7 = MFL open, W6/W8 closed, MFL wins over other codes")
+
+# The map never blocks the hours deploy (source failure -> last good map data from the live site; removal-list failure
+# -> names layer withheld only). Fake files and a fake fetch only; no network.
+check("map-alert" in pj and "issues: write" in pj["map-alert"]
+      and all("issues: write" not in j for k, j in pj.items() if k != "map-alert") and "issues:" not in map_yml
+      and "REMOVALS_" not in pj["map-alert"] and "checkout" not in pj["map-alert"]
+      and "always() && needs.upload.result == 'success'" in pj["map-alert"]
+      and 't="Map data build failing"' in pj["map-alert"] and "gh issue edit" in pj["map-alert"]
+      and "gh issue close" in pj["map-alert"],
+      "pages.yml: map-alert opens one 'Map data build failing' issue (edit, don't duplicate), closes it when the map "
+      "builds again, and is the only job with issues: write")
+check("needs.upload.outputs.map_status == 'ok'" in pj["mark"],
+      "pages.yml: mark the removal list version only when the map data built normally (failing runs retry)")
+_mstep = map_yml.split("- name: Map data (counts only)", 1)[-1].split("- name:", 1)[0]
+check("id: map" in _mstep and "|| {" in _mstep and "rm -rf dist/map/data" in _mstep and "map_status=error" in _mstep
+      and "continue-on-error" not in _mstep and '--simulate "$SIMULATE"' in _mstep and "SIMULATE: ${{ inputs.simulate }}" in _mstep
+      and '--removals-key "$KEY"' in _mstep and "map_status: ${{ steps.map.outputs.map_status }}" in map_yml
+      and "simulate: ${{ inputs.simulate_map_failure }}" in pj["upload"] and "simulate_map_failure:" in pages_yml,
+      "map-data.yml: the map step never fails the job (a crash ships no map data, map_status=error); dry-run input wired")
+check(map_data.LIVE == "https://wishootinghours.com/map/data/" and map_data.SIMULATE == ("", "source", "privacy"),
+      "map_data.py: restores from the live site's /map/data/; dry runs are source / privacy")
+import contextlib, hashlib as _hl, io, os, tempfile as _tf  # noqa: E402
+
+
+def _fake_site(names_key=None, corrupt=None):
+    """A fake deployed /map/data/: {url: bytes}."""
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]'}
+    if names_key is not None:
+        fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
+    c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
+         "ids": "ids-053.json", "names": "names-053-0123456789ab.json" if names_key is not None else None}
+    if names_key:
+        c["removals"] = names_key
+    man = {"version": 1, "built": "2026-12-01T00:00:00Z", "counties": [c],
+           "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
+    site = {"L/" + k: v for k, v in fl.items()}
+    site["L/manifest.json"] = json.dumps(man).encode()
+    if corrupt:
+        site["L/" + corrupt] += b"x"
+    return site
+
+
+def _restore(site, key):
+    d = Path(_tf.mkdtemp()) / "data"
+    try:
+        st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}))
+        return st, sorted(p.name for p in d.iterdir()), (d / "manifest.json").read_bytes(), d
+    except map_data.Fail as e:
+        check(not re.search(r"FAKE|ALPHA", str(e)), "map_data.Fail messages must not quote IDs or names")
+        return str(e), [], b"", d
+
+
+_site = _fake_site()
+_r = _restore(_site, "")
+check(_r[0] == "restored" and _r[1] == ["base-053.pmtiles", "ids-053.json", "manifest.json", "overlays-053.pmtiles"]
+      and _r[2] == _site["L/manifest.json"],
+      "map_data.restore: a source failure republishes the deployed map data with a byte-identical manifest")
+check(_r[0] == "restored" and map_data.guard(_r[3], names_ok=False) is None,
+      "map_data.guard: the restored set passes the last-line check")
+check(_restore(_fake_site(corrupt="overlays-053.pmtiles"), "")[0].startswith("last good map data"),
+      "map_data.restore: a file that doesn't match the deployed manifest's sha256 is refused")
+_s2 = _fake_site()
+_m2 = json.loads(_s2["L/manifest.json"])
+_m2["files"]["evil.json"] = {"bytes": 1, "sha256": "0" * 64}
+_s2["L/manifest.json"] = json.dumps(_m2).encode()
+check(_restore(_s2, "")[0].startswith("last good map data"), "map_data.restore: unexpected file names in the manifest are refused")
+_r = _restore(_fake_site("K1"), "K1")
+check(_r[0] == "restored" and "names-053-0123456789ab.json" in _r[1],
+      "map_data.restore: keeps the deployed names file only when the removal list version is the one it was built with")
+for _k, _why in (("K2", "the removal list changed"), ("", "the list wasn't read / names aren't live")):
+    _r = _restore(_fake_site("K1"), _k)
+    _m = json.loads(_r[2] or b"{}")
+    check(_r[0] == "restored-no-names" and not any(n.startswith("names-") for n in _r[1])
+          and _m.get("counties", [{}])[0].get("names") is None and "removals" not in _m.get("counties", [{}])[0]
+          and not any(n.startswith("names-") for n in _m.get("files", {})),
+          f"map_data.restore: drop the deployed names file when {_why} (never a stale names file)")
+_r = _restore(_fake_site(""), "K1")
+check(_r[0] == "restored-no-names", "map_data.restore: a names file with no recorded removal-list version is dropped")
+_d = Path(_tf.mkdtemp())
+(_d / "names-053-0123456789ab.json").write_bytes(b"{}")
+(_d / "manifest.json").write_text(json.dumps({"files": {"names-053-0123456789ab.json": {}}}))
+try:
+    map_data.guard(_d, names_ok=False)
+    check(False, "map_data.guard: a names file must fail the last-line check unless names are allowed")
+except map_data.Fail:
+    pass
+
+
+def _fake_build(supp, live, site, v12_fail=False, simulate=""):
+    """Runs map_data.main() with the network tools faked. Returns (status, files, manifest)."""
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get")}
+    env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
+    tmp = Path(_tf.mkdtemp())
+    out_status = tmp / "status"
+    os.environ["GITHUB_OUTPUT"] = str(out_status)
+
+    def v12(county, work):
+        if v12_fail:
+            raise OSError("fake network failure FAKE01")
+        (work / "parcel.geojson").write_text("")
+        return list(_rows), work / "parcel.geojson", "2026-06-17"
+
+    def basemap(cfg, cache, build, dest):
+        dest.write_bytes(b"NEWBASE")
+
+    def run(cmd, quiet=False):
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWOVER")
+
+    map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    sp = tmp / "supp.json"
+    if supp is not None:
+        sp.write_text(json.dumps(supp))
+    argv = sys.argv
+    sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
+                "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
+                "--protomaps-build", "20261201", "--simulate", simulate]
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log):
+            map_data.main()
+    finally:
+        sys.argv = argv
+        for k, v in saved.items():
+            setattr(map_data, k, v)
+        os.environ.pop("GITHUB_OUTPUT", None)
+        os.environ.update(env)
+    out = tmp / "out"
+    files = sorted(p.name for p in out.iterdir()) if out.exists() else []
+    man = json.loads((out / "manifest.json").read_text()) if out.exists() else {}
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO", log.getvalue()), "map_data.main: the log must not quote IDs or names")
+    return out_status.read_text().strip(), files, man, out
+
+
+_site = _fake_site("K1")
+_b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _site)
+check(_b[0] == "map_status=ok" and any(n.startswith("names-") for n in _b[1]) and _b[2]["counties"][0].get("removals") == "K1"
+      and json.loads((_b[3] / _b[2]["counties"][0]["names"]).read_text()) == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]},
+      "map_data.main: a normal build publishes names minus removals and records the removal-list version")
+for _supp, _why in ((_s([("FAKE99", "JACKSON")]), "an unmatched removal"), (_s([], ["JACKSON"]), "pending decoys"),
+                    (None, "an unreadable removal list")):
+    _b = _fake_build(_supp, True, _site)
+    check(_b[0] == "map_status=names-withheld" and not any(n.startswith("names-") for n in _b[1])
+          and _b[2]["counties"][0]["names"] is None and (_b[3] / "ids-053.json").read_bytes() == b'["FAKE01"]'
+          and (_b[3] / "overlays-053.pmtiles").read_bytes() == b"NEWOVER",
+          f"map_data.main: {_why} while NAMES_LIVE withholds only the names layer (no names file, last good ids, "
+          f"fresh overlays), never fails the deploy")
+_b = _fake_build(_s([]), True, _site, simulate="privacy")
+check(_b[0] == "map_status=names-withheld" and not any(n.startswith("names-") for n in _b[1]),
+      "map_data.main: the privacy dry run withholds the names layer")
+_b = _fake_build(_s([]), False, _fake_site(), v12_fail=True)
+check(_b[0] == "map_status=restored" and (_b[3] / "manifest.json").read_bytes() == _fake_site()["L/manifest.json"]
+      and (_b[3] / "overlays-053.pmtiles").read_bytes() == b"OVER",
+      "map_data.main: a source failure restores the last good map data (same manifest)")
+_b = _fake_build(_s([]), False, _fake_site(), simulate="source")
+check(_b[0] == "map_status=restored", "map_data.main: the source dry run restores the last good map data")
+_b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K0"), v12_fail=True)
+check(_b[0] == "map_status=restored-no-names" and not any(n.startswith("names-") for n in _b[1]),
+      "map_data.main: a source failure after the removal list changed restores the map without the old names file")
+_b = _fake_build(_s([]), False, {}, v12_fail=True)
+check(_b[0] == "map_status=none" and _b[1] == [], "map_data.main: no last good copy -> no map data, still no failure")
 
 lock = json.loads((ROOT / "app" / "package-lock.json").read_text(encoding="utf-8"))
 pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
