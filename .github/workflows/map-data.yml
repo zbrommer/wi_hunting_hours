@@ -21,6 +21,11 @@ on:
         type: string
         required: false
         default: ""
+      names_dry_run:
+        description: Build and privacy-check the owner-names file exactly as NAMES_LIVE=true would, then publish none of it.
+        type: boolean
+        required: false
+        default: false
     secrets:
       REMOVALS_ROLE_ARN:
         required: false
@@ -33,6 +38,9 @@ on:
       map_status:
         description: ok, names-withheld, restored, restored-no-names, none or error (see tools/map_data.py).
         value: ${{ jobs.build.outputs.map_status }}
+      names_dry_run:
+        description: pass or fail when names_dry_run was asked for ("" otherwise).
+        value: ${{ jobs.build.outputs.names_dry_run }}
 
 permissions:
   contents: read
@@ -47,6 +55,7 @@ jobs:
     outputs:
       removals_key: ${{ steps.removals.outputs.key }}
       map_status: ${{ steps.map.outputs.map_status }}
+      names_dry_run: ${{ steps.map.outputs.names_dry_run }}
     env:
       ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
       PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
@@ -134,15 +143,22 @@ jobs:
           NAMES_LIVE: ${{ vars.NAMES_LIVE }}
           KEY: ${{ steps.removals.outputs.key }}
           SIMULATE: ${{ inputs.simulate }}
+          NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
         run: |
           python tools/map_data.py --county JACKSON --out dist/map/data \
             --cache "$RUNNER_TEMP/map-cache" --work "$RUNNER_TEMP/map-work" \
             --suppressions "$RUNNER_TEMP/suppressions.json" --removals-key "$KEY" --names-live "${NAMES_LIVE:-false}" \
-            --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" || {
+            --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" --names-dry-run "${NAMES_DRY_RUN:-false}" || {
             rm -rf dist/map/data
             echo "::error::map data: map_data.py crashed; publishing no map data (the hours site still deploys)"
             echo "map_status=error" >> "$GITHUB_OUTPUT"
           }
+          # Names dry run: the names file is only built in memory. Belt and braces: while names aren't live, nothing
+          # named names-* may be in the Pages folder (map_data.py's guard() already refuses one; this fails the job).
+          if [ "${NAMES_LIVE:-false}" != "true" ] && [ -d dist/map/data ] && [ -n "$(find dist/map/data -name 'names-*' -print -quit)" ]; then
+            echo "::error::map data: a names file is in dist/map/data while NAMES_LIVE is not true"
+            exit 1
+          fi
       - name: Delete the removal list and raw parcels
         if: always()
         run: rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"

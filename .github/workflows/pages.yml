@@ -14,6 +14,10 @@ on:
         type: choice
         options: [none, source, privacy]
         default: none
+      names_dry_run:
+        description: "Names dry run: build and privacy-check the owner-names file as NAMES_LIVE=true would; publish none of it"
+        type: boolean
+        default: false
   schedule:
     - cron: "23 * * * *"   # hourly: pick up owner-name removals (builds only if the list changed)
 
@@ -87,6 +91,7 @@ jobs:
     uses: ./.github/workflows/map-data.yml
     with:
       simulate: ${{ inputs.simulate_map_failure }}
+      names_dry_run: ${{ inputs.names_dry_run == true }}
     secrets:
       REMOVALS_ROLE_ARN: ${{ secrets.REMOVALS_ROLE_ARN }}
       REMOVALS_BUCKET: ${{ secrets.REMOVALS_BUCKET }}
@@ -120,6 +125,21 @@ jobs:
         with:
           path: .removals-seen
           key: removals-seen-${{ needs.upload.outputs.removals_key }}
+
+  # Names dry run (manual input names_dry_run): the run goes red if the names file that NAMES_LIVE=true would publish
+  # failed a privacy check. Needs only upload, so it never holds back the deploy (which publishes no names file).
+  names-dry-run:
+    needs: upload
+    if: inputs.names_dry_run == true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      RESULT: ${{ needs.upload.outputs.names_dry_run }}
+    steps:
+      - run: |
+          echo "names dry run: ${RESULT:-no result}"
+          [ "$RESULT" = "pass" ] || { echo "::error::names dry run failed: see the upload / build log (counts only)"; exit 1; }
 
   # The map never blocks the hours deploy, so its failures surface here: one open issue "Map data build failing"
   # (created once, then only its body is updated; status words only, never the list, IDs or names), closed by the

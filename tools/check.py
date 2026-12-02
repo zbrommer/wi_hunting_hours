@@ -666,8 +666,8 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"removals", "upload", "deploy", "mark", "map-alert"} and set(mj) == {"build"},
-      f"pages.yml jobs should be removals/upload/deploy/mark/map-alert and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"removals", "upload", "deploy", "mark", "map-alert", "names-dry-run"} and set(mj) == {"build"},
+      f"pages.yml jobs should be removals/upload/deploy/mark/map-alert/names-dry-run and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
 for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
     check(("pages: write" in j) == (name == "deploy"), f"pages.yml/map-data.yml: only the deploy job gets pages: write ({name})")
     check(bool(re.search(r"^\s+environment:", j, re.M)) == (name == "deploy"),
@@ -871,7 +871,7 @@ except map_data.Fail:
     pass
 
 
-def _fake_build(supp, live, site, v12_fail=False, simulate=""):
+def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     """Runs map_data.main() with the network tools faked. Returns (status, files, manifest)."""
     saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get")}
     env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
@@ -899,7 +899,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate=""):
     argv = sys.argv
     sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
                 "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
-                "--protomaps-build", "20261201", "--simulate", simulate]
+                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false"]
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
@@ -944,6 +944,73 @@ check(_b[0] == "map_status=restored-no-names" and not any(n.startswith("names-")
       "map_data.main: a source failure after the removal list changed restores the map without the old names file")
 _b = _fake_build(_s([]), False, {}, v12_fail=True)
 check(_b[0] == "map_status=none" and _b[1] == [], "map_data.main: no last good copy -> no map data, still no failure")
+
+# mb14: verify_names re-checks every names file before it's published (live builds and the names dry run), from the raw
+# rows and the removal list. Fake parcels only.
+_sv = _s([("FAKE01", "JACKSON")])
+_nv = map_data.plan(_rows, "JACKSON", _sv, True)[0]
+
+
+def _vn(names=None, raw=None, supp=_sv):
+    try:
+        return map_data.verify_names(raw if raw is not None else map_data.names_bytes(_nv if names is None else names),
+                                     _rows, "JACKSON", supp)
+    except map_data.Fail as e:
+        check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|OTHER", str(e)), "map_data.verify_names: Fail messages must not quote IDs or names")
+        return str(e)
+
+
+_v = _vn()
+check(isinstance(_v, dict) and _v["names"] == 2 and _v["hidden"] == 1 and _v["entries"] == 1 and _v["pending"] == 0
+      and _v["dup_ids"] == 2 and _v["dup_hidden"] == 1 and _v["private"] == 3,
+      f"map_data.verify_names: a good names file passes with the right counts, got {_v}")
+for _bad, _why in (
+        (dict(_nv, FAKE01=["ALPHA A"]), "a removed parcel with a name"),
+        (dict(_nv, FAKE05=["ECHO E"]), "a duplicate ID whose rows disagree"),
+        (dict(_nv, FAKE03=["NOT AVAILABLE"]), "a redaction string"),
+        (dict(_nv, FAKE02=["BRAVO  B"]), "a name that doesn't match its rows"),
+        (dict(_nv, FAKE02=["BRAVO B", "X", "Y"]), "more than two names"),
+        (dict(_nv, FAKE02={"name": "BRAVO B", "addr": "1 MAIN ST"}), "other fields (an address)"),
+        (dict(_nv, FAKE99=["ZULU Z"]), "an ID that isn't a parcel"),
+        ({k: v for k, v in _nv.items() if k != "FAKE04"}, "a named parcel left out")):
+    check(isinstance(_vn(_bad), str), f"map_data.verify_names: must fail on {_why}")
+check(isinstance(_vn(raw=json.dumps(_nv, indent=1).encode()), str) and isinstance(_vn(raw=b"[1]"), str)
+      and isinstance(_vn(supp=None), str) and isinstance(_vn(supp=_s([("FAKE01", "JACKSON")], ["JACKSON"])), str),
+      "map_data.verify_names: must fail on a non-canonical file, a non-object, no removal list, or pending decoys")
+check(map_data.verify_names(map_data.names_bytes({"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]}), _rows, "JACKSON",
+                            _s([("FAKE01", "JACKSON"), ("ZZZ9", "ADAMS")]))["hidden"] == 1,
+      "map_data.verify_names: removal entries for other counties are ignored")
+
+
+def _dry(supp, read_err=None):
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        res = map_data.names_dry_run(list(_rows), "JACKSON", supp, read_err)
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|OTHER", log.getvalue()), "map_data.names_dry_run: the log must not quote IDs or names")
+    return res, log.getvalue()
+
+
+_d = _dry(_sv)
+check(_d[0] == "pass" and "2 parcels would show a name" in _d[1] and "1 hidden in this county" in _d[1]
+      and re.search(r"sha256 [0-9a-f]{64}\. Not published", _d[1])
+      and f"sha256 {_hl.sha256(map_data.names_bytes(_nv)).hexdigest()}" in _d[1],
+      f"map_data.names_dry_run: passes with counts, size and the hash of the exact live bytes: {_d[1][:200]}")
+check(_dry(None)[0] == "fail" and _dry(_s([], ["JACKSON"]))[0] == "fail" and _dry(_s([("FAKE99", "JACKSON")]))[0] == "fail"
+      and _dry(_sv, "removal list: not valid JSON")[0] == "fail",
+      "map_data.names_dry_run: fails closed on no list, pending decoys, an unmatched removal or an unreadable list")
+_b = _fake_build(_s([("FAKE01", "JACKSON")]), False, _fake_site(), dry=True)
+check(_b[0].splitlines() == ["map_status=ok", "names_dry_run=pass"] and not any(n.startswith("names-") for n in _b[1])
+      and _b[2]["counties"][0]["names"] is None and (_b[3] / "ids-053.json").read_bytes() == b'["FAKE02","FAKE04"]',
+      "map_data.main: the names dry run publishes no names file (manifest names null) and reports pass")
+_b = _fake_build(_s([], ["JACKSON"]), False, _fake_site(), dry=True)
+check(_b[0].splitlines() == ["map_status=ok", "names_dry_run=fail"] and not any(n.startswith("names-") for n in _b[1]),
+      "map_data.main: a names dry run that fails a check reports fail and still deploys the map without names")
+_b = _fake_build(_s([]), False, _fake_site(), simulate="source", dry=True)
+check(_b[0].splitlines() == ["map_status=restored", "names_dry_run=fail"],
+      "map_data.main: a names dry run whose build stops before the names are built reports fail")
+_b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _site, dry=True)
+check(_b[0].splitlines() == ["map_status=ok", "names_dry_run=pass"] and any(n.startswith("names-") for n in _b[1]),
+      "map_data.main: a names dry run while names are live checks the same file that's published")
 
 lock = json.loads((ROOT / "app" / "package-lock.json").read_text(encoding="utf-8"))
 pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
@@ -1151,8 +1218,78 @@ check("Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}" in mp_src
 check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
       and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src,
       "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
-check("names-" not in mp_src and "if(!c.names||!m.files[c.names])return;" in mp_src and "NAME_DAYS=30" in mp_src,
-      "map page: the names file is loaded only when the manifest lists one; names older than 30 days aren't shown")
+check("names-" not in mp_src and "if(!c.names||!m.files[c.names]){if(db)" in mp_src and "NAME_DAYS=30" in mp_src
+      and "if(!(window.crypto&&crypto.subtle))return;" in mp_src,
+      "map page: the names file is loaded only when the manifest lists one (else any saved copy is deleted), only with a "
+      "sha256 check, and names older than 30 days aren't shown")
+# mb14 go-live preflight: the names path end to end in Node with a fake names file, a fake fetch and a fake IndexedDB
+# (real getFile / loadNames / ownerHtml): network-first, sha256 checked, 30-day expiry, names off (manifest names null)
+# clears the saved copy, a removed parcel and an expired file read "Private", and names are escaped text.
+if node:
+    _a = mp_src.index("const REMOVAL_EMAIL=")
+    _b = mp_src.index("function dnrCard(")
+    _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
+    _js = ("globalThis.window=globalThis;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+           (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
+           + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const STORE=new Map();let FETCHES=[];const SITE={};
+const tx=(db,mode,fn)=>{const s={get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
+  getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
+globalThis.fetch=async u=>{FETCHES.push(u);const k=u.split('/').pop();if(!(k in SITE))return {ok:false,status:404};
+  const b=new TextEncoder().encode(SITE[k]);return {ok:true,status:200,body:null,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}};
+const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
+const NF='names-053-0123456789ab.json',PID='053010203040',XSS='053000000001',IMG='053000000002',GONE='053000000003';
+const FILE=JSON.stringify({[PID]:['SMITH JOHN','SMITH JANE'],[XSS]:['<script>alert(1)</script>'],[IMG]:['<img src=x onerror=alert(1)> & "Q"']});
+const man=async(fresh,names=NF)=>({fresh,counties:[{base:'b.pmtiles',overlays:'o.pmtiles',names}],
+  files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]||FILE).length,sha256:await sha(SITE[names]||FILE)}}:{})});
+const load=async m=>{await loadNames('db',m,m.counties[0]);return NAMES};
+(async()=>{COUNTY='Jackson';
+  // Fresh manifest lists the names file: fetched (network-first), sha256 checked, saved with today's time.
+  SITE[NF]=FILE;FETCHES=[];await load(await man(true));
+  t('fetched',FETCHES.length===1&&STORE.has(NF)&&Date.now()-STORE.get(NF).fetched<5e3);
+  t('named',ownerOf(PID)==='SMITH JOHN & SMITH JANE'&&ownerHtml(PID,'').includes('<p>SMITH JOHN &amp; SMITH JANE</p>'));
+  // Names are text: escaped before they reach the panel's HTML, never markup.
+  const x=ownerHtml(XSS,''),y=ownerHtml(IMG,'');
+  t('xss script',x.includes('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>')&&!/<script/i.test(x));
+  t('xss img',y.includes('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;Q&quot;')&&!/<img/i.test(y));
+  // A removed (or decoy) parcel is simply absent: "Private", with the same removal link as everyone.
+  const g=ownerHtml(GONE,'');t('removed private',g.includes('<p>Private</p>')&&g.includes('Request name removal')&&g.includes('parcel%20'+GONE));
+  t('same shape',g.split(GONE).join(PID)===ownerHtml(PID,'').replace('SMITH JOHN &amp; SMITH JANE','Private'));
+  // Next open with the same file: no download, the saved copy is confirmed (fetched refreshed).
+  STORE.get(NF).fetched=Date.now()-40*864e5;FETCHES=[];await load(await man(true));
+  t('no refetch',FETCHES.length===0&&ownerOf(PID)!=='Private'&&Date.now()-STORE.get(NF).fetched<5e3);
+  // Offline (stored manifest): shown up to 30 days after the last fresh confirmation, "Private" after that.
+  const stale=await man(false);
+  STORE.get(NF).fetched=Date.now()-29*864e5;await load(stale);t('29 days shown',ownerOf(PID)!=='Private');
+  STORE.get(NF).fetched=Date.now()-31*864e5;await load(stale);t('31 days private',ownerOf(PID)==='Private'&&ownerHtml(XSS,'').includes('<p>Private</p>'));
+  // A file that doesn't match the manifest's sha256 is never shown.
+  STORE.clear();const m2=await man(true);SITE[NF]=FILE.replace('SMITH JOHN','SMITH JOHX');FETCHES=[];await load(m2);
+  t('checksum',FETCHES.length===1&&ownerOf(PID)==='Private'&&!STORE.has(NF));SITE[NF]=FILE;
+  // No WebCrypto: no names (the hash can't be checked).
+  STORE.clear();const m3=await man(true);globalThis.window={};await load(m3);t('no subtle',ownerOf(PID)==='Private'&&!STORE.has(NF));globalThis.window=globalThis;
+  // Kill switch: the manifest's names is null -> no names, and the saved names file is deleted from IndexedDB.
+  await load(await man(true));t('back on',ownerOf(PID)!=='Private'&&STORE.has(NF));
+  STORE.set('manifest.json',{file:'manifest.json'});STORE.set('b.pmtiles',{file:'b.pmtiles'});STORE.set('o.pmtiles',{file:'o.pmtiles'});
+  FETCHES=[];await load(await man(true,null));
+  t('names off',ownerOf(PID)==='Private'&&!STORE.has(NF)&&STORE.has('manifest.json')&&STORE.has('b.pmtiles')&&STORE.has('o.pmtiles')&&FETCHES.length===0);
+  console.log(JSON.stringify(r));
+})().catch(e=>console.log(JSON.stringify(['threw '+e])));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mb14.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: mb14 names-path tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+# mb14 names dry run: pages.yml input names_dry_run -> map-data.yml -> map_data.py --names-dry-run; a names-dry-run job
+# turns the run red on a failure without holding back the deploy; nothing named names-* may ship while names are off.
+check("names_dry_run:" in pages_yml and "names_dry_run: ${{ inputs.names_dry_run == true }}" in pages_yml
+      and "names-dry-run" in pj and "needs: upload" in pj["names-dry-run"] and "permissions: {}" in pj["names-dry-run"]
+      and "needs: [upload, names-dry-run]" not in pages_yml and "names-dry-run" not in pj["deploy"]
+      and '--names-dry-run "${NAMES_DRY_RUN:-false}"' in map_yml and "names_dry_run: ${{ steps.map.outputs.names_dry_run }}" in map_yml
+      and "find dist/map/data -name 'names-*'" in map_yml,
+      "names dry run: pages.yml input -> map-data.yml -> map_data.py; its own job reports it; deploy never waits on it; "
+      "no names-* file ships while names are off")
 # Tiles: parcels carry the public STATEID (pid) so every parcel can get a removal link; descriptive layer fields never
 # include owner or address fields; parcels are tiled in their own run (no per-feature minzoom key, QA M2).
 check(all(not re.search(r"OWNER|ADRESS|ADDRESS|ADDR", f) for L in map_data.LAYERS for f in L[3].values()),
