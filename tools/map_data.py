@@ -45,24 +45,32 @@ V12_FIELDS = ("STATEID", "OWNERNME1", "OWNERNME2", "AUXCLASS")   # never the mai
 
 DNR = "https://dnrmaps.wi.gov/arcgis/rest/services/"
 PUB = DNR + "LF_DML/LF_DNR_PUBLIC_LAND_WTM_Ext/MapServer/"
-# (layer, service URL, where, {tile property: source field}, extra constant properties). Only these fields are requested.
+# (layer, service URL, where, {tile property: source field}, extra constant properties). Only these fields are requested,
+# and only descriptive public attributes (shown when a spot is tapped, card B5): never owner names / OWNER_TEXT, never addresses.
 LAYERS = [
     ("dnr", DNR + "LF_DML/LF_AGOL_STAGING_WTM_Ext/MapServer/1", "1=1",
-     {"name": "PROP_NAME_LABEL", "ease": "EASE_USE_CODE", "code": "PROP_CODE"}, {}),
+     {"name": "PROP_NAME_LABEL", "ease": "EASE_USE_CODE", "code": "PROP_CODE", "fn": "FUNCTION_MGT_CODE", "adm": "ADMIN_CODE"}, {}),
     ("cfl", PUB + "0", "1=1", {"name": "FR_PROP_NAME"}, {}),
     ("bcpl", PUB + "1", "1=1", {}, {}),
-    ("fed", PUB + "2", "1=1", {"name": "ORGNAME"}, {"agency": "USFWS"}),
-    ("fed", PUB + "4", "1=1", {"name": "NAME1"}, {"agency": "USFS"}),
-    ("vpa", DNR + "WM_VPA/WM_VPA_HUNT_LEASE_LAND_WTM/MapServer/0", "1=1", {"prog": "PROGRAM"}, {}),
+    ("fed", PUB + "2", "1=1", {"name": "ORGNAME", "unit": "UNITNAME"}, {"agency": "USFWS"}),
+    ("fed", PUB + "4", "1=1", {"name": "NAME1", "unit": "NAME2"}, {"agency": "USFS"}),
+    ("vpa", DNR + "WM_VPA/WM_VPA_HUNT_LEASE_LAND_WTM/MapServer/0", "1=1",
+     {"prog": "PROGRAM", "rec": "REC_NO", "map": "PDF_MAP", "acres": "PROPERTY_ACRE_AMT"}, {}),
     ("dmu", DNR + "WM_CWD/WM_DMU_MSU_DMZ_Ext/MapServer/2", "1=1",
-     {"name": "DEER_MGMT_UNIT_NAME", "zone": "DEER_MANAGEMENT_ZONE", "metro": "METRO_SUBUNIT_NAME"}, {}),
+     {"name": "DEER_MGMT_UNIT_NAME", "unit": "DEER_MGMT_UNIT_ID", "zone": "DEER_MANAGEMENT_ZONE", "metro": "METRO_SUBUNIT_NAME"}, {}),
     # MFL/FCL points: open (O) and partly open (B) only. The service also has OWNER_TEXT: never requested.
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 1   # bump when LAYERS changes, so a cached copy isn't reused
+DNR_CACHE_VERSION = 2   # bump when LAYERS changes, so a cached copy isn't reused
 DNR_MAX_AGE_DAYS = 30
-MIN_ZOOM = {"parcel": 12, "mfl": 12}
+# Zoom ranges of the overlay tiles. Land layers from z8 (the whole-county view on a phone, QA M1); parcel outlines
+# ("property lines") from z11. Two tippecanoe runs joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}:
+# with that key tippecanoe 2.49 kept ~1 parcel per tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
+LAND_ZOOMS = (8, 15)
+PARCEL_ZOOMS = (11, 15)
+# Sanity check after tiling (count-only log): the z15 tile over downtown Black River Falls must hold at least this many parcels.
+PARCEL_PROBE = (15, 44.295, -90.852, 200)
 
 # AUXCLASS (V12 schema): first match in this order wins when a parcel lists several codes.
 CLASSES = [("W5", "mfl-open"), ("W7", "mfl-open"), ("W6", "mfl-closed"), ("W8", "mfl-closed"), ("W4", "cfl"),
@@ -210,10 +218,26 @@ def dnr_layers(cfg, cache):
 
 
 def feature(layer, props, geom):
-    f = {"type": "Feature", "properties": props, "geometry": geom}
-    if layer in MIN_ZOOM:
-        f["tippecanoe"] = {"minzoom": MIN_ZOOM[layer]}
-    return f
+    return {"type": "Feature", "properties": props, "geometry": geom}
+
+
+def tile_xy(z, lat, lon):
+    import math
+    return int((lon + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** z)
+
+
+def parcel_count(mbtiles):
+    """Parcel features in the PARCEL_PROBE tile, or None when tippecanoe-decode isn't installed (local checks).
+    The decoded tile has only public pid/cls values; it's counted, never printed."""
+    if not shutil.which("tippecanoe-decode"):
+        return None
+    z, lat, lon, _ = PARCEL_PROBE
+    x, y = tile_xy(z, lat, lon)
+    r = subprocess.run(["tippecanoe-decode", "-l", "parcel", str(mbtiles), str(z), str(x), str(y)], capture_output=True, text=True)
+    if r.returncode:
+        return 0
+    d = json.loads(r.stdout or "{}")
+    return sum(len(L.get("features") or []) for L in d.get("features") or [] if L.get("type") == "FeatureCollection")
 
 
 def v12(county, work):
@@ -400,14 +424,25 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     base = f"base-{fips}.pmtiles"
     basemap(cfg, cache, a.protomaps_build, out / base)
     ov = f"overlays-{fips}.pmtiles"
-    cmd = ["tippecanoe", "-o", str(out / ov), "--force", "--quiet", "-Z10", "-z15", "-P",
-           "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction", "--detect-shared-borders",
-           "-n", "WI Shooting Hours land overlays", "-A", "Wisconsin DNR; Wisconsin Statewide Parcel Map Initiative V12",
-           "-L", f"parcel:{parcel}"]
-    for name, f in sorted(layers.items()):
-        if f.stat().st_size:
-            cmd += ["-L", f"{name}:{f}"]
+    keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
+            "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
+    land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
+    parts = [parcel_mb]
+    cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
     run(cmd)
+    n = parcel_count(parcel_mb)
+    if n is not None:
+        print(f"parcel tiles: {n} parcels in the check tile (need {PARCEL_PROBE[3]})")
+        if n < PARCEL_PROBE[3]:
+            raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
+    land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
+    if land:
+        # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).
+        run(["tippecanoe", "-o", str(land_mb), *keep, "-r1", f"-Z{LAND_ZOOMS[0]}", f"-z{LAND_ZOOMS[1]}", *land])
+        parts.append(land_mb)
+    run(["tile-join", "-o", str(out / ov), "--force", "--quiet", "--no-tile-size-limit",
+         "-n", "WI Shooting Hours land overlays", "-A", "Wisconsin DNR; Wisconsin Statewide Parcel Map Initiative V12",
+         *map(str, parts)])
 
     names_name, ids_name, removals = None, f"ids-{fips}.json", None
     if names_err:

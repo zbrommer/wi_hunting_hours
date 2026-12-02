@@ -1102,6 +1102,59 @@ else:
 for s in build.STATIC:
     check((ROOT / "dist" / s).exists(), f"dist/{s} missing")
 
+# Map B5: tap panel + name removal (design sections 1, 4-6). Owner names come only from the names file, one parcel at a
+# time; the removal mailto carries only the parcel ID and county; one address; MFL never plain "Open".
+_rm_addr = "removals@wishootinghours.com"
+check(mp_src.count("const REMOVAL_EMAIL='removals@wishootinghours.com';") == 1 and mp_src.count(_rm_addr) == 1
+      and set(re.findall(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", mp_src)) == {_rm_addr},
+      "map page: REMOVAL_EMAIL is the one constant and the only email address on the page")
+_rh = re.search(r"function removalHref\(pid,county\)\{(.*?)\}\n", mp_src, re.S)
+check(bool(_rh) and "`Name removal request: parcel ${pid}`" in _rh.group(1)
+      and "`Please remove the owner name shown for parcel ${pid} in ${county} County on wishootinghours.com.`" in _rh.group(1)
+      and set(re.findall(r"\$\{([^}]*)\}", _rh.group(1))) == {"pid", "county"}
+      and not re.search(r"lat|lng|lon|navigator|NAMES|ownerOf|userAgent|location", _rh.group(1)),
+      "map page: the removal mailto (subject + body) holds only the parcel ID and county: no name, coordinates or device info")
+check(mp_src.count("removalHref(") == 2 and "removalHref(pid,COUNTY)" in mp_src
+      and "Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}." in mp_src,
+      "map page: every parcel result gets the removal link and the plain-text fallback")
+check("countEv('name-removal-click','Name removal link')" in mp_src and not re.search(r"countEv\('name-removal-click'[^)]*pid", mp_src),
+      "map page: name-removal-click is an anonymous, web-only event (no parcel ID)")
+check(not re.search(r"<input|<datalist|<select|type=\"search\"|contenteditable", mp_src, re.I)
+      and not re.search(r"(Object\.(keys|values|entries)\(NAMES|\b(in|of)\s+NAMES\b|NAMES\.(filter|find|some|forEach|map))", mp_src)
+      and mp_src.count("NAMES[") == 1,
+      "map page: no owner-name search: no text inputs, and NAMES is only read one parcel at a time")
+_ow = re.search(r"function ownerOf\(pid\)\{(.*?)\}\n", mp_src, re.S)
+check(bool(_ow) and "NAMES[pid]" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
+      and mp_src.count("function ownerOf(") == 1,
+      "map page: blank, redacted, removed and decoy parcels share one path (ownerOf: absent from the names file = 'Private')")
+_fakes = [("BLANK1", map_data.owner("", "")), ("REDACT1", map_data.owner("NOT AVAILABLE", "")), ("SUPP1", ["ALPHA OWNER"]),
+          ("DECOY1", ["BRAVO OWNER"]), ("SHOWN1", ["DELTA OWNER"])]
+_nm, _ = map_data.plan(_fakes, "JACKSON", {"version": 1, "parcels": [{"id": "SUPP1", "county": "JACKSON"}, {"id": "DECOY1", "county": "JACKSON"}]}, True)
+check(set(_nm) == {"SHOWN1"}, "map_data.plan: blank, redacted, removed and decoy parcels are all simply absent from the names file")
+check("Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}" in mp_src
+      and "const MFL_RULES='on foot for hunting, fishing, hiking, sight-seeing, cross-country skiing';" in mp_src
+      and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
+      "map page: MFL is labelled 'Likely open MFL land (DNR <year> list): ...', never plain 'Open'")
+check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
+      and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src,
+      "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
+check("names-" not in mp_src and "if(!c.names||!m.files[c.names])return;" in mp_src and "NAME_DAYS=30" in mp_src,
+      "map page: the names file is loaded only when the manifest lists one; names older than 30 days aren't shown")
+# Tiles: parcels carry the public STATEID (pid) so every parcel can get a removal link; descriptive layer fields never
+# include owner or address fields; parcels are tiled in their own run (no per-feature minzoom key, QA M2).
+check(all(not re.search(r"OWNER|ADRESS|ADDRESS|ADDR", f) for L in map_data.LAYERS for f in L[3].values()),
+      "map_data.py: descriptive DNR fields never include owner or address fields")
+_mdsrc = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+check('props = {"pid": sid} if sid else {}' in _mdsrc and '"tippecanoe": {"minzoom"' not in _mdsrc.replace("'", '"').split("def feature")[1]
+      and "tile-join" in _mdsrc and map_data.LAND_ZOOMS[0] <= 8 and map_data.PARCEL_PROBE[3] >= 100,
+      "map_data.py: parcels keep pid (STATEID), are tiled without a per-feature minzoom, land layers from z8, parcel count checked")
+_pz = re.search(r"const PZ=(\d+);", mp_src)
+check(bool(_pz) and int(_pz.group(1)) == map_data.PARCEL_ZOOMS[0] and "minZoom:7.5" in mp_src and "'area-line'" in mp_src
+      and ".night .maplibregl-ctrl-group{" in mp_src and "if(map&&map.isStyleLoaded())" not in mp_src,
+      "map page: parcel lines from the tiles' parcel min zoom, minZoom 7.5, area line drawn, night zoom control, toggles without isStyleLoaded (QA M1-M5, M7)")
+check("For landowners" in _pv and "10 business days" in _pv and "90 days" in _pv and _rm_addr in _pv and "proof" in _pv,
+      "privacy.html: For landowners (where names come from, removal, 10 business days, email kept 90 days, no proof)")
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
