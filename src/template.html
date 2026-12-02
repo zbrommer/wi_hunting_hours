@@ -792,7 +792,7 @@ function mapPaint(){
       const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
       let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;
-      if(!at&&!pri)at=[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(o=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16)))||tries[0];
+      if(!at&&!pri)at=[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(o=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16))||tries[0];
       if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="tn${t===1?' t1':''}${at[2]}" x="${f(x0+at[3]*k)}" y="${f(y0+at[4]*k)}">${esc(p[0])}</text>`}
       if(at||t<3)dots+=`<circle class="td${t===1?' t1':''}" cx="${f(x0+X*k)}" cy="${f(y0+Y*k)}" r="${f([0,3,2.5,2][t]*k)}"/>`}
   }
