@@ -1548,7 +1548,7 @@ const bad=[],t=(c,m)=>{if(!c)bad.push(m)},near=(a,b)=>Math.abs(a-b)<1e-6;
 for(const dy of[-100,-3,3,100])for(const z of[1,4,16])t(mapWheelZ(dy,0,false,false,z)===0,'inactive wheel must scroll the page '+dy+' '+z);
 t(near(mapWheelZ(-100,0,false,true,1),1.25),'one notch in = 1.25x');t(near(mapWheelZ(100,0,false,true,4),3.2),'one notch out = /1.25');
 t(mapWheelZ(100,0,false,true,1)===0,'zoom out at 1x passes through');t(mapWheelZ(-100,0,false,true,16)===0,'zoom in at 16x passes through');
-t(near(mapWheelZ(100,0,false,true,16),12.8),'zoom out from 16x');t(mapWheelZ(-1e4,0,false,true,8)===16,'kept to 16x');t(mapWheelZ(1e4,0,false,true,1.5)===1,'kept to 1x');
+t(near(mapWheelZ(100,0,false,true,16),12.8),'zoom out from 16x');t(mapWheelZ(-1e4,0,false,true,12)===16,'kept to 16x');t(mapWheelZ(1e4,0,false,true,1.5)===1,'kept to 1x');
 t(near(mapWheelZ(-3,1,false,true,2),2*1.25**.99),'line mode x33');const tp=mapWheelZ(-4,0,false,true,2);t(tp>2&&tp<2.05,'trackpad deltas scale smoothly');
 t(mapWheelZ(-100,0,true,false,1)>1,'ctrl-wheel zooms an inactive map');t(mapWheelZ(-10,0,true,false,2)>2,'pinch (ctrl, small delta) zooms');
 t(mapActNext(false,'down',true)===true,'click on the map activates');t(mapActNext(true,'down',false)===false,'click outside deactivates');
