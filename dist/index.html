@@ -87,7 +87,9 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 /* Land map entry (Map Step B): website only until the iOS build that ships the map (.webonly hides it in the apps). */
 .maplink{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;color:var(--blazeInk);font-weight:600}
 .minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap .north{fill:var(--blaze);opacity:.13}
-.minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap text.cn{font-style:italic;font-weight:500}
+.minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap text.cn{font-weight:500;letter-spacing:.08em}.night .minimap text.cn{fill:var(--ink)}
+/* m45 wheel hint, over the map while a plain wheel still scrolls the page (tokens: --ink on --card, night too) */
+.mwhint{position:absolute;left:8px;right:8px;top:50%;transform:translateY(-50%);padding:6px 10px;border-radius:8px;background:var(--ink);color:var(--card);font:600 14px/1.3 var(--sans);text-align:center;pointer-events:none;opacity:0;transition:opacity .2s}.mwhint.on{opacity:.92}
 .minimap .zl{stroke:var(--mute);opacity:.8}.minimap .al{fill:none;stroke:var(--blaze);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .minimap text{fill:var(--mute);font-family:var(--sans);font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-linejoin:round}.minimap text.on{fill:var(--blazeInk);font-weight:800}
 .minimap .td{fill:var(--mute)}.minimap .t1{fill:var(--ink)}.minimap text.tn{font-weight:500}.minimap text.tn.t1{font-weight:600}.minimap text.sc,.minimap text.ts{text-anchor:start}.minimap text.sc{fill:var(--ink)}.minimap text.te{text-anchor:end}
@@ -776,9 +778,11 @@ const mapZr=()=>mz<9.95?Math.round(mz*10)/10:Math.round(mz);
 const mapAround=()=>PLACES[nearest(47.15-mcy/40,92.95-mcx/28.4)][0];
 function mapClamp(){mz=Math.min(MZMAX,Math.max(1,mz));const w=MW/mz/2,h=MH/mz/2;mcx=Math.min(MW-w,Math.max(w,mcx));mcy=Math.min(MH-h,Math.max(h,mcy))}
 // Label widths (12 px, the page font: Barlow on the web, the system font in the apps), measured once per name.
-const mapTW=(t,b,fam)=>{const C=mapTW.c||(mapTW.c=new Map()),key=(b?'1':'0')+t;let w=C.get(key);
-  if(w==null){const x=mapTW.x||(mapTW.x=document.createElement('canvas').getContext('2d'));x.font=`${b?600:500} 12px ${fam}`;w=x.measureText(t).width;C.set(key,w)}return w};
-// Counties (m41), decoded the first time they're needed (4× zoom or a tap): C = [name, rings of [lon, lat] (lon negative),
+// b = 2: a county name (m45: 10 px capitals, 0.08em letter-spacing = 0.8 px per letter; pass it upper-cased).
+const mapTW=(t,b,fam)=>{const C=mapTW.c||(mapTW.c=new Map()),key=(+b||0)+t;let w=C.get(key);
+  if(w==null){const x=mapTW.x||(mapTW.x=document.createElement('canvas').getContext('2d'));x.font=b===2?`500 10px ${fam}`:`${b?600:500} 12px ${fam}`;
+    w=x.measureText(t).width+(b===2?.8*t.length:0);C.set(key,w)}return w};
+// Counties (m41), decoded the first time they're needed (2× zoom or a tap): C = [name, rings of [lon, lat] (lon negative),
 // bounding box, label]; lines = the borders two counties share (the state edge is the outline's job), as one path.
 function coShapes(){if(coShapes.v)return coShapes.v;const n=COUNTIES.a.map(()=>0),pt=([a,b])=>MX(-a).toFixed(2)+','+MY(b).toFixed(2),
   A=COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p}),
@@ -820,20 +824,27 @@ function mapPaint(){
   // Towns (zoomed only): tier 1 regional cities from 2×, tier 2 county seats from 4×, tier 3 the rest from 8×; the
   // cross-hair's and the saved spot's nearest towns always. Greedy labels: right of the dot, then left, then above; at
   // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. A forced label that fits
-  // nowhere goes right, left, above or below its dot, pushed clear of the cross-hair and spot dot (lblSpots, QA Q1/Q1b). County names (8×+, italic, at
-  // the county's label point) come after county seats and before tier 3 towns, and are skipped if they'd collide.
+  // nowhere goes right, left, above or below its dot, pushed clear of the cross-hair and spot dot (lblSpots, QA Q1/Q1b).
+  // County names (m45, 10 px letter-spaced capitals at the county's label point, so inside it) from 2×: after the forced
+  // labels and tier 1 cities, before county seats and tier 3 towns; centered, then below, then above, and skipped if they'd
+  // hit a label, a mark or a town dot that's always drawn (tiers 1-2, forced). Under 4× only names narrower than their
+  // county (as many as fit); a tier 3 town whose dot a county name covers is dropped. At 1× none: a name is wider than
+  // most counties at ~300 px.
   if(zoomed){
     const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
     PLACES.forEach((p,i)=>{const x=MX(p[3]),y=MY(p[2]),pri=i===ip||i===is?0:mz>=[0,2,4,8][p[4]]-.01?p[4]:9;
       if(pri<9&&x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([pri,(x-mcx)**2+(y-mcy)**2,i,sx(x),sy(y)])});
-    if(mz>=7.95)COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]);if(x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([2.5,(x-mcx)**2+(y-mcy)**2,~j,sx(x),sy(y)])});
-    c.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let nl=0;
-    for(const[pri,,i,X,Y]of c.slice(0,150)){
-      if(i<0){const t=COUNTIES.c[~i][0],w=mapTW(t,0,fam)+4,at=nl<25&&[[X-w/2,Y-8],[X-w/2,Y+8],[X-w/2,Y-24]].find(r=>!hit([r[0],r[1],w,16]));
-        if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="cn" x="${f(x0+(at[0]+w/2)*k)}" y="${f(y0+(at[1]+12)*k)}">${esc(t)}</text>`}continue}
+    if(mz>=1.95){const CS=coShapes().C;COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]),b=CS[j][2];
+      if(x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([1.5,(x-mcx)**2+(y-mcy)**2,~j,sx(x),sy(y),(b[1]-b[0])*28.4/k])})}
+    c.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let nl=0;const C=c.slice(0,150),cnb=[],
+      ob=(r,o)=>r[0]<o[0]+o[2]&&o[0]<r[0]+r[2]&&r[1]<o[1]+o[3]&&o[1]<r[1]+r[3],
+      tdots=C.filter(q=>q[2]>=0&&q[0]<3).map(q=>[q[3]-4,q[4]-4,8,8]);
+    for(const[pri,,i,X,Y,cw]of C){
+      if(i<0){const t=COUNTIES.c[~i][0].toUpperCase(),w=mapTW(t,2,fam)+4,at=nl<25&&(mz>=3.95||w<=cw)&&[[X-w/2,Y-8],[X-w/2,Y+8],[X-w/2,Y-24]].find(r=>{const b=[r[0],r[1],w,16];return!hit(b)&&!tdots.some(o=>ob(b,o))});
+        if(at){boxes.push([at[0],at[1],w,16]);cnb.push([at[0],at[1],w,16]);nl++;lab+=`<text class="cn" x="${f(x0+(at[0]+w/2)*k)}" y="${f(y0+(at[1]+12)*k)}" style="font-size:${f(10*k)}px;letter-spacing:${f(.8*k)}px">${esc(t)}</text>`}continue}
       const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
-      let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;
+      let at=null;if(nl<25&&!(pri&&t===3&&cnb.some(o=>ob([X-3,Y-3,6,6],o))))at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;
       if(!at&&!pri){const sp=lblSpots(X,Y,w,marks),inb=r=>r[0]>=2&&r[1]>=0&&r[0]+w<=W-2&&r[1]+16<=Hp;at=sp.find(r=>!hit([r[0],r[1],w,16]))||sp.find(inb)||sp[0]}
       if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="tn${t===1?' t1':''}${at[2]}" x="${f(x0+at[3]*k)}" y="${f(y0+at[4]*k)}">${esc(p[0])}</text>`}
       if(at||t<3)dots+=`<circle class="td${t===1?' t1':''}" cx="${f(x0+X*k)}" cy="${f(y0+Y*k)}" r="${f([0,3,2.5,2][t]*k)}"/>`}
@@ -918,9 +929,33 @@ const mapUp=e=>{const P=MP.p;if(!P.delete(e.pointerId))return;
   else if(!P.size){if(MP.moved&&MP.drag)mapDone();MP.drag=null}};
 $('mapsvg').addEventListener('pointerup',mapUp);$('mapsvg').addEventListener('pointercancel',mapUp);
 $('mapsvg').addEventListener('click',e=>{if(MP.moved){MP.moved=false;return}const[x,y]=mapPt(e.clientX,e.clientY);setProbe(47.15-y/40,92.95-x/28.4)});
-// Ctrl/⌘ + wheel and trackpad pinch (arrives as ctrl+wheel) zoom about the pointer; a plain wheel scrolls the page.
-$('mapsvg').addEventListener('wheel',e=>{if(!(e.ctrlKey||e.metaKey))return;e.preventDefault();cancelAnimationFrame(mapGo.r);const[fx,fy]=mapPt(e.clientX,e.clientY);
-  mapZoomAt(mz*Math.exp(-Math.max(-50,Math.min(50,e.deltaY*(e.deltaMode?33:1)))*.01),fx,fy);mapReq();clearTimeout(MP.w);MP.w=setTimeout(mapDone,300)},{passive:false});
+// Mouse wheel (m45). Ctrl/⌘ + wheel and trackpad pinch (arrives as ctrl+wheel) always zoom about the pointer. A plain
+// wheel zooms only while the map is "active": after a click/tap on it or keyboard focus, until the pointer leaves it, a
+// click lands outside the map and its buttons, or the page scrolls. Inactive, it scrolls the page (nobody gets trapped
+// scrolling down) and a short hint says to hold Ctrl (⌘ on a Mac). mapWheelZ = the new zoom, or 0 to let the page
+// scroll: about 1.25× per wheel notch (100 px; lines ×33, pages ×400; trackpad deltas scale smoothly), kept to 1–16×;
+// a plain wheel at a limit (zoom out at 1×, in at 16×) returns 0 and scrolls the page. Ctrl/⌘ always prevents the
+// default even at a limit (else the browser zooms the whole page).
+const mapWheelZ=(dy,mode,ctrl,active,z)=>{if(!ctrl&&!active)return 0;const px=Math.max(-300,Math.min(300,dy*(mode===1?33:mode===2?400:1))),
+  n=Math.min(MZMAX,Math.max(1,ctrl?z*Math.exp(-Math.max(-50,Math.min(50,px))*.01):z*1.25**(-px/100)));return Math.abs(n-z)<1e-3?0:n};
+// Active state: 'down' (pointer down, inside = on the map or its buttons), 'focus' (map focused), 'leave' (mouse/pen left
+// the map), 'scroll' (the page scrolled).
+const mapActNext=(on,ev,inside)=>ev==='down'?!!inside:ev==='focus'?true:ev==='leave'||ev==='scroll'?false:on;
+const MA={on:false,hint:0},isMac=/mac/i.test(navigator.userAgentData?.platform||navigator.platform||'');
+const mapHintText=mac=>`Hold ${mac?'⌘':'Ctrl'} and scroll to zoom the map (or click the map first)`;
+// The hint is aria-hidden (mouse users only); a screen reader hears it once per session in the polite #mapzoom.
+function mapHint(){const now=Date.now();if(now-MA.hint<4e3)return;MA.hint=now;const m=$('mapsvg');let h=m.querySelector('.mwhint');
+  if(!h){h=document.createElement('div');h.className='mwhint';h.setAttribute('aria-hidden','true');h.textContent=mapHintText(isMac);m.appendChild(h)}
+  h.classList.add('on');clearTimeout(MA.t);MA.t=setTimeout(()=>h.classList.remove('on'),1500);
+  try{if(!sessionStorage.getItem('wiWheelHint')){sessionStorage.setItem('wiWheelHint','1');$('mapzoom').textContent=h.textContent}}catch(_){}}
+$('mapsvg').addEventListener('wheel',e=>{const ctrl=e.ctrlKey||e.metaKey,z=mapWheelZ(e.deltaY,e.deltaMode,ctrl,MA.on,mz);
+  if(ctrl)e.preventDefault();if(!z){if(!ctrl&&!MA.on)mapHint();return}
+  e.preventDefault();cancelAnimationFrame(mapGo.r);const[fx,fy]=mapPt(e.clientX,e.clientY);
+  mapZoomAt(z,fx,fy);mapReq();clearTimeout(MP.w);MP.w=setTimeout(mapDone,300)},{passive:false});
+document.addEventListener('pointerdown',e=>{MA.on=mapActNext(MA.on,'down',$('mapsvg').parentNode.contains(e.target))},true);
+$('mapsvg').addEventListener('focus',()=>{MA.on=mapActNext(MA.on,'focus')});
+$('mapsvg').addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')MA.on=mapActNext(MA.on,'leave')});
+addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true});
 $('mapsvg').addEventListener('gesturestart',e=>e.preventDefault());
 // Keyboard: arrows move the cross-hair (0.05°, Shift 0.25°, divided by the zoom; the view follows), + / − zoom,
 // 0 shows the whole state, Enter uses the spot.
