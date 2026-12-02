@@ -1,0 +1,38 @@
+# Refreshes app/package-lock.json (Node isn't installed on the dev machine). Run it by hand after
+# changing app/package.json: `gh workflow run npm-lock.yml`, then
+# `gh run download <id> -n package-lock -D app` and commit app/package-lock.json.
+# ios.yml and widget-preview.yml install with `npm ci` from that lockfile (SecOps S9), so a new
+# dependency release can't reach the job that later holds the App Store Connect key.
+# Read-only: no secrets, no install scripts, nothing pushed.
+name: Refresh npm lockfile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Resolve
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ls --all | head -50
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: package-lock
+          path: app/package-lock.json
+          retention-days: 3
+          if-no-files-found: error

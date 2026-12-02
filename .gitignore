@@ -8,3 +8,8 @@ out/
 # OS
 .DS_Store
 Thumbs.db
+
+# Private company notes and local settings: never commit (SecOps S7; tools/check.py fails if store/ is tracked)
+store/
+IDEAS.md
+.claude/settings.local.json
