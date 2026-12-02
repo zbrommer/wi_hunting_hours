@@ -1,0 +1,50 @@
+# Checks every pull request to main (parallel Engineering branches, eng/<card>-<slug>): builds the site and runs
+# tools/check.py, including the JavaScript syntax check (Node 22). Read-only: no secrets, no deploy, no hunting-map
+# data (that build needs the removals secrets and runs only on main via pages.yml). Shows as "pr-check / build".
+# Trigger is plain pull_request (not the _target variant): the PR's code runs without secrets or a write token.
+name: pr-check
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      # fetch-depth 2: the PR merge commit plus its first parent (main's tip), for the dist/ guard below.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      # Branches commit source only; the merger rebuilds and commits dist/ on main.
+      - name: PR doesn't change dist/
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD -- dist)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            echo "::error::This PR changes dist/. Branches commit source only; the merger rebuilds dist/ on main. Drop dist/ from the branch (git checkout origin/main -- dist)."
+            exit 1
+          fi
+          echo "dist/ untouched"
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          pip install -r requirements.txt
+          python build.py
+      - name: Check
+        run: python tools/check.py

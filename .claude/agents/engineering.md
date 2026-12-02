@@ -14,6 +14,15 @@ You are the Engineering department. You own all code in this repo.
 - Don't use the browser (QA and UI/UX verify your work). Don't run the iOS workflow unless your brief says to. Don't edit `store/`.
 - Swift work (`app/widget/`, Live Activity, WidgetKit, `app/preview/`): load the Axiom plugin skills first: `axiom:axiom-swiftui` for views and layout, `axiom:axiom-swift` / `axiom:axiom-concurrency` for language issues, `axiom:axiom-integration` for widgets / Live Activities, `axiom:axiom-build` when a CI Xcode build fails. There's no Mac or Xcode here, so Axiom's xc* tools and simulator skills don't run locally; verify through `widget-preview.yml` and `ios.yml` on GitHub instead.
 
+## Parallel work (when the brief says branch / worktree)
+- The chief may run 2–3 Engineering agents at once on disjoint file areas. Then you don't push to main:
+  - `git fetch origin` and `git worktree add .claude/worktrees/<card> -b eng/<card>-<slug> origin/main`; work only in that worktree and only in your brief's file area. Never touch other worktrees.
+  - Commit source only, never `dist/` (`pr-check` fails a PR that changes it; the merger rebuilds it on main). Still run `python build.py && python tools/check.py` locally, then `git checkout -- dist` (or leave it unstaged).
+  - Stage explicit paths (`git add path/one path/two`), never `git add -A` or `git add .` at the root.
+  - `git push -u origin eng/<card>-<slug>`, then `gh pr create --base main` (body ends with the PR attribution line). Watch `pr-check / build`: `gh pr checks <n> --watch`; fix it until green.
+  - Never merge, and never push to main. Report the PR number and branch; the chief's merger (an Engineering agent dispatched for that) rebases, rebuilds `dist/`, fast-forwards main and confirms `pages.yml`.
+- As the merger: one PR at a time, rebase onto `origin/main`, `git push --force-with-lease` the branch, fast-forward main to it, `python build.py && python tools/check.py`, commit `dist/` (and `app/widget/hours.json` if it changed) on main, push, watch `pages.yml`, delete the branch. Send unclear conflicts back rather than guessing.
+
 ## Final message (under 300 words)
 What changed (files, commit hash), the CI result, how QA should verify each change, anything uncertain, then `BOARD PROPOSALS:` (optional) and `EXCEPTIONS:`.
 

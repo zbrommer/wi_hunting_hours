@@ -103,7 +103,7 @@ for r in SEASONS:
     # QA B22: the page shows `label` (short, plain) as the subtitle and filters by `region` (N/S, only when the record clearly
     # applies to just that area; DNR goose/duck/rabbit zones, deer units and metro sub-units don't follow our area line, so they stay unfiltered).
     lab = r.get("label")
-    check(isinstance(lab, str) and len(lab) <= 42 and not re.search(r"see|https?:", lab, re.I),
+    check(isinstance(lab, str) and len(lab) <= 42 and not re.search(r"\bsee\b|https?:", lab, re.I),
           f"{name}: label must be a short plain string (<= 42 chars, no 'see …' or links)")
     check(bool(lab) != r.get("area", "").lower().startswith("statewide"), f"{name}: label must be empty exactly for statewide records")
     check(r.get("region") in (None, "N", "S") and not (r.get("region") and r.get("area", "").lower().startswith("statewide")),
@@ -603,6 +603,19 @@ check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and
       "pages.yml: id-token only for deploy-pages and the removals OIDC read")
 check("uses: ./.github/workflows/map-data.yml" in pj["upload"] and "secrets: inherit" not in pages_yml,
       "pages.yml: upload calls map-data.yml and passes only the two removals secrets")
+# Parallel Engineering (p1): PRs to main get a read-only build + check ("pr-check / build") and may not change dist/.
+pr_yml = (ROOT / ".github" / "workflows" / "pr-check.yml").read_text(encoding="utf-8")
+prj = jobs_of(pr_yml)
+check("name: pr-check\n" in pr_yml and set(prj) == {"build"} and re.search(r"^on:\n  pull_request:\n    branches: \[main\]", pr_yml, re.M)
+      and "pull_request_target" not in pr_yml and "secrets." not in pr_yml and re.findall(r"^\s+[\w-]+: write", pr_yml, re.M) == []
+      and "id-token" not in pr_yml and "deploy-pages" not in pr_yml and "environment:" not in pr_yml,
+      "pr-check.yml: workflow 'pr-check', one job 'build', on pull_request to main only, read-only, no secrets/deploy")
+check("python build.py" in prj["build"] and "python tools/check.py" in prj["build"] and "node-version: 22" in prj["build"]
+      and "requirements.txt" in prj["build"],
+      "pr-check.yml: build installs requirements.txt, runs build.py + check.py with Node 22 (JS syntax check)")
+check("git diff --name-only HEAD^1 HEAD -- dist" in prj["build"] and "fetch-depth: 2" in prj["build"]
+      and prj["build"].index("-- dist") < prj["build"].index("python build.py"),
+      "pr-check.yml: fail a PR that changes dist/ (checked before the build rewrites it)")
 # Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
 sys.path.insert(0, str(ROOT / "tools"))
 import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
