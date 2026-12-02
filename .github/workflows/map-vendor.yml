@@ -1,0 +1,59 @@
+# Fetches the land map's vendored code and glyphs (no Node on the dev machine): MapLibre GL JS and pmtiles from npm,
+# checked against their pinned npm integrity (sha512), and the Noto Sans glyph ranges the map style uses from
+# protomaps/basemaps-assets at a pinned commit. Run it by hand only when a pin changes:
+#   gh workflow run map-vendor.yml, then gh run download <id> -n map-vendor -D src/map/vendor
+# and update VENDOR in tools/check.py from the printed SHA256SUMS (check.py fails on any file that doesn't match).
+# Read-only: no secrets, no install scripts, nothing pushed.
+name: Map vendor files
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vendor:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      MAPLIBRE: "5.24.1"
+      MAPLIBRE_SRI: "sha512-HyiYBwtsbk3L1n1EPLJHWqdoyMiF80n7tEYXFZyu2m1TjvaNx6KMLiFeDdmszt1/mq2zvsR1TJuX/NMu5BonXQ=="
+      PMTILES: "4.5.0"
+      PMTILES_SRI: "sha512-CBeD4SoUluFziGdy/8k7FOjQxQy486n+929W/tWophauvMICpkZ26vGBWhDt/6b1FZQWNaf4jFdT/5+q0Wii5w=="
+      ASSETS_SHA: "028c18f713baecad011301ff7a69acc39bcc2ae7"
+    steps:
+      - name: Fetch and verify
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/vendor"; work="$RUNNER_TEMP/work"
+          mkdir -p "$out/glyphs" "$work"; cd "$work"
+          sri() { echo "sha512-$(openssl dgst -sha512 -binary "$1" | base64 -w0)"; }
+          npm pack "maplibre-gl@$MAPLIBRE" "pmtiles@$PMTILES" --ignore-scripts --silent
+          [ "$(sri "maplibre-gl-$MAPLIBRE.tgz")" = "$MAPLIBRE_SRI" ] || { echo "maplibre-gl integrity mismatch"; exit 1; }
+          [ "$(sri "pmtiles-$PMTILES.tgz")" = "$PMTILES_SRI" ] || { echo "pmtiles integrity mismatch"; exit 1; }
+          mkdir ml pm
+          tar -xzf "maplibre-gl-$MAPLIBRE.tgz" -C ml; tar -xzf "pmtiles-$PMTILES.tgz" -C pm
+          cp ml/package/dist/maplibre-gl.js ml/package/dist/maplibre-gl.css "$out/"
+          cp ml/package/LICENSE.txt "$out/LICENSE-maplibre.txt"
+          cp pm/package/dist/pmtiles.js "$out/"
+          if [ -f pm/package/LICENSE ]; then cp pm/package/LICENSE "$out/LICENSE-pmtiles.txt"; fi
+          raw="https://raw.githubusercontent.com/protomaps/basemaps-assets/$ASSETS_SHA/fonts"
+          for pair in "Noto%20Sans%20Regular:noto-regular" "Noto%20Sans%20Medium:noto-medium"; do
+            mkdir -p "$out/glyphs/${pair#*:}"
+            for r in 0-255 256-511 8192-8447; do
+              curl -fsSL --proto '=https' "$raw/${pair%%:*}/$r.pbf" -o "$out/glyphs/${pair#*:}/$r.pbf"
+            done
+          done
+          curl -fsSL --proto '=https' "$raw/OFL.txt" -o "$out/glyphs/OFL.txt"
+          cd "$out"; find . -type f | sort | sed 's|^\./||' | xargs sha256sum > "$RUNNER_TEMP/SHA256SUMS"
+          cp "$RUNNER_TEMP/SHA256SUMS" "$out/SHA256SUMS"
+          sed 's/^/  /' "$RUNNER_TEMP/SHA256SUMS"
+          du -ab "$out" | sort -k2 | sed 's/^/  /'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: map-vendor
+          path: ${{ runner.temp }}/vendor
+          retention-days: 3
+          if-no-files-found: error
