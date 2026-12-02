@@ -49,7 +49,12 @@ PUB = DNR + "LF_DML/LF_DNR_PUBLIC_LAND_WTM_Ext/MapServer/"
 # and only descriptive public attributes (shown when a spot is tapped, card B5): never owner names / OWNER_TEXT, never addresses.
 LAYERS = [
     ("dnr", DNR + "LF_DML/LF_AGOL_STAGING_WTM_Ext/MapServer/1", "1=1",
-     {"name": "PROP_NAME_LABEL", "ease": "EASE_USE_CODE", "code": "PROP_CODE", "fn": "FUNCTION_MGT_CODE", "adm": "ADMIN_CODE"}, {}),
+     {"name": "PROP_NAME_LABEL", "ease": "EASE_USE_CODE", "code": "PROP_CODE", "adm": "ADMIN_CODE", "tt": "TRANS_TYPE_CODE"}, {}),
+    # Closed and restricted areas / refuges (NR 10, 11, 23, 29, 45): PUBLIC_ENTRY N = no public entry, L = limited, Y = restricted.
+    # Shown above the DNR land card when tapped (R&D dnr-land-codes.md section 5).
+    ("closed", "https://dnrmaps.wi.gov/arcgis2/rest/services/WM_PROP_MGMT/WM_CLOSED_RESTRICTED_AREAS_WTM_Ext/MapServer/0", "1=1",
+     {"name": "PROP_NAME_LABEL", "entry": "PUBLIC_ENTRY", "rest": "RESTRICTIONS", "closed": "CLOSED", "url": "PROP_URL",
+      "auth": "AUTHORITY_URL"}, {}),
     ("cfl", PUB + "0", "1=1", {"name": "FR_PROP_NAME"}, {}),
     ("bcpl", PUB + "1", "1=1", {}, {}),
     ("fed", PUB + "2", "1=1", {"name": "ORGNAME", "unit": "UNITNAME"}, {"agency": "USFWS"}),
@@ -62,7 +67,7 @@ LAYERS = [
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
 ]
-DNR_CACHE_VERSION = 2   # bump when LAYERS changes, so a cached copy isn't reused
+DNR_CACHE_VERSION = 3   # bump when LAYERS changes, so a cached copy isn't reused
 DNR_MAX_AGE_DAYS = 30
 # Zoom ranges of the overlay tiles. Land layers from z8 (the whole-county view on a phone, QA M1); parcel outlines
 # ("property lines") from z11. Two tippecanoe runs joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}:

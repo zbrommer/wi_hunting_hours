@@ -229,7 +229,7 @@ def build_map(home: str):
     m = m.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
     for k, pat in (("__DATA__", r"const D=(\{.*?\}),EST="), ("__EST__", r"EST=new Set\((\[.*?\])\)"),
                    ("__PLACES__", r"const PLACES=(\[.*?\]);"), ("__AREALINE__", r"const AREALINE=(\[.*?\]);"),
-                   ("__OUTLINE__", r"const WIMAP=(\[.*?\]);")):
+                   ("__OUTLINE__", r"const WIMAP=(\[.*?\]);"), ("__COUNTIES__", r"const COUNTIES=(\{.*?\});")):
         m = m.replace(k, grab(pat))
     out = ROOT / "dist" / "map"
     out.mkdir(parents=True, exist_ok=True)

@@ -1050,7 +1050,7 @@ _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
 check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:44px;height:44px}" in mp_src
       and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
 _keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
-check([k for k, _ in _keys] == ["dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
+check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
       f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
@@ -1173,6 +1173,77 @@ check("[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(" in html, "forced m
 check("cw=cy&&akm>=0.3&&NORTH.has(cy)" in html, "map county note skipped under 0.3 km from the area line (QA Q3)")
 check("if(mapResult.p!==probe||mapResult.r!==rest)" in html and html.count("put('maptxt',") == 3,
       "#maptxt must change only when the tap answer's meaning changes (QA Q4)")
+
+# DNR land access (R&D dnr-land-codes.md, ~7% of DNR parcels are closed to hunting): the tap panel's hunting line comes from
+# EASE_USE_CODE (3rd digit = hunting) and an unknown code never reads as open. Table test against the DNR's code list.
+_ez = re.search(r"const EASE=\{(.*?)\};", mp_src, re.S)
+_ease = dict((k, (v, t)) for k, v, t in re.findall(r"'(\d{4})':\['(open|no|unk)','([^']*)'\]", _ez.group(1))) if _ez else {}
+_want = {"1111": "open", "1112": "open", "1211": "open", "2111": "open", "2112": "open", "2211": "open", "2212": "open",
+         "1121": "no", "1122": "no", "1222": "no", "2122": "no"}
+check({k: v for k, (v, _) in _ease.items()} == _want, f"map page: EASE table must be exactly the DNR codes: {sorted(_ease)}")
+check(all(t.startswith("No hunting here.") == (v == "no") for v, t in _ease.values())
+      and all(k[2] == ("1" if v == "open" else "2") for k, (v, _) in _ease.items())
+      and _ease.get("1111", ("", ""))[1] == "DNR lists this parcel open to hunting, fishing, trapping and hiking."
+      and _ease.get("2111", ("", ""))[1].startswith("Easement open only for hunting, fishing and trapping")
+      and _ease.get("2112", ("", ""))[1].startswith("Easement open only for hunting and fishing")
+      and _ease.get("2212", ("", ""))[1].startswith("Easement open for hunting only"),
+      "map page: EASE lines: 'No hunting here.' exactly for 3rd digit 2, open only for 3rd digit 1, wording per the R&D note")
+check("const EASE_UNK='Hunting rules unknown: check with the DNR" in mp_src
+      and "return /^[12]{2}2[12]$/.test(k)?['no','No hunting here." in mp_src and ":['unk',EASE_UNK]}" in mp_src
+      and "k==='open'?esc(t):warnTxt(esc(t))" in mp_src and ".panel .no{" in mp_src,
+      "map page: easeLine: unlisted 3rd-digit-2 codes = no hunting, anything else unknown (never open); not-open lines styled as a warning")
+check("DNR_FN" not in mp_src and "FUNCTION_MGT" not in mp_src and "DNR property code" not in mp_src and "Rules differ by property" not in mp_src
+      and "NF:'DNR Northern Forest'" in mp_src and "SF:'DNR Southern Forests'" in mp_src and "WR:'DNR Rivers and Resource Area'" in mp_src
+      and "DNR_ADM[adm]||'Wisconsin DNR'" in mp_src and "'2':'DNR easement on private land: stay on the easement.'" in mp_src,
+      "map page: no FUNCTION_MGT 'type' line or property-code line; ADMIN_CODE labels incl. NF/SF/WR, others 'Wisconsin DNR'; easement line")
+_dl = {L[0]: L for L in map_data.LAYERS}
+check("closed" in _dl and _dl["dnr"][3].get("tt") == "TRANS_TYPE_CODE" and "FUNCTION_MGT_CODE" not in _dl["dnr"][3].values()
+      and _dl["closed"][1].endswith("WM_CLOSED_RESTRICTED_AREAS_WTM_Ext/MapServer/0") and map_data.DNR_CACHE_VERSION >= 3,
+      "map_data.py: dnr layer requests TRANS_TYPE_CODE (not FUNCTION_MGT_CODE), closed/restricted areas layer, DNR cache version bumped")
+check("for(const q of by('closed'))" in mp_src and mp_src.index("for(const q of by('closed'))") < mp_src.index("for(const q of by('dnr'))")
+      and "'Restrictions: '+esc(q.rest)" in mp_src and "'Closed: '+esc(q.closed)" in mp_src and "esc(val(q.name)?q.name:'DNR closed area')" in mp_src
+      and "const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];" in mp_src
+      and "const u=dnrHref(q.url)||dnrHref(q.auth)" in mp_src and "N:'No public entry.'" in mp_src and "L:'Limited entry." in mp_src
+      and "Y:'Restricted area:" in mp_src,
+      "map page: closed-area card above the DNR card, DNR text escaped, links only to DNR / statute hosts, N/L/Y labels")
+check("No land data at this spot" not in mp_src and "if(!L.length)L.push(card('No public land here'" in mp_src,
+      "map page: a spot with no public layer and no parcel reads 'No public land here', never as public")
+# No grid (owner, Dec 2): no line layer on an overlay polygon source-layer except parcel lines, DMU lines (off by default) and
+# the tapped-feature highlight; every overlay fill has no outline (fill-antialias off); county lines from wi-counties.json.
+_st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
+_ovl = re.findall(r"\{id:([^,]+),type:'line',source:'ov'", _st)
+check(sorted(_ovl) == ["'dmu-line'", "'hl-'+k", "'parcel-line'"], f"map page: line layers on overlay tiles only parcels, DMU and highlight: {_ovl}")
+_ovf = [m.group(0) for m in re.finditer(r"\{id:([^,]+),type:'fill',source:'ov'[^\n]*", _st)]
+check(all("...noEdge" in f or "'hit-'" in f for f in _ovf) and "noEdge={'fill-antialias':false" in _st and len(_ovf) >= 4,
+      "map page: every land fill (DNR, BCPL, county forest, federal, VPA, MFL, closed) has no outline (noEdge)")
+check("{id:'county-line',type:'line',source:'lines'" in _st and "const COUNTIES=__COUNTIES__;" in mp_src and "\"__COUNTIES__\"" in (ROOT / "build.py").read_text(encoding="utf-8")
+      and "let off=new Set(['dmu']);" in mp_src and "'fill-pattern':'hatch-'" in _st and "styleimagemissing" in mp_src,
+      "map page: county lines drawn, DMU off by default, closed areas hatched")
+if _co:
+    for mode, body in (("day", _co.group(1)), ("night", _co.group(2))):
+        c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
+        for k in ("closed", "county"):
+            check(k in c and ratio(c[k], c["earth"]) >= 3, f"map {mode}: {k} must be >= 3:1 on land")
+if node:
+    _a, _b = mp_src.index("const EASE={"), mp_src.index("function dnrCard(")
+    _js = (re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const val=[^\n]*", mp_src).group(0) + "\n"
+           + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+for(const [c,k] of [['1111','open'],['1112','open'],['1211','open'],['2111','open'],['2112','open'],['2212','open'],['1122','no'],['1222','no'],
+  ['1121','no'],['2122','no'],[1111,'open'],[1122,'no'],['1221','no'],['','unk'],[null,'unk'],[undefined,'unk'],['0','unk'],['11111','unk'],
+  ['1131','unk'],['abcd','unk'],['1212','unk'],[' 1111 ','open']])t('ease '+c,easeLine(c)[0]===k);
+const x=closedCard({name:'<b>X</b>',entry:'N',rest:'<img src=x onerror=alert(1)>',closed:'a & b',url:'javascript:alert(1)',auth:'https://evil.example/x'});
+t('esc',!/<img|<b>X/.test(x)&&x.includes('&lt;img')&&x.includes('a &amp; b')&&!/href/.test(x)&&x.includes('No public entry.'));
+t('link',closedCard({entry:'L',url:'https://widnr.widen.net/s/abc'}).includes('href="https://widnr.widen.net/s/abc"'));
+t('unkentry',closedCard({entry:'?'}).includes('Restricted area'));
+const d=dnrCard({name:'A',ease:'9999',adm:'ZZ',tt:2});
+t('dnr',d.includes('Hunting rules unknown')&&d.includes('Managed by Wisconsin DNR')&&d.includes('stay on the easement')&&!/ type|property code/i.test(d));
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "ease.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: easeLine / closedCard / dnrCard tests failed: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
 
 if fails:
     print(f"{len(fails)} problem(s):")
