@@ -595,7 +595,7 @@ let dayNow=chi().iso;
 let rolled='',pinned='';
 const pin=()=>{pinned=chi().iso;rolled=''};
 function render(){
-  tick();natSync();liveSync();
+  tick();natSync();liveSync();fTimes();
   // Past midnight (Chicago), move the card along if it was showing the old today.
   const td=chi().iso;if(td!==dayNow){if($('date').value===clampIso(dayNow))$('date').value=clampIso(td);dayNow=td}
   const now=chi();
@@ -661,7 +661,8 @@ const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,4
   for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREALINE.length;i++){const ax=AREALINE[i-1][0]*k,ay=AREALINE[i-1][1],dx=AREALINE[i][0]*k-ax,dy=AREALINE[i][1]-ay,L=dx*dx+dy*dy,
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
-// Small map: state outline, Northern Area shaded, area line, zone lines A–F, a dot at the picked spot (spotPt) and a
+// Small map: state outline, Northern Area shaded, area line, zone lines A–F (the bold one is the cross-hair's zone while
+// it's shown inside the state, else the saved zone; QA B26), a dot at the picked spot (spotPt) and a
 // cross-hair at a tapped spot (probe). Both [lat, lon °W]. Map units: x = (92.95 − lon)·0.71·40, y = (47.15 − lat)·40.
 let spotPt=null,probe=null;
 function miniMap(sp,pr){
@@ -669,7 +670,8 @@ function miniMap(sp,pr){
     path=r=>'M'+r.map(pt).join('L')+'Z',land=WIMAP.map(path).join(''),L=AREALINE,
     north='M'+[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]].map(pt).join('L')+'Z',
     zl=[88,89,90,91,92].map(z=>`<line class="zl" x1="${X(-z)}" y1="${Y(47.2)}" x2="${X(-z)}" y2="${Y(42.4)}"/>`).join(''),
-    lab=[['A',87.45],['B',88.5],['C',89.5],['D',90.5],['E',91.5],['F',92.45]].map(([z,c])=>`<text x="${X(-c)}" y="${Y(42.12)}"${z===zone?' class="on"':''}>${z}</text>`).join(''),
+    on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone,
+    lab=[['A',87.45],['B',88.5],['C',89.5],['D',90.5],['E',91.5],['F',92.45]].map(([z,c])=>`<text x="${X(-c)}" y="${Y(42.12)}"${z===on?' class="on"':''}>${z}</text>`).join(''),
     dot=sp?`<circle class="ring" cx="${X(-sp[1])}" cy="${Y(sp[0])}" r="9"/><circle class="you" cx="${X(-sp[1])}" cy="${Y(sp[0])}" r="5"/>`:'',
     px=pr&&+X(-pr[1]),py=pr&&+Y(pr[0]),
     cross=pr?`<circle class="probe" cx="${px}" cy="${py}" r="6"/><path class="probe" d="M${px-11},${py}h7M${px+4},${py}h7M${px},${py-11}v7M${px},${py+4}v7"/>`:'';
@@ -708,29 +710,34 @@ $('mapsvg').addEventListener('keydown',e=>{const k={ArrowUp:[1,0],ArrowDown:[-1,
   if(e.key==='Enter'&&probe&&!$('mapuse').hidden){e.preventDefault();$('mapuse').click();return}
   if(!k)return;e.preventDefault();const st=e.shiftKey?0.25:0.05,b=probe||spotPt||[44.6,89.8];setProbe(b[0]+k[0]*st,b[1]+k[1]*st)});
 $('mapuse').addEventListener('click',()=>{if(!probe)return;const [lat,lon]=probe,i=nearest(lat,lon);$('q').value='';
-  choose(`Map spot, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,Math.max(3,6*mapKmPx())*1000);
+  choose(`Map spot, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,0,Math.max(3,6*mapKmPx()));
   // The button hides once used: keep focus on the result (unless the first pick already moved it to the times).
   if(!$('settings').hidden)$('found').focus({preventScroll:true})});
 const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;
-function choose(name,county,lat,lon,exact,acc){
+// acc = GPS accuracy in m (Use my location only). tapKm = how far off a map tap can be (map spots only, QA B27).
+function choose(name,county,lat,lon,exact,acc,tapKm){
   // An exact spot (GPS or typed coordinates) uses the real area line; a town uses its county.
   region=(exact?inNorth(lat,lon):NORTH.has(county))?'N':'S';
   const km=lineKm(lat,lon),wasFirst=first;zone=zoneFor(lon);setPlace(name.replace(/^(Your location|Map spot), near /,'Near '));picked();
   spotPt=[lat,lon];probe=null;
   const edge=Math.abs(lon-Math.round(lon))<0.06&&lon>87.5&&lon<92.5;
   // Near the line: within GPS accuracy (at least 300 m) of it, or a town center within 5 km of it.
-  const areaEdge=exact?km<Math.max(0.3,(acc||0)/1000):km<5;
+  // A map spot: within the tap tolerance (same as the cross-hair's own warning), worded as a map spot, not GPS.
+  const areaEdge=tapKm?km<tapKm:exact?km<Math.max(0.3,(acc||0)/1000):km<5;
   if(edge||areaEdge)$('adjust').open=true;
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">This is close to a zone line (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, open Adjust area or zone below.</span>`)+
-    (areaEdge?`<span class="warn">${exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
+    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${Math.max(1,Math.round(km))} km from the Northern/Southern Area line (a county line). A tap can be a few miles off: check which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${km<1?Math.round(km*1000)+' m':km.toFixed(1)+' km'} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';renderZones();render();
   // First pick (w1): show the answer. Close the panel (saved by picked) and bring the times card up under the top bar
   // (scroll-padding-top). Not when the result warns about a zone/area line: that has to be read, so the panel stays.
   if(wasFirst&&!edge&&!areaEdge)showAnswer();
-  else if(wasFirst){const t=get(chi().iso);if(t)$('found').querySelector('.warn').insertAdjacentHTML('beforebegin',`<span class="ftimes">Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>. More below.</span>`)}
+  else if(wasFirst){$('found').querySelector('.warn').insertAdjacentHTML('beforebegin','<span class="ftimes"></span>');fTimes()}
 }
+// The first-pick "Today: opens … · closes …" line follows the hunt type (render calls it; QA B25), changed text only.
+function fTimes(){const s=$('found').querySelector('.ftimes');if(!s)return;const t=get(chi().iso),
+  h=t?`Today: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>. More below.`:'';if(s.innerHTML!==h)s.innerHTML=h}
 function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('card').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 function suggest(){

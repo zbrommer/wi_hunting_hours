@@ -220,6 +220,16 @@ ct = re.search(r"function countTap\(\)\{[^\n]*", html)
 check(bool(ct) and ct.group(0).startswith("function countTap(){if(wiApp||") and "path:'map-tap'" in ct.group(0)
       and not re.search(r"lat|lon|probe", ct.group(0)), "map-tap must be an anonymous GoatCounter event, website only (if wiApp return)")
 check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found result")
+# QA B25: the first-pick "Today: opens/closes" line is refreshed by render (hunt-type change), not written once.
+check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
+      "the #found 'Today: opens … closes' line must come from fTimes(), called by render (QA B25)")
+# QA B26: while the cross-hair is shown, the bold zone label is the cross-hair's zone.
+check("on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
+      "the mini map must bold the cross-hair's zone while it's shown (QA B26)")
+# QA B27: a used map spot passes its tap tolerance separately (not as GPS accuracy) and gets map-spot wording.
+mu = re.search(r"\$\('mapuse'\)\.addEventListener\('click'.*?\n.*?\n", html)
+check(bool(mu) and ",true,0,Math.max(3,6*mapKmPx()));" in mu.group(0) and "This map spot is about" in html,
+      "'Use this spot' must pass tapKm, not GPS accuracy, and word the area warning for a map spot (QA B27)")
 check("map" in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8").lower(), "privacy.html must mention map taps")
 
 # "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
