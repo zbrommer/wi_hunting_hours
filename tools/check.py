@@ -1357,6 +1357,69 @@ console.log(JSON.stringify(bad.slice(0,10)));"""
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map labels: lblSpots put a forced label on the cross-hair or spot dot (QA Q1b): {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
 
+# mb12 (QA MB1-MB3): outside the pilot county no "No public land here"; a closed / restricted area at the spot means the DNR
+# card never says "open to hunting"; a low-zoom note; no removal link on public owners and right-of-way / water placeholders.
+_lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
+check("if(!COVER.has(countyAt(lat,lng))&&" in _lh and _lh.index("outsideHtml()") < _lh.index("if(map.getZoom()<PZ)")
+      and "COVER=new Set(m.counties.map(x=>x.name))" in mp_src
+      and "Outside the ${esc(COUNTY)} County pilot: no land data here. Check the DNR's maps." in mp_src,
+      "map page: a tap outside the manifest's counties says 'Outside the … County pilot: no land data here' before anything else (QA MB1)")
+check("L.push(dnrCard(q,cz))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
+      and _lh.index("by('closed')") < _lh.index("by('dnr')"),
+      "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
+check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls)" in _lh,
+      "map page: land results below z12 add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
+if node:
+    _a = mp_src.index("const REMOVAL_EMAIL=")
+    _b = mp_src.index("function dnrCard(")
+    _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
+    _js = (re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const val=[^\n]*", mp_src).group(0) + "\n"
+           + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + mp_src[_c0:_c1] + "\n"
+           + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// closedState: N or hunting-closed text = no; text about hunting = restricted; anything else = other.
+for(const [q,k] of [[{entry:'N'},'no'],[{entry:'n '},'no'],[{entry:'Y',rest:'Closed to hunting and trapping'},'no'],[{entry:'L',closed:'Wildlife Refuge'},'no'],
+  [{entry:'Y',rest:'NO HUNTING Sept 1 - Dec 31'},'no'],[{entry:'Y',rest:'Hunting by permit only'},'restricted'],[{entry:'L',rest:'Waterfowl hunting only'},'restricted'],
+  [{entry:'L',rest:'Closed to motor vehicles'},'other'],[{entry:'Y'},'other'],[{},'other'],[{entry:'Y',rest:'N/A'},'other']])t('state '+JSON.stringify(q),closedState(q)===k);
+// The strongest state wins (landHtml): QA repro 44.3565,-90.6547 (N area over DNR 1111) and 44.2133,-90.6182 (Y, closed to hunting).
+const worst=qs=>qs.reduce((cz,q)=>{const k=closedState(q);return CZ_RANK[k]>CZ_RANK[cz]?k:cz},'');
+t('worst',worst([{entry:'L',rest:'x'},{entry:'N'}])==='no'&&worst([{entry:'Y',rest:'hunting by permit'},{entry:'L'}])==='restricted'&&worst([])==='');
+const OPEN=/open to hunting|lists this parcel open/i,dn=(e,cz)=>dnrCard({name:'Black River SF',ease:e,adm:'NF',tt:1},cz);
+t('dnr N',dn('1111',worst([{entry:'N'}])).includes('<span class="no">No hunting here: closed area (see above).</span>')&&!OPEN.test(dn('1111','no'))&&dn('1111','no').includes('lc stop'));
+t('dnr Y closed',dn('1111',worst([{entry:'Y',rest:'Closed to hunting and trapping'}])).includes('No hunting here: closed area (see above).'));
+t('dnr restricted',dn('1111','restricted').includes('<span class="no">Hunting restricted here: see the rules above.</span>')&&!OPEN.test(dn('1111','restricted')));
+t('dnr other',!OPEN.test(dn('1111','other'))&&dn('1111','other').includes('lc stop'));
+t('dnr unk',!OPEN.test(dn('9999',''))&&!OPEN.test(dn('9999','no'))&&!OPEN.test(dn(null,'restricted'))&&dn('9999','').includes('Hunting rules unknown'));
+t('dnr open',OPEN.test(dn('1111',''))&&OPEN.test(dn('1111',undefined))&&!dn('1111','').includes('lc stop'));
+t('dnr no kept',dn('1122','no').includes('No hunting here. DNR lists it open to hiking and fishing only.'));
+for(const cz of ['no','restricted','other'])for(const e of ['1111','1112','1211','2111','2112','2211','2212','1122','',null,'abc'])t('never open '+cz+e,!OPEN.test(dn(e,cz))&&!/>Easement open/.test(dn(e,cz)));
+t('closed lead',closedCard({entry:'Y',rest:'Closed to hunting and trapping'}).includes('No hunting here. Closed to hunting.')
+  &&closedCard({entry:'N'}).includes('No hunting here. No public entry.')&&closedCard({entry:'L',rest:'Hunting by permit'}).includes('Hunting restricted here: check the rules below. Limited entry.')
+  &&closedCard({entry:'L',rest:'No vehicles'}).includes('Limited entry. Check the rules'));
+// Owner block: removal link on every parcel that goes through ownerOf, never on public owners or right-of-way / water placeholders.
+COUNTY='Jackson';const RM='Request name removal';
+for(const [pid,k] of [['053DEEDED ROW','row'],['053ROW','row'],['053 RIGHT OF WAY','row'],['053RAILROAD','row'],['053WATER','water'],['053HYDRO','water'],
+  ['053UNIDENTIFIED',''],['053010203040','',],['053-0102-0304',''],['',''],[null,''],['ROW','']])t('pid '+pid,pidKind(pid)===k);
+for(const cls of ['state','county','fed','cfl'])t('pub '+cls,!ownerHtml('053010203040',cls).includes(RM)&&ownerHtml('053010203040',cls).includes(publicOwner(cls)));
+t('pub county name',ownerHtml('053010203040','county').includes('Jackson County'));
+for(const pid of ['053DEEDED ROW','053WATER'])t('row '+pid,!ownerHtml(pid,'').includes(RM)&&!ownerHtml(pid,'').includes('Private'));
+NAMES=null;const priv=ownerHtml('053010203040','');
+t('private',priv.includes('<p>Private</p>')&&priv.includes(RM)&&priv.includes('parcel%20053010203040'));
+for(const cls of ['','mfl-open','mfl-closed','exempt'])t('private cls '+cls,ownerHtml('053010203040',cls).includes(RM));
+t('unidentified',ownerHtml('053UNIDENTIFIED','').includes(RM));
+NAMES={'053010203040':['A B']};const named=ownerHtml('053010203040','');
+t('named',named.includes('<p>A B</p>')&&named.replace('A B','Private')===priv&&ownerHtml('053999','')===priv.split('053010203040').join('053999'));
+t('outside',outsideHtml().includes("Outside the Jackson County pilot: no land data here. Check the DNR's maps.")&&!/No public land|Private/.test(outsideHtml()));
+// countyAt (QA MB1 repro points): inside Jackson / Juneau / Trempealeau / Dane, and Lake Michigan.
+for(const [la,ln,n] of [[44.3,-90.85,'Jackson'],[44.3565,-90.6547,'Jackson'],[44.2133,-90.6182,'Jackson'],[44.06,-90.15,'Juneau'],[44.30,-91.40,'Trempealeau'],
+  [43.07,-89.4,'Dane'],[43.0,-87.0,'']])t('county '+la+','+ln,countyAt(la,ln)===n);
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mb12.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: mb12 closed-area / owner / county tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:

@@ -197,12 +197,22 @@ let HL={parcel:['parcel','pid',null],closed:['closed','name',null],dnr:['dnr','c
 const hlFilter=h=>h[2]==null?['boolean',false]:['==',['get',h[1]],['literal',h[2]]];
 let off=new Set(['dmu']);try{const s=localStorage.getItem('wiMapLayers2');if(s)off=new Set(JSON.parse(s));localStorage.removeItem('wiMapLayers')}catch(e){}
 const night=()=>document.documentElement.classList.contains('night');
+// County borders from data/wi-counties.json (milli-degrees, first point absolute then deltas) as [lon, lat] lines.
+const ARCS=COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p});
+// The county a spot is in (even-odd over its rings; ~100 m simplified borders), or '' outside every county. A tap outside
+// the counties the manifest lists (COVER) has no land data, so it never reads as "No public land here" (QA MB1).
+let CO=null,COVER=new Set();
+function countyAt(lat,lng){if(!CO)CO=COUNTIES.c.map(([n,rings])=>{const R=rings.map(r=>r.flatMap((i,j)=>{const s=i<0?[...ARCS[~i]].reverse():ARCS[i];return j?s.slice(1):s})),P=R.flat();
+    return [n,R,[Math.min(...P.map(q=>q[0])),Math.max(...P.map(q=>q[0])),Math.min(...P.map(q=>q[1])),Math.max(...P.map(q=>q[1]))]]});
+  for(const [n,R,b] of CO){if(lng<b[0]||lng>b[1]||lat<b[2]||lat>b[3])continue;let c=false;
+    for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const [xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
+    if(c)return n}
+  return ''}
 // Area line (AREALINE is [lon, lat] west to east) and zone lines 88-92° W across Wisconsin, as one GeoJSON source.
 const LINES={type:'FeatureCollection',features:[{type:'Feature',properties:{k:'area'},geometry:{type:'LineString',coordinates:AREALINE}},
   ...[88,89,90,91,92].map(w=>({type:'Feature',properties:{k:'zone'},geometry:{type:'LineString',coordinates:[[-w,42.4],[-w,47.2]]}})),
   // County lines: every shared county border once (the home mini map's arcs, data/wi-counties.json; milli-degrees, deltas).
-  {type:'Feature',properties:{k:'county'},geometry:{type:'MultiLineString',coordinates:COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];
-    for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p})}}]};
+  {type:'Feature',properties:{k:'county'},geometry:{type:'MultiLineString',coordinates:ARCS}}]};
 // Diagonal hatch for closed / restricted areas (a fill pattern; added when the style asks for it).
 function hatch(col){const n=8,d=new Uint8Array(n*n*4),r=parseInt(col.slice(1,3),16),g=parseInt(col.slice(3,5),16),b=parseInt(col.slice(5,7),16);
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const on=(x+y)%n<2,i=(y*n+x)*4;d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=on?200:28}return {width:n,height:n,data:d}}
@@ -301,8 +311,20 @@ async function loadNames(db,m,c){
 function ownerOf(pid){const n=NAMES&&pid&&Object.prototype.hasOwnProperty.call(NAMES,pid)?NAMES[pid]:null;
   return Array.isArray(n)&&n.length?n.map(String).join(' & '):'Private'}
 // Public parcels by tax-roll class (AUXCLASS X2 state, X3 county, X1 federal, W4 county forest) name the public owner, not
-// "Private" (QA M11). They still get the removal link like every parcel; it reveals nothing.
+// "Private" (QA M11). No removal link on them (no person's name; see ownerHtml).
 function publicOwner(cls){return cls==='county'?(COUNTY?COUNTY+' County':'County land'):({state:'State of Wisconsin',fed:'United States',cfl:'Public land'})[cls]||''}
+// Placeholder STATEIDs that aren't tax parcels: county FIPS + letters only (053DEEDED ROW, 053WATER, 053UNIDENTIFIED, ...).
+// Right-of-way and water ones are named as such (no owner, no removal link); any other placeholder stays a normal parcel.
+function pidKind(pid){const m=/^\d{3}\s*([A-Z][A-Z .&\/-]*)$/i.exec(String(pid||'').trim());if(!m)return '';const t=m[1].toUpperCase();
+  return /\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER/.test(t)?'water':''}
+// Owner block. "Request name removal" shows on every parcel that goes through ownerOf (named or "Private" alike, so it reveals
+// nothing about removed names); not on public owners (tax-roll class) or right-of-way / water placeholders (QA MB3).
+function ownerHtml(pid,cls){const pub=publicOwner(cls),pk=pidKind(pid);
+  if(pk)return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
+  return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
+    `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
+    `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}.</p>`):'')}
+const outsideHtml=()=>`<h3>Land here</h3><div class="lc"><p><b>Outside the ${esc(COUNTY)} County pilot: no land data here. Check the DNR's maps.</b></p><p class="sub">${PAL}</p></div>`;
 // Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.
 function removalHref(pid,county){return 'mailto:'+REMOVAL_EMAIL+'?subject='+encodeURIComponent(`Name removal request: parcel ${pid}`)+
   '&body='+encodeURIComponent(`Please remove the owner name shown for parcel ${pid} in ${county} County on wishootinghours.com.`)}
@@ -334,8 +356,20 @@ const ENTRY={N:'No public entry.',L:'Limited entry. Check the rules before you g
 const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];
 function dnrHref(u){try{const x=new URL(String(u||'').trim());return /^https?:$/.test(x.protocol)&&LINK_HOSTS.includes(x.hostname)?x.href:''}catch(e){return ''}}
 const warnTxt=t=>`<span class="no">${t}</span>`;
-function closedCard(q){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(ENTRY[String(q.entry||'').trim().toUpperCase()]||ENTRY.Y)),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-function dnrCard(q){const [k,t]=easeLine(q.ease),adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+// What a closed / restricted area means for hunting (QA MB2): 'no' = PUBLIC_ENTRY N, or its RESTRICTIONS / CLOSED text says
+// closed to hunting, no hunting or refuge; 'restricted' = its text mentions hunting; 'other' = some other restriction.
+// The DNR card under it then never says "open to hunting" (dnrCard's cz).
+const HUNT_NO=/closed to hunting|no hunting|refuge/i;
+function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=[q.rest,q.closed].filter(val).join(' ');
+  return e==='N'||HUNT_NO.test(t)?'no':/hunt/i.test(t)?'restricted':'other'}
+const CZ_RANK={'':0,other:1,restricted:2,no:3};
+function closedLead(q){const e=String(q.entry||'').trim().toUpperCase(),k=closedState(q);
+  return k==='no'?'No hunting here. '+(e==='N'?ENTRY.N:'Closed to hunting.'):k==='restricted'?'Hunting restricted here: check the rules below.'+(e==='L'?' Limited entry.':''):ENTRY[e]||ENTRY.Y}
+function closedCard(q){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+// cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
+// hunting), so a spot inside a closed or restricted area never reads open.
+const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
+function dnrCard(q,cz){const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='on foot for hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -349,6 +383,9 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
+  // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
+  if(!COVER.has(countyAt(lat,lng))&&!(map.getZoom()>=PZ&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length)){
+    highlight({});return outsideHtml()}
   if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>`}
   const p=map.project([lng,lat]),got=map.queryRenderedFeatures(p,{layers:HIT}),
     pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
@@ -357,8 +394,8 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,cls=parcel&&parcel.cls,yr=String((ASOF||{}).dnr||'').slice(0,4)||'current',L=[],h={};
   const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
-  for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q))}
-  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q))}
+  let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of by('cfl')){if(h.cfl==null)h.cfl=q.name;
@@ -379,18 +416,19 @@ function landHtml(lat,lng){
         y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ')}),
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
   else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  const pk=pidKind(parcel&&parcel.pid);
+  if(!L.length&&parcel&&pk)L.push(card(pk==='row'?'Road or rail right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
     L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]))}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;
-    own=`<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+
-      `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
-      `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}.</p>`:'')}
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;own=ownerHtml(pid,cls)}
   else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
   highlight(h);
   // No public layer and no parcel here: never reads as public.
   if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
-  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+own+disclaimer();
+  // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
+  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>':'';
+  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();
 }
 let landTok=0;
 function landAt(lat,lng){const tok=++landTok;if(!map||!$('land'))return;
@@ -433,7 +471,7 @@ async function start(){
   const {c,blobs,m,db}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
   const src=(name,blob)=>{protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],name))));return 'pmtiles://'+name};
   BASE=src(c.base,blobs[0]);OV=src(c.overlays,blobs[1]);
-  const a=c.asof||{};COUNTY=c.name;ASOF=a;loadNames(db,m,c);
+  const a=c.asof||{};COUNTY=c.name;ASOF=a;COVER=new Set(m.counties.map(x=>x.name));loadNames(db,m,c);
   $('asof').textContent=`Land data as of: parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}. `+$('asof').textContent;
   const [w,s,e,n]=c.bbox;
   try{map=new maplibregl.Map({container:'map',style:style(),bounds:[w,s,e,n],fitBoundsOptions:{padding:10},maxBounds:[w-.25,s-.2,e+.25,n+.2],
