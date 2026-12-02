@@ -80,10 +80,11 @@ def plan(rows, county, supp, names_live):
     county = county.upper()
     if names_live and supp is None:
         raise Fail("NAMES_LIVE is true but the removal list couldn't be read: not publishing owner names")
-    by_id, rows_n, dups = {}, 0, set()
+    by_id, rows_n, no_id, dups = {}, 0, 0, set()
     for sid, own in rows:
         rows_n += 1
         if not sid:
+            no_id += 1   # no ID: no name (and no removal link) for that row
             continue
         if sid in by_id:
             dups.add(sid)
@@ -118,7 +119,7 @@ def plan(rows, county, supp, names_live):
     if names_live and county in pending:
         raise Fail("removal list: decoys not picked yet (pending_noise) for a county whose names are live")
     names = {k: v for k, v in named.items() if k not in hidden}
-    stats = {"rows": rows_n, "ids": len(by_id), "dup_ids": len(dups), "named": len(named), "entries": len(entries),
+    stats = {"rows": rows_n, "no_id": no_id, "ids": len(by_id), "dup_ids": len(dups), "named": len(named), "entries": len(entries),
              "matched": len(hidden), "pending_sets": len(pending), "shown": len(names)}
     return names, stats
 
@@ -301,7 +302,8 @@ def main():
     rows, parcel, v12_asof = v12(county, work)
     names, st = plan(rows, county, supp, names_live)
     del rows
-    print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row), {st['named']} with an owner name")
+    print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
+          f"{st['named']} with an owner name")
     if supp is None:
         print("removal list: not available (owner names are not live, so continuing without names)")
     else:
