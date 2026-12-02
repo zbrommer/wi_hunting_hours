@@ -1588,7 +1588,9 @@ const RG={};COUNTIES.c.forEach(([n,rings])=>{RG[n.toUpperCase()]=rings.map(r=>r.
 const pip=(R,lon,lat)=>{let c=false;for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const ax=-P[i][0],ay=P[i][1],bx=-P[j][0],by=P[j][1];
   if((ay>lat)!==(by>lat)&&lon<(bx-ax)*(lat-ay)/(by-ay)+ax)c=!c}return c};
 const bad=[],out=[],seat=[];let n=0;
-const ob=(a,b)=>a[0]<b[0]+b[2]-.01&&b[0]<a[0]+a[2]-.01&&a[1]<b[1]+b[3]-.01&&b[1]<a[1]+a[3]-.01;
+// obF: overlap or within 0.05 px (a seat spot counts as free only if clearly free; Whitehall's label sits 15.99 px over
+// Black River Falls at 4x / 200 px, a 0.01 px overlap the page rightly treats as a hit).
+const obF=(a,b)=>a[0]<b[0]+b[2]+.05&&b[0]<a[0]+a[2]+.05&&a[1]<b[1]+b[3]+.05&&b[1]<a[1]+a[3]+.05;
 for(const w of[300,200])for(const z of[2,3,4,8])for(let gx=0;gx<=8;gx++)for(let gy=0;gy<=8;gy++)for(const pr of[null,'c']){
   W=w;mz=z;mcx=MW*gx/8;mcy=MH*gy/8;mapClamp();probe=pr&&[47.15-mcy/40,92.95-mcx/28.4];spotPt=null;mapPaint();
   const k=MW/W/mz,x0=mcx-MW/mz/2,y0=mcy-MH/mz/2,Hp=W*MH/MW,h=ov.innerHTML,L=[];
@@ -1605,7 +1607,7 @@ for(const w of[300,200])for(const z of[2,3,4,8])for(let gx=0;gx<=8;gx++)for(let 
     if(Math.abs(m[3]/k-2.5)>.01)continue;const X=(m[1]-x0)/k,Y=(m[2]-y0)/k,
       q=PLACES.find(p=>p[4]===2&&Math.abs(MX(p[3])-m[1])<.01&&Math.abs(MY(p[2])-m[2])<.01);if(!q||L.some(l=>l[1]===q[0]))continue;
     const tw=cw(q[0],12)+4;
-    const fr=[[X+3,Y-8],[X-3-tw,Y-8],[X-tw/2,Y-22]].find(r=>{const b=[r[0],r[1],tw,16];return b[0]>=2&&b[1]>=0&&b[0]+tw<=W-2&&b[1]+16<=Hp&&!blk.some(o=>ob(b,o))});
+    const fr=[[X+3,Y-8],[X-3-tw,Y-8],[X-tw/2,Y-22]].find(r=>{const b=[r[0],r[1],tw,16];return b[0]>=2.05&&b[1]>=.05&&b[0]+tw<=W-2.05&&b[1]+16<=Hp-.05&&!blk.some(o=>obF(b,o))});
     if(fr)seat.push(`${q[0]} unlabeled at ${z}x, ${w} px (view ${gx},${gy}${pr?' +cross-hair':''}; free spot ${fr.map(v=>v.toFixed(1))}; labels ${L.map(l=>l[1]+' '+l[0].map(v=>v.toFixed(1))).join(' | ')}; names ${[...h.matchAll(/class="cn" x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)</g)].map(m=>m[3]+' '+((m[1]-x0)/k).toFixed(1)+','+((m[2]-y0)/k).toFixed(1)).join(' | ')})`)}}
 if(!n)bad.push('no county names drawn');
 console.log(JSON.stringify({bad:[...bad,...new Set(out),...new Set(seat)].slice(0,12),names:n}));"""
