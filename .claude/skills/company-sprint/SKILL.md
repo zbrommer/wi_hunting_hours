@@ -27,6 +27,8 @@ You are the **chief of staff**. The owner wants to hear from you only when somet
    - `competitive-intel` and `research`: at most monthly, or when a question comes up.
    - `business-strategy`: monthly business review (growth, money, partnerships, risk; plan in `store/company/biz/plan.md`), and before seasonal pushes.
    - `product-marketing`: before launches, listing changes, or seasonal pushes.
+   - `finops`: monthly cost review, and before any new paid service or infrastructure (cost estimate first).
+   - `secops`: monthly posture review, and after any change to AWS, GitHub Actions, DNS/mail, or how owner names and removals are handled.
    - `ui-ux` or `qa`: whichever is next in line for the browser.
 3. **Triage** each `BOARD PROPOSALS:` list:
    - Drop duplicates and anything already done.
