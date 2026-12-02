@@ -936,6 +936,11 @@ for pat in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)", r"const PLAC
 shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip()
 check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__" in (ROOT / "src" / "template.html").read_text(encoding="utf-8"),
       "src/shared.js (inNorth, zoneFor, hoursAt, ...) must be pasted into both the home page and the map page")
+# One copy of each shared function: a page that redefines one would be a parse error (duplicate const) or drift.
+_shared_names = re.findall(r"^(?:const|let|function)\s+([A-Za-z_$][\w$]*)", shared, re.M)
+for _name, _src in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")), ("src/map.html", mp_src)):
+    _dup = [n for n in _shared_names if re.search(rf"(?:\bconst|\blet|\bfunction)\s+{re.escape(n)}\b", _src)]
+    check(not _dup, f"{_name} redefines functions that live in src/shared.js: {_dup}")
 # App privacy: the same wiApp check as the home page, before any stylesheet or script file; no third-party requests at all
 # except GoatCounter inside an if(!wiApp) block; links (<a href>) to other sites are fine (not requests).
 _app = html[html.find("var wiApp="):html.find("if(wiApp)document.documentElement.classList.add('inapp');")]
