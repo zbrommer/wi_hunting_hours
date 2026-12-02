@@ -290,9 +290,9 @@ check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()"
       and "kmTxt(zkm)" in _mj and "kmTxt(akm)" in _mj and "zd*78.8<tapKm" in html,
       "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance")
 check(".minimap{" in html and "touch-action:pan-y" in html.split(".minimap{")[1][:400] and ".minimap.zoomed{touch-action:none" in html
-      and "if(!(e.ctrlKey||e.metaKey))return;e.preventDefault()" in _mj and "{passive:false}" in _mj and "dblclick" not in _mj
+      and "const ctrl=e.ctrlKey||e.metaKey,z=mapWheelZ(e.deltaY,e.deltaMode,ctrl,MA.on,mz)" in _mj and "{passive:false}" in _mj and "dblclick" not in _mj
       and "MP.pinch" in _mj and "if(MP.moved&&mz>1.01)" in _mj,
-      "mini map gestures: page scrolls at 1x (pan-y), pans only when zoomed, pinch, ctrl/cmd-wheel only, no double-tap zoom")
+      "mini map gestures: page scrolls at 1x (pan-y), pans only when zoomed, pinch, ctrl/cmd-wheel or an active map's wheel (m45), no double-tap zoom")
 check("e.key==='+'||e.key==='='" in _mj and "e.key==='-'" in _mj and "e.key==='0'" in _mj and "(e.shiftKey?0.25:0.05)/mz" in _mj
       and "setProbe(b[0]+k[0]*st,b[1]+k[1]*st,1)" in _mj, "mini map keys: + / - / 0 zoom, arrows step 0.05/zoom and the view follows")
 check(all(f".minimap .{c}{{" in html and "vector-effect:non-scaling-stroke" in html.split(f".minimap .{c}{{")[1].split("}")[0]
@@ -367,9 +367,9 @@ check("wi-counties" not in html and "census.gov" not in html, "the county shapes
 _mb = re.search(r"function mapBase\(\)\{.*?\n\}", html, re.S)
 check(bool(_mb) and _mb.group(0).find('class="north"') < _mb.group(0).find('class="cl"') < _mb.group(0).find('class="zls"') < _mb.group(0).find('class="al"'),
       "county lines must be drawn above the Northern shade and under the zone and area lines")
-check("co=mz>=3.95" in _mj and "if(mz>=7.95)COUNTIES.c.forEach" in _mj and "hit([r[0],r[1],w,16])" in _mj.split("if(i<0){")[1][:300]
+check("co=mz>=3.95" in _mj and "if(mz>=1.95){const CS=coShapes().C;COUNTIES.c.forEach" in _mj and "!hit(b)&&!tdots.some(o=>ob(b,o))" in _mj.split("if(i<0){")[1][:400]
       and ".minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45" in html and "vector-effect:non-scaling-stroke" in html.split(".minimap .cl{")[1].split("}")[0],
-      "county lines from 4x (0.8 px --mute, 45%), county names from 8x through the label collision pass")
+      "county lines from 4x (0.8 px --mute, 45%), county names from 2x through the label collision pass (m45)")
 _mres = _mj.split("function mapResult(){")[1][:1500]
 check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
       "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
@@ -1460,6 +1460,108 @@ try:
     check(False, "map_data.county_rings must fail for an unknown county")
 except map_data.Fail:
     pass
+
+# m45 (owner, Dec 2): county names on the mini map from 2x (as many as fit, each narrower than its county) and at 4x with
+# the county lines; none at 1x. Priority: forced labels, tier 1 cities, county names, county seats, tier 3. County names are
+# 10 px letter-spaced capitals in --mute (>= 4.5:1 on the card and on the Northern tint in day / dark / night). The node
+# test paints the real mapPaint at 300 px (a 390 px phone) over a grid of views and checks that no two labels overlap, no
+# county name covers a drawn town dot, there are none at 1x and some at 2x / 4x, and prints how many show.
+check(".minimap text.cn{font-weight:500;letter-spacing:.08em}" in html and "COUNTIES.c[~i][0].toUpperCase(),w=mapTW(t,2,fam)+4" in _mj
+      and "font-size:${f(10*k)}px;letter-spacing:${f(.8*k)}px" in _mj and "c.push([1.5," in _mj and "(mz>=3.95||w<=cw)" in _mj
+      and "[0,2,4,8][p[4]]" in _mj, "m45: county names from 2x (fit their county under 4x), priority 1.5 between tier 1 and county seats, 10 px capitals")
+_root = re.search(r":root\{([^}]*)\}", html).group(1)
+_hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
+_ld = {k: (_hx(a), _hx(b)) for k, a, b in re.findall(r"--(\w+):light-dark\((#[0-9a-f]{3}(?:[0-9a-f]{3})?),(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\)", _root)}
+_blz = re.search(r"--blaze:(#[0-9a-f]{6})", _root).group(1)
+def _mix(a, b, t):  # color a over b at opacity t
+    return "#" + "".join(f"{round(int(a[i:i + 2], 16) * t + int(b[i:i + 2], 16) * (1 - t)):02x}" for i in (1, 3, 5))
+_themes = [("day", _ld["mute"][0], _ld["card"][0], _ld["ink"][0], _blz), ("dark", _ld["mute"][1], _ld["card"][1], _ld["ink"][1], _blz)]
+if nm:
+    # Night: --mute is 4.1:1 on the Northern tint, so county names use --ink there.
+    check(".night .minimap text.cn{fill:var(--ink)}" in html, "m45: night county names must use --ink (--mute is under 4.5:1 on the Northern tint)")
+    _themes.append(("night", tok["ink"], tok["card"], tok["ink"], tok["blaze"]))
+for _th, _mu, _cd, _ik, _bz in _themes:
+    for _bg, _what in ((_cd, "card"), (_mix(_bz, _cd, .13), "Northern tint")):
+        check(ratio(_mu, _bg) >= 4.5, f"m45 county names ({_th}): text on the {_what} is {ratio(_mu, _bg):.2f}:1, under 4.5")
+    _hb = _mix(_ik, _cd, .92)
+    check(ratio(_cd, _hb) >= 4.5, f"m45 wheel hint ({_th}): --card text on --ink at 92% is {ratio(_cd, _hb):.2f}:1, under 4.5")
+_mp = re.search(r"\nconst MX=.*?\nfunction mapPaint\(\)\{.*?\n\}\n", html, re.S)
+_pl = re.search(r"const PLACES=\[.*?\];", html)
+check(bool(_mp and _pl and _com), "m45: mapPaint / PLACES / COUNTIES not found for the county-name test")
+if node and _mp and _pl and _com:
+    _js = _pl.group(0) + "\n" + _com.group(0) + "\n" + r"""
+const W=300,A={setAttribute(){}},ov={innerHTML:''},cl={a:{},getAttribute(n){return this.a[n]},setAttribute(n,v){this.a[n]=v}},zls={innerHTML:''};
+const svg={setAttribute(){},querySelector:q=>q==='.cl'?cl:q==='.zls'?zls:ov};
+const els={mapsvg:{getBoundingClientRect:()=>({width:W}),querySelector:()=>svg,classList:{toggle(){}}},mapzi:A,mapzo:A,mapza:A,mapzl:{}};
+const $=id=>els[id],getComputedStyle=()=>({fontFamily:'x'}),requestAnimationFrame=f=>0;
+const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/.test(c)?.25:.5)*px,0);
+const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
+const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
+const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
+""" + _mp.group(0) + r"""
+const bad=[],cnt={1:[],2:[],4:[],8:[]},t1=[];
+const box=(cls,x,y,t,k,x0,y0)=>{const X=(x-x0)/k,Y=(y-y0)/k;if(cls==='cn'){const w=cw(t,10)+.8*t.length;return[X-w/2,Y-12,w,16]}
+  const w=cw(t,12);return cls.includes('ts')?[X,Y-12,w,16]:cls.includes('te')?[X-w,Y-12,w,16]:[X-w/2,Y-12,w,16]};
+const ob=(a,b)=>a[0]<b[0]+b[2]-.01&&b[0]<a[0]+a[2]-.01&&a[1]<b[1]+b[3]-.01&&b[1]<a[1]+a[3]-.01;
+for(const z of[1,2,4,8])for(let gx=0;gx<=8;gx++)for(let gy=0;gy<=8;gy++)for(const pr of[null,'c']){
+  mz=z;mcx=MW*gx/8;mcy=MH*gy/8;mapClamp();probe=pr&&[47.15-mcy/40,92.95-mcx/28.4];spotPt=null;mapPaint();
+  const k=MW/W/mz,x0=mcx-MW/mz/2,y0=mcy-MH/mz/2,h=ov.innerHTML,L=[],D=[];
+  for(const m of h.matchAll(/<text class="(cn|tn[^"]*)" x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)<\/text>/g))L.push([m[1],box(m[1],+m[2],+m[3],m[4],k,x0,y0),m[4]]);
+  for(const m of h.matchAll(/<circle class="td[^"]*" cx="([-\d.]+)" cy="([-\d.]+)" r="([-\d.]+)"/g)){const X=(m[1]-x0)/k,Y=(m[2]-y0)/k,r=m[3]/k;D.push([X-r,Y-r,2*r,2*r])}
+  for(let i=0;i<L.length;i++)for(let j=i+1;j<L.length;j++)if(ob(L[i][1],L[j][1]))bad.push(`overlap ${z}x: ${L[i][2]} / ${L[j][2]}`);
+  for(const l of L)if(l[0]==='cn'&&D.some(d=>ob(l[1],d)))bad.push(`dot under ${l[2]} at ${z}x`);
+  if(L.length>25)bad.push(`over 25 labels at ${z}x`);
+  if(!pr){cnt[z].push(L.filter(l=>l[0]==='cn').length);if(z===2)t1.push(L.filter(l=>l[0].includes('t1')).length)}}
+const av=a=>a.reduce((s,v)=>s+v,0)/a.length;
+if(cnt[1].some(v=>v))bad.push('county names at 1x');if(!(av(cnt[2])>=3))bad.push('too few county names at 2x: '+av(cnt[2]));if(!(av(cnt[4])>=2))bad.push('too few at 4x: '+av(cnt[4]));
+console.log(JSON.stringify({bad:[...new Set(bad)].slice(0,10),avg:[2,4,8].map(z=>[z,+av(cnt[z]).toFixed(1),Math.min(...cnt[z]),Math.max(...cnt[z])]),t1:+av(t1).toFixed(1)}));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "cn.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        try:
+            _r = json.loads(rr.stdout.strip().splitlines()[-1])
+        except Exception:
+            _r = None
+        check(rr.returncode == 0 and _r is not None and _r["bad"] == [], f"m45 county names: {rr.stdout.strip()[:500]} {rr.stderr.strip()[:400]}")
+        if _r:
+            print("m45 county names at 300 px ([zoom, avg, min, max] per view):", _r["avg"], "; tier 1 labels at 2x avg", _r["t1"])
+
+# m45 (owner, Dec 2): mouse wheel. A plain wheel zooms the mini map only while it's active (clicked / tapped / focused, until
+# the pointer leaves, a click lands outside, or the page scrolls); inactive it scrolls the page and shows a Ctrl / ⌘ hint
+# (at most every 4 s, aria-hidden, announced once per session). Ctrl/⌘ always zooms. Limits pass a plain wheel through.
+_mw = re.search(r"\nconst mapWheelZ=.*?\n.*?\n", html)
+_ma = re.search(r"\nconst mapActNext=.*?\n", html)
+_mh = re.search(r"\nconst mapHintText=.*?\n", html)
+check(bool(_mw and _ma and _mh), "m45: mapWheelZ / mapActNext / mapHintText not found")
+check("document.addEventListener('pointerdown',e=>{MA.on=mapActNext(MA.on,'down',$('mapsvg').parentNode.contains(e.target))},true)" in html
+      and "$('mapsvg').addEventListener('focus',()=>{MA.on=mapActNext(MA.on,'focus')})" in html
+      and "addEventListener('pointerleave',e=>{if(e.pointerType!=='touch')MA.on=mapActNext(MA.on,'leave')})" in html
+      and "addEventListener('scroll',()=>{MA.on=mapActNext(MA.on,'scroll')},{passive:true})" in html
+      and "if(ctrl)e.preventDefault();if(!z){if(!ctrl&&!MA.on)mapHint();return}" in html
+      and "if(now-MA.hint<4e3)return" in html and "setAttribute('aria-hidden','true')" in html and "sessionStorage.getItem('wiWheelHint')" in html
+      and "setTimeout(()=>h.classList.remove('on'),1500)" in html and ".mwhint{" in html and "pointer-events:none" in html.split(".mwhint{")[1][:400],
+      "m45 wheel wiring: active on pointerdown inside / focus, off on leave / outside click / scroll; hint 1.5 s, every 4 s at most, aria-hidden, once-per-session announcement")
+if node and _mw and _ma and _mh:
+    _js = "const MZMAX=16;" + _mw.group(0) + _ma.group(0) + _mh.group(0) + r"""
+const bad=[],t=(c,m)=>{if(!c)bad.push(m)},near=(a,b)=>Math.abs(a-b)<1e-6;
+for(const dy of[-100,-3,3,100])for(const z of[1,4,16])t(mapWheelZ(dy,0,false,false,z)===0,'inactive wheel must scroll the page '+dy+' '+z);
+t(near(mapWheelZ(-100,0,false,true,1),1.25),'one notch in = 1.25x');t(near(mapWheelZ(100,0,false,true,4),3.2),'one notch out = /1.25');
+t(mapWheelZ(100,0,false,true,1)===0,'zoom out at 1x passes through');t(mapWheelZ(-100,0,false,true,16)===0,'zoom in at 16x passes through');
+t(near(mapWheelZ(100,0,false,true,16),12.8),'zoom out from 16x');t(mapWheelZ(-1e4,0,false,true,8)===16,'kept to 16x');t(mapWheelZ(1e4,0,false,true,1.5)===1,'kept to 1x');
+t(near(mapWheelZ(-3,1,false,true,2),2*1.25**.99),'line mode x33');const tp=mapWheelZ(-4,0,false,true,2);t(tp>2&&tp<2.05,'trackpad deltas scale smoothly');
+t(mapWheelZ(-100,0,true,false,1)>1,'ctrl-wheel zooms an inactive map');t(mapWheelZ(-10,0,true,false,2)>2,'pinch (ctrl, small delta) zooms');
+t(mapActNext(false,'down',true)===true,'click on the map activates');t(mapActNext(true,'down',false)===false,'click outside deactivates');
+t(mapActNext(false,'focus')===true,'keyboard focus activates');t(mapActNext(true,'leave')===false,'pointer leaving deactivates');
+t(mapActNext(true,'scroll')===false,'page scroll deactivates');t(mapActNext(true,'other')===true&&mapActNext(false,'other')===false,'other events keep the state');
+t(/^Hold Ctrl and scroll/.test(mapHintText(false))&&/click the map/.test(mapHintText(false)),'hint leads with Ctrl');t(/^Hold ⌘ and scroll/.test(mapHintText(true)),'Mac hint leads with ⌘');
+console.log(JSON.stringify(bad));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "wh.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"m45 wheel logic: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+check("Hold ${mac?'⌘':'Ctrl'} and scroll to zoom the map (or click the map first)" in html, "m45: the wheel hint must lead with Ctrl (⌘ on a Mac)")
 
 if fails:
     print(f"{len(fails)} problem(s):")
