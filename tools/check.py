@@ -192,8 +192,13 @@ if nm:
             r = ratio(tok[k], bg)
             check(r >= 4.5, f"night top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
         check(ratio(tfl.group(1), bg) >= 3, f"night top bar rail fill is {ratio(tfl.group(1), bg):.2f}:1, under 3")
-        check(".night .sw[aria-checked=true] .knob{background:var(--ink)}" in html and ratio(tok["ink"], bg) >= 3,
-              "night top bar: the switch's on-track must be --ink")
+        # u13: the on-track is the dim legal-window red (#b4250f), still >= 3:1 on the bar; units at full opacity (--ink >= 4.5).
+        ntr = re.search(r"\.night \.sw\[aria-checked=true\] \.knob\{background:(#[0-9a-f]{6})\}", html)
+        check(bool(ntr) and ntr.group(1) == "#b4250f" and ratio(ntr.group(1), bg) >= 3,
+              "night top bar: the switch's on-track must be #b4250f (>= 3:1 on the bar)")
+        check(".night #tbmain u,.night #tbtime u{opacity:1}" in html and ratio(tok["ink"], bg) >= 4.5,
+              "night top bar: countdown/time units must be full-opacity --ink (AA)")
+        check(".night .tbdot{background:var(--ink);box-shadow:none}" in html, "night top bar: the legal dot must be solid --ink")
     check(".night .sw[aria-checked=true] .knob::after{background:#000}" in html, "night top bar: the switch knob dot isn't dark")
     check(".night .topbar.last #tbmain{color:var(--ink)}" in html, "night top bar: the last-light countdown must use --ink")
 # Day top bar (light and dark color scheme backgrounds of --night): label/caption --ink2 and accent --flare >= 4.5:1,
@@ -208,6 +213,14 @@ if nb and {"ink2", "flare", "blaze"} <= set(rtok):
                                 ("countdown white", "#ffffff", 4.5), ("last-light countdown / switch track --blaze", rtok["blaze"], 3)):
             check(ratio(col, bg) >= need, f"top bar {what} on {bg} is {ratio(col, bg):.2f}:1, under {need}")
 check(".topbar.on" not in html, "the top bar no longer turns blaze (.topbar.on, Option A): remove the rule")
+# u13: last-light units are --flare at full opacity (the blaze digits are large text; the small units need 4.5:1), the
+# last-light tick is cut out in the bar color, and the target time's AM/PM is full opacity, bold.
+if nb and "flare" in rtok:
+    for bg in nb.groups():
+        check(ratio(rtok["flare"], bg) >= 4.5, f"top bar last-light units --flare on {bg} is {ratio(rtok['flare'], bg):.2f}:1, under 4.5")
+check(".topbar.last #tbmain u{color:var(--flare);opacity:1}" in html, "top bar: last-light units must be --flare at full opacity (u13)")
+check(".topbar.last #tbtick{background:var(--night)}" in html and "#tbtime u{margin:0 0 0 2px;opacity:1;font-weight:700}" in html,
+      "top bar: last-light tick in the bar color / bold full-opacity time units missing (u13)")
 check(".sw[aria-checked=true] .knob::after{left:19px;background:var(--spruce)}" in html, "top bar switch: the on knob must be spruce on the blaze track")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
@@ -314,9 +327,27 @@ for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".sw"):
 check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(first?16:22," in html
       and "if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);" in html and "tbSet(C,cap[1])" in html,
       "top bar: short label/caption fallback (tbFit) and countdown shrink (fitMain, >= 22px) missing")
-for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Ends in"), ("Last light · ends in", "Last light"),
-                    ("Geese legal · teal in", "Teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
+for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Legal · ends in"), ("Last light · ends in", "Last light"),
+                    ("Geese legal · teal in", "Geese · teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
     check(f"['{full}','{short}']" in html, f"top bar copy pair [{full!r}, {short!r}] missing (UX spec)")
+# u13: while it's legal (legal, last light, geese-before-teal) the short label still says so.
+legal_lbls = re.findall(r"st=(?:lastL\?'last':)?'(legal)';lbl=(?:lastL\?\['[^']*','[^']*'\]:)?\['([^']*)','([^']*)'\]", html)
+check(len(legal_lbls) == 2, "top bar legal label pairs (geese-before-teal, legal/last light) not found")
+for st, a, b in legal_lbls:
+    check(any(w in b for w in ("Legal", "Geese", "Last light")), f"top bar short label {b!r} drops the legal cue (u13)")
+check(len(re.findall(r"lbl=lastL\?\['Last light · ends in','Last light'\]", html)) == 1, "top bar last-light label pair missing")
+# t1: top-bar state classes must not pick up page rules meant for other elements (the old 'ended' state got the card chip's
+# pill border). No bare .<state>{ rule for any state tick() sets.
+states = set(re.findall(r"st='(\w+)'", html)) | {"teal"}
+check("over" in states and "ended" not in states, "top bar past-the-data state must be 'over', not 'ended' (QA t1)")
+for st in states:
+    check(not re.search(r"(?:^|[},\n])\." + st + r"(?:[{,:\[]|$)", html, re.M), f"a bare .{st} rule would style the top bar's {st} state (QA t1)")
+# t2: notes ("Alert on…") sit below the sticky bar, not inside it, so the bar never grows past the scroll padding.
+check('<div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>\n  <p id="tbnote" role="status" hidden></p>\n</div>' in html
+      and re.search(r"#tbnote\{position:absolute;left:0;right:0;top:100%", html) and "#tbnote[hidden]{display:none}" in html,
+      "top bar note (#tbnote) must be an absolutely positioned status line under the bar (QA t2)")
+# t1b: the screen-reader sentence rounds minutes up, so it changes once a minute on the phase-change beat.
+check("const spoken=s=>{const m=Math.ceil(s/60)," in html, "spoken() must round minutes up (QA t1b)")
 check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail\{[^}]*height:4px", html)
       and "html{scroll-padding-top:100px}" in html and "html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}" in html,
       "top bar: 64px row + 4px rail under the 100px scroll padding, plus the safe-area inset in the iOS app")
@@ -324,7 +355,7 @@ check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail
 check("const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;" in html,
       "top bar countdown format (tbLeft) changed: units always shown, zero-padded")
 # Teal: on an early teal day, between chart open and open + 30 the countdown targets teal start; alerts stay on the chart times.
-check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;" in html
+check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Geese · teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;" in html
       and "const pts=[o-lead,o,c-lead,c]" in html, "top bar teal countdown (geese legal → teal start) or chart-time alerts missing")
 # Screen readers: the visible pieces are aria-hidden; one hidden sentence (#tbsr) written only when it changes; role=timer kept.
 check('<span class="tb-row" aria-hidden="true">' in html and 'class="vh" id="tbsr"' in html and "tbSet($('tbsr'),sr);" in html

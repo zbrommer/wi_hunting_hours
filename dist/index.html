@@ -201,20 +201,22 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .legal .tbdot,.last .tbdot{display:block}
 #tbmain{display:block;font:700 30px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
 #tbmain u,#tbtime u{text-decoration:none;font-size:.62em;font-weight:600;margin:0 .14em 0 .04em;opacity:.85}
+#tbtime u{margin:0 0 0 2px;opacity:1;font-weight:700}
 #tbtime{display:block;font:700 21px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
 #tbcap{display:block;font:500 12px/15px var(--sans);color:var(--ink2);white-space:nowrap}
 .topbar.legal #tblbl,.topbar.last #tblbl,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
-.topbar.last #tbmain{color:var(--blaze)}.topbar.ended #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:24px}
+.topbar.last #tbmain{color:var(--blaze)}.topbar.last #tbmain u{color:var(--flare);opacity:1}.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:24px}
 .tbgo{display:none;flex:none;width:48px;height:48px;place-items:center;font:700 26px/1 var(--sans);color:var(--flare)}
 .topbar.ask .tbgo{display:grid}
 .tbrail{position:relative;height:4px;background:rgba(255,255,255,.16)}
 #tbfill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--blaze)}
-#tbtick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--flare)}
+#tbtick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--flare)}.topbar.last #tbtick{background:var(--night)}
 .vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 /* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
 .topbar.ask .tb-in{cursor:pointer}
 html{scroll-padding-top:100px}
-#tbnote{display:block;font-size:14px;font-weight:600;margin-top:2px}
+/* Notes ("Alert on…", "Link copied…") drop below the bar instead of growing it past the 100px scroll padding (QA t2) */
+#tbnote{position:absolute;left:0;right:0;top:100%;margin:0;padding:8px max(4vw,16px);background:var(--night);color:inherit;font:600 14px/1.35 var(--sans);border-top:1px solid rgba(255,255,255,.18);box-shadow:0 3px 8px rgba(0,0,0,.3)}#tbnote[hidden]{display:none}
 /* Notify switch: flat (no box), a divider on its left, as tall as the bar (64px tap target) */
 .sw{flex:none;align-self:stretch;margin:-8px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:56px;min-height:64px;padding:4px 0 4px 10px;border:0;border-left:1px solid rgba(255,255,255,.18);background:none;color:#fff;font:600 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
 .sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.3)}
@@ -229,17 +231,18 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 /* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
 .night .topbar{background:#120100;color:var(--ink)}.night .tbrail{background:#3b0e08}.night #tbfill{background:#b4250f}.night #tbtick{background:var(--ink)}
-.night .topbar.last #tbmain{color:var(--ink)}.night .tbdot{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+.night .topbar.last #tbmain{color:var(--ink)}.night #tbmain u,.night #tbtime u{opacity:1}.night .tbdot{background:var(--ink);box-shadow:none}.night #tbnote{border-top-color:var(--line)}
 .night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
-.night .sw{color:var(--ink);border-left-color:var(--line)}.night .sw .knob{background:rgba(232,85,63,.25)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
+.night .sw{color:var(--ink);border-left-color:var(--line)}.night .sw .knob{background:rgba(232,85,63,.25)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:#b4250f}.night .sw[aria-checked=true] .knob::after{background:#000}
 .night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
 .night .bar .win{background:#b4250f}.night .bar .goose{background:repeating-linear-gradient(135deg,#b4250f 0 5px,transparent 5px 10px)}.night tr.sel td{background:#1c0300}
 .night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
 </style></head><body>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
-  <div class="tb-in"><div class="tb-text"><span class="tb-row" aria-hidden="true"><span class="tb-l"><span id="tblbl"><span class="tbdot"></span><span id="tblt"></span></span><b id="tbmain"></b></span><span class="tb-r" id="tbr"><b id="tbtime"></b><span id="tbcap"></span></span><span class="tbgo">›</span></span><span class="vh" id="tbsr"></span><span id="tbnote" hidden></span></div>
+  <div class="tb-in"><div class="tb-text"><span class="tb-row" aria-hidden="true"><span class="tb-l"><span id="tblbl"><span class="tbdot"></span><span id="tblt"></span></span><b id="tbmain"></b></span><span class="tb-r" id="tbr"><b id="tbtime"></b><span id="tbcap"></span></span><span class="tbgo">›</span></span><span class="vh" id="tbsr"></span></div>
   <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end"><span class="knob"></span><span id="swlbl">Notify</span></button></div>
   <div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>
+  <p id="tbnote" role="status" hidden></p>
 </div>
 <dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn done" id="helpok">Got it</button></dialog>
 <main class="wrap">
@@ -413,8 +416,9 @@ const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',ti
 // always shown, small, so a countdown never reads like a clock time.
 const pad2=n=>String(n).padStart(2,'0'),U=x=>`<u>${x}</u>`;
 const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;
-// The same span in words for the screen-reader sentence, to the minute: "1 hour 37 minutes", "12 minutes".
-const spoken=s=>{const m=Math.floor(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
+// The same span in words for the screen-reader sentence, to the minute, rounded up ("1 minute" until the phase flips, so
+// the sentence changes once per minute, on the same beat as the phase change; QA t1b): "1 hour 37 minutes", "12 minutes".
+const spoken=s=>{const m=Math.ceil(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
   return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
@@ -605,9 +609,9 @@ function tick(){
     cap=tealT?[`teal at ${hhmm(o+30)}`,`teal ${hhmm(o+30)}`]:['today','today'];tealCap=!!tealT;
     sr=`Legal light at ${plain(o)}, in ${spoken(o*60-s)}.`+(tealT?` Teal starts at ${plain(o+30)}.`:'')}
   // Early teal day, geese legal but teal not yet: count down to teal (sunrise). Alerts stay on the chart open and close.
-  else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;
+  else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Geese · teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;
     cap=['teal start','teal start'];tealCap=true;rail=true;sr=`Geese legal now. Teal starts at ${plain(o+30)}, in ${spoken((o+30)*60-s)}.`}
-  else if(s<c*60){const lastL=s>=(c-30)*60;st=lastL?'last':'legal';lbl=lastL?['Last light · ends in','Last light']:['Legal now · ends in','Ends in'];
+  else if(s<c*60){const lastL=s>=(c-30)*60;st=lastL?'last':'legal';lbl=lastL?['Last light · ends in','Last light']:['Legal now · ends in','Legal · ends in'];
     hero=tbLeft(c*60-s);tgt=c;cap=['end of shooting','close'];rail=true;
     sr=`${lastL?'Last light':'Legal now'}. Shooting hours end at ${plain(c)}, in ${spoken(c*60-s)}.`}
   else{const nIso=addDays(now.iso,1),n=get(nIso);
@@ -616,7 +620,7 @@ function tick(){
       cap=tt?[`teal at ${hhmm(n[0]+30)}`,`teal ${hhmm(n[0]+30)}`]:['tomorrow','tomorrow'];tealCap=!!tt;
       sr=`Tomorrow, legal light at ${plain(n[0])}, in ${spoken(l)}.`+(tt?` Teal starts at ${plain(n[0]+30)}.`:'')}
     // Past the last year in the data (rare): no countdown, just when today's hours ended.
-    else{st='ended';lbl=['Shooting hours ended','Ended'];hero=fmt(c).replace(/<i>(\w+)<\/i>/,U(' $1'));sr=`Shooting hours ended at ${plain(c)}.`}}
+    else{st='over';lbl=['Shooting hours ended','Ended'];hero=fmt(c).replace(/<i>(\w+)<\/i>/,U(' $1'));sr=`Shooting hours ended at ${plain(c)}.`}}
   // First visit: ask, rather than count down the example spot as if it were the visitor's.
   if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';tgt=null;cap=['',''];tealCap=false;rail=false;
     sr='Where are you hunting? Pick your spot to see legal light.'}
