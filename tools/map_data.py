@@ -23,8 +23,11 @@ fresh; status "names-withheld". Never a stale names file after such a failure.
 A source / network / tool failure (V12, DNR, Protomaps, tippecanoe, ...) -> the last good map data is fetched back from
 the live site (LIVE; every file checked against the deployed manifest's sha256) and republished: status "restored", or
 "restored-no-names" when its names file can't be proven to match the current removal list, or "none" with no last good copy.
+Every names file is re-checked by verify_names() before it's published. --names-dry-run true (pages.yml manual input
+names_dry_run) builds the names file exactly as NAMES_LIVE=true would and runs the same checks, in memory only (never
+published), printing counts, size and sha256; the result goes to $GITHUB_OUTPUT as names_dry_run=pass|fail.
 """
-import argparse, datetime as dt, email.utils, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
+import argparse, datetime as dt, email.utils, gzip, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
 import urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
@@ -163,6 +166,83 @@ def plan(rows, county, supp, names_live):
     stats = {"rows": rows_n, "no_id": no_id, "ids": len(by_id), "dup_ids": len(dups), "named": len(named), "entries": len(entries),
              "matched": len(hidden), "pending_sets": len(pending), "shown": len(names)}
     return names, stats
+
+
+
+def names_bytes(names):
+    """The names file exactly as published: {STATEID: [name, name2?]}, sorted, compact, UTF-8."""
+    return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN", re.I)
+
+
+def verify_names(b, rows, county, supp):
+    """Independent privacy re-check of a names file before it's published (every live build and the names dry run),
+    worked out again from the raw rows and the removal list rather than trusting plan(). Pure; raises Fail (never
+    quoting an ID or a name). Returns counts: names, hidden (removal-list entries that hid a parcel here), entries,
+    pending (decoy sets), private (parcel IDs without a name), dup_ids (IDs on several rows), dup_hidden (of those, IDs
+    whose rows disagree, so no name)."""
+    if any("ADRESS" in f or "ADDRESS" in f for f in V12_FIELDS):
+        raise Fail("names check: a V12 address field is read")
+    if not isinstance(supp, dict):
+        raise Fail("names check: no removal list (names need one, even an empty one)")
+    county = county.upper()
+    try:
+        o = json.loads(b.decode("utf-8"))
+    except ValueError:
+        raise Fail("names check: not valid JSON") from None
+    if not isinstance(o, dict) or names_bytes(o) != b:
+        raise Fail("names check: not a canonical {parcel ID: [name, name2?]} object")
+    by_id = {}
+    for sid, own in rows:
+        if sid:
+            by_id.setdefault(sid, []).append(own)
+    hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", [])
+              if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
+    if any(isinstance(p, dict) and str(p.get("county", "")).strip().upper() == county for p in supp.get("pending_noise", [])):
+        raise Fail("names check: decoys not picked yet (pending_noise) for this county")
+    for k, v in o.items():
+        if k not in by_id:
+            raise Fail("names check: an entry isn't a parcel ID of this county")
+        if k in hidden:
+            raise Fail("names check: a removed (or decoy) parcel still has a name")
+        if not isinstance(v, list) or not 1 <= len(v) <= 2 or not all(isinstance(x, str) for x in v):
+            raise Fail("names check: an entry isn't [name] or [name, name2] (no other fields)")
+        if any(not x or x != " ".join(x.split()) or REDACTED.search(x) for x in v):
+            raise Fail("names check: a blank, redacted or unnormalized name")
+        if any(own != v for own in by_id[k]):
+            raise Fail("names check: a name that doesn't match every row of its parcel ID")
+    agree = {k for k, owns in by_id.items() if owns[0] and all(x == owns[0] for x in owns)}
+    if set(o) != agree - hidden:
+        raise Fail("names check: the named parcels aren't exactly the agreeing named parcels minus removals")
+    dups = {k for k, owns in by_id.items() if len(owns) > 1}
+    return {"names": len(o), "hidden": len(hidden & set(by_id)), "entries": len(supp.get("parcels", [])),
+            "pending": len(supp.get("pending_noise", [])), "private": len(by_id) - len(o), "dup_ids": len(dups),
+            "dup_hidden": len({k for k in dups if k not in agree and any(by_id[k])})}
+
+
+def names_dry_run(rows, county, supp, read_err):
+    """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
+    names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
+    the output folder, so it can't reach the Pages artifact. Prints counts, size and hash only. Returns pass or fail."""
+    try:
+        if read_err:
+            raise Fail(read_err)
+        names, _ = plan(rows, county, supp, True)
+        b = names_bytes(names)
+        del names
+        v = verify_names(b, rows, county, supp)
+        print(f"names dry run: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
+              f"(blank, redacted, removed or decoy); removal list {v['entries']} entries (removals and decoys are "
+              f"mixed in it and can't be told apart), {v['hidden']} hidden in this county, {v['pending']} pending decoy "
+              f"sets; {v['dup_ids']} IDs on several rows ({v['dup_hidden']} disagree: no name); names file "
+              f"{len(b)} bytes ({len(gzip.compress(b))} gzip), sha256 {hashlib.sha256(b).hexdigest()}. Not published.")
+        return "pass"
+    except Fail as e:
+        print(f"::error::names dry run: FAILED: {e}. With NAMES_LIVE=true this build would publish no names file "
+              f"(every parcel Private).")
+        return "fail"
 
 
 # ---------- I/O (CI) ----------
@@ -605,10 +685,15 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     rows, parcel, v12_asof = v12(county, work)
     if a.simulate == "privacy":
         names_err = names_err or "simulated removal-list failure (dry run)"
-    names, st = None, None
+    if a.names_dry_run:
+        a.dry_result = names_dry_run(rows, county, supp, a.read_err)
+    names, st, names_b = None, None, None
     if not names_err:
         try:
             names, st = plan(rows, county, supp, names_live)
+            if names_live:   # the same bytes and checks as the dry run: a file that fails them is never published
+                names_b = names_bytes(names)
+                verify_names(names_b, rows, county, supp)
         except Fail as e:
             names_err = str(e)
     del rows
@@ -671,14 +756,13 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     else:
         write_json(out / ids_name, sorted(names))
         if names_live:
-            b = json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-            names_name = f"names-{fips}-{hashlib.sha256(b).hexdigest()[:12]}.json"
-            (out / names_name).write_bytes(b)
+            names_name = f"names-{fips}-{hashlib.sha256(names_b).hexdigest()[:12]}.json"
+            (out / names_name).write_bytes(names_b)
             removals = a.removals_key or None
             print(f"names file: published, {st['shown']} parcels")
         else:
             print(f"names file: not published (NAMES_LIVE is not true); {st['shown']} parcels would show a name")
-    del names
+    del names, names_b
 
     files = {}
     for p in sorted(out.iterdir()):
@@ -705,6 +789,15 @@ def emit(status):
                 f.write(line)
 
 
+def emit_dry(result):
+    print(f"names dry run: {result}")
+    for var, line in (("GITHUB_OUTPUT", f"names_dry_run={result}\n"),
+                      ("GITHUB_STEP_SUMMARY", f"Names dry run (nothing published): **{result}**\n")):
+        if os.environ.get(var):
+            with open(os.environ[var], "a", encoding="utf-8") as f:
+                f.write(line)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--county", default="JACKSON")
@@ -717,7 +810,10 @@ def main():
     ap.add_argument("--protomaps-build", required=True)
     ap.add_argument("--last-good", default=LIVE)   # the deployed map data, restored after a source failure
     ap.add_argument("--simulate", default="")      # dry run (workflow_dispatch): source | privacy | none
+    ap.add_argument("--names-dry-run", default="false")   # workflow_dispatch: build + check names as if live, publish none
     a = ap.parse_args()
+    a.names_dry_run = a.names_dry_run.strip().lower() == "true"
+    a.dry_result = None
     a.simulate = a.simulate.strip().lower()
     if a.simulate == "none":
         a.simulate = ""
@@ -742,6 +838,7 @@ def main():
             supp = json.loads(Path(a.suppressions).read_text(encoding="utf-8"))
         except ValueError:
             names_err = "removal list: not valid JSON"
+    a.read_err = names_err
     try:
         status = build(a, county, cfg, out, work, supp, names_err, names_live)
     except Exception as e:
@@ -760,6 +857,10 @@ def main():
             status = "none"
     shutil.rmtree(work, ignore_errors=True)
     emit(status)
+    if a.names_dry_run:
+        if a.dry_result is None:
+            print("::error::names dry run: FAILED: the map build stopped before the names could be built and checked.")
+        emit_dry(a.dry_result or "fail")
 
 
 if __name__ == "__main__":

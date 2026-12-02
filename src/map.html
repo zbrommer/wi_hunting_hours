@@ -307,7 +307,11 @@ const NAME_DAYS=30;
 let NAMES=null,COUNTY='',ASOF={};
 async function loadNames(db,m,c){
   NAMES=null;
-  if(!c.names||!m.files[c.names])return;
+  // Names off (the manifest's names is null: NAMES_LIVE false, the kill switch): delete any saved names file right away.
+  if(!c.names||!m.files[c.names]){if(db)try{for(const k of await tx(db,'readonly',s=>s.getAllKeys()))
+    if(k!=='manifest.json'&&k!==c.base&&k!==c.overlays)await tx(db,'readwrite',s=>s.delete(k))}catch(e){}return}
+  // Names are shown only from a file whose sha256 was checked against the manifest (getFile skips it without crypto.subtle).
+  if(!(window.crypto&&crypto.subtle))return;
   try{const info=m.files[c.names],blob=await getFile(db,c.names,info,()=>{});
     if(!m.fresh){const have=db&&await tx(db,'readonly',s=>s.get(c.names)).catch(()=>null);if(!have||Date.now()-have.fetched>NAME_DAYS*864e5)return}
     else if(db)await tx(db,'readwrite',s=>s.put({file:c.names,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
