@@ -425,9 +425,41 @@ for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
           f"{name}: top-level concurrency group ios-mac with cancel-in-progress: false (board c28)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
-check("${{ github.run_number }} * 10 + ${{ github.run_attempt }}" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
+check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
       and '[ "$BUILD" -gt 22 ]' in ios_yml,
       "ios.yml build number must be run_number*10 + run_attempt (unique on re-runs, above build 22)")
+
+# Repo + workflow hygiene (SecOps S7, S8, S9, S16, S17).
+try:
+    tracked = subprocess.run(["git", "ls-files", "--", "store"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    check(tracked.strip() == "", "store/ (private company notes) is tracked by git: git rm -r --cached store")
+except (OSError, subprocess.CalledProcessError):
+    print("  (git not available: skipped the store/ tracking check)")
+check(re.search(r"^store/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M),
+      ".gitignore must list store/ (private notes never go in the public repo)")
+for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+    y = wf.read_text(encoding="utf-8")
+    for u in re.findall(r"uses:\s*(\S+)(.*)", y):
+        check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u[0]) and re.match(r"\s+# v\d", u[1]),
+              f"{wf.name}: pin {u[0]} to a full commit SHA with a '# vX.Y.Z' comment")
+    top = y.split("\njobs:", 1)[0]
+    check(not re.search(r"^\s*[\w-]+:\s*write", top, re.M),
+          f"{wf.name}: no write permissions or id-token at the workflow level; grant them per job")
+    # run: scripts must not interpolate ${{ }} (inputs reach them through env:)
+    for m in re.finditer(r"^( *)(?:- )?run: \|?(.*)\n((?:\1  .*\n|\s*\n)*)", y, re.M):
+        check("${{" not in m.group(2) + m.group(3), f"{wf.name}: a run: script interpolates ${{{{ }}}}; pass it via env:")
+pages_yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+up, dep = pages_yml.split("\n  upload:", 1)[1].split("\n  deploy:", 1)
+check("id-token" not in up and "pages: write" not in up and "id-token: write" in dep and "pages: write" in dep,
+      "pages.yml: only the deploy job gets pages: write + id-token: write")
+lock = json.loads((ROOT / "app" / "package-lock.json").read_text(encoding="utf-8"))
+pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
+check(lock.get("packages", {}).get("", {}).get("dependencies") == pkg.get("dependencies")
+      and all("integrity" in v for k, v in lock["packages"].items() if k),
+      "app/package-lock.json is out of date with app/package.json: run npm-lock.yml and commit its lockfile")
+for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
+    check("npm ci --ignore-scripts" in y and "npm install" not in y,
+          f"{name}: install with npm ci --ignore-scripts from app/package-lock.json, never npm install")
 wsw = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 check(not re.search(r"^\s*static var ", wsw + views, re.M), "Swift 6 prep: use static let, not static var, in the widget")
 
