@@ -1180,8 +1180,10 @@ for _full, _ab in (("Wisconsin Dells", "Wisc Dells"), ("Wisconsin Rapids", "Wisc
     check(any(p[0] == _full and _ab in p[5:6][0].split("|") for p in PLACES if len(p) > 5), f"{_full} should carry the alias {_ab} (QA Q2)")
 check('const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));' in html and "n.some(x=>x.startsWith(q))" in html,
       "town search must match the USPS short spellings too (QA Q2)")
-# Q1: a forced town label tries right/left/above/below, first missing the cross-hair and spot marks.
-check("[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(" in html, "forced map labels must avoid the cross-hair (QA Q1)")
+# Q1/Q1b: a forced town label goes right/left/above/below, pushed clear of the cross-hair and spot marks (lblSpots);
+# the placement math itself is tested with Node at the end (dots 0-14 px from the cross-hair).
+check("at=sp.find(r=>!hit([r[0],r[1],w,16]))||sp.find(inb)||sp[0]" in html and "const sp=lblSpots(X,Y,w,marks)" in html,
+      "forced map labels must use lblSpots so they never cover the cross-hair (QA Q1b)")
 # Q3: no county note right on the area line. Q4: #maptxt rewritten only when the meaning changes, not the decimals.
 check("cw=cy&&akm>=0.3&&NORTH.has(cy)" in html, "map county note skipped under 0.3 km from the area line (QA Q3)")
 check("if(mapResult.p!==probe||mapResult.r!==rest)" in html and html.count("put('maptxt',") == 3,
@@ -1331,6 +1333,29 @@ if _co:
             for k in ("road", "path", "waterEdge", "hl"):
                 for bg in ("earth", "forest"):
                     check(ratio(c[k], c[bg]) >= 3, f"map night: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 3")
+
+# m44 / QA Q1b: lblSpots never puts a forced label on the cross-hair (28 px box) or the spot dot (20 px box), for town
+# dots 0-14 px from the cross-hair in any direction, label widths 20-160 px, with and without a spot dot nearby.
+_m = re.search(r"\nconst lblSpots=.*?\.sort\(\(a,b\)=>b\[5\]-a\[5\]\)\};\n", html, re.S)
+check(bool(_m), "lblSpots (forced map label spots) not found in the page")
+if node and _m:
+    _js = _m.group(0) + r"""
+const bad=[],ov=(r,w,o)=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16;
+for(let dx=-14;dx<=14;dx+=0.5)for(let dy=-14;dy<=14;dy+=0.5)for(const w of[20,47,90,160])for(const sd of[null,[6,-4],[-9,3],[0,12]]){
+  const cx=150,cy=100,X=cx+dx,Y=cy+dy,marks=[[cx-14,cy-14,28,28]];if(sd)marks.push([cx+sd[0]-10,cy+sd[1]-10,20,20]);
+  const sp=lblSpots(X,Y,w,marks);
+  if(sp.length!==4)bad.push('n '+dx+','+dy);
+  for(const r of sp){if(marks.some(o=>ov(r,w,o)))bad.push([dx,dy,w,sd,r.slice(0,2)].join(' '));
+    if(Math.abs(r[4]-r[1]-12)>1e-9)bad.push('ty '+dx+','+dy)}
+  const d=Math.hypot(dx,dy),f=sp[0];
+  if(d>1&&(f[0]+w/2-X)*dx+(f[1]+8-Y)*dy<0)bad.push('away '+[dx,dy,w].join(' '))}
+console.log(JSON.stringify(bad.slice(0,10)));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "lbl.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map labels: lblSpots put a forced label on the cross-hair or spot dot (QA Q1b): {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
 
 if fails:
     print(f"{len(fails)} problem(s):")

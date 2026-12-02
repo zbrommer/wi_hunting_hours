@@ -758,6 +758,16 @@ const countyAt=(lat,lon)=>{const x=-lon;for(const[name,R,b]of coShapes().C){if(x
   for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
   if(c)return name}return null};
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
+// Spots for a forced town label (w × 16 px) at dot X,Y (QA Q1b): right, left, above and below the dot, each pushed out
+// past the marks (cross-hair box first, then the spot dot's) plus 2 px, sides facing away from the cross-hair first.
+// Every spot misses every mark, so even the last-resort one (the caller takes [0]) never covers the cross-hair.
+// Returns [x, y, class, text x, text y] like the normal tries.
+const lblSpots=(X,Y,w,marks)=>{const ov=(r,o)=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16,m=marks[0],
+  dx=m?X-m[0]-m[2]/2:0,dy=m?Y-m[1]-m[3]/2:0;
+  return[[1,0],[-1,0],[0,-1],[0,1]].map(([ux,uy])=>{const r=[ux>0?X+3:ux<0?X-3-w:X-w/2,uy<0?Y-22:uy>0?Y+6:Y-8];
+    for(let n=0;n<marks.length;n++){const o=marks.find(o=>ov(r,o));if(!o)break;
+      if(ux>0)r[0]=o[0]+o[2]+2;else if(ux<0)r[0]=o[0]-2-w;else if(uy<0)r[1]=o[1]-18;else r[1]=o[1]+o[3]+2}
+    return[r[0],r[1],ux>0?' ts':ux<0?' te':'',ux>0?r[0]+2:ux<0?r[0]+w-2:r[0]+w/2,r[1]+12,ux*dx+uy*dy]}).sort((a,b)=>b[5]-a[5])};
 function mapPaint(){
   const m=$('mapsvg'),s=m.querySelector('svg');if(!s)return;mapClamp();
   const W=m.getBoundingClientRect().width||300,Hp=W*MH/MW,k=MW/W/mz,vw=MW/mz,vh=MH/mz,x0=mcx-vw/2,y0=mcy-vh/2,f=v=>+v.toFixed(3),
@@ -778,7 +788,7 @@ function mapPaint(){
   // Towns (zoomed only): tier 1 regional cities from 2×, tier 2 county seats from 4×, tier 3 the rest from 8×; the
   // cross-hair's and the saved spot's nearest towns always. Greedy labels: right of the dot, then left, then above; at
   // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. A forced label that fits
-  // nowhere goes right, left, above or below its dot, whichever first misses the cross-hair and spot dot (QA Q1). County names (8×+, italic, at
+  // nowhere goes right, left, above or below its dot, pushed clear of the cross-hair and spot dot (lblSpots, QA Q1/Q1b). County names (8×+, italic, at
   // the county's label point) come after county seats and before tier 3 towns, and are skipped if they'd collide.
   if(zoomed){
     const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
@@ -792,7 +802,7 @@ function mapPaint(){
       const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
       let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;
-      if(!at&&!pri)at=[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(o=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16))||tries[0];
+      if(!at&&!pri){const sp=lblSpots(X,Y,w,marks),inb=r=>r[0]>=2&&r[1]>=0&&r[0]+w<=W-2&&r[1]+16<=Hp;at=sp.find(r=>!hit([r[0],r[1],w,16]))||sp.find(inb)||sp[0]}
       if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="tn${t===1?' t1':''}${at[2]}" x="${f(x0+at[3]*k)}" y="${f(y0+at[4]*k)}">${esc(p[0])}</text>`}
       if(at||t<3)dots+=`<circle class="td${t===1?' t1':''}" cx="${f(x0+X*k)}" cy="${f(y0+Y*k)}" r="${f([0,3,2.5,2][t]*k)}"/>`}
   }
