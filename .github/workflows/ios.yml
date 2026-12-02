@@ -33,6 +33,7 @@ env:
 jobs:
   build:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app

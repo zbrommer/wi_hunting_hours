@@ -31,6 +31,7 @@ jobs:
   # Secrets, not variables, so the account ID is masked in the public log. Counts and yes/no only in the log.
   removals:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write   # OIDC token for the read-only removals role
@@ -93,6 +94,7 @@ jobs:
   deploy:
     needs: upload
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       pages: write      # deploy-pages
       id-token: write   # deploy-pages proves the run to Pages with an OIDC token
@@ -109,6 +111,7 @@ jobs:
     needs: [upload, deploy]
     if: needs.upload.outputs.removals_key != '' && needs.upload.outputs.map_status == 'ok'
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -125,6 +128,7 @@ jobs:
     needs: [upload, deploy]
     if: always() && needs.upload.result == 'success'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       issues: write
     env:

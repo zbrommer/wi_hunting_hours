@@ -32,6 +32,7 @@ env:
 jobs:
   preview:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # Pinned toolchain: Xcode 26.6 (iphoneos SDK 26.5) via xcode-select; on an image without it (e.g. the Intel fallback) the newest Xcode 26.x installed.
@@ -102,6 +103,7 @@ jobs:
 
   app:
     runs-on: ${{ inputs.runner || 'macos-latest' }}
+    timeout-minutes: 90
     defaults:
       run:
         working-directory: app
@@ -157,7 +159,9 @@ jobs:
       # The widget's App Intents metadata (what iOS reads to build the Edit Widget settings and hand SpotIntent to
       # the timeline provider). Prints the appex contents and the SpotIntent / enum entries, then rebuilds with the
       # 1.1.2 (build 22) WIHoursWidget.swift and diffs the two, so a metadata regression shows up here (board q9).
+      # Diagnostic only (q9 is fixed in 03f0cfc / build 301): report, never fail the run.
       - name: Widget App Intents metadata
+        continue-on-error: true
         run: |
           set -uo pipefail
           APPEX=$(find "$RUNNER_TEMP/dd/Build" -type d -name WIHoursWidget.appex | head -1)

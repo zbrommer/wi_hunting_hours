@@ -550,6 +550,8 @@ for f in (ROOT / "app" / "widget").glob("*.swift"):
     check(f.name in add_widget, f"app/add_widget.rb doesn't add {f.name}")
     if f.name not in ("LiveHunt.swift", "WIHoursWidget.swift"):
         check(f.name in preview, f"widget-preview.yml doesn't compile {f.name}")
+check("name: Widget App Intents metadata\n        continue-on-error: true\n" in preview,
+      "widget-preview.yml: the q9 App Intents metadata step is diagnostic only (continue-on-error: true) (dx2)")
 views = (ROOT / "app" / "widget" / "HuntViews.swift").read_text(encoding="utf-8")
 check(len(re.findall(r'"WI (?:Shooting )?Hours"', views)) == 1, "HuntViews.swift: put the brand name only in Brand.name")
 
@@ -642,7 +644,18 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     # run: scripts must not interpolate ${{ }} (inputs reach them through env:)
     for m in re.finditer(r"^( *)(?:- )?run: \|?(.*)\n((?:\1  .*\n|\s*\n)*)", y, re.M):
         check("${{" not in m.group(2) + m.group(3), f"{wf.name}: a run: script interpolates ${{{{ }}}}; pass it via env:")
-pages_yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    # dx2: every job that runs on a runner has a timeout-minutes (a hung Mac job otherwise burns up to 6 h);
+    # Mac jobs get >= 60 (builds take ~15-30 min), map-data >= 120 (first NAIP run ~75 min).
+    # Jobs that call a reusable workflow (uses: ./...) can't set one; the called job has its own.
+    _body = y.split("\njobs:\n", 1)[1] if "\njobs:\n" in y else ""
+    for jn, jt in re.findall(r"^  ([\w-]+):\n((?:(?:    .*|\s*)\n)*)", _body + "\n", re.M):
+        if "runs-on:" not in jt:
+            continue
+        tm = re.search(r"^    timeout-minutes: (\d+)\s*$", jt, re.M)
+        floor = 60 if "macos" in jt else 120 if wf.name == "map-data.yml" else 1
+        check(tm and floor <= int(tm.group(1)) <= 360,
+              f"{wf.name}: job {jn} needs timeout-minutes (>= {floor}, <= 360) (dx2)")
+pages_yml =(ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
 map_yml = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
 
 
