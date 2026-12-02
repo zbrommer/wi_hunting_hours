@@ -346,6 +346,15 @@ for st in states:
 check('<div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>\n  <p id="tbnote" role="status" hidden></p>\n</div>' in html
       and re.search(r"#tbnote\{position:absolute;left:0;right:0;top:100%", html) and "#tbnote[hidden]{display:none}" in html,
       "top bar note (#tbnote) must be an absolutely positioned status line under the bar (QA t2)")
+# t4: the note overlaps the page under the bar for 8 s; it must let taps through (it's a role=status line, nothing to tap).
+check(re.search(r"#tbnote\{[^}]*pointer-events:none", html), "#tbnote must be pointer-events:none so it doesn't swallow taps (QA t4)")
+# t5: the big Opens/Closes times shrink together (>= 32px) when either is wider than its column, refit on render, resize and
+# font load, so the apps' system fonts at 320px never overlap them (teal days too: the same #open element).
+check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "Math.max(32,Math.floor(" in html
+      and "bs.forEach(b=>b.style.fontSize=f)" in html, "times card: fitTimes() pair shrink (>= 32px) missing (QA t5)")
+check(re.search(r"put\('open',[^\n]*\n[^\n]*\n[^\n]*\n\s*fitTimes\(\);", html),"render() must call fitTimes() after setting #open/#close (QA t5)")
+check("fitMain();fitTimes()});" in html and "fitTimes(true)})" in html, "fitTimes() must rerun on resize and when fonts load (QA t5)")
+check(re.search(r"\.times b\{[^}]*white-space:nowrap", html), ".times b must stay white-space:nowrap (QA t5)")
 # t1b: the screen-reader sentence rounds minutes up, so it changes once a minute on the phase-change beat.
 check("const spoken=s=>{const m=Math.ceil(s/60)," in html, "spoken() must round minutes up (QA t1b)")
 check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail\{[^}]*height:4px", html)

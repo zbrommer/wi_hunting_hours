@@ -216,7 +216,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .topbar.ask .tb-in{cursor:pointer}
 html{scroll-padding-top:100px}
 /* Notes ("Alert on…", "Link copied…") drop below the bar instead of growing it past the 100px scroll padding (QA t2) */
-#tbnote{position:absolute;left:0;right:0;top:100%;margin:0;padding:8px max(4vw,16px);background:var(--night);color:inherit;font:600 14px/1.35 var(--sans);border-top:1px solid rgba(255,255,255,.18);box-shadow:0 3px 8px rgba(0,0,0,.3)}#tbnote[hidden]{display:none}
+#tbnote{position:absolute;left:0;right:0;top:100%;margin:0;pointer-events:none;padding:8px max(4vw,16px);background:var(--night);color:inherit;font:600 14px/1.35 var(--sans);border-top:1px solid rgba(255,255,255,.18);box-shadow:0 3px 8px rgba(0,0,0,.3)}#tbnote[hidden]{display:none}
 /* Notify switch: flat (no box), a divider on its left, as tall as the bar (64px tap target) */
 .sw{flex:none;align-self:stretch;margin:-8px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:56px;min-height:64px;padding:4px 0 4px 10px;border:0;border-left:1px solid rgba(255,255,255,.18);background:none;color:#fff;font:600 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
 .sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.3)}
@@ -594,7 +594,13 @@ function tbFit(lbl,cap,force){const L=$('tblbl'),T=$('tblt'),C=$('tbcap'),M=$('t
   if(cap[1]!==cap[0]&&(M.scrollWidth>M.clientWidth||L.scrollWidth>L.clientWidth))tbSet(C,cap[1]);
   if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);
   fitMain(true)}
-addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain()});try{document.fonts.ready.then(()=>{if(tbFit.a)tbFit(...tbFit.a,true)})}catch(e){}
+// Times card (QA t5): the big Opens/Closes pair shrinks together (>= 32px) when either is wider than its column (the apps'
+// wider system fonts at 320px), so they never overlap. Refit when the texts or the column width change.
+function fitTimes(force){const bs=[$('open'),$('close')],k=bs.map(b=>b.textContent).join('|')+'|'+bs[0].parentNode.clientWidth;
+  if(!force&&k===fitTimes.k)return;fitTimes.k=k;bs.forEach(b=>b.style.fontSize='');
+  const r=Math.min(...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
+  if(r<1){const f=Math.max(32,Math.floor(parseFloat(getComputedStyle(bs[0]).fontSize)*r*.98))+'px';bs.forEach(b=>b.style.fontSize=f)}}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain();fitTimes()});try{document.fonts.ready.then(()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes(true)})}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
@@ -666,6 +672,7 @@ function render(){
   put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
   $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
   if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
+  fitTimes();
   const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100)),wo=tl?o+30:o;
   $('win').style.left=pct(wo)+'%';$('win').style.width=(pct(c)-pct(wo))+'%';
   if(tl){$('goose').style.left=pct(o)+'%';$('goose').style.width=(pct(wo)-pct(o))+'%'}
