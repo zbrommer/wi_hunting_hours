@@ -155,8 +155,27 @@ COUNTY_SEATS = {
     "Winnebago": "Oshkosh", "Wood": "Wisconsin Rapids"}
 
 
+# USPS short forms in the ZIP data's city names (QA Q2), expanded word by word when a town has no full-name row.
+USPS_WORDS = {"Wisc": "Wisconsin", "Ltl": "Little", "Lk": "Lake", "Ctr": "Center", "Mt": "Mount", "Jct": "Junction",
+              "Fls": "Falls", "Hbr": "Harbor", "Crk": "Creek", "Sta": "Station", "Is": "Island", "Blk": "Black",
+              "Pr": "Prairie", "Prt": "Port", "Bte": "Butte", "Lcks": "Locks", "Wtr": "Waters", "St": "Saint",
+              "N": "North", "S": "South", "W": "West", "E": "East"}
+
+
+def _short_of(a: str, b: str) -> bool:
+    """True if name a is a USPS short form of name b: same number of words, each word of a equal to b's or b's word
+    with letters dropped (same first letter): "Blk River Fls" / "Black River Falls", "Prt Washingtn" / "Port Washington"."""
+    def sub(x, y):
+        it = iter(y.lower())
+        return x[0].lower() == y[0].lower() and all(ch in it for ch in x.lower())
+    wa, wb = a.split(), b.split()
+    return a != b and len(a) < len(b) and len(wa) == len(wb) and all(sub(x, y) for x, y in zip(wa, wb))
+
+
 def build_places():
-    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier] (tier: see TOWN_TIER1 / COUNTY_SEATS)."""
+    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier, aliases?] (tier: see TOWN_TIER1 / COUNTY_SEATS;
+    aliases = the USPS short names folded into this row, "|"-joined, present only when there are any; town search
+    matches them too)."""
     import zipcodes
     g = collections.defaultdict(list)
     for z in zipcodes.filter_by(state="WI"):
@@ -173,12 +192,31 @@ def build_places():
         name = re.sub(r"^Mc ?([a-z])", lambda m: "Mc" + m.group(1).upper(), name.replace("Mc ", "Mc"))
         name = name.replace(" Du ", " du ").replace(" De ", " de ")
         out.append([name, county, round(lat, 3), round(-lon, 3)])
+    # USPS short names (QA Q2): fold "Wisc Dells" into "Wisconsin Dells" when both are rows for the same ZIPs (same
+    # county and spot); otherwise expand the short words. Rows that end up with the same name in a county merge (the
+    # first is kept). The short spellings stay as search aliases.
+    alias = collections.defaultdict(list)
+    for p in out:
+        full = next((q for q in out if q[1] == p[1] and q[2:4] == p[2:4] and _short_of(p[0], q[0])), None)
+        if not full and any(w in USPS_WORDS for w in p[0].split()):
+            full = [" ".join(USPS_WORDS.get(w, w) for w in p[0].split())] + p[1:]
+        if full:
+            alias[(full[0], p[1])].append(p[0])
+            p[0] = full[0]
+    seen, merged = set(), []
+    for p in sorted(out):
+        if (p[0], p[1]) not in seen:
+            seen.add((p[0], p[1]))
+            merged.append(p)
+    out = merged
     seats = {(t, c) for c, t in COUNTY_SEATS.items()}
     have = {(p[0], p[1]) for p in out}
     if len(COUNTY_SEATS) != 72 or not seats | TOWN_TIER1 <= have:
         sys.exit(f"mini map towns missing from the town list: {sorted(seats | TOWN_TIER1 - have)}")
     for p in out:
         p.append(1 if (p[0], p[1]) in TOWN_TIER1 else 2 if (p[0], p[1]) in seats else 3)
+        if (p[0], p[1]) in alias:
+            p.append("|".join(sorted(set(alias[(p[0], p[1])]))))
     return sorted(out)
 
 

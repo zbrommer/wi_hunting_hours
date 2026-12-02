@@ -720,7 +720,8 @@ function openers(now){
 }
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
-const NP=PLACES.map(p=>norm(p[0]));
+// Search names: the town plus its USPS short spellings (PLACES[i][5], "|"-joined; QA Q2), so "Wisc Dells" still finds it.
+const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));
 // Small map: state outline, Northern Area shaded, area line, zone lines A–F (the bold one is the cross-hair's zone while
 // it's shown inside the state, else the saved zone; QA B26), a dot at the picked spot (spotPt) and a
 // cross-hair at a tapped spot (probe). Both [lat, lon °W]. Map units: x = (92.95 − lon)·0.71·40, y = (47.15 − lat)·40.
@@ -773,10 +774,11 @@ function mapPaint(){
   if(zoomed){const kp=mapKmPx()/mz,mi=[.5,1,2,5,10,25,50].find(v=>v*1.609/kp>=40)||50,len=mi*1.609/kp,
     d=`M${f(x0+8*k)},${f(y0+20*k)}v${f(5*k)}h${f(len*k)}v${f(-5*k)}`;
     sc=`<path class="scb" d="${d}"/><path class="sca" d="${d}"/>`;lab+=`<text class="sc" x="${f(x0+8*k)}" y="${f(y0+15*k)}">${mi} mi</text>`;boxes.push([4,0,Math.max(len,40)+12,30])}
-  if(ppt)boxes.push([sx(ppt[0])-14,sy(ppt[1])-14,28,28]);if(spt)boxes.push([sx(spt[0])-10,sy(spt[1])-10,20,20]);
+  const marks=[];if(ppt)marks.push([sx(ppt[0])-14,sy(ppt[1])-14,28,28]);if(spt)marks.push([sx(spt[0])-10,sy(spt[1])-10,20,20]);boxes.push(...marks);
   // Towns (zoomed only): tier 1 regional cities from 2×, tier 2 county seats from 4×, tier 3 the rest from 8×; the
   // cross-hair's and the saved spot's nearest towns always. Greedy labels: right of the dot, then left, then above; at
-  // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. County names (8×+, italic, at
+  // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. A forced label that fits
+  // nowhere goes right, left, above or below its dot, whichever first misses the cross-hair and spot dot (QA Q1). County names (8×+, italic, at
   // the county's label point) come after county seats and before tier 3 towns, and are skipped if they'd collide.
   if(zoomed){
     const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
@@ -789,7 +791,8 @@ function mapPaint(){
         if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="cn" x="${f(x0+(at[0]+w/2)*k)}" y="${f(y0+(at[1]+12)*k)}">${esc(t)}</text>`}continue}
       const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
-      let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;if(!at&&!pri)at=tries[0];
+      let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;
+      if(!at&&!pri)at=[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(o=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]<o[1]+o[3]&&o[1]<r[1]+16)))||tries[0];
       if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="tn${t===1?' t1':''}${at[2]}" x="${f(x0+at[3]*k)}" y="${f(y0+at[4]*k)}">${esc(p[0])}</text>`}
       if(at||t<3)dots+=`<circle class="td${t===1?' t1':''}" cx="${f(x0+X*k)}" cy="${f(y0+Y*k)}" r="${f([0,3,2.5,2][t]*k)}"/>`}
   }
@@ -833,19 +836,22 @@ function mapReset(){cancelAnimationFrame(mapGo.r);if(mz===1)return;mz=mapDone.z=
 // Screen point → map units, from the view state (not the CTM, which lags a pending frame).
 const mapPt=(cx,cy)=>{const r=$('mapsvg').getBoundingClientRect(),k=MW/r.width/mz;return[mcx-MW/mz/2+(cx-r.left)*k,mcy-MH/mz/2+(cy-r.top)*k]};
 // The tapped spot's answer: area (real area line), zone (longitude), today's hours for the current hunt type, line
-// warnings with the real distance; under 8× a "Zoom in here" button (jumps to 8× on the cross-hair).
+// warnings with the real distance; under 8× a "Zoom in here" button (jumps to 8× on the cross-hair). The county note
+// is skipped under 0.3 km from the area line (county shapes and the line differ there; the line warning covers it, QA Q3).
+// The live region is rewritten only when the meaning changes: a zoom that only adds a decimal keeps the old text (QA Q4).
 function mapResult(){
-  $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){put('maptxt','');return}
+  $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){mapResult.r=null;put('maptxt','');return}
   const [lat,lon]=probe;
-  if(!inLand(lat,lon)){put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
+  if(!inLand(lat,lon)){mapResult.r=null;put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
   // County by point-in-polygon (the nearest town can be across a county line); the area still comes from the area line.
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],cy=countyAt(lat,lon),cn=cy||p[1],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
     tol=mapTol(),zkm=Math.abs(lon-Math.round(lon))*78.8,akm=lineKm(lat,lon),edge=zkm<tol&&lon>87.5&&lon<92.5,areaEdge=akm<tol,
-    cw=cy&&NORTH.has(cy)!==(rg==='N')?`${esc(cy)} County is a ${NORTH.has(cy)?'Northern':'Southern'} Area county, but this spot is on the ${rg==='N'?'Northern':'Southern'} side of the area line here.`:'',
+    cw=cy&&akm>=0.3&&NORTH.has(cy)!==(rg==='N')?`${esc(cy)} County is a ${NORTH.has(cy)?'Northern':'Southern'} Area county, but this spot is on the ${rg==='N'?'Northern':'Southern'} side of the area line here.`:'',
     w=[cw,edge?`About ${kmTxt(zkm)} from the zone line (${Math.round(lon)}° W).`:'',areaEdge?`About ${kmTxt(akm)} from the Northern/Southern Area line (a county line).`:''].filter(Boolean);
-  put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>, near ${esc(p[0])}, ${esc(cn)} County → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
+  const rest=`, near ${esc(p[0])}, ${esc(cn)} County → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
     (t?`<span class="warn">Today (${KINDS[kind].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
-    (w.length?`<span class="warn">${w.join(' ')} ${far?'Zoom in to place it closer, or use your location.':`Make sure you’re on this side of ${w.length>1?'them':'it'}.`}</span>`:''),1);
+    (w.length?`<span class="warn">${w.join(' ')} ${far?'Zoom in to place it closer, or use your location.':`Make sure you’re on this side of ${w.length>1?'them':'it'}.`}</span>`:'');
+  if(mapResult.p!==probe||mapResult.r!==rest){mapResult.p=probe;mapResult.r=rest;put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>`+rest,1)}
   $('mapzin').hidden=!(w.length&&far);$('mapuse').hidden=false;
 }
 // Map taps are counted on the website only (the apps send no analytics): an anonymous event, never where was tapped.
@@ -928,7 +934,7 @@ function suggest(){
     const best=nearest(lat,lon);
     $('sugg').innerHTML=`<button type="button" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
   const q=norm(raw);if(q.length<2){$('sugg').innerHTML='';return}
-  const hits=[];NP.forEach((n,i)=>{if(n.startsWith(q))hits.push([0,i]);else if(n.includes(q))hits.push([1,i])});
+  const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
   hits.sort((a,b)=>a[0]-b[0]||PLACES[a[1]][0].localeCompare(PLACES[b[1]][0]));
   $('sugg').innerHTML=hits.slice(0,6).map(([,i])=>`<button type="button" role="option" data-i="${i}">${PLACES[i][0]}<span>${PLACES[i][1]} Co.</span></button>`).join('')||'<div class="found">No match — try a nearby town, or adjust the area and zone below.</div>';
 }

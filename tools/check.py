@@ -138,7 +138,7 @@ check(NORTH <= counties, f"Northern counties not in the town data: {sorted(NORTH
 check(len(NORTH) == 30, f"{len(NORTH)} Northern counties, expected 30")
 for name, county, lat, lon, *tier in PLACES:
     check(42.4 <= lat <= 47.1 and 86.7 <= lon <= 92.95, f"{name}: {lat}, {lon} is outside Wisconsin")
-    check(tier in ([1], [2], [3]), f"{name}: town tier {tier} should be 1, 2 or 3 (mini map, m40)")
+    check(tier[:1] in ([1], [2], [3]), f"{name}: town tier {tier[:1]} should be 1, 2 or 3 (mini map, m40)")
 # m40 mini map town tiers: tier 1 = build.TOWN_TIER1, tier 2 = the 72 county seats (one per county), tier 3 = the rest.
 _tiers = {(p[0], p[1]): p[4] for p in PLACES if len(p) > 4}
 check(len(build.COUNTY_SEATS) == 72 and set(build.COUNTY_SEATS) == counties, "COUNTY_SEATS must name one seat for each of the 72 counties")
@@ -1154,6 +1154,25 @@ check(bool(_pz) and int(_pz.group(1)) == map_data.PARCEL_ZOOMS[0] and "minZoom:7
       "map page: parcel lines from the tiles' parcel min zoom, minZoom 7.5, area line drawn, night zoom control, toggles without isStyleLoaded (QA M1-M5, M7)")
 check("For landowners" in _pv and "10 business days" in _pv and "90 days" in _pv and _rm_addr in _pv and "proof" in _pv,
       "privacy.html: For landowners (where names come from, removal, 10 business days, email kept 90 days, no proof)")
+
+# m43 mini-map fixes. Q2: no USPS short names as town names (they're folded into the full name's row as search
+# aliases, PLACES[i][5]), no town twice in a county, and town search reads the aliases.
+_short = sorted(p[0] for p in PLACES if set(p[0].split()) & set(build.USPS_WORDS))
+check(not _short, f"town names still in USPS short form (QA Q2): {_short[:10]}")
+_pk = [(p[0], p[1]) for p in PLACES]
+check(len(_pk) == len(set(_pk)), "a town is listed twice in the same county (QA Q2)")
+check(all(len(p) == 5 or (len(p) == 6 and isinstance(p[5], str) and p[5]) for p in PLACES), "PLACES rows are [name, county, lat, lon, tier, aliases?]")
+for _full, _ab in (("Wisconsin Dells", "Wisc Dells"), ("Wisconsin Rapids", "Wisc Rapids"), ("Little Suamico", "Ltl Suamico"),
+                   ("Lake Nebagamon", "Lk Nebagamon"), ("Richland Center", "Richland Ctr"), ("Mount Pleasant", "Mt Pleasant")):
+    check(any(p[0] == _full and _ab in p[5:6][0].split("|") for p in PLACES if len(p) > 5), f"{_full} should carry the alias {_ab} (QA Q2)")
+check('const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));' in html and "n.some(x=>x.startsWith(q))" in html,
+      "town search must match the USPS short spellings too (QA Q2)")
+# Q1: a forced town label tries right/left/above/below, first missing the cross-hair and spot marks.
+check("[...tries,[X-w/2,Y+6,'',X,Y+18]].find(r=>!marks.some(" in html, "forced map labels must avoid the cross-hair (QA Q1)")
+# Q3: no county note right on the area line. Q4: #maptxt rewritten only when the meaning changes, not the decimals.
+check("cw=cy&&akm>=0.3&&NORTH.has(cy)" in html, "map county note skipped under 0.3 km from the area line (QA Q3)")
+check("if(mapResult.p!==probe||mapResult.r!==rest)" in html and html.count("put('maptxt',") == 3,
+      "#maptxt must change only when the tap answer's meaning changes (QA Q4)")
 
 if fails:
     print(f"{len(fails)} problem(s):")
