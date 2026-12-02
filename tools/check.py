@@ -1605,8 +1605,8 @@ for(const w of[300,200])for(const z of[2,3,4,8])for(let gx=0;gx<=8;gx++)for(let 
     if(Math.abs(m[3]/k-2.5)>.01)continue;const X=(m[1]-x0)/k,Y=(m[2]-y0)/k,
       q=PLACES.find(p=>p[4]===2&&Math.abs(MX(p[3])-m[1])<.01&&Math.abs(MY(p[2])-m[2])<.01);if(!q||L.some(l=>l[1]===q[0]))continue;
     const tw=cw(q[0],12)+4;
-    if([[X+3,Y-8],[X-3-tw,Y-8],[X-tw/2,Y-22]].some(r=>{const b=[r[0],r[1],tw,16];return b[0]>=2&&b[1]>=0&&b[0]+tw<=W-2&&b[1]+16<=Hp&&!blk.some(o=>ob(b,o))}))
-      seat.push(`${q[0]} unlabeled at ${z}x, ${w} px`)}}
+    const fr=[[X+3,Y-8],[X-3-tw,Y-8],[X-tw/2,Y-22]].find(r=>{const b=[r[0],r[1],tw,16];return b[0]>=2&&b[1]>=0&&b[0]+tw<=W-2&&b[1]+16<=Hp&&!blk.some(o=>ob(b,o))});
+    if(fr)seat.push(`${q[0]} unlabeled at ${z}x, ${w} px (view ${gx},${gy}${pr?' +cross-hair':''}; free spot ${fr.map(v=>v.toFixed(1))}; labels ${L.map(l=>l[1]+' '+l[0].map(v=>v.toFixed(1))).join(' | ')}; names ${[...h.matchAll(/class="cn" x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)</g)].map(m=>m[3]+' '+((m[1]-x0)/k).toFixed(1)+','+((m[2]-y0)/k).toFixed(1)).join(' | ')})`)}}
 if(!n)bad.push('no county names drawn');
 console.log(JSON.stringify({bad:[...bad,...new Set(out),...new Set(seat)].slice(0,12),names:n}));"""
     with tempfile.TemporaryDirectory() as tmp:
@@ -1617,7 +1617,7 @@ console.log(JSON.stringify({bad:[...bad,...new Set(out),...new Set(seat)].slice(
             _r = json.loads(rr.stdout.strip().splitlines()[-1])
         except Exception:
             _r = None
-        check(rr.returncode == 0 and _r is not None and _r["bad"] == [], f"m46 county names inside their county / seats first at 4x: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:400]}")
+        check(rr.returncode == 0 and _r is not None and _r["bad"] == [], f"m46 county names inside their county / seats first at 4x: {rr.stdout.strip()[:2000]} {rr.stderr.strip()[:400]}")
         if _r:
             print("m46 county names checked inside their county:", _r["names"])
 
