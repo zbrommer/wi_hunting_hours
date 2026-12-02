@@ -152,6 +152,25 @@ def build_places():
     return sorted(out)
 
 
+def build_map(home: str):
+    """The land map page (/map/): src/map.html gets the same hours data, towns, outline, area line and shared code as the
+    home page (copied from the finished home page, so both always agree), plus the vendored MapLibre / pmtiles / glyphs.
+    dist/map/data/ is left alone (built in CI by map-data.yml, never committed)."""
+    grab = lambda pat: re.search(pat, home).group(1)
+    m = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+    m = m.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
+    for k, pat in (("__DATA__", r"const D=(\{.*?\}),EST="), ("__EST__", r"EST=new Set\((\[.*?\])\)"),
+                   ("__PLACES__", r"const PLACES=(\[.*?\]);"), ("__AREALINE__", r"const AREALINE=(\[.*?\]);"),
+                   ("__OUTLINE__", r"const WIMAP=(\[.*?\]);")):
+        m = m.replace(k, grab(pat))
+    out = ROOT / "dist" / "map"
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "index.html").write_text(m, encoding="utf-8")
+    shutil.rmtree(out / "vendor", ignore_errors=True)
+    shutil.copytree(ROOT / "src" / "map" / "vendor", out / "vendor")
+    print(f"wrote dist/map/index.html ({len(m.encode()) // 1024} KB) + dist/map/vendor")
+
+
 def main():
     pdfs = ROOT / "data"
     chart_years = sorted({int(p.name[:4]) for p in pdfs.glob("*-*-shooting-hours.pdf")})
@@ -180,6 +199,8 @@ def main():
     years = ", ".join(map(str, chart_years))
     est = f"{est_years[0]}–{est_years[-1]}"
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
+    t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
     t = fill_seo(t, last)
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
@@ -197,6 +218,7 @@ def main():
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
+    build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)

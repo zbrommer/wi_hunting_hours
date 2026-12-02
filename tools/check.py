@@ -403,7 +403,8 @@ robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
 locs = [e.text for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot().iter("{http://www.sitemaps.org/schemas/sitemap/0.9}loc")]
-check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/privacy.html"], f"sitemap.xml URLs: {locs}")
+check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/", "https://wishootinghours.com/privacy.html"],
+      f"sitemap.xml URLs: {locs}")
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
 
@@ -854,10 +855,114 @@ import make_icons  # noqa: E402
 _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted")
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
+# Land map page (Map Step B, card B4): dist/map/index.html from src/map.html. Vendored MapLibre GL JS 5.24.1 (UMD),
+# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
+# A vendor change = rerun map-vendor.yml, update these hashes and bump CACHE in sw.js.
+VENDOR = {
+    "LICENSE-maplibre.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
+    "LICENSE-pmtiles.txt": "9500fb7d824af20acfb30e32e8350d98ba60525610a91008e91fd83e16da7bb5",
+    "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
+    "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
+    "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
+    "glyphs/noto-medium/8192-8447.pbf": "cc38e4956207f0edba1aaf749b61e8f6f1678ef1ad443d32ee285b21d0eb67aa",
+    "glyphs/noto-regular/0-255.pbf": "62c6d49b15fa836eb6aa45e259c7ca6762f44b011b09e47776efbe4a6db1b397",
+    "glyphs/noto-regular/256-511.pbf": "2eca7561f9f566bcacfda5dd04fb5880baec1328ec0f5484678289a13994de8a",
+    "glyphs/noto-regular/8192-8447.pbf": "8ea977a587352fe31b4159ffdbc9a40be79056f2472017c742ea1e4a931864b9",
+    "maplibre-gl.css": "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732",
+    "maplibre-gl.js": "a9c9e2aa36d4d5b63b131f27c1272f1a28883eeecc0eddd1e0dbfae4033bc7c9",
+    "pmtiles.js": "caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c",
+}
+import hashlib  # noqa: E402
+from urllib.parse import urlparse  # noqa: E402
+for where in (ROOT / "src" / "map" / "vendor", ROOT / "dist" / "map" / "vendor"):
+    got = {f.relative_to(where).as_posix(): hashlib.sha256(f.read_bytes()).hexdigest() for f in where.rglob("*") if f.is_file()} \
+        if where.is_dir() else {}
+    bad = sorted(k for k in set(got) | set(VENDOR) if got.get(k) != VENDOR.get(k))
+    check(not bad, f"{where.relative_to(ROOT).as_posix()}: vendored map files missing, extra or changed: {bad[:5]}")
+_ga = (ROOT / ".gitattributes").read_text(encoding="utf-8") if (ROOT / ".gitattributes").exists() else ""
+check("src/map/vendor/** -text" in _ga, ".gitattributes must keep src/map/vendor byte-exact (-text), or Windows checkouts change the pinned hashes")
+mp_src = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+mp = (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8")
+check(not re.search(r"__[A-Z_]+__", mp), "dist/map/index.html still has a __PLACEHOLDER__")
+for pat in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)", r"const PLACES=(\[.*?\]);", r"const AREALINE=(\[.*?\]);", r"const WIMAP=(\[.*?\]);"):
+    a, b = re.search(pat, html), re.search(pat, mp)
+    check(bool(a and b) and a.group(1) == b.group(1), f"map page data differs from the home page: {pat[:20]}")
+shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip()
+check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__" in (ROOT / "src" / "template.html").read_text(encoding="utf-8"),
+      "src/shared.js (inNorth, zoneFor, hoursAt, ...) must be pasted into both the home page and the map page")
+# App privacy: the same wiApp check as the home page, before any stylesheet or script file; no third-party requests at all
+# except GoatCounter inside an if(!wiApp) block; links (<a href>) to other sites are fine (not requests).
+_app = html[html.find("var wiApp="):html.find("if(wiApp)document.documentElement.classList.add('inapp');")]
+_ma = mp.find("var wiApp=")
+check(len(_app) > 200 and _app in mp and 0 <= _ma < min(i for i in (mp.find("<script src="), mp.find('<link rel="stylesheet"'), mp.find("gc.zgo.at")) if i >= 0),
+      "map page: the wiApp check must match the home page's and come before any script file, stylesheet or counter")
+for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
+    host, before = urlparse(m.group(0)).hostname, mp_src[:m.start()]
+    if host == "wishootinghours.com":
+        continue
+    if host in ("gc.zgo.at", "wishootinghours.goatcounter.com"):
+        st = before.rfind("<script>")
+        check(st > before.rfind("</script>") and "if(!wiApp){" in before[st:], "map page: GoatCounter only inside an if(!wiApp) script block")
+    else:
+        check(bool(re.search(r'<a [^>]*href="$', before[-300:])), f"map page: third-party URL that isn't a plain link: {m.group(0)[:60]}")
+check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
+      and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
+check("Range" not in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
+      and "fetch(DATA+name,{cache:'no-store'})" in mp_src, "map page: whole-file GETs (no Range) into IndexedDB, read with pmtiles FileSource")
+check("function countEv(path,title){if(wiApp)return;" in mp_src and "countEv('map-open'" in mp_src and "countEv('map-layer'" in mp_src
+      and not re.search(r"countEv\([^)]*(lat|lng|lon|center)", mp_src), "map page: map-open / map-layer are anonymous, website-only events")
+# Attribution always visible: the credits line (design section 6) as plain text over the map; MapLibre's collapsible one is off.
+_cr = re.search(r'<p class="credits" id="credits">(.*?)</p>', mp_src)
+check(bool(_cr) and re.sub(r"<[^>]+>", "", _cr.group(1)) == "Parcels: Wisconsin Statewide Parcel Map Initiative V12 · Land: Wisconsin DNR, USFS/USGS · Map: Protomaps © OpenStreetMap"
+      and "attributionControl:false" in mp_src and not re.search(r"\.credits\{[^}]*display:none", mp_src) and "$('credits')" not in mp_src,
+      "map page: the credits line with 'Protomaps © OpenStreetMap' must always be shown")
+# Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
+check('role="region" aria-label="Land map' in mp_src and 'id="panel" aria-live="polite"' in mp_src and 'id="check" aria-pressed="false"' in mp_src
+      and "e.key==='Enter'" in mp_src and "checkCenter()" in mp_src, "map page: labelled region, aria-live panel and keyboard Check a spot")
+_lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
+check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:44px;height:44px}" in mp_src
+      and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
+_keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
+check([k for k, _ in _keys] == ["dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
+      f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
+check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
+_sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inLand(lat,lon)")) and "hoursAt(iso,rg,zn)" in mp_src,
+      "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
+_ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
+_miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
+check(not _miss, f"map page: $('id') without an element: {sorted(_miss)}")
+# Map style contrast (day and night): labels on their halo and on land >= 4.5:1, overlay lines on land >= 3:1;
+# night uses the home page's :root.night tokens (dim red on black) and nothing but reds.
+_mn = re.search(r":root\.night\{[^}]*\}", mp_src)
+check(bool(_mn and nm) and _mn.group(0) == nm.group(0), "map page: :root.night must match the home page's night tokens")
+_co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
+check(bool(_co), "map page: COLORS (day / night map style) not found")
+if _co and nm:
+    for mode, body in (("day", _co.group(1)), ("night", _co.group(2))):
+        c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
+        for k in ("text", "mute"):
+            for bg in ("halo", "earth"):
+                check(ratio(c[k], c[bg]) >= 4.5, f"map {mode}: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 4.5")
+        for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"):
+            check(ratio(c[k], c["earth"]) >= 3, f"map {mode}: {k} lines on land are {ratio(c[k], c['earth']):.2f}:1, under 3")
+        if mode == "night":
+            check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
+                  "map night: labels must use --ink / --mute on black, like :root.night")
+            check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
+check('<a class="webonly maplink" href="map/">Open land map (Jackson County pilot)</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
+      "home page: the land map link sits under the mini map and is website only (.webonly) until the iOS build ships it")
+_sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
+_cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
+check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _sw and "endsWith('/index.html')" not in _sw and bool(_cv) and int(_cv.group(1)) >= 4,
+      "sw.js: cache the map page and its vendor files (CACHE bumped to wi-v4+), and only the root index.html is the home page")
+_pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+check("The land map" in _pv and "our own domain" in _pv and "opening the land map" in _pv, "privacy.html: the land map loads only from our own domain (and its counts)")
+
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
 if node:
-    scripts = [b for a, b in re.findall(r"<script( [^>]*)?>(.*?)</script>", html, re.S) if "ld+json" not in a]
+    scripts = [b for a, b in re.findall(r"<script( [^>]*)?>(.*?)</script>", html + mp, re.S) if "ld+json" not in a]
     with tempfile.TemporaryDirectory() as tmp:
         for i, s in enumerate([s for s in scripts if s.strip()] + [(ROOT / "dist" / "sw.js").read_text(encoding="utf-8")]):
             f = Path(tmp) / f"s{i}.js"

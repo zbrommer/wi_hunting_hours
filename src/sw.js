@@ -5,7 +5,11 @@
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
 // The apps (iOS, Android TWA) never request Google Fonts or GoatCounter (wiApp in the page), so nothing reaches them via this worker.
 // wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
-const CACHE = 'wi-v3';
+// Land map (/map/): the page is network-first like the others (stored as map/); its vendored code and glyphs
+// (/map/vendor/, pinned by hash in tools/check.py) are cache-first, cached when first used (not on install, so home-page
+// visitors don't download MapLibre). Bump CACHE whenever a vendor file changes. wi-v4 added the map.
+// The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
+const CACHE = 'wi-v4';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -23,9 +27,16 @@ self.addEventListener('fetch', e => {
   // Map data (owner names, removal-sensitive) is never kept in Cache Storage; the map page stores it itself with expiry.
   if (url.origin === location.origin && url.pathname.includes('/map/data/')) return;
   if (url.origin === location.origin) {
-    // The home page under './' (queries ignored); everything else under its own path.
-    const home = url.pathname === new URL(self.registration.scope).pathname || url.pathname.endsWith('/index.html');
-    const key = home ? './' : url.pathname;
+    // The home page under './' (queries ignored), the map page under 'map/'; everything else under its own path.
+    const root = new URL(self.registration.scope).pathname, p = url.pathname;
+    if (p.startsWith(root + 'map/vendor/')) {
+      e.respondWith(caches.match(p).then(hit => hit || fetch(req).then(r => {
+        if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(p, c))); }
+        return r;
+      })));
+      return;
+    }
+    const key = p === root || p === root + 'index.html' ? './' : p === root + 'map/' || p === root + 'map/index.html' ? 'map/' : p;
     // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
     const net = fetch(req, { cache: 'no-cache' }).then(r => {
       if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }

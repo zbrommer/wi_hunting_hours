@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#13201b">
+<title>Land map, Jackson County pilot · WI Shooting Hours</title>
+<meta name="description" content="Free hunting land map for Jackson County, Wisconsin: DNR land, county forest, federal land, VPA, likely-open MFL land and deer units, plus legal shooting hours for any spot.">
+<link rel="canonical" href="https://wishootinghours.com/map/">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
+// App check, decided here before anything third-party is requested (same as the home page; see src/template.html).
+// This page loads no fonts or map files from anyone else: MapLibre, pmtiles and the glyphs are in /map/vendor/,
+// the county map files in /map/data/. GoatCounter (visit counts) is web only, from the if(!wiApp) block at the end.
+var wiApp=location.protocol==='capacitor:';
+try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
+try{localStorage.removeItem('wiTwa')}catch(e){}
+try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
+try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
+try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
+if(wiApp)document.documentElement.classList.add('inapp');
+</script>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>
+/* Land map (Map Step B, Jackson County pilot). Same tokens as the home page; system fonts only (no font requests).
+   The map draws with MapLibre from two county files kept in IndexedDB; everything else is plain HTML so screen
+   readers get the answer from the panel (#panel, aria-live), not the canvas. */
+:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
+:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip}
+a{color:var(--blazeInk)}
+.top{display:flex;align-items:center;gap:10px;padding:max(6px,env(safe-area-inset-top)) max(4vw,12px) 6px;background:var(--night);color:#eef1ea}
+.night .top{background:#120100;color:var(--ink)}
+.top a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;color:var(--flare);font-weight:600;text-decoration:none;white-space:nowrap}
+.top h1{margin:0;font:700 22px/1.1 var(--cond);text-wrap:balance}.top h1 small{display:block;font:500 14px var(--sans);opacity:.85}
+.wrap{max-width:900px;margin:0 auto;padding:10px max(4vw,12px) 40px}
+.mstat{margin:0 0 8px;font-size:15px;color:var(--mute)}.mstat:empty{display:none}.mstat b{color:var(--ink)}
+.mapwrap{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--card)}
+#map{height:62vh;height:62svh;min-height:300px;max-height:680px}
+#map:focus-visible,.maplibregl-canvas:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
+/* "Check a spot" cross-hair: fixed at the map's center; the map moves under it (drag or arrow keys), Enter checks. */
+.cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;color:var(--blaze)}
+.cross svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 1.5px #000)}
+.pin{width:18px;height:18px;border-radius:50%;background:var(--blaze);border:3px solid #fff;box-shadow:0 0 0 1px #000}
+.night .pin{border-color:#000;box-shadow:0 0 0 1px var(--ink)}
+/* Attribution: always visible, never collapsed (MapLibre's own control is off). */
+.credits{position:absolute;left:0;right:0;bottom:0;margin:0;padding:3px 8px;font-size:12px;line-height:1.35;background:light-dark(rgba(244,242,236,.92),rgba(19,32,27,.92));color:var(--ink)}
+.night .credits{background:rgba(0,0,0,.9)}.credits a{color:inherit}
+.maplibregl-ctrl-group button{width:44px;height:44px}
+.maphelp{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
+.btn[aria-pressed=true],.btn.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
+.night .btn[aria-pressed=true],.night .btn.go{color:#000}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.acts .btn{flex:1 1 140px}
+.panel{margin-top:10px;padding:12px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.panel:empty{display:none}.panel:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--blazeInk)}
+.panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
+.panel a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
+h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
+/* Layer toggles: 44 px+ buttons with a swatch in the layer's map color (--c, set from COLORS for day or night). */
+.layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.layers button{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;text-align:left;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
+.layers button i{flex:none;width:18px;height:18px;border-radius:4px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 30%,transparent)}
+.layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
+.layers button[aria-pressed=true]{border-color:var(--ink)}
+.sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
+.fine{font-size:14px;color:var(--mute);margin-top:22px;line-height:1.5}
+</style></head><body>
+<header class="top"><a href="../">‹ Hours</a><h1>Land map<small>Jackson County pilot</small></h1></header>
+<main class="wrap">
+<p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button>
+<section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Jackson County, Wisconsin" aria-describedby="maphelp">
+  <div id="map"></div>
+  <div class="cross" id="cross" hidden aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="17" cy="17" r="7"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8"/></svg></div>
+  <p class="credits" id="credits">Parcels: Wisconsin Statewide Parcel Map Initiative V12 · Land: Wisconsin DNR, USFS/USGS · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a></p>
+</section>
+<p class="maphelp" id="maphelp">Tap the map to check a spot: area, zone and today's shooting hours. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</p>
+<div class="acts"><button type="button" class="btn" id="check" aria-pressed="false">Check a spot</button><button type="button" class="btn go" id="checkgo" hidden>Check the cross-hair spot</button><button type="button" class="btn" id="loc">Use my location</button></div>
+<div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
+<h2>Layers</h2>
+<div class="layers" id="layers" role="group" aria-label="Map layers"></div>
+<div class="sw"><span>Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightbtn" role="switch" aria-checked="false">Off</button></div>
+<p class="fine" id="asof">Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files come from this site; nothing you tap leaves your device.<span class="webonly"> Opening the map and switching layers are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+</main>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script>
+{
+// Hours data and Step A geometry, filled in by build.py (same as the home page).
+const D=__DATA__,EST=new Set(__EST__);
+const PLACES=__PLACES__;
+const AREALINE=__AREALINE__;
+const WIMAP=__OUTLINE__;
+let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
+__SHARED__
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const KINDS={big:'Deer, bear, small game & fall turkey',bird:'Waterfowl & spring turkey'};
+// Visit counts, website only (the apps send no analytics): anonymous events, never a spot or a layer's position.
+function countEv(path,title){if(wiApp)return;if(path==='map-layer'&&Date.now()-(countEv.t||0)<3e3)return;countEv.t=Date.now();
+  const go=()=>{try{window.goatcounter.count({path,title,event:true})}catch(e){}};
+  if(window.goatcounter&&window.goatcounter.count)go();else if(window.wiGcQ!==null)(window.wiGcQ=window.wiGcQ||[]).push(go)}
+
+// County files: whole-file GETs (no byte-range requests) from our own domain, kept in IndexedDB (db wiMap, store files:
+// {file, version = sha256, blob, fetched}). manifest.json is read fresh each open; a file is fetched again only when its
+// sha256 changes. The iOS app and local previews read the live site. B6 adds the refresh / expiry rules and "Remove".
+const LIVE='https://wishootinghours.com/map/data/';
+const DATA=location.protocol==='capacitor:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?LIVE:new URL('data/',location.href).href;
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',1);r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'file'});
+  r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
+const tx=(db,mode,fn)=>new Promise((ok,no)=>{const t=db.transaction('files',mode),r=fn(t.objectStore('files'));
+  t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const MB=n=>(n/1e6).toFixed(1)+' MB';
+async function manifest(db){
+  try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
+    const text=await r.text(),m=JSON.parse(text);
+    if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{});
+    return m}
+  catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(()=>null);if(have)return JSON.parse(await have.blob.text());throw e}
+}
+async function getFile(db,name,info,onp){
+  const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
+  if(have&&have.version===info.sha256)return have.blob;
+  const r=await fetch(DATA+name,{cache:'no-store'});if(!r.ok)throw new Error(name+' '+r.status);
+  const parts=[];let got=0;
+  if(r.body&&r.body.getReader){const rd=r.body.getReader();for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}}
+  else parts.push(await r.arrayBuffer());
+  const blob=new Blob(parts);
+  if(blob.size!==info.bytes)throw new Error(name+' size');
+  if(window.crypto&&crypto.subtle&&hex(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))!==info.sha256)throw new Error(name+' checksum');
+  if(db)await tx(db,'readwrite',s=>s.put({file:name,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
+  return blob;
+}
+async function loadCounty(){
+  $('retry').hidden=true;$('mstat').textContent='Opening the Jackson County map…';
+  let db=null;try{db=await idb()}catch(e){}
+  const m=await manifest(db),c=m.counties[0],want=[c.base,c.overlays],need=want.map(f=>m.files[f]);
+  // Drop saved files the manifest no longer lists (an old county or file name).
+  if(db)try{const keys=await tx(db,'readonly',s=>s.getAllKeys());for(const k of keys)if(k!=='manifest.json'&&!m.files[k])await tx(db,'readwrite',s=>s.delete(k))}catch(e){}
+  const total=need.reduce((a,f)=>a+f.bytes,0),done=[0,0];
+  const blobs=[];
+  // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
+  for(let i=0;i<want.length;i++)blobs.push(await getFile(db,want[i],need[i],n=>{done[i]=n;
+    const t=`Downloading the ${c.name} County map (${MB(total)}): ${Math.floor((done[0]+done[1])/total*10)*10}%`;if($('mstat').textContent!==t)$('mstat').textContent=t}));
+  $('mstat').textContent=done[0]+done[1]?`${c.name} County map saved on this device (${MB(total)}).`:'';
+  return {c,blobs};
+}
+
+// Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
+const COLORS={
+ day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
+  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#7a7262'},
+ night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#260400',road:'#3b0e08',roadCase:'#000000',path:'#5a160c',boundary:'#5a160c',
+  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f'}};
+// Toggleable layers (localStorage wiMapLayers = the keys switched off). MFL "likely open" = parcels whose AUXCLASS is
+// W5/W7 (cls mfl-open) plus the DNR's open MFL/FCL points. DNR land includes BCPL (state trust) land.
+// Slot: a future "Satellite" raster layer goes first in this list (key 'sat', off by default) and first in the style,
+// right above the earth fill; R&D is picking the imagery source, so there is no imagery source yet.
+const LAYERS=[
+ {key:'dnr',label:'DNR land',ids:['dnr-fill','dnr-line','bcpl-fill','bcpl-line']},
+ {key:'cfl',label:'County forest',ids:['cfl-fill','cfl-line']},
+ {key:'fed',label:'Federal',ids:['fed-fill','fed-line']},
+ {key:'vpa',label:'VPA / THAP',ids:['vpa-fill','vpa-line']},
+ {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-line','mfl-pt']},
+ {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
+ {key:'parcel',label:'Parcels',ids:['parcel-line']}];
+let off=new Set();try{off=new Set(JSON.parse(localStorage.getItem('wiMapLayers')||'[]'))}catch(e){}
+const night=()=>document.documentElement.classList.contains('night');
+const GLYPHS=new URL('vendor/glyphs/',location.href).href+'{fontstack}/{range}.pbf';
+let BASE='',OV='';
+function style(){
+  const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
+    name=['coalesce',['get','name:en'],['get','name']],
+    kindIs=(...k)=>['in',['get','kind'],['literal',k]],
+    land=(id,src,key,col,dash)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24}},
+      {id:id+'-line',type:'line',source:'ov','source-layer':src,layout:vis(key),paint:{'line-color':col,'line-width':['interpolate',['linear'],['zoom'],10,1,15,2.2],...(dash?{'line-dasharray':dash}:{})}}],
+    lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
+    txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6};
+  return {version:8,glyphs:GLYPHS,
+    sources:{base:{type:'vector',url:BASE},ov:{type:'vector',url:OV}},
+    layers:[
+      {id:'bg',type:'background',paint:{'background-color':C.bg}},
+      {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},
+      // Satellite slot (future raster layer) goes here, above the earth fill.
+      {id:'landcover',type:'fill',source:'base','source-layer':'landcover',filter:kindIs('forest','wood'),paint:{'fill-color':C.forest}},
+      {id:'landuse',type:'fill',source:'base','source-layer':'landuse',filter:kindIs('forest','wood','nature_reserve','park','protected_area'),paint:{'fill-color':C.forest,'fill-opacity':.6}},
+      {id:'water',type:'fill',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':C.water}},
+      {id:'water-line',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':C.water,'line-width':['interpolate',['linear'],['zoom'],10,.6,15,2]}},
+      ...land('dnr','dnr','dnr',C.dnr),...land('bcpl','bcpl','dnr',C.dnr),...land('cfl','cfl','cfl',C.cfl,[3,2]),
+      ...land('fed','fed','fed',C.fed,[1,1.5]),...land('vpa','vpa','vpa',C.vpa,[5,2]),
+      {id:'mfl-fill',type:'fill',source:'ov','source-layer':'parcel',filter:['==',['get','cls'],'mfl-open'],layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3}},
+      {id:'mfl-line',type:'line',source:'ov','source-layer':'parcel',filter:['==',['get','cls'],'mfl-open'],layout:vis('mfl'),paint:{'line-color':C.mfl,'line-width':1.6}},
+      {id:'roads-case',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.roadCase,'line-width':['interpolate',['linear'],['zoom'],9,2,15,9]}},
+      {id:'roads-minor',type:'line',source:'base','source-layer':'roads',filter:kindIs('minor_road','other'),minzoom:11,layout:{'line-cap':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],11,1,15,5]}},
+      {id:'roads-path',type:'line',source:'base','source-layer':'roads',filter:kindIs('path','rail'),minzoom:12,paint:{'line-color':C.path,'line-width':1,'line-dasharray':[3,2]}},
+      {id:'roads',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],9,1,15,6]}},
+      {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:12,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-width':['interpolate',['linear'],['zoom'],12,.4,16,1.2]}},
+      {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
+      {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
+      {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
+        layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
+      {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
+      {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
+      {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
+        layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
+}
+
+// The tapped (or cross-hair) spot: area (real area line), zone (longitude), today's hours for both hunt types, line warnings.
+// lon is degrees west (positive), like the home page. tolKm = how far off a tap can be at this zoom (8 screen pixels).
+let map=null,pin=null,checking=false;
+const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
+function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
+function show(lat,lng,why){
+  const lon=-lng,box=$('panel');
+  if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
+  if(!inLand(lat,lon)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';return}
+  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],now=chi(),tol=Math.max(1,tolKm(lat)),
+    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' (estimated)':'',
+    rows=[kind,kind==='big'?'bird':'big'].map(k=>{const t=hoursFor(k,now.iso,rg,zn);
+      return t?`<p>${esc(KINDS[k])}: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${est}</p>`:''}).join(''),
+    use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
+  box.innerHTML=`<p><b>${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W</b>${why?' ('+why+')':''}, near ${esc(p[0])}: ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}.</p>`+
+    `<p>Today's shooting hours here:</p>${rows}`+
+    (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
+    (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
+    `<p class="soon">Land type and owner for a spot come in the next update.</p>`+
+    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a>`;
+}
+function setChecking(on){checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
+  if(on&&map){map.getCanvas().focus();$('panel').innerHTML='<p>Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.</p>'}}
+function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
+$('check').addEventListener('click',()=>setChecking(!checking));
+$('checkgo').addEventListener('click',checkCenter);
+$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){setChecking(false);$('check').focus()}});
+$('loc').addEventListener('click',()=>{if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
+  $('panel').innerHTML='<p>Finding your location…</p>';
+  navigator.geolocation.getCurrentPosition(g=>{const {latitude:lat,longitude:lng}=g.coords;
+    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location')},
+    ()=>{$('panel').innerHTML='<p>Couldn’t get your location. Check that location is allowed for this site.</p>'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
+
+// Layer toggles and night mode.
+function drawToggles(){const C=COLORS[night()?'night':'day'];
+  $('layers').innerHTML=LAYERS.map(l=>`<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i>${esc(l.label)}</button>`).join('')}
+$('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);
+  off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers',JSON.stringify([...off]))}catch(e){}
+  b.setAttribute('aria-pressed',!off.has(k));
+  if(map&&map.isStyleLoaded())for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
+  countEv('map-layer','Map layer: '+l.label)});
+function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}
+$('nightbtn').addEventListener('click',()=>{const n=!night();document.documentElement.classList.toggle('night',n);
+  try{localStorage.setItem('wiNight',n?'1':'0')}catch(e){}drawNight();drawToggles();if(map)map.setStyle(style())});
+drawToggles();drawNight();
+
+async function start(){
+  let got;
+  try{got=await loadCounty()}catch(e){$('mstat').textContent='Couldn’t download the map. Check your signal and try again.';$('retry').hidden=false;return}
+  const {c,blobs}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+  const src=(name,blob)=>{protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],name))));return 'pmtiles://'+name};
+  BASE=src(c.base,blobs[0]);OV=src(c.overlays,blobs[1]);
+  const a=c.asof||{};
+  $('asof').textContent=`Land data as of: parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}. `+$('asof').textContent;
+  const [w,s,e,n]=c.bbox;
+  try{map=new maplibregl.Map({container:'map',style:style(),bounds:[w,s,e,n],fitBoundsOptions:{padding:10},maxBounds:[w-.25,s-.2,e+.25,n+.2],
+    minZoom:8,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+    locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
+  catch(err){$('mstat').textContent='This device can’t draw the map (WebGL is off or not supported).';return}
+  map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
+  map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
+  map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
+  countEv('map-open','Map opened: '+c.name);
+}
+$('retry').addEventListener('click',start);
+if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
+if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('../sw.js').catch(()=>{});
+}
+</script>
+<!-- Visit counts: GoatCounter, website only: skipped in the iOS/Android apps (wiApp, head script). Queued events (wiGcQ) are sent once it loads. -->
+<script>
+if(!wiApp){var gc=document.createElement('script');gc.async=true;gc.dataset.goatcounter='https://wishootinghours.goatcounter.com/count';gc.src='https://gc.zgo.at/count.js';gc.onload=function(){var q=window.wiGcQ||[];window.wiGcQ=null;q.forEach(function(f){f()})};document.body.appendChild(gc)}
+</script>
+</body></html>
