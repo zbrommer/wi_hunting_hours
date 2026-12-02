@@ -367,7 +367,7 @@ check("wi-counties" not in html and "census.gov" not in html, "the county shapes
 _mb = re.search(r"function mapBase\(\)\{.*?\n\}", html, re.S)
 check(bool(_mb) and _mb.group(0).find('class="north"') < _mb.group(0).find('class="cl"') < _mb.group(0).find('class="zls"') < _mb.group(0).find('class="al"'),
       "county lines must be drawn above the Northern shade and under the zone and area lines")
-check("co=mz>=3.95" in _mj and "if(mz>=1.95){const CS=coShapes().C;COUNTIES.c.forEach" in _mj and "!hit(b)&&!tdots.some(o=>ob(b,o))" in _mj.split("if(i<0){")[1][:400]
+check("co=mz>=3.95" in _mj and "if(mz>=1.95){COUNTIES.c.forEach" in _mj and "!hit(b)&&!tdots.some(o=>ob(b,o))" in _mj.split("if(i<0){")[1][:400]
       and ".minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45" in html and "vector-effect:non-scaling-stroke" in html.split(".minimap .cl{")[1].split("}")[0],
       "county lines from 4x (0.8 px --mute, 45%), county names from 2x through the label collision pass (m45)")
 _mres = _mj.split("function mapResult(){")[1][:1500]
@@ -1462,13 +1462,14 @@ except map_data.Fail:
     pass
 
 # m45 (owner, Dec 2): county names on the mini map from 2x (as many as fit, each narrower than its county) and at 4x with
-# the county lines; none at 1x. Priority: forced labels, tier 1 cities, county names, county seats, tier 3. County names are
+# the county lines; none at 1x. Priority: forced labels, tier 1 cities, county names, county seats, tier 3 (from 4x seats
+# before county names, m46). County names are
 # 10 px letter-spaced capitals in --mute (>= 4.5:1 on the card and on the Northern tint in day / dark / night). The node
 # test paints the real mapPaint at 300 px (a 390 px phone) over a grid of views and checks that no two labels overlap, no
 # county name covers a drawn town dot, there are none at 1x and some at 2x / 4x, and prints how many show.
 check(".minimap text.cn{font-weight:500;letter-spacing:.08em}" in html and "COUNTIES.c[~i][0].toUpperCase(),w=mapTW(t,2,fam)+4" in _mj
-      and "font-size:${f(10*k)}px;letter-spacing:${f(.8*k)}px" in _mj and "c.push([1.5," in _mj and "(mz>=3.95||w<=cw)" in _mj
-      and "[0,2,4,8][p[4]]" in _mj, "m45: county names from 2x (fit their county under 4x), priority 1.5 between tier 1 and county seats, 10 px capitals")
+      and "font-size:${f(10*k)}px;letter-spacing:${f(.8*k)}px" in _mj and "c.push([mz>=3.95?2.5:1.5," in _mj and "inCo(co,r,w)" in _mj
+      and "[0,2,4,8][p[4]]" in _mj, "m45/m46: county names from 2x, inside their county, priority 1.5 (under 4x) / 2.5 (from 4x, after county seats), 10 px capitals")
 _root = re.search(r":root\{([^}]*)\}", html).group(1)
 _hx = lambda h: h if len(h) == 7 else "#" + "".join(c * 2 for c in h[1:])
 _ld = {k: (_hx(a), _hx(b)) for k, a, b in re.findall(r"--(\w+):light-dark\((#[0-9a-f]{3}(?:[0-9a-f]{3})?),(#[0-9a-f]{3}(?:[0-9a-f]{3})?)\)", _root)}
@@ -1562,6 +1563,63 @@ console.log(JSON.stringify(bad));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"m45 wheel logic: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 check("Hold ${mac?'⌘':'Ctrl'} and scroll to zoom the map (or click the map first)" in html, "m45: the wheel hint must lead with Ctrl (⌘ on a Mac)")
+
+# m46 (QA run 9): county names were drawn outside their county (RACINE in Milwaukee County and DOOR on Green Bay at 2x /
+# 3x; RUSK, PIERCE, ONEIDA, SHAWANO, TAYLOR, JACKSON, IOWA at 320 px) because only the centered spot's bounding-box width
+# was checked. Now every spot is point-in-polygon tested (inCo) and from 4x county seats come before county names. The
+# node test paints at 300 px and 200 px widths, 2x / 3x / 4x / 8x, over a 9 x 9 grid of views with and without a
+# cross-hair, and checks (with its own point-in-polygon) that each drawn name's ink box (corners and centre, 1 px inset)
+# is inside its county, and at 4x / 8x that no county-seat dot is left unlabeled when one of its label spots was free of
+# everything placed before seats (bounds, zone strip, scale bar, cross-hair, tier 1-2 and forced labels).
+if node and _mp and _pl and _com:
+    _js = _pl.group(0) + "\n" + _com.group(0) + "\n" + r"""
+let W=300;const A={setAttribute(){}},ov={innerHTML:''},cl={a:{},getAttribute(n){return this.a[n]},setAttribute(n,v){this.a[n]=v}},zls={innerHTML:''};
+const svg={setAttribute(){},querySelector:q=>q==='.cl'?cl:q==='.zls'?zls:ov};
+const els={mapsvg:{getBoundingClientRect:()=>({width:W}),querySelector:()=>svg,classList:{toggle(){}}},mapzi:A,mapzo:A,mapza:A,mapzl:{}};
+const $=id=>els[id],getComputedStyle=()=>({fontFamily:'x'}),requestAnimationFrame=f=>0;
+const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/.test(c)?.25:.5)*px,0);
+const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
+const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
+const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
+""" + _mp.group(0) + r"""
+// Independent decode + point-in-polygon (ring points are [-lon, lat]; pip takes lon in degrees W).
+const Ad=COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p});
+const RG={};COUNTIES.c.forEach(([n,rings])=>{RG[n.toUpperCase()]=rings.map(r=>r.flatMap((i,j)=>{const s=i<0?[...Ad[~i]].reverse():Ad[i];return j?s.slice(1):s}))});
+const pip=(R,lon,lat)=>{let c=false;for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const ax=-P[i][0],ay=P[i][1],bx=-P[j][0],by=P[j][1];
+  if((ay>lat)!==(by>lat)&&lon<(bx-ax)*(lat-ay)/(by-ay)+ax)c=!c}return c};
+const bad=[],out=[],seat=[];let n=0;
+const ob=(a,b)=>a[0]<b[0]+b[2]-.01&&b[0]<a[0]+a[2]-.01&&a[1]<b[1]+b[3]-.01&&b[1]<a[1]+a[3]-.01;
+for(const w of[300,200])for(const z of[2,3,4,8])for(let gx=0;gx<=8;gx++)for(let gy=0;gy<=8;gy++)for(const pr of[null,'c']){
+  W=w;mz=z;mcx=MW*gx/8;mcy=MH*gy/8;mapClamp();probe=pr&&[47.15-mcy/40,92.95-mcx/28.4];spotPt=null;mapPaint();
+  const k=MW/W/mz,x0=mcx-MW/mz/2,y0=mcy-MH/mz/2,Hp=W*MH/MW,h=ov.innerHTML,L=[];
+  for(const m of h.matchAll(/<text class="(cn|tn[^"]*)" x="([-\d.]+)" y="([-\d.]+)"[^>]*>([^<]*)<\/text>/g)){
+    const X=(m[2]-x0)/k,Y=(m[3]-y0)/k,t=m[4];
+    if(m[1]==='cn'){n++;const tw=cw(t,10)+.8*t.length,R=RG[t];if(!R){bad.push('unknown county '+t);continue}
+      for(const[px,py]of[[X-tw/2+1,Y-6],[X+tw/2-1,Y-6],[X-tw/2+1,Y-1],[X+tw/2-1,Y-1],[X,Y-3.5]]){
+        const lon=92.95-(x0+px*k)/28.4,lat=47.15-(y0+py*k)/40;if(!pip(R,lon,lat)){out.push(`${t} outside its county at ${z}x, ${w} px`);break}}}
+    else{const tw=cw(t,12)+4,c=m[1];L.push([c.includes('ts')?[X-2,Y-12,tw,16]:c.includes('te')?[X-tw+2,Y-12,tw,16]:[X-tw/2,Y-12,tw,16],t])}}
+  if(z<4||h.split('<text').length-1>=25)continue;
+  const ip=pr?nearest(probe[0],probe[1]):-1,blk=[[0,Hp-20,W,20],[4,0,112,30]];if(pr)blk.push([W/2-14,Hp/2-14,28,28]);
+  for(const[b,t]of L){const q=PLACES.find(p=>p[0]===t);if(!q||q[4]<3||PLACES.indexOf(q)===ip)blk.push(b)}
+  for(const m of h.matchAll(/<circle class="td" cx="([-\d.]+)" cy="([-\d.]+)" r="([-\d.]+)"/g)){
+    if(Math.abs(m[3]/k-2.5)>.01)continue;const X=(m[1]-x0)/k,Y=(m[2]-y0)/k,
+      q=PLACES.find(p=>p[4]===2&&Math.abs(MX(p[3])-m[1])<.01&&Math.abs(MY(p[2])-m[2])<.01);if(!q||L.some(l=>l[1]===q[0]))continue;
+    const tw=cw(q[0],12)+4;
+    if([[X+3,Y-8],[X-3-tw,Y-8],[X-tw/2,Y-22]].some(r=>{const b=[r[0],r[1],tw,16];return b[0]>=2&&b[1]>=0&&b[0]+tw<=W-2&&b[1]+16<=Hp&&!blk.some(o=>ob(b,o))}))
+      seat.push(`${q[0]} unlabeled at ${z}x, ${w} px`)}}
+if(!n)bad.push('no county names drawn');
+console.log(JSON.stringify({bad:[...bad,...new Set(out),...new Set(seat)].slice(0,12),names:n}));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "cn46.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        try:
+            _r = json.loads(rr.stdout.strip().splitlines()[-1])
+        except Exception:
+            _r = None
+        check(rr.returncode == 0 and _r is not None and _r["bad"] == [], f"m46 county names inside their county / seats first at 4x: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:400]}")
+        if _r:
+            print("m46 county names checked inside their county:", _r["names"])
 
 if fails:
     print(f"{len(fails)} problem(s):")

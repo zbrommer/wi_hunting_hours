@@ -758,9 +758,10 @@ function coShapes(){if(coShapes.v)return coShapes.v;const n=COUNTIES.a.map(()=>0
     xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);return[name,R,[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)],l]});
   return coShapes.v={C,lines:A.filter((a,i)=>n[i]>1).map(a=>'M'+a.map(pt).join('L')).join('')}}
 // The county a spot is in (point-in-polygon on the county shapes, even-odd), or null in the ~100 m gaps along the shore.
-const countyAt=(lat,lon)=>{const x=-lon;for(const[name,R,b]of coShapes().C){if(x<b[0]||x>b[1]||lat<b[2]||lat>b[3])continue;let c=false;
-  for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
-  if(c)return name}return null};
+// coHas: is [x = −lon, lat] inside rings R (even-odd); also used to keep county names inside their county (m46).
+const coHas=(R,x,lat)=>{let c=false;for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+const countyAt=(lat,lon)=>{const x=-lon;for(const[name,R,b]of coShapes().C){if(x<b[0]||x>b[1]||lat<b[2]||lat>b[3])continue;
+  if(coHas(R,x,lat))return name}return null};
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
 // Spots for a forced town label (w × 16 px) at dot X,Y (QA Q1b): right, left, above and below the dot, each pushed out
 // past the marks (cross-hair box first, then the spot dot's) plus 2 px, sides facing away from the cross-hair first.
@@ -793,22 +794,27 @@ function mapPaint(){
   // cross-hair's and the saved spot's nearest towns always. Greedy labels: right of the dot, then left, then above; at
   // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. A forced label that fits
   // nowhere goes right, left, above or below its dot, pushed clear of the cross-hair and spot dot (lblSpots, QA Q1/Q1b).
-  // County names (m45, 10 px letter-spaced capitals at the county's label point, so inside it) from 2×: after the forced
-  // labels and tier 1 cities, before county seats and tier 3 towns; centered, then below, then above, and skipped if they'd
-  // hit a label, a mark or a town dot that's always drawn (tiers 1-2, forced). Under 4× only names narrower than their
-  // county (as many as fit); a tier 3 town whose dot a county name covers is dropped. At 1× none: a name is wider than
-  // most counties at ~300 px.
+  // County names (m45, 10 px letter-spaced capitals near the county's label point) from 2×: after the forced labels and
+  // tier 1 cities; under 4× before county seats, from 4× after them (m46: seats keep their labels), always before tier 3
+  // towns. Tried centered, below, above, then centered a quarter-width left / right; a spot is used only if the text's
+  // ink box (corners, edge midpoints, centre) is inside that county's shape (m46, QA run 9: RACINE in Milwaukee, DOOR on
+  // the bay) and it doesn't hit a label, a mark or a town dot that's always drawn (tiers 1-2, forced); else no name. A
+  // tier 3 town whose dot a county name covers is dropped. At 1× none: a name is wider than most counties at ~300 px.
   if(zoomed){
     const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
     PLACES.forEach((p,i)=>{const x=MX(p[3]),y=MY(p[2]),pri=i===ip||i===is?0:mz>=[0,2,4,8][p[4]]-.01?p[4]:9;
       if(pri<9&&x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([pri,(x-mcx)**2+(y-mcy)**2,i,sx(x),sy(y)])});
-    if(mz>=1.95){const CS=coShapes().C;COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]),b=CS[j][2];
-      if(x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([1.5,(x-mcx)**2+(y-mcy)**2,~j,sx(x),sy(y),(b[1]-b[0])*28.4/k])})}
+    if(mz>=1.95){COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]);
+      if(x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([mz>=3.95?2.5:1.5,(x-mcx)**2+(y-mcy)**2,~j,sx(x),sy(y)])})}
     c.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let nl=0;const C=c.slice(0,150),cnb=[],
       ob=(r,o)=>r[0]<o[0]+o[2]&&o[0]<r[0]+r[2]&&r[1]<o[1]+o[3]&&o[1]<r[1]+r[3],
       tdots=C.filter(q=>q[2]>=0&&q[0]<3).map(q=>[q[3]-4,q[4]-4,8,8]);
-    for(const[pri,,i,X,Y,cw]of C){
-      if(i<0){const t=COUNTIES.c[~i][0].toUpperCase(),w=mapTW(t,2,fam)+4,at=nl<25&&(mz>=3.95||w<=cw)&&[[X-w/2,Y-8],[X-w/2,Y+8],[X-w/2,Y-24]].find(r=>{const b=[r[0],r[1],w,16];return!hit(b)&&!tdots.some(o=>ob(b,o))});
+    // Ink box of a county name at r (w wide incl. 2 px padding each side; 10 px capitals, baseline r[1] + 12, cap top ~ + 5).
+    const inCo=([,R,b],r,w)=>[5,8.5,12].every(dy=>[2,w/2,w-2].every(dx=>{const x=(x0+(r[0]+dx)*k)/28.4-92.95,lat=47.15-(y0+(r[1]+dy)*k)/40;
+      return x>=b[0]&&x<=b[1]&&lat>=b[2]&&lat<=b[3]&&coHas(R,x,lat)}));
+    for(const[pri,,i,X,Y]of C){
+      if(i<0){const t=COUNTIES.c[~i][0].toUpperCase(),w=mapTW(t,2,fam)+4,co=coShapes().C[~i],
+        at=nl<25&&[[X-w/2,Y-8],[X-w/2,Y+8],[X-w/2,Y-24],[X-w*.75,Y-8],[X-w/4,Y-8]].find(r=>{const b=[r[0],r[1],w,16];return!hit(b)&&!tdots.some(o=>ob(b,o))&&inCo(co,r,w)});
         if(at){boxes.push([at[0],at[1],w,16]);cnb.push([at[0],at[1],w,16]);nl++;lab+=`<text class="cn" x="${f(x0+(at[0]+w/2)*k)}" y="${f(y0+(at[1]+12)*k)}" style="font-size:${f(10*k)}px;letter-spacing:${f(.8*k)}px">${esc(t)}</text>`}continue}
       const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
