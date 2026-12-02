@@ -83,11 +83,14 @@ jobs:
           key: map-dnr-v1-${{ steps.month.outputs.m }}
 
       - if: env.ROLE != ''
+        # Not fatal here: without the list, map_data.py publishes no names (and fails if NAMES_LIVE is true).
+        continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.REMOVALS_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
+          retry-max-attempts: 2
       - name: Read removal list (counts only)
         id: removals
         env:
@@ -96,7 +99,9 @@ jobs:
           f="$RUNNER_TEMP/suppressions.json"
           rm -f "$f"
           k=""
-          if [ -n "$ROLE" ]; then
+          if [ -n "$ROLE" ] && [ -z "$AWS_ACCESS_KEY_ID" ]; then
+            echo "::warning::Couldn't assume the removals read role; building without the removal list (no owner names)."
+          elif [ -n "$ROLE" ]; then
             e=$(aws s3api head-object --bucket "$B" --key suppressions.json --query ETag --output text 2>/dev/null) || e=""
             if [ -n "$e" ] && aws s3api get-object --bucket "$B" --key suppressions.json --if-match "$e" "$f" >/dev/null 2>&1; then
               k=$(printf '%s' "$B$e" | sha256sum | cut -c1-32)

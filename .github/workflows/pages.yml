@@ -34,11 +34,14 @@ jobs:
       build: ${{ steps.decide.outputs.build }}
     steps:
       - if: env.ROLE != ''
+        # Not fatal here: without the list, map_data.py publishes no names (and fails if NAMES_LIVE is true).
+        continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.REMOVALS_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
+          retry-max-attempts: 2
       - id: head
         if: env.ROLE != ''
         env:

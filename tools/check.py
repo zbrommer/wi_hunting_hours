@@ -595,6 +595,10 @@ check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in ma
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
       and "mask-aws-account-id: true" in map_yml and "mask-aws-account-id: true" in pages_yml,
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
+check(all(len(re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@", y)) == 1
+          and y.count("aws-actions/configure-aws-credentials@") == 1 for y in (map_yml, pages_yml)),
+      "an AWS/OIDC hiccup must not stop the site deploy: configure-aws-credentials is continue-on-error (map_data.py "
+      "still fails without the list when NAMES_LIVE is true)")
 check(re.search(r"PMTILES_SHA256: [0-9a-f]{64}", map_yml) and "sha256sum -c" in map_yml
       and re.search(r'PROTOMAPS_BUILD: "\d{8}"', map_yml),
       "map-data.yml: go-pmtiles checked by sha256 and the Protomaps build date pinned")
