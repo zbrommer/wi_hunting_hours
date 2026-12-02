@@ -311,6 +311,69 @@ check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini
 check("function setOpen(o){if(!o)mapReset();" in html and "spotPt=[lat,lon];probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when the panel closes, a spot is used, or area/zone is picked")
 
+# m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
+# closes, a border is shared by at most two counties, label points sit inside their county, county seats / tier 1 cities
+# (and nearly all towns: ZIP centroids of border towns can cross a line) fall in their county by the page's point-in-polygon,
+# the lines are drawn under the zone and area lines from 4x, a tap names the county from the shapes, and the inline map
+# data stays in budget (spec: <= 60 KB raw).
+_com = re.search(r"const COUNTIES=(\{.*?\});", html)
+check(bool(_com), "the page must inline the county shapes (const COUNTIES=)")
+if _com:
+    _co = json.loads(_com.group(1))
+    _arcs = []
+    for _a in _co["a"]:
+        _x, _y, _p = _a[0], _a[1], [(_a[0] / 1e3, _a[1] / 1e3)]
+        for _i in range(2, len(_a), 2):
+            _x, _y = _x + _a[_i], _y + _a[_i + 1]
+            _p.append((_x / 1e3, _y / 1e3))
+        _arcs.append(_p)
+    _use, _shapes = [0] * len(_arcs), []
+    for _n, _rings, _l in _co["c"]:
+        _R = []
+        for _r in _rings:
+            _pts = []
+            for _j, _i in enumerate(_r):
+                _use[_i if _i >= 0 else ~_i] += 1
+                _sg = _arcs[_i] if _i >= 0 else _arcs[~_i][::-1]
+                check(not _pts or _pts[-1] == _sg[0], f"county {_n}: arcs don't join")
+                _pts += _sg if not _pts else _sg[1:]
+            check(len(_pts) >= 4 and _pts[0] == _pts[-1], f"county {_n}: a ring doesn't close")
+            _R.append(_pts)
+        _shapes.append((_n, _R, _l))
+    _names = [s[0] for s in _shapes]
+    check(len(_names) == 72 and set(_names) == counties, f"COUNTIES must be the 72 counties of the town list, got {len(_names)}")
+    check(max(_use) <= 2 and min(_use) >= 1, "every county arc must be used by one or two counties (shared borders once)")
+
+    def _county_at(lat, lon):
+        x = -lon
+        for n, R, _ in _shapes:
+            c = False
+            for P in R:
+                for (xi, yi), (xj, yj) in zip(P, [P[-1]] + P[:-1]):
+                    if (yi > lat) != (yj > lat) and x < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+                        c = not c
+            if c:
+                return n
+    check(all(_county_at(l[1], -l[0]) == n for n, _, l in _shapes), "every county's label point must be inside it")
+    _key = {(t, c) for c, t in build.COUNTY_SEATS.items()} | build.TOWN_TIER1
+    _wrong = [p[0] for p in PLACES if (p[0], p[1]) in _key and _county_at(p[2], p[3]) != p[1]]
+    check(not _wrong, f"county seats / regional cities outside their county on the county shapes: {_wrong}")
+    _off = [p[0] for p in PLACES if _county_at(p[2], p[3]) != p[1]]
+    check(len(_off) <= len(PLACES) * 0.03, f"{len(_off)} towns fall outside their county on the county shapes: {_off[:10]}")
+    _inl = sum(len(m.group(1)) for m in re.finditer(r"const (?:WIMAP|AREALINE|COUNTIES|ROADS|WATER)=(.*?);\n", html))
+    check(len(_com.group(1)) <= 30_000 and _inl <= 60_000, f"mini map inline data over budget: counties {len(_com.group(1))} B (<= 30 KB), all {_inl} B (<= 60 KB)")
+    print(f"mini map data: counties {len(_com.group(1)) / 1024:.1f} KB, all inline map data {_inl / 1024:.1f} KB; {len(_off)} border towns cross a county line")
+check("wi-counties" not in html and "census.gov" not in html, "the county shapes are inline, not fetched")
+_mb = re.search(r"function mapBase\(\)\{.*?\n\}", html, re.S)
+check(bool(_mb) and _mb.group(0).find('class="north"') < _mb.group(0).find('class="cl"') < _mb.group(0).find('class="zls"') < _mb.group(0).find('class="al"'),
+      "county lines must be drawn above the Northern shade and under the zone and area lines")
+check("co=mz>=3.95" in _mj and "if(mz>=7.95)COUNTIES.c.forEach" in _mj and "hit([r[0],r[1],w,16])" in _mj.split("if(i<0){")[1][:300]
+      and ".minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45" in html and "vector-effect:non-scaling-stroke" in html.split(".minimap .cl{")[1].split("}")[0],
+      "county lines from 4x (0.8 px --mute, 45%), county names from 8x through the label collision pass")
+_mres = _mj.split("function mapResult(){")[1][:1500]
+check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
+      "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
+
 # "Alerts & screen" has its own always-visible summary row under "Your spot" (owner: it wasn't discoverable behind Change):
 # hidden only on a first visit, opened by its own 44px+ button, independent of the spot panel, open state for the session only.
 check('class="spotbox" id="alertcard"' in html and 'id="alertbtn" aria-expanded="false" aria-controls="alertbody"' in html and 'id="alertsum"' in html,

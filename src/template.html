@@ -86,6 +86,7 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 /* Land map entry (Map Step B): website only until the iOS build that ships the map (.webonly hides it in the apps). */
 .maplink{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;color:var(--blazeInk);font-weight:600}
 .minimap .land{fill:var(--card);stroke:var(--mute);stroke-width:1.2;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap .north{fill:var(--blaze);opacity:.13}
+.minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45;stroke-linejoin:round;vector-effect:non-scaling-stroke}.minimap text.cn{font-style:italic;font-weight:500}
 .minimap .zl{stroke:var(--mute);opacity:.8}.minimap .al{fill:none;stroke:var(--blaze);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
 .minimap text{fill:var(--mute);font-family:var(--sans);font-weight:600;text-anchor:middle;paint-order:stroke;stroke:var(--card);stroke-linejoin:round}.minimap text.on{fill:var(--blazeInk);font-weight:800}
 .minimap .td{fill:var(--mute)}.minimap .t1{fill:var(--ink)}.minimap text.tn{font-weight:500}.minimap text.tn.t1{font-weight:600}.minimap text.sc,.minimap text.ts{text-anchor:start}.minimap text.sc{fill:var(--ink)}.minimap text.te{text-anchor:end}
@@ -400,6 +401,10 @@ const SEASONS=__SEASONS__;
 const AREALINE=__AREALINE__;
 // Wisconsin shoreline outline (Census), [lon, lat] rings, for the mini map.
 const WIMAP=__OUTLINE__;
+// Wisconsin's 72 counties for the mini map (Census, ~100 m; tools/make_counties.py): a = border arcs, each
+// [lon0, lat0, dlon, dlat, …] in thousandths of a degree (lon negative), shared borders once; c = [name, rings of arc
+// numbers (~n = arc n backwards), label point [lon, lat]].
+const COUNTIES=__COUNTIES__;
 const NORTH=new Set(['Pierce','Dunn','Eau Claire','Clark','Marathon','Shawano','Oconto','Door','Burnett','Washburn','Sawyer','Price','Vilas','Oneida','Forest','Florence','Marinette','Langlade','Lincoln','Taylor','Rusk','Barron','Polk','St. Croix','Chippewa','Douglas','Bayfield','Ashland','Iron','Menominee']);
 __SHARED__
 const $=id=>document.getElementById(id);
@@ -727,7 +732,7 @@ let spotPt=null,probe=null,mz=1,mcx=MW/2,mcy=MH/2,mraf=0;
 function mapBase(){
   const pt=([a,b])=>MX(-a).toFixed(2)+','+MY(b).toFixed(2),path=r=>'M'+r.map(pt).join('L')+'Z',land=WIMAP.map(path).join(''),L=AREALINE,
     north='M'+[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]].map(pt).join('L')+'Z';
-  return `<svg viewBox="0 0 ${MW.toFixed(2)} ${MH}" aria-hidden="true"><defs><clipPath id="wiclip"><path d="${land}"/></clipPath></defs><path class="land" d="${land}"/><g clip-path="url(#wiclip)"><path class="north" d="${north}"/><g class="zls"></g><path class="al" d="M${L.map(pt).join('L')}"/></g><g class="ov"></g></svg>`;
+  return `<svg viewBox="0 0 ${MW.toFixed(2)} ${MH}" aria-hidden="true"><defs><clipPath id="wiclip"><path d="${land}"/></clipPath></defs><path class="land" d="${land}"/><g clip-path="url(#wiclip)"><path class="north" d="${north}"/><path class="cl" visibility="hidden"/><g class="zls"></g><path class="al" d="M${L.map(pt).join('L')}"/></g><g class="ov"></g></svg>`;
 }
 // One screen pixel on the whole-state map in km (~300 px wide, so ~1.6 km); divide by mz when zoomed.
 const mapKmPx=()=>{const w=$('mapsvg').getBoundingClientRect().width||300;return (92.95-86.75)*0.71*111/w};
@@ -740,6 +745,17 @@ function mapClamp(){mz=Math.min(MZMAX,Math.max(1,mz));const w=MW/mz/2,h=MH/mz/2;
 // Label widths (12 px, the page font: Barlow on the web, the system font in the apps), measured once per name.
 const mapTW=(t,b,fam)=>{const C=mapTW.c||(mapTW.c=new Map()),key=(b?'1':'0')+t;let w=C.get(key);
   if(w==null){const x=mapTW.x||(mapTW.x=document.createElement('canvas').getContext('2d'));x.font=`${b?600:500} 12px ${fam}`;w=x.measureText(t).width;C.set(key,w)}return w};
+// Counties (m41), decoded the first time they're needed (4× zoom or a tap): C = [name, rings of [lon, lat] (lon negative),
+// bounding box, label]; lines = the borders two counties share (the state edge is the outline's job), as one path.
+function coShapes(){if(coShapes.v)return coShapes.v;const n=COUNTIES.a.map(()=>0),pt=([a,b])=>MX(-a).toFixed(2)+','+MY(b).toFixed(2),
+  A=COUNTIES.a.map(a=>{let x=a[0],y=a[1];const p=[[x/1e3,y/1e3]];for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e3,y/1e3])}return p}),
+  C=COUNTIES.c.map(([name,rings,l])=>{const R=rings.map(r=>r.flatMap((i,j)=>{const s=i<0?[...A[~i]].reverse():A[i];n[i<0?~i:i]++;return j?s.slice(1):s})),P=R.flat(),
+    xs=P.map(p=>p[0]),ys=P.map(p=>p[1]);return[name,R,[Math.min(...xs),Math.max(...xs),Math.min(...ys),Math.max(...ys)],l]});
+  return coShapes.v={C,lines:A.filter((a,i)=>n[i]>1).map(a=>'M'+a.map(pt).join('L')).join('')}}
+// The county a spot is in (point-in-polygon on the county shapes, even-odd), or null in the ~100 m gaps along the shore.
+const countyAt=(lat,lon)=>{const x=-lon;for(const[name,R,b]of coShapes().C){if(x<b[0]||x>b[1]||lat<b[2]||lat>b[3])continue;let c=false;
+  for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
+  if(c)return name}return null};
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
 function mapPaint(){
   const m=$('mapsvg'),s=m.querySelector('svg');if(!s)return;mapClamp();
@@ -749,6 +765,8 @@ function mapPaint(){
     hit=b=>b[0]<2||b[1]<0||b[0]+b[2]>W-2||b[1]+b[3]>Hp||boxes.some(o=>b[0]<o[0]+o[2]&&o[0]<b[0]+b[2]&&b[1]<o[1]+o[3]&&o[1]<b[1]+b[3]),
     spt=spotPt&&[MX(spotPt[1]),MY(spotPt[0])],ppt=pr&&[MX(pr[1]),MY(pr[0])];
   s.setAttribute('viewBox',[x0,y0,vw,vh].map(f).join(' '));
+  // County lines from 4× (thin, under the zone and area lines), built once.
+  const cl=s.querySelector('.cl'),co=mz>=3.95;if(co&&!cl.getAttribute('d'))cl.setAttribute('d',coShapes().lines);cl.setAttribute('visibility',co?'visible':'hidden');
   s.querySelector('.zls').innerHTML=[88,89,90,91,92].map(z=>`<line class="zl" x1="${f(MX(z))}" y1="0" x2="${f(MX(z))}" y2="${MH}" stroke-width="${f(k)}" stroke-dasharray="${f(3*k)} ${f(3*k)}"/>`).join('');
   let dots='',lab='',sc='',top='';
   // Scale bar (zoomed only, top-left): round miles, at least 40 px long.
@@ -758,13 +776,18 @@ function mapPaint(){
   if(ppt)boxes.push([sx(ppt[0])-14,sy(ppt[1])-14,28,28]);if(spt)boxes.push([sx(spt[0])-10,sy(spt[1])-10,20,20]);
   // Towns (zoomed only): tier 1 regional cities from 2×, tier 2 county seats from 4×, tier 3 the rest from 8×; the
   // cross-hair's and the saved spot's nearest towns always. Greedy labels: right of the dot, then left, then above; at
-  // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped.
+  // most 25 labels and 150 dots per view. A tier 3 town whose label doesn't fit is dropped. County names (8×+, italic, at
+  // the county's label point) come after county seats and before tier 3 towns, and are skipped if they'd collide.
   if(zoomed){
     const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
     PLACES.forEach((p,i)=>{const x=MX(p[3]),y=MY(p[2]),pri=i===ip||i===is?0:mz>=[0,2,4,8][p[4]]-.01?p[4]:9;
       if(pri<9&&x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([pri,(x-mcx)**2+(y-mcy)**2,i,sx(x),sy(y)])});
+    if(mz>=7.95)COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]);if(x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([2.5,(x-mcx)**2+(y-mcy)**2,~j,sx(x),sy(y)])});
     c.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);let nl=0;
-    for(const[pri,,i,X,Y]of c.slice(0,150)){const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
+    for(const[pri,,i,X,Y]of c.slice(0,150)){
+      if(i<0){const t=COUNTIES.c[~i][0],w=mapTW(t,0,fam)+4,at=nl<25&&[[X-w/2,Y-8],[X-w/2,Y+8],[X-w/2,Y-24]].find(r=>!hit([r[0],r[1],w,16]));
+        if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="cn" x="${f(x0+(at[0]+w/2)*k)}" y="${f(y0+(at[1]+12)*k)}">${esc(t)}</text>`}continue}
+      const p=PLACES[i],t=p[4],w=mapTW(p[0],t===1,fam)+4,
       tries=[[X+3,Y-8,' ts',X+5,Y+4],[X-3-w,Y-8,' te',X-5,Y+4],[X-w/2,Y-22,'',X,Y-10]];
       let at=null;if(nl<25)at=tries.find(r=>!hit([r[0],r[1],w,16]))||null;if(!at&&!pri)at=tries[0];
       if(at){boxes.push([at[0],at[1],w,16]);nl++;lab+=`<text class="tn${t===1?' t1':''}${at[2]}" x="${f(x0+at[3]*k)}" y="${f(y0+at[4]*k)}">${esc(p[0])}</text>`}
@@ -815,10 +838,12 @@ function mapResult(){
   $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){put('maptxt','');return}
   const [lat,lon]=probe;
   if(!inLand(lat,lon)){put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
-  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
+  // County by point-in-polygon (the nearest town can be across a county line); the area still comes from the area line.
+  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],cy=countyAt(lat,lon),cn=cy||p[1],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
     tol=mapTol(),zkm=Math.abs(lon-Math.round(lon))*78.8,akm=lineKm(lat,lon),edge=zkm<tol&&lon>87.5&&lon<92.5,areaEdge=akm<tol,
-    w=[edge?`About ${kmTxt(zkm)} from the zone line (${Math.round(lon)}° W).`:'',areaEdge?`About ${kmTxt(akm)} from the Northern/Southern Area line (a county line).`:''].filter(Boolean);
-  put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>, near ${esc(p[0])} → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
+    cw=cy&&NORTH.has(cy)!==(rg==='N')?`${esc(cy)} County is a ${NORTH.has(cy)?'Northern':'Southern'} Area county, but this spot is on the ${rg==='N'?'Northern':'Southern'} side of the area line here.`:'',
+    w=[cw,edge?`About ${kmTxt(zkm)} from the zone line (${Math.round(lon)}° W).`:'',areaEdge?`About ${kmTxt(akm)} from the Northern/Southern Area line (a county line).`:''].filter(Boolean);
+  put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>, near ${esc(p[0])}, ${esc(cn)} County → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
     (t?`<span class="warn">Today (${KINDS[kind].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
     (w.length?`<span class="warn">${w.join(' ')} ${far?'Zoom in to place it closer, or use your location.':`Make sure you’re on this side of ${w.length>1?'them':'it'}.`}</span>`:''),1);
   $('mapzin').hidden=!(w.length&&far);$('mapuse').hidden=false;
@@ -864,7 +889,7 @@ $('mapzin').addEventListener('click',()=>{if(!probe)return;mapGo(Math.max(8,mz),
 if(window.ResizeObserver)new ResizeObserver(()=>{mapReq();mapResult()}).observe($('mapsvg'));
 document.fonts?.addEventListener?.('loadingdone',()=>{mapTW.c?.clear();mapReq()});
 $('mapuse').addEventListener('click',()=>{if(!probe)return;const [lat,lon]=probe,i=nearest(lat,lon),tol=mapTol();$('q').value='';
-  choose(`Map spot, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,0,tol);
+  choose(`Map spot, near ${PLACES[i][0]}`,countyAt(lat,lon)||PLACES[i][1],lat,lon,true,0,tol);
   // The button hides once used: keep focus on the result (unless the first pick already moved it to the times).
   if(!$('settings').hidden)$('found').focus({preventScroll:true})});
 const inWI=(lat,lon)=>lat>=42.4&&lat<=47.1&&lon>=86.7&&lon<=92.95;

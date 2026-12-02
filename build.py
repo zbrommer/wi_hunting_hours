@@ -245,6 +245,9 @@ def main():
     t = t.replace("__PLACES__", json.dumps(build_places(), separators=(",", ":")))
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
     t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
+    # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
+    co = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    t = t.replace("__COUNTIES__", json.dumps({"a": co["arcs"], "c": co["counties"]}, separators=(",", ":")))
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
