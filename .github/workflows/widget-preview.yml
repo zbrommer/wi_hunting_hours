@@ -140,6 +140,7 @@ jobs:
       - name: Generate Xcode project
         run: |
           npm ci --ignore-scripts --no-audit --no-fund   # exact versions from app/package-lock.json (SecOps S9)
+          rm -rf ../dist/map/data   # map data (owner names) is fetched from the site, never bundled in the app
           npx cap add ios --packagemanager SPM
           npx cap sync ios
           python3 ios_patch.py

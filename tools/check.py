@@ -522,6 +522,8 @@ check(re.search(r"^store/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), 
 for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     y = wf.read_text(encoding="utf-8")
     for u in re.findall(r"uses:\s*(\S+)(.*)", y):
+        if u[0].startswith("./.github/workflows/"):   # a reusable workflow in this repo (same commit)
+            continue
         check(re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", u[0]) and re.match(r"\s+# v\d", u[1]),
               f"{wf.name}: pin {u[0]} to a full commit SHA with a '# vX.Y.Z' comment")
     top = y.split("\njobs:", 1)[0]
@@ -531,9 +533,117 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     for m in re.finditer(r"^( *)(?:- )?run: \|?(.*)\n((?:\1  .*\n|\s*\n)*)", y, re.M):
         check("${{" not in m.group(2) + m.group(3), f"{wf.name}: a run: script interpolates ${{{{ }}}}; pass it via env:")
 pages_yml = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-up, dep = pages_yml.split("\n  upload:", 1)[1].split("\n  deploy:", 1)
-check("id-token" not in up and "pages: write" not in up and "id-token: write" in dep and "pages: write" in dep,
-      "pages.yml: only the deploy job gets pages: write + id-token: write")
+map_yml = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+
+
+def jobs_of(y):
+    """{job name: job text} for a workflow's top-level jobs."""
+    body = y.split("\njobs:\n", 1)[1]
+    return dict(re.findall(r"^  ([\w-]+):\n((?:(?:    .*|\s*)\n)*)", body + "\n", re.M))
+
+
+pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
+check(set(pj) == {"removals", "upload", "deploy", "mark"} and set(mj) == {"build"},
+      f"pages.yml jobs should be removals/upload/deploy/mark and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
+    check(("pages: write" in j) == (name == "deploy"), f"pages.yml/map-data.yml: only the deploy job gets pages: write ({name})")
+    check(bool(re.search(r"^\s+environment:", j, re.M)) == (name == "deploy"),
+          f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
+    check("permissions:" in j, f"{name}: set permissions per job")
+    if "id-token: write" in j:
+        check(name in ("deploy", "removals", "upload", "map-data build"), f"{name}: no id-token: write needed here")
+check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and "id-token" not in pj["mark"],
+      "pages.yml: id-token only for deploy-pages and the removals OIDC read")
+check("uses: ./.github/workflows/map-data.yml" in pj["upload"] and "secrets: inherit" not in pages_yml,
+      "pages.yml: upload calls map-data.yml and passes only the two removals secrets")
+# Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
+sys.path.insert(0, str(ROOT / "tools"))
+import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
+try:
+    files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
+    bad = [f for f in files if re.search(r"(^|/)suppressions[^/]*\.json$|(^|/)names-[^/]*\.json$|(^|/)ids-\d{3}\.json$|"
+                                         r"^dist/map/data/|\.pmtiles$", f)]
+    check(not bad, f"map data / removal list files are tracked by git: {len(bad)} file(s) under dist/map/data or named like them")
+except (OSError, subprocess.CalledProcessError):
+    print("  (git not available: skipped the map data tracking check)")
+check(re.search(r"^dist/map/data/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M),
+      ".gitignore must list dist/map/data/ (map data is built in CI only)")
+for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+    y = wf.read_text(encoding="utf-8")
+    for line in y.splitlines():
+        code = line.split(" #", 1)[0]
+        check(not re.search(r"(?<![\w-])(cat|echo|printf|jq|head|tail|less|more|tee|base64|xxd|od)(?![\w-])[^|;]*(suppressions|names-|map-work)", code)
+              and not re.search(r"(suppressions|names-|map-work)[^|;]*\|\s*(cat|jq|head|tail|tee|base64)(?![\w-])", code)
+              and "aws s3 cp" not in code,
+              f"{wf.name}: never print the removal list, names or raw parcels: {code.strip()[:60]}")
+    for m in re.finditer(r"uses: actions/(cache[\w/]*|upload-artifact)@.*\n(?:\s+(?!path:).*\n)*?\s+path:\s*(.*)", y):
+        path = m.group(2).strip()
+        if m.group(1).startswith("cache"):
+            check(re.search(r"map-cache/(base|dnr)$|^\.removals-seen$", path),
+                  f"{wf.name}: cache only the basemap / DNR layers / the removals marker, not {path}")
+        elif wf.name in ("pages.yml", "map-data.yml"):
+            check(path == "${{ runner.temp }}/artifact.tar", f"{wf.name}: upload no artifact except the Pages one")
+    if wf.name not in ("pages.yml", "map-data.yml"):
+        check("map_data" not in y and "map-data.yml" not in y and "REMOVALS_" not in y,
+              f"{wf.name}: only pages.yml / map-data.yml build map data or read the removal list")
+check(map_yml.count("upload-artifact") == 1 and "upload-artifact" not in pages_yml and "name: github-pages" in map_yml,
+      "map-data.yml uploads exactly one artifact (github-pages); pages.yml uploads none")
+check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_yml and "if: always()" in map_yml
+      and 'f="$RUNNER_TEMP/suppressions.json"' in map_yml,
+      "map-data.yml: the removal list lives only in $RUNNER_TEMP and is deleted at the end (if: always())")
+check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
+      and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
+      and "mask-aws-account-id: true" in map_yml and "mask-aws-account-id: true" in pages_yml,
+      "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
+check(re.search(r"PMTILES_SHA256: [0-9a-f]{64}", map_yml) and "sha256sum -c" in map_yml
+      and re.search(r'PROTOMAPS_BUILD: "\d{8}"', map_yml),
+      "map-data.yml: go-pmtiles checked by sha256 and the Protomaps build date pinned")
+for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
+    gen = y.split("npx cap add ios", 1)[0].rsplit("run: |", 1)[-1]
+    check("rm -rf ../dist/map/data" in gen, f"{name}: remove dist/map/data before npx cap add/sync (never bundle map data)")
+check("/map/data/" in (ROOT / "src" / "sw.js").read_text(encoding="utf-8").split("if (url.origin === location.origin) {")[0],
+      "sw.js: let /map/data/ requests pass through (no Cache Storage copy of names)")
+check(set(map_data.V12_FIELDS) == {"STATEID", "OWNERNME1", "OWNERNME2", "AUXCLASS"},
+      "map_data.py: read only STATEID, owner names and AUXCLASS from V12 (never PSTLADRESS / SITEADRESS)")
+check(all("OWNER" not in f for L in map_data.LAYERS for f in L[3].values()) and "OWNER" not in json.dumps(map_data.LAYERS),
+      "map_data.py: never request OWNER_TEXT (or any owner field) from the DNR layers")
+# Fail-closed planning with fake parcels (never real data). No Fail message may quote an ID or a name.
+_rows = [("FAKE01", ["ALPHA A"]), ("FAKE02", ["BRAVO B"]), ("FAKE02", ["BRAVO B"]), ("FAKE03", None),
+         ("FAKE04", ["DELTA D"]), ("FAKE05", ["ECHO E"]), ("FAKE05", ["OTHER O"]), ("", ["NOID"])]
+
+
+def _plan(supp, live=False):
+    try:
+        return map_data.plan(_rows, "JACKSON", supp, live)
+    except map_data.Fail as e:
+        check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|ZZZ", str(e)), "map_data.Fail messages must not quote IDs or names")
+        return str(e)
+
+
+def _s(parcels, pending=()):
+    return {"version": 1, "parcels": [{"id": i, "county": c, "added": "2026-12-02"} for i, c in parcels],
+            "pending_noise": [{"county": c, "seed": "x", "n": 20, "added": "2026-12-02"} for c in pending]}
+
+
+_r = _plan(_s([("FAKE02", "JACKSON"), ("ZZZ9", "ADAMS")]))
+check(not isinstance(_r, str) and sorted(_r[0]) == ["FAKE01", "FAKE04"] and _r[1]["dup_ids"] == 2 and _r[1]["matched"] == 1,
+      "map_data.plan: a removed STATEID must hide every row with it; disagreeing duplicate rows show no name")
+check(isinstance(_plan(_s([("FAKE99", "JACKSON")])), str), "map_data.plan: an unmatched removal must fail the build")
+check(isinstance(_plan(_s([("FAKE01", "ADAMS")])), str), "map_data.plan: a removal naming the wrong county must fail")
+check(isinstance(_plan(_s([], ["JACKSON"]), live=True), str) and not isinstance(_plan(_s([], ["JACKSON"])), str),
+      "map_data.plan: pending decoys fail the build when that county's names are live (and only then)")
+check(isinstance(_plan(None, live=True), str) and not isinstance(_plan(None), str),
+      "map_data.plan: an unreadable removal list is fatal when NAMES_LIVE is true")
+check(isinstance(_plan({"version": 2, "parcels": []}), str) and isinstance(_plan(_s([(" ", "JACKSON")])), str),
+      "map_data.plan: a malformed removal list must fail")
+check(map_data.owner("NOT AVAILABLE NOT AVAILABLE", "") is None and map_data.owner("A B", "NOT AVAILABLE") is None
+      and map_data.owner("UNKNOWN-POND", "") is None and map_data.owner("  ", "") is None
+      and map_data.owner(" SMITH  JOHN ", "SMITH JANE") == ["SMITH JOHN", "SMITH JANE"],
+      "map_data.owner: blank / NOT AVAILABLE / UNKNOWN show as Private")
+check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") == "mfl-closed"
+      and map_data.land_class("G1") is None,
+      "map_data.land_class: AUXCLASS W5/W7 = MFL open, W6/W8 closed, MFL wins over other codes")
+
 lock = json.loads((ROOT / "app" / "package-lock.json").read_text(encoding="utf-8"))
 pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
 check(lock.get("packages", {}).get("", {}).get("dependencies") == pkg.get("dependencies")

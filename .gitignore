@@ -11,5 +11,7 @@ Thumbs.db
 
 # Private company notes and local settings: never commit (SecOps S7; tools/check.py fails if store/ is tracked)
 store/
+# Map data (owner names, parcel index) is built in CI only (map-data.yml): never commit it
+dist/map/data/
 IDEAS.md
 .claude/settings.local.json

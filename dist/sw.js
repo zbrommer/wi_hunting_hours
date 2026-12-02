@@ -20,6 +20,8 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
+  // Map data (owner names, removal-sensitive) is never kept in Cache Storage; the map page stores it itself with expiry.
+  if (url.origin === location.origin && url.pathname.includes('/map/data/')) return;
   if (url.origin === location.origin) {
     // The home page under './' (queries ignored); everything else under its own path.
     const home = url.pathname === new URL(self.registration.scope).pathname || url.pathname.endsWith('/index.html');

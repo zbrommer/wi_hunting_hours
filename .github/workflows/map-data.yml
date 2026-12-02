@@ -1,0 +1,133 @@
+# Reusable (called by pages.yml): builds the site (build.py + check.py) and the hunting-map data (tools/map_data.py)
+# into dist/, then uploads the one Pages artifact. One job, because dist/map/data must reach the Pages artifact
+# without any other artifact or cache in between.
+#
+# Public repo, public logs. Rules (tools/check.py enforces them):
+# - The removal list lives only in $RUNNER_TEMP/suppressions.json: never printed, uploaded or cached; deleted at the end.
+# - Owner names, raw V12 parcels and the removal list are never in an Actions cache (a fork PR's workflow can restore
+#   main's caches). Only the basemap extract and the DNR layers are cached.
+# - No environment: on this job. The AWS role trusts only repo:zbrommer/wi_hunting_hours:ref:refs/heads/main, and an
+#   environment would change the OIDC subject.
+# - Logs print counts only. No artifact except github-pages.
+name: Site + map data
+
+on:
+  workflow_call:
+    secrets:
+      REMOVALS_ROLE_ARN:
+        required: false
+      REMOVALS_BUCKET:
+        required: false
+    outputs:
+      removals_key:
+        description: Hash of the removal list version this build used ("" if none); pages.yml remembers it.
+        value: ${{ jobs.build.outputs.removals_key }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the read-only removals role (no environment: here, see above)
+    outputs:
+      removals_key: ${{ steps.removals.outputs.key }}
+    env:
+      ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
+      PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
+      PMTILES_VERSION: "1.31.2"
+      PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
+      # Build the page from src/ and data/ here, so a template change can't ship without a rebuild,
+      # then check it (tools/check.py). A failed check stops the deploy and the live site stays as it was.
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          pip install -r requirements.txt
+          python build.py
+      - name: Check
+        run: python tools/check.py
+      - name: Committed dist/ up to date?
+        run: git diff --stat --exit-code -- dist app/widget/hours.json || echo "::warning::dist/ in the repo was stale; deployed a fresh build. Run python build.py and commit dist/."
+
+      - name: Map tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tippecanoe gdal-bin >/dev/null
+          t="$RUNNER_TEMP/pmtiles.tar.gz"
+          curl -fsSL -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "${PMTILES_SHA256}  $t" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$t" -C "$RUNNER_TEMP/bin" pmtiles
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          echo "tippecanoe $(tippecanoe --version 2>&1 | head -1), $(ogr2ogr --version)"
+      - id: month
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      # Non-name public data only. Never add the V12 parcels, names, ids or the removal list here.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/map-cache/base
+          key: map-base-v1-${{ env.PROTOMAPS_BUILD }}
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/map-cache/dnr
+          key: map-dnr-v1-${{ steps.month.outputs.m }}
+
+      - if: env.ROLE != ''
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.REMOVALS_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+      - name: Read removal list (counts only)
+        id: removals
+        env:
+          B: ${{ secrets.REMOVALS_BUCKET }}
+        run: |
+          f="$RUNNER_TEMP/suppressions.json"
+          rm -f "$f"
+          k=""
+          if [ -n "$ROLE" ]; then
+            e=$(aws s3api head-object --bucket "$B" --key suppressions.json --query ETag --output text 2>/dev/null) || e=""
+            if [ -n "$e" ] && aws s3api get-object --bucket "$B" --key suppressions.json --if-match "$e" "$f" >/dev/null 2>&1; then
+              k=$(printf '%s' "$B$e" | sha256sum | cut -c1-32)
+              echo "removal list: read"
+            else
+              rm -f "$f"
+              echo "removal list: not readable"
+            fi
+          else
+            echo "removal list: no role configured"
+          fi
+          echo "key=$k" >> "$GITHUB_OUTPUT"
+      - name: Map data (counts only)
+        env:
+          NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+        run: |
+          python tools/map_data.py --county JACKSON --out dist/map/data \
+            --cache "$RUNNER_TEMP/map-cache" --work "$RUNNER_TEMP/map-work" \
+            --suppressions "$RUNNER_TEMP/suppressions.json" --names-live "${NAMES_LIVE:-false}" \
+            --protomaps-build "$PROTOMAPS_BUILD"
+      - name: Delete the removal list and raw parcels
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"
+
+      # Same as actions/upload-pages-artifact, but keeps dot-folders: that action always
+      # drops them, and Android needs dist/.well-known/assetlinks.json. Not verbose: no file list in the log.
+      - name: Archive dist
+        run: tar --dereference --hard-dereference --directory dist -cf "$RUNNER_TEMP/artifact.tar" --exclude=.git .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/artifact.tar
+          retention-days: 1
+          if-no-files-found: error
