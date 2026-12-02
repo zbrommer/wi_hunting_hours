@@ -53,7 +53,7 @@ if(!wiApp){(function(h){
    PICTURE: big open/close times over a day bar showing the legal window and "now"
    COLOUR and TYPE: dark spruce ground, blaze orange accent, Barlow Condensed numerals
    LAYOUT: one column: zone + date, huge times, day bar, next 14 days list */
-:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b}
+:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip}
@@ -186,41 +186,60 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 #help ol{margin:0 0 12px;padding-left:24px;font-size:18px;line-height:1.45}#help li{margin:0 0 10px}
 #help .helpnote{font-size:14px;color:var(--mute);margin:0 0 14px}#help .helpnote:empty{display:none}
 .ico{display:inline-block;vertical-align:-4px;margin:0 2px}
-.topbar{position:sticky;top:0;z-index:10;background:var(--night);color:#fff;border-bottom:3px solid var(--blaze)}
-.topbar.on{background:var(--blaze);color:var(--spruce);border-bottom-color:#b33e00}
-/* Dark spruce on blaze orange: 5.5:1 (white was 3.05:1) */
-.topbar.on .sw{color:var(--spruce);border-color:rgba(19,32,27,.45);background:rgba(19,32,27,.08)}.topbar.on .sw .knob{background:rgba(19,32,27,.35)}.topbar.on .sw[aria-checked=true] .knob{background:var(--spruce)}.topbar.on .sw[aria-checked=true] .knob::after{background:#fff}
-.tb-in{max-width:720px;margin:0 auto;padding:8px max(4vw,16px);display:flex;align-items:center;gap:12px}
-.tb-text{flex:1}
-/* Main and sub line stay one line each in every font (the apps use system fonts, wider than Barlow Condensed): fitMain()
-   shrinks the main line to fit; setSub() shrinks the sub line, then shortens its wording, so the teal time is never cut ("…" is a last resort). Keeps the bar under the 100px scroll padding. */
-#tbmain{display:block;font:700 clamp(24px,7.5vw,32px)/1.05 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#tbsub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Top bar, Option A "Lock Screen strip" (UX Dec 2): always spruce (never a blaze fill). A small label over a big countdown
+   with small units, the target clock time + caption on the right, a flat Notify switch, and a 4px rail across the legal window. */
+.topbar{position:sticky;top:0;z-index:10;background:var(--night);color:#fff}
+.tb-in{max-width:720px;margin:0 auto;padding:8px max(3vw,12px) 8px max(4vw,16px);display:flex;align-items:center;gap:10px;min-height:64px}
+.tb-text{flex:1;display:flex;flex-direction:column}
+.tb-row{display:flex;align-items:center;gap:10px}
+.tb-l{flex:1;display:flex;flex-direction:column;gap:2px}
+.tb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:2px;text-align:right}
+/* Every piece stays one line in any font (the apps use wider system fonts): tbFit() picks the short label / caption when
+   the full one doesn't fit, then fitMain() shrinks the countdown (>= 22px). Keeps the bar (~68px) under the 100px scroll padding. */
+#tblbl{display:flex;align-items:center;gap:6px;font:600 13px/16px var(--sans);color:var(--ink2);white-space:nowrap;overflow:hidden}
+.tbdot{display:none;flex:none;width:9px;height:9px;border-radius:50%;background:var(--blaze);box-shadow:0 0 0 2px rgba(255,95,0,.28)}
+.legal .tbdot,.last .tbdot{display:block}
+#tbmain{display:block;font:700 30px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.005em}
+#tbmain u,#tbtime u{text-decoration:none;font-size:.62em;font-weight:600;margin:0 .14em 0 .04em;opacity:.85}
+#tbtime{display:block;font:700 21px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
+#tbcap{display:block;font:500 12px/15px var(--sans);color:var(--ink2);white-space:nowrap}
+.topbar.legal #tblbl,.topbar.last #tblbl,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
+.topbar.last #tbmain{color:var(--blaze)}.topbar.ended #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:24px}
+.tbgo{display:none;flex:none;width:48px;height:48px;place-items:center;font:700 26px/1 var(--sans);color:var(--flare)}
+.topbar.ask .tbgo{display:grid}
+.tbrail{position:relative;height:4px;background:rgba(255,255,255,.16)}
+#tbfill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--blaze)}
+#tbtick{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--flare)}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
 /* First visit: the bar asks instead of counting down; tapping it goes to the spot panel */
-.topbar.ask .tb-text{cursor:pointer}
+.topbar.ask .tb-in{cursor:pointer}
 html{scroll-padding-top:100px}
-#tbsub,#tbnote{display:block;font-size:14px;font-weight:500;opacity:.92}#tbnote{font-weight:600;opacity:1}
-.sw{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:64px;min-height:56px;padding:6px 8px;border:2px solid rgba(255,255,255,.4);border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font:600 13px/1.1 var(--sans);cursor:pointer;white-space:nowrap}
-.sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.35)}
+#tbnote{display:block;font-size:14px;font-weight:600;margin-top:2px}
+/* Notify switch: flat (no box), a divider on its left, as tall as the bar (64px tap target) */
+.sw{flex:none;align-self:stretch;margin:-8px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-width:56px;min-height:64px;padding:4px 0 4px 10px;border:0;border-left:1px solid rgba(255,255,255,.18);background:none;color:#fff;font:600 12px/1 var(--sans);cursor:pointer;white-space:nowrap}
+.sw .knob{position:relative;width:40px;height:24px;border-radius:999px;background:rgba(255,255,255,.3)}
 .sw .knob::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .2s}
-.sw[aria-checked=true] .knob{background:#fff}.sw[aria-checked=true] .knob::after{left:19px;background:var(--night)}
+.sw[aria-checked=true] .knob{background:var(--blaze)}.sw[aria-checked=true] .knob::after{left:19px;background:var(--spruce)}
 @media(max-width:600px){.zones{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .app .topbar{padding-top:env(safe-area-inset-top)}
-@media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .3s,width .3s}}
+/* iOS app: the bar grows by the safe-area inset, so the scroll padding has to as well */
+html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
+@media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .3s,width .3s}#tbfill{transition:width .3s}}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 /* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
-:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
-.night .topbar,.night .topbar.on{background:#120100;color:var(--ink);border-bottom-color:var(--blaze)}
-.night .topbar.on{background:#3a0802}
-.night .sw,.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
-.night .topbar.on .sw{color:var(--ink);border-color:var(--line);background:none}.night .topbar.on .sw .knob{background:rgba(255,255,255,.2)}.night .topbar.on .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after,.night .topbar.on .sw[aria-checked=true] .knob::after{background:#000}
+:root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
+.night .topbar{background:#120100;color:var(--ink)}.night .tbrail{background:#3b0e08}.night #tbfill{background:#b4250f}.night #tbtick{background:var(--ink)}
+.night .topbar.last #tbmain{color:var(--ink)}.night .tbdot{background:none;box-shadow:inset 0 0 0 2px var(--ink)}
+.night .promo{color:var(--ink);border-color:var(--line)}.night .promo .x{color:var(--ink)}
+.night .sw{color:var(--ink);border-left-color:var(--line)}.night .sw .knob{background:rgba(232,85,63,.25)}.night .sw .knob::after{background:var(--ink)}.night .sw[aria-checked=true] .knob{background:var(--ink)}.night .sw[aria-checked=true] .knob::after{background:#000}
 .night .zones button[aria-pressed=true],.night .zones button[aria-pressed=true] small,.night .promo .go{color:#000}
 .night .bar .win{background:#b4250f}.night .bar .goose{background:repeating-linear-gradient(135deg,#b4250f 0 5px,transparent 5px 10px)}.night tr.sel td{background:#1c0300}
 .night img{filter:grayscale(1) sepia(1) saturate(4) hue-rotate(-40deg) brightness(.5)}
 </style></head><body>
 <div class="topbar" id="topbar" role="timer" aria-label="Today's shooting hours countdown" hidden>
-  <div class="tb-in"><div class="tb-text"><b id="tbmain"></b><span id="tbsub"></span><span id="tbnote" hidden></span></div>
-  <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end"><span class="knob"></span><span id="swlbl">Notify me</span></button></div>
+  <div class="tb-in"><div class="tb-text"><span class="tb-row" aria-hidden="true"><span class="tb-l"><span id="tblbl"><span class="tbdot"></span><span id="tblt"></span></span><b id="tbmain"></b></span><span class="tb-r" id="tbr"><b id="tbtime"></b><span id="tbcap"></span></span><span class="tbgo">›</span></span><span class="vh" id="tbsr"></span><span id="tbnote" hidden></span></div>
+  <button type="button" class="sw" id="alertsw" role="switch" aria-checked="false" aria-label="Notify me: alert at legal light and when hours end"><span class="knob"></span><span id="swlbl">Notify</span></button></div>
+  <div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>
 </div>
 <dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn done" id="helpok">Got it</button></dialog>
 <main class="wrap">
@@ -390,9 +409,13 @@ let first=!saved;
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
 const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
-// Top-bar countdown: "11 h 32 m" while an hour or more away, h:mm:ss style only in the last hour.
-const left=s=>s>=3600?`${Math.floor(s/3600)} h ${Math.floor(s%3600/60)} m`:clock(s);
-const clock=s=>{const h=Math.floor(s/3600),m=Math.floor(s%3600/60),ss=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(ss).padStart(2,'0')};
+// Top-bar countdown (HTML): "6h 02m" for an hour or more, "52m 14s" in the last hour, "45s" in the last minute. The units are
+// always shown, small, so a countdown never reads like a clock time.
+const pad2=n=>String(n).padStart(2,'0'),U=x=>`<u>${x}</u>`;
+const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;
+// The same span in words for the screen-reader sentence, to the minute: "1 hour 37 minutes", "12 minutes".
+const spoken=s=>{const m=Math.floor(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 'less than a minute';
+  return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
@@ -442,7 +465,7 @@ function notify(title,body){
   const sw=navigator.serviceWorker;
   (sw?sw.getRegistration():Promise.resolve()).then(r=>r?r.showNotification(title,o):new Notification(title,o)).catch(()=>{try{new Notification(title,o)}catch(e){}});
 }
-function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('swlbl').textContent=on?'Alert on':'Notify me';$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
+function setAlert(on){alertOn=on;wantAlert=false;$('alertsw').setAttribute('aria-checked',on);$('alertrow').setAttribute('aria-checked',on);$('alertopts').hidden=!on;try{localStorage.setItem('wiAlert',on?'1':'0')}catch(e){}alertSum();natSync()}
 // "Extra warning before": one more alert this many minutes before legal light and before the end of hours (0 = None; the
 // alerts at legal light and close come either way). localStorage wiLead.
 function setLead(l){lead=l;document.querySelectorAll('#leads button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.l===l));try{localStorage.setItem('wiLead',l)}catch(e){}alertSum();natSync()}
@@ -552,40 +575,61 @@ function liveSync(force){
       :r?.why==='past'||r?.why==='busy'?'':'Lock Screen countdown couldn’t start: '+(r?.why||'unknown error'));
   },e=>{liveKey='';liveNote('Lock Screen countdown couldn’t start: '+(e?.message||e))});
 }
-// Top bar main line: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
-// digits are tabular, so a ticking countdown keeps its width).
-function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('swlbl').textContent;
+// Top bar countdown: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
+// digits are tabular, so a ticking countdown keeps its width). >= 22px for a countdown, 16px for the first-visit question.
+function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('tbr').offsetWidth+'|'+first;
   if(!force&&k===fitMain.k)return;fitMain.k=k;e.style.fontSize='';
-  if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(16,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
-// Sub line (QA B21): the full wording shrunk to >= 12px, else the short wording ("Tmrw 5:56 AM · Teal 6:26 AM") shrunk to >= 11px.
-// Only touches the DOM when the text, the width or the switch label changes.
-function fitTo(e,min){e.style.fontSize='';if(e.scrollWidth>e.clientWidth&&e.clientWidth)
-  e.style.fontSize=Math.max(min,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px';return e.scrollWidth<=e.clientWidth}
-const subShort=s=>s.replace(/^Tomorrow at /,'Tmrw ').replace(/ at /g,' ');
-function setSub(sub,force){const e=$('tbsub'),k=sub+'|'+e.parentNode.clientWidth+'|'+$('swlbl').textContent;
-  if(!force&&k===setSub.k)return;setSub.k=k;setSub.s=sub;e.textContent=sub;
-  if(!fitTo(e,12)&&subShort(sub)!==sub){e.textContent=subShort(sub);fitTo(e,11)}}
-addEventListener('resize',()=>{fitMain();if(setSub.s!=null)setSub(setSub.s)});try{document.fonts.ready.then(()=>{if(setSub.s!=null)setSub(setSub.s,true)})}catch(e){}
-try{document.fonts.ready.then(()=>fitMain(true))}catch(e){}
+  if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(first?16:22,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
+// Label and caption (QA B19/B21 intent): the full wording, else the short one when it doesn't fit (the right column never
+// shrinks, so a long caption is swapped when the countdown or label would be squeezed). Only touches the DOM when the texts
+// or the width change.
+const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
+function tbFit(lbl,cap,force){const L=$('tblbl'),T=$('tblt'),C=$('tbcap'),M=$('tbmain'),k=lbl.join('|')+'|'+cap.join('|')+'|'+$('topbar').clientWidth;
+  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];M.style.fontSize='';
+  tbSet(T,lbl[0]);tbSet(C,cap[0]);
+  if(cap[1]!==cap[0]&&(M.scrollWidth>M.clientWidth||L.scrollWidth>L.clientWidth))tbSet(C,cap[1]);
+  if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);
+  fitMain(true)}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain()});try{document.fonts.ready.then(()=>{if(tbFit.a)tbFit(...tbFit.a,true)})}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;return}
   tb.hidden=false;
-  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,tl=teal(now.iso)?` · Teal at ${plain(o+30)}`:'';
-  // One short status line plus a sub-line; the spot itself is in "Your spot" just below, so it isn't repeated here.
-  let main,sub,on=false;
-  if(s<o*60){main=`Opens in ${left(o*60-s)}`;sub=`Today at ${plain(o)}${tl}`}
-  else if(s<c*60){on=true;main=`Legal · ${left(c*60-s)} left`;sub=`Closes at ${plain(c)}${s<(o+30)*60?tl:''}`}
-  else{const n=get(addDays(now.iso,1));
-    if(n){let l=86400-s+n[0]*60;l-=(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
-      main=`Opens in ${left(l)}`;sub=`Tomorrow at ${plain(n[0])}${teal(addDays(now.iso,1))?` · Teal at ${plain(n[0]+30)}`:''}`}
-    else{main='Closed for today';sub=`Ended at ${plain(c)}`}}
+  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,hhmm=m=>plain(m).replace(/ [AP]M$/,'');
+  // Option A (UX Dec 2): label / big countdown / target time + caption, and a rail across the legal window. The spot itself is
+  // in "Your spot" just below, so it isn't repeated here. st = phase class; lbl/cap = [full, short]; tgt = the time counted to.
+  let st,lbl,hero,tgt=null,cap=['',''],sr,tealCap=false,rail=false;
+  const tealT=teal(now.iso);
+  if(s<o*60){st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(o*60-s);tgt=o;
+    cap=tealT?[`teal at ${hhmm(o+30)}`,`teal ${hhmm(o+30)}`]:['today','today'];tealCap=!!tealT;
+    sr=`Legal light at ${plain(o)}, in ${spoken(o*60-s)}.`+(tealT?` Teal starts at ${plain(o+30)}.`:'')}
+  // Early teal day, geese legal but teal not yet: count down to teal (sunrise). Alerts stay on the chart open and close.
+  else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;
+    cap=['teal start','teal start'];tealCap=true;rail=true;sr=`Geese legal now. Teal starts at ${plain(o+30)}, in ${spoken((o+30)*60-s)}.`}
+  else if(s<c*60){const lastL=s>=(c-30)*60;st=lastL?'last':'legal';lbl=lastL?['Last light · ends in','Last light']:['Legal now · ends in','Ends in'];
+    hero=tbLeft(c*60-s);tgt=c;cap=['end of shooting','close'];rail=true;
+    sr=`${lastL?'Last light':'Legal now'}. Shooting hours end at ${plain(c)}, in ${spoken(c*60-s)}.`}
+  else{const nIso=addDays(now.iso,1),n=get(nIso);
+    if(n){let l=86400-s+n[0]*60;l-=(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;const tt=teal(nIso);
+      st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(l);tgt=n[0];
+      cap=tt?[`teal at ${hhmm(n[0]+30)}`,`teal ${hhmm(n[0]+30)}`]:['tomorrow','tomorrow'];tealCap=!!tt;
+      sr=`Tomorrow, legal light at ${plain(n[0])}, in ${spoken(l)}.`+(tt?` Teal starts at ${plain(n[0]+30)}.`:'')}
+    // Past the last year in the data (rare): no countdown, just when today's hours ended.
+    else{st='ended';lbl=['Shooting hours ended','Ended'];hero=fmt(c).replace(/<i>(\w+)<\/i>/,U(' $1'));sr=`Shooting hours ended at ${plain(c)}.`}}
   // First visit: ask, rather than count down the example spot as if it were the visitor's.
-  if(first){main='Where are you hunting?';sub='Pick your spot to see legal light';on=false}
-  tb.classList.toggle('ask',first);const tx=tb.querySelector('.tb-text');
+  if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';tgt=null;cap=['',''];tealCap=false;rail=false;
+    sr='Where are you hunting? Pick your spot to see legal light.'}
+  const cls=`topbar ${st}${tealCap?' teal':''}`;if(tb.className!==cls)tb.className=cls;
+  const tx=tb.querySelector('.tb-text');
   if(first){tx.setAttribute('role','button');tx.tabIndex=0}else{tx.removeAttribute('role');tx.removeAttribute('tabindex')}
-  tb.classList.toggle('on',on);$('tbmain').textContent=main;fitMain();setSub(sub);
+  $('tbr').hidden=tgt==null;tbSet($('tbtime'),tgt==null?'':fmt(tgt).replace(/<i>(\w+)<\/i>/,U('$1')),true);
+  tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();
+  // Screen readers get one plain sentence (the visible pieces are aria-hidden); it changes only when the minute does.
+  tbSet($('tbsr'),sr);
+  // Rail: fills across the legal window, with a tick at close - 30 (last light); empty while waiting.
+  $('tbfill').style.width=rail?Math.min(100,Math.max(0,(s-o*60)/((c-o)*60)*100)).toFixed(2)+'%':'0';
+  $('tbtick').hidden=!rail;if(rail)$('tbtick').style.left=((c-30-o)/(c-o)*100).toFixed(2)+'%';
   // Alert points: [heads-up before open, open, heads-up before close, close]; with no lead the pairs coincide.
   // phase = how many have passed; on a step up, alert for the latest one passed (skipped if over 10 min late).
   const pts=[o-lead,o,c-lead,c],phase=pts.filter(m=>s>=m*60).length,key=now.iso+kind+region+zone+'|'+lead;
@@ -792,7 +836,7 @@ function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStor
 $('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(!o)saveSpot();setOpen(o)});
 // First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
 function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
-$('topbar').querySelector('.tb-text').addEventListener('click',askSpot);
+$('topbar').addEventListener('click',e=>{if(!e.target.closest('#alertsw'))askSpot()});
 $('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();askSpot()}});
 $('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});

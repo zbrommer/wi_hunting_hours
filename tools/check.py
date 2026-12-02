@@ -180,21 +180,41 @@ if nm:
     check(ratio("#000000", tok["blaze"]) >= 4.5, "night: black text on --blaze is under 4.5:1")
     win = re.search(r"\.night \.bar \.win\{background:(#[0-9a-f]{6})\}", html)
     check(bool(win) and ratio(win.group(1), "#120100") >= 3, "night legal window on the day bar is under 3:1")
-    # Night + legal top bar: its text and the Notify me label must be readable, and the knob dot dark.
-    tbo = re.search(r"\.night \.topbar\.on\{background:(#[0-9a-f]{6})\}", html)
-    tsw = re.search(r"\.night \.topbar\.on \.sw\{color:var\(--(\w+)\)", html)
-    check(bool(tbo and tsw), "night legal top bar rules (.night .topbar.on / .sw color) not found")
-    if tbo and tsw:
-        for what, k in (("text", "ink"), ("Notify me label", tsw.group(1))):
-            r = ratio(tok[k], tbo.group(1))
-            check(r >= 4.5, f"night legal top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
-    check(".night .topbar.on .sw[aria-checked=true] .knob::after{background:#000}" in html,
-          "night legal top bar: the switch knob dot isn't dark")
+    # Night top bar (Option A, never a blaze fill): label, countdown, caption and the Notify switch readable on the bar,
+    # the switch's on-track and the rail fill visible (3:1), and the knob dot dark on the on-track.
+    tbn = re.search(r"\.night \.topbar\{background:(#[0-9a-f]{6});color:var\(--ink\)\}", html)
+    tsw = re.search(r"\.night \.sw\{color:var\(--(\w+)\)", html)
+    tfl = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", html)
+    check(bool(tbn and tsw and tfl), "night top bar rules (.night .topbar / .night .sw / .night #tbfill) not found")
+    if tbn and tsw and tfl:
+        bg = tbn.group(1)
+        for what, k in (("countdown/time", "ink"), ("label/caption", "ink2"), ("accent label", "flare"), ("Notify label", tsw.group(1))):
+            r = ratio(tok[k], bg)
+            check(r >= 4.5, f"night top bar {what} (--{k}) is {r:.2f}:1, under 4.5")
+        check(ratio(tfl.group(1), bg) >= 3, f"night top bar rail fill is {ratio(tfl.group(1), bg):.2f}:1, under 3")
+        check(".night .sw[aria-checked=true] .knob{background:var(--ink)}" in html and ratio(tok["ink"], bg) >= 3,
+              "night top bar: the switch's on-track must be --ink")
+    check(".night .sw[aria-checked=true] .knob::after{background:#000}" in html, "night top bar: the switch knob dot isn't dark")
+    check(".night .topbar.last #tbmain{color:var(--ink)}" in html, "night top bar: the last-light countdown must use --ink")
+# Day top bar (light and dark color scheme backgrounds of --night): label/caption --ink2 and accent --flare >= 4.5:1,
+# white countdown >= 4.5:1, blaze last-light countdown (large bold text) and the switch on-track >= 3:1. No blaze fill.
+rt = re.search(r":root\{([^}]*)\}", html)
+rtok = dict(re.findall(r"--(\w+):(#[0-9a-f]{6})", rt.group(1))) if rt else {}
+nb = re.search(r"--night:light-dark\((#[0-9a-f]{6}),(#[0-9a-f]{6})\)", html)
+check(bool(nb) and {"ink2", "flare", "blaze"} <= set(rtok), "top bar day tokens (--ink2, --flare, --blaze, --night) not found")
+if nb and {"ink2", "flare", "blaze"} <= set(rtok):
+    for bg in nb.groups():
+        for what, col, need in (("label/caption --ink2", rtok["ink2"], 4.5), ("accent --flare", rtok["flare"], 4.5),
+                                ("countdown white", "#ffffff", 4.5), ("last-light countdown / switch track --blaze", rtok["blaze"], 3)):
+            check(ratio(col, bg) >= need, f"top bar {what} on {bg} is {ratio(col, bg):.2f}:1, under {need}")
+check(".topbar.on" not in html, "the top bar no longer turns blaze (.topbar.on, Option A): remove the rule")
+check(".sw[aria-checked=true] .knob::after{left:19px;background:var(--spruce)}" in html, "top bar switch: the on knob must be spruce on the blaze track")
 check(not re.search(r"background:var\(--blaze\);color:#fff", html), "white text on blaze orange (3.05:1); use var(--spruce)")
 
 # First visit (no spot saved): no install / App Store banner, and the top bar asks instead of counting down the example spot.
 check("seen&&!first&&" in html, "the promo banner must wait for a saved spot (seen&&!first)")
-check("if(first){main='Where are you hunting?'" in html, "first-visit top bar must ask 'Where are you hunting?'")
+check("if(first){st='ask';lbl=['Set your spot','Set your spot'];hero='Where are you hunting?';" in html,
+      "first-visit top bar must ask 'Where are you hunting?'")
 # w1: the first town / location / coordinates pick closes the panel and scrolls to the times (only on the first pick,
 # and not when the result warns about a zone or area line; then today's times go in the result line instead).
 check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();" in html and "else if(wasFirst){" in html
@@ -286,9 +306,31 @@ for f in (ROOT / "app" / "widget").glob("*.swift"):
 man = json.loads((ROOT / "src" / "manifest.webmanifest").read_text(encoding="utf-8"))
 check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Hours", "manifest: name 'WI Shooting Hours', short_name 'WI Hours' (icon label)")
 
-# Top bar (QA B19): the main and sub lines never wrap (system fonts in the apps are wider), so the bar stays under the scroll padding.
-check(re.search(r"#tbmain\{[^}]*white-space:nowrap", html) and re.search(r"#tbsub\{[^}]*white-space:nowrap", html) and "fitMain();setSub(sub);" in html,
-      "top bar main/sub lines must be white-space:nowrap, the main line fitted (fitMain) and the sub line fitted/shortened (setSub, QA B21)")
+# Top bar (Option A; QA B19/B21 intent): label, countdown, time and caption never wrap (the apps' system fonts are wider), the
+# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (fitMain, >= 22px), so the ~68px bar
+# stays under the 100px scroll padding (in the iOS app plus the safe-area inset).
+for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".sw"):
+    check(re.search(re.escape(sel) + r"\{[^}]*white-space:nowrap", html), f"top bar {sel} must be white-space:nowrap (QA B19)")
+check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(first?16:22," in html
+      and "if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);" in html and "tbSet(C,cap[1])" in html,
+      "top bar: short label/caption fallback (tbFit) and countdown shrink (fitMain, >= 22px) missing")
+for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Ends in"), ("Last light · ends in", "Last light"),
+                    ("Geese legal · teal in", "Teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
+    check(f"['{full}','{short}']" in html, f"top bar copy pair [{full!r}, {short!r}] missing (UX spec)")
+check(re.search(r"\.tb-in\{[^}]*min-height:64px", html) and re.search(r"\.tbrail\{[^}]*height:4px", html)
+      and "html{scroll-padding-top:100px}" in html and "html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}" in html,
+      "top bar: 64px row + 4px rail under the 100px scroll padding, plus the safe-area inset in the iOS app")
+# Countdown format: units always shown, minutes/seconds zero-padded ("6h 02m", "52m 14s", "45s").
+check("const tbLeft=s=>s>=3600?`${Math.floor(s/3600)}${U('h')} ${pad2(Math.floor(s%3600/60))}${U('m')}`:s>=60?`${Math.floor(s/60)}${U('m')} ${pad2(s%60)}${U('s')}`:`${s}${U('s')}`;" in html,
+      "top bar countdown format (tbLeft) changed: units always shown, zero-padded")
+# Teal: on an early teal day, between chart open and open + 30 the countdown targets teal start; alerts stay on the chart times.
+check("else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;" in html
+      and "const pts=[o-lead,o,c-lead,c]" in html, "top bar teal countdown (geese legal → teal start) or chart-time alerts missing")
+# Screen readers: the visible pieces are aria-hidden; one hidden sentence (#tbsr) written only when it changes; role=timer kept.
+check('<span class="tb-row" aria-hidden="true">' in html and 'class="vh" id="tbsr"' in html and "tbSet($('tbsr'),sr);" in html
+      and 'id="topbar" role="timer"' in html, "top bar screen-reader text: aria-hidden visible row + one #tbsr sentence")
+check('<div class="tbrail" aria-hidden="true">' in html and re.search(r"@media\(prefers-reduced-motion:no-preference\)\{[^\n]*#tbfill\{transition", html),
+      "top bar rail must be aria-hidden and only animate without reduced motion")
 
 # Search basics: title/description length, canonical, share tags, JSON-LD, FAQ visible on the page, robots + sitemap.
 title = re.search(r"<title>(.*?)</title>", html, re.S)
