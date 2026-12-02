@@ -47,6 +47,9 @@ a{color:var(--blazeInk)}
 .credits{position:absolute;left:0;right:0;bottom:0;margin:0;padding:3px 8px;font-size:12px;line-height:1.35;background:light-dark(rgba(244,242,236,.92),rgba(19,32,27,.92));color:var(--ink)}
 .night .credits{background:rgba(0,0,0,.9)}.credits a{color:inherit}
 .maplibregl-ctrl-group button{width:44px;height:44px}
+.night .maplibregl-ctrl-group{background:#0a0000;border:1px solid var(--line);box-shadow:none}.night .maplibregl-ctrl-group button+button{border-top-color:var(--line)}
+.night .maplibregl-ctrl-icon{filter:invert(1) sepia(1) saturate(6) hue-rotate(-30deg) brightness(.75)}
+.night .zoomhint{background:#0a0000}
 .maphelp{margin:6px 0 0;font-size:14px;color:var(--mute)}
 .btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
 .btn[aria-pressed=true],.btn.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
@@ -65,23 +68,31 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 .layers button[aria-pressed=true]{border-color:var(--ink)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
 .fine{font-size:14px;color:var(--mute);margin-top:22px;line-height:1.5}
+/* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
+.panel h3{margin:12px 0 4px;font:700 17px/1.2 var(--cond)}.panel .lc{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--line)}
+.panel .lc p{margin:0 0 2px}.panel .sub{color:var(--mute);font-size:15px}
+.panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
+.panel details{margin-top:8px;font-size:14px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
+.panel summary span{margin-left:6px;color:var(--blazeInk);font-weight:600;text-decoration:underline}
+.zoomhint{position:absolute;left:8px;top:8px;min-height:44px;padding:0 12px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer}
 </style></head><body>
 <header class="top"><a href="../">‹ Hours</a><h1>Land map<small>Jackson County pilot</small></h1></header>
 <main class="wrap">
 <p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button>
 <section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Jackson County, Wisconsin" aria-describedby="maphelp">
   <div id="map"></div>
+  <button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button>
   <div class="cross" id="cross" hidden aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="17" cy="17" r="7"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8"/></svg></div>
   <p class="credits" id="credits">Parcels: Wisconsin Statewide Parcel Map Initiative V12 · Land: Wisconsin DNR, USFS/USGS · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a></p>
 </section>
-<p class="maphelp" id="maphelp">Tap the map to check a spot: area, zone and today's shooting hours. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</p>
+<p class="maphelp" id="maphelp">Tap the map to check a spot: area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</p>
 <div class="acts"><button type="button" class="btn" id="check" aria-pressed="false">Check a spot</button><button type="button" class="btn go" id="checkgo" hidden>Check the cross-hair spot</button><button type="button" class="btn" id="loc">Use my location</button></div>
 <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
 <h2>Layers</h2>
 <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
 <div class="sw"><span>Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightbtn" role="switch" aria-checked="false">Off</button></div>
 <p class="fine" id="asof">Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files come from this site; nothing you tap leaves your device.<span class="webonly"> Opening the map and switching layers are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files come from this site; nothing you tap leaves your device.<span class="webonly"> Opening the map, switching layers and tapping “Request name removal” are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
@@ -141,7 +152,7 @@ async function manifest(db){
   try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
     const text=await r.text(),m=JSON.parse(text);
     if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{});
-    return m}
+    m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(()=>null);if(have)return JSON.parse(await have.blob.text());throw e}
 }
 async function getFile(db,name,info,onp){
@@ -169,15 +180,15 @@ async function loadCounty(){
   for(let i=0;i<want.length;i++)blobs.push(await getFile(db,want[i],need[i],n=>{done[i]=n;
     const t=`Downloading the ${c.name} County map (${MB(total)}): ${Math.floor((done[0]+done[1])/total*10)*10}%`;if($('mstat').textContent!==t)$('mstat').textContent=t}));
   $('mstat').textContent=done[0]+done[1]?`${c.name} County map saved on this device (${MB(total)}).`:'';
-  return {c,blobs};
+  return {c,blobs,m,db};
 }
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#7a7262'},
- night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#260400',road:'#3b0e08',roadCase:'#000000',path:'#5a160c',boundary:'#5a160c',
-  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f'}};
+  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',hl:'#ff5f00'},
+ night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#6a1a0e',roadCase:'#000000',path:'#7a1e10',boundary:'#7a1e10',
+  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',hl:'#ff8a3d'}};
 // Toggleable layers (localStorage wiMapLayers = the keys switched off). MFL "likely open" = parcels whose AUXCLASS is
 // W5/W7 (cls mfl-open) plus the DNR's open MFL/FCL points. DNR land includes BCPL (state trust) land.
 // Slot: a future "Satellite" raster layer goes first in this list (key 'sat', off by default) and first in the style,
@@ -190,20 +201,31 @@ const LAYERS=[
  {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-line','mfl-pt']},
  {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
  {key:'parcel',label:'Parcels',ids:['parcel-line']}];
+// Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z11, PARCEL_ZOOMS in tools/map_data.py).
+const PZ=11;
+// Tap queries use invisible, always-on "hit" layers, so a spot's land, deer unit and parcel show whatever layers are switched on.
+const HIT=['hit-parcel','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu'];
+// Highlight outline of the tapped parcel / property: [source-layer, tile property, value or null].
+let HL={parcel:['parcel','pid',null],dnr:['dnr','code',null],cfl:['cfl','name',null],fed:['fed','name',null],vpa:['vpa','rec',null]};
+const hlFilter=h=>h[2]==null?['boolean',false]:['==',['get',h[1]],['literal',h[2]]];
 let off=new Set();try{off=new Set(JSON.parse(localStorage.getItem('wiMapLayers')||'[]'))}catch(e){}
 const night=()=>document.documentElement.classList.contains('night');
+// Area line (AREALINE is [lon, lat] west to east) and zone lines 88-92° W across Wisconsin, as one GeoJSON source.
+const LINES={type:'FeatureCollection',features:[{type:'Feature',properties:{k:'area'},geometry:{type:'LineString',coordinates:AREALINE}},
+  ...[88,89,90,91,92].map(w=>({type:'Feature',properties:{k:'zone'},geometry:{type:'LineString',coordinates:[[-w,42.4],[-w,47.2]]}}))]};
 const GLYPHS=new URL('vendor/glyphs/',location.href).href+'{fontstack}/{range}.pbf';
 let BASE='',OV='';
 function style(){
   const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
     kindIs=(...k)=>['in',['get','kind'],['literal',k]],
-    land=(id,src,key,col,dash)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24}},
-      {id:id+'-line',type:'line',source:'ov','source-layer':src,layout:vis(key),paint:{'line-color':col,'line-width':['interpolate',['linear'],['zoom'],10,1,15,2.2],...(dash?{'line-dasharray':dash}:{})}}],
+    // DNR, BCPL and county forest come as 40-acre pieces: their outlines start at z13 so they don't draw a grid (QA M6).
+    land=(id,src,key,col,dash,lz)=>[{id:id+'-fill',type:'fill',source:'ov','source-layer':src,layout:vis(key),paint:{'fill-color':col,'fill-opacity':night()?.16:.24}},
+      {id:id+'-line',type:'line',source:'ov','source-layer':src,...(lz?{minzoom:lz}:{}),layout:vis(key),paint:{'line-color':col,'line-width':['interpolate',['linear'],['zoom'],10,1,15,2.2],...(dash?{'line-dasharray':dash}:{})}}],
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6};
   return {version:8,glyphs:GLYPHS,
-    sources:{base:{type:'vector',url:BASE},ov:{type:'vector',url:OV}},
+    sources:{base:{type:'vector',url:BASE},ov:{type:'vector',url:OV},lines:{type:'geojson',data:LINES}},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
       {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},
@@ -212,7 +234,7 @@ function style(){
       {id:'landuse',type:'fill',source:'base','source-layer':'landuse',filter:kindIs('forest','wood','nature_reserve','park','protected_area'),paint:{'fill-color':C.forest,'fill-opacity':.6}},
       {id:'water',type:'fill',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':C.water}},
       {id:'water-line',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':C.water,'line-width':['interpolate',['linear'],['zoom'],10,.6,15,2]}},
-      ...land('dnr','dnr','dnr',C.dnr),...land('bcpl','bcpl','dnr',C.dnr),...land('cfl','cfl','cfl',C.cfl,[3,2]),
+      ...land('dnr','dnr','dnr',C.dnr,null,13),...land('bcpl','bcpl','dnr',C.dnr,null,13),...land('cfl','cfl','cfl',C.cfl,[3,2],13),
       ...land('fed','fed','fed',C.fed,[1,1.5]),...land('vpa','vpa','vpa',C.vpa,[5,2]),
       {id:'mfl-fill',type:'fill',source:'ov','source-layer':'parcel',filter:['==',['get','cls'],'mfl-open'],layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3}},
       {id:'mfl-line',type:'line',source:'ov','source-layer':'parcel',filter:['==',['get','cls'],'mfl-open'],layout:vis('mfl'),paint:{'line-color':C.mfl,'line-width':1.6}},
@@ -221,8 +243,15 @@ function style(){
       {id:'roads-path',type:'line',source:'base','source-layer':'roads',filter:kindIs('path','rail'),minzoom:12,paint:{'line-color':C.path,'line-width':1,'line-dasharray':[3,2]}},
       {id:'roads',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],9,1,15,6]}},
       {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
-      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:12,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-width':['interpolate',['linear'],['zoom'],12,.4,16,1.2]}},
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
+      {id:'area-line',type:'line',source:'lines',filter:['==',['get','k'],'area'],paint:{'line-color':C.text,'line-width':2.5,'line-opacity':.8}},
+      {id:'zone-line',type:'line',source:'lines',filter:['==',['get','k'],'zone'],paint:{'line-color':C.mute,'line-width':1.5,'line-dasharray':[6,4]}},
       {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
+      ...Object.entries(HL).map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:{'line-color':C.hl,'line-width':k==='parcel'?3.5:2.5}})),
+      // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
+      ...[['parcel','parcel'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
+      {id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:{'circle-radius':14,'circle-opacity':0}},
       {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
@@ -234,13 +263,13 @@ function style(){
 
 // The tapped (or cross-hair) spot: area (real area line), zone (longitude), today's hours for both hunt types, line warnings.
 // lon is degrees west (positive), like the home page. tolKm = how far off a tap can be at this zoom (8 screen pixels).
-let map=null,pin=null,checking=false;
+let map=null,pin=null,checking=false,lastShow=null;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
 function show(lat,lng,why){
-  const lon=-lng,box=$('panel');
+  const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
-  if(!inLand(lat,lon)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';return}
+  if(!inLand(lat,lon)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';highlight({});return}
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],now=chi(),tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' (estimated)':'',
     rows=[kind,kind==='big'?'bird':'big'].map(k=>{const t=hoursFor(k,now.iso,rg,zn);
@@ -250,9 +279,99 @@ function show(lat,lng,why){
     `<p>Today's shooting hours here:</p>${rows}`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `<p class="soon">Land type and owner for a spot come in the next update.</p>`+
-    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a>`;
+    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`;
+  landAt(lat,lng);
 }
+// ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
+// Owner names come only from the county's names file ({STATEID: [name, name2?]}), and only when the manifest lists one
+// (names: null while NAMES_LIVE is off: then every parcel reads "Private"). Network-first: the manifest is fetched fresh on
+// every open and a changed file is downloaded again; a copy not confirmed by a fresh manifest within NAME_DAYS is not shown.
+// No search by owner name, ever: NAMES is only read one parcel at a time, by ownerOf.
+const REMOVAL_EMAIL='removals@wishootinghours.com';
+const NAME_DAYS=30;
+let NAMES=null,COUNTY='',ASOF={};
+async function loadNames(db,m,c){
+  NAMES=null;
+  if(!c.names||!m.files[c.names])return;
+  try{const info=m.files[c.names],blob=await getFile(db,c.names,info,()=>{});
+    if(!m.fresh){const have=db&&await tx(db,'readonly',s=>s.get(c.names)).catch(()=>null);if(!have||Date.now()-have.fetched>NAME_DAYS*864e5)return}
+    else if(db)await tx(db,'readwrite',s=>s.put({file:c.names,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
+    const o=JSON.parse(await blob.text());if(o&&typeof o==='object'&&!Array.isArray(o))NAMES=o}
+  catch(e){NAMES=null}
+}
+// The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
+// simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
+function ownerOf(pid){const n=NAMES&&pid&&Object.prototype.hasOwnProperty.call(NAMES,pid)?NAMES[pid]:null;
+  return Array.isArray(n)&&n.length?n.map(String).join(' & '):'Private'}
+// Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.
+function removalHref(pid,county){return 'mailto:'+REMOVAL_EMAIL+'?subject='+encodeURIComponent(`Name removal request: parcel ${pid}`)+
+  '&body='+encodeURIComponent(`Please remove the owner name shown for parcel ${pid} in ${county} County on wishootinghours.com.`)}
+// DNR managed land codes (FUNCTION_MGT_CODE = what the property is for, ADMIN_CODE = the DNR program that manages it).
+const DNR_FN={WM:'Wildlife management property',FM:'Fisheries property',FR:'State forest land',PR:'State park, trail or recreation area',NA:'State natural area'};
+const DNR_ADM={WM:'DNR Wildlife Management',FM:'DNR Fisheries Management',FR:'DNR Forestry',PR:'DNR Parks and Recreation',NA:'DNR Natural Heritage Conservation',LF:'DNR Facilities and Lands'};
+const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
+const MFL_RULES='on foot for hunting, fishing, hiking, sight-seeing, cross-country skiing';
+const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
+const val=x=>x!=null&&String(x).trim()!==''&&!/^n\/?a$/i.test(String(x).trim());
+const acres=a=>val(a)&&+a>0?`${(+a).toLocaleString('en-US',{maximumFractionDigits:+a<10?1:0})} acres`:'';
+const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')}</div>`;
+const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
+  return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Land data as of ${esc(a.parcels_release||'V12')} parcels (${esc(a.parcels||'?')}) and DNR layers (${esc(a.dnr||'?')}). `+
+  `Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
+  `Signs and postings on the ground override this map. Private land needs the owner's permission.</p></details>`};
+function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
+// Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
+function landHtml(lat,lng){
+  if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>`}
+  const p=map.project([lng,lat]),got=map.queryRenderedFeatures(p,{layers:HIT}),
+    pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
+    uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
+    by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
+    parcel=by('parcel')[0]||null,cls=parcel&&parcel.cls,yr=String((ASOF||{}).dnr||'').slice(0,4)||'current',L=[],h={};
+  const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;
+    L.push(card(`DNR land: ${esc(val(q.name)?q.name:'DNR property')}`,[DNR_FN[q.fn]?esc(DNR_FN[q.fn]):'',DNR_ADM[q.adm]?'Managed by '+esc(DNR_ADM[q.adm]):'',
+      val(q.code)?'DNR property code '+esc(q.code):'',
+      'Rules differ by property. <a href="https://dnr.wisconsin.gov/topic/fl/RealEstate/PAL" target="_blank" rel="noopener">DNR public access lands maps</a>']))}
+  if(by('bcpl').length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
+  for(const q of by('cfl')){if(h.cfl==null)h.cfl=q.name;
+    L.push(card('County forest',[val(q.name)?esc(tc(q.name)):'','Open to hunting under county forest rules; some areas can be closed. <a href="https://dnr.wisconsin.gov/topic/CountyForests" target="_blank" rel="noopener">County forests (DNR)</a>']))}
+  for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
+    L.push(card(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'','Federal rules for this unit apply.']))}
+  for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
+    L.push(card(thap?'THAP: turkey only':'VPA (rules per property)',[rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
+      thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
+      "See the DNR page; don't contact the landowner.",
+      (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
+      (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
+  // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
+  const mp=uniq(pts);
+  if(cls==='mfl-open'||mp.length){
+    L.push(card(`Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}`,[
+      ...mp.map(q=>{const y=String(q.exp||'').match(/\d{4}/);return [esc(q.tax||'MFL')+(q.access==='B'?' order, only part of it listed as open to the public':' order listed as open to the public'),
+        y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ')}),
+      'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
+  else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
+  if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]))}
+  let own;
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;
+    own=`<h3>Owner</h3><p>${esc(ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+
+      `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
+      `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}.</p>`:'')}
+  else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
+  highlight(h);
+  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')||'<p class="sub">No land data at this spot.</p>'}`+own+disclaimer();
+}
+let landTok=0;
+function landAt(lat,lng){const tok=++landTok;if(!map||!$('land'))return;
+  const run=()=>{if(tok===landTok&&$('land'))$('land').innerHTML=landHtml(lat,lng)};
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
+$('panel').addEventListener('click',e=>{
+  if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
+function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
+$('zoomhint').addEventListener('click',()=>{if(map)map.easeTo({zoom:PZ+1})});
 function setChecking(on){checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML='<p>Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.</p>'}}
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
@@ -271,7 +390,8 @@ function drawToggles(){const C=COLORS[night()?'night':'day'];
 $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);
   off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers',JSON.stringify([...off]))}catch(e){}
   b.setAttribute('aria-pressed',!off.has(k));
-  if(map&&map.isStyleLoaded())for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
+  if(map)for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
+  zoomHint();
   countEv('map-layer','Map layer: '+l.label)});
 function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}
 $('nightbtn').addEventListener('click',()=>{const n=!night();document.documentElement.classList.toggle('night',n);
@@ -281,19 +401,20 @@ drawToggles();drawNight();
 async function start(){
   let got;
   try{got=await loadCounty()}catch(e){$('mstat').textContent='Couldn’t download the map. Check your signal and try again.';$('retry').hidden=false;return}
-  const {c,blobs}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+  const {c,blobs,m,db}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
   const src=(name,blob)=>{protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],name))));return 'pmtiles://'+name};
   BASE=src(c.base,blobs[0]);OV=src(c.overlays,blobs[1]);
-  const a=c.asof||{};
+  const a=c.asof||{};COUNTY=c.name;ASOF=a;loadNames(db,m,c);
   $('asof').textContent=`Land data as of: parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}. `+$('asof').textContent;
   const [w,s,e,n]=c.bbox;
   try{map=new maplibregl.Map({container:'map',style:style(),bounds:[w,s,e,n],fitBoundsOptions:{padding:10},maxBounds:[w-.25,s-.2,e+.25,n+.2],
-    minZoom:8,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+    minZoom:7.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
   catch(err){$('mstat').textContent='This device can’t draw the map (WebGL is off or not supported).';return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
+  map.on('zoomend',zoomHint);map.on('load',zoomHint);
   countEv('map-open','Map opened: '+c.name);
 }
 $('retry').addEventListener('click',start);
