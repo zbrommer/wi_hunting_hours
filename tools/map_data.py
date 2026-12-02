@@ -69,11 +69,21 @@ LAYERS = [
 ]
 DNR_CACHE_VERSION = 3   # bump when LAYERS changes, so a cached copy isn't reused
 DNR_MAX_AGE_DAYS = 30
-# Zoom ranges of the overlay tiles. Land layers from z8 (the whole-county view on a phone, QA M1); parcel outlines
-# ("property lines") from z11. Two tippecanoe runs joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}:
-# with that key tippecanoe 2.49 kept ~1 parcel per tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
-LAND_ZOOMS = (8, 15)
-PARCEL_ZOOMS = (11, 15)
+# Zoom ranges of the overlay tiles. Land layers from z7 (the map's minZoom is 7.5, so land shows at every zoom, QA M1/M12);
+# parcel outlines ("property lines") from z10, one press of + from the opening view (z9+, QA M9). Two tippecanoe runs
+# joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}: with that key tippecanoe 2.49 kept ~1 parcel per
+# tile (QA M2; probe Dec 2: 1 vs 545 features in a z15 tile).
+LAND_ZOOMS = (7, 15)
+PARCEL_ZOOMS = (10, 15)
+# Land layers merged by property before tiling (QA M6/M10): the DNR, county forest and BCPL layers come as 40-acre pieces
+# (Black River State Forest = 2,028), which drew a grid and made the tap highlight a grid too. Pieces are merged only when
+# EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
+# REC_NO; cfl: name), so parcels with different hunting access or ownership are never merged. BCPL has no fields: its
+# merged shape is split into connected pieces, numbered n (the tap highlight's key).
+DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa")
+# Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
+# outline has no slivers inside it. Outer corners are kept.
+DISSOLVE_CLOSE = 1e-5
 # Sanity check after tiling (count-only log): the z15 tile over downtown Black River Falls must hold at least this many parcels.
 PARCEL_PROBE = (15, 44.295, -90.852, 200)
 
@@ -224,6 +234,90 @@ def dnr_layers(cfg, cache):
 
 def feature(layer, props, geom):
     return {"type": "Feature", "properties": props, "geometry": geom}
+
+
+def dissolve_groups(feats):
+    """Pure: groups features whose properties are all identical. Returns [(props, [geometry, ...])] in first-seen order.
+    A group never mixes any property value (access codes included); tools/check.py tests this."""
+    out, at = [], {}
+    for ft in feats:
+        props = {k: v for k, v in (ft.get("properties") or {}).items() if v is not None}
+        k = json.dumps(props, sort_keys=True)
+        if k not in at:
+            at[k] = len(out)
+            out.append((props, []))
+        if ft.get("geometry"):
+            out[at[k]][1].append(ft["geometry"])
+    return out
+
+
+def polygons(geom):
+    """The polygon rings of a GeoJSON geometry (Polygon / MultiPolygon / GeometryCollection), as Polygon coordinate lists."""
+    t = (geom or {}).get("type")
+    if t == "Polygon":
+        return [geom["coordinates"]]
+    if t == "MultiPolygon":
+        return list(geom["coordinates"])
+    if t == "GeometryCollection":
+        return [p for g in geom.get("geometries") or [] for p in polygons(g)]
+    return []
+
+
+def dissolve(name, src, work):
+    """Merges one land layer's pieces by property (see DISSOLVE) with ogr2ogr (SQLite dialect + SpatiaLite ST_Union).
+    The properties never go through GDAL: each group gets a number (gid), GDAL unions the geometry by gid, and the
+    group's own properties are put back here. A group GDAL can't union keeps its original pieces; any GDAL failure keeps
+    the whole layer as it was (with a warning). Returns (file to tile, pieces in, features out)."""
+    feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+    groups = dissolve_groups(feats)
+    if not groups:
+        return src, 0, 0
+    tmp_in, tmp_out, dst = work / f"dslv-{name}-in.geojsonl", work / f"dslv-{name}-out.geojsonl", work / f"{name}.geojson"
+    with open(tmp_in, "w", encoding="utf-8") as f:
+        for gid, (_, geoms) in enumerate(groups):
+            for g in geoms:
+                f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": g}, separators=(",", ":")) + "\n")
+    r = DISSOLVE_CLOSE
+    sql = (f'SELECT ST_Buffer(ST_Union(ST_Buffer(geometry, {r})), -{r}) AS geometry, gid '
+           f'FROM "{tmp_in.stem}" GROUP BY gid')
+    try:
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
+             str(tmp_out), str(tmp_in)])
+        merged = {}
+        for line in tmp_out.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if line:
+                ft = json.loads(line)
+                gid = (ft.get("properties") or {}).get("gid")
+                if not isinstance(gid, int) or not 0 <= gid < len(groups) or gid in merged:
+                    raise Fail(f"dissolve {name}: unexpected group in the merged output")
+                merged[gid] = polygons(ft.get("geometry"))
+    except Exception as e:
+        print(f"::warning::map data: couldn't merge the {name} pieces by property ({where(e)}); tiling them unmerged")
+        return src, len(feats), len(feats)
+    n_out, kept = 0, 0
+    with open(dst, "w", encoding="utf-8") as f:
+        for gid, (props, geoms) in enumerate(groups):
+            polys = merged.get(gid)
+            if not polys:   # GDAL couldn't union this group: keep its pieces as they were
+                kept += 1
+                polys = [p for g in geoms for p in polygons(g)]
+            if not polys:
+                continue
+            if name == "bcpl":   # no fields: one feature per connected piece, numbered for the tap highlight
+                parts = [{**props, "n": i + 1} for i in range(len(polys))]
+                geo = [{"type": "Polygon", "coordinates": p} for p in polys]
+            else:
+                parts = [props]
+                geo = [{"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}]
+            for pr, g in zip(parts, geo):
+                f.write(json.dumps(feature(name, pr, g), separators=(",", ":")) + "\n")
+                n_out += 1
+    if kept:
+        print(f"::warning::map data: {kept} {name} group(s) couldn't be merged; their pieces are tiled as they were")
+    tmp_in.unlink()
+    tmp_out.unlink()
+    return dst, len(feats), n_out
 
 
 def tile_xy(z, lat, lon):
@@ -440,6 +534,12 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
         print(f"parcel tiles: {n} parcels in the check tile (need {PARCEL_PROBE[3]})")
         if n < PARCEL_PROBE[3]:
             raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
+    # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
+    layers = dict(layers)
+    for name in DISSOLVE:
+        if name in layers and layers[name].stat().st_size:
+            layers[name], n_in, n_out = dissolve(name, layers[name], work)
+            print(f"land merge: {name} {n_in} pieces -> {n_out} features")
     land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
     if land:
         # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).

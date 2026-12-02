@@ -1258,6 +1258,80 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: easeLine / closedCard / dnrCard tests failed: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
 
+# mb11: land merged by property before tiling (QA M6/M10). A merged feature never mixes access codes (EASE_USE_CODE,
+# TRANS_TYPE_CODE) or any other property; the GDAL step only sees group numbers, and its failure keeps the pieces.
+_dg = map_data.dissolve_groups([
+    {"properties": {"code": "A", "ease": "1111", "tt": 1, "name": "X"}, "geometry": {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}},
+    {"properties": {"code": "A", "ease": "1111", "tt": 1, "name": "X"}, "geometry": {"type": "Polygon", "coordinates": [[[1, 0], [2, 0], [2, 1], [1, 0]]]}},
+    {"properties": {"code": "A", "ease": "1122", "tt": 1, "name": "X"}, "geometry": {"type": "Polygon", "coordinates": [[[2, 0], [3, 0], [3, 1], [2, 0]]]}},
+    {"properties": {"code": "A", "ease": "1111", "tt": 2, "name": "X"}, "geometry": {"type": "Polygon", "coordinates": [[[3, 0], [4, 0], [4, 1], [3, 0]]]}},
+    {"properties": {"code": "A", "ease": "1111", "tt": 1, "name": "X", "adm": None}, "geometry": {"type": "Polygon", "coordinates": [[[4, 0], [5, 0], [5, 1], [4, 0]]]}}])
+check([(p["ease"], p["tt"], len(g)) for p, g in _dg] == [("1111", 1, 3), ("1122", 1, 1), ("1111", 2, 1)],
+      f"map_data.dissolve_groups: merge only pieces with every property equal (never mixed access codes): {[(p, len(g)) for p, g in _dg]}")
+check(set(map_data.DISSOLVE) == {"dnr", "cfl", "bcpl", "fed", "vpa"} and "closed" not in map_data.DISSOLVE,
+      "map_data.py: DNR, county forest, BCPL, federal and VPA land are merged by property before tiling")
+_bsrc = _mdsrc[_mdsrc.index("def build("):]
+check("dissolve(name, layers[name], work)" in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
+      "map_data.build: land layers are merged (dissolve) before the land tippecanoe run")
+
+
+def _fake_dissolve(name, feats, fail=False):
+    saved = map_data.run
+    tmp = Path(_tf.mkdtemp())
+
+    def run(cmd, quiet=False):
+        if fail:
+            raise map_data.Fail("ogr2ogr failed (exit 1)")
+        src, dst, by = Path(cmd[-1]), Path(cmd[-2]), {}
+        check("GROUP BY gid" in cmd[cmd.index("-sql") + 1] and "ST_Union" in cmd[cmd.index("-sql") + 1], "map_data.dissolve: union by group number")
+        for line in src.read_text(encoding="utf-8").splitlines():
+            ft = json.loads(line)
+            check(set(ft["properties"]) == {"gid"}, "map_data.dissolve: GDAL sees only the group number")
+            by.setdefault(ft["properties"]["gid"], []).append(ft["geometry"]["coordinates"])
+        dst.write_text("".join(json.dumps({"type": "Feature", "properties": {"gid": g},
+                                           "geometry": {"type": "MultiPolygon", "coordinates": c}}) + "\n" for g, c in by.items()))
+    src = tmp / f"{name}.raw"
+    src.write_text("".join(json.dumps(f) + "\n" for f in feats), encoding="utf-8")
+    map_data.run = run
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            f, n_in, n_out = map_data.dissolve(name, src, tmp)
+    finally:
+        map_data.run = saved
+    return f == src, [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()], n_in, n_out
+
+
+_sq = lambda x: {"type": "Polygon", "coordinates": [[[x, 0], [x + 1, 0], [x + 1, 1], [x, 0]]]}
+_fd = [{"type": "Feature", "properties": {"code": "A", "ease": e, "tt": t}, "geometry": _sq(i)} for i, (e, t) in enumerate([("1111", 1), ("1111", 1), ("1122", 1), ("1111", 2)])]
+_same, _o, _ni, _no = _fake_dissolve("dnr", _fd)
+check(not _same and _ni == 4 and _no == 3 and sorted((f["properties"]["ease"], f["properties"]["tt"]) for f in _o) == [("1111", 1), ("1111", 2), ("1122", 1)]
+      and all("gid" not in f["properties"] for f in _o) and len(_o[0]["geometry"]["coordinates"]) == 2,
+      "map_data.dissolve: one feature per property + access codes, original properties kept")
+_same, _o, _, _ = _fake_dissolve("bcpl", [{"type": "Feature", "properties": {}, "geometry": _sq(i)} for i in range(3)])
+check(not _same and [f["properties"].get("n") for f in _o] == [1, 2, 3] and all(f["geometry"]["type"] == "Polygon" for f in _o),
+      "map_data.dissolve: BCPL (no fields) split into numbered pieces (n) for the tap highlight")
+_same, _o, _ni, _no = _fake_dissolve("dnr", _fd, fail=True)
+check(_same and _ni == _no == 4, "map_data.dissolve: a GDAL failure tiles the pieces unmerged (never drops land, never fails the build)")
+# mb11: zooms (QA M9/M12), highlight, public owner (M11), night roads / water edges.
+check(map_data.LAND_ZOOMS[0] <= 7 and map_data.PARCEL_ZOOMS[0] <= 10 and "if(map.getZoom()<PZ-.95)map.jumpTo({zoom:PZ-.95});" in mp_src,
+      "map: land tiles from z7 (minZoom 7.5), parcels from z10, the map opens within one + of property lines")
+check("bcpl:['bcpl','n',null]" in mp_src and "h.bcpl=bc[0].n" in mp_src and "'line-color':C.hlp" in mp_src
+      and "k==='parcel'?{'line-color':C.hl" in mp_src,
+      "map page: BCPL gets a tap outline; the property outline uses hlp, not the tapped parcel's color")
+check("${esc(publicOwner(cls)||ownerOf(pid))}" in mp_src and "state:'State of Wisconsin'" in mp_src and "fed:'United States'" in mp_src
+      and "cfl:'Public land'" in mp_src and "COUNTY+' County'" in mp_src,
+      "map page: public parcels (state / county / federal / county forest) name the public owner instead of 'Private' (QA M11)")
+check("{id:'water-edge',type:'line',source:'base'" in mp_src and "'line-color':C.waterEdge" in mp_src,
+      "map page: water polygons get an edge line (night contrast)")
+if _co:
+    for mode, body in (("day", _co.group(1)), ("night", _co.group(2))):
+        c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
+        check("hlp" in c and c["hlp"] != c["hl"] and ratio(c["hlp"], c["earth"]) >= 3, f"map {mode}: property highlight (hlp) must differ from hl and be >= 3:1")
+        if mode == "night":
+            for k in ("road", "path", "waterEdge", "hl"):
+                for bg in ("earth", "forest"):
+                    check(ratio(c[k], c[bg]) >= 3, f"map night: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 3")
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
