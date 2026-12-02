@@ -84,6 +84,12 @@ DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa")
 # Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
 # outline has no slivers inside it. Outer corners are kept.
 DISSOLVE_CLOSE = 1e-5
+# Layers clipped to the built county before tiling (QA mb13): the closed-area hatch drew around Meadow Valley and the
+# Buffalo River trail outside Jackson, where a tap says "Outside the pilot". Clipped to the county outline in
+# data/wi-counties.json (~100 m simplified) grown by CLIP_PAD degrees (~300-450 m), so a closed area just inside the
+# true border is never cut off (missing a closed area is worse than a sliver of hatch past the line).
+CLIP = ("closed",)
+CLIP_PAD = 0.004
 # Sanity check after tiling (count-only log): the z15 tile over downtown Black River Falls must hold at least this many parcels.
 PARCEL_PROBE = (15, 44.295, -90.852, 200)
 
@@ -320,6 +326,107 @@ def dissolve(name, src, work):
     return dst, len(feats), n_out
 
 
+def county_rings(name, path=None):
+    """Pure (reads data/wi-counties.json): the county's outline rings as closed [(lon, lat), ...] lists (~100 m
+    simplified). Raises Fail if the county is missing."""
+    d = json.loads((path or ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    arcs = []
+    for a in d["arcs"]:
+        x, y, p = a[0], a[1], [(a[0], a[1])]
+        for i in range(2, len(a), 2):
+            x, y = x + a[i], y + a[i + 1]
+            p.append((x, y))
+        arcs.append([(u / 1e3, v / 1e3) for u, v in p])
+    c = next((c for c in d["counties"] if c[0].lower() == name.lower()), None)
+    if not c:
+        raise Fail("county outline not found in data/wi-counties.json")
+    out = []
+    for ring in c[1]:
+        pts = []
+        for j, i in enumerate(ring):
+            s = arcs[~i][::-1] if i < 0 else arcs[i]
+            pts += s[1:] if j else s
+        if pts[0] != pts[-1]:
+            pts.append(pts[0])
+        out.append(pts)
+    return out
+
+
+def county_wkt(rings):
+    """Pure: the rings as a WKT MULTIPOLYGON, every ring its own polygon (a hole would be filled in: over-inclusive,
+    the safe side for clipping)."""
+    return "MULTIPOLYGON(" + ",".join("((" + ",".join(f"{x:.3f} {y:.3f}" for x, y in r) + "))" for r in rings) + ")"
+
+
+def touches(geom, rings):
+    """Pure: True if any vertex of the GeoJSON polygon geometry lies inside the county rings (even-odd)."""
+    for poly in polygons(geom):
+        for ring in poly:
+            for pt in ring:
+                lng, lat = pt[0], pt[1]
+                for P in rings:
+                    c, j = False, len(P) - 1
+                    for i in range(len(P)):
+                        (xi, yi), (xj, yj) = P[i], P[j]
+                        if (yi > lat) != (yj > lat) and lng < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+                            c = not c
+                        j = i
+                    if c:
+                        return True
+    return False
+
+
+def clip(name, src, work, rings):
+    """Clips one layer to the county outline (rings) grown by CLIP_PAD, with ogr2ogr (SQLite dialect + SpatiaLite). Like
+    dissolve(), the properties never go through GDAL (each feature gets a number). Pieces left with no area are dropped,
+    unless a vertex of the original lies inside the county (GEOS gave up on a bad shape): those are kept whole, since a
+    missing closed area is worse than extra hatch. Any GDAL failure keeps the layer unclipped (with a warning).
+    Returns (file to tile, features in, features out)."""
+    feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not feats:
+        return src, 0, 0
+    tmp_in, tmp_out, dst = work / f"clip-{name}-in.geojsonl", work / f"clip-{name}-out.geojsonl", work / f"{name}-clipped.geojson"
+    with open(tmp_in, "w", encoding="utf-8") as f:
+        for gid, ft in enumerate(feats):
+            f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": ft.get("geometry")},
+                               separators=(",", ":")) + "\n")
+    wkt = county_wkt(rings)
+    sql = (f"SELECT ST_Intersection(geometry, SetSRID(ST_Buffer(GeomFromText('{wkt}'), {CLIP_PAD}), ST_SRID(geometry))) "
+           f'AS geometry, gid FROM "{tmp_in.stem}"')
+    try:
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
+             str(tmp_out), str(tmp_in)])
+        cut = {}
+        for line in tmp_out.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if line:
+                ft = json.loads(line)
+                gid = (ft.get("properties") or {}).get("gid")
+                if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut:
+                    raise Fail(f"clip {name}: unexpected feature in the clipped output")
+                cut[gid] = polygons(ft.get("geometry"))
+    except Exception as e:
+        print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
+        return src, len(feats), len(feats)
+    n_out, kept = 0, 0
+    with open(dst, "w", encoding="utf-8") as f:
+        for gid, ft in enumerate(feats):
+            polys = cut.get(gid)
+            if not polys and touches(ft.get("geometry"), rings):
+                kept += 1
+                polys = polygons(ft.get("geometry"))
+            if not polys:
+                continue
+            g = {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}
+            f.write(json.dumps(feature(name, ft.get("properties") or {}, g), separators=(",", ":")) + "\n")
+            n_out += 1
+    if kept:
+        print(f"::warning::map data: {kept} {name} feature(s) inside the county couldn't be clipped; tiled whole")
+    tmp_in.unlink()
+    tmp_out.unlink()
+    return dst, len(feats), n_out
+
+
 def tile_xy(z, lat, lon):
     import math
     return int((lon + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** z)
@@ -540,6 +647,12 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
         if name in layers and layers[name].stat().st_size:
             layers[name], n_in, n_out = dissolve(name, layers[name], work)
             print(f"land merge: {name} {n_in} pieces -> {n_out} features")
+    # Clip the closed / restricted areas to the county (CLIP), so their hatch stops where the land data stops.
+    rings = county_rings(cfg["name"])
+    for name in CLIP:
+        if name in layers and layers[name].stat().st_size:
+            layers[name], n_in, n_out = clip(name, layers[name], work, rings)
+            print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
     land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
     if land:
         # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).

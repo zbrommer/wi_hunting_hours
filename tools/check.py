@@ -1420,6 +1420,47 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: mb12 closed-area / owner / county tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
+# mb13 (QA MB4): below PZ a tap within EDGE_KM of a covered county's border gets "Zoom in closer", not "Outside the pilot"
+# (the ~100 m simplified border misses taps just inside the Jackson/Monroe line).
+check("&&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){" in _lh and "const EDGE_KM=.3;" in mp_src,
+      "map page: below PZ a tap near a covered county's border reads 'Zoom in closer', not 'Outside the pilot' (QA MB4)")
+if node:
+    _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
+    _js = (re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + mp_src[_c0:_c1] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+t('no cover',coverKm(44.14970,-90.92153)===Infinity);
+COVER=new Set(['Jackson']);
+// QA MB4 repro points on the Jackson/Monroe line (inside Jackson, read Outside at z9.5).
+for(const [la,ln] of [[44.14970,-90.92153],[44.12915,-90.97360]])t('edge '+la+','+ln,coverKm(la,ln)<=EDGE_KM);
+// Well inside Jackson (the county test handles those) and well outside: never near the edge.
+for(const [la,ln] of [[44.3,-90.85],[44.30,-91.40],[44.06,-90.15],[44.24,-90.25],[44.55,-91.39],[43.07,-89.4]])t('far '+la+','+ln,coverKm(la,ln)>1);
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mb13.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: mb13 county-edge tests failed (QA MB4): {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# mb13: the closed-area layer is clipped to the built county (+ CLIP_PAD) before tiling, so its hatch doesn't draw where a
+# tap says "Outside the pilot" (Meadow Valley, Buffalo River trail). Pieces GEOS drops but that touch the county stay whole.
+_md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+check("closed" in map_data.CLIP and 0.002 <= map_data.CLIP_PAD <= 0.006
+      and "clip(name, layers[name], work, rings)" in _md and _md.index("for name in CLIP:") < _md.index('run(["tippecanoe", "-o", str(land_mb)'),
+      "map_data.py: clip the closed / restricted areas to the county (CLIP, CLIP_PAD ~300-450 m) before tiling")
+_jr = map_data.county_rings("Jackson")
+_wkt = map_data.county_wkt(_jr)
+check(len(_jr) >= 1 and all(r[0] == r[-1] and len(r) > 10 for r in _jr) and _wkt.startswith("MULTIPOLYGON(((") and _wkt.endswith(")))"),
+      "map_data.county_rings / county_wkt: Jackson's outline as closed rings / a MULTIPOLYGON")
+_sq = lambda lat, lng, d=0.01: {"type": "Polygon", "coordinates": [[[lng - d, lat - d], [lng + d, lat - d], [lng + d, lat + d], [lng - d, lat + d], [lng - d, lat - d]]]}
+check(map_data.touches(_sq(44.3, -90.85), _jr) and not map_data.touches(_sq(44.24, -90.25), _jr)
+      and not map_data.touches(_sq(44.55, -91.39), _jr) and not map_data.touches(None, _jr),
+      "map_data.touches: a closed area inside Jackson touches it; Meadow Valley (44.24,-90.25) and the Buffalo River trail (44.55,-91.39) don't")
+try:
+    map_data.county_rings("Nowhere")
+    check(False, "map_data.county_rings must fail for an unknown county")
+except map_data.Fail:
+    pass
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:

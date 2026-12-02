@@ -208,6 +208,14 @@ function countyAt(lat,lng){if(!CO)CO=COUNTIES.c.map(([n,rings])=>{const R=rings.
     for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const [xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
     if(c)return n}
   return ''}
+// km from a spot to the nearest border of a covered county (Infinity if none). Below PZ a tap within EDGE_KM of that border
+// gets "Zoom in closer", not "Outside": the ~100 m simplified border can put a spot just inside the county outside (QA MB4).
+const EDGE_KM=.3;
+function coverKm(lat,lng){countyAt(lat,lng);const kx=111.32*Math.cos(lat*Math.PI/180),ky=110.57,m=.01;let d=Infinity;
+  for(const [n,R,b] of CO){if(!COVER.has(n)||lng<b[0]-m||lng>b[1]+m||lat<b[2]-m||lat>b[3]+m)continue;
+    for(const P of R)for(let i=1;i<P.length;i++){const ax=(P[i-1][0]-lng)*kx,ay=(P[i-1][1]-lat)*ky,dx=(P[i][0]-lng)*kx-ax,dy=(P[i][1]-lat)*ky-ay,L=dx*dx+dy*dy,
+      t=L?Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)):0;d=Math.min(d,Math.hypot(ax+t*dx,ay+t*dy))}}
+  return d}
 // Area line (AREALINE is [lon, lat] west to east) and zone lines 88-92° W across Wisconsin, as one GeoJSON source.
 const LINES={type:'FeatureCollection',features:[{type:'Feature',properties:{k:'area'},geometry:{type:'LineString',coordinates:AREALINE}},
   ...[88,89,90,91,92].map(w=>({type:'Feature',properties:{k:'zone'},geometry:{type:'LineString',coordinates:[[-w,42.4],[-w,47.2]]}})),
@@ -384,7 +392,9 @@ function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&m
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
-  if(!COVER.has(countyAt(lat,lng))&&!(map.getZoom()>=PZ&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length)){
+  // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
+  if(!COVER.has(countyAt(lat,lng))&&!(map.getZoom()>=PZ&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length)
+    &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml()}
   if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>`}
   const p=map.project([lng,lat]),got=map.queryRenderedFeatures(p,{layers:HIT}),
