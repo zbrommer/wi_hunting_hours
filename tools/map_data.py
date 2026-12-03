@@ -154,9 +154,10 @@ def land_class(aux):
 # Whole owner values some counties use instead of a name (V12 statewide counts, mbC1 design section 3): no name ("Private").
 NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDACTED"}
 # Not a name either (map-data Gate 1, Dec 3 2026, Monroe / Milwaukee / Dane; Jackson has 3): the word UNKNOWN anywhere
-# ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and values starting with the word SEE. Some of those may be
-# real surnames; they're hidden on purpose anyway (privacy review, Dec 3 2026): the rule stays.
-NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(\s|$)", re.I)
+# ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and values starting with the word SEE ("SEE 081-...",
+# "SEE:", "SEE-"; not SEELEY). Some of those may be real surnames; they're hidden on purpose anyway (privacy review,
+# Dec 3 2026): the rule stays. Same rule in REDACTED (verify_names).
+NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE\b", re.I)
 
 
 def no_name(x):
@@ -166,8 +167,8 @@ def no_name(x):
 
 def owner(n1, n2):
     """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field), UNKNOWN as a
-    word (or a value starting with it), "SEE ..." or a whole value in NO_NAME (a second name that is one of those is
-    dropped)."""
+    word (or a value starting with it), a value starting with the word SEE ("SEE ...", "SEE:", "SEE-") or a whole value
+    in NO_NAME (a second name that is one of those is dropped)."""
     a, b = " ".join((n1 or "").split()), " ".join((n2 or "").split())
     if no_name(a) or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
         return None
@@ -230,7 +231,7 @@ def names_bytes(names):
     return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(\s|$)|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE\b|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
 
 
 def verify_names(b, rows, county, supp):

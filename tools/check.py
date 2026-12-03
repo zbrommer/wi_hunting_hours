@@ -2423,9 +2423,10 @@ def check_mbc1_counties():
     pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
     check({f: c["name"] for f, c in cos.items()} == pilot,
           f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
-    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053", "081", "125", "051"],
+    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053", "081", "079", "025", "125", "051"],
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2, one matrix job each); names for "
-          "Jackson, Monroe, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026): a county joins names in its own PR after its names dry run (county-rollout)")
+          "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
+          "joins names in its own PR after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
@@ -2836,7 +2837,7 @@ def check_mbc1b_matrix():
           and all(re.search(r"names dry run: PASS\. \d+ parcels", singles[f]) for f in singles),
           f"map_data (mbC1b-2): several counties -> the assemble log has totals only (names, dry run, ownership), equal to "
           f"the single-county sums; per-county count lines: {per[:3]}")
-    # Names published for Jackson only, Monroe built without names (today's config shape): still no per-county count.
+    # Names published for one county, the other built without names (like Kenosha today): still no per-county count.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
     check(st == ["map_status=ok"] and "names files: published for 1 county," in lg
           and "names files: not published for 1 county (not in NAMES_COUNTIES)" in lg and "would show a name" not in lg
@@ -4182,17 +4183,20 @@ def check_names6():
     import contextlib, io, types
     sys.path.insert(0, str(ROOT / "tools"))
     import mapdata_s3 as ms
-    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and values starting with the word SEE (name 1 -> Private,
-    # name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership check's rule).
+    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and values starting with the word SEE, also "SEE:" /
+    # "SEE-" (^SEE; name 1 -> Private, name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership
+    # check's rule). Hidden on purpose even though some may be real surnames (privacy review, Dec 3 2026).
     for v in ("SMITH UNKNOWN HEIRS", "Jones, Unknown", "UNKNOWN", "OWNER UNKNOWN", "UNKNOWN-POND", "ESTATE OF UNKNOWN",
-              "SEE 081-0001-0000", "See attached list", "SEE", "SEE  ABOVE"):
+              "SEE 081-0001-0000", "See attached list", "SEE", "SEE  ABOVE", "SEE: 079-1234", "SEE:079-1234", "SEE-ABOVE",
+              "SEE - DOC 123", "see: attached"):
         n = " ".join(v.split())
         check(map_data.owner(v, "") is None and map_data.owner(v, "SMITH JANE") is None and map_data.REDACTED.search(n)
               and map_data.owner("SMITH JANE", v) == ["SMITH JANE"],
               f"map_data.owner / verify_names: {v!r} is no name (Private), and dropped as a second name")
-    for v in ("SEELEY JOHN", "SEEBACH FARMS LLC", "OVERSEE LLC", "KNOWN JOHN", "SMITH JOHN & JANE"):
-        check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v),
-              f"map_data.owner: {v!r} stays a name (only the word UNKNOWN and a leading SEE are dropped)")
+    for v in ("SEELEY JOHN", "SEELEY", "SEEBACH FARMS LLC", "OVERSEE LLC", "OVERSEE: LLC", "KNOWN JOHN", "SMITH JOHN & JANE"):
+        check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v)
+              and map_data.owner("SMITH JANE", v) == ["SMITH JANE", v],
+              f"map_data.owner / verify_names: {v!r} stays a name (only the word UNKNOWN and a value starting with the word SEE are dropped)")
     rows = [("081A1", map_data.owner("SMITH UNKNOWN HEIRS", "")), ("081A2", map_data.owner("SEE 081A3", "")),
             ("081A3", map_data.owner("ALPHA OWNER", "SEE 081A2")), ("081A4", map_data.owner("BRAVO OWNER", ""))]
     names, st = map_data.plan(rows, "MONROE", _s([]), True)
