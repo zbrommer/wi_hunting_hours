@@ -482,7 +482,7 @@ def ownership(parcel, groups, work, parcels, obase=0):
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m for i in ix})
-    return dst, pts, sum(1 for g, (pid, _) in zip(geoms, parcels) if g and pid), o - obase, n_pt
+    return dst, pts, sum(1 for g in geoms if g), o - obase, n_pt   # parcels incl. no-ID ones (counted as private)
 
 
 def _sdist(x, y, poly):

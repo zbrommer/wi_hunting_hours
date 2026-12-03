@@ -1660,6 +1660,16 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No discharge of firearms or bows within 1 km of the dam'},'restricted',GEN],
   [{entry:'Y',rest:'No hunting within 1/4-mile of the dam'},'no',''],[{entry:'Y',rest:'No hunting within 1/2 of a mile'},'no',''],
   [{entry:'Y',rest:'No hunting 9/1/2026 through 11/30/2026'},'restricted',TL],
+  // PR 31 review 2: comma lists of weapons are one ban; a lone date (order / adoption / since) isn't a time limit.
+  [{entry:'Y',rest:'No discharge of firearms, bows or crossbows permitted'},'no','No hunting here. Closed to hunting.'],
+  [{entry:'Y',rest:'No discharge of firearms, bows, or crossbows permitted'},'no',''],
+  [{entry:'Y',rest:'No discharge of firearms, bows or crossbows permitted except by permit'},'restricted',GEN],
+  [{entry:'Y',rest:'No firearms, dogs allowed'},'other',''],[{entry:'Y',rest:'No dogs, bow hunting allowed'},'restricted',GEN],
+  [{entry:'Y',rest:'Closed to hunting per order dated 5/1/2020'},'no',''],[{entry:'Y',rest:'No hunting (Ord. 12/3/1998)'},'no',''],
+  [{entry:'Y',rest:'Closed to hunting since Dec 5, 1998'},'no',''],[{entry:'Y',rest:'No hunting per NR 45.06 adopted Jan 1 2001'},'no',''],
+  [{entry:'Y',rest:'No hunting effective 9/1/2020'},'no',''],[{entry:'Y',rest:'Closed to hunting Sept 1'},'no',''],
+  [{entry:'Y',rest:'Closed to hunting from Sept 1 to Nov 30'},'restricted',TL],[{entry:'Y',rest:'No hunting until Nov 30'},'restricted',TL],
+  [{entry:'Y',rest:'Closed to hunting Sept 1 – Nov 30 (order dated 5/1/2020)'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting at Mt. Hope Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting at St. Croix during the waterfowl season'},'restricted',TL],
   // word boundaries: words that only contain an exception word are not exceptions
   [{entry:'Y',rest:'No discharge of firearms or bows; onlyx unlessy exceptional reseasoned'},'no',''],
@@ -2027,7 +2037,7 @@ _npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p el
 _nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
 _nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
 shutil.rmtree(_nt, ignore_errors=True)
-check(len(_nl) == 2 and _nout == 2 and _nin == 2,
+check(len(_nl) == 2 and _nout == 2 and _nin == 3,
       f"map_data.ownership: a parcel with no ID gets no ownership shape (drawn once, by parcel-line): {len(_nl)} shapes, {_nin} parcels")
 _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
 check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|NOT AVAILABLE|053F0[3-7]|DEEDED", _otxt),
