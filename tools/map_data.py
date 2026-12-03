@@ -1415,6 +1415,12 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
 FRAG_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\.pmtiles|fragment\.json")
 
 
+def run_tag():
+    """This run attempt, "<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>" ("local-1" outside Actions). A fragment records it, and the
+    assemble job refuses a fragment from another attempt: its names may predate this attempt's removal list."""
+    return f"{os.environ.get('GITHUB_RUN_ID') or 'local'}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
+
+
 def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
     """Matrix job: build one county into frag/ for the assemble job. Never raises for a county failure (the fragment then
     says failed and the assemble job keeps the county's last good map data). Removal-list problems go into the fragment
@@ -1431,7 +1437,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
     else:
         results, errs, dry_errs = build_parts(a, [cfg], names_fips, frag, work, supp, names_live, multi)
     r = results[0]
-    fr = {"v": 1, "fips": cfg["fips"], "name": cfg["name"], "failed": bool(r.get("failed")),
+    fr = {"v": 1, "run": run_tag(), "fips": cfg["fips"], "name": cfg["name"], "failed": bool(r.get("failed")),
           "list": list_state(a, supp, errs, results), "dry_errs": sorted(set(dry_errs)),
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
@@ -1444,6 +1450,8 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
             if r["own"] and r["own"].exists():
                 shutil.move(str(r["own"]), str(frag / "own.pmtiles"))
         r["names_b"] = None
+    # The exact files this attempt wrote: the assemble job refuses a fragment folder with anything else in it.
+    fr["files"] = sorted(p.name for p in frag.iterdir() if p.name != "fragment.json")
     write_json(frag / "fragment.json", fr)
     # No file count: a county whose names were withheld has fewer files, and its public log must read like the others.
     print(f"fragment: {'build failed (the assemble job keeps the last good map data)' if fr['failed'] else 'built'}")
@@ -1456,8 +1464,10 @@ def _read_one(d, cfg, out):
     fr = json.loads((fd / "fragment.json").read_text(encoding="utf-8"))
     base, ov = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles"
     allowed = {"fragment.json", "ids.json", "names.json", "own.pmtiles", base, ov}
-    if not isinstance(fr, dict) or fr.get("v") != 1 or fr.get("fips") != fips or not isinstance(fr.get("list"), dict) \
-            or any(p.name not in allowed for p in fd.iterdir()):
+    if not isinstance(fr, dict) or fr.get("v") != 1 or fr.get("run") != run_tag() or fr.get("fips") != fips \
+            or not isinstance(fr.get("list"), dict) \
+            or any(p.name not in allowed for p in fd.iterdir()) or not isinstance(fr.get("files"), list) \
+            or sorted(p.name for p in fd.iterdir() if p.name != "fragment.json") != sorted(fr["files"]):
         raise Fail("a county fragment is malformed")
     lst, dry, dry_errs = fr["list"], fr.get("dry"), [str(x) for x in fr.get("dry_errs") or []]
     if fr.get("failed"):

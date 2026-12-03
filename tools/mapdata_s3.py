@@ -239,10 +239,17 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
 RUNS = "build/runs/"
 
 
-def run_prefix(run_id):
-    if not re.fullmatch(r"\d{1,20}", str(run_id or "")):
-        raise Fail("GITHUB_RUN_ID must be set (digits) to name the fragment folder")
-    return f"{RUNS}{run_id}/"
+def run_tag():
+    """This run attempt: "<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>" (map_data.run_tag(), also written into fragment.json)."""
+    return map_data.run_tag()
+
+
+def run_prefix(tag):
+    """build/runs/<run id>-<attempt>/: every attempt has its own folder, so a re-run never pulls an earlier attempt's
+    fragment (whose names may predate the current removal list)."""
+    if not re.fullmatch(r"\d{1,20}-\d{1,4}", str(tag or "")):
+        raise Fail("GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be set (digits) to name the fragment folder")
+    return f"{RUNS}{tag}/"
 
 
 def push_fragment(frag, fips, run_id, bucket, run=_run):
@@ -289,19 +296,30 @@ def pull_fragments(dest, fipss, run_id, bucket, run=_run):
     return got
 
 
-def sweep_build(bucket, run_id, run=_run):
-    """Delete this run's fragments and any an earlier (cancelled) run left behind: every object under build/runs/<id>/
-    with id <= this run's id. A later run's fragments are never touched."""
-    run_prefix(run_id)
+def sweep_build(bucket, tag, run=_run):
+    """Delete every attempt's fragments of this run and any an earlier (cancelled) run left behind: every object under
+    build/runs/<id>-<attempt>/ with id <= this run's id (and anything else malformed under build/runs/). A later run's
+    fragments are never touched. Prints counts only; raises if anything it should delete is left."""
+    run_id = int(run_prefix(tag)[len(RUNS):].split("-")[0])
     r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", RUNS, "--output", "json"], run)
-    keys = []
+    keys, later = [], 0
     for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
-        rid = o["Key"][len(RUNS):].split("/")[0] if o["Key"].startswith(RUNS) else ""
-        if rid.isdigit() and int(rid) <= int(run_id):
+        if not o["Key"].startswith(RUNS):
+            continue
+        m = re.fullmatch(r"(\d+)-\d+", o["Key"][len(RUNS):].split("/")[0])
+        if m and int(m.group(1)) > run_id:
+            later += 1
+        else:
             keys.append(o["Key"])
+    left = 0
     for k in keys:
-        aws(["s3api", "delete-object", "--bucket", bucket, "--key", k], run)
-    print("build prefix cleaned")   # no count: it would tell how many counties had a names file
+        try:
+            aws(["s3api", "delete-object", "--bucket", bucket, "--key", k], run)
+        except Fail:
+            left += 1
+    print(f"build prefix: {len(keys) - left} fragment files deleted, {left} left; {later} of later runs not touched")
+    if left:
+        raise Fail(f"{left} fragment files could not be deleted from the build prefix")
 
 
 def main(argv=None):
@@ -315,7 +333,7 @@ def main(argv=None):
     ap.add_argument("--sweep-build", action="store_true")   # assemble job, at the end: delete build/runs/
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
-    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    run_id = run_tag()
     try:
         if a.push_fragment or a.pull_fragments or a.sweep_build:
             if not bucket:

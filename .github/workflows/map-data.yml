@@ -56,6 +56,9 @@ on:
       s3:
         description: Outcome of the map data publish to S3 (success, failure or skipped).
         value: ${{ jobs.assemble.outputs.s3 }}
+      sweep:
+        description: Outcome of deleting this run's county fragments from the private build prefix (success, failure or skipped).
+        value: ${{ jobs.assemble.outputs.sweep }}
 
 permissions:
   contents: read
@@ -101,14 +104,16 @@ jobs:
       ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
       FIPS: ${{ matrix.fips }}
     steps:
       # Without the map data host there's nowhere to send the county's build: skip it (say so) instead of building for nothing.
       - name: Map data host configured?
         id: host
         run: |
-          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
-          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::warning::map data: the MAPDATA_ROLE_ARN / SITE_BUCKET secrets aren't set: this county isn't built"; fi
+          # The same three secrets the assemble job needs, so a county never uploads a fragment that nothing sweeps.
+          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -n "$SITE_DISTRIBUTION_ID" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::warning::map data: the MAPDATA_ROLE_ARN / SITE_BUCKET / SITE_DISTRIBUTION_ID secrets aren't set: this county isn't built"; fi
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
@@ -202,12 +207,14 @@ jobs:
 
       - name: Fragment upload possible?
         id: gate
+        env:
+          HOST: ${{ steps.host.outputs.ready }}
         run: |
-          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -d "$RUNNER_TEMP/frag" ]; then
+          if [ "$HOST" = "true" ] && [ -d "$RUNNER_TEMP/frag" ]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::map data: no fragment upload (no fragment, or the MAPDATA_ROLE_ARN / SITE_BUCKET secrets aren't set); the assemble job keeps this county's last good map data"
+            echo "::warning::map data: no fragment upload (no fragment, or the map data host secrets aren't set); the assemble job keeps this county's last good map data"
           fi
       - if: steps.gate.outputs.ready == 'true'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -236,6 +243,7 @@ jobs:
       map_status: ${{ steps.map.outputs.map_status }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
       s3: ${{ steps.s3.outcome }}
+      sweep: ${{ steps.sweep.outcome }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -324,7 +332,8 @@ jobs:
         run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}"
       - if: always() && steps.gate.outputs.ready == 'true'
         name: Delete this run's fragments from the build prefix (counts only)
-        continue-on-error: true
+        id: sweep
+        continue-on-error: true   # reported by pages.yml map-alert ("build fragments not deleted")
         run: python3 tools/mapdata_s3.py --sweep-build
       - name: Delete the full map data
         if: always()
