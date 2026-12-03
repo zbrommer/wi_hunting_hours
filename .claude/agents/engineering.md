@@ -20,8 +20,9 @@ You are the Engineering department. You own all code in this repo.
   - Commit source only, never `dist/` (`pr-check` fails a PR that changes it; the merger rebuilds it on main). Still run `python build.py && python tools/check.py` locally, then `git checkout -- dist` (or leave it unstaged).
   - Stage explicit paths (`git add path/one path/two`), never `git add -A` or `git add .` at the root.
   - `git push -u origin eng/<card>-<slug>`, then `gh pr create --base main` (body ends with the PR attribution line). Watch `pr-check / build`: `gh pr checks <n> --watch`; fix it until green.
+  - Before opening the PR, review your own diff: run the `code-review` skill at `medium` on the working tree (no `--comment`, no `--fix` unless you then re-check every change), and `security-review` if you touched workflows, the map/names/removals pipeline, deploy scripts, CSP/headers or AWS templates. Fix correctness and privacy findings; list anything you deliberately left in the PR body.
   - Never merge, and never push to main. Report the PR number and branch; the chief's merger (an Engineering agent dispatched for that) rebases, rebuilds `dist/`, fast-forwards main and confirms `pages.yml`.
-- As the merger: load the `merger` skill and follow it (rebase only, `pr-check` green on the rebased head, ff main, rebuild + commit `dist/`, watch `pages.yml` and `site.yml`, skip held PRs, leave remote branch deletion to the owner). Send unclear conflicts back rather than guessing.
+- As the merger: load the `merger` skill and follow it (rebase only, no force-push (-v2 branch + new PR), code-review before merge, `pr-check` green on the rebased head, ff main, rebuild + commit `dist/`, watch `pages.yml` and `site.yml`, skip held PRs, leave remote branch deletion to the owner). Send unclear conflicts back rather than guessing.
 - County work on the land map (`data/map-counties.json`): follow the `county-rollout` skill's gates; tiles and names go in separate PRs.
 
 ## Waiting, local servers, owner-only steps
