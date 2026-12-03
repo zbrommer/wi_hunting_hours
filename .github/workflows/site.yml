@@ -1,0 +1,101 @@
+# Deploys the site (dist/, never dist/map/data/) to the wi-site S3 bucket behind CloudFront (card H2; design in the
+# private Engineering notes, wi-aws-hosting.md §4). Until the DNS cutover this runs next to pages.yml (dual deploy):
+# GitHub Pages keeps serving wishootinghours.com and both targets get the same files.
+#
+# - build: build.py + check.py (same as pr-check), then the built dist/ (without map/data/) as artifact site-dist.
+#   No AWS rights in this job.
+# - deploy: assumes the wi-site-deploy role (OIDC; no environment:, the role trusts only the plain refs/heads/main
+#   subject) and runs tools/site_deploy.py: sha256 diff against the last deploy's state, per-file Content-Type and
+#   Cache-Control from one table, deletes removed files (never map/data/), one CloudFront invalidation, counts and
+#   site paths only in the log. Until the owner adds the SITE_* repo secrets (from the wi-site stack outputs) the job
+#   skips its steps and stays green with a notice.
+name: Deploy site to S3
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          pip install -r requirements.txt
+          python build.py
+      - name: Check
+        run: python tools/check.py
+      - name: Pack dist (no map data)
+        run: tar -C dist --exclude=./map/data -cf "$RUNNER_TEMP/site.tar" .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: site-dist
+          path: ${{ runner.temp }}/site.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the wi-site-deploy role (no environment: here, see above)
+    env:
+      ROLE: ${{ secrets.SITE_DEPLOY_ROLE_ARN }}
+      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+    steps:
+      - name: Secrets present?
+        id: gate
+        run: |
+          if [ -n "$ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -n "$SITE_DISTRIBUTION_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::S3 site deploy skipped: the SITE_DEPLOY_ROLE_ARN, SITE_BUCKET and SITE_DISTRIBUTION_ID secrets aren't set yet (wi-site stack not deployed). GitHub Pages still deploys."
+          fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: site-dist
+          path: ${{ runner.temp }}/site
+      - if: steps.gate.outputs.ready == 'true'
+        name: Unpack
+        run: |
+          mkdir -p "$RUNNER_TEMP/dist"
+          tar -C "$RUNNER_TEMP/dist" -xf "$RUNNER_TEMP/site/site.tar"
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.SITE_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Deploy to S3 + invalidate (counts and site paths only)
+        run: python3 tools/site_deploy.py --dist "$RUNNER_TEMP/dist"

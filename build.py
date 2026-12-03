@@ -10,7 +10,7 @@ import calendar, collections, datetime as dt, html, json, math, re, shutil, sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
-STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
+STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
           "icons/og.png", "robots.txt", "sitemap.xml"]
 SITE = "https://wishootinghours.com/"
 
