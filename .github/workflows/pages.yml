@@ -28,12 +28,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
+# No workflow-level concurrency (NA4): it would hold a whole new run, and so its names-off kill switch, until the previous
+# run's map build finished. Map builds still run one at a time through the job-level group on map.
 jobs:
   map:
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read     # map-data.yml's assemble job lists this run attempt's jobs (re-runs, mbC1b-2)
@@ -48,6 +49,50 @@ jobs:
       MAPDATA_ROLE_ARN: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+      NAMES_PUBLISH_ROLE_ARN: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+
+  # Names API kill switch (card NA4): on every push, manual run and weekly run while NAMES_LIVE isn't true, with no needs
+  # and no concurrency group (a pending job in a group can be cancelled by a newer one), so it never waits for a map
+  # build: control.json off (the lookup Lambda answers off within ~30 s), then every names/ object deleted and listed
+  # again (red if any remain). A publish of an older run can't undo it (run order + If-Match in tools/names_publish.py).
+  # Skips green with a notice while the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set, unless the repo
+  # variable NAMES_API is "configured": then empty secrets fail it (a removed secret can't silently skip the kill switch).
+  names-off:
+    if: vars.NAMES_LIVE != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the names publish role (no environment:)
+    env:
+      NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+      NAMES_API: ${{ vars.NAMES_API }}
+    steps:
+      - name: Names API configured?
+        id: gate
+        run: |
+          if [ -n "$NAMES_ROLE" ] && [ -n "$NAMES_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$NAMES_API" = "configured" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::error::names API: the repo variable NAMES_API is 'configured' but the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets are empty (removed or misspelled?): the names API kill switch did NOT run"
+            exit 1
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::names API: not set up (no NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets, NAMES_API variable unset): the names API kill switch did NOT run"; fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Names API off (counts only)
+        run: python3 tools/names_publish.py --off
 
   # The map data host is S3 + CloudFront (card mbC1b): map-data.yml's assemble job publishes every county there through
   # tools/mapdata_s3.py (continue-on-error, so the rest of the run still reports). This job only reports that publish:
@@ -55,7 +100,7 @@ jobs:
   # published and the names kill switch didn't run either); without the host secrets it only warns.
   map-s3:
     needs: map
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -96,8 +141,8 @@ jobs:
   # next run whose map data built normally and reached S3 (the only map host since H7). Also runs when the map job
   # itself failed (e.g. the site check), which publishes no new map data.
   map-alert:
-    needs: map
-    if: ${{ !cancelled() }}
+    needs: [map, names-off]
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -113,14 +158,34 @@ jobs:
       REFUSED: ${{ needs.map.outputs.refused }}
       PULL: ${{ needs.map.outputs.pull }}
       LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
+      NAMESOFF: ${{ needs.names-off.result }}
+      NSTAGE: ${{ needs.map.outputs.names_stage }}
+      NSWITCH: ${{ needs.map.outputs.names_switch }}
     steps:
       - run: |
           t="Map data build failing"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
                 --jq "map(select(.title == \"$t\")) | .[0].number // empty")
+          # Names API (NA4): the kill switch (pages.yml names-off, or names-publish --off) and the weekly stage / switch.
+          names=""
+          if { [ -n "$NAMESOFF" ] && [ "$NAMESOFF" != "success" ] && [ "$NAMESOFF" != "skipped" ]; } \
+             || { [ "${NSWITCH#off-}" != "$NSWITCH" ] && [ "$NSWITCH" != "off-success" ]; }; then
+            names="$names NAMES API KILL SWITCH INCOMPLETE: control.json may still be live or names objects remain in the names bucket (see the names-off / names-publish log). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md."
+          fi
+          case "$NSTAGE" in
+            failure) names="$names Names API stage failed: this run's owner names didn't reach the names bucket, so the names API still serves the previous run (it stops answering 8 days after that build). Re-run all jobs." ;;
+            not-run) names="$names Names API stage didn't run (the map data publish didn't succeed): the names API still serves the previous run." ;;
+            misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
+          esac
+          case "$NSWITCH" in
+            flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
+            *) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
+          esac
+          if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
-             && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ]; then
+             && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ] \
+             && [ -z "$names" ]; then
             echo "map data: ok"
             [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the map data built normally in $run"
             exit 0
@@ -148,6 +213,7 @@ jobs:
             missing) what="$what The bucket rule that deletes old build fragments (build/runs/, 2 days) is missing or disabled: fragments, which can hold owner names, stay until a fully built run sweeps them. Owner: restore the rule." ;;
             unverified) what="$what (The bucket's build/runs/ lifecycle rule couldn't be read; the role may lack s3:GetLifecycleConfiguration.)" ;;
           esac
+          [ -z "$names" ] || what="$what$names"
           if [ -n "$SIMULATED" ] && [ "$SIMULATED" != "none" ]; then what="DRY RUN (simulated $SIMULATED failure). $what"; fi
           body=$(printf '%s\n\nStatus: `%s`. Map job: %s. Map data to S3: %s. Fragment sweep: %s. Fragment download: %s. Lifecycle rule: %s. Last failing run: %s (updated %s UTC).\n\nThe hours site (site.yml) is never blocked by this. The run log has counts only; see tools/map_data.py. This issue closes itself on the next run whose map data builds normally.' \
             "$what" "${STATUS:-error}" "$MAPJOB" "${S3:-skipped}" "${SWEEP:-skipped}" "${PULL:-skipped}" "${LIFECYCLE:-not checked}" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
