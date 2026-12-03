@@ -267,8 +267,16 @@ def delete_keys(bucket, names, run, pause=time.sleep):
     return left
 
 
+def sensitive(n, names_live):
+    """Would this file, left on S3 after a failed delete, keep owner-derived data public? names-* / own-* always; with
+    names off also any ids-* being deleted (a names index lists who's hidden; the plan and the fallback only delete an
+    ids file that's no longer listed, or a names index; counting a stale all-parcels one too errs on the loud side)."""
+    return named(n) or (not names_live and n.startswith("ids-"))
+
+
 def emit_left(n):
-    """How many owner-names / ownership files a failed delete left on S3 (map-alert says so; never their names)."""
+    """How many owner-derived files (names / own, and with names off names indexes, see sensitive()) a failed delete
+    left on S3 (map-alert says so; never their names)."""
     if os.environ.get("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
             f.write(f"named_left={n}\n")
@@ -277,7 +285,7 @@ def emit_left(n):
 def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True):
     """Names off and a step failed: best effort, delete every owner-derived file and every names index the live manifest
     lists (no stop on the first error, each delete retried; the caller still fails). Returns the names still not
-    deleted. all_ids=False (the new manifest is already live): an unreadable manifest doesn't delete every ids file,
+    deleted and the names it tried (for the invalidation). all_ids=False (the new manifest is already live): an unreadable manifest doesn't delete every ids file,
     since the fresh manifest lists all-parcels ones the map and the removals service read."""
     gone, seen = {n for n in remote if named(n)}, set()
     try:
@@ -296,9 +304,9 @@ def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True):
     left = delete_keys(bucket, gone, run, pause)
     if left:
         print(f"::error::map data to S3: the kill-switch fallback couldn't delete {len(left)} file(s) "
-              f"({sum(named(n) for n in left)} owner-names / ownership)")
-    emit_left(sum(named(n) for n in left))
-    return left
+              f"({sum(sensitive(n, False) for n in left)} owner-names / ownership / names indexes)")
+    emit_left(sum(sensitive(n, False) for n in left))
+    return left, gone
 
 
 def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=time.sleep):
@@ -319,7 +327,11 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
                              invalidate=inv if len(inv) <= 15 else [URL + "*"])
         except Exception as e:   # any failure (also an unreadable / malformed live manifest) still runs the kill switch
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
-                kill_fallback(remote, bucket, run, pause)
+                _, gone = kill_fallback(remote, bucket, run, pause)
+                try:   # best effort: what the fallback deleted leaves the edge too
+                    invalidate({"invalidate": wild(gone)}, dist_id, run)
+                except Exception:
+                    print("::warning::map data to S3: couldn't invalidate the files the fallback deleted")
                 print("::warning::map data to S3: a step failed (upload, or reading / rewriting the live manifest); "
                       "removed the owner-names / ownership files and names indexes anyway")
             if isinstance(e, Fail):
@@ -330,11 +342,16 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
           f"(owner-names / ownership: {sum(named(n) for n in p['delete'] if n not in left)})")
     if left:
         print(f"::error::map data to S3: {len(left)} file(s) couldn't be deleted after {DELETE_TRIES} tries "
-              f"({sum(named(n) for n in left)} owner-names / ownership)")
+              f"({sum(sensitive(n, names_live) for n in left)} owner-names / ownership / names indexes)")
         if not names_live:   # the kill switch: try every owner-derived file and names index once more
-            left = sorted(set(kill_fallback(remote, bucket, run, pause, all_ids=False)) | {n for n in left if not named(n)})
+            kl, gone = kill_fallback(remote, bucket, run, pause, all_ids=False)
+            left = sorted(set(kl) | {n for n in left if not sensitive(n, False)})
+            extra = sorted(set(gone) - set(p["delete"]))   # deleted beyond the plan: invalidate them too
+            if extra:
+                inv = sorted(set(p["invalidate"]) | set(wild(extra)))
+                p = dict(p, invalidate=inv if len(inv) <= 15 else [URL + "*"])
         else:
-            emit_left(sum(named(n) for n in left))
+            emit_left(sum(sensitive(n, True) for n in left))
     else:
         emit_left(0)
     try:
@@ -345,7 +362,7 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
         print("::error::map data to S3: the invalidation failed too")
     if left:
         raise Fail(f"{len(left)} file(s) couldn't be deleted from the map data on S3 "
-                   f"({sum(named(n) for n in left)} owner-names / ownership)")
+                   f"({sum(sensitive(n, names_live) for n in left)} owner-names / ownership / names indexes)")
 
 
 def invalidate(p, dist_id, run):

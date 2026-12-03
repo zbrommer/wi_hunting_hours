@@ -3881,7 +3881,7 @@ def check_mapdata_s3():
         except ms.Fail as e:
             check("123456789012" not in str(e) and "AccessDenied" in str(e)
                   and [key(c) for c in calls if c[2] == "delete-object"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"]
-                  and "create-invalidation" not in [c[2] for c in calls] and not any(c[2] == "put-object" and key(c) == "manifest.json" and str(dd) in " ".join(c) for c in calls),
+                  and all("manifest.json" not in c[-1] for c in calls if c[2] == "create-invalidation") and not any(c[2] == "put-object" and key(c) == "manifest.json" and str(dd) in " ".join(c) for c in calls),
                   "mapdata_s3: a failed upload stops before the manifest, reports only the error code, still deletes names / own")
         (dd / "ids-053.json").write_bytes(b"[1]")
         try:
@@ -4287,6 +4287,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
         dels = lambda k: sum(1 for c in calls if c[2] == "delete-object" and c[c.index("--key") + 1].endswith("/" + k))
         go = Path(tmp) / "out"
         old = os.environ.get("GITHUB_OUTPUT")
+        old_rid0 = os.environ.get("GITHUB_RUN_ID")
         os.environ["GITHUB_OUTPUT"] = str(go)
         try:
             # A transient failure (once): retried, the publish succeeds, nothing left.
@@ -4354,6 +4355,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                   f"mapdata_s3 (review): names off, new manifest live, fallback can't read it -> ids files not swept "
                   f"(only the plan's own delete), error code printed: ids deletes {dels('ids-053.json')}")
             calls.clear(); fails_left.clear()
+            old_rid = os.environ.get("GITHUB_RUN_ID")
             os.environ["GITHUB_RUN_ID"] = "10"
 
             def fake_newer(cmd):
@@ -4367,8 +4369,41 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
             except ms.Fail as e:
                 failed = str(e)
             os.environ.pop("GITHUB_RUN_ID", None)
+            if old_rid is not None:
+                os.environ["GITHUB_RUN_ID"] = old_rid
             check(failed and "later run" in failed and dels("names-053-aaaaaaaaaaaa.json") >= ms.DELETE_TRIES,
                   f"mapdata_s3 (review): an older run's stop keeps its reason when the kill-switch delete fails too: {failed}")
+            # Merger review (#33): names off, the names / own deletes succeed but the named ids index (ids_kind not "all")
+            # can't be deleted -> named_left counts it, the job is red, and map-alert says the kill switch is incomplete.
+            calls.clear(); fails_left.clear(); go.write_text("")
+            log = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(log):
+                    ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake({"ids-053.json"}, 99),
+                               pause=lambda s: None)
+                failed = None
+            except ms.Fail as e:
+                failed = str(e)
+            nl = re.findall(r"named_left=(\d+)", go.read_text())
+            check(failed and nl and nl[-1] == "1" and dels("names-053-aaaaaaaaaaaa.json") >= 1
+                  and dels("ids-053.json") == 2 * ms.DELETE_TRIES,
+                  f"mapdata_s3 (#33): names off, a names index that can't be deleted counts in named_left: {nl} {failed}")
+            bash = _sh.which("bash")
+            if bash and nl:
+                pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+                script = run_blocks(pages[pages.index("\n  map-alert:"):])[0]
+                glog = Path(tmp) / "gh.log"
+                stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+                env = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
+                       "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
+                       "S3": "failure", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok",
+                       "S3LEFT": nl[-1], "LOG": str(glog)}
+                r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", stub + script], env=env,
+                                   capture_output=True, text=True)
+                got = glog.read_text(encoding="utf-8") if glog.exists() else ""
+                check(r.returncode == 0 and "GH issue create" in got and "KILL SWITCH IS INCOMPLETE" in got,
+                      f"pages.yml map-alert (#33): a names index left on S3 -> the issue says the kill switch is incomplete: "
+                      f"{r.stderr[-200:]}")
             # Owner-derived files are deleted first, whatever their names sort as.
             calls.clear()
             check(ms.delete_keys("b", ["base-053.pmtiles", "ids-053.json", "own-053.pmtiles", "names-053-aaaaaaaaaaaa.json"],
@@ -4377,7 +4412,10 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                   == ["names-053-aaaaaaaaaaaa.json", "own-053.pmtiles", "base-053.pmtiles", "ids-053.json"],
                   "mapdata_s3.delete_keys: owner-names / ownership files go first")
         finally:
-            os.environ.pop("GITHUB_RUN_ID", None)
+            if old_rid0 is None:
+                os.environ.pop("GITHUB_RUN_ID", None)
+            else:
+                os.environ["GITHUB_RUN_ID"] = old_rid0
             if old is None:
                 os.environ.pop("GITHUB_OUTPUT", None)
             else:
