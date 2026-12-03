@@ -424,11 +424,16 @@ function style(){
 // lon is degrees west (positive), like the home page. tolKm = how far off a tap can be at this zoom (8 screen pixels).
 let map=null,pin=null,checking=false,lastShow=null;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
+// In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
+// (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
+// (~100 m borders, countyAt) or a parcel is under it.
+const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
+function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
 function show(lat,lng,why){
   const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
-  if(!inLand(lat,lon)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';highlight({});return}
+  if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';highlight({});return}
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],now=chi(),tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' (estimated)':'',
     rows=[kind,kind==='big'?'bird':'big'].map(k=>{const t=hoursFor(k,now.iso,rg,zn);
