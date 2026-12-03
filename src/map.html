@@ -529,15 +529,15 @@ const warnTxt=t=>`<span class="no">${t}</span>`;
 // The DNR card under it then never says "open to hunting" (dnrCard's cz).
 // Discharge bans (QA Gate 3, Havenwoods: "No person may discharge any firearm, airgun, bow, or crossbow"): a plain ban
 // (no exception, season, permit, "only" or distance words, LIMIT) naming firearms AND bows / crossbows is no hunting;
-// any other discharge rule naming a firearm is 'restricted' (never open). "no firearms" is said only for a plain ban on
+// any other discharge rule naming a firearm, bow or crossbow is 'restricted' (never open). "no firearms" is said only for a plain ban on
 // firearms (the word) without bows and without hunting rules in the text; everything else says "check the rules below".
 const HUNT_NO=/closed to hunting|no hunting|refuge/i,DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,
   BOWW=/\b(?:cross)?bows?\b/i,LIMIT=/except|unless|allow|permit|only|within|yards?\b|feet\b|\bft\b|season/i;
 const closedText=q=>[q.rest,q.closed].filter(val).join(' ');
-const fireBan=t=>DISCH.test(t)&&GUNW.test(t),plainBan=t=>fireBan(t)&&!LIMIT.test(t);
+const fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t)),plainBan=t=>fireBan(t)&&!LIMIT.test(t);
 const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t);
 function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=closedText(q);
-  return e==='N'||HUNT_NO.test(t)||plainBan(t)&&BOWW.test(t)?'no':/hunt/i.test(t)||fireBan(t)?'restricted':'other'}
+  return e==='N'||HUNT_NO.test(t)||plainBan(t)&&GUNW.test(t)&&BOWW.test(t)?'no':/hunt/i.test(t)||fireBan(t)?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,no:3};
 function closedLead(q){const e=String(q.entry||'').trim().toUpperCase(),k=closedState(q);
   return k==='no'?'No hunting here. '+(e==='N'?ENTRY.N:'Closed to hunting.'):k==='restricted'?'Hunting restricted here: '+(gunOnly(closedText(q))?'no firearms. Check':'check')+' the rules below.'+(e==='L'?' Limited entry.':''):ENTRY[e]||ENTRY.Y}

@@ -1609,6 +1609,7 @@ for(const [q,k,lead] of [[{entry:'Y',rest:HW},'no','No hunting here. Closed to h
   [{entry:'Y',rest:'No discharge of firearms within 100 yards of the campground'},'restricted',GEN],
   [{entry:'Y',rest:'Gun deer hunting by permit only; no discharge of firearms by non-permit holders'},'restricted',GEN],
   [{entry:'Y',rest:'Wastewater discharge outfall; Gunderson Rd closed'},'other',''],[{entry:'Y',rest:'Work has begun; no discharge of fill'},'other',''],
+  [{entry:'Y',rest:'No person may discharge a bow or crossbow'},'restricted',GEN],[{entry:'Y',rest:'No person may discharge an airgun'},'restricted',GEN],
   [{entry:'Y',rest:'Elbow Lake boat launch, no wake'},'other',''],[{entry:'Y',rest:'Bow fishing allowed'},'other','']]){
   t('discharge '+JSON.stringify(q),closedState(q)===k);if(lead)t('lead '+JSON.stringify(q),closedCard(q).includes(lead))}
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
@@ -2115,6 +2116,8 @@ OWN='pmtiles://own-053.pmtiles';
 let h=tapHL({},'053000000010',pieces);t('own shape, no tax parcel',JSON.stringify(h)==='{"own":7}');
 h=tapHL({},'053000000010',[{properties:{}},{properties:{o:0}}]);t('shape 0 counts',h.own===0&&!('parcel' in h));
 h=tapHL({},'053000000010',[]);t('no shape there: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
+h=tapHL({},'025000000010',pieces);t('tile-only county (Dane, MB-C2) under an own shape: tax parcel',JSON.stringify(h)==='{"parcel":"025000000010"}');
+OWNF=new Set(['053','081']);h=tapHL({},'081000000010',pieces);t('Monroe with its own file: own shape',JSON.stringify(h)==='{"own":7}');OWNF=new Set(['053']);
 h=tapHL({},'025000000010',[]);t('tile-only county (Dane, MB-C2): tax parcel',JSON.stringify(h)==='{"parcel":"025000000010"}');
 h=tapHL({},'081000000010',pieces);t('Monroe parcel under a Jackson own shape: tax parcel',JSON.stringify(h)==='{"parcel":"081000000010"}');
 OWN='';
@@ -2135,8 +2138,11 @@ _st2 = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or 
 _pl = [ln.strip() for ln in _st2.splitlines() if "type:'line',source:'ov','source-layer':'parcel'" in ln]
 check(len(_pl) >= 1, "map page: style() has a parcel line layer (MB-C2)")
 if node and _pl:
-    _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']);const C={parcel:'#000'},vis=()=>({visibility:'visible'});\n"
+    _d0 = mp_src.index("const disclaimer=")
+    _d1 = mp_src.index("</details>`};", _d0) + len("</details>`};")
+    _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']),off=new Set();const C={parcel:'#000'},vis=k=>({visibility:off.has(k)?'none':'visible'});\n"
            + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
+           + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + mp_src[_d0:_d1] + "\n"
            + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Minimal MapLibre expression evaluator for what the parcel layers use.
@@ -2150,7 +2156,7 @@ function ev(e,f,z){if(!Array.isArray(e))return e;const [op,...a]=e;
       for(let i=2;i<s.length;i+=2)if(x<=s[i]){const x0=s[i-2],y0=ev(s[i-1],f,z),y1=ev(s[i+1],f,z);return y0+(y1-y0)*(x-x0)/(s[i]-x0)}
       return ev(s[s.length-1],f,z)}
     default:throw new Error('op '+op)}}
-const shown=(f,z)=>L().filter(l=>z>=(l.minzoom||0)&&(l.filter==null||ev(l.filter,f,z))&&ev(l.paint['line-opacity']==null?1:l.paint['line-opacity'],f,z)>0&&ev(l.paint['line-width'],f,z)>0);
+const shown=(f,z)=>L().filter(l=>(l.layout||{}).visibility!=='none'&&z>=(l.minzoom||0)&&(l.filter==null||ev(l.filter,f,z))&&ev(l.paint['line-opacity']==null?1:l.paint['line-opacity'],f,z)>0&&ev(l.paint['line-width'],f,z)>0);
 const op=(f,z)=>Math.max(0,...shown(f,z).map(l=>ev(l.paint['line-opacity']==null?1:l.paint['line-opacity'],f,z)));
 const dane={pid:'025000000001'},jack={pid:'053000000001'},none={};
 t('Dane parcel line at z13 (tile-only county, full strength)',op(dane,13)>=.99);
@@ -2158,6 +2164,11 @@ t('Dane parcel line from PZ',op(dane,10)>0&&op(dane,9.9)===0);
 t('Jackson tax line hidden at z13 (ownership lines there)',op(jack,13)===0);
 t('Jackson tax line faint from TAXZ',op(jack,15)>0&&op(jack,15)<.6);
 t('no pid: drawn like a tile-only county',op(none,13)>=.99);
+off=new Set(['parcel']);t('Property lines off: none in Jackson at z15 or Dane at z13',op(jack,15)===0&&op(dane,13)===0);off=new Set();
+// The disclaimer's ownership-line sentence only for a tap in a county with ownership lines.
+const MAN={counties:[{fips:'053',name:'Jackson'},{fips:'025',name:'Dane'}]};let COUNTY='Jackson',ASOF={};
+const OS='Property lines join touching tax parcels';
+t('disclaimer Jackson',disclaimer().includes(OS));COUNTY='Dane';t('disclaimer Dane',!disclaimer().includes(OS));COUNTY='';t('disclaimer no county',!disclaimer().includes(OS));
 OWN='';OWNF=new Set();
 t('names off: Jackson tax lines from PZ',op(jack,13)>=.99&&op(dane,13)>=.99);
 console.log(JSON.stringify(r));""")
@@ -2167,6 +2178,18 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: MB-C2 parcel lines per county failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# Layer toggles: every id in a LAYERS entry that style() defines literally carries layout vis('<key>'), so the
+# "Property lines" switch hides parcel-tax-line too (MB-C2 review). Generated ids (land(): '-fill') are skipped.
+_lay = re.findall(r"\{key:'(\w+)',label:'[^']*',ids:\[([^\]]*)\]\}", mp_src)
+_bad = []
+for _k, _ids in _lay:
+    for _id in re.findall(r"'([\w-]+)'", _ids):
+        _m = re.search(r"\{id:'" + re.escape(_id) + r"'.*?(?=\{id:|$)", _st2, re.M)
+        if _m and f"vis('{_k}')" not in _m.group(0):
+            _bad.append(_id)
+check(len(_lay) >= 8 and not _bad and re.search(r"\{id:'parcel-tax-line'[^\n]*layout:vis\('parcel'\)", _st2),
+      f"map page: every layer a toggle names carries its toggle's visibility: {_bad}")
 
 # Night zoom icons (QA Gate 3): reds only. The +/- shapes are masks over the night --ink red; no CSS filter recolors them
 # (invert/sepia/hue-rotate landed on yellow-olive), and the selectors outrank the vendor CSS's background-image rules.
