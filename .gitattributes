@@ -1,2 +1,3 @@
 src/map/vendor/** -text
 dist/map/vendor/** -text
+.claude/skills/impeccable/** -text
