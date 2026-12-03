@@ -1709,7 +1709,7 @@ def read_ran(path, cos):
         m = re.search(r"(?:^|/ )county (.+)$", ln.strip())
         if m and m.group(1).strip().upper() in by_name:
             ran.add(by_name[m.group(1).strip().upper()])
-    return ran
+    return ran or None   # a list without any county job is unknown too (renamed jobs, an API change): fail closed
 
 
 def read_fragments(d, todo, out, names_live=True, ran=None):

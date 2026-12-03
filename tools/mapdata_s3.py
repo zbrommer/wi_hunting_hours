@@ -190,11 +190,14 @@ def live_run(bucket, run):
     """The run id recorded on the live manifest (object metadata run=), or None (no manifest yet, none recorded, or
     unreadable)."""
     r = run(["aws", "s3api", "head-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--output", "json"])
-    if r.returncode:
-        return None
+    return None if r.returncode else meta_run(r.stdout)
+
+
+def meta_run(out):
+    """The run= metadata from an s3api head-object / get-object JSON answer, or None."""
     try:
-        v = str(((json.loads(r.stdout or "{}") or {}).get("Metadata") or {}).get("run") or "")
-    except ValueError:
+        v = str(((json.loads(out or "{}") or {}).get("Metadata") or {}).get("run") or "")
+    except (ValueError, AttributeError):
         return None
     return int(v) if v.isdigit() else None
 
@@ -214,10 +217,11 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
                      "--content-type", ct, "--cache-control", cc, *(run_meta(rid) if n == "manifest.json" else [])], run)
             if p["scrub"]:
                 f = Path(tmp) / "m.json"
-                aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f)], run)
+                g = aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f)], run)
+                keep = meta_run(g.stdout)   # keep the live manifest's run id, so the older-run guard still holds
                 f.write_text(json.dumps(scrub_manifest(json.loads(f.read_text(encoding="utf-8"))), indent=1), encoding="utf-8")
                 aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
-                     "--content-type", "application/json", "--cache-control", "no-store", *run_meta(rid)], run)
+                     "--content-type", "application/json", "--cache-control", "no-store", *run_meta(keep)], run)
                 print("rewrote the S3 manifest without owner names / ownership files")
         except Fail:
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
@@ -244,6 +248,9 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
     rid = this_run()
     lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
+    if have and rid and "manifest.json" in remote and lrid is None:
+        print("::warning::map data to S3: couldn't read which run published the live manifest (no run= metadata or the "
+              "read failed); publishing without the older-run check")
     if have and rid and lrid and lrid > rid:
         print("::error::map data to S3: the live map data was published by a later run; this (older) run publishes "
               "nothing. Re-run only the latest failing run.")
