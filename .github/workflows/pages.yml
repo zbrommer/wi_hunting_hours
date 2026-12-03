@@ -139,10 +139,12 @@ jobs:
   # The map never blocks the hours site (site.yml), so its failures surface here: one open issue "Map data build failing"
   # (created once, then only its body is updated; status words only, never the list, IDs or names), closed by the
   # next run whose map data built normally and reached S3 (the only map host since H7). Also runs when the map job
-  # itself failed (e.g. the site check), which publishes no new map data.
+  # itself failed (e.g. the site check), which publishes no new map data, and whenever names-off didn't succeed, even
+  # if the map job was cancelled (a newer run cancels a waiting map job through the pages group): a failed kill switch
+  # is always reported.
   map-alert:
     needs: [map, names-off]
-    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
+    if: ${{ always() && ((needs.names-off.result != 'success' && needs.names-off.result != 'skipped') || (!cancelled() && needs.map.result != 'cancelled')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -197,12 +199,13 @@ jobs:
             none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
             no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
-            *) what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published." ;;
+            *) if [ "$MAPJOB" = "cancelled" ]; then what="The map job was cancelled (a newer run took over, or by hand): this run published no map data."
+               else what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published."; fi ;;
           esac
           case "${S3:-skipped}" in
             success) ;;
             failure) what="$what Publishing it to S3 (the only map host) failed: the live map still serves the previous copy. If this was a re-run of an older run, a later run's map data is live and was kept: re-run only the latest failing run." ;;
-            *) what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
+            *) [ "$MAPJOB" = "cancelled" ] || what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
           esac
           if [ -n "$S3LEFT" ] && [ "$S3LEFT" != "0" ]; then what="$what OWNER-NAMES FILES NOT DELETED: $S3LEFT owner-names / ownership file(s) that should be gone couldn't be deleted from the live map data on S3 after retries (the job went red). With NAMES_LIVE off this means the KILL SWITCH IS INCOMPLETE; with names live it's an old or de-listed county's file. Re-run the run now; if it fails again (see the error codes in the assemble log), the owner deletes the names-* / own-* objects the manifest doesn't list under site/map/data/ by hand."; fi
           if [ "$SWEEP" = "failure" ]; then what="$what Build fragments not deleted: some county fragments (which can hold owner names) are still in the private build prefix; the next run's sweep and the bucket's 2-day rule remove them."

@@ -817,7 +817,7 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and all("issues: write" not in j for k, j in pj.items() if k != "map-alert") and "issues:" not in map_yml
       and "REMOVALS_" not in pj["map-alert"] and "checkout" not in pj["map-alert"]
-      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' }}" in pj["map-alert"] and "needs: [map, names-off]\n" in pj["map-alert"]
+      and "if: ${{ always() && ((needs.names-off.result != 'success' && needs.names-off.result != 'skipped') || (!cancelled() && needs.map.result != 'cancelled')) }}" in pj["map-alert"] and "needs: [map, names-off]\n" in pj["map-alert"]
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
       and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
@@ -5085,6 +5085,48 @@ def check_na4():
             except npub.Fail:
                 pass
             check(not any(k.startswith("names/") for k in store), "NA4: a failed stage removes what it uploaded")
+            # Stage race (merger blocker 2): a names-off lands while the upload runs (control off, its deletes already
+            # done) -> the upload is taken back and the stage fails, so no names object outlives the kill switch.
+            for ctl0, off_tag_ in ((None, "130-1"), (npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]), "100-1"),
+                                   (npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]), "130-1")):
+                store.clear()
+                if ctl0:
+                    put("control.json", ctl0)
+
+                def racy(cmd, tag_=off_tag_):
+                    r_ = aws_(cmd)
+                    if cmd[1] == "s3" and cmd[2] == "cp":
+                        put("control.json", npub.control_bytes(False, tag_, "2026-12-07T12:10:00Z", []))
+                    return r_
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        npub.stage(str(d), "b", run=racy)
+                    check(False, f"NA4: a stage overtaken by a names-off ({off_tag_}) must fail")
+                except npub.Fail:
+                    pass
+                check(not any(k.startswith("names/") for k in store),
+                      f"NA4: a names-off during the upload ({off_tag_}) leaves no names object behind")
+            # An unchanged live control after the upload: staged as normal.
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            with contextlib.redirect_stdout(plog):
+                npub.stage(str(d), "b", run=aws_)
+            check(any(k.startswith("names/123-2/") for k in store), "NA4: stage with an unchanged control keeps its upload")
+            # Off keeps the newest tag when a flip lands between its read and its write (conditional write, re-read).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            flipped = []
+
+            def flip_between(cmd):
+                if "put-object" in cmd and "control.json" in cmd and not flipped:
+                    flipped.append(1)
+                    put("control.json", npub.control_bytes(True, "200-1", "2026-12-07T12:00:00Z", ["053"]))
+                return aws_(cmd)
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=flip_between, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "200-1",
+                  f"NA4: names-off never rewinds the run tag over a flip that lands between its read and write: {co}")
             # Stage: a first publish (control missing reads as 403) still stages; a plan whose count doesn't match the folder,
             # or a folder from another run, is refused.
             store.clear()
@@ -5215,6 +5257,23 @@ def check_na4():
     check(all("steps.ngate.outputs.ready == 'true'" in st_ or "steps.ncreds.outcome == 'success'" in st_
               for st_ in asteps if ("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN" in st_ or "names_publish.py" in st_)),
           "NA4: assemble's names role and stage steps run only behind the names gate")
+    # Merger blocker 1: map-alert's if, evaluated: it runs when names-off failed even if a newer run cancelled the map job.
+    _ma = pages_yml[pages_yml.index("\n  map-alert:"):]
+    _cond = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _ma.split("steps:", 1)[0]).group(1)
+
+    def gh_if(cond, names_off, mapjob, run_cancelled):
+        e_ = (cond.replace("needs.names-off.result", repr(names_off)).replace("needs.map.result", repr(mapjob))
+              .replace("!cancelled()", "(not RC)").replace("cancelled()", "RC").replace("always()", "True")
+              .replace("&&", " and ").replace("||", " or "))
+        check(re.fullmatch(r"[\w'() =!-]*", e_ := e_.replace("!=", " != ")) is not None, f"NA4: map-alert if parses: {e_}")
+        return eval(e_, {"RC": run_cancelled, "True": True})
+    for nf, mj_, rc_, want in (("failure", "cancelled", True, True), ("failure", "cancelled", False, True),
+                               ("cancelled", "cancelled", True, True), ("failure", "success", False, True),
+                               ("success", "cancelled", True, False), ("skipped", "cancelled", True, False),
+                               ("skipped", "failure", False, True), ("skipped", "success", False, True),
+                               ("skipped", "success", True, False)):
+        check(gh_if(_cond, nf, mj_, rc_) is want,
+              f"NA4: map-alert runs={want} when names-off={nf}, map={mj_}, run cancelled={rc_}")
     bash = shutil.which("bash")
     if bash:
         def sh(script, env):
@@ -5241,11 +5300,12 @@ def check_na4():
             check(r_[0] == rc_ and f"names_stage={word}" in r_[2],
                   f"NA4 fix 1: the stage result {env_} -> {word}, exit {rc_} (a failed stage turns the run red): got {r_[0]} {r_[2]}")
         sres = run_blocks(npj[npj.index("name: Names API switch result"):])[0]
-        for env_, word in (({"GATEO": "failure"}, "misconfigured"), ({"GATEO": "success", "READY": "true"}, "error"),
+        for env_, word in (({"GATEO": "failure"}, "misconfigured"), ({"GATEO": "success", "READY": "true", "NAMES_LIVE": "true"}, "error"),
+                           ({"GATEO": "success", "READY": "true"}, "off-error"),
                            ({"GATEO": "success", "READY": "false"}, "skipped"),
                            ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "failure"}, "flip-failure"),
                            ({"GATEO": "success", "READY": "true", "MODE": "off", "SW": "cancelled"}, "off-cancelled")):
-            r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", **env_})
+            r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", "NAMES_LIVE": "false", **env_})
             check(f"result={word}" in r_[2], f"NA4: the switch result {env_} -> {word}: got {r_[2]}")
         alert = run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):])[0]
         stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
@@ -5261,7 +5321,10 @@ def check_na4():
                                        ({"NAMESOFF": "cancelled"}, "KILL SWITCH INCOMPLETE", None),
                                        ({"NSWITCH": "off-cancelled"}, "KILL SWITCH INCOMPLETE", None),
                                        ({"NSWITCH": "error", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
-                                       ({"NSWITCH": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed")):
+                                       ({"NSWITCH": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed"),
+                                       ({"NAMESOFF": "failure", "MAPJOB": "cancelled", "STATUS": "", "S3": ""},
+                                        "KILL SWITCH INCOMPLETE", "crashed"),
+                                       ({"NSWITCH": "off-error", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "switch failed")):
                 log_ = Path(td) / "log"
                 log_.unlink(missing_ok=True)
                 r_ = sh(stub + alert, {**ab, **env_, "LOG": str(log_)})
