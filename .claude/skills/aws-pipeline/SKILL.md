@@ -82,7 +82,7 @@ Summary text (no commas: the CLI splits on them): `No-op Site (site.yaml unchang
 All five pass → approve, then watch the deploy:
 ```bash
 aws codepipeline put-approval-result --pipeline-name wi-removals-pipeline --stage-name Site --action-name ApproveSite \
-  --token <token from A> --result 'status=Approved,summary=Routine site.yaml change, PR #<n>, commit <short sha>; dx15 checks 1-5 passed' \
+  --token <token from A> --result 'status=Approved,summary=Routine site.yaml change PR <n> commit <short sha> dx15 checks 1-5 passed' \
   --profile wi-agents-approver --region us-east-1
 aws cloudformation describe-stacks --stack-name wi-site --query 'Stacks[0].StackStatus' --profile wi-agents   # repeat via Monitor until *_COMPLETE or *_FAILED
 ```
