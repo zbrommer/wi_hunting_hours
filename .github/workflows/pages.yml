@@ -50,7 +50,8 @@ jobs:
 
   # The map data host is S3 + CloudFront (card mbC1b): map-data.yml's assemble job publishes every county there through
   # tools/mapdata_s3.py (continue-on-error, so the rest of the run still reports). This job only reports that publish:
-  # it turns the run red if it failed.
+  # it turns the run red if it failed, or if it didn't run although the map data host is set up (then nothing was
+  # published and the names kill switch didn't run either); without the host secrets it only warns.
   map-s3:
     needs: map
     if: ${{ !cancelled() }}
@@ -59,10 +60,20 @@ jobs:
     permissions: {}
     env:
       S3: ${{ needs.map.outputs.s3 }}
+      HOST: ${{ needs.map.outputs.host }}
     steps:
       - run: |
           echo "map data to S3: ${S3:-no result}"
-          [ "$S3" != "failure" ] || { echo "::error::the map data publish to S3 failed: see the map / assemble log (counts only)"; exit 1; }
+          echo "Map data to S3: **${S3:-no result}**" >> "$GITHUB_STEP_SUMMARY"
+          case "$S3" in
+            success) ;;
+            failure) echo "::error::the map data publish to S3 failed: see the map / assemble log (counts only). To retry, re-run one county job (it re-runs the publish) or all jobs."; exit 1 ;;
+            *) if [ "$HOST" = "false" ]; then
+                 echo "::warning::the map data host secrets aren't set (see map-data.yml): no map data was published"
+               else
+                 echo "::error::the map data publish to S3 didn't run (${S3:-no result}): nothing was published and the names kill switch didn't run. See the map / assemble log."; exit 1
+               fi ;;
+          esac
 
   # Names dry run (manual input names_dry_run): the run goes red if the names file that NAMES_LIVE=true would publish
   # failed a privacy check (nothing of the dry run is ever published).
@@ -121,7 +132,8 @@ jobs:
             failure) what="$what Publishing it to S3 (the only map host) failed: the live map still serves the previous copy." ;;
             *) what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
           esac
-          if [ "$SWEEP" = "failure" ]; then what="$what Build fragments not deleted: some county fragments (which can hold owner names) are still in the private build prefix; the next run's sweep and the bucket's 2-day rule remove them."; fi
+          if [ "$SWEEP" = "failure" ]; then what="$what Build fragments not deleted: some county fragments (which can hold owner names) are still in the private build prefix; the next run's sweep and the bucket's 2-day rule remove them."
+          elif [ "${S3:-skipped}" != "success" ] || [ "$STATUS" != "ok" ]; then what="$what This run's county fragments stay in the private build prefix for a re-run (re-run one county job, or all jobs); the next successful run's sweep and the bucket's 2-day rule remove them."; fi
           if [ -n "$SIMULATED" ] && [ "$SIMULATED" != "none" ]; then what="DRY RUN (simulated $SIMULATED failure). $what"; fi
           body=$(printf '%s\n\nStatus: `%s`. Map job: %s. Map data to S3: %s. Fragment sweep: %s. Last failing run: %s (updated %s UTC).\n\nThe hours site (site.yml) is never blocked by this. The run log has counts only; see tools/map_data.py. This issue closes itself on the next run whose map data builds normally.' \
             "$what" "${STATUS:-error}" "$MAPJOB" "${S3:-skipped}" "${SWEEP:-skipped}" "$run" "$(date -u +%Y-%m-%dT%H:%M)")

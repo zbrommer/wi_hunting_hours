@@ -232,10 +232,11 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
 
 
 # ---------- County fragments between the matrix jobs (card mbC1b) ----------
-# Each county job uploads its fragment (map_data.write_fragment) to the private prefix build/runs/<run id>/<fips>/ (never
-# served: CloudFront reads only site/), fragment.json last; the assemble job downloads the complete ones and, at the end,
-# deletes everything under build/runs/. A fragment can hold that county's owner-names file (only while names are live for
-# it), which is why it goes through our own bucket and role instead of a (public-repo) GitHub artifact.
+# Each county job uploads its fragment (map_data.write_fragment) to the private prefix build/runs/<run id>-<attempt>/<fips>/
+# (never served: CloudFront reads only site/), fragment.json last; the assemble job downloads the complete ones and,
+# after a successful publish only (so a re-run can still use them), deletes this run's and older runs' fragments. A
+# fragment can hold that county's owner-names file (only while names are live for it), which is why it goes through
+# our own bucket and role instead of a (public-repo) GitHub artifact.
 RUNS = "build/runs/"
 
 
@@ -245,8 +246,9 @@ def run_tag():
 
 
 def run_prefix(tag):
-    """build/runs/<run id>-<attempt>/: every attempt has its own folder, so a re-run never pulls an earlier attempt's
-    fragment (whose names may predate the current removal list)."""
+    """build/runs/<run id>-<attempt>/: every attempt has its own folder. A re-run may pull an earlier attempt's fragment
+    for a county whose job wasn't re-run (pull_fragments); map_data.reuse_ok() decides whether the assemble job may use
+    it (its names may predate the current removal list)."""
     if not re.fullmatch(r"\d{1,20}-\d{1,4}", str(tag or "")):
         raise Fail("GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be set (digits) to name the fragment folder")
     return f"{RUNS}{tag}/"
@@ -275,24 +277,31 @@ def push_fragment(frag, fips, run_id, bucket, run=_run):
 
 
 def pull_fragments(dest, fipss, run_id, bucket, run=_run):
-    """Download every complete county fragment (one with fragment.json) of this run for the counties in fipss."""
-    pre = run_prefix(run_id)
+    """Download, for each county in fipss, its newest complete fragment (one with fragment.json) of this run at this
+    attempt or an earlier one (mbC1b-2: on a re-run the county jobs that weren't re-run keep their earlier attempt's
+    fragment; map_data.reuse_ok() decides whether the assemble job may use it). Never a later attempt's or another run's;
+    one attempt's folder per county, never files mixed from two attempts."""
+    rid, att = run_prefix(run_id)[len(RUNS):-1].split("-")
+    pre = f"{RUNS}{rid}-"
     r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", pre, "--output", "json"], run)
     by = {}
     for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
-        rest = o["Key"][len(pre):].split("/")
-        if len(rest) == 2 and rest[0] in fipss and map_data.FRAG_RE.fullmatch(rest[1]):
-            by.setdefault(rest[0], []).append(rest[1])
-    got = 0
-    for fips, names in sorted(by.items()):
-        if "fragment.json" not in names:
+        m = re.fullmatch(re.escape(pre) + r"(\d{1,4})/(\d{3})/([\w.-]+)", o["Key"])
+        if m and int(m.group(1)) <= int(att) and m.group(2) in fipss and map_data.FRAG_RE.fullmatch(m.group(3)):
+            by.setdefault(m.group(2), {}).setdefault(int(m.group(1)), []).append(m.group(3))
+    got = old = 0
+    for fips, atts in sorted(by.items()):
+        done = [k for k, names in atts.items() if "fragment.json" in names]
+        if not done:
             continue
+        k = max(done)
         d = Path(dest) / fips
         d.mkdir(parents=True, exist_ok=True)
-        for n in sorted(names):
-            aws(["s3api", "get-object", "--bucket", bucket, "--key", pre + fips + "/" + n, str(d / n)], run)
+        for n in sorted(atts[k]):
+            aws(["s3api", "get-object", "--bucket", bucket, "--key", f"{pre}{k}/{fips}/{n}", str(d / n)], run)
         got += 1
-    print(f"county fragments downloaded: {got} of {len(fipss)} counties")
+        old += k < int(att)
+    print(f"county fragments downloaded: {got} of {len(fipss)} counties ({old} from an earlier run attempt)")
     return got
 
 

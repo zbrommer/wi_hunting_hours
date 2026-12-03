@@ -258,7 +258,9 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
     (work) it also builds and checks the ownership layer (build_own, mb16) in that folder and deletes it. Prints counts,
     size and hash only. With several counties built, label names the county and the line leaves out how many removals
     hit it (the per-county count would tell which county a removal is in; build_all prints the total), and a removal-list
-    failure (ListFail) isn't printed here but added to errs, which build_all prints once after every county. Returns
+    failure (ListFail) isn't printed here but added to errs, which build_all prints once after every county. With lines
+    (several counties) the PASS results go into lines as numbers ({"k": "dry" / "own-dry", ...}), and finish() prints
+    only their totals: a county's own names / Private / ownership counts would place removals in it (mbC1b-2). Returns
     pass or fail."""
     try:
         if read_err:
@@ -270,16 +272,25 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
             d = work / "own-dry-run"
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True)
+            nums = {}
             try:
-                _, _, line = build_own(parcel, names, rows, county, supp, d)
+                _, _, line = build_own(parcel, names, rows, county, supp, d, nums=nums)
             except Exception as e:
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
                 shutil.rmtree(d, ignore_errors=True)
-            (lines.append if lines is not None else print)(f"ownership dry run{label}: PASS. {line}. Not published.")
+            if lines is not None:
+                lines.append({"k": "own-dry", **nums})
+            else:
+                print(f"ownership dry run{label}: PASS. {line}. Not published.")
         del names
+        if lines is not None:
+            lines.append({"k": "dry", "names": v["names"], "private": v["private"], "entries": v["entries"],
+                          "pending": v["pending"], "dup_ids": v["dup_ids"], "dup_hidden": v["dup_hidden"], "bytes": len(b),
+                          "gzip": len(gzip.compress(b))})
+            return "pass"
         hid = "" if label else f", {v['hidden']} hidden in this county"
-        (lines.append if lines is not None else print)(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
+        print(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
               f"(blank, redacted, removed or decoy); removal list {v['entries']} entries (removals and decoys are "
               f"mixed in it and can't be told apart){hid}, {v['pending']} pending decoy "
               f"sets; {v['dup_ids']} IDs on several rows ({v['dup_hidden']} disagree: no name); names file "
@@ -556,20 +567,32 @@ def verify_own_file(path, pts, n_parcels, labelable):
     return len(os_), n_pt
 
 
+def own_nums(st, n_in, n_out, n_pt):
+    """The ownership layer's counts (summed over counties when several are built: see finish())."""
+    return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "private": st["private"],
+            "public": st["public"], "placeholder": st["placeholder"]}
+
+
+def own_line(d):
+    return (f"{d['parcels']} parcels -> {d['shapes']} ownership shapes ({d['multi']} owners with several parcel features), "
+            f"{d['points']} owner label points; never merged or labelled by rule: {d['private']} private (blank, redacted, "
+            f"removed or decoy), {d['public']} public, {d['placeholder']} placeholder IDs")
+
+
 def own_counts(st, n_in, n_out, n_pt):
     """The count-only log line for the ownership layer (live builds and the names dry run)."""
-    return (f"{n_in} parcels -> {n_out} ownership shapes ({st['multi']} owners with several parcel features), "
-            f"{n_pt} owner label points; never merged or labelled by rule: {st['private']} private (blank, redacted, "
-            f"removed or decoy), {st['public']} public, {st['placeholder']} placeholder IDs")
+    return own_line(own_nums(st, n_in, n_out, n_pt))
 
 
-def build_own(parcel, names, rows, county, supp, work, obase=0):
+def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None):
     """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
-    verify_names. Returns (shapes file, points file, log line). Raises on any failure."""
+    verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) when given. Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county))
     verify_ownership(groups, parcels, rows, county, supp)
     f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase)
+    if nums is not None:
+        nums.update(own_nums(st, n_in, n_out, n_pt))
     return f, fp, own_counts(st, n_in, n_out, n_pt)
 
 
@@ -1155,6 +1178,11 @@ def guard(out, names_ok, names_fips=None):
         raise Fail("dist/map/data has unexpected files")
 
 
+def names_live_any(a):
+    """NAMES_LIVE as main() read it (for log wording only)."""
+    return str(getattr(a, "names_live", "")).strip().lower() == "true"
+
+
 def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     """One county's normal build (card mbC1: every county on its own). Source problems raise: build_all then keeps the
     county's last good data. Writes base-<fips> and overlays-<fips> into out; returns what build_all needs to decide the
@@ -1190,8 +1218,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     if pub and r["names_b"] is not None and not errs:
         # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
         try:
-            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7)
-            say(f"ownership lines{label}: {line}")
+            nums = {}
+            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums)
+            if multi:
+                lines.append({"k": "own", **nums})   # finish() prints only the totals (mbC1b-2)
+            else:
+                print(f"ownership lines{label}: {line}")
         except Exception as e:
             own_src = None
             say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
@@ -1204,8 +1236,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
           + ("" if multi else f", {b['named']} with an owner name"))
     st = r["st"]
     if st:
-        if supp is None:
-            print("removal list: not available (owner names are not live, so continuing without names)")
+        if supp is None:   # only reached where this county publishes no names (else plan() fails without the list)
+            print("removal list: not available (" + ("no names are published from this run" if names_live_any(a) else
+                  "owner names are not live, so continuing without names") + ")")
         elif not multi:
             print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
                   f"matched {st['matched']} in this county")
@@ -1330,6 +1363,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
               f"sets; matched {lst['matched']} in the built counties")
     gerr = lst["err"]
     key, m_live, entries = lst["key"] or None, False, []
+    shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
     for r in results:
         cfg = r["cfg"]
         fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
@@ -1376,19 +1410,33 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
                 if r["own"] and r["own"].exists():
                     e["own"] = f"own-{fips}.pmtiles"
                     shutil.move(str(r["own"]), str(out / e["own"]))
-                print(f"names file: {label}published, {r['shown']} parcels")
-            elif names_live:
-                print(f"names file: {label}not published (not in NAMES_COUNTIES); {r['shown']} parcels would show a name")
+                if multi:
+                    shown["published"] = [shown["published"][0] + 1, shown["published"][1] + r["shown"]]
+                else:
+                    print(f"names file: published, {r['shown']} parcels")
             else:
-                print(f"names file: {label}not published (NAMES_LIVE is not true); {r['shown']} parcels would show a name")
+                why = "not listed" if names_live else "not live"
+                if multi:
+                    shown[why] = [shown[why][0] + 1, shown[why][1] + r["shown"]]
+                else:
+                    print(f"names file: not published ({'not in NAMES_COUNTIES' if names_live else 'NAMES_LIVE is not true'}); "
+                          f"{r['shown']} parcels would show a name")
             st = "ok"
         e["status"] = st
         entries.append(e)
         r["names_b"] = None
+    if multi:
+        # Totals only (mbC1b-2): a county's own published / would-show count next to the public V12 roll would tell
+        # how many removals are in it.
+        for k, txt in (("published", "published for {} counties, {} parcels in all"),
+                       ("not listed", "not published for {} counties (not in NAMES_COUNTIES); {} parcels would show a name in all"),
+                       ("not live", "not published for {} counties (NAMES_LIVE is not true); {} parcels would show a name in all")):
+            if shown[k][0] > 1 or (k == "published" and shown[k][0]):   # a published file's count is public anyway
+                print("names files: " + txt.format(*shown[k]))
+            elif shown[k][0]:   # one county: its count alone would be that county's
+                print("names files: " + txt.split(";")[0].format(1, 0).replace("1 counties", "1 county"))
     if multi and not gerr and not lst.get("dry_err"):
-        for r in results:
-            for ln in r.get("lines") or []:
-                print(ln)
+        print_lines(results)
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private), last good ids files; the rest of the map data is fresh and the hours site still deploys.")
@@ -1405,6 +1453,49 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
     return max((e["status"] for e in entries), key=RANK.get)
 
 
+LINE_KINDS = {"dry", "own-dry", "own"}
+MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
+
+
+def print_lines(results):
+    """Several counties (finish()): the county builds' warnings as they are, and their names-dry-run / ownership counts
+    as totals only (one line per kind, never per county; mbC1b-2)."""
+    tot = {}
+    for r in results:
+        for ln in r.get("lines") or []:
+            if isinstance(ln, str):
+                print(ln)
+                continue
+            t = tot.setdefault(ln["k"], {"counties": 0})
+            t["counties"] += 1
+            for k, v in ln.items():
+                if k != "k":
+                    t[k] = max(t.get(k, 0), v) if k in MAX_KEYS else t.get(k, 0) + v
+    if "own" in tot:
+        print(f"ownership lines ({tot['own']['counties']} counties, totals): {own_line(tot['own'])}")
+    for k in ("own-dry", "dry"):   # one county passing: its totals would be that county's own counts
+        if k in tot and tot[k]["counties"] < 2:
+            print(f"{'ownership' if k == 'own-dry' else 'names'} dry run (1 county): PASS; counts aren't printed for a "
+                  f"single county when several are built. Not published.")
+            del tot[k]
+    if "own-dry" in tot:
+        print(f"ownership dry run ({tot['own-dry']['counties']} counties, totals): PASS. {own_line(tot['own-dry'])}. "
+              f"Not published.")
+    if "dry" in tot:
+        d = tot["dry"]
+        print(f"names dry run ({d['counties']} counties, totals): PASS. {d['names']} parcels would show a name, "
+              f"{d['private']} parcel IDs Private (blank, redacted, removed or decoy); removal list {d['entries']} entries "
+              f"(removals and decoys are mixed in it and can't be told apart), {d['pending']} pending decoy sets; "
+              f"{d['dup_ids']} IDs on several rows ({d['dup_hidden']} disagree: no name); names files {d['bytes']} bytes "
+              f"({d['gzip']} gzip). Not published.")
+
+
+def line_ok(x):
+    """A fragment's carried log item: a warning string, or a counts dict of a known kind with only integer values."""
+    return isinstance(x, str) or (isinstance(x, dict) and x.get("k") in LINE_KINDS
+                                  and all(isinstance(v, int) and not isinstance(v, bool) for k, v in x.items() if k != "k"))
+
+
 # ---------- The matrix (card mbC1b) ----------
 # map-data.yml builds each county in its own job (write_fragment -> a "fragment" folder the job uploads to the private
 # S3 prefix build/runs/<run id>/<fips>/ with tools/mapdata_s3.py), then one assemble job pulls them back and runs the
@@ -1416,9 +1507,39 @@ FRAG_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\
 
 
 def run_tag():
-    """This run attempt, "<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>" ("local-1" outside Actions). A fragment records it, and the
-    assemble job refuses a fragment from another attempt: its names may predate this attempt's removal list."""
+    """This run attempt, "<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>" ("local-1" outside Actions). A fragment records it; the
+    assemble job uses only fragments of this run (any attempt up to this one, see attempt_of() and reuse_ok())."""
     return f"{os.environ.get('GITHUB_RUN_ID') or 'local'}-{os.environ.get('GITHUB_RUN_ATTEMPT') or '1'}"
+
+
+def attempt_of(tag):
+    """The attempt number of a fragment's run tag if it's this run's, at this attempt or an earlier one; else None."""
+    rid, att = run_tag().rsplit("-", 1)
+    m = re.fullmatch(r"(.+)-(\d{1,4})", str(tag or ""))
+    if not m or m.group(1) != rid or not att.isdigit() or int(m.group(2)) > int(att):
+        return None
+    return int(m.group(2))
+
+
+class NoProof(Fail):
+    """Only the assemble job was re-run and a county's fragment holds owner names: nothing can prove them against the
+    current removal list, so the assemble job publishes nothing new (S3 keeps its last good copy; mbC1b-2)."""
+
+
+def reuse_ok(r, lst, fresh_keys, any_fresh):
+    """Re-runs (mbC1b-2): may the assemble job use a fragment its run wrote in an EARLIER attempt (a county job that
+    wasn't re-run)? Its owner names and ids were built against the removal list as that job read it, which may be older
+    than this attempt's. With a county job in this attempt: only if that attempt's county jobs all read the list and got
+    exactly this fragment's version (fresh_keys == {its key}). With no county job in this attempt (only the assemble job
+    re-run, or the re-run county jobs delivered nothing): only a fragment without owner-derived files (names off, or not a NAMES_COUNTIES county); main() stops
+    (NoProof) rather than publish or drop names it can't check. A refused fragment = that county wasn't built
+    (restore_county: names only if proven against this attempt's list)."""
+    plain = r.get("names_b") is None and r.get("own") is None
+    if any_fresh:
+        # Same version as this attempt's read; or, when this attempt read no single version (no list yet, unreadable,
+        # or it changed: names are withheld everywhere then), a fragment without owner-derived files.
+        return (bool(lst.get("read")) and fresh_keys == {str(lst.get("key") or "")}) or (not fresh_keys and plain)
+    return plain
 
 
 def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
@@ -1464,14 +1585,15 @@ def _read_one(d, cfg, out):
     fr = json.loads((fd / "fragment.json").read_text(encoding="utf-8"))
     base, ov = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles"
     allowed = {"fragment.json", "ids.json", "names.json", "own.pmtiles", base, ov}
-    if not isinstance(fr, dict) or fr.get("v") != 1 or fr.get("run") != run_tag() or fr.get("fips") != fips \
-            or not isinstance(fr.get("list"), dict) \
+    if not isinstance(fr, dict) or fr.get("v") != 1 or attempt_of(fr.get("run")) is None or fr.get("fips") != fips \
+            or not isinstance(fr.get("list"), dict) or not all(line_ok(x) for x in fr.get("lines") or []) \
             or any(p.name not in allowed for p in fd.iterdir()) or not isinstance(fr.get("files"), list) \
             or sorted(p.name for p in fd.iterdir() if p.name != "fragment.json") != sorted(fr["files"]):
         raise Fail("a county fragment is malformed")
     lst, dry, dry_errs = fr["list"], fr.get("dry"), [str(x) for x in fr.get("dry_errs") or []]
+    old = attempt_of(fr.get("run")) != attempt_of(run_tag())
     if fr.get("failed"):
-        return {"cfg": cfg, "failed": True}, lst, dry, dry_errs
+        return {"cfg": cfg, "failed": True, "old": old}, lst, dry, dry_errs
     if fr.get("base") != base or fr.get("ov") != ov:
         raise Fail("a county fragment is malformed")
     ids = json.loads((fd / "ids.json").read_text(encoding="utf-8")) if (fd / "ids.json").is_file() else None
@@ -1482,32 +1604,60 @@ def _read_one(d, cfg, out):
     for k in (base, ov):
         shutil.move(str(fd / k), str(out / k))
     st = fr.get("st")
-    r = {"cfg": cfg, "asof": fr.get("asof"), "dnr": fr.get("dnr"), "base": base, "ov": ov, "err": fr.get("err"),
+    r = {"cfg": cfg, "old": old, "asof": fr.get("asof"), "dnr": fr.get("dnr"), "base": base, "ov": ov, "err": fr.get("err"),
          "st": st if isinstance(st, dict) else None, "shown": int(fr.get("shown") or 0), "ids": ids,
          "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
-         "lines": [str(x) for x in fr.get("lines") or []]}
+         "lines": list(fr.get("lines") or [])}
     return r, lst, dry, dry_errs
 
 
 def read_fragments(d, todo, out):
-    """Assemble job: every county's fragment, checked (only expected file names, the right county). A missing or
-    malformed one = that county's build failed. Moves the tiles into out. Returns (results, lists, dry, dry_errs)."""
-    results, lists, dry, dry_errs = [], [], [], []
+    """Assemble job: every county's fragment, checked (only expected file names, the right county, this run). A missing
+    or malformed one = that county's build failed, and so is one from an earlier attempt that reuse_ok() refuses. Moves
+    the tiles into out. Returns (results, lists, dry, dry_errs, rerun): rerun = only earlier attempts' fragments arrived
+    (the assemble job alone was re-run, or the re-run county jobs delivered no fragment). Raises NoProof (see
+    reuse_ok)."""
+    got = {}
     for cfg in todo:
         try:
-            r, lst, dr, de = _read_one(d, cfg, out)
+            got[cfg["fips"]] = _read_one(d, cfg, out)
+        except Exception as e:
+            got[cfg["fips"]] = e
+    new = [g[1] for g in got.values() if not isinstance(g, Exception) and not g[0].get("old")]
+    rerun = not new and any(not isinstance(g, Exception) for g in got.values())
+    keys = {str(x.get("key") or "") for x in new}
+    fresh_keys = keys if len(keys) == 1 and all(x.get("read") for x in new) else set()
+    results, lists, dry, dry_errs = [], [], [], []
+    for cfg in todo:
+        g, fips = got[cfg["fips"]], cfg["fips"]
+        if not isinstance(g, Exception) and g[0].get("old"):
+            # An earlier attempt's fragment (its county job wasn't re-run). A failed one adds nothing (not even its
+            # removal-list state, which could only be older); a built one only if reuse_ok().
+            if not g[0].get("failed") and not reuse_ok(g[0], g[1], fresh_keys, bool(new)):
+                if rerun:
+                    raise NoProof("no county fragment from this run attempt arrived, so the owner names in the earlier "
+                                  "attempt's fragments can't be checked against the current removal list: publishing "
+                                  "nothing new (re-run a county job, or all jobs)")
+                print(f"::warning::map data: {cfg['name']} County: its fragment is from an earlier run attempt that read "
+                      f"another removal-list version; keeping its last good map data")
+                g = None
+            elif g[0].get("failed"):
+                g = None
+        if isinstance(g, tuple):
+            r, lst, dr, de = g
             lists.append(lst)
             dry_errs += de
-        except Exception as e:
-            why = "no fragment from its matrix job" if not (d / cfg["fips"] / "fragment.json").is_file() else where(e)
-            print(f"::warning::map data: {cfg['name']} County: {why}; keeping its last good map data")
-            for k in (f"base-{cfg['fips']}.pmtiles", f"overlays-{cfg['fips']}.pmtiles"):
+        else:
+            if isinstance(g, Exception):
+                why = "no fragment from its matrix job" if not (d / fips / "fragment.json").is_file() else where(g)
+                print(f"::warning::map data: {cfg['name']} County: {why}; keeping its last good map data")
+            for k in (f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles"):
                 (out / k).unlink(missing_ok=True)
             r, dr = {"cfg": cfg, "failed": True}, "fail"
         results.append(r)
         dry.append(dr or "fail")
-    return results, lists, dry, dry_errs
+    return results, lists, dry, dry_errs, rerun
 
 
 def merge_lists(a, lists, results):
@@ -1649,14 +1799,24 @@ def main():
     if a.assemble:
         multi, lst = len(todo) > 1, None
         try:
-            results, lists, a.dry_results, dry_errs = read_fragments(Path(a.assemble), todo, out)
+            results, lists, a.dry_results, dry_errs, rerun = read_fragments(Path(a.assemble), todo, out)
             lst = dict(merge_lists(a, lists, results), dry_err=bool(dry_errs))
+            if rerun:
+                # Only the assemble job was re-run: no county job of this attempt read the removal list, so no names
+                # (fresh, or kept from the deployed copy) can be proven against it (mbC1b-2). While names are live for a
+                # built county, publish nothing new rather than drop its names.
+                if names_live and any(c["fips"] in names_fips for c in todo):
+                    raise NoProof("no county fragment from this run attempt arrived, so nothing read the current removal "
+                                  "list: publishing nothing new while owner names are live (re-run a county job, or all jobs)")
+                lst["key"] = ""
             print_dry_errs(dry_errs)
             if a.simulate == "source":
                 raise Fail("simulated source failure (dry run)")
             if all(r.get("failed") for r in results):
                 raise Fail("every county's build failed")
             status = finish(a, results, names_fips, out, names_live, lst, multi)
+        except NoProof:
+            raise
         except Exception as e:
             ok = lst and names_live and lst["read"] and not lst["err"]
             status = fallback(a, out, lst["key"] if ok else "", names_fips, names_live, e)

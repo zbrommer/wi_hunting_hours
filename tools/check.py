@@ -931,7 +931,8 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     argv = sys.argv
     sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
                 "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
-                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false"]
+                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false",
+                "--counties", "053"]   # the one-county build (data/map-counties.json builds 7 since mbC1b-2)
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
@@ -2113,9 +2114,15 @@ def check_mbc1_counties():
     pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
     check({f: c["name"] for f, c in cos.items()} == pilot,
           f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
-    check(bl == ["053"] and nl == ["053"],
-          "data/map-counties.json: the live build makes Jackson only until the mbC1b matrix has run on main, "
-          "names for Jackson only (NAMES_COUNTIES)")
+    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053"],
+          "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2, one matrix job each); names for "
+          "Jackson only (NAMES_COUNTIES): a county joins names in its own PR after its names dry run (county-rollout)")
+    check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
+          "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
+    mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
+    par = re.search(r"max-parallel: (\d+)", mjc)
+    check(par and int(par.group(1)) >= len(bl),
+          f"map-data.yml: max-parallel ({par.group(1) if par else None}) runs every built county at once ({len(bl)})")
     check(cos["053"]["bbox"] == (-91.204, 44.0439, -90.2747, 44.624),
           "data/map-counties.json: Jackson keeps its B1 box (the same DNR / basemap extract as before)")
     for f, c in cos.items():
@@ -2135,7 +2142,7 @@ def check_mbc1_counties():
             check(False, f"map_data.load_counties must fail on {why}")
         except map_data.Fail:
             pass
-    check([c["fips"] for c in map_data.pick_counties(cos, bl, "")] == ["053"]
+    check([c["fips"] for c in map_data.pick_counties(cos, bl, "")] == bl
           and [c["fips"] for c in map_data.pick_counties(cos, bl, "081, Jackson,053")] == ["081", "053"],
           "map_data.pick_counties: --counties takes FIPS codes or names; default is the list's build")
     # Shared-arc clipping: Jackson and Monroe share the identical border arc, and the clip query cuts the padded county
@@ -2275,8 +2282,8 @@ def check_mbc1_pipeline():
           "map_data.main (mbC1): every county failing restores the whole deployed set (names dropped while names are off)")
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), False, _site2(), dry=True)
     check(st == ["map_status=ok", "names_dry_run=pass"] and not any(n.startswith("names-") for n in files)
-          and "names dry run (Jackson County): PASS" in lg and "names dry run (Monroe County): PASS" in lg,
-          "map_data.main (mbC1): the names dry run checks every built county, publishes none")
+          and "names dry run (2 counties, totals): PASS" in lg and "(Jackson County): PASS" not in lg,
+          "map_data.main (mbC1): the names dry run checks every built county (totals only), publishes none")
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE99", "JACKSON")]), False, _site2(), dry=True)
     check(st == ["map_status=names-withheld", "names_dry_run=fail"] and "(Jackson County): FAILED" not in lg
           and lg.count("names dry run: FAILED: removal list") == 1,
@@ -2353,7 +2360,10 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
-            map_data.main()
+            try:
+                map_data.main()
+            except map_data.Fail as e:   # as map_data.py's __main__: the workflow step then sets map_status=error
+                print(f"::error::map data: {e}")
     finally:
         sys.argv = argv
         for k, v in saved.items():
@@ -2400,7 +2410,7 @@ def check_mbc1b_matrix():
     job; S3 + CloudFront is the only map data host (H7). Fake counties and tools only."""
     js = lambda out, n: json.loads((out / n).read_text(encoding="utf-8"))
     # The matrix gives the same answer as the one-job build.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]))
     one = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
     check(st == ["map_status=ok"] and files == one[1] and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
           and js(out, by["053"]["names"]) == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]}
@@ -2409,7 +2419,7 @@ def check_mbc1b_matrix():
           and "Jackson ok, Monroe ok" in lg and "matched 1 in the built counties" in lg
           and all("fragment: built" in c for c in cl.values()),
           f"map_data (mbC1b): county jobs + assemble publish what the one-job build does: {st} {files} vs {one[1]}")
-    check("ownership lines (Monroe County):" in lg and not any("ownership lines" in c for c in cl.values())
+    check("ownership lines (2 counties, totals):" in lg and not any("ownership lines" in c for c in cl.values())
           and not any("with an owner name" in c for c in cl.values()),
           "map_data (mbC1b): ownership lines are reported by the assemble job; county logs print no named count (next to "
           "the published count it would give a county's removals)")
@@ -2417,9 +2427,7 @@ def check_mbc1b_matrix():
     # A removal-list problem in one county: printed once by the assemble job, never in that county's log, and every
     # county's own (public) log reads exactly as in a run without the problem (numbers aside); names withheld everywhere.
     norm = lambda t: [re.sub(r"\d+", "N", ln) for ln in t.splitlines()]
-    # A removal-list problem in one county: printed once by the assemble job, never in that county's log; names withheld
-    # in every county.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE99", "JACKSON")]))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE99", "JACKSON")]))
     check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
           and all(by[f]["status"] == "names-withheld" and by[f]["names"] is None for f in ("053", "081"))
           and lg.count("removal list: an entry matches no parcel") == 1 and not any("removal list: an entry" in c for c in cl.values())
@@ -2427,51 +2435,98 @@ def check_mbc1b_matrix():
           "map_data (mbC1b): one county's removal-list problem withholds names everywhere, printed once (assemble), not in "
           "the county's own log, which reads like every other county's")
     # The list changed between county jobs: no single version, so the names layer waits.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K1", "K2"))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K1", "K2"))
     check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
           and "changed while the counties were being built" in lg,
           "map_data (mbC1b): county jobs that read different removal-list versions publish no names file")
     # A county whose fragment never arrived (job failed / timed out) or is malformed keeps its last good map data.
     for kw, why in (({"drop": ("081",)}, "a missing fragment"), ({"extra": ("081",)}, "a fragment with an unexpected file"),
                     ({"fail": ("MONROE",)}, "a county build that failed")):
-        st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), **kw)
+        st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), **kw)
         check(st == ["map_status=restored"] and by["053"]["status"] == "ok" and by["081"]["status"] == "restored"
               and (out / "base-081.pmtiles").read_bytes() == b"MBASE" and by["081"]["names"] == "names-081-0123456789ab.json"
               and "evil.json" not in files,
               f"map_data (mbC1b): {why} -> that county keeps its last good files, the other publishes fresh")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
     check(st == ["map_status=none"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
           "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, drop=("053", "081"))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, drop=("053", "081"))
     check(st == ["map_status=restored-no-names"] and "base-081.pmtiles" in files and not any(n.startswith("names-") for n in files),
           "map_data (mbC1b): no fragment at all restores the whole deployed set (names dropped while names are off)")
     # Names off (kill switch): no county job writes a names file, nothing named names-* anywhere.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
     check(st == ["map_status=ok"] and not any(n.startswith(("names-", "own-")) for n in files)
           and all(by[f]["names"] is None and by[f]["own"] is None for f in ("053", "081")),
           "map_data (mbC1b): NAMES_LIVE not true -> no names / ownership file from any county job")
     # NAMES_COUNTIES: only listed counties' jobs keep names.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), names=("053",))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), names=("053",))
     check(by["053"]["names"] and by["081"]["names"] is None and not any(n.startswith(("names-081", "own-081")) for n in files),
           "map_data (mbC1b): names only for counties in NAMES_COUNTIES")
     # Dry runs.
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), simulate="source")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), simulate="source")
     check(st == ["map_status=restored"] and all("simulated source failure" in c for c in cl.values()),
           "map_data (mbC1b): the source dry run builds no county and restores the last good map data")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), simulate="privacy")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), simulate="privacy")
     check(st == ["map_status=names-withheld"] and not any(n.startswith("names-") for n in files),
           "map_data (mbC1b): the privacy dry run withholds the names layer")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False, dry=True)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False, dry=True)
     check(st == ["map_status=ok", "names_dry_run=pass"] and not any(n.startswith("names-") for n in files)
-          and "names dry run (Jackson County): PASS" in lg and "names dry run (Monroe County): PASS" in lg
+          and "names dry run (2 counties, totals): PASS" in lg and "ownership dry run (2 counties, totals): PASS" in lg
           and not any("PASS" in c for c in cl.values()),
           "map_data (mbC1b): the names dry run checks every county in its own job, reports it from the assemble job, "
           "publishes none, passes overall")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE99", "JACKSON")]), live=False, dry=True)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE99", "JACKSON")]), live=False, dry=True)
     check(st == ["map_status=names-withheld", "names_dry_run=fail"] and lg.count("names dry run: FAILED: removal list") == 1
           and not any("FAILED" in c or "PASS" in c for c in cl.values()) and "PASS" not in lg,
           "map_data (mbC1b): a removal-list failure in the dry run is printed once by the assemble job (and no county's "
           "PASS line, so none stands out)")
+    # mbC1b-2 (merger finding on #28): with several counties the assemble log prints no per-county names, Private,
+    # ownership or dry-run count (next to the public V12 roll it would place removals in a county), only totals; with
+    # one county its own lines are the totals. Names live for both + the dry run: every kind of count line is exercised.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), dry=True)
+    cty = re.compile(r"Jackson|Monroe|\(\w+ County\)")
+    per = [ln for ln in lg.splitlines() if cty.search(ln) and re.search(r"\d", ln) and not ln.startswith("map data (")]
+    tot = {k: re.search(k + r" \(2 counties, totals\): (PASS\. )?(\d+) parcels", lg) for k in
+           ("names dry run", "ownership dry run", "ownership lines")}
+    singles = {}
+    for f in ("053", "081"):
+        _, _, _, _, _, lg1, cl1, _ = _mbc1b(_s([("FAKE01", "JACKSON")] if f == "053" else []), dry=True, build=(f,), names=(f,))
+        singles[f] = "\n".join([lg1, *cl1.values()])   # one county: its county job prints its own lines
+    one = lambda t, k: int(re.search(k + r"(?: \(\w+ County\))?: (?:PASS\. )?(\d+) parcels", t).group(1))
+    check(st == ["map_status=ok", "names_dry_run=pass"] and not per and all(tot.values())
+          and "names files: published for 2 counties" in lg and "names file:" not in lg
+          and int(tot["names dry run"].group(2)) == sum(one(singles[f], "names dry run") for f in singles)
+          and int(tot["ownership lines"].group(2)) == sum(one(singles[f], "ownership lines") for f in singles)
+          and all(re.search(r"names dry run: PASS\. \d+ parcels", singles[f]) for f in singles),
+          f"map_data (mbC1b-2): several counties -> the assemble log has totals only (names, dry run, ownership), equal to "
+          f"the single-county sums; per-county count lines: {per[:3]}")
+    # Names published for Jackson only, Monroe built without names (today's config shape): still no per-county count.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
+    check(st == ["map_status=ok"] and "names files: published for 1 counties" in lg
+          and "names files: not published for 1 county (not in NAMES_COUNTIES)" in lg and "would show a name" not in lg
+          and not [ln for ln in lg.splitlines() if cty.search(ln) and re.search(r"\d", ln) and not ln.startswith("map data (")],
+          "map_data (mbC1b-2): names for one of several counties -> totals per kind, no county named next to a count")
+    # Merger nit on #28: without a readable list while names are live, a county outside NAMES_COUNTIES doesn't claim
+    # names are off.
+    _, lgm = _mbc1b_run(["--counties", "081", "--fragment", str(Path(_tf.mkdtemp()) / "f")], _site2(), None, True, ("053",))
+    _, lgo = _mbc1b_run(["--counties", "081", "--fragment", str(Path(_tf.mkdtemp()) / "f")], _site2(), None, False, ("053",))
+    check("removal list: not available (no names are published from this run)" in lgm and "not live" not in lgm
+          and "owner names are not live, so continuing without names" in lgo,
+          "map_data: the 'removal list: not available' line says what happens with names live / off")
+    # One county left in a totals bucket (the other's fragment missing): its counts would be its own, so none printed.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, dry=True, drop=("081",))
+    check("names dry run (1 county): PASS; counts aren't printed" in lg and "ownership dry run (1 county): PASS" in lg
+          and not re.search(r"dry run \(1 count[^)]*\)[^\n]*\d+ parcels", lg),
+          "map_data (mbC1b-2): a totals line covering one county prints no counts")
+    # Names off and no removal list yet (nothing read): a re-run still reuses the other counties' names-free fragments.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(None, live=False, keys=("", ""), attempts=["2", "1"], asm_attempt="2")
+    check(st == ["map_status=ok"] and by["081"]["status"] == "ok" and "earlier run attempt" not in lg,
+          f"map_data (mbC1b-2): with no list read, a re-run reuses earlier names-free fragments: {st}")
+    # A fragment's carried log items are warnings or integer counts of a known kind only.
+    check(map_data.line_ok("::warning::x") and map_data.line_ok({"k": "dry", "names": 3})
+          and not map_data.line_ok({"k": "dry", "names": "SMITH"}) and not map_data.line_ok({"k": "other", "n": 1})
+          and not map_data.line_ok({"k": "own", "n": True}) and not map_data.line_ok(["x"]),
+          "map_data.line_ok: fragment log items are strings or integer-only count dicts of a known kind")
     # A fragment that says it built fine but has no ids file is malformed (never publish ids = null).
     tmp2 = Path(_tf.mkdtemp())
     for fips in ("053", "081"):
@@ -2484,18 +2539,43 @@ def check_mbc1b_matrix():
     m2 = js(tmp2 / "out", "manifest.json")
     check(st == ["map_status=restored"] and {c["fips"]: c["status"] for c in m2["counties"]} == {"053": "ok", "081": "restored"},
           "map_data (mbC1b): a built fragment without its ids file is malformed (that county keeps its last good data)")
-    # HIGH 1 / review 8: a fragment from an earlier run attempt is never used (its names may predate this attempt's
-    # removal list): that county keeps its last good data (names only if proven against this run's list).
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["2", "1"], asm_attempt="2")
-    check(st == ["map_status=restored"] and by["053"]["status"] == "ok" and by["081"]["status"] == "restored"
-          and (out / "base-081.pmtiles").read_bytes() == b"MBASE"
-          and js(out, by["081"]["names"]) == {"081A": ["MONROE M"]} and by["081"]["removals"] == "K1",
-          f"map_data (mbC1b): a stale-attempt fragment is refused (the county restores its last good copy): {st}")
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), attempts=["2", "1"],
-                                                 asm_attempt="2")
-    check(st == ["map_status=restored-no-names"] and by["081"]["status"] == "restored-no-names" and by["081"]["names"] is None
-          and by["053"]["status"] == "ok" and by["053"]["names"] and not any(n.startswith(("names-081", "own-081")) for n in files),
-          f"map_data (mbC1b): a stale-attempt fragment under a changed removal list -> that county restores without names: {st}")
+    # mbC1b-2 re-runs: a county job re-run in attempt 2 proves the removal-list version; a county job that wasn't re-run
+    # keeps its attempt-1 fragment, used only if it read that same version (review 8 / 83325ed: never names built
+    # against another list version). Jackson re-run (attempt 2), Monroe from attempt 1.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["2", "1"], asm_attempt="2")
+    check(st == ["map_status=ok"] and by["053"]["status"] == "ok" and by["081"]["status"] == "ok"
+          and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081" and js(out, by["081"]["names"]) == {"081A": ["MONROE M"]}
+          and by["081"]["removals"] == "K1",
+          f"map_data (mbC1b-2): a re-run reuses an earlier attempt's fragment read under the same removal list: {st}")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K1"), attempts=["2", "1"],
+                                                asm_attempt="2")
+    check(st == ["map_status=restored-no-names"] and by["053"]["status"] == "ok" and by["053"]["removals"] == "K2"
+          and by["081"]["status"] == "restored-no-names" and (out / "base-081.pmtiles").read_bytes() == b"MBASE"
+          and by["081"]["names"] is None and not any(n.startswith(("names-081", "own-081")) for n in files)
+          and "from an earlier run attempt" in lg,
+          f"map_data (mbC1b-2): an earlier attempt's fragment read under another list version is refused (last good "
+          f"files, its deployed names dropped: they were built with K1, this attempt read K2): {st}")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), attempts=["2", "1"],
+                                                asm_attempt="2")
+    check(st == ["map_status=ok"] and by["081"]["removals"] == "K2" and by["053"]["removals"] == "K2",
+          f"map_data (mbC1b-2): a changed list that both attempts read alike: both fresh, names with the new version: {st}")
+    # Only the assemble job re-run (every fragment from attempt 1): names live -> nothing new is published (no proof
+    # against the current list, and dropping the names would be wrong too); names off -> the fragments are used.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["1", "1"], asm_attempt="2")
+    check(st == [] and not man and "::error::map data: no county fragment from this run attempt arrived" in lg,
+          f"map_data (mbC1b-2): an assemble-only re-run with names live publishes nothing new (S3 keeps last good): {st}")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False, attempts=["1", "1"], asm_attempt="2")
+    check(st == ["map_status=ok"] and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
+          and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081" and not any(n.startswith(("names-", "own-")) for n in files),
+          f"map_data (mbC1b-2): an assemble-only re-run with names off publishes the earlier attempt's fragments: {st}")
+    # Kill switch flipped on before an assemble-only re-run: fragments with names are never used without proof.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), asm_live=False, attempts=["1", "1"],
+                                                asm_attempt="2")
+    check(st == [] and not man, f"map_data (mbC1b-2): an assemble-only re-run never uses fragments with names: {st}")
+    # A later attempt's fragment (or another run's) is never read.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["2", "3"], asm_attempt="2")
+    check(st == ["map_status=restored"] and by["081"]["status"] == "restored",
+          f"map_data (mbC1b-2): a fragment from a later attempt than the assemble job's is refused: {st}")
     # A fragment folder with a file its fragment.json didn't list (left by an earlier upload) is refused.
     tmp3 = Path(_tf.mkdtemp())
     for fips in ("053", "081"):   # names for Jackson only, so Monroe's fragment lists no own / names file
@@ -2508,24 +2588,24 @@ def check_mbc1b_matrix():
           and not any(p.name.startswith(("names-081", "own-081")) for p in (tmp3 / "out").iterdir()),
           "map_data (mbC1b): a fragment with a file it didn't list (a stale own / names file) is refused")
     # (a) Kill switch flipped mid-run: county jobs built names, the assemble job reads NAMES_LIVE false -> no names / own.
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), asm_live=False)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), asm_live=False)
     check(st == ["map_status=ok"] and man.get("names") is None and all(by[f]["names"] is None and by[f]["own"] is None
                                                                        for f in ("053", "081"))
           and not any(n.startswith(("names-", "own-")) for n in files),
           f"map_data (mbC1b): NAMES_LIVE turned off mid-run -> nothing named names-* / own-* is published: {files}")
     # (b) One county fails while the removal list changed (K2, deployed K1): the restored county loses its names, the
     # fresh one publishes names; every county failing under K2 restores everything without names.
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), fail=("MONROE",))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), fail=("MONROE",))
     check(st == ["map_status=restored-no-names"] and by["081"]["status"] == "restored-no-names" and by["081"]["names"] is None
           and by["053"]["status"] == "ok" and by["053"]["names"] and by["053"]["removals"] == "K2",
           f"map_data (mbC1b): a failed county under a changed list restores without names, the other publishes: {st}")
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), drop=("053", "081"))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), drop=("053", "081"))
     check(st == ["map_status=restored-no-names"] and not any(n.startswith(("names-", "own-")) for n in files),
           f"map_data (mbC1b): every county failing under a changed list restores without names: {st} {files}")
     # (c) Production today: a one-county matrix (Jackson) gives what the one-job build gives.
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), build=("053",), names=("053",))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), build=("053",), names=("053",))
     tmp4 = Path(_tf.mkdtemp())
-    st1, lg1 = _mbc1b_run(["--out", str(tmp4)], _site2(), _s([("FAKE01", "JACKSON")]), True, ("053",), (), "K1", ("053",), one_job=True)
+    st1, _ = _mbc1b_run(["--out", str(tmp4)], _site2(), _s([("FAKE01", "JACKSON")]), True, ("053",), (), "K1", ("053",), one_job=True)
     m1 = js(tmp4, "manifest.json")
     check(st == st1 == ["map_status=ok"] and files == sorted(p.name for p in tmp4.iterdir())
           and [c["fips"] for c in man["counties"]] == ["053"]
@@ -2536,7 +2616,7 @@ def check_mbc1b_matrix():
     # has them deletes every one and invalidates them (fake aws CLI).
     import types
     import mapdata_s3 as ms
-    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
     remote = {"Contents": [{"Key": "site/map/data/" + n, "ETag": '"x"', "Size": 1} for n in
                            ("manifest.json", "names-053-0123456789ab.json", "own-081.pmtiles", "names-081-0123456789ab.json",
                             "base-053.pmtiles")]}
@@ -2555,7 +2635,7 @@ def check_mbc1b_matrix():
           and calls[-1][2] == "create-invalidation",
           f"kill switch (H7, S3 only): NAMES_LIVE false -> the assembled map data has no names and the S3 publish deletes "
           f"every names / own object, manifest last, one invalidation; got {dels} {pl['invalidate']}")
-    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, dry=True, drop=("081",))
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, dry=True, drop=("081",))
     check(st[-1] == "names_dry_run=fail", "map_data (mbC1b): a dry run where a county's fragment is missing reports fail")
     # The county list for the matrix comes from data/map-counties.json.
     lines = io.StringIO()
@@ -2663,25 +2743,34 @@ def check_mbc1b_s3_fragments():
                 check(False, "mapdata_s3.run_prefix must refuse anything but <run id>-<attempt> digits")
             except ms.Fail:
                 pass
-        # A half-uploaded fragment (no fragment.json) and a county outside the build list are never pulled.
+        # A half-uploaded fragment (no fragment.json) and a county outside the build list are never pulled; a county
+        # whose job wasn't re-run gets its newest complete earlier attempt (mbC1b-2), never files mixed from two
+        # attempts, never a later attempt's or another run's.
         store["build/runs/123-2/081/base-081.pmtiles"] = b"half"
         store["build/runs/123-2/025/fragment.json"] = b"{}"
-        store["build/runs/123-1/081/fragment.json"] = b"{}"   # an earlier attempt of this run: never pulled
+        store["build/runs/123-1/081/fragment.json"] = b"{}"
+        store["build/runs/123-1/081/ids.json"] = b"[1]"
+        store["build/runs/123-3/079/fragment.json"] = b"{}"
+        store["build/runs/1234-1/079/fragment.json"] = b"{}"
         store["build/runs/999-1/053/fragment.json"] = b"{}"
         dest = Path(tmp) / "frags"
-        with contextlib.redirect_stdout(log):
-            got = ms.pull_fragments(str(dest), {"053", "081"}, "123-2", "b", run=run)
-        check(got == 1 and sorted(p.name for p in (dest / "053").iterdir()) == sorted(p.name for p in fd.iterdir())
-              and not (dest / "081").exists() and not (dest / "025").exists(),
-              "mapdata_s3.pull_fragments: only complete fragments (fragment.json present) of built counties from this "
-              "run attempt (never an earlier attempt's)")
+        plog = io.StringIO()
+        with contextlib.redirect_stdout(plog):
+            got = ms.pull_fragments(str(dest), {"053", "081", "079"}, "123-2", "b", run=run)
+        log.write(plog.getvalue())
+        check(got == 2 and sorted(p.name for p in (dest / "053").iterdir()) == sorted(p.name for p in fd.iterdir())
+              and sorted(p.name for p in (dest / "081").iterdir()) == ["fragment.json", "ids.json"]
+              and not (dest / "025").exists() and not (dest / "079").exists()
+              and "2 of 3 counties (1 from an earlier run attempt)" in plog.getvalue(),
+              f"mapdata_s3.pull_fragments: complete fragments of built counties, this attempt first, else the newest "
+              f"earlier attempt of this run (one attempt's files only): {plog.getvalue().strip()}")
         slog = io.StringIO()
         with contextlib.redirect_stdout(slog):
             ms.sweep_build("b", "123-2", run=run)
-        check("8 fragment files deleted, 0 left; 1 of later runs not touched" in slog.getvalue(),
+        check("10 fragment files deleted, 0 left; 2 of later runs not touched" in slog.getvalue(),
               f"mapdata_s3.sweep_build: prints counts (deleted / left / later runs): {slog.getvalue().strip()}")
         log.write(slog.getvalue())
-        check(sorted(store) == ["build/runs/999-1/053/fragment.json"],
+        check(sorted(store) == ["build/runs/1234-1/079/fragment.json", "build/runs/999-1/053/fragment.json"],
               f"mapdata_s3.sweep_build: deletes this run's and older runs' fragment files (names files included), never a "
               f"later run's: {sorted(store)}")
         check("123456789012" not in log.getvalue() and "build/runs" not in log.getvalue(),
@@ -2797,9 +2886,35 @@ def check_mapdata_s3():
     j, mjs = jobs_of(py)["map-s3"], jobs_of(my)
     asm, cty = mjs["assemble"], mjs["county"]
     check("needs: map" in j and "permissions: {}" in j and "S3: ${{ needs.map.outputs.s3 }}" in j
-          and "secrets." not in j and "aws" not in j and '[ "$S3" != "failure" ]' in j and "value: ${{ jobs.assemble.outputs.s3 }}" in my
-          and "s3: ${{ steps.s3.outcome }}" in asm,
-          "pages.yml map-s3: only reports the assemble job's S3 publish (red on failure), no rights or secrets of its own")
+          and "secrets." not in j and "aws" not in j and "value: ${{ jobs.assemble.outputs.s3 }}" in my
+          and "s3: ${{ steps.s3.outcome }}" in asm and "host: ${{ steps.gate.outputs.ready }}" in asm
+          and "HOST: ${{ needs.map.outputs.host }}" in j and "value: ${{ jobs.assemble.outputs.host }}" in my,
+          "pages.yml map-s3: only reports the assemble job's S3 publish, no rights or secrets of its own")
+    # mbC1b-2 (merger finding on #28): the fragments are swept only after a successful publish, so a re-run can still
+    # use the earlier attempt's (map_data.reuse_ok decides which).
+    sw = asm.split("name: Delete this run's fragments from the build prefix", 1)[0].rsplit("\n      - ", 1)[-1]
+    check("if: always() && steps.gate.outputs.ready == 'true' && steps.s3.outcome == 'success' && steps.map.outputs.map_status == 'ok'" in sw
+          and "--sweep-build" in asm.split("name: Delete this run's fragments from the build prefix", 1)[1].split("\n      - ")[0],
+          "map-data.yml assemble: the fragment sweep runs only after a successful S3 publish of a fully built run "
+          "(map_status ok); otherwise a county re-run needs the other counties' fragments")
+    # mbC1b-2 (merger nit on #28): a skipped publish is flagged, not passed silently: red when the host is set up (nothing
+    # published, kill switch not run), a warning only when the host secrets aren't set. Run the step's script for real.
+    scr = j.split("- run: |\n", 1)[1]
+    scr = "\n".join(ln[10:] for ln in scr.splitlines())
+    import shutil as _sh
+    bash = _sh.which("bash")
+    if bash:
+        for s3, host, code, word in (("success", "true", 0, ""), ("failure", "true", 1, "::error::"),
+                                     ("skipped", "true", 1, "::error::"), ("", "", 1, "::error::"),
+                                     ("skipped", "false", 0, "::warning::")):
+            with tempfile.TemporaryDirectory() as td:
+                r = subprocess.run([bash, "-c", scr], capture_output=True, text=True,
+                                   env=dict(os.environ, S3=s3, HOST=host, GITHUB_STEP_SUMMARY=str(Path(td) / "sum")))
+            check(r.returncode == code and word in r.stdout,
+                  f"pages.yml map-s3: publish {s3 or 'missing'} with host {host or 'unknown'} -> exit {code} {word}: "
+                  f"got {r.returncode} {r.stdout.strip()[-80:]}")
+    else:
+        print("  (bash not available: skipped running the map-s3 step)")
     for jn, jt in (("assemble", asm), ("county", cty)):
         check("id-token: write" in jt and not re.search(r"^\s+environment:", jt, re.M)
               and not re.search(r"^\s+[\w-]+: write", jt.replace("id-token: write", ""), re.M)
