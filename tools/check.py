@@ -3205,6 +3205,7 @@ def check_mapdata_s3():
                                 {"Key": "site/map/data/own-053.pmtiles", "ETag": '"y"', "Size": 9},
                                 {"Key": "site/map/data/manifest.json", "ETag": '"z"', "Size": 9}]}
         calls = []
+        old_env = os.environ.pop("GITHUB_RUN_ID", None)   # CI sets it; the run-id guard is tested on its own below
 
         def fake(err=None):
             def run(cmd):
@@ -3267,7 +3268,6 @@ def check_mapdata_s3():
                     return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": live}}), stderr="")
                 return base(cmd)
             return run
-        old_env = os.environ.get("GITHUB_RUN_ID")
         try:
             os.environ["GITHUB_RUN_ID"] = "500"
             for live, nl, want_fail, why in (("600", True, True, "a newer run is live (names live)"),
