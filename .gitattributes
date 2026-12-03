@@ -1,3 +1,4 @@
 src/map/vendor/** -text
 dist/map/vendor/** -text
 .claude/skills/impeccable/** -text
+data/api-contract-names-v1.json -text

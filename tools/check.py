@@ -667,9 +667,10 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"map", "map-alert", "names-dry-run", "map-s3"} and set(mj) == {"counties", "county", "assemble"},
-      f"pages.yml jobs should be map/map-alert/names-dry-run/map-s3 (no Pages deploy, card H7) and map-data.yml "
-      f"counties/county/assemble (mbC1b matrix), got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"map", "map-alert", "names-dry-run", "map-s3", "names-off"}
+      and set(mj) == {"counties", "county", "assemble", "names-publish"},
+      f"pages.yml jobs should be map/map-alert/names-dry-run/map-s3/names-off (no Pages deploy, card H7; names API kill "
+      f"switch NA4) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
 # H7: GitHub Pages no longer deploys anything; site.yml + map-data.yml's S3 publish are the deploys.
 _wfs_all = "".join(f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml"))
 check(not re.search(r"deploy-pages|configure-pages|upload-pages-artifact|pages: write|name: github-pages", _wfs_all),
@@ -685,16 +686,18 @@ for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
     check("permissions:" in j, f"{name}: set permissions per job")
     if "id-token: write" in j:
-        check(name in ("map", "map-data county", "map-data assemble"), f"{name}: no id-token: write needed here")
+        check(name in ("map", "map-data county", "map-data assemble", "names-off", "map-data names-publish"),
+              f"{name}: no id-token: write needed here")
 check("id-token: write" in pj["map"] and "id-token: write" in mj["county"] and "id-token: write" in mj["assemble"]
       and "id-token" not in pj["map-alert"] and "id-token" not in mj["counties"] and "secrets." not in mj["counties"],
       "pages.yml / map-data.yml: id-token only for the removals read (county jobs) and the map-data role "
       "(county + assemble); the county list job has no secrets")
 _up_secrets = re.findall(r"^      ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$", pj["map"], re.M)
 check("uses: ./.github/workflows/map-data.yml" in pj["map"] and "secrets: inherit" not in pages_yml
-      and sorted(a for a, b in _up_secrets if a == b) == ["MAPDATA_ROLE_ARN", "REMOVALS_BUCKET", "REMOVALS_ROLE_ARN",
-                                                          "SITE_BUCKET", "SITE_DISTRIBUTION_ID"] and len(_up_secrets) == 5,
-      "pages.yml: job map calls map-data.yml and passes only the removals and map-data secrets")
+      and sorted(a for a, b in _up_secrets if a == b) == ["MAPDATA_ROLE_ARN", "NAMES_BUCKET", "NAMES_PUBLISH_ROLE_ARN",
+                                                          "REMOVALS_BUCKET", "REMOVALS_ROLE_ARN", "SITE_BUCKET",
+                                                          "SITE_DISTRIBUTION_ID"] and len(_up_secrets) == 7,
+      "pages.yml: job map calls map-data.yml and passes only the removals, map-data and names API secrets")
 # Parallel Engineering (p1): PRs to main get a read-only build + check ("pr-check / build") and may not change dist/.
 pr_yml = (ROOT / ".github" / "workflows" / "pr-check.yml").read_text(encoding="utf-8")
 prj = jobs_of(pr_yml)
@@ -746,12 +749,13 @@ check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_y
 check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
       and "mask-aws-account-id: true" in map_yml
-      and all("aws-actions/" not in j for j in pj.values()) and "REMOVALS_" not in pj["map-s3"],
+      and all("aws-actions/" not in j for k, j in pj.items() if k != "names-off") and "REMOVALS_" not in pj["map-s3"],
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
 _rm_assume = re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@.*\n\s+with:\n"
                         r"\s+role-to-assume: \$\{\{ secrets\.REMOVALS_ROLE_ARN \}\}", mj["county"])
 check(len(_rm_assume) == 1 and map_yml.count("secrets.REMOVALS_ROLE_ARN }}\n") == 1 + len(_rm_assume)
-      and "REMOVALS_" not in mj["assemble"] + mj["counties"] and map_yml.count("aws-actions/configure-aws-credentials@") == 3
+      and "REMOVALS_" not in mj["assemble"] + mj["counties"] + mj["names-publish"] + pj["names-off"]
+      and map_yml.count("aws-actions/configure-aws-credentials@") == 5
       and mj["county"].count("aws-actions/configure-aws-credentials@") == 2 and "continue-on-error: true\n" in mj["county"].split("strategy:")[0],
       "an AWS/OIDC hiccup must not stop the site deploy: the removals assume is continue-on-error (map_data.py still "
       "fails without the list when NAMES_LIVE is true), only the county jobs read the list, and a county job can't fail the run")
@@ -813,7 +817,7 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and all("issues: write" not in j for k, j in pj.items() if k != "map-alert") and "issues:" not in map_yml
       and "REMOVALS_" not in pj["map-alert"] and "checkout" not in pj["map-alert"]
-      and "if: ${{ !cancelled() }}" in pj["map-alert"] and "needs: map\n" in pj["map-alert"]
+      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' }}" in pj["map-alert"] and "needs: [map, names-off]\n" in pj["map-alert"]
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
       and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
@@ -4597,6 +4601,682 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
 
 
 check_names6()
+
+
+# Card NA4: the names API writer (map_data shards / sections / staging) and publisher (tools/names_publish.py) against the
+# lookup Lambda's contract fixture (wi-hours-removals PR #6, testdata/names-contract-v1.json; the same bytes here as
+# data/api-contract-names-v1.json, sha256 pinned in both repos), plus the workflows. Fake data and a fake aws CLI only.
+NAMES_CONTRACT_SHA256 = "ac0e99d10eac05ac34cabd89bcc599beb528b5c100725e299efd32c747a3d92f"
+
+
+def _na4_label(shards, z, x, y, k=64):
+    """The Lambda's label lookup (server.go labels) over {fips: {tile: shard}} of live counties."""
+    pts = [row for sh in (c.get(f"{x >> (z - 13)}-{y >> (z - 13)}") for c in shards.values()) if sh
+           for row in sh["l"] if map_data.in_tile(row[1], row[2], x, y, z)]
+    pts.sort(key=lambda r: (-r[3], r[0]))
+    out = {}
+    for r in pts:
+        if len(out) >= k:
+            break
+        out.setdefault(r[0], r[4:])
+    return out
+
+
+def check_na4():
+    import contextlib, io, types
+    import names_publish as npub
+    cpath = ROOT / "data" / "api-contract-names-v1.json"
+    raw = cpath.read_bytes()
+    check(_hl.sha256(raw).hexdigest() == NAMES_CONTRACT_SHA256,
+          "NA4: data/api-contract-names-v1.json must be byte-identical to the lookup Lambda's contract fixture (sha256 "
+          "pinned in tools/check.py and wi-hours-removals internal/names/contract_test.go: change both together)")
+    c = json.loads(raw)
+    check(c.get("v") == 1 and "FAKE DATA ONLY" in c.get("about", ""), "NA4: the contract fixture is v1 fake data")
+    objs = c["objects"]
+    ctl = objs["control.json"]
+    live = set(ctl["counties"])
+    # The publisher's control.json has exactly the Lambda's fields and forms.
+    mine = json.loads(npub.control_bytes(True, "9000000001-1", "2026-12-01T12:00:00Z", ["081", "053"]))
+    check(mine == ctl and set(json.loads(npub.control_bytes(False, "9000000002-1", "2026-12-03T17:00:00Z", []))) == set(ctl),
+          f"NA4: names_publish.control_bytes matches the contract's control.json: {mine}")
+    # The fixture's shards: by county and tile; every one passes our strict shard form, every label point sits in its
+    # tile by our tile math, and our tile_of() agrees.
+    sh = {}
+    for k, v in objs.items():
+        m = re.fullmatch(r"names/[^/]+/(\d{3})/(\d+-\d+)\.json", k)
+        if m:
+            sh.setdefault(m.group(1), {})[m.group(2)] = v
+    for f, tiles in sh.items():
+        allt = {p: n for s_ in tiles.values() for p, n in s_["t"].items()}
+        try:
+            map_data._shard_form({k: v for k, v in tiles.items() if v["l"] or v["t"]}, f, allt.get)
+            ok = True
+        except map_data.Fail:
+            ok = False
+        check(ok, f"NA4: the contract's shards of one county pass map_data's strict shard form")
+        for k, s_ in tiles.items():
+            x, y = map(int, k.split("-"))
+            check(all(map_data.tile_of(r[1], r[2]) == (x, y) for r in s_["l"]),
+                  "NA4: map_data.tile_of() puts every contract label point in its shard's tile (the Lambda's inTile)")
+    livesh = {f: t for f, t in sh.items() if f in live}
+    # Every label / tap / section case the Lambda answers 200, re-derived from the shards with our tile math and our
+    # section counts: the writer's layout means what the Lambda reads.
+    for cs in c["cases"]:
+        if cs["status"] != 200 or "?" in cs["get"]:
+            continue
+        kind, *rest = cs["get"].split("/")
+        if kind == "l":
+            got = _na4_label(livesh, *map(int, rest))
+            check(got == cs["body"]["n"], f"NA4: label case '{cs['why']}' re-derived from the shards")
+        elif kind == "p":
+            x, y, pid = int(rest[0]), int(rest[1]), rest[2].replace("%20", " ")
+            got = livesh.get(pid[:3], {}).get(f"{x}-{y}", {"t": {}})["t"].get(pid)
+            check(got == cs["body"]["n"], f"NA4: tap case '{cs['why']}' re-derived from the shards")
+        elif kind == "s":
+            x0, y0, n = map(int, rest)
+            names = {p: v for f, t in livesh.items() for xx in range(x0, x0 + n) for yy in range(y0, y0 + n)
+                     for p, v in t.get(f"{xx}-{yy}", {"t": {}})["t"].items()}
+            counts = map_data.section_counts([{k: set(v["t"]) for k, v in t.items()} for t in livesh.values()])
+            check(names == cs["body"]["names"] and counts[str(n)][f"{x0}-{y0}"] == len(names)
+                  == objs[f"names/{ctl['run']}/sections.json"]["sec"][str(n)][f"{x0}-{y0}"],
+                  f"NA4: section case '{cs['why']}': bundle and section_counts() agree with the contract's sections.json")
+    # The writer on fake parcels near the contract's tiles (IDs in the fake 9999 block, names TEST ...).
+    P = lambda i: f"05399990001{i:03d}"
+    box = lambda lon, lat, w=0.001: [lon, lat, lon + w, lat + w]
+    edge = map_data.tile_lon(2029)   # a parcel across the 2028 / 2029 tile edge
+    boxes = {P(1): box(-90.87, 44.335), P(2): box(edge - 0.0005, 44.335), P(3): box(-90.866, 44.334),
+             P(4): box(-90.865, 44.333), P(5): box(-90.864, 44.332), P(6): box(-90.863, 44.331), P(7): box(-90.862, 44.330)}
+    rows = [(P(1), ["TEST ONE"]), (P(2), ["TEST TWO", "TEST TWO B"]), (P(3), ["TEST GONE"]), (P(4), ["TEST X"]),
+            (P(4), ["TEST Y"]), (P(5), ["TEST PUBLIC"]), (P(6), ["TEST\x01CTRL"]), (P(7), None), ("FAKE9", ["TEST NOFIPS"])]
+    supp = _s([(P(3), "JACKSON")])
+    names = map_data.plan(rows, "JACKSON", supp, True)[0]
+    parcels = [(P(i), "state" if i == 5 else None) for i in range(1, 8)]
+    labels = [(P(1), -90.8695, 44.3355, 40.0), (P(2), edge - 0.0002, 44.3355, 12.0), (P(3), -90.8655, 44.3345, 30.0)]
+    tiles = map_data.name_shards(names, boxes, labels, "053")
+    allp = {p for t in tiles.values() for p in t["t"]}
+    ok_v = True
+    try:
+        v = map_data.verify_shards(tiles, rows, "JACKSON", supp, "053", boxes, parcels)
+    except map_data.Fail as e:
+        ok_v, v = False, str(e)
+    check(ok_v and allp == {P(1), P(2), P(5)} and sum(P(2) in t["t"] for t in tiles.values()) == 2
+          and [r[0] for t in tiles.values() for r in t["l"]] == [P(1), P(2)] or False,
+          f"NA4: name_shards: named parcels in every tile they touch (a removed, disagreeing, unnamed, control-character or "
+          f"other-county parcel never), label points only for named parcels: {v}")
+    # verify_shards catches every privacy slip, re-derived from the raw rows.
+    def bad(mut, why):
+        t2 = json.loads(json.dumps(tiles))
+        mut(t2)
+        try:
+            map_data.verify_shards(t2, rows, "JACKSON", supp, "053", boxes, parcels)
+            check(False, f"NA4: verify_shards must refuse {why}")
+        except map_data.Fail as e:
+            check(not re.search(r"TEST|0539999", str(e)), "NA4: a verify_shards failure never quotes an ID or a name")
+    k1 = map_data.tkey(*map_data.tile_of(-90.8695, 44.3355))
+    bad(lambda t: t[k1]["t"].__setitem__(P(3), ["TEST GONE"]), "a removed parcel")
+    bad(lambda t: t[k1]["t"].__setitem__(P(4), ["TEST X"]), "a parcel whose rows disagree")
+    bad(lambda t: t[k1]["t"].__setitem__(P(1), ["TEST OTHER"]), "a wrong name")
+    bad(lambda t: t[k1]["t"].__setitem__(P(1), ["TEST ONE", "TEST EXTRA"]), "an extra name")
+    bad(lambda t: t[k1]["t"].pop(P(1)), "a named parcel missing from a tile it touches")
+    bad(lambda t: t.setdefault("2000-2900", {"l": [], "t": {}})["t"].__setitem__(P(1), ["TEST ONE"]), "a parcel in a tile it doesn't touch")
+    bad(lambda t: t[k1]["l"].append([P(5), -90.8635, 44.3315, 1.0, "TEST PUBLIC"]), "a label on a public parcel")
+    bad(lambda t: t[k1]["l"].append([P(1), -80.0, 44.3355, 1.0, "TEST ONE"]), "a label point outside its tile")
+    bad(lambda t: t[k1]["l"].insert(0, [P(1), -90.8695, 44.3355, 1.0, "TEST ONE"]), "label points out of r order")
+    bad(lambda t: t[k1].__setitem__("x", 1), "an extra field")
+    bad(lambda t: t[k1]["l"][0].append("TEST MORE"), "a label row with three names")
+    # Raw rows the names file never names (redacted, SEE, unnormalized) and a placeholder ID: never in t, never labelled.
+    PH = "053DEEDED ROW"
+    rows2 = rows + [(P(8), ["TEST NOT AVAILABLE"]), (P(9), ["SEE 053-1"]), (P(10), ["TEST  DOUBLE"]), (PH, ["TEST ROAD"])]
+    boxes2 = dict(boxes, **{P(8): box(-90.861, 44.33), P(9): box(-90.861, 44.33), P(10): box(-90.861, 44.33),
+                            PH: box(-90.861, 44.33)})
+    parcels2 = parcels + [(P(8), None), (P(9), None), (P(10), None), (PH, None)]
+    names2 = {k: v for k, v in map_data.plan(rows2, "JACKSON", supp, True)[0].items() if k not in (P(8), P(9), P(10))}
+    tiles2 = map_data.name_shards(names2, boxes2, labels, "053")   # (owner() / verify_names keep those three out)
+    try:
+        map_data.verify_shards(tiles2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+        ok2 = PH in {p for t in tiles2.values() for p in t["t"]}
+    except map_data.Fail:
+        ok2 = False
+    check(ok2, "NA4: a named placeholder parcel may be in t (it reads its name like the names file)")
+    kb = map_data.tkey(*map_data.tile_of(-90.861, 44.33))
+    for pid_, own_, why in ((P(8), ["TEST NOT AVAILABLE"], "a NOT AVAILABLE name"), (P(9), ["SEE 053-1"], "a SEE value"),
+                            (P(10), ["TEST  DOUBLE"], "an unnormalized name")):
+        t2 = json.loads(json.dumps(tiles2))
+        t2.setdefault(kb, {"l": [], "t": {}})["t"][pid_] = own_
+        try:
+            map_data.verify_shards(t2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+            check(False, f"NA4: verify_shards must refuse {why}")
+        except map_data.Fail:
+            pass
+    t2 = json.loads(json.dumps(tiles2))
+    t2[kb]["l"].append([PH, -90.8605, 44.3305, 1.0, "TEST ROAD"])
+    try:
+        map_data.verify_shards(t2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+        check(False, "NA4: verify_shards must refuse a label on a placeholder ID")
+    except map_data.Fail:
+        pass
+    tiles_e = map_data.name_shards(map_data.plan(rows, "JACKSON", _s([]), True)[0], boxes, labels, "053")
+    try:
+        map_data.verify_shards(tiles_e, rows, "JACKSON", _s([]), "053", boxes, parcels)
+        map_data.verify_shards(tiles_e, rows, "JACKSON", None, "053", boxes, parcels)
+        check(False, "NA4: verify_shards needs a removal list (supp None)")
+    except map_data.Fail:
+        pass
+    try:
+        map_data.verify_shards(tiles, rows, "JACKSON", _s([(P(3), "JACKSON")], pending=["JACKSON"]), "053", boxes, parcels)
+        check(False, "NA4: verify_shards refuses a removal list with pending decoy sets")
+    except map_data.Fail:
+        pass
+    # check_shards (assemble job) against the published names file; section counts; the staging folder.
+    try:
+        map_data.check_shards(tiles, {P(1): ["TEST ONE"], P(2): ["TEST TWO", "TEST TWO B"]}, "053")
+        check(False, "NA4: check_shards refuses a parcel that isn't in the names file")
+    except map_data.Fail:
+        pass
+    with tempfile.TemporaryDirectory() as tmp:
+        d = Path(tmp) / "api"
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            plan = map_data.write_names_api(d, "123-2", "2026-12-07T12:00:00Z",
+                                            {"053": (tiles, names), "081": ({"1-1": {"l": [], "t": {"FAKE": ["X"]}}}, {})}, "")
+        idx = json.loads((d / "123-2" / "sections.json").read_text())
+        got = sorted(p.relative_to(d / "123-2").as_posix() for p in (d / "123-2").rglob("*") if p.is_file())
+        check(plan["counties"] == ["053"] and plan["files"] == len(got) == len(tiles) + 1 and plan["run"] == "123-2"
+              and set(idx) == {"v", "run", "tiles", "sec"} and idx["run"] == "123-2"
+              and all(v == ["053"] for v in idx["tiles"].values()) and set(idx["tiles"]) == set(tiles)
+              and all(int(n) in (2, 3, 4) and all(int(k.split("-")[0]) % int(n) == 0 and int(k.split("-")[1]) % int(n) == 0
+                                               for k in m) for n, m in idx["sec"].items())
+              and json.loads((d / "123-2" / "053" / f"{k1}.json").read_text()) == tiles[k1]
+              and "1 county left out" in log.getvalue() and not re.search(r"TEST|0539999|053|2028", log.getvalue()),
+              f"NA4: write_names_api: shards per county and tile, sections.json in the Lambda's form, a county whose shards "
+              f"fail the names file left out, totals-only log: {plan} {log.getvalue().strip()}")
+        with contextlib.redirect_stdout(log):
+            wd = map_data.write_names_api(Path(tmp) / "w", "123-2", "2026-12-07T12:00:00Z", {"053": (tiles, names)},
+                                          "removal-list problem")
+        check(wd["counties"] == [] and wd["files"] == 1
+              and json.loads((Path(tmp) / "w" / "123-2" / "sections.json").read_text())["tiles"] == {},
+              "NA4: a removal-list problem withdraws every county from the names API (empty index, control lists none)")
+        # names_publish on a fake aws CLI: stage, flip (If-Match, run order, older runs deleted), off.
+        store, etag, cmds = {}, {"n": 0}, []
+
+        def put(k, b):
+            etag["n"] += 1
+            store[k] = (b, f'"e{etag["n"]}"')
+
+        def aws_(cmd):
+            cmds.append(cmd)
+            ok = lambda out="{}": types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+            err = lambda code: types.SimpleNamespace(returncode=255, stdout="", stderr=f"An error occurred ({code}) when calling")
+            a = cmd[1:]
+            arg = lambda n: a[a.index(n) + 1] if n in a else None
+            if a[0] == "s3" and a[1] == "cp":
+                src, dst = Path(a[2]), a[3].split("/", 3)[3]
+                for p in src.rglob("*"):
+                    if p.is_file():
+                        put(dst + p.relative_to(src).as_posix(), p.read_bytes())
+                return ok("")
+            op = a[1]
+            if op == "get-object":
+                if arg("--key") not in store:
+                    return err("NoSuchKey")
+                Path(a[a.index("--key") + 2]).write_bytes(store[arg("--key")][0])
+                return ok(json.dumps({"ETag": store[arg("--key")][1]}))
+            if op == "put-object":
+                k, cur = arg("--key"), store.get(arg("--key"))
+                if ("--if-match" in a and (not cur or cur[1] != arg("--if-match"))) or ("--if-none-match" in a and cur):
+                    return err("PreconditionFailed")
+                put(k, Path(arg("--body")).read_bytes())
+                return ok()
+            if op == "list-objects-v2":
+                return ok(json.dumps({"Contents": [{"Key": k} for k in store if k.startswith(arg("--prefix"))]}))
+            if op == "delete-objects":
+                for o in json.loads(Path(arg("--delete")[7:]).read_text())["Objects"]:
+                    store.pop(o["Key"], None)
+                return ok(json.dumps({}))
+            return err("Unexpected")
+        env = {k: os.environ.pop(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT") if k in os.environ}
+        os.environ.update(GITHUB_RUN_ID="123", GITHUB_RUN_ATTEMPT="2", GITHUB_OUTPUT=str(Path(tmp) / "out"))
+        plog = io.StringIO()
+        pauses = []
+        try:
+            with contextlib.redirect_stdout(plog):
+                put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+                put("names/100-1/sections.json", b"{}")
+                put("names/100-1/053/1-1.json", b"{}")
+                put("names/999-1/053/1-1.json", b"{}")   # a newer run's staging: never touched
+                put("names/junk.json", b"{}")
+                npub.stage(str(d), "wi-names-123456789012", run=aws_)
+                outv = dict(ln.split("=", 1) for ln in (Path(tmp) / "out").read_text().splitlines())
+                staged = sorted(k for k in store if k.startswith("names/123-2/"))
+                npub.flip("wi-names-123456789012", outv["run"], outv["built"], outv["counties"].split(","), int(outv["files"]),
+                          run=aws_, pause=pauses.append)
+            cj = json.loads(store["control.json"][0])
+            check(outv["staged"] == "true" and int(outv["files"]) == len(staged) == plan["files"]
+                  and cj == {"live": True, "run": "123-2", "built": "2026-12-07T12:00:00Z", "counties": ["053"]}
+                  and pauses == [npub.FLIP_PAUSE] and not any(k.startswith("names/100-1/") for k in store)
+                  and "names/junk.json" not in store and "names/999-1/053/1-1.json" in store
+                  and all(k in store for k in staged),
+                  f"NA4: names_publish stage + flip: staged objects counted, control written last with the Lambda's fields, "
+                  f"older runs (and stray keys) deleted after the pause, a newer run's staging untouched: {cj}")
+            put_ctl = [c_ for c_ in cmds if "put-object" in c_ and "control.json" in c_]
+            check(len(put_ctl) == 1 and "--if-match" in put_ctl[-1],
+                  "NA4: names_publish.flip writes control with If-Match on the ETag it read")
+            # A newer names-off owns control: the flip stands down and removes its own staging.
+            put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
+            put("names/123-2/sections.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_, pause=pauses.append)
+                check(False, "NA4: names_publish.flip must stand down under a newer names-off")
+            except npub.Refused:
+                pass
+            check(not json.loads(store["control.json"][0])["live"] and "names/123-2/sections.json" not in store,
+                  "NA4: a newer run's names-off beats an older publish (control stays off, the older staging is removed)")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.stage(str(d), "b", run=aws_)
+                check(False, "NA4: names_publish.stage must refuse when a newer run owns control")
+            except npub.Refused:
+                pass
+            check(not any(k.startswith("names/123-2/") for k in store), "NA4: a refused stage uploads nothing")
+            # This run's own names-off (same run tag) also beats its publish.
+            check(npub.stand_down({"live": False, "run": "123-2"}, "123-2") and not npub.stand_down({"live": True, "run": "123-1"}, "123-2")
+                  and npub.stand_down({"live": True, "run": "124-1"}, "123-2") and not npub.stand_down(None, "123-2"),
+                  "NA4: names_publish.stand_down: newer run or this run's names-off wins, older live run doesn't")
+            # A names-off between the flip's read and write: the If-Match fails, control stays off.
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/123-2/sections.json", b"{}")
+            real = aws_
+
+            def racing(cmd):
+                if "put-object" in cmd and "--if-match" in cmd:
+                    put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
+                return real(cmd)
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=racing, pause=pauses.append)
+                check(False, "NA4: names_publish.flip must fail when control changes between its read and its write")
+            except npub.Refused:
+                check(False, "NA4: a racing names-off is a failure of the flip, not a stand-down")
+            except npub.Fail:
+                pass
+            check(not json.loads(store["control.json"][0])["live"], "NA4: a names-off between read and write wins (If-Match)")
+            # The kill switch: control off whatever was there (even a newer live run), every names/ object deleted.
+            store.clear()
+            put("control.json", npub.control_bytes(True, "200-1", "2026-12-07T12:00:00Z", ["053"]))
+            for k in ("names/200-1/sections.json", "names/200-1/053/1-1.json", "names/100-1/053/2-2.json"):
+                put(k, b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=aws_, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "200-1" and co["counties"] == [] and set(co) == set(ctl)
+                  and not any(k.startswith("names/") for k in store),
+                  f"NA4: names_publish.off writes control off unconditionally (keeping a newer run's tag, so run order "
+                  f"never goes backwards) and deletes every names/ object: {co}")
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=aws_, pause=pauses.append)
+            check(json.loads(store["control.json"][0])["run"] == "200-1", "NA4: an older names-off keeps the newer run tag")
+            # A missing control.json can read as AccessDenied (the role lists names/ only): treated as missing, and the
+            # flip then writes with If-None-Match, so an existing control is never overwritten blindly.
+            def denied(cmd):   # S3 answers 403 for a MISSING key when the role can't list it
+                if "get-object" in cmd and "control.json" not in store:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+
+            def deny_all(cmd):   # the role can't read control.json at all: an IAM fault
+                if "get-object" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+            store.clear()
+            put("names/123-2/sections.json", b"{}")
+            cmds.clear()
+            with contextlib.redirect_stdout(plog):
+                npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=denied, pause=pauses.append)
+            check(json.loads(store["control.json"][0])["live"] is True
+                  and any("--if-none-match" in c_ for c_ in cmds if "put-object" in c_),
+                  "NA4: first publish: control unreadable as AccessDenied counts as missing, written with If-None-Match")
+            put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=deny_all, pause=pauses.append)
+                check(False, "NA4: a flip that can't read an existing control must not overwrite it")
+            except npub.Fail as e:
+                check("IAM fault" in str(e) and "changed while publishing" not in str(e),
+                      f"NA4 fix 6: AccessDenied on an existing control is reported as an IAM fault, not a race: {e}")
+            check(json.loads(store["control.json"][0])["live"] is False, "NA4: If-None-Match keeps an existing off control")
+            check(not any(k.startswith("names/123-2/") for k in store),
+                  "NA4: a flip refused by an unreadable existing control removes this run's staged objects")
+            # Fix 6: AccessDenied on the post-pause re-read (control was just written) fails instead of skipping the deletes.
+            store.clear()
+            put("names/123-2/sections.json", b"{}")
+            put("names/100-1/053/1-1.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=deny_all, pause=pauses.append)
+                check(False, "NA4 fix 6: a 403 on the post-flip control read must fail (old runs not deleted)")
+            except npub.Fail as e:
+                check("IAM fault" in str(e), f"NA4 fix 6: post-flip AccessDenied names the IAM fault: {e}")
+
+            def stuck(cmd):
+                if "delete-objects" in cmd:
+                    return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"Errors": [{"Key": "x"}]}))
+                return aws_(cmd)
+            put("names/300-1/053/1-1.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=stuck, pause=pauses.append)
+                check(False, "NA4: names_publish.off goes red when names objects remain")
+            except npub.Fail:
+                pass
+            check(not json.loads(store["control.json"][0])["live"], "NA4: names-off writes control off before deleting")
+            # Off ordering: control off is written before the first delete (live control, deletes stuck).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/100-1/053/1-1.json", b"{}")
+            cmds.clear()
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=lambda c_: (cmds.append(c_), stuck(c_))[1], pause=pauses.append)
+            except npub.Fail:
+                pass
+            ops = [c_[2] for c_ in cmds if c_[1] == "s3api"]
+            check("put-object" in ops and "delete-objects" in ops and ops.index("put-object") < ops.index("delete-objects"),
+                  f"NA4: names-off writes control off before its first delete: {ops}")
+            # Off with an unreadable control (not 403): still switched off, with this run's tag.
+            def broken_read(cmd):
+                if "get-object" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (InternalError) when")
+                return aws_(cmd)
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=broken_read, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "123-2", f"NA4: names-off with an unreadable control still writes off: {co}")
+            # Unreadable control but a newer run staged/live in names/: the off tag is that newer run (order never goes back).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "300-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/300-1/053/1-1.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=deny_all, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "300-1" and not any(k.startswith("names/") for k in store),
+                  f"NA4: names-off with an unreadable control keeps the newest run seen under names/: {co}")
+            # Control write fails AND the listing fails: still KILL SWITCH INCOMPLETE (not a bare list error).
+            def nothing_works(cmd):
+                if "put-object" in cmd or "list-objects-v2" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=nothing_works, pause=pauses.append)
+                check(False, "NA4: names-off with no rights at all must fail")
+            except npub.Fail as e:
+                check("KILL SWITCH INCOMPLETE" in str(e), f"NA4: a failed control write is always reported as incomplete: {e}")
+            # Fix 3: the control write fails -> every delete is still attempted, then it fails (KILL SWITCH INCOMPLETE).
+            def no_put(cmd):
+                if "put-object" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/100-1/053/1-1.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=no_put, pause=pauses.append)
+                check(False, "NA4 fix 3: names-off must fail when control can't be switched off")
+            except npub.Fail as e:
+                check("KILL SWITCH INCOMPLETE" in str(e) and not any(k.startswith("names/") for k in store),
+                      f"NA4 fix 3: a failed control write still deletes every names object, then fails: {e}")
+            # Fix 4: a stand-down whose cleanup leaves objects fails (not a green Refused).
+            store.clear()
+            put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
+            put("names/123-2/sections.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=stuck, pause=pauses.append)
+                check(False, "NA4 fix 4: a refused flip whose cleanup leaves objects must fail")
+            except npub.Refused:
+                check(False, "NA4 fix 4: a refused flip whose cleanup leaves objects must fail, not stand down green")
+            except npub.Fail:
+                pass
+            # Flip completeness: the staged count off by one, or sections.json missing -> Fail, control unchanged.
+            for files_, keys_, why in ((2, ("names/123-2/sections.json",), "an object short"),
+                                       (1, ("names/123-2/053/1-1.json",), "sections.json missing")):
+                store.clear()
+                put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+                before = store["control.json"]
+                for k in keys_:
+                    put(k, b"{}")
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], files_, run=aws_, pause=pauses.append)
+                    check(False, f"NA4: flip must refuse incomplete staging ({why})")
+                except npub.Refused:
+                    check(False, f"NA4: incomplete staging ({why}) is a failure")
+                except npub.Fail:
+                    pass
+                check(store["control.json"] == before, f"NA4: incomplete staging ({why}) leaves control unchanged")
+            # The post-pause re-read: a names-off during the pause means older runs are left to it (not deleted here).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/123-2/sections.json", b"{}")
+            put("names/100-1/053/1-1.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_,
+                          pause=lambda t: put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", [])))
+            check("names/100-1/053/1-1.json" in store and not json.loads(store["control.json"][0])["live"],
+                  "NA4: after the pause flip re-reads control and deletes nothing if it changed")
+            # Stage: an upload that loses a file -> Fail, the staging removed.
+            store.clear()
+
+            def lossy(cmd):
+                r_ = aws_(cmd)
+                if cmd[1] == "s3" and cmd[2] == "cp":
+                    store.pop(next(k for k in sorted(store) if k.endswith("sections.json")))
+                return r_
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.stage(str(d), "b", run=lossy)
+                check(False, "NA4: stage must fail when an upload loses a file")
+            except npub.Refused:
+                check(False, "NA4: a lossy upload is a failure")
+            except npub.Fail:
+                pass
+            check(not any(k.startswith("names/") for k in store), "NA4: a failed stage removes what it uploaded")
+            # Stage: a first publish (control missing reads as 403) still stages; a plan whose count doesn't match the folder,
+            # or a folder from another run, is refused.
+            store.clear()
+            with contextlib.redirect_stdout(plog):
+                npub.stage(str(d), "b", run=denied)
+            check(any(k.startswith("names/123-2/") for k in store), "NA4: stage tolerates a 403 on a missing control (first publish)")
+            store.clear()
+            pj_ = json.loads((d / "plan.json").read_text())
+            for mut_, why in ((dict(pj_, files=pj_["files"] + 1), "a plan count that doesn't match the folder"),
+                              (dict(pj_, run="123-1"), "a folder of another run")):
+                (d / "plan.json").write_text(json.dumps(mut_))
+                if mut_["run"] != pj_["run"]:
+                    shutil.copytree(d / pj_["run"], d / mut_["run"])
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        npub.stage(str(d), "b", run=aws_)
+                    check(False, f"NA4: stage must refuse {why}")
+                except npub.Refused:
+                    check(False, f"NA4: stage: {why} is a failure")
+                except npub.Fail:
+                    pass
+                shutil.rmtree(d / "123-1", ignore_errors=True)
+            (d / "plan.json").write_text(json.dumps(pj_))
+            check(not store, "NA4: a refused stage uploads nothing")
+            # A malformed control (no run tag) doesn't block a flip; If-Match on what was read still guards it.
+            store.clear()
+            put("control.json", b'{"live": true, "run": "garbage"}')
+            put("names/123-2/sections.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_, pause=pauses.append)
+            check(json.loads(store["control.json"][0])["run"] == "123-2", "NA4: a malformed control is replaced by a flip")
+            # main(): --flip only for this run's staging (API_RUN), with a numeric API_FILES.
+            # (another run's complete staging: only the API_RUN check stops it)
+            store.clear()
+            put("names/999-1/sections.json", b"{}")
+            os.environ.update(NAMES_BUCKET="b", API_RUN="999-1", API_FILES="1", API_COUNTIES="053",
+                              API_BUILT="2026-12-07T12:00:00Z")
+            with contextlib.redirect_stdout(plog):
+                rc_other = npub.main(["--flip"], run=aws_)
+                os.environ["API_RUN"], os.environ["API_FILES"] = "123-2", "x"
+                rc_files = npub.main(["--flip"], run=aws_)
+            check("control.json" not in store, "NA4: --flip with another run's API_RUN writes no control")
+            for k in ("NAMES_BUCKET", "API_RUN", "API_FILES", "API_COUNTIES", "API_BUILT"):
+                os.environ.pop(k, None)
+            check(rc_other == 1 and rc_files == 1, "NA4: names_publish --flip refuses another run's API_RUN or a bad API_FILES")
+        finally:
+            for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT"):
+                os.environ.pop(k, None)
+            os.environ.update(env)
+        check(not re.search(r"wi-names(?!-publish role)|names/|053|2028|TEST|0539999|123456789012", plog.getvalue()),
+              f"NA4: names_publish logs counts only (no bucket, key, county, tile, ID or name): {plog.getvalue()[:300]}")
+    # The map pipeline: shards travel in the fragment (owner-derived: swept like names.json), and the assemble job stages
+    # the counties whose names file it publishes; a removal-list problem withdraws all; names off stages nothing.
+    import mapdata_s3 as ms
+    check(map_data.FRAG_RE.fullmatch("shards.json") and "shards.json" in ms.NAMES_FRAG,
+          "NA4: shards.json is a fragment file and the names sweep deletes it")
+
+    def run_na4(supp, live=True, fail=(), names=("053", "081")):
+        tmp = Path(_tf.mkdtemp())
+        frags, api = tmp / "frags", tmp / "api"
+        for fips in ("053", "081"):
+            _mbc1b_run(["--counties", fips, "--fragment", str(frags / fips)], _site2(), supp, live, names, fail)
+        st, lg = _mbc1b_run(["--assemble", str(frags), "--out", str(tmp / "out"), "--names-api", str(api)], _site2(),
+                            None, live, names)
+        pl = json.loads((api / "plan.json").read_text()) if (api / "plan.json").is_file() else None
+        return st, lg, pl, frags
+    st, lg, pl, frags = run_na4(_sv)
+    check(st == ["map_status=ok"] and pl and pl["counties"] == ["053", "081"] and pl["run"] == "123-1"
+          and (frags / "053" / "shards.json").is_file() and "names API: staged" in lg,
+          f"NA4: the matrix stages the names API for every county whose names file it publishes: {st} {pl}")
+    st, lg, pl, _ = run_na4(_s([("FAKE99", "JACKSON")]))
+    check(st == ["map_status=names-withheld"] and pl and pl["counties"] == [] and "none (removal-list problem" in lg,
+          f"NA4: a removal-list problem withdraws every county from the names API: {pl}")
+    st, lg, pl, _ = run_na4(_sv, fail=("MONROE",))
+    check(pl and pl["counties"] == ["053"], f"NA4: a county restored from its last good copy isn't in the names API: {pl}")
+    st, lg, pl, frags = run_na4(_sv, live=False)
+    check(pl is None and not (frags / "053" / "shards.json").exists(), "NA4: names off: no shards, nothing staged")
+    saved_ns = map_data.name_shards
+    map_data.name_shards = lambda n_, b_, l_, f_: dict(saved_ns(n_, b_, l_, f_), **(
+        {"1-1": {"l": [], "t": {"081A": ["MONROE M"]}}} if f_ == "081" else {}))
+    try:
+        st, lg, pl, frags = run_na4(_s([("FAKE01", "JACKSON"), ("081A", "MONROE")]))
+    finally:
+        map_data.name_shards = saved_ns
+    check(pl and pl["counties"] == ["053"] and not (frags / "081" / "shards.json").exists()
+          and (frags / "053" / "shards.json").exists(),
+          f"NA4: verify_shards in the county build stops shards holding a removed parcel (that county is left out): {pl}")
+    st, lg, pl, _ = run_na4(_sv, names=("053",))
+    check(pl and pl["counties"] == ["053"], f"NA4: only NAMES_COUNTIES are staged: {pl}")
+    # Workflows: names-off (pages.yml) runs without needs or a concurrency group whenever NAMES_LIVE isn't true; pages.yml
+    # has no workflow-level concurrency (it would hold names-off behind a map build); names-publish holds the group.
+    no = pj["names-off"]
+    check("if: vars.NAMES_LIVE != 'true'" in no and "needs:" not in no and "concurrency:" not in no
+          and "python3 tools/names_publish.py --off" in no and "id-token: write" in no and "::notice::" in no
+          and re.search(r"timeout-minutes: [1-5]\n", no) and "steps.gate.outputs.ready == 'true'" in no.split("uses: aws-actions/")[0].rsplit("- ", 1)[-1],
+          "NA4: pages.yml names-off: no needs, no concurrency group, only while NAMES_LIVE isn't true, gated on the names "
+          "secrets (notice), runs names_publish.py --off within 5 minutes")
+    check(not re.search(r"^concurrency:", pages_yml, re.M) and "concurrency:\n      group: pages\n      cancel-in-progress: false" in pj["map"]
+          and "needs.map.result != 'cancelled'" in pj["map-s3"],
+          "NA4: pages.yml: the pages concurrency group is on the map job (not the workflow), so names-off never waits")
+    npj = mj["names-publish"]
+    check("needs: assemble" in npj and "group: names-publish\n      cancel-in-progress: false" in npj
+          and 'python3 tools/names_publish.py "--$MODE"' in npj
+          and 'if [ "${NAMES_LIVE:-false}" != "true" ]; then echo "mode=off"' in npj
+          and 'elif [ "$STAGED" = "true" ]; then echo "mode=flip"' in npj
+          and "STAGED: ${{ needs.assemble.outputs.names_staged }}" in npj,
+          "NA4: map-data.yml names-publish: concurrency group names-publish, flips a staged run, else the kill switch while names are off")
+    asm = mj["assemble"]
+    check('--names-api "$RUNNER_TEMP/names-api"' in asm and 'rm -rf "$RUNNER_TEMP/names-api"' in asm
+          and asm.index("name: Delete the full map data") < asm.index("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}")
+          < asm.index("names_publish.py --stage") and "steps.s3.outcome == 'success'" in asm.split("Stage the names API")[0].rsplit("- ", 1)[-1] and "unset-current-credentials: true" in asm.split("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}")[1].split(chr(10) + "      - ")[0]
+          and asm.split("- name: Delete the names API folder", 1)[1].lstrip().startswith("if: always()"),
+          "NA4: assemble: names API staged outside the map data, after the map publish and sweeps, with the names role "
+          "replacing the map-data role; the staging folder deleted with if: always()")
+    _wfs = {f.name: f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml")}
+    users = sorted(f"{w} {j}" for w, y in (("pages.yml", pj), ("map-data.yml", mj)) for j, t in y.items()
+                   if "role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}" in t)
+    check(users == ["map-data.yml assemble", "map-data.yml names-publish", "pages.yml names-off"]
+          and all("NAMES_PUBLISH_ROLE_ARN" not in y and "NAMES_BUCKET" not in y for w, y in _wfs.items()
+                  if w not in ("pages.yml", "map-data.yml")),
+          f"NA4: only map-data assemble / names-publish and pages names-off use the names publish role: {users}")
+    # Every names step is behind its secrets gate (names-off, names-publish; assemble's behind ngate).
+    for jn, jt, g in (("names-off", no, "steps.gate.outputs.ready == 'true'"), ("names-publish", npj, "steps.gate.outputs.ready == 'true'")):
+        steps_ = re.split(r"\n      - ", jt.split("steps:", 1)[1])[1:]
+        check(all(g in st_ for st_ in steps_ if "id: gate" not in st_ and "id: res" not in st_),
+              f"NA4: every {jn} step after the gate runs only when the names secrets are set")
+    asteps = re.split(r"\n      - ", asm.split("steps:", 1)[1])
+    check(all("steps.ngate.outputs.ready == 'true'" in st_ or "steps.ncreds.outcome == 'success'" in st_
+              for st_ in asteps if ("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN" in st_ or "names_publish.py" in st_)),
+          "NA4: assemble's names role and stage steps run only behind the names gate")
+    bash = shutil.which("bash")
+    if bash:
+        def sh(script, env):
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "out"
+                r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                                   env={**os.environ, "GITHUB_OUTPUT": str(out), **env}, capture_output=True, text=True)
+                return r.returncode, r.stdout, out.read_text() if out.exists() else ""
+        gates = [run_blocks(t[t.index("Names API configured?"):])[0] for t in (no, npj, asm)]
+        for gs in gates:
+            c1 = sh(gs, {"NAMES_ROLE": "", "NAMES_BUCKET": "", "NAMES_API": "configured"})
+            c2 = sh(gs, {"NAMES_ROLE": "", "NAMES_BUCKET": "", "NAMES_API": ""})
+            c3 = sh(gs, {"NAMES_ROLE": "r", "NAMES_BUCKET": "b", "NAMES_API": ""})
+            check(c1[0] == 1 and "::error::" in c1[1] and c2[0] == 0 and "ready=false" in c2[2] and "::notice::" in c2[1]
+                  and c3[0] == 0 and "ready=true" in c3[2],
+                  "NA4 fix 2: names gates fail when NAMES_API=configured and the secrets are empty, skip with a notice otherwise")
+        nres = run_blocks(asm[asm.index("name: Names API stage result"):])[0]
+        base_ = {"NAMES_LIVE": "true", "NGATE": "success", "NREADY": "true", "GATE": "true", "S3OUT": "success",
+                 "CREDS": "success", "STAGE": "success", "STAGED": "true"}
+        for env_, rc_, word in (({}, 0, "staged"), ({"STAGE": "failure"}, 1, "failure"), ({"CREDS": "failure"}, 1, "failure"),
+                                ({"STAGED": ""}, 0, "nothing"), ({"S3OUT": "failure"}, 0, "not-run"),
+                                ({"NGATE": "failure", "NREADY": ""}, 1, "misconfigured"), ({"NAMES_LIVE": "false"}, 0, "off")):
+            r_ = sh(nres, {**base_, **env_})
+            check(r_[0] == rc_ and f"names_stage={word}" in r_[2],
+                  f"NA4 fix 1: the stage result {env_} -> {word}, exit {rc_} (a failed stage turns the run red): got {r_[0]} {r_[2]}")
+        sres = run_blocks(npj[npj.index("name: Names API switch result"):])[0]
+        for env_, word in (({"GATEO": "failure"}, "misconfigured"), ({"GATEO": "success", "READY": "true"}, "error"),
+                           ({"GATEO": "success", "READY": "false"}, "skipped"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "failure"}, "flip-failure"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "off", "SW": "cancelled"}, "off-cancelled")):
+            r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", **env_})
+            check(f"result={word}" in r_[2], f"NA4: the switch result {env_} -> {word}: got {r_[2]}")
+        alert = run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):])[0]
+        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", "GH_TOKEN": "x",
+              "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success", "LIFECYCLE": "ok",
+              "REFUSED": "", "STATUS": "ok", "NAMESOFF": "", "NSTAGE": "", "NSWITCH": ""}
+        with tempfile.TemporaryDirectory() as td:
+            for env_, want, nowant in (({"NAMESOFF": "failure"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "off-failure", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "crashed"),
+                                       ({"NSTAGE": "failure", "MAPJOB": "failure"}, "Names API stage failed", "crashed"),
+                                       ({"NSWITCH": "flip-failure", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
+                                       ({"NSTAGE": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed"),
+                                       ({"NAMESOFF": "cancelled"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "off-cancelled"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "error", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
+                                       ({"NSWITCH": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed")):
+                log_ = Path(td) / "log"
+                log_.unlink(missing_ok=True)
+                r_ = sh(stub + alert, {**ab, **env_, "LOG": str(log_)})
+                got = log_.read_text() if log_.exists() else ""
+                check(r_[0] == 0 and "GH issue create" in got and want in got and (nowant is None or nowant not in got),
+                      f"NA4 fix 5: map-alert reports {env_} as '{want}' (and never as a map_data.py crash)")
+            log_ = Path(td) / "log"
+            log_.unlink(missing_ok=True)
+            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NAMESOFF": "skipped", "LOG": str(log_)})
+            check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
+    check("names-api" not in (ROOT / "build.py").read_text(encoding="utf-8") and "/dist" not in asm.split('--names-api "', 1)[1][:30],
+          "NA4: the names API folder never goes under dist/")
+
+
+check_na4()
 
 
 if fails:

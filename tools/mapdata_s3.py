@@ -526,7 +526,7 @@ def sweep_build(bucket, tag, run=_run):
 
 def sweep_names(bucket, tag, run=_run):
     """mbC1b-2 review: whenever the full sweep doesn't run (a run that isn't fully built, or names off), delete every
-    owner-derived fragment file (names.json, own.pmtiles) of this run's attempts and older runs, so names never outlive
+    owner-derived fragment file (names.json, own.pmtiles, shards.json) of this run's attempts and older runs, so names never outlive
     the kill switch or a failed run in the build prefix. Such a fragment's fragment.json goes first, so it's never
     reused half (that county restores its last good copy on a re-run); fragments without names stay for re-runs.
     A later run's fragments are never touched. Counts only; raises if any owner-derived file is left."""
@@ -555,7 +555,7 @@ def sweep_names(bucket, tag, run=_run):
         raise Fail(f"{left} owner-derived fragment files could not be deleted from the build prefix")
 
 
-NAMES_FRAG = ("names.json", "own.pmtiles")
+NAMES_FRAG = ("names.json", "own.pmtiles", "shards.json")   # owner-derived fragment files (shards: names API, NA4)
 
 
 def check_lifecycle(bucket, run=_run):
