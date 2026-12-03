@@ -30,6 +30,13 @@
 # - A county job is continue-on-error (a failed county keeps its last good map data), the map steps never fail their job,
 #   and the S3 publish (continue-on-error, reported by pages.yml job map-s3) still runs its kill-switch deletes after a
 #   failed check or the names tripwire.
+#
+# Names API (card NA4, side by side with the names files until NA7): with NAMES_LIVE true the assemble job also writes the
+# owner-name shards + sections.json (map_data.py --names-api, outside the map data) and stages them in the private names
+# bucket under names/<run>/ (tools/names_publish.py --stage, role wi-names-publish); job names-publish (concurrency group
+# names-publish) then switches control.json to that run (If-Match, never over a newer run or names-off) and deletes older
+# runs. With NAMES_LIVE not true it runs the kill switch instead (--off), like pages.yml's names-off job. Without the
+# NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets every names API step skips green with a notice.
 name: Site check + map data
 
 on:
@@ -55,6 +62,10 @@ on:
       SITE_BUCKET:
         required: false
       SITE_DISTRIBUTION_ID:
+        required: false
+      NAMES_BUCKET:
+        required: false
+      NAMES_PUBLISH_ROLE_ARN:
         required: false
     outputs:
       map_status:
@@ -222,7 +233,7 @@ jobs:
             echo "::warning::map data: map_data.py crashed for this county; the assemble job keeps its last good map data"
           }
           # Belt and braces: while names aren't live, no names file may be in the fragment (map_data.py never writes one).
-          if [ "${NAMES_LIVE:-false}" != "true" ] && [ -e "$RUNNER_TEMP/frag/names.json" ]; then
+          if [ "${NAMES_LIVE:-false}" != "true" ] && { [ -e "$RUNNER_TEMP/frag/names.json" ] || [ -e "$RUNNER_TEMP/frag/shards.json" ]; }; then
             rm -rf "$RUNNER_TEMP/frag"
             echo "::error::map data: a names file was in the fragment while NAMES_LIVE is not true; dropped the fragment"
           fi
@@ -275,11 +286,18 @@ jobs:
       s3_left: ${{ steps.s3.outputs.named_left }}
       sweep: ${{ steps.sweep.outcome == 'failure' && 'failure' || steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}
       host: ${{ steps.gate.outputs.ready }}
+      names_staged: ${{ steps.nstage.outputs.staged }}
+      names_run: ${{ steps.nstage.outputs.run }}
+      names_built: ${{ steps.nstage.outputs.built }}
+      names_counties: ${{ steps.nstage.outputs.counties }}
+      names_files: ${{ steps.nstage.outputs.files }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
       NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+      NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
     steps:
       # First, so the kill-switch publish and the build-prefix sweep below still run when a later step fails.
       - name: Map data host reachable?
@@ -356,8 +374,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/frags"
           python tools/map_data.py --assemble "$RUNNER_TEMP/frags" --out "$RUNNER_TEMP/mapdata" \
             --names-live "${NAMES_LIVE:-false}" --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" \
-            --names-dry-run "${NAMES_DRY_RUN:-false}" --ran-file "$RUNNER_TEMP/ran.txt" || {
-            rm -rf "$RUNNER_TEMP/mapdata"
+            --names-dry-run "${NAMES_DRY_RUN:-false}" --ran-file "$RUNNER_TEMP/ran.txt" --names-api "$RUNNER_TEMP/names-api" || {
+            rm -rf "$RUNNER_TEMP/mapdata" "$RUNNER_TEMP/names-api"
             echo "::error::map data: map_data.py crashed; publishing no map data (S3 keeps its last good copy)"
             echo "map_status=error" >> "$GITHUB_OUTPUT"
           }
@@ -365,6 +383,7 @@ jobs:
           # named names-* may be in the map data (map_data.py's guard() already refuses one; this fails the job, and the
           # S3 step below then refuses the folder and still deletes every names / ownership file).
           d="$RUNNER_TEMP/mapdata"
+          [ "${NAMES_LIVE:-false}" = "true" ] || rm -rf "$RUNNER_TEMP/names-api"
           if [ "${NAMES_LIVE:-false}" != "true" ] && [ -d "$d" ] && [ -n "$(find "$d" -name 'names-*' -print -quit)" ]; then
             echo "::error::map data: a names file is in the map data while NAMES_LIVE is not true"
             exit 1
@@ -403,3 +422,81 @@ jobs:
       - name: Delete the full map data
         if: always()
         run: rm -rf "$RUNNER_TEMP/mapdata"
+
+      # Names API staging (NA4): last, because it switches to the names role. Uploads this run's shards to names/<run>/
+      # in the names bucket (not served until names-publish switches control to it). Never fails the job: names-publish
+      # then has nothing to switch and the live names stay as they are (the Lambda stops answering 8 days after a build).
+      - name: Names API configured?
+        id: ngate
+        run: |
+          if [ -n "$NAMES_ROLE" ] && [ -n "$NAMES_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::names API: the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set: nothing staged"; fi
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.ngate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' }}
+        id: ncreds
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          unset-current-credentials: true   # drop the map-data role's keys first
+      # Only after the map data reached S3, so the names files and the names API come from the same run.
+      - if: ${{ !cancelled() && steps.ncreds.outcome == 'success' && steps.s3.outcome == 'success' }}
+        name: Stage the names API shards (counts only)
+        id: nstage
+        continue-on-error: true
+        run: |
+          if [ -f "$RUNNER_TEMP/names-api/plan.json" ]; then python3 tools/names_publish.py --stage "$RUNNER_TEMP/names-api"
+          else echo "names API: nothing staged this run (the live names stay as they are)"; fi
+      - name: Delete the names API folder
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/names-api"
+
+  # Names API switch (NA4): makes this run's staged names live (control.json, If-Match), then deletes older runs; with
+  # NAMES_LIVE not true it's the kill switch (control off, every names/ object deleted). Its own short job so the
+  # concurrency group only holds two publishes apart for a minute or two (never pages.yml's names-off, which must not
+  # wait or be cancelled as a pending job: it relies on the If-Match and run order instead).
+  names-publish:
+    needs: assemble
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: names-publish
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the names publish role (no environment: here, see above)
+    env:
+      NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+      NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+      STAGED: ${{ needs.assemble.outputs.names_staged }}
+      API_RUN: ${{ needs.assemble.outputs.names_run }}
+      API_BUILT: ${{ needs.assemble.outputs.names_built }}
+      API_COUNTIES: ${{ needs.assemble.outputs.names_counties }}
+      API_FILES: ${{ needs.assemble.outputs.names_files }}
+    steps:
+      - name: Names API configured?
+        id: gate
+        run: |
+          if [ -n "$NAMES_ROLE" ] && [ -n "$NAMES_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::names API: the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set: nothing to publish"; fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Switch the names API (counts only)
+        run: |
+          if [ "${NAMES_LIVE:-false}" != "true" ]; then python3 tools/names_publish.py --off
+          elif [ "$STAGED" = "true" ]; then python3 tools/names_publish.py --flip
+          else echo "names API: nothing staged this run; the live names stay as they are"; fi

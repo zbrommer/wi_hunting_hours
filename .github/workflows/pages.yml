@@ -28,12 +28,13 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: pages
-  cancel-in-progress: false
-
+# No workflow-level concurrency (NA4): it would hold a whole new run, and so its names-off kill switch, until the previous
+# run's map build finished. Map builds still run one at a time through the job-level group on map.
 jobs:
   map:
+    concurrency:
+      group: pages
+      cancel-in-progress: false
     permissions:
       contents: read
       actions: read     # map-data.yml's assemble job lists this run attempt's jobs (re-runs, mbC1b-2)
@@ -48,6 +49,44 @@ jobs:
       MAPDATA_ROLE_ARN: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+      NAMES_PUBLISH_ROLE_ARN: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+
+  # Names API kill switch (card NA4): on every push, manual run and weekly run while NAMES_LIVE isn't true, with no needs
+  # and no concurrency group (a pending job in a group can be cancelled by a newer one), so it never waits for a map
+  # build: control.json off (the lookup Lambda answers off within ~30 s), then every names/ object deleted and listed
+  # again (red if any remain). A publish of an older run can't undo it (run order + If-Match in tools/names_publish.py).
+  # Skips green with a notice while the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set.
+  names-off:
+    if: vars.NAMES_LIVE != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the names publish role (no environment:)
+    env:
+      NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+    steps:
+      - name: Names API configured?
+        id: gate
+        run: |
+          if [ -n "$NAMES_ROLE" ] && [ -n "$NAMES_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::notice::names API: the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set: no names API to switch off"; fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Names API off (counts only)
+        run: python3 tools/names_publish.py --off
 
   # The map data host is S3 + CloudFront (card mbC1b): map-data.yml's assemble job publishes every county there through
   # tools/mapdata_s3.py (continue-on-error, so the rest of the run still reports). This job only reports that publish:
@@ -55,7 +94,7 @@ jobs:
   # published and the names kill switch didn't run either); without the host secrets it only warns.
   map-s3:
     needs: map
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -97,7 +136,7 @@ jobs:
   # itself failed (e.g. the site check), which publishes no new map data.
   map-alert:
     needs: map
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

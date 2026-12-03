@@ -435,7 +435,7 @@ def parcel_list(path):
     return out
 
 
-def ownership(parcel, groups, work, parcels, obase=0):
+def ownership(parcel, groups, work, parcels, obase=0, lbls=None):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
     DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is (a
     parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
@@ -444,7 +444,8 @@ def ownership(parcel, groups, work, parcels, obase=0):
     i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
     the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
-    10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). Returns
+    10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
+    gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). Returns
     (shapes file, points file, parcel features with a shape, ownership shapes, label points)."""
     geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(geoms) != sum(len(ix) for _, ix in groups):
@@ -489,10 +490,12 @@ def ownership(parcel, groups, work, parcels, obase=0):
                 o += 1
                 f.write(json.dumps(feature("own", {"o": sign * o}, g), separators=(",", ":")) + "\n")
             if m:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
-                for _, pt in group_labels([polygons(g) for g in shapes]):
+                for _, pt, rad in group_spots([polygons(g) for g in shapes]):
                     fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0]}, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
+                    if lbls is not None:
+                        lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad))
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m for i in ix})
@@ -563,6 +566,12 @@ def group_labels(shapes):
     Returns [(shape index, point)]: one point per shape at its deepest polygon's label spot, only for shapes whose inscribed
     radius there is >= LABEL_MIN_M, plus always the group's deepest shape (if >= LABEL_FLOOR_M), so slivers never get a
     label on a property line and every labelled owner keeps one label (MB-L1)."""
+    return [(k, pt) for k, pt, _ in group_spots(shapes)]
+
+
+def group_spots(shapes):
+    """group_labels() with each point's inscribed radius in metres: [(shape index, point, radius)] (the names API orders
+    label points by it, NA4)."""
     spots = []
     for k, polys in enumerate(shapes):
         cand = [label_spot(p) for p in polys if p and len(p[0]) >= 4]
@@ -571,7 +580,7 @@ def group_labels(shapes):
     if not spots:
         return []
     top = max(spots, key=lambda s: s[2])
-    return [(k, pt) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
+    return [(k, pt, r) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
 
 
 def verify_own_file(path, pts, n_parcels, labelable):
@@ -618,16 +627,261 @@ def own_counts(st, n_in, n_out, n_pt):
     return own_line(own_nums(st, n_in, n_out, n_pt))
 
 
-def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None):
+def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None):
     """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
-    verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) when given. Raises on any failure."""
+    verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) and lbls (label points with their
+    radius, see ownership()) when given. Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county))
     verify_ownership(groups, parcels, rows, county, supp)
-    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase)
+    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls)
     if nums is not None:
         nums.update(own_nums(st, n_in, n_out, n_pt))
     return f, fp, own_counts(st, n_in, n_out, n_pt)
+
+
+# ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
+# The names lookup Lambda (wi-hours-removals, internal/names) answers label / tap / section requests from private weekly
+# shards in the names bucket, written by tools/names_publish.py:
+#   names/<run>/<fips>/<x>-<y>.json   one z13 tile of one county: {l: [[p, lon, lat, r, name, name2?], ...] by r desc,
+#                                     t: {pid: [name, name2?]}} (l = ownership label points, the point in the tile;
+#                                     t = every named parcel whose bbox touches the tile)
+#   names/<run>/sections.json         {v: 1, run, tiles: {"x-y": [fips, ...]}, sec: {"n": {"x0-y0": named count}}} for
+#                                     the fixed section grid (n = 2, 3, 4; x0, y0 multiples of n)
+#   control.json                      {live, run, built, counties}, written last by the publisher
+# The format is pinned by data/api-contract-names-v1.json (the Lambda's fixture; its sha256 is pinned in both repos). The
+# shards hold exactly the names file's entries (same names, same removals), so they're built only where a names file is
+# (NAMES_LIVE, NAMES_COUNTIES, every names check passed), re-derived from the raw rows by verify_shards(), and checked
+# against the published names file again by the assemble job (check_shards()).
+SHARD_ZOOM = 13
+SECTION_SIZES = (2, 3, 4)
+API_PID = re.compile(r"[0-9]{3}[0-9A-Za-z .\-/]{1,40}")   # the Lambda's reParcel (contract.go)
+API_NAME_MAX = 200                                          # runes per name field (contract.go MaxNameLen)
+API_RUN = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")             # a run tag the Lambda's control parser accepts
+
+
+def api_name_ok(x):
+    """Pure: a name the Lambda's contract accepts (validName: non-empty, trimmed, <= 200 runes, no control characters or
+    line / paragraph separators)."""
+    return isinstance(x, str) and bool(x) and x.strip() == x and len(x) <= API_NAME_MAX and not any(
+        ord(c) < 0x20 or ord(c) == 0x7f or 0x80 <= ord(c) < 0xa0 or c in "  " for c in x)
+
+
+def api_ok(pid, own, fips):
+    """Pure: may this parcel be in the names API? Its ID is the county's (FIPS prefix: the Lambda finds a tap's county by
+    it) in the contract's ID shape, with [name] / [name, name2] the contract accepts. Anything else is left out (reads
+    "Private" like any other parcel without a name)."""
+    return isinstance(pid, str) and pid[:3] == fips and len(pid) <= 43 and bool(API_PID.fullmatch(pid)) \
+        and isinstance(own, list) and 1 <= len(own) <= 2 and all(api_name_ok(x) for x in own)
+
+
+def tile_lon(x, z=SHARD_ZOOM):
+    return x / 2 ** z * 360 - 180
+
+
+def tile_lat(y, z=SHARD_ZOOM):
+    return math.degrees(math.atan(math.sinh(math.pi - 2 * math.pi * y / 2 ** z)))
+
+
+def in_tile(lon, lat, x, y, z=SHARD_ZOOM):
+    """The Lambda's inTile: west / north edges inclusive, east / south exclusive (a point is in exactly one tile)."""
+    return tile_lon(x, z) <= lon < tile_lon(x + 1, z) and tile_lat(y + 1, z) < lat <= tile_lat(y, z)
+
+
+def tile_of(lon, lat, z=SHARD_ZOOM):
+    """Pure: the z13 tile (x, y) holding a point by in_tile()'s rule (the float formula, nudged at an exact edge)."""
+    n = 2 ** z
+    x = min(n - 1, max(0, int(math.floor((lon + 180) / 360 * n))))
+    y = min(n - 1, max(0, int(math.floor((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n))))
+    for dx in (0, -1, 1):
+        for dy in (0, -1, 1):
+            if in_tile(lon, lat, x + dx, y + dy, z):
+                return x + dx, y + dy
+    return x, y
+
+
+def box_tiles(box):
+    """Pure: every z13 tile a [west, south, east, north] box touches."""
+    x0, y0 = tile_of(box[0], box[3])
+    x1, y1 = tile_of(box[2], box[1])
+    return [(x, y) for x in range(min(x0, x1), max(x0, x1) + 1) for y in range(min(y0, y1), max(y0, y1) + 1)]
+
+
+def _walk_xy(c, out):
+    if isinstance(c, (list, tuple)) and len(c) >= 2 and all(isinstance(v, (int, float)) for v in c[:2]):
+        out[0], out[1] = min(out[0], c[0]), min(out[1], c[1])
+        out[2], out[3] = max(out[2], c[0]), max(out[3], c[1])
+    elif isinstance(c, (list, tuple)):
+        for v in c:
+            _walk_xy(v, out)
+
+
+def parcel_boxes(path):
+    """{pid: [west, south, east, north]} over every feature of each parcel ID in the parcel tile file (no names in it)."""
+    boxes = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        ft = json.loads(line)
+        pid = str((ft.get("properties") or {}).get("pid") or "")
+        b = [math.inf, math.inf, -math.inf, -math.inf]
+        _walk_xy((ft.get("geometry") or {}).get("coordinates"), b)
+        if pid and b[0] <= b[2]:
+            o = boxes.get(pid)
+            boxes[pid] = b if not o else [min(o[0], b[0]), min(o[1], b[1]), max(o[2], b[2]), max(o[3], b[3])]
+    return boxes
+
+
+def tkey(x, y):
+    return f"{x}-{y}"
+
+
+def name_shards(names, boxes, labels, fips):
+    """Pure. names: the names file's dict (plan() with removals applied, verify_names passed); boxes: parcel_boxes();
+    labels: [(p, lon, lat, r)] from the ownership build (merge-group label points); fips: the county. Returns
+    {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p), "t": {pid: names}}} for every z13 tile with anything in
+    it. Parcels without geometry or failing api_ok() are left out."""
+    out = {}
+    for pid, own in names.items():
+        if pid in boxes and api_ok(pid, own, fips):
+            for x, y in box_tiles(boxes[pid]):
+                out.setdefault(tkey(x, y), {"l": [], "t": {}})["t"][pid] = list(own)
+    for p, lon, lat, r in labels:
+        own = names.get(p)
+        if own and api_ok(p, own, fips) and all(isinstance(v, (int, float)) and math.isfinite(v) for v in (lon, lat, r)):
+            x, y = tile_of(lon, lat)
+            out.setdefault(tkey(x, y), {"l": [], "t": {}})["l"].append([p, lon, lat, round(max(0.0, r), 2), *own])
+    for sh in out.values():
+        sh["l"].sort(key=lambda row: (-row[3], row[0]))
+    return out
+
+
+def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
+    """Shared strict checks of a shards dict (verify_shards / check_shards). own_of(pid) -> the only names this parcel may
+    carry, or None (not allowed). Returns (pairs {(pid, tile)}, label count). Raises Fail (never quoting an ID or name)."""
+    if not isinstance(tiles, dict):
+        raise Fail("names API check: shards aren't a tile map")
+    pairs, n_l = set(), 0
+    for k, sh in tiles.items():
+        m = re.fullmatch(r"(0|[1-9][0-9]{0,3})-(0|[1-9][0-9]{0,3})", str(k))
+        if not m or max(int(m.group(1)), int(m.group(2))) >= 2 ** SHARD_ZOOM:
+            raise Fail("names API check: a shard key isn't a z13 tile")
+        x, y = int(m.group(1)), int(m.group(2))
+        if not isinstance(sh, dict) or set(sh) != {"l", "t"} or not isinstance(sh["l"], list) \
+                or not isinstance(sh["t"], dict) or not (sh["l"] or sh["t"]):
+            raise Fail("names API check: a shard isn't {l, t} (no other fields, never empty)")
+        for pid, own in sh["t"].items():
+            if not api_ok(pid, own, fips) or own != own_of(pid):
+                raise Fail("names API check: a shard names a parcel that may not have that name here")
+            if boxes is not None and (pid not in boxes or (x, y) not in box_tiles(boxes[pid])):
+                raise Fail("names API check: a parcel is in a tile its outline doesn't touch")
+            pairs.add((pid, k))
+        last = math.inf
+        for row in sh["l"]:
+            if not isinstance(row, list) or not 5 <= len(row) <= 6:
+                raise Fail("names API check: a label point isn't [p, lon, lat, r, name, name2?]")
+            p, lon, lat, r, own = row[0], row[1], row[2], row[3], row[4:]
+            if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lon, lat, r)) \
+                    or r < 0 or r > last or not in_tile(lon, lat, x, y):
+                raise Fail("names API check: a label point is out of its tile or out of order")
+            if not api_ok(p, own, fips) or own != own_of(p) or (labelable is not None and p not in labelable):
+                raise Fail("names API check: a label point names a parcel that may not be labelled")
+            last, n_l = r, n_l + 1
+    return pairs, n_l
+
+
+def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
+    """Independent privacy re-check of a county's shards before they leave the county job, worked out again from the raw
+    rows, the removal list and the parcel file rather than trusting plan() / name_shards(): exactly verify_names'
+    expected named set (agreeing, unredacted names minus removals, api_ok), each parcel in exactly the tiles its outline
+    touches, label points only for parcels that may merge (not removed / decoy / redacted / disagreeing / public /
+    placeholder) and inside their tile. Pure; raises Fail. Returns counts (tiles, parcels, labels)."""
+    if not isinstance(supp, dict):
+        raise Fail("names API check: no removal list (names need one, even an empty one)")
+    if supp.get("pending_noise"):
+        raise Fail("names API check: the removal list has pending decoy sets, but decoys are off (mb19)")
+    by_id = {}
+    for sid, own in rows:
+        if sid:
+            by_id.setdefault(sid, []).append(own)
+    hidden = hidden_ids(supp, county)
+    expect = {k: owns[0] for k, owns in by_id.items()
+              if owns[0] and all(x == owns[0] for x in owns) and k not in hidden
+              and not any(not x or x != " ".join(x.split()) or REDACTED.search(x) for x in owns[0])
+              and api_ok(k, owns[0], fips)}
+    cls = {}
+    for pid, c in parcels:
+        if pid:
+            cls.setdefault(pid, set()).add(c)
+    labelable = {k for k in expect if k in cls and not PLACEHOLDER.fullmatch(k) and not (cls[k] & PUBLIC_CLS)}
+    pairs, n_l = _shard_form(tiles, fips, expect.get, labelable, boxes)
+    want = {(k, tkey(x, y)) for k in expect if k in boxes for x, y in box_tiles(boxes[k])}
+    if pairs != want:
+        raise Fail("names API check: the shards don't hold exactly the named parcels of each tile")
+    return {"tiles": len(tiles), "parcels": len({p for p, _ in pairs}), "labels": n_l}
+
+
+def check_shards(tiles, names, fips):
+    """Assemble job: a county's shards against the names file it publishes (verify_names passed in the county job): only
+    its parcels, with its exact names, in the contract's form. Raises Fail. Returns the named parcel IDs per tile."""
+    _shard_form(tiles, fips, names.get)
+    return {k: set(sh["t"]) for k, sh in tiles.items()}
+
+
+def section_counts(per_county):
+    """Pure. per_county: [{"x-y": {pid, ...}}] (one per county). Returns sections.json's sec: for n in SECTION_SIZES, the
+    named-parcel count of every fixed-grid section (x0, y0 multiples of n) with any, as {"n": {"x0-y0": count}}. Counties'
+    parcel IDs are disjoint (FIPS prefix), so a section's count is the sum of each county's distinct IDs in it (an ID in
+    several of its tiles counts once): never below what the Lambda's bundle holds."""
+    sec = {str(n): {} for n in SECTION_SIZES}
+    for tiles in per_county:
+        for n in SECTION_SIZES:
+            blocks = {}
+            for k, pids in tiles.items():
+                x, y = map(int, k.split("-"))
+                blocks.setdefault(tkey(x - x % n, y - y % n), set()).update(pids)
+            for k, s in blocks.items():
+                if s:
+                    sec[str(n)][k] = sec[str(n)].get(k, 0) + len(s)
+    return {n: m for n, m in sec.items() if m}
+
+
+def write_names_api(d, run, built, api, withdraw=""):
+    """Assemble job (names live): writes the names API staging folder for tools/names_publish.py, outside the map data:
+    d/<run>/<fips>/<x>-<y>.json, d/<run>/sections.json and d/plan.json {v, run, built, counties, files} (files = object
+    count under names/<run>/, sections.json included). api: {fips: (shards dict, names dict)} of the counties whose names
+    file this run publishes (finish()). withdraw (a reason: a removal-list problem, or a restore without names): no county,
+    so control lists none and the publisher deletes every older run. A county whose shards fail check_shards is left out.
+    Prints totals only. Returns the plan."""
+    if not API_RUN.fullmatch(run):
+        raise Fail("names API: the run tag must be <run id>-<attempt>")
+    shutil.rmtree(d, ignore_errors=True)
+    root = d / run
+    root.mkdir(parents=True)
+    counties_, idx, per, files, parcels = [], {}, [], 0, 0
+    for fips, (tiles, names) in sorted(({} if withdraw else api).items()):
+        try:
+            per_tile = check_shards(tiles, names, fips)
+        except Fail:
+            continue
+        cd = root / fips
+        cd.mkdir()
+        for k, sh in sorted(tiles.items()):
+            write_json(cd / f"{k}.json", sh)
+            idx.setdefault(k, []).append(fips)
+        files += len(tiles)
+        parcels += len(set().union(*per_tile.values())) if per_tile else 0
+        per.append(per_tile)
+        counties_.append(fips)
+    write_json(root / "sections.json", {"v": 1, "run": run, "tiles": {k: sorted(v) for k, v in sorted(idx.items())},
+                                        "sec": section_counts(per)})
+    plan_ = {"v": 1, "run": run, "built": built, "counties": counties_, "files": files + 1}
+    write_json(d / "plan.json", plan_)
+    left = len(api) - len(counties_) if not withdraw else 0
+    print(f"names API: staged {files} shard files for {counties(len(counties_))} ({parcels} named parcels)"
+          + (f"; {counties(left)} left out (shards failed their check)" if left else "")
+          + (f"; none ({withdraw}: the publisher lists no county)" if withdraw else ""))
+    return plan_
 
 
 # ---------- I/O (CI) ----------
@@ -1277,7 +1531,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     say = lines.append if multi else print
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines))
-    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "err": None, "st": None, "shown": 0,
+    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "shards": None, "err": None, "st": None,
+         "shown": 0,
          "lines": lines if multi else []}   # the same list say() appends to
     names = None
     if not (a.read_err or a.simulate == "privacy"):
@@ -1295,18 +1550,33 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         except Fail as e:
             r["err"], names, r["names_b"] = str(e), None, None
     own_src = own_pt = None
+    lbls = []
     if pub and r["names_b"] is not None and not errs:
         # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
         try:
             nums = {}
-            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums)
+            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums, lbls)
             if multi:
                 lines.append({"k": "own", **nums})   # finish() prints only the totals (mbC1b-2)
             else:
                 print(f"ownership lines{label}: {line}")
         except Exception as e:
-            own_src = None
+            own_src, lbls = None, []
             say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
+        # Names API shards (NA4): the same names as the names file, re-derived and checked here (verify_shards) while the
+        # raw rows are still in memory. Any failure: this county isn't in the names API this run (its names file is).
+        try:
+            boxes = parcel_boxes(parcel)
+            tiles = name_shards(names, boxes, lbls, fips)
+            v = verify_shards(tiles, rows, county, supp, fips, boxes, parcel_list(parcel))
+            r["shards"] = work / "shards.json"
+            write_json(r["shards"], {"v": 1, "fips": fips, "tiles": tiles})
+            del tiles, boxes
+            if not multi:
+                print(f"names API shards: {v['tiles']} tiles, {v['parcels']} named parcels, {v['labels']} label points")
+        except Exception as e:
+            r["shards"] = None
+            say(f"::warning::map data:{label} no names API shards this build ({where(e)}); the names file is unaffected")
     if not pub:   # every parcel ID (as in the tiles): says nothing about removals, needs no removal list
         r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
@@ -1433,7 +1703,8 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
     print_dry_errs(dry_errs)
     if all(r.get("failed") for r in results):
         raise Fail("every county's build failed")
-    return finish(a, results, names_fips, out, names_live, dict(list_state(a, supp, errs, results), dry_err=bool(dry_errs)), multi)
+    return finish(a, results, names_fips, out, names_live, dict(list_state(a, supp, errs, results), dry_err=bool(dry_errs)), multi,
+                  getattr(a, "api", None))
 
 
 def print_dry_errs(dry_errs):
@@ -1442,16 +1713,18 @@ def print_dry_errs(dry_errs):
               f"(every parcel Private).")
 
 
-def finish(a, results, names_fips, out, names_live, lst, multi):
+def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     """Decides the names layer per county and writes the manifest. Names are published only when NAMES_LIVE is true, the
     county is in NAMES_COUNTIES, its names passed every check and the removal list is fine (lst["err"] None); a
     removal-list problem withholds names in every county. A failed county keeps its last good files (restore_county).
-    Returns the overall status (the worst county's)."""
+    api (a dict): gets {fips: (shards, names)} for every county whose fresh names file is published here (the names API
+    staging, NA4; a restored county isn't in it). Returns the overall status (the worst county's)."""
     if multi and lst["read"]:
         # No "matched" count with several counties: it covers only the counties that built this run, so two runs'
         # numbers subtracted would give one county's removals (mbC1b-2 review).
         print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy sets")
     gerr = lst["err"]
+    a.names_list_err = bool(gerr)
     key, m_live, entries = lst["key"] or None, False, []
     shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
     for r in results:
@@ -1510,6 +1783,13 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
                 if r["own"] and r["own"].exists():
                     e["own"] = f"own-{fips}.pmtiles"
                     shutil.move(str(r["own"]), str(out / e["own"]))
+                if api is not None and r.get("shards") and Path(r["shards"]).is_file():
+                    try:
+                        sh = json.loads(Path(r["shards"]).read_text(encoding="utf-8"))
+                        if isinstance(sh, dict) and sh.get("v") == 1 and sh.get("fips") == fips:
+                            api[fips] = (sh.get("tiles"), json.loads(r["names_b"].decode("utf-8")))
+                    except ValueError:
+                        pass   # left out of the names API (write_names_api counts it as failed)
                 if multi:
                     shown["published"] = [shown["published"][0] + 1, shown["published"][1] + r["shown"]]
                 else:
@@ -1550,6 +1830,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
     guard(out, names_ok=names_live and not gerr, names_fips=names_fips, ids_named_ok=names_live)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
+    a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
     return max((e["status"] for e in entries), key=RANK.get)
 
 
@@ -1609,7 +1890,7 @@ def line_ok(x):
 # holds the county's tiles, ids.json, and (only when owner names are live for it and passed every check) names.json +
 # own.pmtiles; fragment.json (counts, as-of dates, removal-list state) is written last, so a half-written fragment is
 # never read. A missing or malformed fragment = that county's build failed.
-FRAG_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\.pmtiles|fragment\.json")
+FRAG_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\.pmtiles|shards\.json|fragment\.json")
 
 
 def run_tag():
@@ -1651,7 +1932,7 @@ def reuse_ok(r, lst, fresh_keys, any_fresh):
     job list counts as unknown): only a fragment without owner-derived files; main() stops (NoProof) rather than publish
     or drop names it can't check. A refused fragment = that county wasn't built (restore_county: names only if proven
     against this attempt's list)."""
-    plain = r.get("names_b") is None and r.get("own") is None
+    plain = r.get("names_b") is None and r.get("own") is None and r.get("shards") is None
     if any_fresh:
         # Same version as this attempt's read; a fragment that doesn't depend on the list; or, when this attempt read no
         # single version (no list yet, unreadable, or it changed: names are withheld everywhere then), any fragment
@@ -1664,7 +1945,8 @@ def reuse_ok(r, lst, fresh_keys, any_fresh):
 def list_free(r):
     """Nothing in this fragment depends on the removal list: no names / ownership file, an all-parcels ids file (not a
     names county when it was built) and no names-check error. Its own list state is ignored when it's reused."""
-    return r.get("names_b") is None and r.get("own") is None and r.get("ids_kind") == "all" and not r.get("err")
+    return (r.get("names_b") is None and r.get("own") is None and r.get("shards") is None and r.get("ids_kind") == "all"
+            and not r.get("err"))
 
 
 def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
@@ -1695,6 +1977,8 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
             (frag / "names.json").write_bytes(r["names_b"])
             if r["own"] and r["own"].exists():
                 shutil.move(str(r["own"]), str(frag / "own.pmtiles"))
+            if r.get("shards") and r["shards"].exists():   # names API shards (NA4): owner-derived like names.json
+                shutil.move(str(r["shards"]), str(frag / "shards.json"))
         r["names_b"] = None
     # The exact files this attempt wrote: the assemble job refuses a fragment folder with anything else in it.
     fr["files"] = sorted(p.name for p in frag.iterdir() if p.name != "fragment.json")
@@ -1709,7 +1993,7 @@ def _read_one(d, cfg, out):
     fips, fd = cfg["fips"], d / cfg["fips"]
     fr = json.loads((fd / "fragment.json").read_text(encoding="utf-8"))
     base, ov = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles"
-    allowed = {"fragment.json", "ids.json", "names.json", "own.pmtiles", base, ov}
+    allowed = {"fragment.json", "ids.json", "names.json", "own.pmtiles", "shards.json", base, ov}
     if not isinstance(fr, dict) or fr.get("v") != 1 or attempt_of(fr.get("run")) is None or fr.get("fips") != fips \
             or not isinstance(fr.get("list"), dict) or not all(line_ok(x) for x in fr.get("lines") or []) \
             or any(p.name not in allowed for p in fd.iterdir()) or not isinstance(fr.get("files"), list) \
@@ -1726,6 +2010,8 @@ def _read_one(d, cfg, out):
         raise Fail("a county fragment is malformed")
     if ids is None and not fr.get("err") and not lst.get("err"):   # a county built without problems always has its ids
         raise Fail("a county fragment is malformed")
+    if (fd / "shards.json").is_file() and not (fd / "names.json").is_file():   # shards only ever come with a names file
+        raise Fail("a county fragment is malformed")
     for k in (base, ov):
         shutil.move(str(fd / k), str(out / k))
     st = fr.get("st")
@@ -1733,6 +2019,7 @@ def _read_one(d, cfg, out):
          "st": st if isinstance(st, dict) else None, "shown": int(fr.get("shown") or 0), "ids": ids,
          "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
+         "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
          "lines": list(fr.get("lines") or []),
          "ids_kind": fr.get("ids_kind") if fr.get("ids_kind") in ("all", "named") else None}
     return r, lst, dry, dry_errs
@@ -1934,6 +2221,9 @@ def main():
     ap.add_argument("--fragment", default="")
     ap.add_argument("--assemble", default="")
     ap.add_argument("--ran-file", default="")   # assemble: job names of this run attempt (Actions API), see read_ran()
+    # Names API staging (NA4): with names live, the shards + sections.json + plan.json for tools/names_publish.py go here
+    # (outside the map data; never served, never an artifact).
+    ap.add_argument("--names-api", default="")
     a = ap.parse_args()
     cos, build_list, names_list = load_counties()
     if a.matrix:
@@ -1976,6 +2266,9 @@ def main():
     out = Path(a.out)
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    if a.names_api:
+        shutil.rmtree(a.names_api, ignore_errors=True)   # never a stale staging folder: no plan.json = nothing to publish
+    a.api = {} if a.names_api and names_live else None
     if a.assemble:
         multi, lst = len(todo) > 1, None
         try:
@@ -1998,7 +2291,7 @@ def main():
                 raise Fail("simulated source failure (dry run)")
             if all(r.get("failed") for r in results):
                 raise Fail("every county's build failed")
-            status = finish(a, results, names_fips, out, names_live, lst, multi)
+            status = finish(a, results, names_fips, out, names_live, lst, multi, getattr(a, "api", None))
         except NoProof as e:
             if e.refused:
                 emit_var("refused", e.refused)
@@ -2024,6 +2317,26 @@ def main():
             status = fallback(a, out, key, names_fips, names_live, e)
         shutil.rmtree(work, ignore_errors=True)
     emit(status)
+    # Names API (NA4), names live: the counties whose fresh names file this run publishes (finish()); a county restored
+    # from its last good copy inside finish() is left out for that week (its old shards were built against an older
+    # removal list, and the publisher can't read them back), the safe direction. A removal-list problem, or a whole-set
+    # restore that had to drop the names files, withdraws every county (the names files go too); anything else that
+    # publishes no new map data (a crash, no-proof, a whole-set restore that kept its names, none) leaves the live run's
+    # shards as they are, like the names files on S3.
+    if getattr(a, "finished", False):
+        withdraw = "removal-list problem" if getattr(a, "names_list_err", True) else ""
+    elif status == "restored-no-names":
+        withdraw = "restored without names"
+    else:
+        withdraw = None   # nothing new published: the live run's shards stay
+    if a.api is not None and withdraw is not None:
+        try:
+            write_names_api(Path(a.names_api), run_tag(), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                            a.api, withdraw)
+        except Exception as e:
+            shutil.rmtree(a.names_api, ignore_errors=True)
+            print(f"::warning::names API: nothing staged this run ({where(e)}); the live names stay as they are")
+    a.api = None
     if a.names_dry_run:
         if len(a.dry_results) < len(todo):
             print("::error::names dry run: FAILED: the map build stopped before the names could be built and checked.")

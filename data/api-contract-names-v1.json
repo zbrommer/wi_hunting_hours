@@ -1,0 +1,87 @@
+{
+  "about": "Names lookup contract v1 (card NA1, design rev 3). FAKE DATA ONLY: no real owner names or parcels. Shared by wi-hours-removals (internal/names, the lookup Lambda) and wi_hunting_hours (NA4 writer, NA5 client). Its sha256 is pinned in both repos: change both together.",
+  "v": 1,
+  "now": "2026-12-03T18:00:00Z",
+  "viewer": "192.0.2.10:443",
+  "token_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "prefix": "/api/names/v1/",
+  "objects": {
+    "control.json": {"live": true, "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "counties": ["053", "081"]},
+    "names/9000000001-1/sections.json": {
+      "v": 1,
+      "run": "9000000001-1",
+      "tiles": {
+        "2028-2968": ["053"],
+        "2029-2968": ["053", "081"],
+        "2028-2969": ["053", "125"],
+        "2029-2969": ["081"]
+      },
+      "sec": {
+        "2": {"2028-2968": 6, "2030-2968": 6001},
+        "4": {"2028-2968": 6}
+      }
+    },
+    "names/9000000001-1/053/2028-2968.json": {
+      "l": [
+        ["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"],
+        ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO", "TEST SECOND OWNER"]
+      ],
+      "t": {
+        "05399990000001": ["TEST OWNER ONE"],
+        "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"],
+        "05399990000003": ["TEST OWNER THREE"]
+      }
+    },
+    "names/9000000001-1/053/2029-2968.json": {
+      "l": [["05399990000004", -90.80, 44.32, 22.0, "TEST OWNER FOUR"]],
+      "t": {
+        "05399990000001": ["TEST OWNER ONE"],
+        "05399990000004": ["TEST OWNER FOUR"]
+      }
+    },
+    "names/9000000001-1/081/2029-2968.json": {
+      "l": [["08199990000005", -90.81, 44.33, 30.0, "TEST OWNER FIVE"]],
+      "t": {"08199990000005": ["TEST OWNER FIVE"]}
+    },
+    "names/9000000001-1/053/2028-2969.json": {
+      "l": [],
+      "t": {"05399990000006": ["TEST OWNER SIX"]}
+    },
+    "names/9000000001-1/125/2028-2969.json": {
+      "l": [["12599990000007", -90.86, 44.30, 50.0, "TEST COUNTY NOT LIVE"]],
+      "t": {"12599990000007": ["TEST COUNTY NOT LIVE"]}
+    },
+    "names/9000000001-1/081/2029-2969.json": {"l": [], "t": {}}
+  },
+  "cases": [
+    {"why": "tap, one name", "get": "p/2028/2968/05399990000001", "status": 200, "body": {"n": ["TEST OWNER ONE"]}},
+    {"why": "tap, two names", "get": "p/2028/2968/05399990000002", "status": 200, "body": {"n": ["TEST OWNER TWO", "TEST SECOND OWNER"]}},
+    {"why": "tap, parcel touching a second tile", "get": "p/2029/2968/05399990000001", "status": 200, "body": {"n": ["TEST OWNER ONE"]}},
+    {"why": "tap, no name / redacted / removed (absent from the shard)", "get": "p/2028/2968/05399990000099", "status": 200, "body": {"n": null}},
+    {"why": "tap, parcel outside the tile", "get": "p/2029/2969/05399990000001", "status": 200, "body": {"n": null}},
+    {"why": "tap, county not live", "get": "p/2028/2969/12599990000007", "status": 200, "body": {"n": null}},
+    {"why": "tap, tile without shards", "get": "p/2000/2900/05399990000001", "status": 200, "body": {"n": null}},
+    {"why": "tap, placeholder ID (percent-encoded space)", "get": "p/2028/2968/053DEEDED%20ROW", "status": 200, "body": {"n": null}},
+    {"why": "labels, z14 tile with two points", "get": "l/14/4056/5936", "status": 200, "body": {"n": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"]}}},
+    {"why": "labels, z14 tile across two counties' shards", "get": "l/14/4059/5936", "status": 200, "body": {"n": {"08199990000005": ["TEST OWNER FIVE"]}}},
+    {"why": "labels, z15 tile with one point", "get": "l/15/8119/11874", "status": 200, "body": {"n": {"05399990000004": ["TEST OWNER FOUR"]}}},
+    {"why": "labels, county not live is never labelled", "get": "l/14/4057/5938", "status": 200, "body": {"n": {}}},
+    {"why": "labels, empty tile", "get": "l/14/4056/5937", "status": 200, "body": {"n": {}}},
+    {"why": "new section 2x2", "get": "s/2028/2968/2", "status": 200, "body": {"v": 1, "sec": "s/2028/2968/2", "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "names": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000003": ["TEST OWNER THREE"], "05399990000004": ["TEST OWNER FOUR"], "08199990000005": ["TEST OWNER FIVE"], "05399990000006": ["TEST OWNER SIX"]}, "tok": "1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ"}},
+    {"why": "refresh with last run's token", "get": "s/2028/2968/2?tok=1.9000000000-1.1795521600.SslQwbpiTWBEq4Rkl8QIHg", "status": 200, "body": {"v": 1, "sec": "s/2028/2968/2", "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "names": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000003": ["TEST OWNER THREE"], "05399990000004": ["TEST OWNER FOUR"], "08199990000005": ["TEST OWNER FIVE"], "05399990000006": ["TEST OWNER SIX"]}, "tok": "1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ"}},
+    {"why": "the same refresh again (lost response): same answer", "get": "s/2028/2968/2?tok=1.9000000000-1.1795521600.SslQwbpiTWBEq4Rkl8QIHg", "status": 200, "body": {"v": 1, "sec": "s/2028/2968/2", "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "names": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000003": ["TEST OWNER THREE"], "05399990000004": ["TEST OWNER FOUR"], "08199990000005": ["TEST OWNER FIVE"], "05399990000006": ["TEST OWNER SIX"]}, "tok": "1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ"}},
+    {"why": "token of another section", "get": "s/2028/2968/4?tok=1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ", "status": 410, "body": {"err": "token"}},
+    {"why": "section over the cap", "get": "s/2030/2968/2", "status": 413, "body": {"err": "too-big"}},
+    {"why": "section not on the fixed grid", "get": "s/2029/2968/2", "status": 400, "body": {"err": "bad-request"}},
+    {"why": "labels below z14", "get": "l/13/2028/2968", "status": 400, "body": {"err": "bad-request"}},
+    {"why": "bad parcel ID", "get": "p/2028/2968/abc", "status": 400, "body": {"err": "bad-request"}},
+    {"why": "unknown query", "get": "p/2028/2968/05399990000001?x=1", "status": 400, "body": {"err": "bad-request"}}
+  ],
+  "off_controls": [
+    {"why": "names off", "control": {"live": false, "run": "9000000002-1", "built": "2026-12-03T17:00:00Z", "counties": []}},
+    {"why": "live run more than 8 days old", "control": {"live": true, "run": "9000000001-1", "built": "2026-11-25T17:59:00Z", "counties": ["053", "081"]}},
+    {"why": "malformed control", "control": {"live": true, "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "counties": ["053"], "extra": 1}},
+    {"why": "control missing", "control": null}
+  ],
+  "off_body": {"n": null, "off": true}
+}
