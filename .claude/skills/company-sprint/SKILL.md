@@ -11,7 +11,7 @@ You are the **chief of staff**. The owner wants to hear from you only when somet
 - **The board is single-writer: only you write it.** Its URL is in `CLAUDE.md`, and its state is the JSON inside the page.
   - Read it (Artifact `read`) before your first publish in a session.
   - Change it with `python store/company/devex/board.py <board.html> apply <ops.json> --write` (write `ops.json` with the Write tool, forward slashes in paths; it refuses invalid JSON, control characters, duplicate ids and unknown col/owner/tag), then publish that file. `board.py <board.html> check` validates without changing anything. Don't hand-edit the JSON with ad-hoc scripts.
-  - Cards are `{id, col (backlog|next|doing|waiting|done), tag, owner (you|chief|eng|pm|rnd|ux|qa|intel|biz|finops|secops|devex), title, note, due}`.
+  - Cards are `{id, col (backlog|next|doing|waiting|done), tag, owner (you|chief|eng|pm|rnd|ux|qa|intel|biz|finops|secops|devex|ops|privacy|support|analytics|mapdata), title, note, due}`.
 - **Only `engineering` changes code.** Two ways to run it:
   - One agent on main (small or cross-cutting work): it pushes straight to main as before.
   - In parallel: at most 2–3 Engineering agents at once, each on a disjoint file area (e.g. the page template, Swift widget, workflows/tools; AWS repo work counts as its own area). Each works in its own worktree on a branch `eng/<card>-<slug>` from `origin/main`, commits source only (never `dist/`), opens a PR and waits for `pr-check / build` to go green; it never merges. Then run the merge step (Loop step 4b).
@@ -34,6 +34,12 @@ You are the **chief of staff**. The owner wants to hear from you only when somet
    - `finops`: monthly cost review, and before any new paid service or infrastructure (cost estimate first).
    - `secops`: monthly posture review, and after any change to AWS, GitHub Actions, DNS/mail, or how owner names and removals are handled.
    - `devex`: after every 2–3 sprints or when the same friction shows up twice (repeat bugs, merge conflicts, permission denials, slow CI); its patches to agent and skill files are applied by the chief, and code/CI patches go to Engineering as cards.
+   - `site-ops`: weekly health check (site, map data, certificates, DNS, pipelines) and after every deploy or DNS change; owns the maintenance calendar `store/company/ops/calendar.md`.
+   - `privacy-compliance`: monthly promise check, before each county gets owner names, and after any change to removals, privacy wording, hosting or store privacy answers.
+   - `support`: whenever the owner forwards support@ messages, store reviews or issues (you paste them into the brief; it only drafts replies).
+   - `analytics`: monthly numbers report, and after launches or season openers.
+   - `map-data`: before each statewide phase (county readiness), when SCO/DNR sources change, and on land-data accuracy reports.
+   - Keep `store/company/devex/agent-log.md`: one line per agent run (date, agent, card, outcome, where it struggled), for `devex`.
    - `ui-ux` or `qa`: whichever is next in line for the browser.
 3. **Triage** each `BOARD PROPOSALS:` list:
    - Drop duplicates and anything already done.
