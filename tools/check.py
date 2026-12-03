@@ -1945,7 +1945,7 @@ if node:
     _b2 = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
     _js = ("globalThis.window=globalThis;\nlet map=null,OWN='';\n" + "\n".join(re.search(p, mp_src).group(0) for p in
-           (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
+           (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*")) +"\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b2)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const STORE=new Map();const SITE={};
