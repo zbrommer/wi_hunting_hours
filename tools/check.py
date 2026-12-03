@@ -3379,6 +3379,29 @@ def check_mapdata_s3():
                     mp = next((c for c in puts if key(c) == "manifest.json"), [])
                     check(not failed and "run=500" in mp and mp.index("--metadata") > 0,
                           f"mapdata_s3.publish: {why} -> publishes, manifest tagged run=500; got {ops}")
+            # A failed read of the live manifest's run id (it's listed, so throttling / 5xx / 403) fails closed: nothing
+            # published; with names off the kill-switch deletes still run.
+            def fake_headfail():
+                base = fake()
+
+                def run(cmd):
+                    if cmd[2] == "head-object":
+                        calls.append(cmd)
+                        return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown)")
+                    return base(cmd)
+                return run
+            for nl in (True, False):
+                calls.clear()
+                try:
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        ms.publish(str(dd), "ok", nl, "b", "d", run=fake_headfail())
+                    failed = False
+                except ms.Fail as e:
+                    failed = "SlowDown" in str(e)
+                ops = [(c[2], key(c)) for c in calls]
+                check(failed and not any(c[2] == "put-object" and str(dd) in " ".join(c) for c in calls)
+                      and (nl or ("delete-object", "names-053-bbbbbbbbbbbb.json") in ops),
+                      f"mapdata_s3.publish: a failed read of the live run id fails closed (names {'live' if nl else 'off'}): {ops}")
         finally:
             if old_env is None:
                 os.environ.pop("GITHUB_RUN_ID", None)
@@ -3427,6 +3450,8 @@ def check_mapdata_s3():
                              (lc(0, rule(NoncurrentVersionExpiration={})), "missing", "no noncurrent-version expiry"),
                              (lc(0, rule(Filter={})), "ok", "a whole-bucket rule"),
                              (lc(0, rule(Filter={"Tag": {"Key": "k", "Value": "v"}})), "missing", "a tag-only rule"),
+                             (lc(0, rule(Filter={"And": {"Prefix": "build/runs/", "ObjectSizeGreaterThan": 1000}})),
+                              "missing", "a size-filtered rule"),
                              (lc(0, rule(NoncurrentVersionExpiration={"NoncurrentDays": 30})), "missing",
                               "old versions kept 30 days"),
                              (lc(254, err="An error occurred (NoSuchLifecycleConfiguration) when calling"), "missing", "no rules"),
@@ -3489,14 +3514,15 @@ def check_mapdata_s3():
         # fragment is never reused half); names-free fragments and later runs untouched.
         R = "build/runs/"
         objs = [R + "500-1/053/fragment.json", R + "500-1/053/names.json", R + "500-1/053/own.pmtiles",
-                R + "500-1/053/base-053.pmtiles", R + "500-1/081/fragment.json", R + "500-1/081/base-081.pmtiles",
+                R + "500-1/053/base-053.pmtiles", R + "500-1/053/ids.json", R + "500-1/081/fragment.json",
+                R + "500-1/081/base-081.pmtiles", R + "500-1/081/ids.json",
                 R + "499-2/053/names.json", R + "600-1/053/fragment.json", R + "600-1/053/names.json"]
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
             ms.sweep_names("b", "500-2", run=fake_s3(objs, {}))
         dels = [c[c.index("--key") + 1] for c in calls if c[2] == "delete-object"]
         check(dels == [R + "499-2/053/names.json", R + "500-1/053/fragment.json", R + "500-1/053/names.json",
-                       R + "500-1/053/own.pmtiles"],
+                       R + "500-1/053/own.pmtiles", R + "500-1/053/ids.json"],
               f"mapdata_s3.sweep_names: only owner-derived fragment files (and their fragment.json first), this run and "
               f"older, never a later run's: {dels}")
         # Code review: manifest unreadable during the names-off fallback -> every ids file goes too.
@@ -3510,6 +3536,38 @@ def check_mapdata_s3():
         dels = sorted(key(c) for c in calls if c[2] == "delete-object")
         check(dels == ["ids-053.json", "ids-081.json", "names-053-aaaaaaaaaaaa.json"],
               f"mapdata_s3.kill_fallback: an unreadable manifest -> every ids file deleted with the names files: {dels}")
+        # A live manifest that isn't valid JSON: the names-off publish still runs the kill switch, then stops cleanly.
+        def fake_bad(objs):
+            base = fake_s3(objs, {})
+
+            def run(cmd):
+                r = base(cmd)
+                if cmd[2] == "get-object":
+                    Path(cmd[-1]).write_text("{not json", encoding="utf-8")
+                return r
+            return run
+        objs = ["site/map/data/manifest.json", "site/map/data/ids-053.json", "site/map/data/names-053-aaaaaaaaaaaa.json"]
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake_bad(objs))
+            failed = False
+        except ms.Fail:
+            failed = True
+        dels = sorted(key(c) for c in calls if c[2] == "delete-object")
+        check(failed and dels == ["ids-053.json", "names-053-aaaaaaaaaaaa.json"],
+              f"mapdata_s3: a malformed live manifest with names off still deletes names and ids files, then fails: {dels}")
+        # Invalidation: never more than 15 paths per call.
+        many = {"version": 2, "counties": [{"fips": f"{k:03d}", "ids": f"ids-{k:03d}.json", "names": None}
+                                           for k in range(1, 40, 2)],
+                "files": {f"ids-{k:03d}.json": {} for k in range(1, 40, 2)}}
+        objs = ["site/map/data/manifest.json"] + [f"site/map/data/ids-{k:03d}.json" for k in range(1, 40, 2)]
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake_s3(objs, many))
+        inv = json.loads(next(c for c in calls if c[2] == "create-invalidation")[-1])
+        check(inv["Paths"]["Quantity"] <= 15 and inv["Paths"]["Quantity"] == len(inv["Paths"]["Items"]),
+              f"mapdata_s3: at most 15 invalidation paths per call (else a wildcard): {inv['Paths']['Quantity']}")
         calls.clear()
         try:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -3712,6 +3770,78 @@ def check_h5_cutover():
 check_h5_cutover()
 
 
+
+def run_blocks(text):
+    """Every run: script in a workflow file (block scalars and one-liners), for bash -n."""
+    out, lines, i = [], text.splitlines(), 0
+    while i < len(lines):
+        m = re.match(r"^(\s*)(- )?run: (.*)$", lines[i])
+        if m:
+            ind, rest = len(m.group(1)) + len(m.group(2) or ""), m.group(3).strip()   # the run key's own column
+            if rest in ("|", "|-", ">", ">-"):
+                body, i = [], i + 1
+                while i < len(lines) and (not lines[i].strip() or len(lines[i]) - len(lines[i].lstrip()) > ind):
+                    body.append(lines[i])
+                    i += 1
+                import textwrap   # YAML strips the block's common indentation (heredoc terminators need it)
+                txt = textwrap.dedent("\n".join(body))
+                out.append(" ".join(txt.split("\n")) if rest.startswith(">") else txt)
+                continue
+            out.append(rest)
+        i += 1
+    return out
+
+
+def check_workflow_bash():
+    """PR #29 merger review: a quoting slip in map-alert made bash exit 127, so the 'Map data build failing' issue never
+    opened. Every workflow run: block must parse (bash -n), and map-alert's script must run for each status with a
+    fake gh. Skipped without bash."""
+    bash = shutil.which("bash")
+    if not bash:
+        print("workflow bash checks skipped (no bash)")
+        return
+    wf = ROOT / ".github" / "workflows"
+    bad, empty, n = [], [], 0
+    for f in sorted(wf.glob("*.yml")):
+        txt = f.read_text(encoding="utf-8")
+        blocks = run_blocks(txt)
+        if len(blocks) != len(re.findall(r"^\s*(?:- )?run: ", txt, re.M)):
+            empty.append(f"{f.name}: {len(blocks)} blocks read")
+        for k, b in enumerate(blocks):
+            n += 1
+            if not b.strip():
+                empty.append(f"{f.name} run block {k + 1}")
+            r = subprocess.run([bash, "-n"], input=b, capture_output=True, text=True)
+            if r.returncode:
+                bad.append(f"{f.name} run block {k + 1}")
+    check(not bad and not empty and n >= 40,
+          f"workflows: every run: block is read whole and parses with bash -n ({n} blocks): {bad} {empty}")
+    pages = (wf / "pages.yml").read_text(encoding="utf-8")
+    alert = pages[pages.index("\n  map-alert:"):]
+    script = run_blocks(alert)[0]
+    stub = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n')
+    base = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
+            "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success",
+            "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
+    cases = [("ok", {}, "close-or-ok"), ("restored", {"STATUS": "restored"}, "republished"),
+             ("names-withheld", {"STATUS": "names-withheld"}, "fail-closed"), ("no-proof", {"STATUS": "no-proof"}, "re-run"),
+             ("error", {"STATUS": "", "MAPJOB": "failure"}, "crashed"),
+             ("S3 failure", {"S3": "failure"}, "Publishing it to S3"),
+             ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule")]
+    with tempfile.TemporaryDirectory() as tmp:
+        for name, env, want in cases:
+            log = Path(tmp) / f"{len(name)}-{abs(hash(name))}.log"
+            e = {**os.environ, **base, **env, "LOG": str(log)}
+            r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", stub + script], env=e,
+                               capture_output=True, text=True)   # the flags GitHub runs run: steps with
+            got = log.read_text(encoding="utf-8") if log.exists() else ""
+            if want == "close-or-ok":
+                ok = r.returncode == 0 and "map data: ok" in r.stdout and "issue create" not in got
+            else:
+                ok = r.returncode == 0 and "GH issue create" in got and want.lower() in got.lower()
+            check(ok, f"pages.yml map-alert runs for status case '{name}' (exit {r.returncode}): {r.stderr[-200:]}")
+
+
 def check_h8_support():
     """H8 step 1: public pages never send people to GitHub (the repo goes private). Feedback goes to the support
     address by a plain mailto (subject only, no body / user data), a 44 px footer link; privacy.html names both
@@ -3738,6 +3868,7 @@ def check_h8_support():
 
 
 check_h8_support()
+check_workflow_bash()
 
 
 if fails:

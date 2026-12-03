@@ -58,7 +58,7 @@ on:
         required: false
     outputs:
       map_status:
-        description: ok, names-withheld, restored, restored-no-names, none or error (see tools/map_data.py).
+        description: ok, names-withheld, restored, restored-no-names, none, no-proof or error (see tools/map_data.py).
         value: ${{ jobs.assemble.outputs.map_status }}
       names_dry_run:
         description: pass or fail when names_dry_run was asked for ("" otherwise).

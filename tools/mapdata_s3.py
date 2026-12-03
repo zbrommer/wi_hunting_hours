@@ -196,7 +196,10 @@ def live_run(bucket, run):
     """The run id recorded on the live manifest (object metadata run=), or None (no manifest yet, none recorded, or
     unreadable)."""
     r = run(["aws", "s3api", "head-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--output", "json"])
-    return None if r.returncode else meta_run(r.stdout)
+    if r.returncode:   # it's in the listing, so a failed read is an error (throttled, 5xx, 403): never fail open
+        code = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
+        raise Fail(f"couldn't read which run published the live manifest ({code.group(1) if code else 'no error code'})")
+    return meta_run(r.stdout)   # None only for a manifest without run= (published before the guard)
 
 
 def meta_run(out):
@@ -239,7 +242,7 @@ def kill_fallback(remote, bucket, run):
     try:
         with tempfile.TemporaryDirectory() as tmp:
             scrub_live(bucket, run, tmp, False, seen)
-    except (Fail, ValueError, OSError):
+    except Exception:
         if not seen:   # couldn't even read it: no way to tell names indexes from all-parcels ones, so every ids file goes
             seen = {n for n in remote if n.startswith("ids-")}
             print("::warning::map data to S3: couldn't read the live manifest; deleting every ids file too (the next "
@@ -263,13 +266,17 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
             if p["scrub"]:
                 extra = scrub_live(bucket, run, tmp, bool(p["delete"]))
                 if extra:
+                    inv = sorted(set(p["invalidate"]) | {URL + "manifest.json"} | {URL + n for n in extra})
                     p = dict(p, delete=sorted(set(p["delete"]) | {n for n in extra if n in remote and n != "manifest.json"}),
-                             invalidate=sorted(set(p["invalidate"]) | {URL + "manifest.json"} | {URL + n for n in extra}))
-        except Fail:
+                             invalidate=inv if len(inv) <= 15 else [URL + "*"])
+        except Exception as e:   # any failure (also an unreadable / malformed live manifest) still runs the kill switch
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
                 kill_fallback(remote, bucket, run)
-                print("::warning::map data to S3: an upload failed; removed the owner-names / ownership files anyway")
-            raise
+                print("::warning::map data to S3: a step failed (upload, or reading / rewriting the live manifest); "
+                      "removed the owner-names / ownership files and names indexes anyway")
+            if isinstance(e, Fail):
+                raise
+            raise Fail(f"the live manifest couldn't be read or a step failed ({type(e).__name__})") from None
     for n in p["delete"]:
         aws(["s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n], run)
     print(f"uploaded: {counts(p['upload'])}; deleted: {counts(p['delete'])} "
@@ -288,10 +295,15 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
     rid = this_run()
-    lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
+    try:
+        lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
+    except Fail:
+        if not names_live:   # the kill switch never waits
+            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run)
+        raise
     if have and rid and "manifest.json" in remote and lrid is None:
-        print("::warning::map data to S3: couldn't read which run published the live manifest (no run= metadata or the "
-              "read failed); publishing without the older-run check")
+        print("::warning::map data to S3: the live manifest has no run= metadata (published before the older-run "
+              "check); publishing without that check this once")
     if have and rid and lrid and lrid > rid:
         print("::error::map data to S3: the live map data was published by a later run; this (older) run publishes "
               "nothing. Re-run only the latest failing run.")
@@ -431,7 +443,8 @@ def sweep_names(bucket, tag, run=_run):
     keys = []
     for f, names in sorted(folders.items()):
         own = sorted(n for n in names if n in NAMES_FRAG)
-        if own:
+        if own:   # a names county's fragment: its ids.json is a names index too (who isn't hidden), so it goes as well
+            own += ["ids.json"] if "ids.json" in names else []
             keys += ([f"{f}/fragment.json"] if "fragment.json" in names else []) + [f"{f}/{n}" for n in own]
     left = 0
     for k in keys:
@@ -466,8 +479,9 @@ def check_lifecycle(bucket, run=_run):
     cur = old = False
     for x in rules:
         f = x.get("Filter") or {}
-        if "Tag" in f or (f.get("And") or {}).get("Tags"):
-            continue   # applies only to tagged objects; fragments aren't tagged
+        a = f.get("And") or {}
+        if "Tag" in f or a.get("Tags") or any(k in f or k in a for k in ("ObjectSizeGreaterThan", "ObjectSizeLessThan")):
+            continue   # applies only to tagged objects or some object sizes: can't be relied on for every fragment
         pre = f.get("Prefix", (f.get("And") or {}).get("Prefix", x.get("Prefix", "")))   # no prefix = every key
         if x.get("Status") != "Enabled" or not isinstance(pre, str) or not RUNS.startswith(pre):
             continue

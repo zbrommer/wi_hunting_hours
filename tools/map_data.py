@@ -1610,6 +1610,10 @@ def attempt_of(tag):
 
 
 class NoProof(Fail):
+    """No county fragment of this run attempt arrived while owner names are live for a built county (the re-run county
+    jobs delivered nothing, or only the assemble job was re-run, whose job list has no county job and so refuses every
+    earlier fragment): nothing read the current removal list, so the assemble job publishes nothing new (S3 keeps its
+    last good copy; mbC1b-2). refused: how many earlier-attempt fragments were refused before it stopped."""
     refused = 0
 
     @classmethod
@@ -1617,11 +1621,6 @@ class NoProof(Fail):
         e = cls(msg)
         e.refused = n
         return e
-
-    """No county fragment of this run attempt arrived while owner names are live for a built county (the re-run county
-    jobs delivered nothing, or only the assemble job was re-run, whose job list has no county job and so refuses every
-    earlier fragment): nothing read the current removal list, so the assemble job publishes nothing new (S3 keeps its
-    last good copy; mbC1b-2)."""
 
 
 def reuse_ok(r, lst, fresh_keys, any_fresh):
