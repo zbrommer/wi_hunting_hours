@@ -63,6 +63,8 @@ jobs:
     if: vars.NAMES_LIVE != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      ran: ${{ steps.gate.outputs.ready }}   # true = the kill switch itself ran (names-off-alert closes its issue only then)
     permissions:
       contents: read
       id-token: write   # OIDC token for the names publish role (no environment:)
@@ -140,7 +142,8 @@ jobs:
   # Names API kill switch alert (NA4): needs only names-off, so it reports within minutes of the kill switch, never
   # behind a map build (map-alert waits for the map job, which can queue up to ~150 min in the pages group). Its own
   # deduped issue "Names API kill switch failing" (status words only), opened or edited when names-off failed or was
-  # cancelled, closed by the next names-off that succeeded; a skipped names-off (NAMES_LIVE true) leaves it as it is.
+  # cancelled, closed by the next names-off that succeeded after actually running the switch (output ran); a skipped
+  # names-off (NAMES_LIVE true) or one that skipped green without the names secrets leaves it as it is.
   # The concurrency group keeps two of these from creating the issue twice (never cancel-in-progress: a pending one
   # can only be replaced by a newer one, which reports the newer kill switch).
   names-off-alert:
@@ -156,6 +159,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       NAMESOFF: ${{ needs.names-off.result }}
+      RAN: ${{ needs.names-off.outputs.ran }}
     steps:
       - run: |
           t="Names API kill switch failing"
@@ -167,6 +171,8 @@ jobs:
           n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
                 --jq "map(select(.title == \"$t\")) | .[0].number // empty")
           if [ "$NAMESOFF" = "success" ]; then
+            # Green without the secrets (not set up) isn't proof the switch works: leave an open issue as it is.
+            if [ "$RAN" != "true" ]; then echo "the kill switch isn't set up (no names secrets): issue left as it is"; exit 0; fi
             [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API kill switch completed in $run"
             exit 0
           fi
@@ -244,13 +250,12 @@ jobs:
             none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
             no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
-            *) if [ "$MAPJOB" = "cancelled" ]; then what="The map job was cancelled (a newer run took over, or by hand): this run published no map data."
-               else what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published."; fi ;;
+            *) what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published." ;;
           esac
           case "${S3:-skipped}" in
             success) ;;
             failure) what="$what Publishing it to S3 (the only map host) failed: the live map still serves the previous copy. If this was a re-run of an older run, a later run's map data is live and was kept: re-run only the latest failing run." ;;
-            *) [ "$MAPJOB" = "cancelled" ] || what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
+            *) what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
           esac
           if [ -n "$S3LEFT" ] && [ "$S3LEFT" != "0" ]; then what="$what OWNER-NAMES FILES NOT DELETED: $S3LEFT owner-names / ownership file(s) that should be gone couldn't be deleted from the live map data on S3 after retries (the job went red). With NAMES_LIVE off this means the KILL SWITCH IS INCOMPLETE; with names live it's an old or de-listed county's file. Re-run the run now; if it fails again (see the error codes in the assemble log), the owner deletes the names-* / own-* objects the manifest doesn't list under site/map/data/ by hand."; fi
           if [ "$SWEEP" = "failure" ]; then what="$what Build fragments not deleted: some county fragments (which can hold owner names) are still in the private build prefix; the next run's sweep and the bucket's 2-day rule remove them."

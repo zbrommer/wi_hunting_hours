@@ -689,7 +689,7 @@ for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
         check(name in ("map", "map-data county", "map-data assemble", "names-off", "map-data names-publish"),
               f"{name}: no id-token: write needed here")
 check("id-token: write" in pj["map"] and "id-token: write" in mj["county"] and "id-token: write" in mj["assemble"]
-      and "id-token" not in pj["map-alert"] and "id-token" not in pj["names-off-alert"] and "id-token" not in mj["counties"] and "secrets." not in mj["counties"],
+      and "id-token" not in pj["map-alert"] and "id-token" not in pj.get("names-off-alert", "") and "id-token" not in mj["counties"] and "secrets." not in mj["counties"],
       "pages.yml / map-data.yml: id-token only for the removals read (county jobs) and the map-data role "
       "(county + assemble); the county list job has no secrets")
 _up_secrets = re.findall(r"^      ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$", pj["map"], re.M)
@@ -819,10 +819,10 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 _issue_jobs = sorted(k for w in (pj, mj) for k, j in w.items() if re.search(r"issues:\s*write", j))
 check(_issue_jobs == ["map-alert", "names-off-alert"] and "issues:" not in map_yml
       and all(re.search(r"^      [a-z-]+: write$", j, re.M) is None or re.findall(r"^      ([a-z-]+): write$", j, re.M) == ["issues"]
-              for j in (pj["map-alert"], pj["names-off-alert"]))
+              for j in (pj["map-alert"], pj.get("names-off-alert", "")))
       and "concurrency:\n      group: issue-map-data\n      cancel-in-progress: false" in pj["map-alert"]
-      and "concurrency:\n      group: issue-names-kill-switch\n      cancel-in-progress: false" in pj["names-off-alert"]
-      and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j for j in (pj["map-alert"], pj["names-off-alert"])),
+      and "concurrency:\n      group: issue-names-kill-switch\n      cancel-in-progress: false" in pj.get("names-off-alert", "")
+      and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j for j in (pj["map-alert"], pj.get("names-off-alert", ""))),
       f"pages.yml: only map-alert and names-off-alert have issues: write (and nothing else to write), each in its own "
       f"issue concurrency group (no duplicate issues): {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
@@ -5358,10 +5358,11 @@ def check_na4():
           "NA4: assemble's names role and stage steps run only behind the names gate")
     # NA4 v3 blocker: a failed names-off is reported by names-off-alert, which needs ONLY names-off (never the map job,
     # which can wait up to ~150 min in the pages group) and runs whatever names-off's result; map-alert needs only map.
-    noa = pj["names-off-alert"]
+    noa = pj.get("names-off-alert", "")
     _nh = noa.split("steps:", 1)[0]
     check(re.search(r"^    needs: names-off$", _nh, re.M) and "needs.map" not in noa and "if: ${{ always() }}" in _nh
           and re.search(r"timeout-minutes: [1-5]\n", _nh) and re.search(r"^    needs: map$", pj["map-alert"], re.M)
+          and "ran: ${{ steps.gate.outputs.ready }}" in no and "RAN: ${{ needs.names-off.outputs.ran }}" in noa
           and "names-off" not in pj["map-alert"].split("steps:", 1)[0],
           "NA4 v3: names-off-alert needs only names-off and always runs (a kill-switch failure is reported within minutes, "
           "not after a map build); map-alert no longer waits on names-off")
@@ -5377,7 +5378,7 @@ def check_na4():
     for mj_, rc_, want in (("cancelled", True, False), ("cancelled", False, False), ("failure", False, True),
                            ("success", False, True), ("success", True, False)):
         check(gh_if(_cond, "n/a", mj_, rc_) is want, f"NA4: map-alert runs={want} when map={mj_}, run cancelled={rc_}")
-    _ncond = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _nh).group(1)
+    _ncond = (re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _nh) or re.match("(.*)", "False")).group(1)
     for nf, rc_ in (("failure", True), ("failure", False), ("cancelled", True), ("success", False), ("skipped", False)):
         check(gh_if(_ncond, nf, "n/a", rc_) is True,
               f"NA4 v3: names-off-alert runs when names-off={nf}, run cancelled={rc_}")
@@ -5413,6 +5414,8 @@ def check_na4():
                            ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "failure"}, "flip-failure"),
                            ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "failure", "SWITCHED": "true"}, "flip-cleanup"),
                            ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "success", "SWITCHED": "true"}, "flip-success"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "cancelled", "SWITCHED": "true"}, "flip-cleanup"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "cancelled"}, "flip-cancelled"),
                            ({"GATEO": "success", "READY": "true", "MODE": "off", "SW": "cancelled"}, "off-cancelled")):
             r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", "SWITCHED": "", "NAMES_LIVE": "false", **env_})
             check(f"result={word}" in r_[2], f"NA4: the switch result {env_} -> {word}: got {r_[2]}")
@@ -5444,14 +5447,15 @@ def check_na4():
             check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
             # names-off-alert with a fake gh: failure / cancelled -> one issue (created, or the open one edited) saying
             # the kill switch is incomplete; success -> the open issue closed; skipped -> no gh call at all.
-            nalert = run_blocks(noa)[0]
+            nalert = (run_blocks(noa) or ["exit 1"])[0]
             nb = {k: ab[k] for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID", "GH_TOKEN")}
-            for nf, open_, want in (("failure", "", "GH issue create"), ("cancelled", "", "GH issue create"),
-                                    ("failure", "7", "GH issue edit 7"), ("success", "7", "GH issue close 7"),
-                                    ("success", "", None), ("skipped", "7", None)):
+            for nf, open_, want, ran_ in (("failure", "", "GH issue create", ""), ("cancelled", "", "GH issue create", "true"),
+                                          ("failure", "7", "GH issue edit 7", "true"), ("success", "7", "GH issue close 7", "true"),
+                                          ("success", "", None, "true"), ("skipped", "7", None, ""),
+                                          ("success", "7", None, "false")):   # green but not set up: proves nothing
                 log_.unlink(missing_ok=True)
                 stub_n = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "$OPEN"; fi; return 0; }\n')
-                r_ = sh(stub_n + nalert, {**nb, "NAMESOFF": nf, "OPEN": open_, "LOG": str(log_)})
+                r_ = sh(stub_n + nalert, {**nb, "NAMESOFF": nf, "OPEN": open_, "RAN": ran_, "LOG": str(log_)})
                 got = log_.read_text() if log_.exists() else ""
                 calls = [ln for ln in got.splitlines() if ln.startswith("GH ") and not ln.startswith("GH issue list")]
                 ok_ = r_[0] == 0 and (calls == [] if want is None else (len(calls) == 1 and calls[0].startswith(want)))
@@ -5459,7 +5463,7 @@ def check_na4():
                     ok_ = ok_ and "NAMES API KILL SWITCH INCOMPLETE" in got and "Names API kill switch failing" in got
                 if nf == "skipped":
                     ok_ = ok_ and got == ""
-                check(ok_, f"NA4 v3: names-off-alert with names-off={nf}, open issue={open_ or 'none'}: {calls} {r_[1][-200:]}")
+                check(ok_, f"NA4 v3: names-off-alert with names-off={nf}, ran={ran_}, open issue={open_ or 'none'}: {calls} {r_[1][-200:]}")
     check("names-api" not in (ROOT / "build.py").read_text(encoding="utf-8") and "/dist" not in asm.split('--names-api "', 1)[1][:30],
           "NA4: the names API folder never goes under dist/")
 
