@@ -94,6 +94,15 @@ DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa")
 # Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
 # outline has no slivers inside it. Outer corners are kept.
 DISSOLVE_CLOSE = 1e-5
+# Owner label placement (MB-L1, owner Dec 2 2026: a label showed twice, once on a neighbor's property line). The tax roll
+# has thin sliver parcels (digitizing gaps / overlaps along neighbors and roads); after the union each is its own connected
+# piece, and the pole of inaccessibility of a strip a metre wide is on the line. So a piece gets a label only if the
+# biggest circle inside it at the label point (its inscribed radius) is at least LABEL_MIN_M metres (a label needs room);
+# the deepest piece of every merge group is always labelled, unless even that one is under LABEL_FLOOR_M (a strip that
+# draws as a line at every zoom: no label at all; the tap still names the owner). Two labelled pieces of one owner are
+# then always >= 2 x LABEL_MIN_M apart, which the page's dedupe (ownLabels, ~20 m) relies on.
+LABEL_MIN_M = 15
+LABEL_FLOOR_M = 5
 # Layers clipped to the built county before tiling (QA mb13; every land layer since mbC1): the closed-area hatch drew
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
 # the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
@@ -389,8 +398,8 @@ def parcel_list(path):
 def ownership(parcel, groups, work, parcels, obase=0):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
     DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is. Writes work/own.geojson
-    (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: one label point per shape of a
-    merge group, at its pole of inaccessibility, properties {p: one member STATEID} ONLY; the page looks the name up in
+    (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
+    i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
     the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). Returns
@@ -433,9 +442,8 @@ def ownership(parcel, groups, work, parcels, obase=0):
             for g in shapes:
                 o += 1
                 f.write(json.dumps(feature("own", {"o": o}, g), separators=(",", ":")) + "\n")
-                polys = polygons(g)
-                if m and polys:   # label point in the largest piece (a kept multi-part parcel is one shape)
-                    pt = label_point(max(polys, key=ring_area))
+            if m:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
+                for _, pt in group_labels([polygons(g) for g in shapes]):
                     fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0]}, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
@@ -443,12 +451,6 @@ def ownership(parcel, groups, work, parcels, obase=0):
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m for i in ix})
     return dst, pts, sum(1 for g in geoms if g), o - obase, n_pt
-
-
-def ring_area(poly):
-    """Pure: the area (square degrees) of a polygon's outer ring."""
-    r = poly[0]
-    return abs(sum(r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1] for i in range(len(r) - 1))) / 2
 
 
 def _sdist(x, y, poly):
@@ -472,8 +474,8 @@ def label_point(poly, steps=4000):
     xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
     w, h = x1 - x0, y1 - y0
-    cell = min(w, h)
-    if cell <= 0:
+    cell = max(min(w, h), max(w, h) / 64)   # a sliver doesn't start with thousands of cells (the search still refines)
+    if min(w, h) <= 0:
         return [round(x0, 6), round(y0, 6)]
     prec, heap = max(w, h) / 200, []
 
@@ -498,6 +500,32 @@ def label_point(poly, steps=4000):
             for dy in (-hh, hh):
                 push(x + dx, y + dy, hh)
     return [round(best[1], 6), round(best[2], 6)]
+
+
+def label_spot(poly):
+    """Pure: (label point [lon, lat], inscribed radius in metres) of one polygon. The pole of inaccessibility is searched
+    in local metres (longitude scaled by cos(latitude)), so the label is centered on the ground, not in degree space."""
+    ys = [p[1] for p in poly[0]]
+    kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+    proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
+    x, y = label_point(proj)
+    return [round(x / kx, 6), round(y / ky, 6)], max(0.0, _sdist(x, y, proj))
+
+
+def group_labels(shapes):
+    """Pure. shapes: one merge group's shapes, each a list of polygons (a kept multi-part parcel is one shape with several).
+    Returns [(shape index, point)]: one point per shape at its deepest polygon's label spot, only for shapes whose inscribed
+    radius there is >= LABEL_MIN_M, plus always the group's deepest shape (if >= LABEL_FLOOR_M), so slivers never get a
+    label on a property line and every labelled owner keeps one label (MB-L1)."""
+    spots = []
+    for k, polys in enumerate(shapes):
+        cand = [label_spot(p) for p in polys if p and len(p[0]) >= 4]
+        if cand:
+            spots.append((k,) + max(cand, key=lambda s: s[1]))
+    if not spots:
+        return []
+    top = max(spots, key=lambda s: s[2])
+    return [(k, pt) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
 
 
 def verify_own_file(path, pts, n_parcels, labelable):

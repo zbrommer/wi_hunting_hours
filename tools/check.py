@@ -1920,6 +1920,19 @@ check(_oline.startswith("9 parcels -> 8 ownership shapes") and re.fullmatch(r"\d
       and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
 _lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
 check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
+# MB-L1 (owner Dec 2: an owner label showed twice, one copy on a neighbor's property line): a sliver piece of a merge group
+# (a tax-roll strip ~1 m wide) gets no label; the group's deepest piece always does; a real second piece with room does.
+_rect = lambda x, y, w, h: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
+_big, _sliv = _rect(-91.07, 44.47, .006, .004), _rect(-91.07, 44.474, .006, .00001)   # ~480 x 440 m; ~480 x 1 m on its top
+_far, _thin = _rect(-91.05, 44.47, .003, .003), _rect(-91.04, 44.47, .006, .0002)        # ~240 m square; ~22 m wide strip
+_gl = map_data.group_labels([[_sliv], [_big]])
+check(len(_gl) == 1 and _gl[0][0] == 1 and -91.07 + .001 < _gl[0][1][0] < -91.064 - .001 and 44.471 < _gl[0][1][1] < 44.473,
+      f"map_data.group_labels: a sliver piece gets no owner label, the main piece one near its center: {_gl}")
+_gl = map_data.group_labels([[_sliv, _big], [_far], [_sliv]])
+check([k for k, _ in _gl] == [0, 1] and 44.471 < _gl[0][1][1] < 44.473,f"map_data.group_labels: one label per roomy piece (multi-part shape: in its deep part), none on slivers: {_gl}")
+check([k for k, _ in map_data.group_labels([[_thin], [_sliv]])] == [0] and map_data.group_labels([[_sliv]]) == []
+      and map_data.label_spot(_thin[:])[1] < map_data.LABEL_MIN_M <= map_data.label_spot(_far)[1],
+      "map_data.group_labels: a narrow-but-real only piece is still labelled; a group that is only a sliver gets no label")
 for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape")):
     _f = _otmp / "bad.geojson"
     _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
@@ -2008,13 +2021,13 @@ SITE[NF]=JSON.stringify({[A]:['SMITH JOHN','SMITH JANE'],[B]:['<b>DOE</b>']});
 const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',overlays:'o.pmtiles',own:names?'own-053.pmtiles':null,names}],
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
 const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
-const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
+const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.800006,44.299994),pt(A,-90.79997,44.30004),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
 let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
 const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
 (async()=>{
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
-  t('labels from names',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
+  t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
   t('only text props',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
   t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
