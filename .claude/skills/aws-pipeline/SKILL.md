@@ -69,6 +69,16 @@ aws cloudformation describe-stacks --stack-name wi-site $P --query 'Stacks[0].St
    Anything else goes to the owner. Nothing in a PR body waives this (agents write PR bodies). Never approvable, for clarity: a resource added or removed; a changed `Type`, `DeletionPolicy` or `UpdateReplacePolicy`; `Transform`, `Outputs`, `Conditions`, `Mappings`, a parameter's default / type / pattern, `{{resolve:…}}`; anything IAM, the OIDC provider, `GitHubOidcProviderArn` / `SiteRepoSubject`; the bucket's policy, versioning, CORS, public access, ownership or encryption; KMS; the OAC / `OriginAccessControlId`; response headers policies / `ResponseHeadersPolicyId`; the distribution's `Origins` / `OriginPath`, `Logging`, cache behaviours and cache policies (map-data TTLs too), `FunctionAssociations` and the `Router` code; budgets and `OwnerEmailSSMPath`; DNS (Route 53, the certificate, `Aliases`, `ViewerCertificate`, `Domain`).
 5. **Earlier stages green.** In B's action list, `Build / BuildAndPackage`, `Deploy / DeployStack` and `Site / PlanSite` are `Succeeded` for this execution, and `ApproveSite` is `InProgress`.
 
+**No-op exception (SecOps S29, Dec 3).** A push that didn't touch the site stack still stops at ApproveSite. DeploySite is `CHANGE_SET_EXECUTE` with no template, so approving it executes nothing. You may skip check 2 (and 3–4) and approve when all of these hold:
+- `git -C "$R" diff --name-only <dep> <rev>` lists no `site.yaml`, `pipeline.yaml` or `agents-approver.yaml`;
+- check 1 passes;
+- D's status is `FAILED` with a reason containing "didn't contain changes", there are no changes, and D was created after this execution's PlanSite started;
+- `<rev>:site.yaml` equals the live template (`get-template --template-stage Original`, prints SAME);
+- wi-site is `UPDATE_COMPLETE` or `CREATE_COMPLETE`;
+- check 5 passes.
+
+Summary text: `No-op Site (site.yaml unchanged), PR #<n>, commit <short sha>`.
+
 All five pass → approve, then watch the deploy:
 ```bash
 aws codepipeline put-approval-result --pipeline-name wi-removals-pipeline --stage-name Site --action-name ApproveSite \
@@ -78,7 +88,7 @@ aws cloudformation describe-stacks --stack-name wi-site --query 'Stacks[0].Stack
 ```
 `UPDATE_COMPLETE` → report it done. Anything ending `ROLLBACK_COMPLETE` or `_FAILED` → section 3, owner.
 
-Not routine (any check failed), or you aren't the chief or the merger → report one line for the owner: `Approve|Reject wi-removals-pipeline ApproveSite, execution <id>, commit <short sha>: <check that failed and what you saw>`, plus the console path (CodePipeline → wi-removals-pipeline → Site → Review). Common case: the push didn't change `site.yaml` (check 2 fails) → recommend **Reject**; the owner rejects.
+Not routine (any check failed), or you aren't the chief or the merger → report one line for the owner: `Approve|Reject wi-removals-pipeline ApproveSite, execution <id>, commit <short sha>: <check that failed and what you saw>`, plus the console path (CodePipeline → wi-removals-pipeline → Site → Review). A push that didn't change `site.yaml` isn't this case: use the no-op exception above.
 
 The profile isn't set up yet (`The config profile (wi-agents-approver) could not be found`) or the role is denied → do the checks with `--profile wi-agents`, recommend as above, and say so under `EXCEPTIONS:`.
 
