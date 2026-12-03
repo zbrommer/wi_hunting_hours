@@ -4251,6 +4251,14 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
           "map_data (Gate 4): a county that didn't build reads fail, the others pass")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, names=("053",))
     check("by county" not in lg, "map_data: no per-county dry-run words without a dry run")
+    # Single-job path (main() without --assemble, build_all): the removal-list rule holds there too (test review, #32).
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE99", "JACKSON")]), False, _site2(), names=("053",), dry=True)
+    check(st[-1] == "names_dry_run=fail" and "names dry run by county: Jackson fail, Monroe fail" in lg
+          and "Monroe pass" not in lg,
+          f"map_data (one job, Gate 4): a removal-list problem fails every county's word: {st}")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(), names=("053",), dry=True)
+    check(st[-1] == "names_dry_run=pass" and "names dry run by county: Jackson pass, Monroe pass" in lg,
+          "map_data (one job, Gate 4): every county's word, Monroe outside NAMES_COUNTIES included")
     # 3. Kill-switch gap (mbC2k): a delete that fails in the publish loop is retried; if it still fails, the kill-switch
     # fallback runs (names off), the invalidation still goes out, named_left goes to $GITHUB_OUTPUT and the publish stops.
     with tempfile.TemporaryDirectory() as tmp:
@@ -4361,6 +4369,13 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
             os.environ.pop("GITHUB_RUN_ID", None)
             check(failed and "later run" in failed and dels("names-053-aaaaaaaaaaaa.json") >= ms.DELETE_TRIES,
                   f"mapdata_s3 (review): an older run's stop keeps its reason when the kill-switch delete fails too: {failed}")
+            # Owner-derived files are deleted first, whatever their names sort as.
+            calls.clear()
+            check(ms.delete_keys("b", ["base-053.pmtiles", "ids-053.json", "own-053.pmtiles", "names-053-aaaaaaaaaaaa.json"],
+                                 fake(set(), 0), lambda s: None) == []
+                  and [c[c.index("--key") + 1].rsplit("/", 1)[-1] for c in calls if c[2] == "delete-object"]
+                  == ["names-053-aaaaaaaaaaaa.json", "own-053.pmtiles", "base-053.pmtiles", "ids-053.json"],
+                  "mapdata_s3.delete_keys: owner-names / ownership files go first")
         finally:
             os.environ.pop("GITHUB_RUN_ID", None)
             if old is None:
@@ -4371,7 +4386,11 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
     my = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
     check("s3_left: ${{ steps.s3.outputs.named_left }}" in my and "value: ${{ jobs.assemble.outputs.s3_left }}" in my
           and "S3LEFT: ${{ needs.map.outputs.s3_left }}" in py and '[ "${S3LEFT:-0}" = "0" ]' in py
-          and "KILL SWITCH IS INCOMPLETE" in py,
+          and "KILL SWITCH IS INCOMPLETE" in py
+          and any('[ "${S3LEFT:-0}" = "0" ]' in ln and ln.lstrip().startswith(("if ", "&&")) and not ln.lstrip().startswith("#")
+                  for ln in py.splitlines())
+          and any(any(x.strip() == "id: s3" for x in st_.splitlines()[:3]) and "run: python3 tools/mapdata_s3.py --data " in st_
+                  for st_ in my.split("      - ")),
           "map-data.yml / pages.yml (mbC2k): the S3 publish's undeleted owner-names count reaches map-alert, which says so "
           "and never closes the issue while it's non-zero")
 
