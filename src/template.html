@@ -165,6 +165,7 @@ tr.sel td{background:light-dark(#fff1e6,#33261b);font-weight:600}
 tr.dst td{border-top:2px dashed var(--blazeInk)}
 .fine{font-size:14px;color:var(--mute);margin-top:28px;line-height:1.5}
 .fine a{color:var(--blazeInk)}
+.flinks{margin-top:4px}.flinks a{display:inline-flex;align-items:center;min-height:44px}
 /* Rules + FAQ text at the bottom (crawlable copy): plain reading text, same tokens so night mode works */
 .about{margin-top:32px;padding-top:4px;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
 .about p,.about li{margin:0 0 10px}.about ul{padding-left:20px;margin:0 0 10px}.about a{color:var(--blazeInk)}
@@ -380,7 +381,8 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <h2>Questions</h2>
 __SEO_FAQ__
 </section>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. <span class="webonly">Visits are counted with GoatCounter: no cookies, no personal data.</span><span class="apponly">The app sends no analytics and loads no outside fonts.</span> <a href="privacy.html">Privacy</a> · <a href="https://github.com/zbrommer/wi_hunting_hours/issues" target="_blank" rel="noopener">Suggest a feature or report a problem</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's __YEAR__ Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included.__EST_NOTE__ Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. <span class="webonly">Visits are counted with GoatCounter: no cookies, no personal data.</span><span class="apponly">The app sends no analytics and loads no outside fonts.</span></p>
+<p class="fine flinks"><a href="privacy.html">Privacy</a> · Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </main>
 <script>
 {

@@ -2731,6 +2731,34 @@ def check_h5_cutover():
 check_h5_cutover()
 
 
+def check_h8_support():
+    """H8 step 1: public pages never send people to GitHub (the repo goes private). Feedback goes to the support
+    address by a plain mailto (subject only, no body / user data), a 44 px footer link; privacy.html names both
+    support@ and removals@; the map page keeps removals@ as its only address."""
+    mt = "mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback"
+    pages = {p: (ROOT / "src" / p).read_text(encoding="utf-8")
+             for p in ("template.html", "privacy.html", "404.html", "map.html", "seo.json", "sw.js", "manifest.webmanifest")}
+    for p, t in pages.items():
+        check("github.com" not in t.lower() and "github.io" not in t.lower(), f"src/{p}: no GitHub links on public pages (H8)")
+    # Static pages: the only mailto is the support link (subject only, no body). The map's JS-built removal
+    # mailto is checked near REMOVAL_EMAIL above.
+    for p in ("template.html", "privacy.html", "404.html"):
+        for m in re.findall(r'href="(mailto:[^"]*)"', pages[p]):
+            check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
+        check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
+    tp, pv = pages["template.html"], pages["privacy.html"]
+    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · Suggest a feature or report a problem: '
+          f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
+          and ".flinks a{display:inline-flex;align-items:center;min-height:44px}" in tp,
+          "home footer: Privacy + support mailto on their own line, 44 px tap targets (H8)")
+    check(f'<a href="{mt}">support@wishootinghours.com</a>' in pv and "removals@wishootinghours.com" in pv,
+          "privacy.html: support questions go to support@, name removals to removals@ (H8)")
+    check("support@" not in pages["map.html"], "map page: removals@ stays its only email address (H8)")
+
+
+check_h8_support()
+
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
