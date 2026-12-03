@@ -10,7 +10,11 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   base-<fips>.pmtiles        Protomaps basemap extract (pinned build date), county bbox + ~3 km, z0-15
   overlays-<fips>.pmtiles    layers parcel (pid = STATEID, cls = land class from AUXCLASS), dnr, cfl, bcpl, fed, vpa,
                              dmu, mfl (open MFL/FCL points; never OWNER_TEXT)
-  ids-<fips>.json            STATEIDs that show an owner name after removals (public), always published
+  ids-<fips>.json            the removals service's parcel index, always published: for a county whose names file is
+                             published (NAMES_LIVE + NAMES_COUNTIES) the STATEIDs that show a name after removals (the
+                             names file's keys, public anyway; ids_kind "named"); for every other county EVERY parcel ID
+                             in it (ids_kind "all", the same IDs as the tiles' pid), so a tiles-only county's file can't
+                             be compared with the V12 roll to find its removals (mbC1b-2)
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
                              merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
@@ -112,8 +116,21 @@ LABEL_FLOOR_M = 5
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
 CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
 CLIP_PAD = 0.004
-# Sanity check after tiling (count-only log): the z15 tile over downtown Black River Falls must hold at least this many parcels.
-PARCEL_PROBE = (15, 44.295, -90.852, 200)
+# Sanity check after tiling (count-only log; QA M2: tippecanoe once kept about one parcel per tile): one dense z15 tile per
+# built county must hold at least this many parcels, else the county's build fails (its last good map data is kept).
+# Jackson's (downtown Black River Falls) holds ~545. The others (mbC1b-2, town centers from the map-data Gate 1 notes) are
+# deliberately low, about a quarter of what a town center that size should hold; tune them from the first 7-county run's
+# "parcel tiles:" lines. A built county without a probe fails check.py.
+PARCEL_PROBES = {
+    "053": (15, 44.295, -90.852, 200),     # Jackson: Black River Falls
+    "081": (15, 43.944, -90.813, 120),     # Monroe: Sparta
+    "079": (15, 43.039, -87.906, 150),     # Milwaukee: downtown
+    "025": (15, 43.075, -89.384, 150),     # Dane: Madison, the Capitol / isthmus
+    "059": (15, 42.585, -87.821, 150),     # Kenosha: downtown
+    "125": (15, 45.917, -89.244, 80),      # Vilas: Eagle River
+    "051": (15, 46.450, -90.186, 60),      # Iron: Hurley
+}
+PARCEL_PROBE = PARCEL_PROBES["053"]
 
 # AUXCLASS (V12 schema): first match in this order wins when a parcel lists several codes.
 CLASSES = [("W5", "mfl-open"), ("W7", "mfl-open"), ("W6", "mfl-closed"), ("W8", "mfl-closed"), ("W4", "cfl"),
@@ -968,18 +985,34 @@ def tile_xy(z, lat, lon):
     return int((lon + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** z)
 
 
-def parcel_count(mbtiles):
-    """Parcel features in the PARCEL_PROBE tile, or None when tippecanoe-decode isn't installed (local checks).
+def parcel_count(mbtiles, probe=PARCEL_PROBE):
+    """Parcel features in the probe tile, or None when tippecanoe-decode isn't installed (local checks).
     The decoded tile has only public pid/cls values; it's counted, never printed."""
     if not shutil.which("tippecanoe-decode"):
         return None
-    z, lat, lon, _ = PARCEL_PROBE
+    z, lat, lon, _ = probe
     x, y = tile_xy(z, lat, lon)
     r = subprocess.run(["tippecanoe-decode", "-l", "parcel", str(mbtiles), str(z), str(x), str(y)], capture_output=True, text=True)
     if r.returncode:
         return 0
     d = json.loads(r.stdout or "{}")
     return sum(len(L.get("features") or []) for L in d.get("features") or [] if L.get("type") == "FeatureCollection")
+
+
+def biggest_tiles(mbtiles, zooms=(10, 11, 12)):
+    """{zoom: largest tile in bytes} of an .mbtiles file (sqlite, stdlib), or {} if it can't be read. Count-only log:
+    Milwaukee and Dane hold ~10x Jackson's parcels, and their z10-12 city tiles are what a phone has to draw."""
+    import sqlite3
+    try:
+        con = sqlite3.connect(f"file:{mbtiles}?mode=ro", uri=True)
+        try:
+            q = (f"SELECT zoom_level, MAX(LENGTH(tile_data)) FROM tiles WHERE zoom_level IN "
+                 f"({','.join('?' * len(zooms))}) GROUP BY zoom_level")
+            return {int(z): int(b) for z, b in con.execute(q, list(zooms)) if b is not None}
+        finally:
+            con.close()
+    except Exception:
+        return {}
 
 
 def v12(county, work):
@@ -1119,6 +1152,9 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         if c.get("own") and not c.get("names"):   # ownership lines come from names: never without them (mb16)
             drop.add(c["own"])
             c["own"] = None
+        if c.get("ids") and not ids_keep(c):
+            drop.add(c["ids"])
+            c["ids"] = None
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
             (out / name).write_bytes(pull(url, name, meta, fetch))
@@ -1129,6 +1165,13 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         return "restored-no-names"
     (out / "manifest.json").write_bytes(raw)   # byte-identical to the deployed one
     return "restored"
+
+
+def ids_keep(c):
+    """May a restored county keep its ids file? Only an all-parcels index (ids_kind "all"), or a names index next to the
+    names file it was built with (those IDs are the public names file's keys). A names index without its names file
+    (names dropped, kill switch, county left NAMES_COUNTIES) would list who's hidden (mbC1b-2)."""
+    return c.get("ids_kind") == "all" or bool(c.get("names"))
 
 
 def restore_county(m, url, out, cfg, names_key, fetch=None):
@@ -1146,6 +1189,8 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     if not e.get("names"):
         e.pop("removals", None)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
+    if e.get("ids") and not ids_keep(e):
+        e["ids"] = None
     for k in FILE_KEYS:
         if e.get(k):
             (out / e[k]).write_bytes(pull(url, e[k], m["files"][e[k]], fetch))
@@ -1154,21 +1199,23 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
 
 
 def last_ids(url, fips, fetch=None):
-    """(name, bytes) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
+    """(name, bytes, ids_kind) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
     public list says nothing new, while a fresh one could reveal a removal the withheld names layer hasn't been
     checked against."""
     try:
         m, _ = last_good(url, fetch)
         c = next((c for c in m["counties"] if c.get("fips") == fips and c.get("ids")), None)
-        return (c["ids"], pull(url, c["ids"], m["files"][c["ids"]], fetch)) if c else None
+        return (c["ids"], pull(url, c["ids"], m["files"][c["ids"]], fetch), c.get("ids_kind") or "named") if c else None
     except Exception as e:
         print(f"::warning::map data: couldn't fetch the last good ids file ({where(e)}); publishing none")
         return None
 
 
-def guard(out, names_ok, names_fips=None):
+def guard(out, names_ok, names_fips=None, ids_named_ok=None):
     """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
-    allowed, and (names_fips given) only for a county in NAMES_COUNTIES."""
+    allowed, and (names_fips given) only for a county in NAMES_COUNTIES. A names-kind ids file (any ids file that isn't
+    ids_kind "all") only where names may be published (ids_named_ok, default names_ok, and NAMES_COUNTIES): for any
+    other county it would list who's hidden (mbC1b-2)."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
@@ -1176,6 +1223,11 @@ def guard(out, names_ok, names_fips=None):
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
             or (not names_ok and named) or (names_fips is not None and any(n.split("-")[1][:3] not in names_fips for n in named)):
         raise Fail("dist/map/data has unexpected files")
+    ok_named = names_ok if ids_named_ok is None else ids_named_ok
+    for c in m.get("counties") or []:
+        if isinstance(c, dict) and c.get("ids") and c.get("ids_kind") != "all" \
+                and not (ok_named and (names_fips is None or c.get("fips") in names_fips)):
+            raise Fail("dist/map/data has a names index for a county without published names")
 
 
 def names_live_any(a):
@@ -1205,7 +1257,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     if not (a.read_err or a.simulate == "privacy"):
         try:
             names, st = plan(rows, county, supp, pub)
-            r["st"], r["ids"], r["shown"] = st, sorted(names), st["shown"]
+            r["st"], r["shown"] = st, st["shown"]
+            if pub:
+                r["ids"], r["ids_kind"] = sorted(names), "named"
             if pub:   # the same bytes and checks as the dry run: a file that fails them is never published
                 r["names_b"] = names_bytes(names)
                 verify_names(r["names_b"], rows, county, supp)
@@ -1227,6 +1281,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         except Exception as e:
             own_src = None
             say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
+    if not pub:   # every parcel ID (as in the tiles): says nothing about removals, needs no removal list
+        r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
     # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
     b = plan(rows, county, None, False)[1]
@@ -1253,11 +1309,17 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     parts = [parcel_mb]
     cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
     run(cmd)
-    n = parcel_count(parcel_mb) if fips == "053" else None   # the probe tile is in Black River Falls (Jackson)
-    if n is not None:
-        print(f"parcel tiles: {n} parcels in the check tile (need {PARCEL_PROBE[3]})")
-        if n < PARCEL_PROBE[3]:
+    probe = PARCEL_PROBES.get(fips)
+    n = parcel_count(parcel_mb, probe) if probe else None
+    if probe is None:
+        print("::warning::map data: no parcel check tile for this county (add one to PARCEL_PROBES)")
+    elif n is not None:
+        print(f"parcel tiles: {n} parcels in the check tile (need {probe[3]})")
+        if n < probe[3]:
             raise Fail("parcel tiles look nearly empty (tippecanoe dropped parcels)")
+    big = biggest_tiles(parcel_mb)
+    if big:
+        print("parcel tiles: largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())))
     # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
     layers = dict(layers)
     for name in DISSOLVE:
@@ -1359,8 +1421,9 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
     removal-list problem withholds names in every county. A failed county keeps its last good files (restore_county).
     Returns the overall status (the worst county's)."""
     if multi and lst["read"]:
-        print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy "
-              f"sets; matched {lst['matched']} in the built counties")
+        # No "matched" count with several counties: it covers only the counties that built this run, so two runs'
+        # numbers subtracted would give one county's removals (mbC1b-2 review).
+        print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy sets")
     gerr = lst["err"]
     key, m_live, entries = lst["key"] or None, False, []
     shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
@@ -1387,7 +1450,16 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
         e = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": r["base"], "overlays": r["ov"],
              "ids": None, "names": None, "own": None,
              "asof": {"parcels": r["asof"], "parcels_release": "V12", "dnr": r["dnr"], "basemap": a.protomaps_build}}
-        err = gerr or r["err"]
+        err = (gerr or r["err"]) if pub else None   # a county without names has nothing to withhold
+        if not pub:
+            # Only an all-parcels index (a fragment built while names were live for it carries a names index: with the
+            # kill switch flipped mid-run that one is never published; the removals service then accepts any request
+            # for the county until the next build).
+            if r.get("ids_kind") == "all" and r["ids"] is not None:
+                e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
+                write_json(out / e["ids"], r["ids"])
+            else:
+                print(f"::warning::map data: {label}no all-parcels index this run (names switched off mid-run); no ids file")
         if err:
             if r["err"] and not gerr:
                 # A county's own names check failed. With several counties the reason isn't printed next to the county
@@ -1397,11 +1469,12 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
             old = last_ids(a.last_good, fips)
             if old:
                 (out / old[0]).write_bytes(old[1])
-                e["ids"] = old[0]
+                e["ids"], e["ids_kind"] = old[0], old[2]
             st = "names-withheld"
         else:
-            e["ids"] = f"ids-{fips}.json"
-            write_json(out / e["ids"], r["ids"])
+            if pub and r["ids"] is not None:
+                e["ids"], e["ids_kind"] = f"ids-{fips}.json", r.get("ids_kind") or "named"
+                write_json(out / e["ids"], r["ids"])
             if pub and r["names_b"] is not None:
                 e["names"] = f"names-{fips}-{hashlib.sha256(r['names_b']).hexdigest()[:12]}.json"
                 (out / e["names"]).write_bytes(r["names_b"])
@@ -1421,22 +1494,22 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
                 else:
                     print(f"names file: not published ({'not in NAMES_COUNTIES' if names_live else 'NAMES_LIVE is not true'}); "
                           f"{r['shown']} parcels would show a name")
-            st = "ok"
+            st = "names-withheld" if gerr else "ok"   # (only a county without names reaches here with gerr)
         e["status"] = st
         entries.append(e)
         r["names_b"] = None
     if multi:
-        # Totals only (mbC1b-2): a county's own published / would-show count next to the public V12 roll would tell
-        # how many removals are in it.
-        for k, txt in (("published", "published for {} counties, {} parcels in all"),
-                       ("not listed", "not published for {} counties (not in NAMES_COUNTIES); {} parcels would show a name in all"),
-                       ("not live", "not published for {} counties (NAMES_LIVE is not true); {} parcels would show a name in all")):
-            if shown[k][0] > 1 or (k == "published" and shown[k][0]):   # a published file's count is public anyway
-                print("names files: " + txt.format(*shown[k]))
-            elif shown[k][0]:   # one county: its count alone would be that county's
-                print("names files: " + txt.split(";")[0].format(1, 0).replace("1 counties", "1 county"))
+        # mbC1b-2 review: removal-dependent counts only for the published names files (those files are public anyway);
+        # the others get their county count only. Any total over "the counties that built" could be subtracted between
+        # two runs (one with a county failed) to give that county's removals.
+        if shown["published"][0]:
+            print(f"names files: published for {counties(shown['published'][0])}, {shown['published'][1]} parcels in all")
+        for k, why in (("not listed", "not in NAMES_COUNTIES"), ("not live", "NAMES_LIVE is not true")):
+            if shown[k][0]:
+                print(f"names files: not published for {counties(shown[k][0])} ({why})")
     if multi and not gerr and not lst.get("dry_err"):
-        print_lines(results)
+        print_lines(results, len(getattr(a, "dry_results", None) or []) == len(results)
+                    and all(x == "pass" for x in a.dry_results))
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private), last good ids files; the rest of the map data is fresh and the hours site still deploys.")
@@ -1447,7 +1520,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi):
     manifest = {"version": 2, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "base": None, "overlays": None, "own": None, "counties": entries, "files": files}
     write_json(out / "manifest.json", manifest)
-    guard(out, names_ok=names_live and not gerr, names_fips=names_fips)
+    guard(out, names_ok=names_live and not gerr, names_fips=names_fips, ids_named_ok=names_live)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     return max((e["status"] for e in entries), key=RANK.get)
@@ -1457,9 +1530,15 @@ LINE_KINDS = {"dry", "own-dry", "own"}
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
-def print_lines(results):
-    """Several counties (finish()): the county builds' warnings as they are, and their names-dry-run / ownership counts
-    as totals only (one line per kind, never per county; mbC1b-2)."""
+def counties(n):
+    return f"{n} count{'y' if n == 1 else 'ies'}"
+
+
+def print_lines(results, all_pass=False):
+    """Several counties (finish()): the county builds' warnings as they are; the ownership counts of the published
+    names counties as totals (public data: their names files are published); and the names-dry-run / ownership-dry-run
+    counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
+    that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
     tot = {}
     for r in results:
         for ln in r.get("lines") or []:
@@ -1472,18 +1551,18 @@ def print_lines(results):
                 if k != "k":
                     t[k] = max(t.get(k, 0), v) if k in MAX_KEYS else t.get(k, 0) + v
     if "own" in tot:
-        print(f"ownership lines ({tot['own']['counties']} counties, totals): {own_line(tot['own'])}")
-    for k in ("own-dry", "dry"):   # one county passing: its totals would be that county's own counts
-        if k in tot and tot[k]["counties"] < 2:
-            print(f"{'ownership' if k == 'own-dry' else 'names'} dry run (1 county): PASS; counts aren't printed for a "
-                  f"single county when several are built. Not published.")
+        print(f"ownership lines ({counties(tot['own']['counties'])}, totals): {own_line(tot['own'])}")
+    for k in ("own-dry", "dry"):
+        if k in tot and not all_pass:
+            print(f"{'ownership' if k == 'own-dry' else 'names'} dry run: PASS in {counties(tot[k]['counties'])}; "
+                  f"counts are printed only when every built county passes. Not published.")
             del tot[k]
     if "own-dry" in tot:
-        print(f"ownership dry run ({tot['own-dry']['counties']} counties, totals): PASS. {own_line(tot['own-dry'])}. "
+        print(f"ownership dry run ({counties(tot['own-dry']['counties'])}, totals): PASS. {own_line(tot['own-dry'])}. "
               f"Not published.")
     if "dry" in tot:
         d = tot["dry"]
-        print(f"names dry run ({d['counties']} counties, totals): PASS. {d['names']} parcels would show a name, "
+        print(f"names dry run ({counties(d['counties'])}, totals): PASS. {d['names']} parcels would show a name, "
               f"{d['private']} parcel IDs Private (blank, redacted, removed or decoy); removal list {d['entries']} entries "
               f"(removals and decoys are mixed in it and can't be told apart), {d['pending']} pending decoy sets; "
               f"{d['dup_ids']} IDs on several rows ({d['dup_hidden']} disagree: no name); names files {d['bytes']} bytes "
@@ -1563,7 +1642,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
         fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
-                  lines=r.get("lines") or [])
+                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"))
         if r["ids"] is not None:
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
@@ -1608,16 +1687,38 @@ def _read_one(d, cfg, out):
          "st": st if isinstance(st, dict) else None, "shown": int(fr.get("shown") or 0), "ids": ids,
          "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
-         "lines": list(fr.get("lines") or [])}
+         "lines": list(fr.get("lines") or []),
+         "ids_kind": fr.get("ids_kind") if fr.get("ids_kind") in ("all", "named") else None}
     return r, lst, dry, dry_errs
 
 
-def read_fragments(d, todo, out):
+def read_ran(path, cos):
+    """The counties whose matrix job ran in THIS run attempt, from the job names the assemble job listed through the
+    Actions API (one per line, e.g. "map / county Monroe"; mbC1b-2 review). None if the list is missing or unreadable:
+    then every county counts as having run, so no earlier attempt's fragment stands in for a county job that may have
+    run and failed to deliver (fail closed)."""
+    if not path or not Path(path).is_file():
+        return None
+    try:
+        lines = Path(path).read_text(encoding="utf-8").splitlines()
+    except (OSError, ValueError):
+        return None
+    by_name = {c["name"].upper(): f for f, c in cos.items()}
+    ran = set()
+    for ln in lines:
+        m = re.search(r"(?:^|/ )county (.+)$", ln.strip())
+        if m and m.group(1).strip().upper() in by_name:
+            ran.add(by_name[m.group(1).strip().upper()])
+    return ran
+
+
+def read_fragments(d, todo, out, names_live=True, ran=None):
     """Assemble job: every county's fragment, checked (only expected file names, the right county, this run). A missing
-    or malformed one = that county's build failed, and so is one from an earlier attempt that reuse_ok() refuses. Moves
-    the tiles into out. Returns (results, lists, dry, dry_errs, rerun): rerun = only earlier attempts' fragments arrived
-    (the assemble job alone was re-run, or the re-run county jobs delivered no fragment). Raises NoProof (see
-    reuse_ok)."""
+    or malformed one = that county's build failed, and so is one from an earlier attempt that reuse_ok() refuses or whose
+    county job ran again in this attempt (ran: read_ran(); None = unknown = every county ran). Moves the tiles into out.
+    Returns (results, lists, dry, dry_errs, rerun, refused): rerun = only earlier attempts' fragments arrived (the
+    assemble job alone was re-run, or the re-run county jobs delivered no fragment); refused = how many earlier-attempt
+    fragments were refused. Raises NoProof (see reuse_ok)."""
     got = {}
     for cfg in todo:
         try:
@@ -1628,22 +1729,32 @@ def read_fragments(d, todo, out):
     rerun = not new and any(not isinstance(g, Exception) for g in got.values())
     keys = {str(x.get("key") or "") for x in new}
     fresh_keys = keys if len(keys) == 1 and all(x.get("read") for x in new) else set()
-    results, lists, dry, dry_errs = [], [], [], []
+    results, lists, dry, dry_errs, refused = [], [], [], [], 0
     for cfg in todo:
         g, fips = got[cfg["fips"]], cfg["fips"]
         if not isinstance(g, Exception) and g[0].get("old"):
-            # An earlier attempt's fragment (its county job wasn't re-run). A failed one adds nothing (not even its
-            # removal-list state, which could only be older); a built one only if reuse_ok().
-            if not g[0].get("failed") and not reuse_ok(g[0], g[1], fresh_keys, bool(new)):
+            # An earlier attempt's fragment (its county job wasn't re-run, as far as we know).
+            if ran is None or fips in ran:
+                # Its job ran in this attempt (or we can't tell) but delivered no fragment: never stand in for it.
+                print(f"::warning::map data: {cfg['name']} County: its job ran in this run attempt"
+                      f"{'' if ran is not None else ' (or the job list was unavailable)'} but delivered no fragment; "
+                      f"keeping its last good map data")
+                g, refused = None, refused + 1
+            elif g[0].get("failed"):
+                # Adds nothing (not even its removal-list state, which could only be older).
+                print(f"::warning::map data: {cfg['name']} County: its build failed in an earlier run attempt and its job "
+                      f"wasn't re-run; keeping its last good map data")
+                g = None
+            elif not reuse_ok(g[0], g[1], fresh_keys, bool(new)):
                 if rerun:
                     raise NoProof("no county fragment from this run attempt arrived, so the owner names in the earlier "
-                                  "attempt's fragments can't be checked against the current removal list: publishing "
-                                  "nothing new (re-run a county job, or all jobs)")
+                                  "attempt's fragments can't be checked against the current removal list"
+                                  if names_live else
+                                  "no county fragment from this run attempt arrived and the earlier attempt's fragments "
+                                  "hold owner names, which NAMES_LIVE (now off) no longer allows")
                 print(f"::warning::map data: {cfg['name']} County: its fragment is from an earlier run attempt that read "
                       f"another removal-list version; keeping its last good map data")
-                g = None
-            elif g[0].get("failed"):
-                g = None
+                g, refused = None, refused + 1
         if isinstance(g, tuple):
             r, lst, dr, de = g
             lists.append(lst)
@@ -1657,7 +1768,7 @@ def read_fragments(d, todo, out):
             r, dr = {"cfg": cfg, "failed": True}, "fail"
         results.append(r)
         dry.append(dr or "fail")
-    return results, lists, dry, dry_errs, rerun
+    return results, lists, dry, dry_errs, rerun, refused
 
 
 def merge_lists(a, lists, results):
@@ -1677,6 +1788,12 @@ def merge_lists(a, lists, results):
             "matched": sum(int(r["st"].get("matched") or 0) for r in results if r.get("st"))}
 
 
+
+
+def emit_var(name, value):
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"{name}={value}\n")
 
 
 def emit(status):
@@ -1754,6 +1871,7 @@ def main():
     ap.add_argument("--matrix", action="store_true")
     ap.add_argument("--fragment", default="")
     ap.add_argument("--assemble", default="")
+    ap.add_argument("--ran-file", default="")   # assemble: job names of this run attempt (Actions API), see read_ran()
     a = ap.parse_args()
     cos, build_list, names_list = load_counties()
     if a.matrix:
@@ -1799,7 +1917,10 @@ def main():
     if a.assemble:
         multi, lst = len(todo) > 1, None
         try:
-            results, lists, a.dry_results, dry_errs, rerun = read_fragments(Path(a.assemble), todo, out)
+            results, lists, a.dry_results, dry_errs, rerun, refused = read_fragments(
+                Path(a.assemble), todo, out, names_live, read_ran(a.ran_file, cos))
+            if refused:
+                emit_var("refused", refused)
             lst = dict(merge_lists(a, lists, results), dry_err=bool(dry_errs))
             if rerun:
                 # Only the assemble job was re-run: no county job of this attempt read the removal list, so no names
@@ -1807,7 +1928,7 @@ def main():
                 # built county, publish nothing new rather than drop its names.
                 if names_live and any(c["fips"] in names_fips for c in todo):
                     raise NoProof("no county fragment from this run attempt arrived, so nothing read the current removal "
-                                  "list: publishing nothing new while owner names are live (re-run a county job, or all jobs)")
+                                  "list while owner names are live")
                 lst["key"] = ""
             print_dry_errs(dry_errs)
             if a.simulate == "source":
@@ -1815,8 +1936,13 @@ def main():
             if all(r.get("failed") for r in results):
                 raise Fail("every county's build failed")
             status = finish(a, results, names_fips, out, names_live, lst, multi)
-        except NoProof:
-            raise
+        except NoProof as e:
+            # Not a crash (mbC1b-2 review): its own status, no map data, S3 keeps its last good copy (the kill-switch
+            # deletes still run there while names are off).
+            print(f"::error::map data: {e}: publishing nothing new (S3 keeps the last good map data). Re-run a county "
+                  f"job of the latest failing run, or all its jobs.")
+            shutil.rmtree(out, ignore_errors=True)
+            status = "no-proof"
         except Exception as e:
             ok = lst and names_live and lst["read"] and not lst["err"]
             status = fallback(a, out, lst["key"] if ok else "", names_fips, names_live, e)

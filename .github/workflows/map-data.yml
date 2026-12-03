@@ -69,6 +69,15 @@ on:
       sweep:
         description: Outcome of deleting this run's county fragments from the private build prefix (success, failure or skipped).
         value: ${{ jobs.assemble.outputs.sweep }}
+      refused:
+        description: How many earlier-attempt county fragments a re-run refused to reuse ("" or 0 = none).
+        value: ${{ jobs.assemble.outputs.refused }}
+      pull:
+        description: Outcome of downloading the county fragments (success, failure or skipped).
+        value: ${{ jobs.assemble.outputs.pull }}
+      lifecycle:
+        description: ok, missing or unverified (the bucket rule that expires build/runs/), "" when not checked.
+        value: ${{ jobs.assemble.outputs.lifecycle }}
 
 permissions:
   contents: read
@@ -248,9 +257,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read     # list this run attempt's jobs (which county jobs ran again on a re-run)
       id-token: write   # OIDC token for the map-data role (no environment: here, see above)
     outputs:
       map_status: ${{ steps.map.outputs.map_status }}
+      refused: ${{ steps.map.outputs.refused }}
+      pull: ${{ steps.pull.outcome }}
+      lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
       s3: ${{ steps.s3.outcome }}
       sweep: ${{ steps.sweep.outcome }}
@@ -300,10 +313,31 @@ jobs:
           aws-region: us-east-1
           mask-aws-account-id: true
           retry-max-attempts: 2
+      # Fragments (which can hold owner names) are swept only after a fully built publish; otherwise the bucket rule
+      # build-runs-2-days removes them. Fails loudly (reported by map-alert) if that rule is gone; only warns if the
+      # role can't read the bucket's lifecycle configuration.
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.creds.outcome == 'success' }}
+        name: Bucket lifecycle rule for build/runs/ present?
+        id: lifecycle
+        continue-on-error: true
+        run: python3 tools/mapdata_s3.py --check-lifecycle
       - if: steps.gate.outputs.ready == 'true'
         name: Download the county fragments (counts only)
+        id: pull
         continue-on-error: true   # a county without its fragment keeps its last good map data
         run: python3 tools/mapdata_s3.py --pull-fragments "$RUNNER_TEMP/frags"
+      # Which county jobs ran in THIS attempt (job names only): on a re-run, a county job that ran again but delivered
+      # no fragment must not fall back to an earlier attempt's. Without the list every county counts as re-run.
+      - name: List this run attempt's jobs
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            -q '.jobs[] | select(.run_attempt == ($ENV.GITHUB_RUN_ATTEMPT | tonumber)) | .name' > "$RUNNER_TEMP/ran.txt" || {
+            rm -f "$RUNNER_TEMP/ran.txt"
+            echo "::warning::map data: couldn't list this attempt's jobs; every county counts as re-run (no earlier fragment reused)"
+          }
       # Never fails the job: map_data.py falls back by itself (last good map data from the live site); if it still
       # crashes, no map data this run (S3 keeps its last good copy).
       - name: Assemble map data (counts only)
@@ -315,7 +349,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/frags"
           python tools/map_data.py --assemble "$RUNNER_TEMP/frags" --out "$RUNNER_TEMP/mapdata" \
             --names-live "${NAMES_LIVE:-false}" --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" \
-            --names-dry-run "${NAMES_DRY_RUN:-false}" || {
+            --names-dry-run "${NAMES_DRY_RUN:-false}" --ran-file "$RUNNER_TEMP/ran.txt" || {
             rm -rf "$RUNNER_TEMP/mapdata"
             echo "::error::map data: map_data.py crashed; publishing no map data (S3 keeps its last good copy)"
             echo "map_status=error" >> "$GITHUB_OUTPUT"

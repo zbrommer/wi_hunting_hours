@@ -24,6 +24,9 @@ Fail closed, in this order:
    isn't true: then the kill switch still runs (every names-* / own-* object deleted, the S3 manifest rewritten with
    names and own null, the paths invalidated), so turning names off never waits for a good build.
 3. Any AWS failure while names aren't live still attempts the kill-switch deletes before stopping.
+4. Never older over newer (mbC1b-2): every manifest put carries the publishing run's id as object metadata (run=); a run
+   whose id is lower than the live manifest's (an old run re-run: GitHub re-runs keep the old commit and county list)
+   publishes nothing and fails, after the kill-switch deletes while names are off.
 Logs: counts by file kind only (never the bucket, distribution, account, a file hash or AWS error text beyond its code).
 """
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile
@@ -177,20 +180,44 @@ def counts(names):
     return ", ".join(f"{k} {v}" for k, v in sorted(c.items())) or "none"
 
 
-def execute(p, data, names_live, remote, bucket, dist_id, run):
-    """Carry out a plan: uploads (manifest last) or the manifest scrub, then deletes, then one invalidation."""
+def this_run():
+    """This workflow run's id (GITHUB_RUN_ID) as an int, or None outside Actions."""
+    v = os.environ.get("GITHUB_RUN_ID", "")
+    return int(v) if v.isdigit() else None
+
+
+def live_run(bucket, run):
+    """The run id recorded on the live manifest (object metadata run=), or None (no manifest yet, none recorded, or
+    unreadable)."""
+    r = run(["aws", "s3api", "head-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--output", "json"])
+    if r.returncode:
+        return None
+    try:
+        v = str(((json.loads(r.stdout or "{}") or {}).get("Metadata") or {}).get("run") or "")
+    except ValueError:
+        return None
+    return int(v) if v.isdigit() else None
+
+
+def run_meta(rid):
+    return ["--metadata", f"run={rid}"] if rid else []
+
+
+def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
+    """Carry out a plan: uploads (manifest last, tagged with run id rid) or the manifest scrub, then deletes, then one
+    invalidation."""
     with tempfile.TemporaryDirectory() as tmp:
         try:
             for n in p["upload"]:
                 ct, cc = rule_for(n)
                 aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + n, "--body", str(Path(data) / n),
-                     "--content-type", ct, "--cache-control", cc], run)
+                     "--content-type", ct, "--cache-control", cc, *(run_meta(rid) if n == "manifest.json" else [])], run)
             if p["scrub"]:
                 f = Path(tmp) / "m.json"
                 aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f)], run)
                 f.write_text(json.dumps(scrub_manifest(json.loads(f.read_text(encoding="utf-8"))), indent=1), encoding="utf-8")
                 aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
-                     "--content-type", "application/json", "--cache-control", "no-store"], run)
+                     "--content-type", "application/json", "--cache-control", "no-store", *run_meta(rid)], run)
                 print("rewrote the S3 manifest without owner names / ownership files")
         except Fail:
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
@@ -215,6 +242,14 @@ def execute(p, data, names_live, remote, bucket, dist_id, run):
 def publish(data, status, names_live, bucket, dist_id, run=_run):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
+    rid = this_run()
+    lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
+    if have and rid and lrid and lrid > rid:
+        print("::error::map data to S3: the live map data was published by a later run; this (older) run publishes "
+              "nothing. Re-run only the latest failing run.")
+        if not names_live:   # the kill switch never waits: still remove every owner-derived file
+            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run)
+        raise Fail("a later run's map data is live (not replaced by an older run)")
     try:
         local = check_local(data, names_live) if have else None
     except Fail:
@@ -227,7 +262,7 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
     if local is None:
         print("no map data this run: S3 keeps the last good copy" + ("" if names_live else
               "; NAMES_LIVE is not true, so every owner-names / ownership file is still removed (kill switch)"))
-    execute(p, data, names_live, remote, bucket, dist_id, run)
+    execute(p, data, names_live, remote, bucket, dist_id, run, rid if local else None)
     return p
 
 
@@ -331,6 +366,32 @@ def sweep_build(bucket, tag, run=_run):
         raise Fail(f"{left} fragment files could not be deleted from the build prefix")
 
 
+def check_lifecycle(bucket, run=_run):
+    """mbC1b-2: fragments (which can hold owner names) are swept only after a fully built publish, so their cleanup
+    otherwise relies on the bucket's lifecycle rule for build/runs/ (build-runs-2-days). Returns ok (an enabled rule
+    expiring build/runs/ within 7 days), missing, or unverified (the read was refused or failed). Prints words only."""
+    r = run(["aws", "s3api", "get-bucket-lifecycle-configuration", "--bucket", bucket, "--output", "json"])
+    if r.returncode:
+        code = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
+        code = code.group(1) if code else "no error code"
+        if code == "NoSuchLifecycleConfiguration":
+            return "missing"
+        print(f"bucket lifecycle: couldn't read it ({code})")
+        return "unverified"
+    try:
+        rules = (json.loads(r.stdout or "{}") or {}).get("Rules") or []
+    except ValueError:
+        return "unverified"
+    for x in rules:
+        f = x.get("Filter") or {}
+        pre = f.get("Prefix", (f.get("And") or {}).get("Prefix", x.get("Prefix")))
+        days = (x.get("Expiration") or {}).get("Days")
+        if x.get("Status") == "Enabled" and isinstance(pre, str) and RUNS.startswith(pre) \
+                and isinstance(days, int) and 0 < days <= 7:
+            return "ok"
+    return "missing"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=str(ROOT / "dist" / "map" / "data"))
@@ -340,8 +401,27 @@ def main(argv=None):
     ap.add_argument("--fips", default="")
     ap.add_argument("--pull-fragments", default="")   # assemble job: download this run's fragments here
     ap.add_argument("--sweep-build", action="store_true")   # assemble job, at the end: delete build/runs/
+    ap.add_argument("--check-lifecycle", action="store_true")   # assemble job: is build/runs/ expired by a bucket rule?
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
+    if a.check_lifecycle:
+        if not bucket:
+            print("::error::SITE_BUCKET must be set")
+            return 1
+        res = check_lifecycle(bucket)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+                f.write(f"lifecycle={res}\n")
+        if res == "missing":
+            print("::error::the map bucket has no enabled lifecycle rule expiring build/runs/ (build-runs-2-days): county "
+                  "fragments, which can hold owner names, are only removed by a later fully built run's sweep")
+            return 1
+        if res == "unverified":
+            print("::warning::couldn't verify the bucket's build/runs/ lifecycle rule (the map-data role may lack "
+                  "s3:GetLifecycleConfiguration)")
+        else:
+            print("bucket lifecycle: build/runs/ expires by rule")
+        return 0
     run_id = run_tag()
     try:
         if a.push_fragment or a.pull_fragments or a.sweep_build:

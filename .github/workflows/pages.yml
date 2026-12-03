@@ -36,6 +36,7 @@ jobs:
   map:
     permissions:
       contents: read
+      actions: read     # map-data.yml's assemble job lists this run attempt's jobs (re-runs, mbC1b-2)
       id-token: write   # passed to map-data.yml's county and assemble jobs (removals and map-data roles)
     uses: ./.github/workflows/map-data.yml
     with:
@@ -108,13 +109,17 @@ jobs:
       S3: ${{ needs.map.outputs.s3 }}
       MAPJOB: ${{ needs.map.result }}
       SWEEP: ${{ needs.map.outputs.sweep }}
+      REFUSED: ${{ needs.map.outputs.refused }}
+      PULL: ${{ needs.map.outputs.pull }}
+      LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
     steps:
       - run: |
           t="Map data build failing"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
                 --jq "map(select(.title == \"$t\")) | .[0].number // empty")
-          if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]; then
+          if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
+             && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ]; then
             echo "map data: ok"
             [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the map data built normally in $run"
             exit 0
@@ -124,19 +129,26 @@ jobs:
             restored) what="A map source, the network or a map tool failed. The last good map data was republished from the live site (each file checked by sha256)." ;;
             restored-no-names) what="A map source, the network or a map tool failed. The last good map data was republished without its names file (it couldn't be matched to the current removal list)." ;;
             none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
+            no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
             *) what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published." ;;
           esac
           case "${S3:-skipped}" in
             success) ;;
-            failure) what="$what Publishing it to S3 (the only map host) failed: the live map still serves the previous copy." ;;
+            failure) what="$what Publishing it to S3 (the only map host) failed: the live map still serves the previous copy. If this was a re-run of an older run, a later run's map data is live and was kept: re-run only the latest failing run." ;;
             *) what="$what The S3 publish didn't run (map data host secrets not set, or an earlier step stopped it): no map data was published and the names kill switch (deleting names / ownership files) did not run." ;;
           esac
           if [ "$SWEEP" = "failure" ]; then what="$what Build fragments not deleted: some county fragments (which can hold owner names) are still in the private build prefix; the next run's sweep and the bucket's 2-day rule remove them."
           elif [ "${S3:-skipped}" != "success" ] || [ "$STATUS" != "ok" ]; then what="$what This run's county fragments stay in the private build prefix for a re-run (re-run one county job, or all jobs); the next successful run's sweep and the bucket's 2-day rule remove them."; fi
+          if [ -n "$REFUSED" ] && [ "$REFUSED" != "0" ]; then what="$what On this re-run, $REFUSED earlier-attempt county fragment(s) couldn't be reused (built against another removal list or their county job ran again): those counties kept their last good map data. Re-run all jobs to rebuild them."; fi
+          if [ "$PULL" = "failure" ]; then what="$what Downloading the county fragments failed: counties without one kept their last good map data."; fi
+          case "$LIFECYCLE" in
+            missing) what="$what The bucket rule that deletes old build fragments (build/runs/, 2 days) is missing or disabled: fragments, which can hold owner names, stay until a fully built run sweeps them. Owner: restore the rule." ;;
+            unverified) what="$what (The bucket's build/runs/ lifecycle rule couldn't be read; the role may lack s3:GetLifecycleConfiguration.)" ;;
+          esac
           if [ -n "$SIMULATED" ] && [ "$SIMULATED" != "none" ]; then what="DRY RUN (simulated $SIMULATED failure). $what"; fi
-          body=$(printf '%s\n\nStatus: `%s`. Map job: %s. Map data to S3: %s. Fragment sweep: %s. Last failing run: %s (updated %s UTC).\n\nThe hours site (site.yml) is never blocked by this. The run log has counts only; see tools/map_data.py. This issue closes itself on the next run whose map data builds normally.' \
-            "$what" "${STATUS:-error}" "$MAPJOB" "${S3:-skipped}" "${SWEEP:-skipped}" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+          body=$(printf '%s\n\nStatus: `%s`. Map job: %s. Map data to S3: %s. Fragment sweep: %s. Fragment download: %s. Lifecycle rule: %s. Last failing run: %s (updated %s UTC).\n\nThe hours site (site.yml) is never blocked by this. The run log has counts only; see tools/map_data.py. This issue closes itself on the next run whose map data builds normally.' \
+            "$what" "${STATUS:-error}" "$MAPJOB" "${S3:-skipped}" "${SWEEP:-skipped}" "${PULL:-skipped}" "${LIFECYCLE:-not checked}" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
           echo "::warning::map data: ${STATUS:-error} (S3 publish: ${S3:-skipped}, fragment sweep: ${SWEEP:-skipped})"
           if [ -n "$n" ]; then gh issue edit "$n" -R "$GITHUB_REPOSITORY" --body "$body"
           else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
