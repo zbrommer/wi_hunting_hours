@@ -153,15 +153,24 @@ def land_class(aux):
 
 # Whole owner values some counties use instead of a name (V12 statewide counts, mbC1 design section 3): no name ("Private").
 NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDACTED"}
+# Not a name either (map-data Gate 1, Dec 3 2026, Monroe / Milwaukee / Dane; Jackson has 3): the word UNKNOWN anywhere
+# ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and "SEE ..." cross-references to another record.
+NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(\s|$)", re.I)
+
+
+def no_name(x):
+    """Pure: is this (normalized) owner value not a name (it then reads "Private")?"""
+    return not x or x.upper() in NO_NAME or bool(NO_NAME_TEXT.search(x))
 
 
 def owner(n1, n2):
-    """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field), UNKNOWN..., or
-    a whole value in NO_NAME (a second name that is one of those is dropped)."""
+    """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field), UNKNOWN as a
+    word (or a value starting with it), "SEE ..." or a whole value in NO_NAME (a second name that is one of those is
+    dropped)."""
     a, b = " ".join((n1 or "").split()), " ".join((n2 or "").split())
-    if not a or a.upper().startswith("UNKNOWN") or a.upper() in NO_NAME or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
+    if no_name(a) or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
         return None
-    return [a] + ([b] if b and not b.upper().startswith("UNKNOWN") and b.upper() not in NO_NAME else [])
+    return [a] + ([b] if not no_name(b) else [])
 
 
 def plan(rows, county, supp, names_live):
@@ -220,7 +229,7 @@ def names_bytes(names):
     return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(\s|$)|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
 
 
 def verify_names(b, rows, county, supp):
@@ -334,7 +343,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
 # on the removal list (removals and decoys), blank / redacted / disagreeing names (anything not in the names file), public
 # tax-roll classes and placeholder IDs (county FIPS + letters only: right-of-way, water, ...).
 PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt"}
-PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/-]*", re.I)
+PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
 
 
 def owner_key(own):
@@ -1418,6 +1427,7 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
         raise Fail("simulated source failure (dry run)")
     multi = len(todo) > 1
     results, errs, dry_errs = build_parts(a, todo, names_fips, out, work, supp, names_live, multi)
+    a.dry_list_err = bool(dry_errs)
     print_dry_errs(dry_errs)
     if all(r.get("failed") for r in results):
         raise Fail("every county's build failed")
@@ -1845,6 +1855,15 @@ def emit(status):
                 f.write(line)
 
 
+def dry_by_county(todo, dry, list_err):
+    """Pure: the names dry run's one word per county (county-rollout Gate 4 needs a pass / fail for each candidate,
+    including counties not yet in NAMES_COUNTIES; every built county is dry-run). No counts: with several counties those
+    stay totals (print_lines). A removal-list problem (ListFail: e.g. an entry that matches no parcel, seen only by the
+    county it names) fails EVERY county here, so the words never show which county a removal is in."""
+    words = ", ".join(f"{c['name']} {'fail' if list_err or d != 'pass' else 'pass'}" for c, d in zip(todo, dry))
+    return f"names dry run by county: {words}" + (" (a removal-list problem fails every county)" if list_err else "")
+
+
 def emit_dry(result):
     print(f"names dry run: {result}")
     for var, line in (("GITHUB_OUTPUT", f"names_dry_run={result}\n"),
@@ -1963,6 +1982,7 @@ def main():
             if refused:
                 emit_var("refused", refused)
             lst = dict(merge_lists(a, lists, results), dry_err=bool(dry_errs))
+            a.dry_list_err = bool(dry_errs)
             if rerun:
                 # No county fragment of this attempt: no county job of this attempt read the removal list, so no names
                 # (fresh, or kept from the deployed copy) can be proven against it (mbC1b-2). While names are live for a
@@ -2005,6 +2025,8 @@ def main():
     if a.names_dry_run:
         if len(a.dry_results) < len(todo):
             print("::error::names dry run: FAILED: the map build stopped before the names could be built and checked.")
+        elif len(todo) > 1:
+            print(dry_by_county(todo, a.dry_results, getattr(a, "dry_list_err", False)))
         emit_dry("pass" if len(a.dry_results) == len(todo) and all(x == "pass" for x in a.dry_results) else "fail")
 
 

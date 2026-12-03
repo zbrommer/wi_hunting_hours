@@ -23,13 +23,16 @@ Fail closed, in this order:
 2. No map data this run (status error / none, or no manifest): S3 keeps the last good copy, untouched, unless NAMES_LIVE
    isn't true: then the kill switch still runs (every names-* / own-* object deleted, the S3 manifest rewritten with
    names and own null, the paths invalidated), so turning names off never waits for a good build.
-3. Any AWS failure while names aren't live still attempts the kill-switch deletes before stopping.
+3. Any AWS failure while names aren't live still attempts the kill-switch deletes before stopping. Every delete is
+   retried (DELETE_TRIES); a delete that still fails stops the publish red (after the kill-switch fallback while names
+   are off, and the invalidation of what was deleted), and its owner-derived count goes to $GITHUB_OUTPUT as named_left
+   for map-alert (mbC2k: a failed delete in the publish loop used to skip the fallback and the rest of the deletes).
 4. Never older over newer (mbC1b-2): every manifest put carries the publishing run's id as object metadata (run=); a run
    whose id is lower than the live manifest's (an old run re-run: GitHub re-runs keep the old commit and county list)
    publishes nothing and fails, after the kill-switch deletes while names are off.
 Logs: counts by file kind only (never the bucket, distribution, account, a file hash or AWS error text beyond its code).
 """
-import argparse, hashlib, json, os, re, subprocess, sys, tempfile
+import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -235,9 +238,35 @@ def scrub_live(bucket, run, tmp, force, seen=None):
     return drop | {"manifest.json"}
 
 
-def kill_fallback(remote, bucket, run):
+DELETE_TRIES = 3
+
+
+def delete_keys(bucket, names, run, pause=time.sleep):
+    """Deletes site/map/data/<name> for each name, owner-derived files first, each tried up to DELETE_TRIES times (a
+    missing key counts as deleted: S3 answers 204). Never stops on an error. Returns the names still not deleted."""
+    left = []
+    for n in sorted(set(names), key=lambda n: (not named(n), n)):
+        for i in range(DELETE_TRIES):
+            if run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n]).returncode == 0:
+                break
+            if i + 1 < DELETE_TRIES:
+                pause(2 * (i + 1))
+        else:
+            left.append(n)
+    return left
+
+
+def emit_left(n):
+    """How many owner-names / ownership files a failed delete left on S3 (map-alert says so; never their names)."""
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"named_left={n}\n")
+
+
+def kill_fallback(remote, bucket, run, pause=time.sleep):
     """Names off and a step failed: best effort, delete every owner-derived file and every names index the live manifest
-    lists (no stop on the first error; the caller still fails)."""
+    lists (no stop on the first error, each delete retried; the caller still fails). Returns the names still not
+    deleted."""
     gone, seen = {n for n in remote if named(n)}, set()
     try:
         with tempfile.TemporaryDirectory() as tmp:
@@ -250,13 +279,18 @@ def kill_fallback(remote, bucket, run):
         else:
             print("::warning::map data to S3: couldn't rewrite the live manifest; deleting what it lists anyway")
     gone |= {n for n in seen if n in remote and n != "manifest.json"}
-    for n in sorted(gone):
-        run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n])
+    left = delete_keys(bucket, gone, run, pause)
+    if left:
+        print(f"::error::map data to S3: the kill-switch fallback couldn't delete {len(left)} file(s) "
+              f"({sum(named(n) for n in left)} owner-names / ownership)")
+    emit_left(sum(named(n) for n in left))
+    return left
 
 
-def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
+def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=time.sleep):
     """Carry out a plan: uploads (manifest last, tagged with run id rid) or the manifest scrub, then deletes, then one
-    invalidation."""
+    invalidation. A delete that fails after its retries (mbC2k): with names off the kill-switch fallback runs too; the
+    invalidation still goes out (so what was deleted leaves the edge); then it stops (Fail, the job goes red)."""
     with tempfile.TemporaryDirectory() as tmp:
         try:
             for n in p["upload"]:
@@ -271,16 +305,36 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
                              invalidate=inv if len(inv) <= 15 else [URL + "*"])
         except Exception as e:   # any failure (also an unreadable / malformed live manifest) still runs the kill switch
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
-                kill_fallback(remote, bucket, run)
+                kill_fallback(remote, bucket, run, pause)
                 print("::warning::map data to S3: a step failed (upload, or reading / rewriting the live manifest); "
                       "removed the owner-names / ownership files and names indexes anyway")
             if isinstance(e, Fail):
                 raise
             raise Fail(f"the live manifest couldn't be read or a step failed ({type(e).__name__})") from None
-    for n in p["delete"]:
-        aws(["s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n], run)
-    print(f"uploaded: {counts(p['upload'])}; deleted: {counts(p['delete'])} "
-          f"(owner-names / ownership: {sum(named(n) for n in p['delete'])})")
+    left = delete_keys(bucket, p["delete"], run, pause)
+    print(f"uploaded: {counts(p['upload'])}; deleted: {counts([n for n in p['delete'] if n not in left])} "
+          f"(owner-names / ownership: {sum(named(n) for n in p['delete'] if n not in left)})")
+    if left:
+        print(f"::error::map data to S3: {len(left)} file(s) couldn't be deleted after {DELETE_TRIES} tries "
+              f"({sum(named(n) for n in left)} owner-names / ownership)")
+        if not names_live:   # the kill switch: try every owner-derived file and names index once more
+            left = sorted(set(kill_fallback(remote, bucket, run, pause)) | {n for n in left if not named(n)})
+        else:
+            emit_left(sum(named(n) for n in left))
+    else:
+        emit_left(0)
+    try:
+        invalidate(p, dist_id, run)
+    except Fail:
+        if not left:
+            raise
+        print("::error::map data to S3: the invalidation failed too")
+    if left:
+        raise Fail(f"{len(left)} file(s) couldn't be deleted from the map data on S3 "
+                   f"({sum(named(n) for n in left)} owner-names / ownership)")
+
+
+def invalidate(p, dist_id, run):
     if p["invalidate"]:
         ref = "mapdata-{}-{}-{}".format(os.environ.get("GITHUB_RUN_ID", "local"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
                                         hashlib.sha256(json.dumps(p).encode()).hexdigest()[:12])
@@ -291,7 +345,7 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
         print("nothing to invalidate")
 
 
-def publish(data, status, names_live, bucket, dist_id, run=_run):
+def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
     rid = this_run()
@@ -299,7 +353,7 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
         lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
     except Fail:
         if not names_live:   # the kill switch never waits
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run)
+            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
         raise
     if have and rid and "manifest.json" in remote and lrid is None:
         print("::warning::map data to S3: the live manifest has no run= metadata (published before the older-run "
@@ -308,13 +362,13 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
         print("::error::map data to S3: the live map data was published by a later run; this (older) run publishes "
               "nothing. Re-run only the latest failing run.")
         if not names_live:   # the kill switch never waits: still remove every owner-derived file
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run)
+            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
         raise Fail("a later run's map data is live (not replaced by an older run)")
     try:
         local = check_local(data, names_live) if have else None
     except Fail:
         if not names_live:   # the folder failed its checks: still remove every owner-derived file from S3
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run)
+            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
         raise
     p = plan(local, remote, names_live)
     print(f"map data to S3: status {status or 'none'}, names {'live' if names_live else 'off'}; "
@@ -322,7 +376,7 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
     if local is None:
         print("no map data this run: S3 keeps the last good copy" + ("" if names_live else
               "; NAMES_LIVE is not true, so every owner-names / ownership file is still removed (kill switch)"))
-    execute(p, data, names_live, remote, bucket, dist_id, run, rid if local else None)
+    execute(p, data, names_live, remote, bucket, dist_id, run, rid if local else None, pause)
     return p
 
 
