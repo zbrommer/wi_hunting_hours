@@ -534,21 +534,27 @@ const warnTxt=t=>`<span class="no">${t}</span>`;
 // (no exception, permit, "only" or distance words, LIMIT, whole words only) naming firearms AND bows / crossbows is no hunting;
 // any other discharge rule naming a firearm, bow or crossbow is 'restricted' (never open). "no firearms" is said only for a plain ban on
 // firearms (the word) without bows, hunting rules or dates in the text; everything else says "check the rules below".
-// Negated exception words ("not permitted", "not allowed", "no … permitted") are ban words: unneg() turns them into
-// "prohibited" before any test (mbC2b). A ban limited to dates or seasons (TIME, in every clause that bans) is 'restricted'
-// with "at certain times"; a clause banning with no time words, or all-year wording (ALLYR), keeps it 'no'. When unsure the
-// stricter state wins; nothing here ever reads open.
-const HUNT_NO=/\bclosed to (?:all )?hunting\b|\bno hunting\b|\brefuges?\b|\bhunting(?:\s+(?:and|or)\s+trapping)?(?:\s+(?:is|are))?\s+prohibited\b/i,
+// Negated exception words ("not permitted", "not allowed", "no … permitted" within one clause, no comma) are ban words:
+// unneg() turns them into "prohibited" before any test (mbC2b); a "hunting prohibited" with an exception word (LIMIT) in
+// the same text is still only 'restricted'. A ban limited to dates or seasons (TIME, in every clause that bans) is
+// 'restricted' with "at certain times"; a clause banning with no time words, or all-time wording (ALLYR), keeps it 'no'.
+// Distance limits (LIMIT units, DIST "within 100'" / "within sight" / "within the safety zone") make a discharge ban
+// 'restricted'; "within the property" doesn't. When unsure the stricter state wins; nothing here ever reads open.
+const HUNT_NO=/\bclosed to (?:all )?hunting\b|\bno hunting\b|\brefuges?\b/i,
+  HUNT_PRO=/\bhunting(?:\s+(?:and|or)\s+trapping)?(?:\s+(?:is|are))?\s+prohibited\b/i,
   DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,BOWW=/\b(?:cross)?bows?\b/i,
-  LIMIT=/\b(?:except(?:ions?)?|unless|allow(?:ed|s|ing)?|permit(?:s|ted|ting)?|only|yards?|feet|foot|ft|miles?|mi|meters?|metres?)\b/i,
-  TIME=/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}\/\d{1,2}\b(?!\s*(?:mi\b|miles?\b|acres?\b|in\b|inch))|\bseasons?\b|\bduring\b/i,
-  ALLYR=/\b(?:all\s+(?:year|seasons)|year[-\s]round)\b/i;
-const unneg=t=>t.replace(/\bnot\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(/(\bno\b[^.;]*?)\b(?:permitted|allowed)\b/gi,'$1prohibited');
+  LIMIT=/\b(?:except(?:ions?)?|unless|allow(?:ed|s|ing)?|permit(?:s|ted|ting)?|only|yards?|yds?|feet|foot|ft|miles?|mi|meters?|metres?|km|rods?)\b/i,
+  DIST=/\bwithin\s+(?:\d|sight\b|(?:the|a)\s+safety\b)|\d\s*['’]/i,
+  TIME=/\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*\d{1,2}(?:st|nd|rd|th)?\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b\d{1,2}\/\d{1,2}\s*(?:-|–|—|to|through|thru)\s*\d{1,2}\/\d{1,2}\b|\bseasons?\b|\bduring\b/i,
+  ALLYR=/\b(?:all[-\s]+(?:year|(?:hunting\s+)?seasons)|year[-\s]round|any\s+(?:time|(?:hunting\s+)?season)|at\s+all\s+times|(?:during|throughout)\s+the\s+(?:entire\s+|whole\s+)?year)\b/i;
+const unneg=t=>t.replace(/\bnot\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(/(\bno\b[^.;,]*?)\b(?:permitted|allowed)\b/gi,'$1prohibited');
 const closedText=q=>unneg([q.rest,q.closed].filter(val).join(' '));
-const fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t)),plainBan=t=>fireBan(t)&&!LIMIT.test(t);
-const timed=t=>TIME.test(t)&&!ALLYR.test(t),hardBan=t=>HUNT_NO.test(t)||plainBan(t)&&GUNW.test(t)&&BOWW.test(t);
-// '' no ban, 'always', or 'timed' (every banning clause names dates or seasons). Clauses: ';' or a '.' before a word.
-const banKind=t=>!hardBan(t)?'':!timed(t)||t.split(/;|\.\s+(?=[a-z])/i).some(c=>hardBan(c)&&!timed(c))?'always':'timed';
+const fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t)),plainBan=t=>fireBan(t)&&!LIMIT.test(t)&&!DIST.test(t);
+const timed=t=>TIME.test(t)&&!ALLYR.test(t),hardBan=t=>HUNT_NO.test(t)||HUNT_PRO.test(t)&&!LIMIT.test(t)||plainBan(t)&&GUNW.test(t)&&BOWW.test(t);
+// '' no ban, 'always', or 'timed' (every banning clause names dates or seasons). Clauses: ';' or a '.' after a word of 3+
+// letters or a digit and before a word (so "Mt. Hope" / "St. Croix" don't split a clause from its dates).
+const clauses=t=>t.replace(/([a-z]{3}|\d)\.\s+(?=[a-z])/gi,'$1;').split(';');
+const banKind=t=>!hardBan(t)?'':!timed(t)||clauses(t).some(c=>hardBan(c)&&!timed(c))?'always':'timed';
 const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t)&&!timed(t);
 function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=closedText(q),b=banKind(t);
   return e==='N'||b==='always'?'no':b||/hunt/i.test(t)||fireBan(t)?'restricted':'other'}

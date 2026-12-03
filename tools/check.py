@@ -1647,6 +1647,20 @@ for(const [q,k,lead] of [
   [{entry:'N',rest:'Closed to hunting Sept 1 - Nov 30'},'no','No hunting here. No public entry.'],
   [{entry:'Y',rest:'No person may discharge a firearm or bow'},'no',''],
   [{entry:'Y',rest:'No hunting within 1/4 mile of the dam'},'no',''],[{entry:'Y',rest:'Discharge of firearms or bows prohibited within 1/2 mile of the building'},'restricted',GEN],[{entry:'Y',rest:'No discharge of firearms or bows within 50 meters'},'restricted',GEN],
+  // PR 31 review: a "no …" across a comma isn't a negation; exceptions still weaken the new prohibited forms; all-time
+  // wording stays no; distance forms are limits; fractions and abbreviations aren't dates / clause breaks.
+  [{entry:'Y',rest:'No dogs, hunting allowed'},'restricted',GEN],[{entry:'Y',rest:'No vehicles, bow hunting allowed'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows, except bow hunting is allowed'},'restricted',GEN],
+  [{entry:'Y',rest:'Hunting not allowed except by permit'},'restricted',GEN],[{entry:'Y',rest:'Hunting is not permitted except for waterfowl'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting at any time during the year'},'no',''],[{entry:'Y',rest:'No hunting during any season'},'no',''],
+  [{entry:'Y',rest:'Closed to hunting in all hunting seasons'},'no',''],[{entry:'Y',rest:'No hunting at all times'},'no',''],
+  [{entry:'Y',rest:"No discharge of firearms or bows within 100' of the building"},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows within sight of the trail'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows within the safety zone'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows within 1 km of the dam'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting within 1/4-mile of the dam'},'no',''],[{entry:'Y',rest:'No hunting within 1/2 of a mile'},'no',''],
+  [{entry:'Y',rest:'No hunting 9/1/2026 through 11/30/2026'},'restricted',TL],
+  [{entry:'Y',rest:'Closed to hunting at Mt. Hope Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting at St. Croix during the waterfowl season'},'restricted',TL],
   // word boundaries: words that only contain an exception word are not exceptions
   [{entry:'Y',rest:'No discharge of firearms or bows; onlyx unlessy exceptional reseasoned'},'no',''],
   // not about hunting
@@ -2012,6 +2026,7 @@ _npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p el
                         for i, (p, _) in enumerate(_npar)), encoding="utf-8")
 _nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
 _nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
+shutil.rmtree(_nt, ignore_errors=True)
 check(len(_nl) == 2 and _nout == 2 and _nin == 2,
       f"map_data.ownership: a parcel with no ID gets no ownership shape (drawn once, by parcel-line): {len(_nl)} shapes, {_nin} parcels")
 _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
