@@ -17,3 +17,4 @@ IDEAS.md
 .claude/settings.local.json
 # Agent git worktrees (parallel pilots): never commit
 .claude/worktrees/
+.claude/hookify.*.local.md
