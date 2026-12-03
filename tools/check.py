@@ -2426,7 +2426,7 @@ def check_mbc1_counties():
     check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053", "081", "079", "025", "125", "051"],
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2, one matrix job each); names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
-          "joins names in its own PR after its names dry run (county-rollout)")
+          "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
@@ -4183,12 +4183,12 @@ def check_names6():
     import contextlib, io, types
     sys.path.insert(0, str(ROOT / "tools"))
     import mapdata_s3 as ms
-    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and values starting with the word SEE, also "SEE:" /
-    # "SEE-" (^SEE; name 1 -> Private, name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership
+    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and values starting with SEE not followed by a letter,
+    # so "SEE:" / "SEE-" / "SEE079" / "SEE_" too (^SEE(?![A-Z]); name 1 -> Private, name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership
     # check's rule). Hidden on purpose even though some may be real surnames (privacy review, Dec 3 2026).
     for v in ("SMITH UNKNOWN HEIRS", "Jones, Unknown", "UNKNOWN", "OWNER UNKNOWN", "UNKNOWN-POND", "ESTATE OF UNKNOWN",
               "SEE 081-0001-0000", "See attached list", "SEE", "SEE  ABOVE", "SEE: 079-1234", "SEE:079-1234", "SEE-ABOVE",
-              "SEE - DOC 123", "see: attached"):
+              "SEE - DOC 123", "see: attached", "SEE079-1234", "SEE_ABOVE", "SEE'S FARM LLC"):
         n = " ".join(v.split())
         check(map_data.owner(v, "") is None and map_data.owner(v, "SMITH JANE") is None and map_data.REDACTED.search(n)
               and map_data.owner("SMITH JANE", v) == ["SMITH JANE"],
@@ -4196,7 +4196,7 @@ def check_names6():
     for v in ("SEELEY JOHN", "SEELEY", "SEEBACH FARMS LLC", "OVERSEE LLC", "OVERSEE: LLC", "KNOWN JOHN", "SMITH JOHN & JANE"):
         check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v)
               and map_data.owner("SMITH JANE", v) == ["SMITH JANE", v],
-              f"map_data.owner / verify_names: {v!r} stays a name (only the word UNKNOWN and a value starting with the word SEE are dropped)")
+              f"map_data.owner / verify_names: {v!r} stays a name (only the word UNKNOWN and SEE not followed by a letter are dropped)")
     rows = [("081A1", map_data.owner("SMITH UNKNOWN HEIRS", "")), ("081A2", map_data.owner("SEE 081A3", "")),
             ("081A3", map_data.owner("ALPHA OWNER", "SEE 081A2")), ("081A4", map_data.owner("BRAVO OWNER", ""))]
     names, st = map_data.plan(rows, "MONROE", _s([]), True)
