@@ -52,6 +52,9 @@ a{color:var(--blazeInk)}
    Selectors outrank the vendor CSS's icon rules (light, dark and forced-colors), so its gray image never shows.
    The xmlns colon is %3A so the third-party URL check doesn't read the SVG namespace as a request. */
 .night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background:var(--ink);-webkit-mask:var(--zi) center/29px 29px no-repeat;mask:var(--zi) center/29px 29px no-repeat}
+/* Forced colors (Windows High Contrast) would repaint the icon's red background as the button's Canvas color and hide the
+   mask, so there the shape keeps a system ButtonText fill. */
+@media (forced-colors: active){.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{forced-color-adjust:none;background:ButtonText}}
 .night .maplibregl-ctrl-zoom-in{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M13 10v3h-3a1.5 1.5 0 0 0 0 3h3v3a1.5 1.5 0 0 0 3 0v-3h3a1.5 1.5 0 0 0 0-3h-3v-3a1.5 1.5 0 0 0-3 0'/%3E%3C/svg%3E")}
 .night .maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
 .night .zoomhint{background:#0a0000}
@@ -389,7 +392,7 @@ function style(){
       // them (OWNF) only a faint line from TAXZ (no 40-acre grid). Split by the STATEID's FIPS prefix (QA MB-C2).
       {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
       ...(OWN?[{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}}]:[]),
-      ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
+      ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,filter:['>',['get','o'],0],layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
       // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
       {id:'county-line',type:'line',source:'lines',filter:['==',['get','k'],'county'],paint:{'line-color':C.county,'line-width':['interpolate',['linear'],['zoom'],8,1,15,2]}},
       {id:'area-line',type:'line',source:'lines',filter:['==',['get','k'],'area'],paint:{'line-color':C.text,'line-width':2.5,'line-opacity':.8}},
@@ -548,24 +551,99 @@ const ENTRY={N:'No public entry.',L:'Limited entry. Check the rules before you g
 const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov'];
 function dnrHref(u){try{const x=new URL(String(u||'').trim());return /^https?:$/.test(x.protocol)&&LINK_HOSTS.includes(x.hostname)?x.href:''}catch(e){return ''}}
 const warnTxt=t=>`<span class="no">${t}</span>`;
-// What a closed / restricted area means for hunting (QA MB2): 'no' = PUBLIC_ENTRY N, or its RESTRICTIONS / CLOSED text says
-// closed to hunting, no hunting or refuge; 'restricted' = its text mentions hunting; 'other' = some other restriction.
-// The DNR card under it then never says "open to hunting" (dnrCard's cz).
-// Discharge bans (QA Gate 3, Havenwoods: "No person may discharge any firearm, airgun, bow, or crossbow"): a plain ban
-// (no exception, season, permit, "only" or distance words, LIMIT) naming firearms AND bows / crossbows is no hunting;
-// any other discharge rule naming a firearm, bow or crossbow is 'restricted' (never open). "no firearms" is said only for a plain ban on
-// firearms (the word) without bows and without hunting rules in the text; everything else says "check the rules below".
-const HUNT_NO=/closed to hunting|no hunting|refuge/i,DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,
-  BOWW=/\b(?:cross)?bows?\b/i,LIMIT=/except|unless|allow|permit|only|within|yards?\b|feet\b|\bft\b|season/i;
-const closedText=q=>[q.rest,q.closed].filter(val).join(' ');
-const fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t)),plainBan=t=>fireBan(t)&&!LIMIT.test(t);
-const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t);
-function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=closedText(q);
-  return e==='N'||HUNT_NO.test(t)||plainBan(t)&&GUNW.test(t)&&BOWW.test(t)?'no':/hunt/i.test(t)||fireBan(t)?'restricted':'other'}
+// What a closed / restricted area means for hunting (QA MB2, QA Gate 3, mbC2b). The DNR's RESTRICTIONS / CLOSED text is cut
+// into clauses (';' or a '.' after a digit or a 3+ letter word that isn't an abbreviation, ABBR, so "Mt. Hope", "Sat. in",
+// "Brockway Twp. Sept 1" stay whole). 'no' ONLY when PUBLIC_ENTRY is N or some clause is a whole, unqualified ban from a
+// closed list of shapes:
+//   "no hunting", "closed to (all) hunting", "hunting (and/or trapping) (is/are) prohibited / forbidden / not (or never)
+//   permitted / allowed" at the clause start (so "Bow hunting prohibited" isn't one), a clause that is only no entry / no
+//   public access / closed to the public, a refuge, or a discharge ban naming firearms AND bows / crossbows (Havenwoods);
+// with no qualifier in that clause (QUAL: without, except…, unless, near, within, permit…, allow…, but, only, beyond,
+// distances; SCOPE "no hunting with / of / for / by / on"; or an exception to hunting / discharge in another clause, EXC)
+// and no time limit (TIME: a date range, "Nov 1-30", "Oct and Nov", "through / until / after / before <date>", a clock time,
+// weekdays, "season", "during" (not daylight / darkness / hours); the CLOSED field's own range counts for every clause, and
+// a bare refuge clause takes a ban clause's range; all-year wording, ALLYR, and Jan 1 - Dec 31 don't limit; order /
+// adoption dates, DATED, are cut first). A shape limited only in time = 'restricted' "at certain times", except inside a
+// fixed window (below). Anything else about hunting, shooting, waterfowl or discharge = 'restricted' ("check the rules
+// below", the rules text is always shown); an unrelated "no X" never makes a ban; anything else = 'other'. Never open.
+// The DNR card under it then never says "open to hunting" (dnrCard's cz). check.py tests every distinct real DNR text.
+const MONW=/(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)/.source,
+  MON=MONW+/\.?\s*/.source,MD=MON+/\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s*\d{4}\b)?/.source,
+  DT='(?:'+MD+'|'+/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.source+')',RNG=/\s*(?:-|–|—|\bto\b|\bthrough\b|\bthru\b|\buntil\b)\s*/.source,
+  TIME=new RegExp(/\b/.source+DT+RNG+DT+'|'+/\b/.source+MON+/\d{1,2}\s*[-–—]\s*\d{1,2}\b/.source+'|'+/\b(?:until|through|thru|after|before)\s+/.source+DT
+    +'|'+/\b/.source+MONW+/\.?\s*(?:-|–|—|\bto\b|\bthrough\b|\bthru\b|\band\b)\s*/.source+MONW+/\b/.source
+    +'|'+/\b(?:after|before|until)\s+(?:\d{1,2}(?::\d{2})?\s*(?:a\.?\s*m\b|p\.?\s*m\b)|noon|midnight)/.source
+    +'|'+/\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bseasons?\b|\bduring\b(?!\s+(?:the\s+)?(?:daylight|darkness|night(?:time)?|day(?:time)?|hours)\b)/.source,'i'),
+  DATED=new RegExp(/\b(?:since|dated|established|est\.?|adopted|effective|ord(?:er|\.)?)\s+(?:on\s+)?/.source+DT+/(?![\d\/])(?!(?:,?\s*\d{4})?\s*(?:[-–—]|(?:to|through|thru|until)\b))/.source,'gi'),
+  ALLYR=/\b(?:jan(?:uary)?\.?\s*1(?:st)?\s*(?:-|–|—|to|through|thru)\s*dec(?:ember)?\.?\s*31(?:st)?|1\/1\s*(?:-|–|—|to|through|thru)\s*12\/31|all[-\s]+(?:year|(?:hunting\s+)?seasons)|year[-\s]round|any\s+(?:time|(?:hunting\s+)?season)|at\s+all\s+times|(?:during|throughout)\s+the\s+(?:entire\s+|whole\s+)?year)\b/i,
+  SH_NO=/\bno\s+hunting\b|\bclosed\s+to\s+(?:all\s+)?hunting\b/i,
+  SH_PRO=/(?:^|[:(]\s*|\ball\s+)hunting(?:\s*(?:\/|and|or)\s*trapping)?(?:\s+(?:is|are))?\s*:?\s*(?:prohibited|forbidden)\b/i,
+  // A no-entry clause is one only when nothing but dates, all-year words and "refuge" is left around it, so "No access by
+  // motor vehicle" or "No public access to the dam structure" aren't.
+  ENTRY_ONLY=/^(?:no (?:public )?(?:entry|access)|closed to (?:the )?public(?: (?:access|entry)(?:\/(?:access|entry))?)?|closed no entry|closed to (?:all )?entry)$/i,
+  SH_REF=/\brefuges?\b/i,SCOPE=/\b(?:no|closed\s+to\s+(?:all\s+)?)\s*hunting\s+(?:with|of|for|by|on|using)\b/i,
+  DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,BOWW=/\b(?:cross)?bows?\b/i,BANMK=/\bno\b|prohibit|forbid|\bmay\s+not\b/i,
+  QUAL=/\b(?:without|except(?:ed|ing|ions?)?|unless|near|within|permits?|permitted|permitting|permission|allow(?:ed|s|able|ing|ance)?|but|only|beyond|yards?|yds?|feet|foot|ft|miles?|mi|meters?|metres?|km|rods?)\b|\d\s*['’]/i,
+  // An exception to hunting or discharge stated in a clause ("bow hunting permitted", "except while hunting"); a clause that
+  // only mentions hunters next to a qualifier word ("hunters must park only in the lot") isn't one.
+  EXC=/\b(?:hunting|discharg\w*|firearms?|guns?|rifles?|(?:cross)?bows?|archery|shooting)\b[^.;]*?\b(?:permitted|allowed|allowable|excepted|only)\b|\b(?:except|unless)\b[^.;]*?\b(?:hunt\w*|discharg\w*)/i,
+  ABBR=/^(?:jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|est|ord|ave|hwy|twp|dept|cty|blvd|govt|natl|assn|corp|inc|ctr)$/i,
+  WEAP=/(?:(?:and|or)\s+)?(?:air|shot)?(?:guns?|firearms?|rifles?|(?:cross)?bows?)\b/.source;
+const gre=r=>new RegExp(r.source,'gi');
+const entryShape=c=>ENTRY_ONLY.test(c.replace(gre(TIME),' ').replace(gre(ALLYR),' ').replace(/\b(?:temporary|(?:wildlife|game|waterfowl)\s+refuges?|refuges?)\b/gi,' ').replace(/[^a-z\/]+/gi,' ').trim());
+// Lone 4-digit-year dates go too, unless they're one end of a range.
+const undate=t=>t.replace(DATED,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g,(m,o,x)=>/(?:-|–|—|\bto|\bthrough|\bthru|\buntil)\s*$/i.test(x.slice(0,o))||/^\s*(?:-|–|—|to\b|through\b|thru\b|until\b)/i.test(x.slice(o+m.length))?m:' ');
+// "not / never permitted", "no … permitted" are ban words, so they aren't read as qualifiers (QUAL). "no … permitted" stops
+// at a comma unless the comma continues a weapon list ("firearms, bows or crossbows"), so "No vehicles, discharge … permitted"
+// stays a permission.
+const NOPERM=new RegExp('(\\bno\\b(?:[^.;,]|,(?=\\s*'+WEAP+'))*?)\\b(?:permitted|allowed)\\b','gi');
+const negp=t=>t.replace(/\b(?:not|never)\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(NOPERM,'$1prohibited');
+const timed=t=>TIME.test(t)&&!ALLYR.test(t),fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t));
+const clauses=t=>String(t||'').replace(/(\b[a-z]+|\d)\.\s+(?=[a-z])/gi,(m,w)=>/\d/.test(w)||w.length>=3&&!ABBR.test(w)?w+';':m).split(';').map(c=>c.trim()).filter(Boolean);
+// Fixed month-day windows ("Sep 1 - Nov 30", "Nov 1-30", "9/1 - 11/30", wrapping "Dec 1 - Mar 31"; with years, "Sept 1, 2026
+// - Nov 30, 2026", only in those years): a timed ban with one is 'no' on the days inside it (today in America/Chicago, chi(),
+// the same "today" as the hours) and 'restricted' outside it (R&D, NR 11.04-11.08 / 11.10: the live answer must not weaken
+// during an active refuge). The panel is drawn on each tap / open, so the answer follows the date without timers.
+// Waterfowl-season windows without fixed dates stay 'restricted'. Jan 1 - Dec 31 is no window (all year).
+const MONS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],monN=s=>MONS.findIndex(m=>m.toLowerCase()===s.slice(0,3).toLowerCase())+1,
+  YR=/(?:,?\s*(\d{4})\b)?/.source,
+  WIN_MD=new RegExp('('+MONW+')'+/\.?\s*(\d{1,2})(?:st|nd|rd|th)?\b/.source+YR+RNG+'(?:('+MONW+')'+/\.?\s*/.source+')?'+/(\d{1,2})(?:st|nd|rd|th)?\b/.source+YR,'i'),
+  WIN_NUM=new RegExp(/\b(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?/.source+RNG+/(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?\b/.source);
+function winOf(t){let m=WIN_MD.exec(t),w=null;
+  if(m){const a=monN(m[1]);w=[a,+m[2],m[4]?monN(m[4]):a,+m[5],+m[3]||0,+m[6]||0]}
+  else if((m=WIN_NUM.exec(t)))w=[+m[1],+m[2],+m[4],+m[5],+m[3]||0,+m[6]||0];
+  if(!w||!(w[0]>=1&&w[0]<=12&&w[2]>=1&&w[2]<=12&&w[1]>=1&&w[1]<=31&&w[3]>=1&&w[3]<=31))return null;
+  return !w[4]&&!w[5]&&w[0]===1&&w[1]===1&&w[2]===12&&w[3]===31?null:w}
+const p2=n=>String(n).padStart(2,'0'),yr=n=>n<100?2000+n:n,
+  inWin=(w,iso)=>{if(w[4]||w[5]){const s=`${yr(w[4]||w[5])}-${p2(w[0])}-${p2(w[1])}`,e=`${yr(w[5]||w[4])}-${p2(w[2])}-${p2(w[3])}`;return iso>=s&&iso<=e}
+    const d=+iso.slice(5,7)*100+ +iso.slice(8,10),a=w[0]*100+w[1],b=w[2]*100+w[3];return a<=b?d>=a&&d<=b:d>=a||d<=b},
+  winTxt=w=>`${MONS[w[0]-1]} ${w[1]}–${MONS[w[2]-1]} ${w[3]}`,
+  todayIso=()=>typeof chi==='function'?chi().iso:new Date().toISOString().slice(0,10);
+// {no, entry (the ban is a no-entry one), now / later ({w, ref, en}: a dated ban in force today / not today), tm (a ban
+// limited only in time), gun (a plain firearms-only discharge ban), about}.
+function closedInfo(q,today){const iso=today||todayIso(),rest=val(q.rest)?String(q.rest):'',cl=val(q.closed)?String(q.closed):'',ucl=undate(cl),ct=timed(ucl),all=rest+' '+cl,
+    cs=[...clauses(rest),...clauses(cl)].map(c0=>negp(undate(c0))),exc=cs.some(c=>EXC.test(c)),
+    ban=c=>SH_NO.test(c)||SH_PRO.test(c)||entryShape(c)||fireBan(c)&&GUNW.test(c)&&BOWW.test(c)&&BANMK.test(c),
+    bt=cs.filter(c=>ban(c)&&timed(c)),r={no:false,entry:false,now:null,later:null,tm:false,gun:false,about:false};
+  for(const c of cs){const en=entryShape(c),bn=ban(c),hs=SH_NO.test(c)||SH_PRO.test(c),ref=SH_REF.test(c),refOnly=ref&&!bn,sh=bn||ref,
+      ql=QUAL.test(c)||SCOPE.test(c)||exc,t=ct||timed(c)||refOnly&&bt.length>0;
+    if(sh)r.about=true;
+    if(sh&&!ql){if(t){const w=winOf(c)||(ct?winOf(ucl):null)||(refOnly?bt.map(winOf).find(Boolean)||null:null),k={w,ref,en};
+        if(w&&inWin(w,iso)){if(!r.now)r.now=k}else{r.tm=true;if(w&&!r.later)r.later=k}}
+      else{r.no=true;if(en&&!hs)r.entry=true}}
+    else if(!sh&&!ql&&fireBan(c)&&BANMK.test(c)){if(t)r.tm=true;else if(/\bfirearms?\b/i.test(c)&&!BOWW.test(c))r.gun=true}}
+  r.gun=r.gun&&!/hunt/i.test(all);r.about=r.about||r.tm||!!r.now||/hunt|shoot|waterfowl|refuge|archery|\bfur\b|furbearer|\b(?:firearms?|guns?|rifles?|(?:cross)?bows?)\s+(?:(?:is|are)\s+)?(?:prohibited|forbidden|not\s+(?:permitted|allowed))/i.test(all)||fireBan(all);return r}
+function closedState(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today);
+  return e==='N'||r.no||r.now?'no':r.about?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,no:3};
-function closedLead(q){const e=String(q.entry||'').trim().toUpperCase(),k=closedState(q);
-  return k==='no'?'No hunting here. '+(e==='N'?ENTRY.N:'Closed to hunting.'):k==='restricted'?'Hunting restricted here: '+(gunOnly(closedText(q))?'no firearms. Check':'check')+' the rules below.'+(e==='L'?' Limited entry.':''):ENTRY[e]||ENTRY.Y}
-function closedCard(q){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function closedLead(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
+    nw=r.now,lt=r.later,ne=x=>x.ref||x.en;
+  if(k==='no')return e==='N'||r.no?'No hunting here. '+(e==='N'||r.entry?ENTRY.N:'Closed to hunting.')
+    :(ne(nw)?'No entry or hunting here now':'No hunting here now')+`, until ${MONS[nw.w[2]-1]} ${nw.w[3]}. (${nw.ref?'Refuge':ne(nw)?'Closed':'Closed to hunting'} ${winTxt(nw.w)}.)`;
+  if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then. Check the rules below.`
+    :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
+  return ENTRY[e]||ENTRY.Y}
+function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
