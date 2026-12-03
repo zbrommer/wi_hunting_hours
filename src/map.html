@@ -48,7 +48,12 @@ a{color:var(--blazeInk)}
 .night .credits{background:rgba(0,0,0,.9)}.credits a{color:inherit}
 .maplibregl-ctrl-group button{width:44px;height:44px}
 .night .maplibregl-ctrl-group{background:#0a0000;border:1px solid var(--line);box-shadow:none}.night .maplibregl-ctrl-group button+button{border-top-color:var(--line)}
-.night .maplibregl-ctrl-icon{filter:invert(1) sepia(1) saturate(6) hue-rotate(-30deg) brightness(.75)}
+/* Night +/- icons: the icon shape as a mask over the night --ink red (a CSS filter chain landed on yellow-olive, QA Gate 3).
+   Selectors outrank the vendor CSS's icon rules (light, dark and forced-colors), so its gray image never shows.
+   The xmlns colon is %3A so the third-party URL check doesn't read the SVG namespace as a request. */
+.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon,.night .maplibregl-ctrl button.maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon{background:var(--ink);-webkit-mask:var(--zi) center/29px 29px no-repeat;mask:var(--zi) center/29px 29px no-repeat}
+.night .maplibregl-ctrl-zoom-in{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M13 10v3h-3a1.5 1.5 0 0 0 0 3h3v3a1.5 1.5 0 0 0 3 0v-3h3a1.5 1.5 0 0 0 0-3h-3v-3a1.5 1.5 0 0 0-3 0'/%3E%3C/svg%3E")}
+.night .maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
 .night .zoomhint{background:#0a0000}
 .maphelp{margin:6px 0 0;font-size:14px;color:var(--mute)}
 .btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
@@ -273,7 +278,7 @@ const LAYERS=[
  {key:'vpa',label:'VPA / THAP',ids:['vpa-fill']},
  {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-pt']},
  {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
- {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','own-label']}];
+ {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label']}];
 // Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z10, PARCEL_ZOOMS in tools/map_data.py).
 // The map opens at PZ-0.95 or closer, so one press of + shows them (QA M9).
 // Ownership lines (mb16, own-<fips>.pmtiles, only while owner names are live): touching tax parcels with the same owner
@@ -318,8 +323,10 @@ const LINES={type:'FeatureCollection',features:[{type:'Feature',properties:{k:'a
 function hatch(col){const n=8,d=new Uint8Array(n*n*4),r=parseInt(col.slice(1,3),16),g=parseInt(col.slice(3,5),16),b=parseInt(col.slice(5,7),16);
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const on=(x+y)%n<2,i=(y*n+x)*4;d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=on?200:28}return {width:n,height:n,data:d}}
 const GLYPHS=new URL('vendor/glyphs/',location.href).href+'{fontstack}/{range}.pbf';
-// OWN: some county's ownership lines are published (only with its names); BOUNDS: the counties with land data.
-let OWN='',BOUNDS=null;
+// OWN: some county's ownership lines are published (only with its names); OWNF: those counties' FIPS; BOUNDS: the counties with land data.
+let OWN='',OWNF=new Set(),BOUNDS=null;
+// A parcel in a county with ownership lines (its STATEID starts with the county FIPS).
+const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 function style(){
   const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
@@ -354,8 +361,10 @@ function style(){
       {id:'roads-path',type:'line',source:'base','source-layer':'roads',filter:kindIs('path','rail'),minzoom:12,paint:{'line-color':C.path,'line-width':1,'line-dasharray':[3,2]}},
       {id:'roads',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],9,1,15,6]}},
       {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
-      // Tax parcels: the property lines without ownership lines; with them only a faint line from TAXZ (no 40-acre grid).
-      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:OWN?TAXZ:PZ,layout:vis('parcel'),paint:OWN?{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      // Tax parcels: the property lines in every county without ownership lines (from PZ, full strength); in a county with
+      // them (OWNF) only a faint line from TAXZ (no 40-acre grid). Split by the STATEID's FIPS prefix (QA MB-C2).
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      ...(OWN?[{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}}]:[]),
       ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
       // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
       {id:'county-line',type:'line',source:'lines',filter:['==',['get','k'],'county'],paint:{'line-color':C.county,'line-width':['interpolate',['linear'],['zoom'],8,1,15,2]}},
@@ -518,12 +527,20 @@ const warnTxt=t=>`<span class="no">${t}</span>`;
 // What a closed / restricted area means for hunting (QA MB2): 'no' = PUBLIC_ENTRY N, or its RESTRICTIONS / CLOSED text says
 // closed to hunting, no hunting or refuge; 'restricted' = its text mentions hunting; 'other' = some other restriction.
 // The DNR card under it then never says "open to hunting" (dnrCard's cz).
-const HUNT_NO=/closed to hunting|no hunting|refuge/i;
-function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=[q.rest,q.closed].filter(val).join(' ');
-  return e==='N'||HUNT_NO.test(t)?'no':/hunt/i.test(t)?'restricted':'other'}
+// Discharge bans (QA Gate 3, Havenwoods: "No person may discharge any firearm, airgun, bow, or crossbow"): a plain ban
+// (no exception, season, permit, "only" or distance words, LIMIT) naming firearms AND bows / crossbows is no hunting;
+// any other discharge rule naming a firearm is 'restricted' (never open). "no firearms" is said only for a plain ban on
+// firearms (the word) without bows and without hunting rules in the text; everything else says "check the rules below".
+const HUNT_NO=/closed to hunting|no hunting|refuge/i,DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,
+  BOWW=/\b(?:cross)?bows?\b/i,LIMIT=/except|unless|allow|permit|only|within|yards?\b|feet\b|\bft\b|season/i;
+const closedText=q=>[q.rest,q.closed].filter(val).join(' ');
+const fireBan=t=>DISCH.test(t)&&GUNW.test(t),plainBan=t=>fireBan(t)&&!LIMIT.test(t);
+const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t);
+function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=closedText(q);
+  return e==='N'||HUNT_NO.test(t)||plainBan(t)&&BOWW.test(t)?'no':/hunt/i.test(t)||fireBan(t)?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,no:3};
 function closedLead(q){const e=String(q.entry||'').trim().toUpperCase(),k=closedState(q);
-  return k==='no'?'No hunting here. '+(e==='N'?ENTRY.N:'Closed to hunting.'):k==='restricted'?'Hunting restricted here: check the rules below.'+(e==='L'?' Limited entry.':''):ENTRY[e]||ENTRY.Y}
+  return k==='no'?'No hunting here. '+(e==='N'?ENTRY.N:'Closed to hunting.'):k==='restricted'?'Hunting restricted here: '+(gunOnly(closedText(q))?'no firearms. Check':'check')+' the rules below.'+(e==='L'?' Limited entry.':''):ENTRY[e]||ENTRY.Y}
 function closedCard(q){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">DNR map / rule</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
@@ -539,12 +556,12 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
   return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Land data as of ${esc(a.parcels_release||'V12')} parcels (${esc(a.parcels||'?')}) and DNR layers (${esc(a.dnr||'?')}). `+
   `Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
   `Signs and postings on the ground override this map. Private land needs the owner's permission.`+
-  (OWN?' Property lines join touching tax parcels listed under the same owner name; the thin lines are the tax parcels.':'')+`</p></details>`};
+  (OWNF.has(((MAN&&MAN.counties||[]).find(c=>c.name===COUNTY)||{}).fips)?' Property lines join touching tax parcels listed under the same owner name; the thin lines are the tax parcels.':'')+`</p></details>`};
 // The tap highlight (mb21, owner Dec 2: a tap drew the tapped 40-acre tax parcel, so a farm read as separate boxes): with
 // ownership lines, the ownership shape under the tap (one shape number o; every tile piece of it has the same o) is the
 // highlight and the tax parcel gets none (the panel still shows its owner and removal link). Without them (names off, or
 // no shape there), the tax parcel as before.
-function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null)h.own=o;else if(pid)h.parcel=pid;return h}
+function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
@@ -663,7 +680,7 @@ async function start(){
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
   COVER=new Set(have.map(x=>x.name));
-  OWN=have.some(c=>c.names&&c.own&&MAN.files[c.own])?'own':'';
+  OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
   BOUNDS=[w,s,e,n];
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;

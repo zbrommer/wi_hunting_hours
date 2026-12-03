@@ -1442,7 +1442,7 @@ check("No land data at this spot" not in mp_src and "if(!L.length)L.push(card('N
 # the tapped-feature highlight; every overlay fill has no outline (fill-antialias off); county lines from wi-counties.json.
 _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
 _ovl = re.findall(r"\{id:([^,]+),type:'line',source:'ov'", _st)
-check(sorted(_ovl) == ["'dmu-line'", "'hl-'+k", "'parcel-line'"], f"map page: line layers on overlay tiles only parcels, DMU and highlight: {_ovl}")
+check(sorted(_ovl) == ["'dmu-line'", "'hl-'+k", "'parcel-line'", "'parcel-tax-line'"], f"map page: line layers on overlay tiles only parcels, DMU and highlight: {_ovl}")
 _ovf = [m.group(0) for m in re.finditer(r"\{id:([^,]+),type:'fill',source:'ov'[^\n]*", _st)]
 check(all("...noEdge" in f or "'hit-'" in f for f in _ovf) and "noEdge={'fill-antialias':false" in _st and len(_ovf) >= 4,
       "map page: every land fill (DNR, BCPL, county forest, federal, VPA, MFL, closed) has no outline (noEdge)")
@@ -1597,6 +1597,22 @@ for(const [q,k] of [[{entry:'N'},'no'],[{entry:'n '},'no'],[{entry:'Y',rest:'Clo
   [{entry:'Y',rest:'NO HUNTING Sept 1 - Dec 31'},'no'],[{entry:'Y',rest:'Hunting by permit only'},'restricted'],[{entry:'L',rest:'Waterfowl hunting only'},'restricted'],
   [{entry:'L',rest:'Closed to motor vehicles'},'other'],[{entry:'Y'},'other'],[{},'other'],[{entry:'Y',rest:'N/A'},'other']])t('state '+JSON.stringify(q),closedState(q)===k);
 // The strongest state wins (landHtml): QA repro 44.3565,-90.6547 (N area over DNR 1111) and 44.2133,-90.6182 (Y, closed to hunting).
+// Discharge bans (QA Gate 3, Havenwoods): a plain ban on firearms AND bows / crossbows = no hunting; any other discharge rule
+// naming a firearm = restricted; "no firearms" only for a plain ban on firearms (no bows, no hunting / exception / distance words).
+const HW='No person may discharge any firearm, airgun, bow, or crossbow',GL='Hunting restricted here: no firearms. Check the rules below.',GEN='Hunting restricted here: check the rules below.';
+for(const [q,k,lead] of [[{entry:'Y',rest:HW},'no','No hunting here. Closed to hunting.'],[{entry:'Y',closed:'NO DISCHARGE OF CROSSBOWS OR FIREARMS'},'no',''],
+  [{entry:'L',rest:'Discharging a bow or a rifle is prohibited'},'no',''],
+  [{entry:'Y',rest:'Discharge of firearms prohibited'},'restricted',GL],[{entry:'Y',rest:'No person may discharge a gun'},'restricted',GEN],
+  [{entry:'Y',rest:'Discharge of firearms prohibited; bow hunting only'},'restricted',GEN],
+  [{entry:'Y',rest:'No person may discharge a firearm, bow or crossbow except while hunting during the open season'},'restricted',GEN],
+  [{entry:'Y',rest:'Discharge of rifles prohibited; shotguns and muzzleloaders only'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms within 100 yards of the campground'},'restricted',GEN],
+  [{entry:'Y',rest:'Gun deer hunting by permit only; no discharge of firearms by non-permit holders'},'restricted',GEN],
+  [{entry:'Y',rest:'Wastewater discharge outfall; Gunderson Rd closed'},'other',''],[{entry:'Y',rest:'Work has begun; no discharge of fill'},'other',''],
+  [{entry:'Y',rest:'Elbow Lake boat launch, no wake'},'other',''],[{entry:'Y',rest:'Bow fishing allowed'},'other','']]){
+  t('discharge '+JSON.stringify(q),closedState(q)===k);if(lead)t('lead '+JSON.stringify(q),closedCard(q).includes(lead))}
+t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
+t('firearm-only limited entry',closedCard({entry:'L',rest:'Discharge of firearms prohibited'}).includes(GL+' Limited entry.'));
 const worst=qs=>qs.reduce((cz,q)=>{const k=closedState(q);return CZ_RANK[k]>CZ_RANK[cz]?k:cz},'');
 t('worst',worst([{entry:'L',rest:'x'},{entry:'N'}])==='no'&&worst([{entry:'Y',rest:'hunting by permit'},{entry:'L'}])==='restricted'&&worst([])==='');
 const OPEN=/open to hunting|lists this parcel open/i,dn=(e,cz)=>dnrCard({name:'Black River SF',ease:e,adm:'NF',tt:1},cz);
@@ -2018,11 +2034,11 @@ except map_data.Fail:
     pass
 # Page: ownership lines are the property lines when present (tax parcels faint from TAXZ 15, no grid), the tapped
 # ownership shape gets the dashed property outline, owner labels only from the verified names file.
-check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "minzoom:OWN?TAXZ:PZ" in mp_src
+check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom:PZ," in mp_src and "{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ," in mp_src
       and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ" in mp_src
       and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own)," in mp_src
-      and "OWN=have.some(c=>c.names&&c.own&&MAN.files[c.own])?'own':'';" in mp_src and "const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);" in mp_src
-      and "label:'Property lines',ids:['own-line','parcel-line','own-label']" in mp_src,
+      and "OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';" in mp_src and "const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);" in mp_src
+      and "label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label']" in mp_src,
       "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
@@ -2091,7 +2107,7 @@ check(_hlo and "source:'own','source-layer':'own'" in _hlo.group(0) and "filter:
       "map page: the tap highlight is one solid hl-own line from the own source by shape id o, set only through tapHL (mb21)")
 if node:
     _th = re.search(r"function tapHL\(.*", mp_src).group(0)
-    _js = "let OWN='';\n" + _th + "\n" + r"""
+    _js = "let OWN='',OWNF=new Set(['053']);\n" + re.search(r"const fipsOf=[^\n]*", mp_src).group(0) + "\n" + _th + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // Four tile pieces of one ownership shape (o 7) under a tap: one shape highlighted, no tax parcel.
 const pieces=[{properties:{o:7}},{properties:{o:7}},{properties:{o:7}},{properties:{o:7}}];
@@ -2099,6 +2115,8 @@ OWN='pmtiles://own-053.pmtiles';
 let h=tapHL({},'053000000010',pieces);t('own shape, no tax parcel',JSON.stringify(h)==='{"own":7}');
 h=tapHL({},'053000000010',[{properties:{}},{properties:{o:0}}]);t('shape 0 counts',h.own===0&&!('parcel' in h));
 h=tapHL({},'053000000010',[]);t('no shape there: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
+h=tapHL({},'025000000010',[]);t('tile-only county (Dane, MB-C2): tax parcel',JSON.stringify(h)==='{"parcel":"025000000010"}');
+h=tapHL({},'081000000010',pieces);t('Monroe parcel under a Jackson own shape: tax parcel',JSON.stringify(h)==='{"parcel":"081000000010"}');
 OWN='';
 h=tapHL({},'053000000010',pieces);t('names off: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
 h=tapHL({},'',[]);t('no pid: nothing',JSON.stringify(h)==='{}');
@@ -2109,6 +2127,60 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb21 tap-highlight tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# MB-C2 (QA Gate 3): ownership lines exist only for counties with names (Jackson). Tile-only counties (Dane, Monroe, …)
+# must still draw their tax-parcel lines from PZ at full strength; only counties with an own file get the faint tax lines
+# from TAXZ. The test takes every parcel line layer in style() as written and evaluates it with a tiny expression evaluator.
+_st2 = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
+_pl = [ln.strip() for ln in _st2.splitlines() if "type:'line',source:'ov','source-layer':'parcel'" in ln]
+check(len(_pl) >= 1, "map page: style() has a parcel line layer (MB-C2)")
+if node and _pl:
+    _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']);const C={parcel:'#000'},vis=()=>({visibility:'visible'});\n"
+           + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
+           + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Minimal MapLibre expression evaluator for what the parcel layers use.
+function ev(e,f,z){if(!Array.isArray(e))return e;const [op,...a]=e;
+  switch(op){case 'literal':return a[0];case 'get':return f[a[0]]==null?null:f[a[0]];case 'zoom':return z;
+    case 'to-string':{const v=ev(a[0],f,z);return v==null?'':String(v)}
+    case 'slice':{const v=ev(a[0],f,z);return v.slice(ev(a[1],f,z),a.length>2?ev(a[2],f,z):undefined)}
+    case 'in':{const n=ev(a[0],f,z),h=ev(a[1],f,z);return h.includes(n)}
+    case '!':return !ev(a[0],f,z);case '==':return ev(a[0],f,z)===ev(a[1],f,z);
+    case 'interpolate':{const x=ev(a[1],f,z),s=a.slice(2);if(x<=s[0])return ev(s[1],f,z);
+      for(let i=2;i<s.length;i+=2)if(x<=s[i]){const x0=s[i-2],y0=ev(s[i-1],f,z),y1=ev(s[i+1],f,z);return y0+(y1-y0)*(x-x0)/(s[i]-x0)}
+      return ev(s[s.length-1],f,z)}
+    default:throw new Error('op '+op)}}
+const shown=(f,z)=>L().filter(l=>z>=(l.minzoom||0)&&(l.filter==null||ev(l.filter,f,z))&&ev(l.paint['line-opacity']==null?1:l.paint['line-opacity'],f,z)>0&&ev(l.paint['line-width'],f,z)>0);
+const op=(f,z)=>Math.max(0,...shown(f,z).map(l=>ev(l.paint['line-opacity']==null?1:l.paint['line-opacity'],f,z)));
+const dane={pid:'025000000001'},jack={pid:'053000000001'},none={};
+t('Dane parcel line at z13 (tile-only county, full strength)',op(dane,13)>=.99);
+t('Dane parcel line from PZ',op(dane,10)>0&&op(dane,9.9)===0);
+t('Jackson tax line hidden at z13 (ownership lines there)',op(jack,13)===0);
+t('Jackson tax line faint from TAXZ',op(jack,15)>0&&op(jack,15)<.6);
+t('no pid: drawn like a tile-only county',op(none,13)>=.99);
+OWN='';OWNF=new Set();
+t('names off: Jackson tax lines from PZ',op(jack,13)>=.99&&op(dane,13)>=.99);
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbc2.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: MB-C2 parcel lines per county failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# Night zoom icons (QA Gate 3): reds only. The +/- shapes are masks over the night --ink red; no CSS filter recolors them
+# (invert/sepia/hue-rotate landed on yellow-olive), and the selectors outrank the vendor CSS's background-image rules.
+_css = mp_src[:mp_src.index("</style>")]
+_zi = re.search(r"\n\.night \.maplibregl-ctrl button\.maplibregl-ctrl-zoom-in \.maplibregl-ctrl-icon,"
+                r"\.night \.maplibregl-ctrl button\.maplibregl-ctrl-zoom-out \.maplibregl-ctrl-icon\{([^}]*)\}", _css)
+_ink = re.search(r":root\.night\{[^}]*--ink:#([0-9a-f]{6})", _css)
+_rgb = [int(_ink.group(1)[i:i + 2], 16) for i in (0, 2, 4)] if _ink else [0, 0, 0]
+check(_zi is not None and "background:var(--ink)" in _zi.group(1) and "mask:var(--zi)" in _zi.group(1)
+      and "-webkit-mask:var(--zi)" in _zi.group(1)
+      and ".night .maplibregl-ctrl-zoom-in{--zi:url(\"data:image/svg+xml," in _css and ".night .maplibregl-ctrl-zoom-out{--zi:url(\"data:image/svg+xml," in _css
+      and not re.search(r"ctrl-icon\{[^}]*filter:", _css)
+      and _rgb[0] >= 2 * max(_rgb[1], _rgb[2]),
+      f"map page: night zoom +/- icons are masks over the red night --ink (no color filter; reds only): ink #{_ink.group(1) if _ink else '?'}")
 
 
 # mbC1 (statewide land map, phase 1): the county list, per-county builds that fail on their own, names gated per county
