@@ -77,7 +77,7 @@ aws cloudformation describe-stacks --stack-name wi-site $P --query 'Stacks[0].St
 - wi-site is `UPDATE_COMPLETE` or `CREATE_COMPLETE`;
 - check 5 passes.
 
-Summary text: `No-op Site (site.yaml unchanged), PR #<n>, commit <short sha>`.
+Summary text (no commas: the CLI splits on them): `No-op Site (site.yaml unchanged) PR <n> commit <short sha>`.
 
 All five pass → approve, then watch the deploy:
 ```bash
