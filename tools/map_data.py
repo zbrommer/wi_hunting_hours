@@ -124,12 +124,17 @@ def land_class(aux):
     return next((c for k, c in CLASSES if k in codes), None)
 
 
+# Whole owner values some counties use instead of a name (V12 statewide counts, mbC1 design section 3): no name ("Private").
+NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDACTED"}
+
+
 def owner(n1, n2):
-    """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field) or UNKNOWN."""
+    """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field), UNKNOWN..., or
+    a whole value in NO_NAME (a second name that is one of those is dropped)."""
     a, b = " ".join((n1 or "").split()), " ".join((n2 or "").split())
-    if not a or a.upper().startswith("UNKNOWN") or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
+    if not a or a.upper().startswith("UNKNOWN") or a.upper() in NO_NAME or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
         return None
-    return [a] + ([b] if b and not b.upper().startswith("UNKNOWN") else [])
+    return [a] + ([b] if b and not b.upper().startswith("UNKNOWN") and b.upper() not in NO_NAME else [])
 
 
 def plan(rows, county, supp, names_live):
@@ -188,7 +193,7 @@ def names_bytes(names):
     return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN", re.I)
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
 
 
 def verify_names(b, rows, county, supp):

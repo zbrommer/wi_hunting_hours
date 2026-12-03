@@ -2250,7 +2250,18 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
+def check_mbc1_redaction():
+    """mbC1 (V12 statewide counts): whole owner values that mean 'no name' read Private, and verify_names refuses them."""
+    for v in ("OWNER UNKNOWN", "No Owner Name", " private ", "PRIVATE OWNERS", "REDACTED"):
+        check(map_data.owner(v, "") is None and map_data.REDACTED.search(" ".join(v.split())),
+              f"map_data.owner / verify_names: the whole value {v.strip()!r} is no name (Private)")
+    check(map_data.owner("SMITH JOHN", "PRIVATE") == ["SMITH JOHN"] and map_data.owner("PRIVATE FARMS LLC", "") == ["PRIVATE FARMS LLC"]
+          and not map_data.REDACTED.search("PRIVATE FARMS LLC"),
+          "map_data.owner: only whole values are dropped (a name containing PRIVATE stays a name)")
+
+
 check_mbc1_counties()
+check_mbc1_redaction()
 check_mbc1_pipeline()
 
 
