@@ -56,7 +56,8 @@ jobs:
   # and no concurrency group (a pending job in a group can be cancelled by a newer one), so it never waits for a map
   # build: control.json off (the lookup Lambda answers off within ~30 s), then every names/ object deleted and listed
   # again (red if any remain). A publish of an older run can't undo it (run order + If-Match in tools/names_publish.py).
-  # Skips green with a notice while the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set.
+  # Skips green with a notice while the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets aren't set, unless the repo
+  # variable NAMES_API is "configured": then empty secrets fail it (a removed secret can't silently skip the kill switch).
   names-off:
     if: vars.NAMES_LIVE != 'true'
     runs-on: ubuntu-24.04
@@ -168,7 +169,8 @@ jobs:
                 --jq "map(select(.title == \"$t\")) | .[0].number // empty")
           # Names API (NA4): the kill switch (pages.yml names-off, or names-publish --off) and the weekly stage / switch.
           names=""
-          if [ "$NAMESOFF" = "failure" ] || [ "$NSWITCH" = "off-failure" ]; then
+          if { [ -n "$NAMESOFF" ] && [ "$NAMESOFF" != "success" ] && [ "$NAMESOFF" != "skipped" ]; } \
+             || { [ "${NSWITCH#off-}" != "$NSWITCH" ] && [ "$NSWITCH" != "off-success" ]; }; then
             names="$names NAMES API KILL SWITCH INCOMPLETE: control.json may still be live or names objects remain in the names bucket (see the names-off / names-publish log). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md."
           fi
           case "$NSTAGE" in
@@ -177,9 +179,10 @@ jobs:
             misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
           esac
           case "$NSWITCH" in
-            flip-failure) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
-            misconfigured) [ "$NSTAGE" = "misconfigured" ] || names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
+            flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
+            *) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
           esac
+          if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
              && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ] \
              && [ -z "$names" ]; then

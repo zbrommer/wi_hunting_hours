@@ -4840,6 +4840,8 @@ def check_na4():
                 check("IAM fault" in str(e) and "changed while publishing" not in str(e),
                       f"NA4 fix 6: AccessDenied on an existing control is reported as an IAM fault, not a race: {e}")
             check(json.loads(store["control.json"][0])["live"] is False, "NA4: If-None-Match keeps an existing off control")
+            check(not any(k.startswith("names/123-2/") for k in store),
+                  "NA4: a flip refused by an unreadable existing control removes this run's staged objects")
             # Fix 6: AccessDenied on the post-pause re-read (control was just written) fails instead of skipping the deletes.
             store.clear()
             put("names/123-2/sections.json", b"{}")
@@ -4887,6 +4889,26 @@ def check_na4():
                 npub.off("b", "123-2", run=broken_read, pause=pauses.append)
             co = json.loads(store["control.json"][0])
             check(co["live"] is False and co["run"] == "123-2", f"NA4: names-off with an unreadable control still writes off: {co}")
+            # Unreadable control but a newer run staged/live in names/: the off tag is that newer run (order never goes back).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "300-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/300-1/053/1-1.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=deny_all, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "300-1" and not any(k.startswith("names/") for k in store),
+                  f"NA4: names-off with an unreadable control keeps the newest run seen under names/: {co}")
+            # Control write fails AND the listing fails: still KILL SWITCH INCOMPLETE (not a bare list error).
+            def nothing_works(cmd):
+                if "put-object" in cmd or "list-objects-v2" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=nothing_works, pause=pauses.append)
+                check(False, "NA4: names-off with no rights at all must fail")
+            except npub.Fail as e:
+                check("KILL SWITCH INCOMPLETE" in str(e), f"NA4: a failed control write is always reported as incomplete: {e}")
             # Fix 3: the control write fails -> every delete is still attempted, then it fails (KILL SWITCH INCOMPLETE).
             def no_put(cmd):
                 if "put-object" in cmd:
@@ -5007,7 +5029,7 @@ def check_na4():
             for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT"):
                 os.environ.pop(k, None)
             os.environ.update(env)
-        check(not re.search(r"wi-names|names/|053|2028|TEST|0539999|123456789012", plog.getvalue()),
+        check(not re.search(r"wi-names(?!-publish role)|names/|053|2028|TEST|0539999|123456789012", plog.getvalue()),
               f"NA4: names_publish logs counts only (no bucket, key, county, tile, ID or name): {plog.getvalue()[:300]}")
     # The map pipeline: shards travel in the fragment (owner-derived: swept like names.json), and the assemble job stages
     # the counties whose names file it publishes; a removal-list problem withdraws all; names off stages nothing.
@@ -5113,6 +5135,13 @@ def check_na4():
             r_ = sh(nres, {**base_, **env_})
             check(r_[0] == rc_ and f"names_stage={word}" in r_[2],
                   f"NA4 fix 1: the stage result {env_} -> {word}, exit {rc_} (a failed stage turns the run red): got {r_[0]} {r_[2]}")
+        sres = run_blocks(npj[npj.index("name: Names API switch result"):])[0]
+        for env_, word in (({"GATEO": "failure"}, "misconfigured"), ({"GATEO": "success", "READY": "true"}, "error"),
+                           ({"GATEO": "success", "READY": "false"}, "skipped"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "flip", "SW": "failure"}, "flip-failure"),
+                           ({"GATEO": "success", "READY": "true", "MODE": "off", "SW": "cancelled"}, "off-cancelled")):
+            r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", **env_})
+            check(f"result={word}" in r_[2], f"NA4: the switch result {env_} -> {word}: got {r_[2]}")
         alert = run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):])[0]
         stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", "GH_TOKEN": "x",
@@ -5123,7 +5152,11 @@ def check_na4():
                                        ({"NSWITCH": "off-failure", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "crashed"),
                                        ({"NSTAGE": "failure", "MAPJOB": "failure"}, "Names API stage failed", "crashed"),
                                        ({"NSWITCH": "flip-failure", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
-                                       ({"NSTAGE": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed")):
+                                       ({"NSTAGE": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed"),
+                                       ({"NAMESOFF": "cancelled"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "off-cancelled"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "error", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
+                                       ({"NSWITCH": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed")):
                 log_ = Path(td) / "log"
                 log_.unlink(missing_ok=True)
                 r_ = sh(stub + alert, {**ab, **env_, "LOG": str(log_)})

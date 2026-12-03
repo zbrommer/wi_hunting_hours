@@ -248,7 +248,10 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
                  "--content-type", "application/json", "--cache-control", "no-store", *cond])
         if r.returncode != 0:
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict") and denied:
-                raise Fail(IAM + " (control.json exists, so this isn't a first publish)")
+                left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
+                raise Fail("control.json exists but couldn't be read (AccessDenied): an IAM fault (check the role's "
+                           "s3:GetObject on control.json), or control was created meanwhile by a names-off or another "
+                           f"run; not switched, this run's staged objects removed ({left} left)")
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
@@ -280,12 +283,18 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
         try:
             ctl, _ = read_control(bucket, run, tmp)
         except Fail as e:
-            ctl = None   # unreadable: still switch off, with this run's tag
-            print(f"::warning::names API: control unreadable before the kill switch ({e}); writing off with this run's tag")
+            ctl = None   # unreadable: still switch off; the tag comes from the newest run folder instead (below)
+            print(f"::warning::names API: control unreadable before the kill switch ({e}); using the newest run seen")
         tag = run_tag
-        k = run_key((ctl or {}).get("run"))
-        if k and k > run_key(run_tag) and RUN_RE.fullmatch(str(ctl["run"])):
-            tag = ctl["run"]
+        seen = [str(ctl.get("run"))] if ctl else []
+        if not ctl:   # unreadable or missing: no run folder in names/ may be newer than the off control's tag
+            try:
+                seen += [k[len(NAMES):].split("/", 1)[0] for k in list_keys(bucket, NAMES, run)]
+            except Fail:
+                pass
+        for cand in seen:
+            if RUN_RE.fullmatch(cand) and run_key(cand) > run_key(tag):
+                tag = cand
         f = Path(tmp) / "control.json"
         f.write_bytes(control_bytes(False, tag, now_z(), []))
         wrote = None
@@ -296,18 +305,23 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
         except Fail as e:
             wrote = e   # still delete every names object below, then fail
             print(f"::error::names API: couldn't write control off ({e}); deleting the names objects anyway")
-        gone = left = 0
-        for i in range(OFF_PASSES):
-            keys = list_keys(bucket, NAMES, run)
-            if not keys:
-                left = 0
-                break
-            left = delete_keys(bucket, keys, run, tmp)
-            gone += len(keys) - left
-            if i < OFF_PASSES - 1:
-                pause(2)
-        else:
-            left = len(list_keys(bucket, NAMES, run))
+        gone, left = 0, "unknown"
+        try:
+            for i in range(OFF_PASSES):
+                keys = list_keys(bucket, NAMES, run)
+                if not keys:
+                    left = 0
+                    break
+                left = delete_keys(bucket, keys, run, tmp)
+                gone += len(keys) - left
+                if i < OFF_PASSES - 1:
+                    pause(2)
+            else:
+                left = len(list_keys(bucket, NAMES, run))
+        except Fail as e:
+            if wrote is None:
+                raise
+            print(f"::error::names API: the deletes stopped too ({e})")
         print(f"names API: {gone} names objects deleted, {left} left")
         if wrote is not None:
             raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); {left} names objects left")

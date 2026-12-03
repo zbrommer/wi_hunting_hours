@@ -432,8 +432,9 @@ jobs:
         run: rm -rf "$RUNNER_TEMP/mapdata"
 
       # Names API staging (NA4): last, because it switches to the names role. Uploads this run's shards to names/<run>/
-      # in the names bucket (not served until names-publish switches control to it). Never fails the job: names-publish
-      # then has nothing to switch and the live names stay as they are (the Lambda stops answering 8 days after a build).
+      # in the names bucket (not served until names-publish switches control to it). With names live, a failed stage or
+      # a misconfigured gate (NAMES_API=configured, secrets empty) turns the assemble job red (step nresult) and map-alert
+      # says so; names-publish then has nothing to switch and the live names stay as they are.
       - name: Names API configured?
         id: ngate
         if: ${{ !cancelled() && vars.NAMES_LIVE == 'true' }}
@@ -554,16 +555,19 @@ jobs:
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         run: python3 tools/names_publish.py "--$MODE"
-      # For pages.yml map-alert (output names_switch): misconfigured, skipped, or <off|flip|nothing>-<outcome>.
+      # For pages.yml map-alert (output names_switch): misconfigured, error (checkout / credentials failed), skipped, or
+      # <off|flip|nothing>-<outcome>.
       - name: Names API switch result
         id: res
         if: always()
         env:
           GATEO: ${{ steps.gate.outcome }}
+          READY: ${{ steps.gate.outputs.ready }}
           MODE: ${{ steps.mode.outputs.mode }}
           SW: ${{ steps.sw.outcome }}
         run: |
           if [ "$GATEO" = "failure" ]; then r=misconfigured
+          elif [ "$READY" = "true" ] && [ -z "$MODE" ]; then r=error
           elif [ -z "$MODE" ]; then r=skipped
           elif [ "$MODE" = "nothing" ]; then r=nothing-success
           else r="$MODE-${SW:-skipped}"; fi
