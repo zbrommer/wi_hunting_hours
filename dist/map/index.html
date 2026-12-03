@@ -303,7 +303,7 @@ const LAYERS=[
 // Ownership lines (mb16, own-<fips>.pmtiles, only while owner names are live): touching tax parcels with the same owner
 // name merged into one shape, so a farm isn't a 40-acre grid. With them, the property lines are the ownership lines from
 // PZ and the tax parcels show only faintly from TAXZ; taps still read the tax parcel (owner, removal link).
-// Owner labels: one per ownership shape from OWNZ, text looked up in the verified names file (ownLabels).
+// Owner labels: one per ownership shape with room (the build's group_labels; tile / zoom copies within LBLD dropped) from OWNZ, text looked up in the verified names file (ownLabels).
 const PZ=10,TAXZ=15,OWNZ=13;
 // Tap queries use invisible, always-on "hit" layers, so a spot's land, deer unit and parcel show whatever layers are switched on.
 const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu'];
@@ -473,10 +473,15 @@ function nameOf(pid){const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototy
 // the names file (blank, redacted, removed, decoy) -> no label. Rebuilt on idle and whenever loadNames runs (kill switch,
 // expiry and checksum failures clear them).
 let LBL={type:'FeatureCollection',features:[]},LBLK=null;
-function ownLabels(feats,look){const out=[],seen=new Set();if(!look)return {type:'FeatureCollection',features:out};
+// One label per point: the same point comes from neighbouring tiles' buffers and from tiles of other zooms with slightly
+// different coordinates, so a point of the same p within LBLD degrees (~16 x 22 m) of one already kept is the same point
+// (MB-L1; the build puts two labelled pieces of one owner >= 30 m apart, LABEL_MIN_M in map_data.py).
+const LBLD=2e-4;
+function ownLabels(feats,look){const out=[],seen=new Map();if(!look)return {type:'FeatureCollection',features:out};
   for(const f of feats){const p=f.properties&&f.properties.p,g=f.geometry;if(!p||!g||g.type!=='Point')continue;
     const n=look(p);if(!n)continue;
-    const c=[+(+g.coordinates[0]).toFixed(5),+(+g.coordinates[1]).toFixed(5)],k=p+' '+c;if(seen.has(k))continue;seen.add(k);
+    const c=[+(+g.coordinates[0]).toFixed(5),+(+g.coordinates[1]).toFixed(5)],s=seen.get(p)||[];
+    if(!Number.isFinite(c[0])||!Number.isFinite(c[1])||s.some(q=>Math.abs(q[0]-c[0])<LBLD&&Math.abs(q[1]-c[1])<LBLD))continue;s.push(c);seen.set(p,s);
     out.push({type:'Feature',properties:{t:n.map(String).join(' & ')},geometry:{type:'Point',coordinates:c}})}
   return {type:'FeatureCollection',features:out}}
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),on=NAMES.size>0;
