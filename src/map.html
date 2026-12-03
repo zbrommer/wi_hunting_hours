@@ -159,7 +159,8 @@ async function loadCounty(){
   for(let i=0;i<want.length;i++)blobs.push(await getFile(db,want[i],need[i],n=>{done[i]=n;
     const t=`Downloading the ${c.name} County map (${MB(total)}): ${Math.floor((done[0]+done[1])/total*10)*10}%`;if($('mstat').textContent!==t)$('mstat').textContent=t}));
   $('mstat').textContent=done[0]+done[1]?`${c.name} County map saved on this device (${MB(total)}).`:'';
-  return {c,blobs,m,db};
+  let own=null;if(c.own&&c.names&&m.files[c.own])try{own=await getFile(db,c.own,m.files[c.own],()=>{})}catch(e){own=null}
+  return {c,blobs,m,db,own};
 }
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
@@ -184,16 +185,20 @@ const LAYERS=[
  {key:'vpa',label:'VPA / THAP',ids:['vpa-fill']},
  {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-pt']},
  {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
- {key:'parcel',label:'Parcels',ids:['parcel-line']}];
+ {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','own-label']}];
 // Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z10, PARCEL_ZOOMS in tools/map_data.py).
 // The map opens at PZ-0.95 or closer, so one press of + shows them (QA M9).
-const PZ=10;
+// Ownership lines (mb16, own-<fips>.pmtiles, only while owner names are live): touching tax parcels with the same owner
+// name merged into one shape, so a farm isn't a 40-acre grid. With them, the property lines are the ownership lines from
+// PZ and the tax parcels show only faintly from TAXZ; taps still read the tax parcel (owner, removal link).
+// Owner labels: one per ownership shape from OWNZ, text looked up in the verified names file (ownLabels).
+const PZ=10,TAXZ=15,OWNZ=13;
 // Tap queries use invisible, always-on "hit" layers, so a spot's land, deer unit and parcel show whatever layers are switched on.
 const HIT=['hit-parcel','hit-closed','hit-dnr','hit-bcpl','hit-cfl','hit-fed','hit-vpa','hit-dmu'];
 // Highlight outline of the tapped parcel / property: [source-layer, tile property, value or null].
 // Land is merged by property before tiling (map_data.py DISSOLVE), so a property outline is one shape, not a 40-acre grid;
 // BCPL has no fields, so its merged pieces are numbered (n).
-let HL={parcel:['parcel','pid',null],closed:['closed','name',null],dnr:['dnr','code',null],bcpl:['bcpl','n',null],cfl:['cfl','name',null],fed:['fed','name',null],vpa:['vpa','rec',null]};
+let HL={own:['own','o',null],parcel:['parcel','pid',null],closed:['closed','name',null],dnr:['dnr','code',null],bcpl:['bcpl','n',null],cfl:['cfl','name',null],fed:['fed','name',null],vpa:['vpa','rec',null]};
 const hlFilter=h=>h[2]==null?['boolean',false]:['==',['get',h[1]],['literal',h[2]]];
 let off=new Set(['dmu']);try{const s=localStorage.getItem('wiMapLayers2');if(s)off=new Set(JSON.parse(s));localStorage.removeItem('wiMapLayers')}catch(e){}
 const night=()=>document.documentElement.classList.contains('night');
@@ -225,7 +230,7 @@ const LINES={type:'FeatureCollection',features:[{type:'Feature',properties:{k:'a
 function hatch(col){const n=8,d=new Uint8Array(n*n*4),r=parseInt(col.slice(1,3),16),g=parseInt(col.slice(3,5),16),b=parseInt(col.slice(5,7),16);
   for(let y=0;y<n;y++)for(let x=0;x<n;x++){const on=(x+y)%n<2,i=(y*n+x)*4;d[i]=r;d[i+1]=g;d[i+2]=b;d[i+3]=on?200:28}return {width:n,height:n,data:d}}
 const GLYPHS=new URL('vendor/glyphs/',location.href).href+'{fontstack}/{range}.pbf';
-let BASE='',OV='';
+let BASE='',OV='',OWN='';
 function style(){
   const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
     name=['coalesce',['get','name:en'],['get','name']],
@@ -237,7 +242,8 @@ function style(){
     lbl=(size)=>({'text-font':['noto-regular'],'text-size':size}),
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6};
   return {version:8,glyphs:GLYPHS,
-    sources:{base:{type:'vector',url:BASE},ov:{type:'vector',url:OV},lines:{type:'geojson',data:LINES}},
+    sources:{base:{type:'vector',url:BASE},ov:{type:'vector',url:OV},lines:{type:'geojson',data:LINES},
+      ...(OWN?{own:{type:'vector',url:OWN},ownlbl:{type:'geojson',data:LBL}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
       {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},
@@ -257,13 +263,18 @@ function style(){
       {id:'roads-path',type:'line',source:'base','source-layer':'roads',filter:kindIs('path','rail'),minzoom:12,paint:{'line-color':C.path,'line-width':1,'line-dasharray':[3,2]}},
       {id:'roads',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],9,1,15,6]}},
       {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
-      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      // Tax parcels: the property lines without ownership lines; with them only a faint line from TAXZ (no 40-acre grid).
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',minzoom:OWN?TAXZ:PZ,layout:vis('parcel'),paint:OWN?{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
       // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
       {id:'county-line',type:'line',source:'lines',filter:['==',['get','k'],'county'],paint:{'line-color':C.county,'line-width':['interpolate',['linear'],['zoom'],8,1,15,2]}},
       {id:'area-line',type:'line',source:'lines',filter:['==',['get','k'],'area'],paint:{'line-color':C.text,'line-width':2.5,'line-opacity':.8}},
       {id:'zone-line',type:'line',source:'lines',filter:['==',['get','k'],'zone'],paint:{'line-color':C.mute,'line-width':1.5,'line-dasharray':[6,4]}},
       {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
-      ...Object.entries(HL).map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:k==='parcel'?{'line-color':C.hl,'line-width':3.5}:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}})),
+      ...Object.entries(HL).filter(([k])=>k!=='own').map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:k==='parcel'?{'line-color':C.hl,'line-width':3.5}:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}})),
+      // The tapped ownership shape: dashed property outline, like the land layers; its hit layer finds the shape number.
+      ...(OWN?[{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),paint:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}},
+        {id:'hit-own',type:'fill',source:'own','source-layer':'own',paint:{'fill-opacity':0}}]:[]),
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
       {id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:{'circle-radius':14,'circle-opacity':0}},
@@ -272,6 +283,10 @@ function style(){
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
+      // Owner labels (only while names are live): small uppercase text with a halo, collisions dropped (text-allow-overlap
+      // off), below the town names. Text only through a text field (no HTML).
+      ...(OWN?[{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':['interpolate',['linear'],['zoom'],OWNZ,10,16,12],
+        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.04,'text-max-width':8,'text-padding':6,'text-allow-overlap':false,'text-ignore-placement':false},paint:{...txt,'text-halo-width':1.8}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
 }
@@ -305,8 +320,8 @@ function show(lat,lng,why){
 const REMOVAL_EMAIL='removals@wishootinghours.com';
 const NAME_DAYS=30;
 let NAMES=null,COUNTY='',ASOF={};
-async function loadNames(db,m,c){
-  NAMES=null;
+async function loadNames(db,m,c){NAMES=null;refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}
+async function namesFile(db,m,c){
   // Names off (the manifest's names is null: NAMES_LIVE false, the kill switch): delete any saved names file right away.
   if(!c.names||!m.files[c.names]){if(db)try{for(const k of await tx(db,'readonly',s=>s.getAllKeys()))
     if(k!=='manifest.json'&&k!==c.base&&k!==c.overlays)await tx(db,'readwrite',s=>s.delete(k))}catch(e){}return}
@@ -318,6 +333,21 @@ async function loadNames(db,m,c){
     const o=JSON.parse(await blob.text());if(o&&typeof o==='object'&&!Array.isArray(o))NAMES=o}
   catch(e){NAMES=null}
 }
+// Owner labels (mb16): one point per ownership shape in the own tiles (layer ownpt, only a member parcel ID p, set only
+// for parcels that may carry a name), the text from the verified names file. No names -> no labels; a parcel absent from
+// the names file (blank, redacted, removed, decoy) -> no label. Rebuilt on idle and whenever loadNames runs (kill switch,
+// expiry and checksum failures clear them).
+let LBL={type:'FeatureCollection',features:[]},LBLK=null;
+function ownLabels(feats,names){const out=[],seen=new Set();if(!names)return {type:'FeatureCollection',features:out};
+  for(const f of feats){const p=f.properties&&f.properties.p,g=f.geometry;if(!p||!g||g.type!=='Point')continue;
+    const n=Object.prototype.hasOwnProperty.call(names,p)?names[p]:null;if(!Array.isArray(n)||!n.length)continue;
+    const c=[+(+g.coordinates[0]).toFixed(5),+(+g.coordinates[1]).toFixed(5)],k=p+' '+c;if(seen.has(k))continue;seen.add(k);
+    out.push({type:'Feature',properties:{t:n.map(String).join(' & ')},geometry:{type:'Point',coordinates:c}})}
+  return {type:'FeatureCollection',features:out}}
+function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl');
+  if(NAMES&&s&&map.getZoom()<OWNZ-.5)return;
+  LBL=ownLabels(NAMES&&s?map.querySourceFeatures('own',{sourceLayer:'ownpt'}):[],NAMES);
+  if(!s){LBLK=null;return}const k=JSON.stringify(LBL.features);if(k!==LBLK){LBLK=k;s.setData(LBL)}}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
 function ownerOf(pid){const n=NAMES&&pid&&Object.prototype.hasOwnProperty.call(NAMES,pid)?NAMES[pid]:null;
@@ -391,7 +421,8 @@ const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(
 const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
   return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Land data as of ${esc(a.parcels_release||'V12')} parcels (${esc(a.parcels||'?')}) and DNR layers (${esc(a.dnr||'?')}). `+
   `Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
-  `Signs and postings on the ground override this map. Private land needs the owner's permission.</p></details>`};
+  `Signs and postings on the ground override this map. Private land needs the owner's permission.`+
+  (OWN?' Property lines join touching tax parcels listed under the same owner name; the thin lines are the tax parcels.':'')+`</p></details>`};
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
@@ -435,7 +466,8 @@ function landHtml(lat,lng){
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
     L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]))}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;own=ownerHtml(pid,cls)}
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;own=ownerHtml(pid,cls);
+    const os=map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[];if(os.length&&os[0].properties.o!=null)h.own=os[0].properties.o}
   else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
   highlight(h);
   // No public layer and no parcel here: never reads as public.
@@ -482,9 +514,9 @@ drawToggles();drawNight();
 async function start(){
   let got;
   try{got=await loadCounty()}catch(e){$('mstat').textContent='Couldn’t download the map. Check your signal and try again.';$('retry').hidden=false;return}
-  const {c,blobs,m,db}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
+  const {c,blobs,m,db,own}=got,protocol=new pmtiles.Protocol();maplibregl.addProtocol('pmtiles',protocol.tile);
   const src=(name,blob)=>{protocol.add(new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],name))));return 'pmtiles://'+name};
-  BASE=src(c.base,blobs[0]);OV=src(c.overlays,blobs[1]);
+  BASE=src(c.base,blobs[0]);OV=src(c.overlays,blobs[1]);OWN=own?src(c.own,own):'';
   const a=c.asof||{};COUNTY=c.name;ASOF=a;COVER=new Set(m.counties.map(x=>x.name));loadNames(db,m,c);
   $('asof').textContent=`Land data as of: parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}. `+$('asof').textContent;
   const [w,s,e,n]=c.bbox;
@@ -498,7 +530,7 @@ async function start(){
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
-  map.on('zoomend',zoomHint);map.on('load',zoomHint);
+  map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',refreshLabels);
   countEv('map-open','Map opened: '+c.name);
 }
 $('retry').addEventListener('click',start);

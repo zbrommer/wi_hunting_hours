@@ -13,6 +13,8 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   ids-<fips>.json            STATEIDs that show an owner name after removals (public; the removals service picks decoys
                              from it), always published
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
+  own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
+                             merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
   manifest.json              file names, sizes, sha256, as-of dates
 Hours are never blocked by the map: this script exits 0 whenever it can and writes map_status to $GITHUB_OUTPUT
 (pages.yml opens / updates / closes the "Map data build failing" issue from it).
@@ -39,7 +41,7 @@ COUNTIES = {"JACKSON": {"fips": "053", "name": "Jackson", "bbox": (-91.204, 44.0
 
 # The deployed site: the last good map data is fetched back from here after a source failure (public files anyway).
 LIVE = "https://wishootinghours.com/map/data/"
-FILE_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids-\d{3}\.json|names-\d{3}-[0-9a-f]{12}\.json")
+FILE_RE = re.compile(r"(base|overlays|own)-\d{3}\.pmtiles|ids-\d{3}\.json|names-\d{3}-[0-9a-f]{12}\.json")
 SIMULATE = ("", "source", "privacy")   # workflow_dispatch dry runs (pages.yml input simulate_map_failure)
 
 V12_LINKS = "https://www.sco.wisc.edu/parcels/data-county/links_v1200.csv"   # next release: links_v1300.csv
@@ -222,17 +224,30 @@ def verify_names(b, rows, county, supp):
             "dup_hidden": len({k for k in dups if k not in agree and any(by_id[k])})}
 
 
-def names_dry_run(rows, county, supp, read_err):
+def names_dry_run(rows, county, supp, read_err, parcel=None, work=None):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
-    the output folder, so it can't reach the Pages artifact. Prints counts, size and hash only. Returns pass or fail."""
+    the output folder, so it can't reach the Pages artifact. With the parcel tile file (parcel) and a scratch folder
+    (work) it also builds and checks the ownership layer (build_own, mb16) in that folder and deletes it. Prints counts,
+    size and hash only. Returns pass or fail."""
     try:
         if read_err:
             raise Fail(read_err)
         names, _ = plan(rows, county, supp, True)
         b = names_bytes(names)
-        del names
         v = verify_names(b, rows, county, supp)
+        if parcel is not None and work is not None:
+            d = work / "own-dry-run"
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+            try:
+                _, _, line = build_own(parcel, names, rows, county, supp, d)
+            except Exception as e:
+                raise Fail(f"ownership lines: {where(e)}") from None
+            finally:
+                shutil.rmtree(d, ignore_errors=True)
+            print(f"ownership dry run: PASS. {line}. Not published.")
+        del names
         print(f"names dry run: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
               f"(blank, redacted, removed or decoy); removal list {v['entries']} entries (removals and decoys are "
               f"mixed in it and can't be told apart), {v['hidden']} hidden in this county, {v['pending']} pending decoy "
@@ -243,6 +258,264 @@ def names_dry_run(rows, county, supp, read_err):
         print(f"::error::names dry run: FAILED: {e}. With NAMES_LIVE=true this build would publish no names file "
               f"(every parcel Private).")
         return "fail"
+
+
+# ---------- Ownership lines (mb16) ----------
+# Rural tax parcels are mostly 40-acre quarter-quarter sections, so one owner's farm or woods is often several adjoining tax
+# parcels, and their lines drew a 40-acre grid (owner, Dec 2). The ownership layer joins TOUCHING parcels whose normalized
+# owner name is the same into one "property line" shape (~1 m closing like the land merge, so the same owner across a road
+# stays separate). It's derived from names, so it's built and published ONLY with the names file (NAMES_LIVE true and the
+# names checks passed), as its own file own-<fips>.pmtiles, which restore() drops together with the names file. Its tiles
+# carry no names and no parcel IDs: only geometry and a shape number o (the tap highlight's key; taps still read the tax
+# parcel). Never merged, each its own shape (so a grouping can't link a hidden parcel to its owner's named ones): parcels
+# on the removal list (removals and decoys), blank / redacted / disagreeing names (anything not in the names file), public
+# tax-roll classes and placeholder IDs (county FIPS + letters only: right-of-way, water, ...).
+PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt"}
+PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/-]*", re.I)
+
+
+def owner_key(own):
+    """Pure: the grouping key of an owner list: upper case, punctuation to spaces, whitespace collapsed, names joined."""
+    return "|".join(" ".join(re.sub(r"[^\w&]+", " ", x.upper()).split()) for x in own)
+
+
+def hidden_ids(supp, county):
+    """Pure: STATEIDs the removal list hides in this county (removals and decoys alike)."""
+    county = county.upper()
+    return {str(e.get("id", "")).strip() for e in (supp or {}).get("parcels", [])
+            if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
+
+
+def merge_block(pid, cls, names, hidden):
+    """Pure: why a parcel feature may never merge ('private', 'public', 'placeholder'), or '' if it may. 'private' covers no
+    ID, blank / redacted / disagreeing names, removals and decoys alike (counted together, so the log reveals nothing new)."""
+    if not pid or pid in hidden or not names.get(pid):
+        return "private"
+    if PLACEHOLDER.fullmatch(pid):
+        return "placeholder"
+    if cls in PUBLIC_CLS:
+        return "public"
+    return ""
+
+
+def ownership_groups(parcels, names, hidden):
+    """Pure. parcels: [(pid, cls)] per parcel feature in file order. names: the names file's dict (plan() with names live,
+    removals applied). hidden: hidden_ids(). Returns (groups, stats): groups = [(merge?, [feature index, ...])], every
+    feature in exactly one group; only merge groups go through the union (and only their touching members join)."""
+    groups, at, why = [], {}, {"private": 0, "public": 0, "placeholder": 0}
+    for i, (pid, cls) in enumerate(parcels):
+        r = merge_block(pid, cls, names, hidden)
+        if r:
+            why[r] += 1
+            groups.append((False, [i]))
+            continue
+        k = owner_key(names[pid])
+        if k not in at:
+            at[k] = len(groups)
+            groups.append((True, []))
+        groups[at[k]][1].append(i)
+    return groups, {"parcels": len(parcels), "multi": sum(1 for m, ix in groups if m and len(ix) > 1), **why}
+
+
+def verify_ownership(groups, parcels, rows, county, supp):
+    """Independent privacy re-check of the ownership grouping before anything is built from it (live builds and the names
+    dry run), worked out again from the raw rows and the removal list rather than trusting plan() / ownership_groups().
+    Pure; raises Fail (never quoting an ID or a name)."""
+    if not isinstance(supp, dict):
+        raise Fail("ownership check: no removal list (ownership lines need one, like names)")
+    by_id = {}
+    for sid, own in rows:
+        if sid:
+            by_id.setdefault(sid, []).append(own)
+    hidden = hidden_ids(supp, county)
+    if sorted(i for _, ix in groups for i in ix) != list(range(len(parcels))):
+        raise Fail("ownership check: every parcel feature must be in exactly one group")
+    for merge, ix in groups:
+        if not merge:
+            if len(ix) != 1:
+                raise Fail("ownership check: an unmerged group has more than one parcel")
+            continue
+        keys = set()
+        for i in ix:
+            pid, cls = parcels[i]
+            owns = by_id.get(pid) or [None]
+            if not pid or pid in hidden:
+                raise Fail("ownership check: a removed (or decoy) parcel is in a merge group")
+            if not owns[0] or any(o != owns[0] for o in owns) or any(not x or REDACTED.search(x) for x in owns[0]):
+                raise Fail("ownership check: a parcel without one agreed, unredacted owner name is in a merge group")
+            if cls in PUBLIC_CLS or PLACEHOLDER.fullmatch(pid):
+                raise Fail("ownership check: a public or placeholder parcel is in a merge group")
+            keys.add(owner_key(owns[0]))
+        if len(keys) != 1:
+            raise Fail("ownership check: a merge group mixes owner names")
+    return {"parcels": len(parcels), "groups": len(groups)}
+
+
+def parcel_list(path):
+    """(pid, cls) of every feature in the parcel tile file (public fields only; it has no names)."""
+    out = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            p = json.loads(line).get("properties") or {}
+            out.append((str(p.get("pid") or ""), p.get("cls")))
+    return out
+
+
+def ownership(parcel, groups, work, parcels):
+    """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
+    DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is. Writes work/own.geojson
+    (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: one label point per shape of a
+    merge group, at its pole of inaccessibility, properties {p: one member STATEID} ONLY; the page looks the name up in
+    the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
+    any failure (the caller then ships tax-parcel lines and no labels). Returns (shapes file, points file, parcel
+    features with a shape, ownership shapes, label points)."""
+    geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if len(geoms) != sum(len(ix) for _, ix in groups):
+        raise Fail("ownership: the parcel file and the groups disagree")
+    multi = {gid: ix for gid, (m, ix) in enumerate(groups) if m and len(ix) > 1}
+    merged = {}
+    if multi:
+        tmp_in, tmp_out = work / "own-in.geojsonl", work / "own-out.geojsonl"
+        with open(tmp_in, "w", encoding="utf-8") as f:
+            for gid, ix in multi.items():
+                for i in ix:
+                    if geoms[i]:
+                        f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": geoms[i]},
+                                           separators=(",", ":")) + "\n")
+        r = DISSOLVE_CLOSE
+        sql = (f'SELECT ST_Buffer(ST_Union(ST_Buffer(geometry, {r})), -{r}) AS geometry, gid '
+               f'FROM "{tmp_in.stem}" GROUP BY gid')
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
+             str(tmp_out), str(tmp_in)])
+        for line in tmp_out.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if line:
+                ft = json.loads(line)
+                gid = (ft.get("properties") or {}).get("gid")
+                if gid not in multi or gid in merged:
+                    raise Fail("ownership: unexpected group in the merged output")
+                merged[gid] = polygons(ft.get("geometry"))
+        tmp_in.unlink()
+        tmp_out.unlink()
+        if any(not merged.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
+            raise Fail("ownership: GDAL didn't return every merge group")
+    dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", 0, 0
+    with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
+        for gid, (m, ix) in enumerate(groups):
+            shapes = ([{"type": "Polygon", "coordinates": p} for p in merged[gid]] if gid in merged
+                      else [geoms[i] for i in ix if geoms[i]])
+            for g in shapes:
+                o += 1
+                f.write(json.dumps(feature("own", {"o": o}, g), separators=(",", ":")) + "\n")
+                polys = polygons(g)
+                if m and polys:   # label point in the largest piece (a kept multi-part parcel is one shape)
+                    pt = label_point(max(polys, key=ring_area))
+                    fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0]}, {"type": "Point", "coordinates": pt}),
+                                        separators=(",", ":")) + "\n")
+                    n_pt += 1
+    # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
+    verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
+                    {parcels[i][0] for m, ix in groups if m for i in ix})
+    return dst, pts, sum(1 for g in geoms if g), o, n_pt
+
+
+def ring_area(poly):
+    """Pure: the area (square degrees) of a polygon's outer ring."""
+    r = poly[0]
+    return abs(sum(r[i][0] * r[i + 1][1] - r[i + 1][0] * r[i][1] for i in range(len(r) - 1))) / 2
+
+
+def _sdist(x, y, poly):
+    """Pure: signed distance from (x, y) to the polygon's edges (positive inside, even-odd over all rings)."""
+    inside, d2 = False, float("inf")
+    for ring in poly:
+        for i in range(len(ring) - 1):
+            (ax, ay), (bx, by) = ring[i][:2], ring[i + 1][:2]
+            if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+                inside = not inside
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+            d2 = min(d2, (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2)
+    return (1 if inside else -1) * d2 ** 0.5
+
+
+def label_point(poly, steps=4000):
+    """Pure: the pole of inaccessibility of a polygon (the "polylabel" cell search): the inside point farthest from every
+    edge, so an owner label sits well inside its shape. Precision 1/200 of the shape's size; at most `steps` cells."""
+    import heapq
+    xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    w, h = x1 - x0, y1 - y0
+    cell = min(w, h)
+    if cell <= 0:
+        return [round(x0, 6), round(y0, 6)]
+    prec, heap = max(w, h) / 200, []
+
+    def push(x, y, hh):
+        d = _sdist(x, y, poly)
+        heapq.heappush(heap, (-(d + hh * 2 ** 0.5), d, x, y, hh))
+
+    for cx in range(int(w / cell) + 1):
+        for cy in range(int(h / cell) + 1):
+            push(x0 + (cx + .5) * cell, y0 + (cy + .5) * cell, cell / 2)
+    best = (_sdist(x0 + w / 2, y0 + h / 2, poly), x0 + w / 2, y0 + h / 2)
+    n = 0
+    while heap and n < steps:
+        mx, d, x, y, hh = heapq.heappop(heap)
+        n += 1
+        if d > best[0]:
+            best = (d, x, y)
+        if -mx - best[0] <= prec:
+            continue
+        hh /= 2
+        for dx in (-hh, hh):
+            for dy in (-hh, hh):
+                push(x + dx, y + dy, hh)
+    return [round(best[1], 6), round(best[2], 6)]
+
+
+def verify_own_file(path, pts, n_parcels, labelable):
+    """The ownership tile inputs carry no names: shapes only geometry and a unique shape number o, never more shapes than
+    parcel pieces; label points only a member STATEID p of a merge group (never a removed, decoy, redacted, blank, public
+    or placeholder parcel), at most one per shape. Raises Fail. Returns (shapes, points)."""
+    os_ = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            p = json.loads(line).get("properties")
+            if not isinstance(p, dict) or set(p) != {"o"} or not isinstance(p["o"], int):
+                raise Fail("ownership check: a shape carries a field other than its number")
+            os_.append(p["o"])
+    if len(set(os_)) != len(os_) or len(os_) > n_parcels:
+        raise Fail("ownership check: shape numbers repeat, or more shapes than parcels")
+    n_pt = 0
+    for line in pts.read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            ft = json.loads(line)
+            p = ft.get("properties")
+            if not isinstance(p, dict) or set(p) != {"p"} or p["p"] not in labelable \
+                    or (ft.get("geometry") or {}).get("type") != "Point":
+                raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID")
+            n_pt += 1
+    if n_pt > len(os_):
+        raise Fail("ownership check: more label points than shapes")
+    return len(os_), n_pt
+
+
+def own_counts(st, n_in, n_out, n_pt):
+    """The count-only log line for the ownership layer (live builds and the names dry run)."""
+    return (f"{n_in} parcels -> {n_out} ownership shapes ({st['multi']} owners with several parcel features), "
+            f"{n_pt} owner label points; never merged or labelled by rule: {st['private']} private (blank, redacted, "
+            f"removed or decoy), {st['public']} public, {st['placeholder']} placeholder IDs")
+
+
+def build_own(parcel, names, rows, county, supp, work):
+    """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
+    verify_names. Returns (shapes file, points file, log line). Raises on any failure."""
+    parcels = parcel_list(parcel)
+    groups, st = ownership_groups(parcels, names, hidden_ids(supp, county))
+    verify_ownership(groups, parcels, rows, county, supp)
+    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels)
+    return f, fp, own_counts(st, n_in, n_out, n_pt)
 
 
 # ---------- I/O (CI) ----------
@@ -613,7 +886,7 @@ def last_good(url, fetch=None):
     for c in m["counties"]:
         if not isinstance(c, dict) or not c.get("base") or not c.get("overlays"):
             raise Fail("last good map data: a county has no base or overlays file")
-        used |= {c.get(k) for k in ("base", "overlays", "ids", "names") if c.get(k)}
+        used |= {c.get(k) for k in ("base", "overlays", "ids", "names", "own") if c.get(k)}
     for name, meta in files.items():
         if not FILE_RE.fullmatch(name) or not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) \
                 or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("sha256"))):
@@ -644,6 +917,9 @@ def restore(url, out, names_key, fetch=None):
             drop.add(c["names"])
             c["names"] = None
             c.pop("removals", None)
+        if c.get("own") and not c.get("names"):   # ownership lines come from names: never without them (mb16)
+            drop.add(c["own"])
+            c["own"] = None
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
             (out / name).write_bytes(pull(url, name, meta, fetch))
@@ -674,7 +950,7 @@ def guard(out, names_ok):
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
-            or (not names_ok and any(n.startswith("names-") for n in got)):
+            or (not names_ok and any(n.startswith(("names-", "own-")) for n in got)):
         raise Fail("dist/map/data has unexpected files")
 
 
@@ -686,8 +962,8 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     if a.simulate == "privacy":
         names_err = names_err or "simulated removal-list failure (dry run)"
     if a.names_dry_run:
-        a.dry_result = names_dry_run(rows, county, supp, a.read_err)
-    names, st, names_b = None, None, None
+        a.dry_result = names_dry_run(rows, county, supp, a.read_err, parcel, work)
+    names, st, names_b, own_src, own_pt = None, None, None, None, None
     if not names_err:
         try:
             names, st = plan(rows, county, supp, names_live)
@@ -696,6 +972,14 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
                 verify_names(names_b, rows, county, supp)
         except Fail as e:
             names_err = str(e)
+    if names_live and not names_err:
+        # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
+        try:
+            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work)
+            print(f"ownership lines: {line}")
+        except Exception as e:
+            own_src = None
+            print(f"::warning::map data: no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
     del rows
     if st:
         print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
@@ -746,6 +1030,19 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     run(["tile-join", "-o", str(out / ov), "--force", "--quiet", "--no-tile-size-limit",
          "-n", "WI Shooting Hours land overlays", "-A", "Wisconsin DNR; Wisconsin Statewide Parcel Map Initiative V12",
          *map(str, parts)])
+    # Ownership lines + owner label points: their own file, so they're published (and restored) only together with the
+    # names file. -y keeps only the shape number / member ID in the tiles; -r1 keeps every label point at every zoom.
+    own_name = None
+    if own_src and not names_err:
+        own_name = f"own-{fips}.pmtiles"
+        try:
+            run(["tippecanoe", "-o", str(out / own_name), *keep, "-y", "o", "-y", "p", f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
+                 "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
+                 "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
+        except Exception as e:
+            print(f"::warning::map data: couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
+            (out / own_name).unlink(missing_ok=True)
+            own_name = None
 
     names_name, ids_name, removals = None, f"ids-{fips}.json", None
     if names_err:
@@ -769,7 +1066,7 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
         b = p.read_bytes()
         files[p.name] = {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
     entry = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": base, "overlays": ov,
-             "ids": ids_name, "names": names_name,
+             "ids": ids_name, "names": names_name, "own": own_name if names_name else None,
              "asof": {"parcels": v12_asof, "parcels_release": "V12", "dnr": dnr_asof, "basemap": a.protomaps_build}}
     if removals:
         entry["removals"] = removals   # the removal-list version these names were built with (restore() matches it)

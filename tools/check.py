@@ -1229,7 +1229,7 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
-    _js = ("globalThis.window=globalThis;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='';\n" + "\n".join(re.search(p, mp_src).group(0) for p in
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -1298,7 +1298,7 @@ _mdsrc = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
 check('props = {"pid": sid} if sid else {}' in _mdsrc and '"tippecanoe": {"minzoom"' not in _mdsrc.replace("'", '"').split("def feature")[1]
       and "tile-join" in _mdsrc and map_data.LAND_ZOOMS[0] <= 8 and map_data.PARCEL_PROBE[3] >= 100,
       "map_data.py: parcels keep pid (STATEID), are tiled without a per-feature minzoom, land layers from z8, parcel count checked")
-_pz = re.search(r"const PZ=(\d+);", mp_src)
+_pz = re.search(r"const PZ=(\d+)[,;]", mp_src)
 check(bool(_pz) and int(_pz.group(1)) == map_data.PARCEL_ZOOMS[0] and "minZoom:7.5" in mp_src and "'area-line'" in mp_src
       and ".night .maplibregl-ctrl-group{" in mp_src and "if(map&&map.isStyleLoaded())" not in mp_src,
       "map page: parcel lines from the tiles' parcel min zoom, minZoom 7.5, area line drawn, night zoom control, toggles without isStyleLoaded (QA M1-M5, M7)")
@@ -1759,6 +1759,234 @@ console.log(JSON.stringify({bad:[...bad,...new Set(out),...new Set(seat)].slice(
         check(rr.returncode == 0 and _r is not None and _r["bad"] == [], f"m46 county names inside their county / seats first at 4x: {rr.stdout.strip()[:2000]} {rr.stderr.strip()[:400]}")
         if _r:
             print("m46 county names checked inside their county:", _r["names"])
+
+# mb16: ownership lines + owner labels. Touching tax parcels with the same normalized owner name merge into one property
+# shape; removed / decoy / blank / redacted / disagreeing / public / placeholder parcels never merge and never get a label
+# point; the layer exists only with a verified names file; tiles carry no names (shapes: o only; label points: p only).
+# Synthetic fixture: a 3x2 grid of 1x1 squares, FAKE IDs and names only.
+_osq = lambda x, y: {"type": "Polygon", "coordinates": [[[x, y], [x + 1, y], [x + 1, y + 1], [x, y + 1], [x, y]]]}
+_ofx = [("053F01", None, ["SMITH JOHN"], (0, 0)), ("053F02", None, ["Smith,  John"], (1, 0)),  # same owner, normalized
+        ("053F03", None, ["SMITH JOHN"], (2, 0)),           # removal list (same owner): never merged, no label
+        ("053F04", None, ["NOT AVAILABLE"], (0, 1)),        # redacted
+        ("053F05", "county", ["JACKSON COUNTY"], (1, 1)),   # public class
+        ("053DEEDED ROW", None, ["SMITH JOHN"], (2, 1)),    # placeholder ID
+        ("053F07", None, ["BROWN B"], (5, 5)), ("053F07", None, ["GREEN G"], (5, 5)),   # rows disagree
+        ("053F08", "mfl-open", ["SMITH JOHN"], (9, 9))]     # same owner, not touching: its own shape
+_orows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _ofx]
+_osupp = _s([("053F03", "JACKSON")])
+_onames = map_data.plan(_orows, "JACKSON", _osupp, True)[0]
+_opar = [(p, c) for p, c, _, _ in _ofx]
+_og, _ost = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"))
+_merge = {tuple(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m}
+check(_merge == {("053F01", "053F02", "053F08")} and _ost["private"] == 4 and _ost["public"] == 1 and _ost["placeholder"] == 1,
+      f"map_data.ownership_groups: only named, unremoved, private-class parcels with the same normalized owner merge: {_merge} {_ost}")
+check(all(not m and len(ix) == 1 for m, ix in _og if any(_opar[i][0] in ("053F03", "053F04", "053F05", "053DEEDED ROW", "053F07") for i in ix)),
+      "map_data.ownership_groups: removed / decoy, redacted, public, placeholder and disagreeing parcels are never merged")
+try:
+    map_data.verify_ownership(_og, _opar, _orows, "JACKSON", _osupp)
+except map_data.Fail as e:
+    check(False, f"map_data.verify_ownership: the real grouping must pass: {e}")
+
+
+def _ovf(groups, supp=_osupp):
+    try:
+        map_data.verify_ownership(groups, _opar, _orows, "JACKSON", supp)
+        return None
+    except map_data.Fail as e:
+        check(not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", str(e)), "map_data.verify_ownership: Fail messages must not quote IDs or names")
+        return str(e)
+
+
+_ix = {p: i for i, (p, _) in reversed(list(enumerate(_opar)))}
+for _bad, _why in (([(True, [_ix["053F01"], _ix["053F02"], _ix["053F03"]])], "a removed parcel"),
+                   ([(True, [_ix["053F01"], _ix["053F04"]])], "a redacted parcel"),
+                   ([(True, [_ix["053F01"], _ix["053F05"]])], "a public parcel"),
+                   ([(True, [_ix["053F01"], _ix["053DEEDED ROW"]])], "a placeholder parcel"),
+                   ([(True, [_ix["053F01"], 6])], "a parcel whose rows disagree")):
+    _rest = [(False, [i]) for i in range(len(_opar)) if i not in _bad[0][1]]
+    check(_ovf(_bad + _rest) is not None, f"map_data.verify_ownership: must fail on a merge group with {_why}")
+check(_ovf([(False, [i]) for i in range(len(_opar) - 1)]) is not None and _ovf(_og, None) is not None,
+      "map_data.verify_ownership: must fail when a parcel is left out, or with no removal list")
+
+
+def _box_run(cmd, quiet=False):
+    """Fake ogr2ogr union for the fixture's unit squares: each group's touching squares on one row become one box."""
+    src, dst, by = Path(cmd[-1]), Path(cmd[-2]), {}
+    check("GROUP BY gid" in cmd[cmd.index("-sql") + 1] and "ST_Union" in cmd[cmd.index("-sql") + 1], "map_data.ownership: union by group number")
+    for line in src.read_text(encoding="utf-8").splitlines():
+        ft = json.loads(line)
+        check(set(ft["properties"]) == {"gid"}, "map_data.ownership: GDAL sees only the group number")
+        by.setdefault(ft["properties"]["gid"], []).append(ft["geometry"]["coordinates"][0][0])
+    out = []
+    for g, corners in by.items():
+        boxes = []
+        for x, y in sorted(corners, key=lambda c: (c[1], c[0])):
+            if boxes and boxes[-1][1] == y and boxes[-1][2] == x:
+                boxes[-1][2] = x + 1
+            else:
+                boxes.append([x, y, x + 1, y + 1])
+        polys = [[[[a, b], [c, b], [c, e], [a, e], [a, b]]] for a, b, c, e in boxes]
+        out.append(json.dumps({"type": "Feature", "properties": {"gid": g}, "geometry": {"type": "MultiPolygon", "coordinates": polys}}))
+    dst.write_text("\n".join(out) + "\n")
+
+
+def _own_build(fail=False):
+    """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
+    saved, tmp = map_data.run, Path(_tf.mkdtemp())
+
+    def run(cmd, quiet=False):
+        if fail:
+            raise map_data.Fail("ogr2ogr failed (exit 1)")
+        _box_run(cmd)
+    pf = tmp / "parcel.geojson"
+    pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _osq(*xy))) + "\n"
+                          for p, c, _, xy in _ofx), encoding="utf-8")
+    map_data.run = run
+    try:
+        return map_data.build_own(pf, _onames, _orows, "JACKSON", _osupp, tmp), pf, tmp
+    except map_data.Fail as e:   # the files as written so far are still checked below
+        return (tmp / "own.geojson", tmp / "ownpt.geojson", "FAILED: " + str(e)), pf, tmp
+    finally:
+        map_data.run = saved
+
+
+(_osh, _opt, _oline), _opf, _otmp = _own_build()
+check(not _oline.startswith("FAILED"), f"map_data.build_own: the fixture builds: {_oline}")
+for _f in (_osh, _opt):
+    if not _f.exists():
+        _f.write_text("")
+_shp = [json.loads(x) for x in _osh.read_text(encoding="utf-8").splitlines() if x.strip()]
+_pts = [json.loads(x) for x in _opt.read_text(encoding="utf-8").splitlines() if x.strip()]
+check(len(_shp) == 8 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
+      and len({f["properties"]["o"] for f in _shp}) == len(_shp),
+      f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
+check(sorted(f["properties"]["p"] for f in _pts) == ["053F01", "053F01"] and all(set(f["properties"]) == {"p"} for f in _pts)
+      and all(f["geometry"]["type"] == "Point" for f in _pts),
+      f"map_data.ownership: label points only for merged-owner shapes, only a member ID p: {[f['properties'] for f in _pts]}")
+_otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
+check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|NOT AVAILABLE|053F0[3-7]|DEEDED", _otxt),
+      "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
+      "disagreeing parcel ID on a label point")
+check(_oline.startswith("9 parcels -> 8 ownership shapes") and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
+      and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
+_lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
+check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
+for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape")):
+    _f = _otmp / "bad.geojson"
+    _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
+    try:
+        map_data.verify_own_file(_f, _opt, 99, {"053F01"})
+        check(False, f"map_data.verify_own_file: must fail on {_why}")
+    except map_data.Fail:
+        pass
+_f = _otmp / "badpt.geojson"
+_f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03"}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
+try:
+    map_data.verify_own_file(_osh, _f, 99, {"053F01", "053F02", "053F08"})
+    check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
+except map_data.Fail:
+    pass
+check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
+# The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
+for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False: None, "fail")):
+    _dl = io.StringIO()
+    with contextlib.redirect_stdout(_dl):
+        _saved_run, map_data.run = map_data.run, _run
+        try:
+            _dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp)
+        finally:
+            map_data.run = _saved_run
+    check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
+          and (_want == "fail" or "ownership dry run: PASS. 9 parcels -> 8 ownership shapes" in _dl.getvalue()),
+          f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
+    check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
+# Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
+_b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K1"))
+check("own-053.pmtiles" in _b[1] and _b[2]["counties"][0].get("own") == "own-053.pmtiles",
+      "map_data.main: a names-live build publishes the ownership file own-053.pmtiles")
+for _supp, _live, _why in ((_s([]), False, "names are off"), (_s([("FAKE99", "JACKSON")]), True, "names are withheld")):
+    _b = _fake_build(_supp, _live, _fake_site("K1"))
+    check(not any(n.startswith("own-") for n in _b[1]) and _b[2]["counties"][0].get("own") is None,
+          f"map_data.main: no ownership lines when {_why} (tax-parcel lines unchanged)")
+_osite = _fake_site("K1")
+_om = json.loads(_osite["L/manifest.json"])
+_om["counties"][0]["own"] = "own-053.pmtiles"
+_om["files"]["own-053.pmtiles"] = {"bytes": 3, "sha256": _hl.sha256(b"OWN").hexdigest()}
+_osite["L/own-053.pmtiles"], _osite["L/manifest.json"] = b"OWN", json.dumps(_om).encode()
+check(_restore(_osite, "K1")[1] == sorted(["base-053.pmtiles", "ids-053.json", "manifest.json", "names-053-0123456789ab.json",
+                                           "overlays-053.pmtiles", "own-053.pmtiles"])
+      and "own-053.pmtiles" not in _restore(_osite, "")[1] and _restore(_osite, "")[0] == "restored-no-names",
+      "map_data.restore: the ownership file is restored only together with its names file")
+try:
+    _d = Path(_tf.mkdtemp())
+    (_d / "own-053.pmtiles").write_bytes(b"x")
+    (_d / "manifest.json").write_text(json.dumps({"files": {"own-053.pmtiles": {}}}))
+    map_data.guard(_d, names_ok=False)
+    check(False, "map_data.guard: an ownership file must fail the last-line check unless names are allowed")
+except map_data.Fail:
+    pass
+# Page: ownership lines are the property lines when present (tax parcels faint from TAXZ 15, no grid), the tapped
+# ownership shape gets the dashed property outline, owner labels only from the verified names file.
+check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "minzoom:OWN?TAXZ:PZ" in mp_src
+      and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ" in mp_src
+      and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),paint:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}}" in mp_src
+      and "if(os.length&&os[0].properties.o!=null)h.own=os[0].properties.o" in mp_src
+      and "if(c.own&&c.names&&m.files[c.own])" in mp_src and "OWN=own?src(c.own,own):'';" in mp_src
+      and "label:'Property lines',ids:['own-line','parcel-line','own-label']" in mp_src,
+      "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, dashed tapped property")
+check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
+      and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
+      and "async function loadNames(db,m,c){NAMES=null;refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
+      and "map.on('idle',refreshLabels)" in mp_src and mp_src.count("ownLabels(") == 2,
+      "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
+      "NAMES, refreshed (cleared first) by every loadNames")
+if node:
+    _a = mp_src.index("const REMOVAL_EMAIL=")
+    _b2 = mp_src.index("function dnrCard(")
+    _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
+    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='';\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+           (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
+           + mp_src[_a:mp_src.index("\n", _b2)] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const STORE=new Map();const SITE={};
+const tx=(db,mode,fn)=>{const s={get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
+  getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
+globalThis.fetch=async u=>{const k=u.split('/').pop();if(!(k in SITE))return {ok:false,status:404};
+  const b=new TextEncoder().encode(SITE[k]);return {ok:true,status:200,body:null,arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)}};
+const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
+const NF='names-053-0123456789ab.json',A='053000000010',B='053000000011',GONE='053000000012',RED='053000000013';
+SITE[NF]=JSON.stringify({[A]:['SMITH JOHN','SMITH JANE'],[B]:['<b>DOE</b>']});
+const man=async(fresh,names=NF)=>({fresh,counties:[{base:'b.pmtiles',overlays:'o.pmtiles',own:names?'own-053.pmtiles':null,names}],
+  files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
+const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
+const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
+let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
+const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
+(async()=>{
+  refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
+  await loadNames('db',await man(true),(await man(true)).counties[0]);
+  t('labels from names',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
+  t('only text props',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
+  t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
+  // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
+  const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
+  t('expired, no labels',NAMES===null&&SET.features.length===0);
+  // Back on, then the kill switch (manifest names null) clears the label source.
+  const on=await man(true);await loadNames('db',on,on.counties[0]);t('back on',SET.features.length===3);
+  const off=await man(true,null);await loadNames('db',off,off.counties[0]);
+  t('kill switch clears labels',NAMES===null&&SET.features.length===0&&!STORE.has(NF));
+  // A bad checksum: no names, no labels.
+  const m2=await man(true);SITE[NF]=SITE[NF].replace('SMITH','SMYTH');await loadNames('db',m2,m2.counties[0]);
+  t('checksum, no labels',SET.features.length===0);
+  console.log(JSON.stringify(r));
+})().catch(e=>console.log(JSON.stringify(['threw '+e])));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mb16.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
 
 if fails:
     print(f"{len(fails)} problem(s):")
