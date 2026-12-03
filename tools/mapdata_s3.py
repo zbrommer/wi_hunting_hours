@@ -84,8 +84,8 @@ def plan(local, remote, names_live):
         if names_live:   # keep the last good copy exactly as it is
             return {"upload": [], "delete": [], "scrub": False, "invalidate": []}
         gone = sorted(n for n in remote if named(n))
-        scrub = bool(gone) and "manifest.json" in remote
-        inv = wild(gone) + ([URL + "manifest.json"] if scrub else [])
+        scrub = "manifest.json" in remote   # execute() also drops every names index it lists (scrub_manifest)
+        inv = wild(gone) + ([URL + "manifest.json"] if scrub and gone else [])   # execute() adds it if it rewrites
         return {"upload": [], "delete": gone, "scrub": scrub, "invalidate": sorted(set(inv))}
     if "manifest.json" not in local:
         raise Fail("no manifest.json in the map data")
@@ -113,8 +113,10 @@ def wild(names):
 
 
 def scrub_manifest(m):
-    """Pure: the manifest with every county's names / own set to null (and its removals key dropped) and those files
-    removed from files. Used only when this run has no map data and names aren't live."""
+    """Pure: (the manifest with every county's names / own set to null, its removals key dropped and every ids file that
+    isn't an all-parcels index (ids_kind "all") set to null, those files removed from files; the set of dropped file
+    names). Used only while names aren't live. A names index (ids_kind "named", or a manifest from before ids_kind,
+    which only ever had names indexes) left public without its names file would list who's hidden (mbC1b-2 review)."""
     m = json.loads(json.dumps(m))
     drop = set()
     for c in m.get("counties") or []:
@@ -123,6 +125,10 @@ def scrub_manifest(m):
                 drop.add(c[k])
                 c[k] = None
         c.pop("removals", None)
+        if c.get("ids") and c.get("ids_kind") != "all":
+            drop.add(c["ids"])
+            c["ids"] = None
+            c.pop("ids_kind", None)
     if m.get("own"):
         drop.add(m["own"])
         m["own"] = None
@@ -130,7 +136,7 @@ def scrub_manifest(m):
     for n in list(files):
         if n in drop or named(n):
             files.pop(n)
-    return m
+    return m, drop
 
 
 def check_local(data, names_live):
@@ -206,6 +212,45 @@ def run_meta(rid):
     return ["--metadata", f"run={rid}"] if rid else []
 
 
+def scrub_live(bucket, run, tmp, force, seen=None):
+    """Names off: rewrite the live manifest without names / own / names indexes (keeping its run= metadata, so the
+    older-run guard still holds) when that changes anything (or force). Returns the file names it dropped."""
+    f = Path(tmp) / "m.json"
+    g = aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f)], run)
+    keep = meta_run(g.stdout)
+    old = json.loads(f.read_text(encoding="utf-8"))
+    new, drop = scrub_manifest(old)
+    if new == old and not force:
+        return set()
+    if seen is not None:
+        seen |= drop   # what to delete even if the rewrite below fails (kill_fallback)
+    f.write_text(json.dumps(new, indent=1), encoding="utf-8")
+    aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
+         "--content-type", "application/json", "--cache-control", "no-store", *run_meta(keep)], run)
+    print(f"rewrote the S3 manifest without owner names / ownership files ({sum(n.startswith('ids-') for n in drop)} "
+          f"names indexes dropped)")
+    return drop | {"manifest.json"}
+
+
+def kill_fallback(remote, bucket, run):
+    """Names off and a step failed: best effort, delete every owner-derived file and every names index the live manifest
+    lists (no stop on the first error; the caller still fails)."""
+    gone, seen = {n for n in remote if named(n)}, set()
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            scrub_live(bucket, run, tmp, False, seen)
+    except (Fail, ValueError, OSError):
+        if not seen:   # couldn't even read it: no way to tell names indexes from all-parcels ones, so every ids file goes
+            seen = {n for n in remote if n.startswith("ids-")}
+            print("::warning::map data to S3: couldn't read the live manifest; deleting every ids file too (the next "
+                  "build writes them again)")
+        else:
+            print("::warning::map data to S3: couldn't rewrite the live manifest; deleting what it lists anyway")
+    gone |= {n for n in seen if n in remote and n != "manifest.json"}
+    for n in sorted(gone):
+        run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n])
+
+
 def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
     """Carry out a plan: uploads (manifest last, tagged with run id rid) or the manifest scrub, then deletes, then one
     invalidation."""
@@ -216,17 +261,13 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None):
                 aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + n, "--body", str(Path(data) / n),
                      "--content-type", ct, "--cache-control", cc, *(run_meta(rid) if n == "manifest.json" else [])], run)
             if p["scrub"]:
-                f = Path(tmp) / "m.json"
-                g = aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f)], run)
-                keep = meta_run(g.stdout)   # keep the live manifest's run id, so the older-run guard still holds
-                f.write_text(json.dumps(scrub_manifest(json.loads(f.read_text(encoding="utf-8"))), indent=1), encoding="utf-8")
-                aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
-                     "--content-type", "application/json", "--cache-control", "no-store", *run_meta(keep)], run)
-                print("rewrote the S3 manifest without owner names / ownership files")
+                extra = scrub_live(bucket, run, tmp, bool(p["delete"]))
+                if extra:
+                    p = dict(p, delete=sorted(set(p["delete"]) | {n for n in extra if n in remote and n != "manifest.json"}),
+                             invalidate=sorted(set(p["invalidate"]) | {URL + "manifest.json"} | {URL + n for n in extra}))
         except Fail:
             if not names_live:   # privacy first: the kill switch still removes owner-derived files
-                for n in sorted(n for n in remote if named(n)):
-                    run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n])
+                kill_fallback(remote, bucket, run)
                 print("::warning::map data to S3: an upload failed; removed the owner-names / ownership files anyway")
             raise
     for n in p["delete"]:
@@ -373,10 +414,43 @@ def sweep_build(bucket, tag, run=_run):
         raise Fail(f"{left} fragment files could not be deleted from the build prefix")
 
 
+def sweep_names(bucket, tag, run=_run):
+    """mbC1b-2 review: whenever the full sweep doesn't run (a run that isn't fully built, or names off), delete every
+    owner-derived fragment file (names.json, own.pmtiles) of this run's attempts and older runs, so names never outlive
+    the kill switch or a failed run in the build prefix. Such a fragment's fragment.json goes first, so it's never
+    reused half (that county restores its last good copy on a re-run); fragments without names stay for re-runs.
+    A later run's fragments are never touched. Counts only; raises if any owner-derived file is left."""
+    run_id = int(run_prefix(tag)[len(RUNS):].split("-")[0])
+    r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", RUNS, "--output", "json"], run)
+    folders = {}
+    for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
+        k = o["Key"]
+        m = re.fullmatch(r"(\d+)-\d+", k[len(RUNS):].split("/")[0]) if k.startswith(RUNS) else None
+        if m and int(m.group(1)) <= run_id:
+            folders.setdefault(k.rsplit("/", 1)[0], set()).add(k.rsplit("/", 1)[1])
+    keys = []
+    for f, names in sorted(folders.items()):
+        own = sorted(n for n in names if n in NAMES_FRAG)
+        if own:
+            keys += ([f"{f}/fragment.json"] if "fragment.json" in names else []) + [f"{f}/{n}" for n in own]
+    left = 0
+    for k in keys:
+        try:
+            aws(["s3api", "delete-object", "--bucket", bucket, "--key", k], run)
+        except Fail:
+            left += 1
+    print(f"build prefix: {len(keys) - left} owner-derived fragment files deleted, {left} left")
+    if left:
+        raise Fail(f"{left} owner-derived fragment files could not be deleted from the build prefix")
+
+
+NAMES_FRAG = ("names.json", "own.pmtiles")
+
+
 def check_lifecycle(bucket, run=_run):
     """mbC1b-2: fragments (which can hold owner names) are swept only after a fully built publish, so their cleanup
-    otherwise relies on the bucket's lifecycle rule for build/runs/ (build-runs-2-days). Returns ok (an enabled rule
-    expiring build/runs/ within 7 days), missing, or unverified (the read was refused or failed). Prints words only."""
+    otherwise relies on the bucket's lifecycle rule for build/runs/ (build-runs-2-days). Returns ok (enabled rules on
+    build/runs/ expiring its objects and their noncurrent versions within 7 days each), missing, or unverified (the read was refused or failed). Prints words only."""
     r = run(["aws", "s3api", "get-bucket-lifecycle-configuration", "--bucket", bucket, "--output", "json"])
     if r.returncode:
         code = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
@@ -389,14 +463,19 @@ def check_lifecycle(bucket, run=_run):
         rules = (json.loads(r.stdout or "{}") or {}).get("Rules") or []
     except ValueError:
         return "unverified"
+    cur = old = False
     for x in rules:
         f = x.get("Filter") or {}
-        pre = f.get("Prefix", (f.get("And") or {}).get("Prefix", x.get("Prefix")))
+        if "Tag" in f or (f.get("And") or {}).get("Tags"):
+            continue   # applies only to tagged objects; fragments aren't tagged
+        pre = f.get("Prefix", (f.get("And") or {}).get("Prefix", x.get("Prefix", "")))   # no prefix = every key
+        if x.get("Status") != "Enabled" or not isinstance(pre, str) or not RUNS.startswith(pre):
+            continue
         days = (x.get("Expiration") or {}).get("Days")
-        if x.get("Status") == "Enabled" and isinstance(pre, str) and RUNS.startswith(pre) \
-                and isinstance(days, int) and 0 < days <= 7:
-            return "ok"
-    return "missing"
+        nc = (x.get("NoncurrentVersionExpiration") or {}).get("NoncurrentDays")
+        cur = cur or (isinstance(days, int) and 0 < days <= 7)
+        old = old or (isinstance(nc, int) and 0 < nc <= 7)   # deleted fragments' old versions (versioned bucket)
+    return "ok" if cur and old else "missing"
 
 
 def main(argv=None):
@@ -408,6 +487,7 @@ def main(argv=None):
     ap.add_argument("--fips", default="")
     ap.add_argument("--pull-fragments", default="")   # assemble job: download this run's fragments here
     ap.add_argument("--sweep-build", action="store_true")   # assemble job, at the end: delete build/runs/
+    ap.add_argument("--sweep-names", action="store_true")   # assemble job: delete owner-derived fragment files only
     ap.add_argument("--check-lifecycle", action="store_true")   # assemble job: is build/runs/ expired by a bucket rule?
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
@@ -431,7 +511,7 @@ def main(argv=None):
         return 0
     run_id = run_tag()
     try:
-        if a.push_fragment or a.pull_fragments or a.sweep_build:
+        if a.push_fragment or a.pull_fragments or a.sweep_build or a.sweep_names:
             if not bucket:
                 print("::error::SITE_BUCKET must be set")
                 return 1
@@ -440,6 +520,8 @@ def main(argv=None):
             elif a.pull_fragments:
                 _, build_list, _ = map_data.load_counties()
                 pull_fragments(a.pull_fragments, set(build_list), run_id, bucket)
+            elif a.sweep_names:
+                sweep_names(bucket, run_id)
             else:
                 sweep_build(bucket, run_id)
             return 0

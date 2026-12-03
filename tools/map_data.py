@@ -1155,6 +1155,7 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         if c.get("ids") and not ids_keep(c):
             drop.add(c["ids"])
             c["ids"] = None
+            c.pop("ids_kind", None)
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
             (out / name).write_bytes(pull(url, name, meta, fetch))
@@ -1162,7 +1163,8 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         for n in drop:
             m["files"].pop(n)
         write_json(out / "manifest.json", m)
-        return "restored-no-names"
+        # Only a dropped names / ownership file is "no names"; a names index alone (after a names-withheld run) isn't.
+        return "restored-no-names" if any(n.startswith(("names-", "own-")) for n in drop) else "restored"
     (out / "manifest.json").write_bytes(raw)   # byte-identical to the deployed one
     return "restored"
 
@@ -1170,7 +1172,11 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
 def ids_keep(c):
     """May a restored county keep its ids file? Only an all-parcels index (ids_kind "all"), or a names index next to the
     names file it was built with (those IDs are the public names file's keys). A names index without its names file
-    (names dropped, kill switch, county left NAMES_COUNTIES) would list who's hidden (mbC1b-2)."""
+    (names dropped, kill switch, county left NAMES_COUNTIES) would list who's hidden (mbC1b-2). A manifest from before
+    ids_kind (the live one at the merge) only had names indexes: no kind = "named", kept exactly while its names file
+    is. No all-parcels file can stand in for a dropped one here (a restored county has no fresh parcel rows); the next
+    build of the county writes one, and until then the removals service has no index for it (it accepts any parcel ID
+    there, and the map build fails closed on an entry that matches no parcel)."""
     return c.get("ids_kind") == "all" or bool(c.get("names"))
 
 
@@ -1191,6 +1197,9 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
         e["own"] = None   # ownership lines come from names: never without them (mb16)
     if e.get("ids") and not ids_keep(e):
         e["ids"] = None
+        e.pop("ids_kind", None)
+    elif e.get("ids") and not e.get("ids_kind"):
+        e["ids_kind"] = "named"   # a pre-ids_kind manifest (see ids_keep)
     for k in FILE_KEYS:
         if e.get(k):
             (out / e[k]).write_bytes(pull(url, e[k], m["files"][e[k]], fetch))
@@ -1601,24 +1610,44 @@ def attempt_of(tag):
 
 
 class NoProof(Fail):
-    """Only the assemble job was re-run and a county's fragment holds owner names: nothing can prove them against the
-    current removal list, so the assemble job publishes nothing new (S3 keeps its last good copy; mbC1b-2)."""
+    refused = 0
+
+    @classmethod
+    def with_refused(cls, n, msg):
+        e = cls(msg)
+        e.refused = n
+        return e
+
+    """No county fragment of this run attempt arrived while owner names are live for a built county (the re-run county
+    jobs delivered nothing, or only the assemble job was re-run, whose job list has no county job and so refuses every
+    earlier fragment): nothing read the current removal list, so the assemble job publishes nothing new (S3 keeps its
+    last good copy; mbC1b-2)."""
 
 
 def reuse_ok(r, lst, fresh_keys, any_fresh):
     """Re-runs (mbC1b-2): may the assemble job use a fragment its run wrote in an EARLIER attempt (a county job that
     wasn't re-run)? Its owner names and ids were built against the removal list as that job read it, which may be older
     than this attempt's. With a county job in this attempt: only if that attempt's county jobs all read the list and got
-    exactly this fragment's version (fresh_keys == {its key}). With no county job in this attempt (only the assemble job
-    re-run, or the re-run county jobs delivered nothing): only a fragment without owner-derived files (names off, or not a NAMES_COUNTIES county); main() stops
-    (NoProof) rather than publish or drop names it can't check. A refused fragment = that county wasn't built
-    (restore_county: names only if proven against this attempt's list)."""
+    exactly this fragment's version (fresh_keys == {its key}), or the fragment doesn't depend on the list at all
+    (list_free: no names / ownership file, an all-parcels ids file, no names-check error). With no county job in this
+    attempt (the re-run county jobs delivered nothing; read_fragments never gets here for an assemble-only re-run, whose
+    job list counts as unknown): only a fragment without owner-derived files; main() stops (NoProof) rather than publish
+    or drop names it can't check. A refused fragment = that county wasn't built (restore_county: names only if proven
+    against this attempt's list)."""
     plain = r.get("names_b") is None and r.get("own") is None
     if any_fresh:
-        # Same version as this attempt's read; or, when this attempt read no single version (no list yet, unreadable,
-        # or it changed: names are withheld everywhere then), a fragment without owner-derived files.
-        return (bool(lst.get("read")) and fresh_keys == {str(lst.get("key") or "")}) or (not fresh_keys and plain)
+        # Same version as this attempt's read; a fragment that doesn't depend on the list; or, when this attempt read no
+        # single version (no list yet, unreadable, or it changed: names are withheld everywhere then), any fragment
+        # without owner-derived files.
+        return (bool(lst.get("read")) and fresh_keys == {str(lst.get("key") or "")}) or list_free(r) \
+            or (not fresh_keys and plain)
     return plain
+
+
+def list_free(r):
+    """Nothing in this fragment depends on the removal list: no names / ownership file, an all-parcels ids file (not a
+    names county when it was built) and no names-check error. Its own list state is ignored when it's reused."""
+    return r.get("names_b") is None and r.get("own") is None and r.get("ids_kind") == "all" and not r.get("err")
 
 
 def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
@@ -1717,7 +1746,7 @@ def read_fragments(d, todo, out, names_live=True, ran=None):
     or malformed one = that county's build failed, and so is one from an earlier attempt that reuse_ok() refuses or whose
     county job ran again in this attempt (ran: read_ran(); None = unknown = every county ran). Moves the tiles into out.
     Returns (results, lists, dry, dry_errs, rerun, refused): rerun = only earlier attempts' fragments arrived (the
-    assemble job alone was re-run, or the re-run county jobs delivered no fragment); refused = how many earlier-attempt
+    re-run county jobs delivered no fragment; an assemble-only re-run refuses them all, see read_ran); refused = how many earlier-attempt
     fragments were refused. Raises NoProof (see reuse_ok)."""
     got = {}
     for cfg in todo:
@@ -1730,8 +1759,12 @@ def read_fragments(d, todo, out, names_live=True, ran=None):
     keys = {str(x.get("key") or "") for x in new}
     fresh_keys = keys if len(keys) == 1 and all(x.get("read") for x in new) else set()
     results, lists, dry, dry_errs, refused = [], [], [], [], 0
+    # Earlier-attempt fragments whose county job ran again in this attempt: refused whatever comes first in the loop
+    # (counted here too, so a NoProof stop below still reports them).
+    reran = {f for f, g in got.items() if not isinstance(g, Exception) and g[0].get("old") and (ran is None or f in ran)}
     for cfg in todo:
         g, fips = got[cfg["fips"]], cfg["fips"]
+        reran.discard(fips)
         if not isinstance(g, Exception) and g[0].get("old"):
             # An earlier attempt's fragment (its county job wasn't re-run, as far as we know).
             if ran is None or fips in ran:
@@ -1747,7 +1780,7 @@ def read_fragments(d, todo, out, names_live=True, ran=None):
                 g = None
             elif not reuse_ok(g[0], g[1], fresh_keys, bool(new)):
                 if rerun:
-                    raise NoProof("no county fragment from this run attempt arrived, so the owner names in the earlier "
+                    raise NoProof.with_refused(refused + len(reran), "no county fragment from this run attempt arrived, so the owner names in the earlier "
                                   "attempt's fragments can't be checked against the current removal list"
                                   if names_live else
                                   "no county fragment from this run attempt arrived and the earlier attempt's fragments "
@@ -1757,7 +1790,10 @@ def read_fragments(d, todo, out, names_live=True, ran=None):
                 g, refused = None, refused + 1
         if isinstance(g, tuple):
             r, lst, dr, de = g
-            lists.append(lst)
+            if not (r.get("old") and new and list_free(r)) or lst.get("err"):
+                # A reused list-free fragment's clean list read is only stale; its list ERROR still withholds names
+                # everywhere (an entry that matches no parcel is only seen by the county it names).
+                lists.append(lst)
             dry_errs += de
         else:
             if isinstance(g, Exception):
@@ -1923,7 +1959,7 @@ def main():
                 emit_var("refused", refused)
             lst = dict(merge_lists(a, lists, results), dry_err=bool(dry_errs))
             if rerun:
-                # Only the assemble job was re-run: no county job of this attempt read the removal list, so no names
+                # No county fragment of this attempt: no county job of this attempt read the removal list, so no names
                 # (fresh, or kept from the deployed copy) can be proven against it (mbC1b-2). While names are live for a
                 # built county, publish nothing new rather than drop its names.
                 if names_live and any(c["fips"] in names_fips for c in todo):
@@ -1937,10 +1973,12 @@ def main():
                 raise Fail("every county's build failed")
             status = finish(a, results, names_fips, out, names_live, lst, multi)
         except NoProof as e:
+            if e.refused:
+                emit_var("refused", e.refused)
             # Not a crash (mbC1b-2 review): its own status, no map data, S3 keeps its last good copy (the kill-switch
             # deletes still run there while names are off).
-            print(f"::error::map data: {e}: publishing nothing new (S3 keeps the last good map data). Re-run a county "
-                  f"job of the latest failing run, or all its jobs.")
+            print(f"::error::map data: {e}: publishing nothing new (S3 keeps the last good map data). Re-run all jobs "
+                  f"of the latest failing run.")
             shutil.rmtree(out, ignore_errors=True)
             status = "no-proof"
         except Exception as e:

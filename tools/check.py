@@ -816,7 +816,7 @@ check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and "if: ${{ !cancelled() }}" in pj["map-alert"] and "needs: map\n" in pj["map-alert"]
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
-      and "sweep: ${{ steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
+      and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
       and '[ -n "$SITE_DISTRIBUTION_ID" ]' in mj["county"]
       and 't="Map data build failing"' in pj["map-alert"] and "gh issue edit" in pj["map-alert"]
       and "gh issue close" in pj["map-alert"],
@@ -2756,6 +2756,68 @@ def check_mbc1b_matrix():
                                     fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and e["ids"] is None and e["names"] is None,
           f"map_data.restore_county: a names index is dropped with its names file: {e}")
+    # Rollout (merger review): the live manifest at the merge is v2 without ids_kind. Its names index stays exactly while
+    # its names file does (no kind = "named"), passes guard() with names live, and goes with the names file otherwise.
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]',
+          "names-053-0123456789ab.json": b'{"FAKE01":["ALPHA A"]}', "own-053.pmtiles": b"OWN"}
+    lc = {"fips": "053", "name": "Jackson", "bbox": [-91.17, 44.07, -90.31, 44.6], "status": "ok",
+          "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles", "ids": "ids-053.json",
+          "names": "names-053-0123456789ab.json", "own": "own-053.pmtiles", "removals": "K1",
+          "asof": {"parcels": "2026-06-01", "parcels_release": "V12", "dnr": "2026-11-30", "basemap": "20261201"}}
+    lman = {"version": 2, "built": "2026-12-03T00:00:00Z", "base": None, "overlays": None, "own": None,
+            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}, "counties": [lc]}
+    lsite = {"L/" + k: v for k, v in fl.items()}
+    lsite["L/manifest.json"] = json.dumps(lman).encode()
+    lf = lambda u: (lsite[u], {})
+    r = _restore(lsite, "K1")
+    gok = True
+    try:
+        map_data.guard(r[3], names_ok=True, names_fips={"053"})
+    except map_data.Fail:
+        gok = False
+    check(r[0] == "restored" and "ids-053.json" in r[1] and gok,
+          f"map_data.restore: a pre-ids_kind manifest keeps its names index with its names file (guard passes): {r[:2]}")
+    r = _restore(lsite, "K2")
+    check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
+          f"map_data.restore: a pre-ids_kind names index goes with its names file: {r[:2]}")
+    cfg = {"fips": "053", "name": "Jackson", "bbox": lc["bbox"]}
+    e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
+    check(st == "restored" and e["ids"] == "ids-053.json" and e["ids_kind"] == "named",
+          f"map_data.restore_county: a pre-ids_kind names index is kept as 'named' with its names file: {e.get('ids_kind')}")
+    e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K2", fetch=lf)
+    check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e,
+          "map_data.restore_county: a pre-ids_kind names index goes with its names file")
+    # Reuse (merger nit): an earlier attempt's fragment that doesn't depend on the removal list (tiles-only county: no
+    # names, all-parcels ids, no error) is reused even when it read another list version, and its stale list read
+    # doesn't withhold names elsewhere.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",), keys=("K2", "K1"),
+                                                attempts=["2", "1"], asm_attempt="2")
+    check(st == ["map_status=ok"] and by["081"]["status"] == "ok" and by["081"]["ids_kind"] == "all"
+          and by["053"].get("names") and by["053"].get("removals") == "K2",
+          f"map_data (mbC1b-2): a list-free earlier fragment is reused across list versions; names still published: {st}")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K1"),
+                                                attempts=["2", "1"], asm_attempt="2")
+    check("refused=1" in st and not by["081"].get("names"),
+          f"map_data (mbC1b-2): an earlier fragment with names and another list version is still refused: {st}")
+    # Code review of PR #29: a reused list-free fragment's removal-list ERROR still withholds names everywhere (an entry
+    # that matches no parcel is only seen by the county it names, here Monroe's old attempt).
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON"), ("081Z", "MONROE")]), names=("053",),
+                                                attempts=["2", "1"], asm_attempt="2")
+    check("map_status=names-withheld" in st and not by["053"].get("names") and not any(n.startswith("names-") for n in files),
+          f"map_data (mbC1b-2): a reused tiles-only fragment's list error withholds names in every county: {st}")
+    # NoProof still reports the fragments it refused before stopping (map-alert names them).
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["1", "1"], asm_attempt="2",
+                                                ran=["081"])
+    check(st == ["refused=1", "map_status=no-proof"],
+          f"map_data (mbC1b-2): no-proof after a refused fragment still emits refused: {st}")
+    # restore(): dropping only a names index (after a names-withheld run) keeps status restored.
+    wsite = _fake_site()
+    wm = json.loads(wsite["L/manifest.json"])
+    wm["counties"][0].pop("ids_kind", None)
+    wsite["L/manifest.json"] = json.dumps(wm).encode()
+    r = _restore(wsite, "")
+    check(r[0] == "restored" and "ids-053.json" not in r[1],
+          f"map_data.restore: only a names index dropped -> status restored (not restored-no-names): {r[:2]}")
     # A fragment folder with a file its fragment.json didn't list (left by an earlier upload) is refused.
     tmp3 = Path(_tf.mkdtemp())
     for fips in ("053", "081"):   # names for Jackson only, so Monroe's fragment lists no own / names file
@@ -3147,6 +3209,13 @@ def check_mapdata_s3():
                                     '[ "${REFUSED:-0}" = "0" ]', '[ "$PULL" != "failure" ]')),
           "map-data.yml / pages.yml (mbC1b-2): this attempt's job list (actions: read only on the map job / assemble), "
           "--ran-file, the lifecycle check, and map-alert cases for no-proof, refused reuse, download failure, the rule")
+    sn = asm.split("id: sweepnames", 1)[0].rsplit("\n      - ", 1)[-1] + asm.split("id: sweepnames", 1)[-1].split("\n      - ", 1)[0]
+    check("--sweep-names" in sn and "always()" in sn and "steps.creds.outcome == 'success'" in sn
+          and "vars.NAMES_LIVE != 'true'" in sn and "steps.s3.outcome != 'success'" in sn
+          and "steps.map.outputs.map_status != 'ok'" in sn and "continue-on-error: true" in sn
+          and asm.index("id: s3") < asm.index("id: sweepnames") < asm.index("--sweep-build"),
+          "map-data.yml (mbC1b-2 review): owner-names fragment files are deleted whenever the full sweep won't run or "
+          "names are off (no-proof included), after the publish")
     for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
         y = wf.read_text(encoding="utf-8")
         if wf.name == "pages.yml":
@@ -3200,7 +3269,7 @@ def check_mapdata_s3():
     check(p["upload"] == [] and p["delete"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"] and p["scrub"]
           and p["invalidate"] == ["/map/data/manifest.json", "/map/data/names-*", "/map/data/own-*"],
           f"mapdata_s3.plan: no map data and names off -> delete only names / own, scrub the manifest; got {p}")
-    sm = ms.scrub_manifest({"version": 2, "own": None, "counties": [{"fips": "053", "names": "names-053-bbbbbbbbbbbb.json",
+    sm, _ = ms.scrub_manifest({"version": 2, "own": None, "counties": [{"fips": "053", "names": "names-053-bbbbbbbbbbbb.json",
                             "own": "own-053.pmtiles", "removals": "k", "base": "base-053.pmtiles"}],
                             "files": {"names-053-bbbbbbbbbbbb.json": {}, "own-053.pmtiles": {}, "base-053.pmtiles": {}}})
     check(sm["counties"][0]["names"] is None and sm["counties"][0]["own"] is None and "removals" not in sm["counties"][0]
@@ -3348,17 +3417,99 @@ def check_mapdata_s3():
         def lc(rc, out="", err=""):
             return lambda cmd: types.SimpleNamespace(returncode=rc, stdout=out, stderr=err)
         rule = lambda **k: json.dumps({"Rules": [dict({"ID": "build-runs-2-days", "Status": "Enabled",
-                                                       "Filter": {"Prefix": "build/runs/"}, "Expiration": {"Days": 2}}, **k)]})
+                                                       "Filter": {"Prefix": "build/runs/"}, "Expiration": {"Days": 2},
+                                                   "NoncurrentVersionExpiration": {"NoncurrentDays": 1}}, **k)]})
         for r, want, why in ((lc(0, rule()), "ok", "the build/runs/ rule"),
                              (lc(0, rule(Filter={"Prefix": "build/"})), "ok", "a rule on a parent prefix"),
                              (lc(0, rule(Status="Disabled")), "missing", "a disabled rule"),
                              (lc(0, rule(Filter={"Prefix": "site/"})), "missing", "a rule on another prefix"),
                              (lc(0, rule(Expiration={"Days": 30})), "missing", "a rule that waits 30 days"),
+                             (lc(0, rule(NoncurrentVersionExpiration={})), "missing", "no noncurrent-version expiry"),
+                             (lc(0, rule(Filter={})), "ok", "a whole-bucket rule"),
+                             (lc(0, rule(Filter={"Tag": {"Key": "k", "Value": "v"}})), "missing", "a tag-only rule"),
+                             (lc(0, rule(NoncurrentVersionExpiration={"NoncurrentDays": 30})), "missing",
+                              "old versions kept 30 days"),
                              (lc(254, err="An error occurred (NoSuchLifecycleConfiguration) when calling"), "missing", "no rules"),
                              (lc(254, err="An error occurred (AccessDenied) when calling"), "unverified", "a refused read")):
             with contextlib.redirect_stdout(io.StringIO()):
                 got = ms.check_lifecycle("b", run=r)
             check(got == want, f"mapdata_s3.check_lifecycle: {why} -> {want}; got {got}")
+        # mbC1b-2 review (privacy): with names off, every ids file that isn't an all-parcels index goes too (scrub +
+        # delete), including one from a manifest written before ids_kind; an all-parcels index stays.
+        sm, dr = ms.scrub_manifest({"version": 2, "counties": [
+            {"fips": "053", "ids": "ids-053.json", "ids_kind": "named", "names": None},
+            {"fips": "081", "ids": "ids-081.json", "ids_kind": "all", "names": None},
+            {"fips": "079", "ids": "ids-079.json", "names": None}],
+            "files": {"ids-053.json": {}, "ids-081.json": {}, "ids-079.json": {}}})
+        check(dr == {"ids-053.json", "ids-079.json"} and list(sm["files"]) == ["ids-081.json"]
+              and [c["ids"] for c in sm["counties"]] == [None, "ids-081.json", None],
+              f"mapdata_s3.scrub_manifest: names off drops named and pre-ids_kind indexes, keeps all-parcels ones: {dr}")
+
+        def fake_s3(objs, man, err=None):
+            def run(cmd):
+                calls.append(cmd)
+                if err and cmd[2] == err:
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied)")
+                if cmd[2] == "list-objects-v2":
+                    return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                        {"Contents": [{"Key": k, "ETag": '"e"', "Size": 1} for k in objs]}))
+                if cmd[2] == "get-object":
+                    Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                    return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
+                return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return run
+        legacy = {"version": 2, "counties": [{"fips": "053", "ids": "ids-053.json", "names": None, "base": "base-053.pmtiles"}],
+                  "files": {"ids-053.json": {}, "base-053.pmtiles": {}}}
+        objs = ["site/map/data/manifest.json", "site/map/data/ids-053.json", "site/map/data/base-053.pmtiles"]
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake_s3(objs, legacy))
+        ops = [(c[2], key(c)) for c in calls]
+        inv = next((c for c in calls if c[2] == "create-invalidation"), [])
+        check(("delete-object", "ids-053.json") in ops and ("put-object", "manifest.json") in ops
+              and ("delete-object", "manifest.json") not in ops and "/map/data/ids-053.json" in " ".join(inv)
+              and "run=42" in next(c for c in calls if c[2] == "put-object"),
+              f"mapdata_s3: names off, no map data, a pre-ids_kind names index live -> scrubbed and deleted: {ops}")
+        allm = {"version": 2, "counties": [{"fips": "053", "ids": "ids-053.json", "ids_kind": "all", "names": None}],
+                "files": {"ids-053.json": {}}}
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake_s3(objs, allm))
+        check([c[2] for c in calls] == ["list-objects-v2", "get-object"],
+              f"mapdata_s3: names off, nothing owner-derived live -> manifest left alone: {[c[2] for c in calls]}")
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(dd), "ok", False, "b", "d", run=fake_s3(objs, legacy, err="put-object"))
+            check(False, "mapdata_s3: a failed upload must stop the publish")
+        except ms.Fail:
+            check(("delete-object", "ids-053.json") in [(c[2], key(c)) for c in calls],
+                  "mapdata_s3: a failed upload with names off still deletes the live names index")
+        # Names sweep: owner-derived fragment files of this run's attempts and older runs (fragment.json first, so the
+        # fragment is never reused half); names-free fragments and later runs untouched.
+        R = "build/runs/"
+        objs = [R + "500-1/053/fragment.json", R + "500-1/053/names.json", R + "500-1/053/own.pmtiles",
+                R + "500-1/053/base-053.pmtiles", R + "500-1/081/fragment.json", R + "500-1/081/base-081.pmtiles",
+                R + "499-2/053/names.json", R + "600-1/053/fragment.json", R + "600-1/053/names.json"]
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.sweep_names("b", "500-2", run=fake_s3(objs, {}))
+        dels = [c[c.index("--key") + 1] for c in calls if c[2] == "delete-object"]
+        check(dels == [R + "499-2/053/names.json", R + "500-1/053/fragment.json", R + "500-1/053/names.json",
+                       R + "500-1/053/own.pmtiles"],
+              f"mapdata_s3.sweep_names: only owner-derived fragment files (and their fragment.json first), this run and "
+              f"older, never a later run's: {dels}")
+        # Code review: manifest unreadable during the names-off fallback -> every ids file goes too.
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.kill_fallback({"ids-053.json": ("e", 1), "ids-081.json": ("e", 1), "names-053-aaaaaaaaaaaa.json": ("e", 1),
+                                  "base-053.pmtiles": ("e", 1), "manifest.json": ("e", 1)}, "b", fake_s3([], {}, err="get-object"))
+        except ms.Fail:
+            pass
+        dels = sorted(key(c) for c in calls if c[2] == "delete-object")
+        check(dels == ["ids-053.json", "ids-081.json", "names-053-aaaaaaaaaaaa.json"],
+              f"mapdata_s3.kill_fallback: an unreadable manifest -> every ids file deleted with the names files: {dels}")
         calls.clear()
         try:
             with contextlib.redirect_stdout(io.StringIO()):
@@ -3367,7 +3518,7 @@ def check_mapdata_s3():
         except ms.Fail as e:
             check("123456789012" not in str(e) and "AccessDenied" in str(e)
                   and [key(c) for c in calls if c[2] == "delete-object"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"]
-                  and "create-invalidation" not in [c[2] for c in calls] and "manifest.json" not in [key(c) for c in calls if c[2] == "put-object"],
+                  and "create-invalidation" not in [c[2] for c in calls] and not any(c[2] == "put-object" and key(c) == "manifest.json" and str(dd) in " ".join(c) for c in calls),
                   "mapdata_s3: a failed upload stops before the manifest, reports only the error code, still deletes names / own")
         (dd / "ids-053.json").write_bytes(b"[1]")
         try:

@@ -10,10 +10,13 @@
 #
 # Re-runs (mbC1b-2): re-running one county's job also re-runs the assemble job, which takes that county's new fragment
 # and the other counties' fragments from the earlier attempt, but only those built under the same removal-list version
-# the re-run county just read (others keep their last good map data). Re-running only the assemble job (no county job
-# in the attempt) publishes nothing new while owner names are live, since nothing checks the names against the current
-# list; with names off it publishes the earlier fragments. After a failed S3 publish: re-run one county job (a small
-# one is fastest) or all jobs.
+# the re-run county just read, or that don't depend on the list at all (others keep their last good map data).
+# Re-running only the assemble job uses no earlier fragment (its job list has no county job, which counts as unknown):
+# nothing new while owner names are live (no-proof), the last good copy without names while they're off. Owner-names
+# fragment files never wait for a re-run: unless the run fully built and published with names live, they're deleted at
+# the end (names sweep), so a names county can't be reused by a re-run. So while names are live, retry a failed county
+# or a failed S3 publish with "Re-run all jobs" (re-running one county job brings back names counties only as their
+# last good copy); with names off, re-running one county job (a small one is fastest) is enough.
 #
 # Public repo, public logs. Rules (tools/check.py enforces them):
 # - The removal list lives only in $RUNNER_TEMP/suppressions.json in each county job: never printed, uploaded or cached;
@@ -266,7 +269,7 @@ jobs:
       lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
       s3: ${{ steps.s3.outcome }}
-      sweep: ${{ steps.sweep.outcome }}
+      sweep: ${{ steps.sweep.outcome == 'failure' && 'failure' || steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}
       host: ${{ steps.gate.outputs.ready }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
@@ -378,6 +381,16 @@ jobs:
       # Only after a successful publish of a fully built run (map_status ok): until then a re-run of a county job
       # (mbC1b-2) still needs the other counties' fragments. Other runs' fragments go with the next fully built run's
       # sweep (it deletes every run id up to its own) or the bucket's lifecycle rule.
+      # Whenever the full sweep below won't run (a run that isn't fully built, no-proof, a failed publish) or names are
+      # off: delete every owner-names / ownership fragment file now (and the fragment.json beside it), so names never
+      # outlive the kill switch or wait 2 days for the lifecycle rule. Tile fragments stay for a re-run.
+      - if: >-
+          always() && steps.gate.outputs.ready == 'true' && steps.creds.outcome == 'success'
+          && (vars.NAMES_LIVE != 'true' || steps.s3.outcome != 'success' || steps.map.outputs.map_status != 'ok')
+        name: Delete owner-names fragment files from the build prefix (counts only)
+        id: sweepnames
+        continue-on-error: true   # reported by pages.yml map-alert
+        run: python3 tools/mapdata_s3.py --sweep-names
       - if: always() && steps.gate.outputs.ready == 'true' && steps.s3.outcome == 'success' && steps.map.outputs.map_status == 'ok'
         name: Delete this run's fragments from the build prefix (counts only)
         id: sweep
