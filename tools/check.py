@@ -4225,7 +4225,7 @@ def check_names6():
         js = pk.group(0) + r"""
 const T=[["125O'BRIEN LAKE",'water'],["125O\u2019BRIEN LAKE",'water'],['125CRYSTAL CREEK','water'],['125BIG SPRING','water'],
  ['125ROUND FLOWAGE','water'],['125MUD POND','water'],['125NORTH CHANNEL','water'],['125GAP',''],["125O'BRIEN",''],
- ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water']];
+ ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water'],['125PONDEROSA',''],['081SPRINGVILLE',''],['125TWIN SPRINGS','water']];
 console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
         check(r.returncode == 0 and r.stdout.strip() == "[]", f"map.html pidKind (node): wrong kinds {r.stdout.strip()[:200]} {r.stderr[:200]}")
@@ -4325,7 +4325,44 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
             check(failed and dels("names-053-aaaaaaaaaaaa.json") == ms.DELETE_TRIES and dels("own-053.pmtiles") == 1
                   and "named_left=1" in go.read_text(),
                   f"mapdata_s3 (mbC2k): names live, a names file that can't be deleted -> retried, then red: {failed}")
+            # Review: after the new manifest is live, a failed delete + an unreadable manifest in the fallback must not
+            # delete the all-parcels ids files the fresh manifest lists; an older-run stop keeps its own reason; the
+            # error code is printed.
+            calls.clear(); fails_left.clear()
+            base_fake = fake({"names-053-aaaaaaaaaaaa.json"}, 99)
+
+            def fake_noget(cmd):
+                if cmd[2] == "get-object":
+                    calls.append(cmd)
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown)")
+                return base_fake(cmd)
+            log = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(log):
+                    ms.publish(str(dd), "ok", False, "b", "d", run=fake_noget, pause=lambda s: None)
+            except ms.Fail:
+                pass
+            check(dels("ids-053.json") == 1 and "SlowDown" in log.getvalue(),
+                  f"mapdata_s3 (review): names off, new manifest live, fallback can't read it -> ids files not swept "
+                  f"(only the plan's own delete), error code printed: ids deletes {dels('ids-053.json')}")
+            calls.clear(); fails_left.clear()
+            os.environ["GITHUB_RUN_ID"] = "10"
+
+            def fake_newer(cmd):
+                if cmd[2] == "head-object":
+                    return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "99"}}), stderr="")
+                return base_fake(cmd)
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    ms.publish(str(dd), "ok", False, "b", "d", run=fake_newer, pause=lambda s: None)
+                failed = None
+            except ms.Fail as e:
+                failed = str(e)
+            os.environ.pop("GITHUB_RUN_ID", None)
+            check(failed and "later run" in failed and dels("names-053-aaaaaaaaaaaa.json") >= ms.DELETE_TRIES,
+                  f"mapdata_s3 (review): an older run's stop keeps its reason when the kill-switch delete fails too: {failed}")
         finally:
+            os.environ.pop("GITHUB_RUN_ID", None)
             if old is None:
                 os.environ.pop("GITHUB_OUTPUT", None)
             else:
@@ -4334,7 +4371,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
     my = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
     check("s3_left: ${{ steps.s3.outputs.named_left }}" in my and "value: ${{ jobs.assemble.outputs.s3_left }}" in my
           and "S3LEFT: ${{ needs.map.outputs.s3_left }}" in py and '[ "${S3LEFT:-0}" = "0" ]' in py
-          and "KILL SWITCH INCOMPLETE" in py,
+          and "KILL SWITCH IS INCOMPLETE" in py,
           "map-data.yml / pages.yml (mbC2k): the S3 publish's undeleted owner-names count reaches map-alert, which says so "
           "and never closes the issue while it's non-zero")
 

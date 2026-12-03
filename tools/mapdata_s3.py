@@ -243,16 +243,27 @@ DELETE_TRIES = 3
 
 def delete_keys(bucket, names, run, pause=time.sleep):
     """Deletes site/map/data/<name> for each name, owner-derived files first, each tried up to DELETE_TRIES times (a
-    missing key counts as deleted: S3 answers 204). Never stops on an error. Returns the names still not deleted."""
-    left = []
+    missing key counts as deleted: S3 answers 204). Never stops on an error (an exception starting the CLI counts as a
+    failed try). Returns the names still not deleted; prints only the AWS error codes seen (e.g. AccessDenied vs SlowDown)."""
+    left, codes = [], set()
     for n in sorted(set(names), key=lambda n: (not named(n), n)):
         for i in range(DELETE_TRIES):
-            if run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n]).returncode == 0:
+            try:
+                r = run(["aws", "s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + n])
+            except Exception as e:
+                codes.add(type(e).__name__)
+                r = None
+            if r is not None and r.returncode == 0:
                 break
+            if r is not None:
+                m = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
+                codes.add(m.group(1) if m else "no error code")
             if i + 1 < DELETE_TRIES:
                 pause(2 * (i + 1))
         else:
             left.append(n)
+    if left:
+        print(f"::warning::map data to S3: {len(left)} delete(s) failed after {DELETE_TRIES} tries ({', '.join(sorted(codes))})")
     return left
 
 
@@ -263,16 +274,19 @@ def emit_left(n):
             f.write(f"named_left={n}\n")
 
 
-def kill_fallback(remote, bucket, run, pause=time.sleep):
+def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True):
     """Names off and a step failed: best effort, delete every owner-derived file and every names index the live manifest
     lists (no stop on the first error, each delete retried; the caller still fails). Returns the names still not
-    deleted."""
+    deleted. all_ids=False (the new manifest is already live): an unreadable manifest doesn't delete every ids file,
+    since the fresh manifest lists all-parcels ones the map and the removals service read."""
     gone, seen = {n for n in remote if named(n)}, set()
     try:
         with tempfile.TemporaryDirectory() as tmp:
             scrub_live(bucket, run, tmp, False, seen)
     except Exception:
-        if not seen:   # couldn't even read it: no way to tell names indexes from all-parcels ones, so every ids file goes
+        if not seen and not all_ids:
+            print("::warning::map data to S3: couldn't read the live manifest; deleting the owner-derived files only")
+        elif not seen:   # couldn't even read it: no way to tell names indexes from all-parcels ones, so every ids file goes
             seen = {n for n in remote if n.startswith("ids-")}
             print("::warning::map data to S3: couldn't read the live manifest; deleting every ids file too (the next "
                   "build writes them again)")
@@ -318,7 +332,7 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
         print(f"::error::map data to S3: {len(left)} file(s) couldn't be deleted after {DELETE_TRIES} tries "
               f"({sum(named(n) for n in left)} owner-names / ownership)")
         if not names_live:   # the kill switch: try every owner-derived file and names index once more
-            left = sorted(set(kill_fallback(remote, bucket, run, pause)) | {n for n in left if not named(n)})
+            left = sorted(set(kill_fallback(remote, bucket, run, pause, all_ids=False)) | {n for n in left if not named(n)})
         else:
             emit_left(sum(named(n) for n in left))
     else:
@@ -345,6 +359,15 @@ def invalidate(p, dist_id, run):
         print("nothing to invalidate")
 
 
+def kill_now(remote, data, bucket, dist_id, run, pause):
+    """Names off and the publish is stopping for another reason: run the kill-switch plan, but let the caller's reason
+    stand (a failed delete here is printed, not raised over it)."""
+    try:
+        execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
+    except Fail as e:
+        print(f"::error::map data to S3: the kill-switch deletes failed too: {e}")
+
+
 def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
@@ -353,7 +376,7 @@ def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.slee
         lrid = live_run(bucket, run) if have and rid and "manifest.json" in remote else None
     except Fail:
         if not names_live:   # the kill switch never waits
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
+            kill_now(remote, data, bucket, dist_id, run, pause)
         raise
     if have and rid and "manifest.json" in remote and lrid is None:
         print("::warning::map data to S3: the live manifest has no run= metadata (published before the older-run "
@@ -362,13 +385,13 @@ def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.slee
         print("::error::map data to S3: the live map data was published by a later run; this (older) run publishes "
               "nothing. Re-run only the latest failing run.")
         if not names_live:   # the kill switch never waits: still remove every owner-derived file
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
+            kill_now(remote, data, bucket, dist_id, run, pause)
         raise Fail("a later run's map data is live (not replaced by an older run)")
     try:
         local = check_local(data, names_live) if have else None
     except Fail:
         if not names_live:   # the folder failed its checks: still remove every owner-derived file from S3
-            execute(plan(None, remote, False), data, False, remote, bucket, dist_id, run, pause=pause)
+            kill_now(remote, data, bucket, dist_id, run, pause)
         raise
     p = plan(local, remote, names_live)
     print(f"map data to S3: status {status or 'none'}, names {'live' if names_live else 'off'}; "
