@@ -1670,6 +1670,11 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting effective 9/1/2020'},'no',''],[{entry:'Y',rest:'Closed to hunting Sept 1'},'no',''],
   [{entry:'Y',rest:'Closed to hunting from Sept 1 to Nov 30'},'restricted',TL],[{entry:'Y',rest:'No hunting until Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting Sept 1 – Nov 30 (order dated 5/1/2020)'},'restricted',TL],
+  // PR 31 review 3: other unconditional wordings, a full-year range, and time-of-day "during" are all-time bans.
+  [{entry:'Y',rest:'Hunting: not permitted'},'no',''],[{entry:'Y',rest:'Hunting is never allowed'},'no',''],
+  [{entry:'Y',rest:'Hunting forbidden'},'no',''],[{entry:'Y',rest:'Closed to hunting Jan. 1 - Dec. 31'},'no',''],
+  [{entry:'Y',rest:'No hunting 1/1 - 12/31'},'no',''],[{entry:'Y',rest:'No hunting during daylight hours'},'no',''],
+  [{entry:'Y',rest:'No discharge of firearms or bows during hours of darkness'},'no',''],
   [{entry:'Y',rest:'Closed to hunting at Mt. Hope Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting at St. Croix during the waterfowl season'},'restricted',TL],
   // word boundaries: words that only contain an exception word are not exceptions
   [{entry:'Y',rest:'No discharge of firearms or bows; onlyx unlessy exceptional reseasoned'},'no',''],

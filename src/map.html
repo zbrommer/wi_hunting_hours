@@ -541,7 +541,7 @@ const warnTxt=t=>`<span class="no">${t}</span>`;
 // Distance limits (LIMIT units, DIST "within 100'" / "within sight" / "within the safety zone") make a discharge ban
 // 'restricted'; "within the property" doesn't. When unsure the stricter state wins; nothing here ever reads open.
 const HUNT_NO=/\bclosed to (?:all )?hunting\b|\bno hunting\b|\brefuges?\b/i,
-  HUNT_PRO=/\bhunting(?:\s+(?:and|or)\s+trapping)?(?:\s+(?:is|are))?\s+prohibited\b/i,
+  HUNT_PRO=/\bhunting(?:\s+(?:and|or)\s+trapping)?(?:\s+(?:is|are))?\s*:?\s+(?:prohibited|forbidden)\b/i,
   DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,BOWW=/\b(?:cross)?bows?\b/i,
   LIMIT=/\b(?:except(?:ions?)?|unless|allow(?:ed|s|ing)?|permit(?:s|ted|ting)?|only|yards?|yds?|feet|foot|ft|miles?|mi|meters?|metres?|km|rods?)\b/i,
   DIST=/\bwithin\s+(?:\d|sight\b|(?:the|a)\s+safety\b)|\d\s*['’]/i,
@@ -549,13 +549,13 @@ const HUNT_NO=/\bclosed to (?:all )?hunting\b|\bno hunting\b|\brefuges?\b/i,
   DT='(?:'+MD+'|'+/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.source+')',RNG=/\s*(?:-|–|—|\bto\b|\bthrough\b|\bthru\b|\buntil\b)\s*/.source,
   // Only a date RANGE ("Sept 1 - Nov 30", "9/1 to 11/30", "until Nov 30"), "season" or "during" limits a ban in time; a lone
   // date (an order's date, "since Dec 5, 1998") doesn't. DATED (and any lone m/d/yyyy) is cut out first (undate).
-  TIME=new RegExp(/\b/.source+DT+RNG+DT+'|'+/\buntil\s+/.source+DT+'|'+/\bseasons?\b|\bduring\b/.source,'i'),
+  TIME=new RegExp(/\b/.source+DT+RNG+DT+'|'+/\buntil\s+/.source+DT+'|'+/\bseasons?\b|\bduring\b(?!\s+(?:the\s+)?(?:daylight|darkness|night(?:time)?|day(?:time)?|hours)\b)/.source,'i'),
   DATED=new RegExp(/\b(?:since|dated|established|est\.?|adopted|effective|ord(?:er|\.)?)\s+(?:on\s+)?/.source+DT,'gi'),
-  ALLYR=/\b(?:all[-\s]+(?:year|(?:hunting\s+)?seasons)|year[-\s]round|any\s+(?:time|(?:hunting\s+)?season)|at\s+all\s+times|(?:during|throughout)\s+the\s+(?:entire\s+|whole\s+)?year)\b/i;
+  ALLYR=/\b(?:jan(?:uary)?\.?\s*1(?:st)?\s*(?:-|–|—|to|through|thru)\s*dec(?:ember)?\.?\s*31(?:st)?|1\/1\s*(?:-|–|—|to|through|thru)\s*12\/31|all[-\s]+(?:year|(?:hunting\s+)?seasons)|year[-\s]round|any\s+(?:time|(?:hunting\s+)?season)|at\s+all\s+times|(?:during|throughout)\s+the\s+(?:entire\s+|whole\s+)?year)\b/i;
 // Lone 4-digit-year dates go too, unless they're one end of a range.
 const undate=t=>t.replace(DATED,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g,(m,o,x)=>/(?:-|–|—|\bto|\bthrough|\bthru|\buntil)\s*$/i.test(x.slice(0,o))||/^\s*(?:-|–|—|to\b|through\b|thru\b|until\b)/i.test(x.slice(o+m.length))?m:' ');
 // A comma before a weapon word joins a list ("firearms, bows or crossbows permitted"), but not before "bow hunting" etc.
-const unneg=t=>undate(t).replace(/\s*,\s*(?=(?:(?:and|or)\s+)?(?:air|shot)?(?:guns?|firearms?|rifles?|(?:cross)?bows?)\b(?!\s+(?:hunt|fish)))/gi,' ').replace(/\bnot\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(/(\bno\b[^.;,]*?)\b(?:permitted|allowed)\b/gi,'$1prohibited');
+const unneg=t=>undate(t).replace(/\s*,\s*(?=(?:(?:and|or)\s+)?(?:air|shot)?(?:guns?|firearms?|rifles?|(?:cross)?bows?)\b(?!\s+(?:hunt|fish)))/gi,' ').replace(/\b(?:not|never)\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(/(\bno\b[^.;,]*?)\b(?:permitted|allowed)\b/gi,'$1prohibited');
 const closedText=q=>unneg([q.rest,q.closed].filter(val).join(' '));
 const fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t)),plainBan=t=>fireBan(t)&&!LIMIT.test(t)&&!DIST.test(t);
 const timed=t=>TIME.test(t)&&!ALLYR.test(t),hardBan=t=>HUNT_NO.test(t)||HUNT_PRO.test(t)&&!LIMIT.test(t)||plainBan(t)&&GUNW.test(t)&&BOWW.test(t);
@@ -563,7 +563,7 @@ const timed=t=>TIME.test(t)&&!ALLYR.test(t),hardBan=t=>HUNT_NO.test(t)||HUNT_PRO
 // letters or a digit and before a word (so "Mt. Hope" / "St. Croix" don't split a clause from its dates).
 const clauses=t=>t.replace(/([a-z]{3}|\d)\.\s+(?=[a-z])/gi,'$1;').split(';');
 const banKind=t=>!hardBan(t)?'':!timed(t)||clauses(t).some(c=>hardBan(c)&&!timed(c))?'always':'timed';
-const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t)&&!timed(t);
+const gunOnly=t=>plainBan(t)&&/\bfirearms?\b/i.test(t)&&!BOWW.test(t)&&!/hunt/i.test(t);
 function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),t=closedText(q),b=banKind(t);
   return e==='N'||b==='always'?'no':b||/hunt/i.test(t)||fireBan(t)?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,no:3};
