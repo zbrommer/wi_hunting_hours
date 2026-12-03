@@ -1594,7 +1594,7 @@ if node:
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 // closedState: N or hunting-closed text = no; text about hunting = restricted; anything else = other.
 for(const [q,k] of [[{entry:'N'},'no'],[{entry:'n '},'no'],[{entry:'Y',rest:'Closed to hunting and trapping'},'no'],[{entry:'L',closed:'Wildlife Refuge'},'no'],
-  [{entry:'Y',rest:'NO HUNTING Sept 1 - Dec 31'},'no'],[{entry:'Y',rest:'Hunting by permit only'},'restricted'],[{entry:'L',rest:'Waterfowl hunting only'},'restricted'],
+  [{entry:'Y',rest:'NO HUNTING Sept 1 - Dec 31'},'restricted'],[{entry:'Y',rest:'Hunting by permit only'},'restricted'],[{entry:'L',rest:'Waterfowl hunting only'},'restricted'],
   [{entry:'L',rest:'Closed to motor vehicles'},'other'],[{entry:'Y'},'other'],[{},'other'],[{entry:'Y',rest:'N/A'},'other']])t('state '+JSON.stringify(q),closedState(q)===k);
 // The strongest state wins (landHtml): QA repro 44.3565,-90.6547 (N area over DNR 1111) and 44.2133,-90.6182 (Y, closed to hunting).
 // Discharge bans (QA Gate 3, Havenwoods): a plain ban on firearms AND bows / crossbows = no hunting; any other discharge rule
@@ -1612,6 +1612,51 @@ for(const [q,k,lead] of [[{entry:'Y',rest:HW},'no','No hunting here. Closed to h
   [{entry:'Y',rest:'No person may discharge a bow or crossbow'},'restricted',GEN],[{entry:'Y',rest:'No person may discharge an airgun'},'restricted',GEN],
   [{entry:'Y',rest:'Elbow Lake boat launch, no wake'},'other',''],[{entry:'Y',rest:'Bow fishing allowed'},'other','']]){
   t('discharge '+JSON.stringify(q),closedState(q)===k);if(lead)t('lead '+JSON.stringify(q),closedCard(q).includes(lead))}
+// mbC2b: word boundaries, negated exception words are ban words, and date / season-limited bans read "restricted at certain
+// times" (never "open", never weaker than restricted); an unconditional ban stays "no".
+const TL='Hunting restricted here at certain times: check the rules below.';
+for(const [q,k,lead] of [
+  [{entry:'Y',rest:'No discharge of firearms or bows; hunting not permitted'},'no','No hunting here. Closed to hunting.'],
+  [{entry:'Y',rest:'No discharge of firearms or bows; hunting is not allowed'},'no',''],
+  [{entry:'Y',rest:'Hunting prohibited'},'no',''],[{entry:'Y',rest:'Hunting and trapping are prohibited'},'no',''],
+  [{entry:'Y',rest:'Hunting not permitted'},'no',''],[{entry:'Y',rest:'Hunting is not allowed'},'no',''],
+  [{entry:'Y',rest:'Discharge of firearms or bows is not permitted'},'no',''],
+  [{entry:'Y',rest:'Discharge of firearms or bows not allowed'},'no',''],
+  [{entry:'Y',rest:'No discharge of firearms or bows permitted'},'no',''],
+  [{entry:'Y',rest:'No person may discharge a firearm, bow or crossbow within the property'},'no',''],
+  [{entry:'Y',rest:'No discharge of firearms or crossbows within the property boundary'},'no',''],
+  [{entry:'Y',rest:'No discharge of firearms or bows. Allowance for staff only'},'restricted',''],
+  [{entry:'Y',rest:'Discharge of firearms not permitted'},'restricted',GL],
+  [{entry:'Y',rest:'No discharge of firearms; bow hunting allowed'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows except by permit'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows within 200 feet of the trail'},'restricted',GEN],
+  [{entry:'Y',rest:'Allowed uses: hiking. Discharge of a firearm or bow prohibited'},'restricted',GEN],
+  // date / season-limited bans
+  [{entry:'Y',rest:'Closed to hunting Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting Sept. 1 to Nov. 30'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting during the waterfowl season'},'restricted',TL],[{entry:'Y',rest:'No hunting 9/1 - 11/30'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting',closed:'September 15th through December 1st'},'restricted',TL],
+  [{entry:'L',rest:'Waterfowl refuge: closed to all entry Sept 15 - Nov 30'},'restricted',TL+' Limited entry.'],
+  [{entry:'Y',rest:'No discharge of firearms or bows during the gun deer season'},'restricted',TL],
+  [{entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting Sept 1 - Nov 30 except by permit'},'restricted',TL],
+  // a timed clause next to an unconditional ban, all-year wording, entry N and "may": still no
+  [{entry:'Y',rest:'Closed to hunting; no entry Sept 1 - Nov 30'},'no','No hunting here. Closed to hunting.'],
+  [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'no',''],
+  [{entry:'Y',rest:'Closed to hunting all seasons'},'no',''],[{entry:'Y',rest:'No hunting year-round'},'no',''],
+  [{entry:'Y',rest:'No hunting all year'},'no',''],[{entry:'Y',rest:'Closed to hunting until further notice'},'no',''],
+  [{entry:'N',rest:'Closed to hunting Sept 1 - Nov 30'},'no','No hunting here. No public entry.'],
+  [{entry:'Y',rest:'No person may discharge a firearm or bow'},'no',''],
+  [{entry:'Y',rest:'No hunting within 1/4 mile of the dam'},'no',''],[{entry:'Y',rest:'Discharge of firearms or bows prohibited within 1/2 mile of the building'},'restricted',GEN],[{entry:'Y',rest:'No discharge of firearms or bows within 50 meters'},'restricted',GEN],
+  // word boundaries: words that only contain an exception word are not exceptions
+  [{entry:'Y',rest:'No discharge of firearms or bows; onlyx unlessy exceptional reseasoned'},'no',''],
+  // not about hunting
+  [{entry:'Y',rest:'Closed to vehicles Sept 1 - Nov 30'},'other',''],[{entry:'Y',rest:'Bow fishing allowed'},'other',''],
+  [{entry:'Y',rest:'No wake. Boats allowed'},'other',''],[{entry:'Y',rest:'Elbow Lake boat launch, no wake'},'other',''],
+  [{entry:'Y',rest:'Wastewater discharge outfall; Gunderson Rd closed'},'other',''],
+  [{entry:'Y',rest:HW},'no','No hunting here. Closed to hunting.'],[{entry:'Y',rest:HW+' during the deer season'},'restricted',TL]]){
+  t('mbc2b '+JSON.stringify(q),closedState(q)===k);if(lead)t('mbc2b lead '+JSON.stringify(q)+' '+closedLead(q),closedLead(q)===lead);
+  t('mbc2b never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
+t('mbc2b no firearms lead not on timed bans',!closedLead({entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'}).includes('no firearms'));
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
 t('firearm-only limited entry',closedCard({entry:'L',rest:'Discharge of firearms prohibited'}).includes(GL+' Limited entry.'));
 const worst=qs=>qs.reduce((cz,q)=>{const k=closedState(q);return CZ_RANK[k]>CZ_RANK[cz]?k:cz},'');
@@ -1958,6 +2003,17 @@ check(len(_shp) == 8 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == 
 check(sorted(f["properties"]["p"] for f in _pts) == ["053F01", "053F01"] and all(set(f["properties"]) == {"p"} for f in _pts)
       and all(f["geometry"]["type"] == "Point" for f in _pts),
       f"map_data.ownership: label points only for merged-owner shapes, only a member ID p: {[f['properties'] for f in _pts]}")
+# mbC2b: a parcel with no ID gets no ownership shape, so in a county with ownership lines only parcel-line (whose filter
+# keeps pid-less parcels) draws its outline, once, like in a tile-only county.
+_nt = Path(_tf.mkdtemp())
+_npf = _nt / "parcel.geojson"
+_npar = [("053F01", None), ("", None), ("053F09", None)]
+_npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p else {}, _osq(i, 0))) + "\n"
+                        for i, (p, _) in enumerate(_npar)), encoding="utf-8")
+_nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
+_nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
+check(len(_nl) == 2 and _nout == 2 and _nin == 2,
+      f"map_data.ownership: a parcel with no ID gets no ownership shape (drawn once, by parcel-line): {len(_nl)} shapes, {_nin} parcels")
 _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
 check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|NOT AVAILABLE|053F0[3-7]|DEEDED", _otxt),
       "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
@@ -2191,6 +2247,13 @@ for _k, _ids in _lay:
 check(len(_lay) >= 8 and not _bad and re.search(r"\{id:'parcel-tax-line'[^\n]*layout:vis\('parcel'\)", _st2),
       f"map page: every layer a toggle names carries its toggle's visibility: {_bad}")
 
+# mbC2b: in forced colors (Windows High Contrast) the masked night zoom icons keep a system-color fill (the forced
+# Canvas background would hide a mask over a background color).
+_fc = re.search(r"@media \(forced-colors: ?active\)\{([^@]*?\}\})", mp_src[:mp_src.index("</style>")])
+check(_fc and ".night .maplibregl-ctrl button.maplibregl-ctrl-zoom-in .maplibregl-ctrl-icon" in _fc.group(1)
+      and ".maplibregl-ctrl-zoom-out .maplibregl-ctrl-icon" in _fc.group(1)
+      and "forced-color-adjust:none" in _fc.group(1) and "background:ButtonText" in _fc.group(1),
+      "map page: night zoom icons stay visible in forced colors (forced-color-adjust:none + ButtonText)")
 # Night zoom icons (QA Gate 3): reds only. The +/- shapes are masks over the night --ink red; no CSS filter recolors them
 # (invert/sepia/hue-rotate landed on yellow-olive), and the selectors outrank the vendor CSS's background-image rules.
 _css = mp_src[:mp_src.index("</style>")]
