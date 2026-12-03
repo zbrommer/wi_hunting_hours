@@ -1945,11 +1945,10 @@ except map_data.Fail:
 # ownership shape gets the dashed property outline, owner labels only from the verified names file.
 check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "minzoom:OWN?TAXZ:PZ" in mp_src
       and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ" in mp_src
-      and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),paint:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}}" in mp_src
-      and "if(os.length&&os[0].properties.o!=null)h.own=os[0].properties.o" in mp_src
+      and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own)," in mp_src
       and "if(c.own&&c.names&&m.files[c.own])" in mp_src and "OWN=own?src(c.own,own):'';" in mp_src
       and "label:'Property lines',ids:['own-line','parcel-line','own-label']" in mp_src,
-      "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, dashed tapped property")
+      "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES=null;refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
@@ -2002,6 +2001,38 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
+# from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
+# the tax-parcel outline (no hl-parcel when an ownership shape is under the tap; never one highlight per member parcel),
+# and without the own file (names off) the tax parcel is highlighted as before.
+_hlo = re.search(r"\{id:'hl-own',[^\n]*?\}\}", mp_src)
+check(_hlo and "source:'own','source-layer':'own'" in _hlo.group(0) and "filter:hlFilter(HL.own)" in _hlo.group(0)
+      and "'line-color':C.hl," in _hlo.group(0) and "dasharray" not in _hlo.group(0)
+      and "HL={own:['own','o',null]" in mp_src and mp_src.count("h.parcel=") == 1 and mp_src.count("h.own=") == 1
+      and "tapHL(h,pid,map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])" in mp_src
+      and "{id:'hl-own',type:'fill'" not in mp_src,
+      "map page: the tap highlight is one solid hl-own line from the own source by shape id o, set only through tapHL (mb21)")
+if node:
+    _th = re.search(r"function tapHL\(.*", mp_src).group(0)
+    _js = "let OWN='';\n" + _th + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Four tile pieces of one ownership shape (o 7) under a tap: one shape highlighted, no tax parcel.
+const pieces=[{properties:{o:7}},{properties:{o:7}},{properties:{o:7}},{properties:{o:7}}];
+OWN='pmtiles://own-053.pmtiles';
+let h=tapHL({},'053000000010',pieces);t('own shape, no tax parcel',JSON.stringify(h)==='{"own":7}');
+h=tapHL({},'053000000010',[{properties:{}},{properties:{o:0}}]);t('shape 0 counts',h.own===0&&!('parcel' in h));
+h=tapHL({},'053000000010',[]);t('no shape there: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
+OWN='';
+h=tapHL({},'053000000010',pieces);t('names off: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
+h=tapHL({},'',[]);t('no pid: nothing',JSON.stringify(h)==='{}');
+console.log(JSON.stringify(r));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mb21.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: mb21 tap-highlight tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
 
 if fails:

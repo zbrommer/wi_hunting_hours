@@ -169,7 +169,7 @@ const COLORS={
   text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e'}};
-// hl = the tapped parcel (solid), hlp = the tapped property (dashed, another color). Night roads and water edges are >= 3:1
+// hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
@@ -272,8 +272,10 @@ function style(){
       {id:'zone-line',type:'line',source:'lines',filter:['==',['get','k'],'zone'],paint:{'line-color':C.mute,'line-width':1.5,'line-dasharray':[6,4]}},
       {id:'dmu-line',type:'line',source:'ov','source-layer':'dmu',layout:vis('dmu'),paint:{'line-color':C.dmu,'line-width':2.5,'line-dasharray':[4,3]}},
       ...Object.entries(HL).filter(([k])=>k!=='own').map(([k,h])=>({id:'hl-'+k,type:'line',source:'ov','source-layer':h[0],filter:hlFilter(h),paint:k==='parcel'?{'line-color':C.hl,'line-width':3.5}:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}})),
-      // The tapped ownership shape: dashed property outline, like the land layers; its hit layer finds the shape number.
-      ...(OWN?[{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),paint:{'line-color':C.hlp,'line-width':3,'line-dasharray':[2,1]}},
+      // The tapped property (mb21): one solid outline around the whole ownership shape, drawn from the own tiles filtered by
+      // its shape number o, so every tile piece of it joins up (a line layer: tile clip edges sit outside the tile and don't
+      // show). It replaces the tax-parcel outline (tapHL); its hit layer finds the shape number.
+      ...(OWN?[{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own),layout:{'line-join':'round'},paint:{'line-color':C.hl,'line-width':3.5}},
         {id:'hit-own',type:'fill',source:'own','source-layer':'own',paint:{'fill-opacity':0}}]:[]),
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
@@ -426,6 +428,11 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
   `Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
   `Signs and postings on the ground override this map. Private land needs the owner's permission.`+
   (OWN?' Property lines join touching tax parcels listed under the same owner name; the thin lines are the tax parcels.':'')+`</p></details>`};
+// The tap highlight (mb21, owner Dec 2: a tap drew the tapped 40-acre tax parcel, so a farm read as separate boxes): with
+// ownership lines, the ownership shape under the tap (one shape number o; every tile piece of it has the same o) is the
+// highlight and the tax parcel gets none (the panel still shows its owner and removal link). Without them (names off, or
+// no shape there), the tax parcel as before.
+function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null)h.own=o;else if(pid)h.parcel=pid;return h}
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
@@ -469,8 +476,8 @@ function landHtml(lat,lng){
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
     L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]))}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';if(pid)h.parcel=pid;own=ownerHtml(pid,cls);
-    const os=map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[];if(os.length&&os[0].properties.o!=null)h.own=os[0].properties.o}
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls);
+    tapHL(h,pid,map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
   else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
   highlight(h);
   // No public layer and no parcel here: never reads as public.
