@@ -66,6 +66,9 @@ on:
       s3:
         description: Outcome of the map data publish to S3 (success, failure or skipped).
         value: ${{ jobs.assemble.outputs.s3 }}
+      s3_left:
+        description: How many owner-names / ownership files the S3 publish couldn't delete after retries ("" or 0 = none; mbC2k).
+        value: ${{ jobs.assemble.outputs.s3_left }}
       host:
         description: true when the map data host secrets are set (so a skipped publish is a fault, not a missing setup).
         value: ${{ jobs.assemble.outputs.host }}
@@ -269,6 +272,7 @@ jobs:
       lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
       s3: ${{ steps.s3.outcome }}
+      s3_left: ${{ steps.s3.outputs.named_left }}
       sweep: ${{ steps.sweep.outcome == 'failure' && 'failure' || steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}
       host: ${{ steps.gate.outputs.ready }}
     env:

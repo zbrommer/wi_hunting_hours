@@ -4176,6 +4176,172 @@ check_h8_support()
 check_workflow_bash()
 
 
+def check_names6():
+    """Names gate for the six pilot counties (county-rollout Gate 4 prep; map-data Gate 1 notes, Dec 3 2026). Its own
+    function (parallel branches). Fake rows and a fake aws CLI only."""
+    import contextlib, io, types
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mapdata_s3 as ms
+    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and "SEE ..." cross-references (name 1 -> Private,
+    # name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership check's rule).
+    for v in ("SMITH UNKNOWN HEIRS", "Jones, Unknown", "UNKNOWN", "OWNER UNKNOWN", "UNKNOWN-POND", "ESTATE OF UNKNOWN",
+              "SEE 081-0001-0000", "See attached list", "SEE", "SEE  ABOVE"):
+        n = " ".join(v.split())
+        check(map_data.owner(v, "") is None and map_data.owner(v, "SMITH JANE") is None and map_data.REDACTED.search(n)
+              and map_data.owner("SMITH JANE", v) == ["SMITH JANE"],
+              f"map_data.owner / verify_names: {v!r} is no name (Private), and dropped as a second name")
+    for v in ("SEELEY JOHN", "SEEBACH FARMS LLC", "OVERSEE LLC", "KNOWN JOHN", "SMITH JOHN & JANE"):
+        check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v),
+              f"map_data.owner: {v!r} stays a name (only the word UNKNOWN and a leading SEE are dropped)")
+    rows = [("081A1", map_data.owner("SMITH UNKNOWN HEIRS", "")), ("081A2", map_data.owner("SEE 081A3", "")),
+            ("081A3", map_data.owner("ALPHA OWNER", "SEE 081A2")), ("081A4", map_data.owner("BRAVO OWNER", ""))]
+    names, st = map_data.plan(rows, "MONROE", _s([]), True)
+    check(names == {"081A3": ["ALPHA OWNER"], "081A4": ["BRAVO OWNER"]} and st["named"] == 2,
+          f"map_data.plan: UNKNOWN / SEE rows publish no name: {sorted(names)}")
+    check(map_data.verify_names(map_data.names_bytes(names), rows, "MONROE", _s([]))["names"] == 2,
+          "map_data.verify_names: the names file without UNKNOWN / SEE values passes")
+    for bad in ("SMITH UNKNOWN HEIRS", "SEE 081A3"):
+        raw = [("081A1", [bad]), ("081A4", ["BRAVO OWNER"])]   # as if owner() had let it through
+        try:
+            map_data.verify_names(map_data.names_bytes({"081A1": [bad], "081A4": ["BRAVO OWNER"]}), raw, "MONROE", _s([]))
+            check(False, f"map_data.verify_names must refuse {bad!r} (independent of owner())")
+        except map_data.Fail as e:
+            check("redacted" in str(e) and "081A1" not in str(e) and bad not in str(e),
+                  "map_data.verify_names: refuses UNKNOWN / SEE values without quoting them")
+    # 2. Placeholder IDs: the apostrophe (Vilas) in PLACEHOLDER, and pidKind's water words (Node test in the map checks).
+    for pid in ("125O'BRIEN LAKE", "125O\u2019BRIEN LAKE", "125CRYSTAL CREEK", "125BIG SPRING", "125ROUND FLOWAGE",
+                "125MUD POND", "125NORTH CHANNEL", "081GAP", "053DEEDED ROW"):
+        check(map_data.PLACEHOLDER.fullmatch(pid), f"map_data.PLACEHOLDER: {pid!r} is a placeholder ID")
+    for pid in ("125-001-0001", "0811234567", "125O'BRIEN 12"):
+        check(not map_data.PLACEHOLDER.fullmatch(pid), f"map_data.PLACEHOLDER: {pid!r} is a parcel ID")
+    check(map_data.merge_block("125O'BRIEN LAKE", "", {"125O'BRIEN LAKE": ["A B"]}, set()) == "placeholder",
+          "map_data.merge_block: an apostrophe placeholder never merges into an ownership shape")
+    mp_src = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+    pk = re.search(r"function pidKind\(pid\)\{.*?\n.*?\n", mp_src)
+    check(pk and "'\\u2019" in pk.group(0) and all(w in pk.group(0) for w in ("CREEK", "SPRING", "FLOWAGE", "POND", "CHANNEL")),
+          "map.html pidKind: the apostrophe and the Vilas water words (CREEK, SPRING, FLOWAGE, POND, CHANNEL)")
+    import shutil as _sh
+    if pk and _sh.which("node"):
+        js = pk.group(0) + r"""
+const T=[["125O'BRIEN LAKE",'water'],["125O\u2019BRIEN LAKE",'water'],['125CRYSTAL CREEK','water'],['125BIG SPRING','water'],
+ ['125ROUND FLOWAGE','water'],['125MUD POND','water'],['125NORTH CHANNEL','water'],['125GAP',''],["125O'BRIEN",''],
+ ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water']];
+console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
+        r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
+        check(r.returncode == 0 and r.stdout.strip() == "[]", f"map.html pidKind (node): wrong kinds {r.stdout.strip()[:200]} {r.stderr[:200]}")
+    else:
+        print("  (node not available: skipped the pidKind run)")
+    # 4. Names dry run for candidate counties: every built county is dry-run, in NAMES_COUNTIES or not, with one pass /
+    # fail word per county (no counts); a removal-list problem fails every county's word.
+    cos = [{"name": "Jackson"}, {"name": "Monroe"}]
+    check(map_data.dry_by_county(cos, ["pass", "pass"], False) == "names dry run by county: Jackson pass, Monroe pass"
+          and map_data.dry_by_county(cos, ["pass", "fail"], False) == "names dry run by county: Jackson pass, Monroe fail"
+          and map_data.dry_by_county(cos, ["fail", "pass"], True).startswith("names dry run by county: Jackson fail, Monroe fail"),
+          "map_data.dry_by_county: one word per county; a removal-list problem fails every county")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False, dry=True, names=("053",))
+    check(st == ["map_status=ok", "names_dry_run=pass"] and "names dry run by county: Jackson pass, Monroe pass" in lg
+          and not any(n.startswith(("names-", "own-")) for n in files),
+          f"map_data (Gate 4): the names dry run covers a county outside NAMES_COUNTIES (Monroe) and names each county's "
+          f"pass, publishing nothing: {st}")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE99", "JACKSON")]), live=False, dry=True, names=("053",))
+    check(st[-1] == "names_dry_run=fail" and "Jackson fail, Monroe fail" in lg and " pass" not in lg.split("by county:")[-1],
+          "map_data (Gate 4): a removal-list problem (an entry that matches no parcel) fails every county's word")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, dry=True, names=("053",), drop=("081",))
+    check(st[-1] == "names_dry_run=fail" and "Jackson pass, Monroe fail" in lg,
+          "map_data (Gate 4): a county that didn't build reads fail, the others pass")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, names=("053",))
+    check("by county" not in lg, "map_data: no per-county dry-run words without a dry run")
+    # 3. Kill-switch gap (mbC2k): a delete that fails in the publish loop is retried; if it still fails, the kill-switch
+    # fallback runs (names off), the invalidation still goes out, named_left goes to $GITHUB_OUTPUT and the publish stops.
+    with tempfile.TemporaryDirectory() as tmp:
+        objs = ["site/map/data/manifest.json", "site/map/data/names-053-aaaaaaaaaaaa.json", "site/map/data/own-053.pmtiles",
+                "site/map/data/ids-053.json", "site/map/data/base-053.pmtiles"]
+        man = {"version": 2, "counties": [{"fips": "053", "names": "names-053-aaaaaaaaaaaa.json", "own": "own-053.pmtiles",
+                                           "ids": "ids-053.json", "ids_kind": "named"}],
+               "files": {"names-053-aaaaaaaaaaaa.json": {}, "own-053.pmtiles": {}, "ids-053.json": {}}}
+        calls, fails_left = [], {}
+
+        def fake(fail_keys, times):
+            def run(cmd):
+                calls.append(cmd)
+                k = cmd[cmd.index("--key") + 1].rsplit("/", 1)[-1] if "--key" in cmd else ""
+                if cmd[2] == "delete-object" and k in fail_keys and fails_left.get(k, times) > 0:
+                    fails_left[k] = fails_left.get(k, times) - 1
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown) wi-site-123456789012")
+                if cmd[2] == "list-objects-v2":
+                    return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                        {"Contents": [{"Key": o, "ETag": '"e"', "Size": 1} for o in objs]}))
+                if cmd[2] == "get-object":
+                    Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                    return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
+                return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return run
+        dels = lambda k: sum(1 for c in calls if c[2] == "delete-object" and c[c.index("--key") + 1].endswith("/" + k))
+        go = Path(tmp) / "out"
+        old = os.environ.get("GITHUB_OUTPUT")
+        os.environ["GITHUB_OUTPUT"] = str(go)
+        try:
+            # A transient failure (once): retried, the publish succeeds, nothing left.
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                ms.publish(str(Path(tmp) / "missing"), "error", False, "b", "d", run=fake({"names-053-aaaaaaaaaaaa.json"}, 1),
+                           pause=lambda s: None)
+            check(dels("names-053-aaaaaaaaaaaa.json") == 2 and dels("own-053.pmtiles") == 1
+                  and "named_left=0" in go.read_text() and any(c[2] == "create-invalidation" for c in calls),
+                  f"mapdata_s3 (mbC2k): a delete that fails once is retried and the publish completes: {log.getvalue()[-200:]}")
+            # A delete that keeps failing, names off: every try used, the kill-switch fallback tries again, the
+            # invalidation still runs, the job fails, named_left counts it (no key, bucket or hash in the log).
+            calls.clear(); fails_left.clear(); go.write_text("")
+            log = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(log):
+                    ms.publish(str(Path(tmp) / "missing"), "error", False, "wi-site-123456789012", "E2SECRETDIST",
+                               run=fake({"names-053-aaaaaaaaaaaa.json"}, 99), pause=lambda s: None)
+                failed = None
+            except ms.Fail as e:
+                failed = str(e)
+            check(failed and "1 file(s)" in failed and dels("names-053-aaaaaaaaaaaa.json") == 2 * ms.DELETE_TRIES
+                  and dels("own-053.pmtiles") >= 1 and dels("ids-053.json") >= 1
+                  and any(c[2] == "create-invalidation" for c in calls) and "named_left=1" in go.read_text()
+                  and "aaaaaaaaaaaa" not in log.getvalue() + failed and "123456789012" not in log.getvalue() + failed,
+                  f"mapdata_s3 (mbC2k): a delete that keeps failing with names off -> retried, kill-switch fallback, "
+                  f"invalidation, red, named_left=1: {failed} {log.getvalue()[-300:]}")
+            # Names live: a failed delete (e.g. a county just taken out of NAMES_COUNTIES) also turns the job red.
+            calls.clear(); fails_left.clear(); go.write_text("")
+            dd = Path(tmp) / "data"
+            dd.mkdir()
+            m2 = {"version": 2, "built": "x", "base": None, "overlays": None, "own": None,
+                  "counties": [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "names": None,
+                                "own": None, "ids": None}],
+                  "files": {"base-053.pmtiles": {"bytes": 4, "sha256": hashlib.sha256(b"base").hexdigest()}}}
+            (dd / "base-053.pmtiles").write_bytes(b"base")
+            (dd / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    ms.publish(str(dd), "ok", True, "b", "d", run=fake({"names-053-aaaaaaaaaaaa.json"}, 99), pause=lambda s: None)
+                failed = None
+            except ms.Fail as e:
+                failed = str(e)
+            check(failed and dels("names-053-aaaaaaaaaaaa.json") == ms.DELETE_TRIES and dels("own-053.pmtiles") == 1
+                  and "named_left=1" in go.read_text(),
+                  f"mapdata_s3 (mbC2k): names live, a names file that can't be deleted -> retried, then red: {failed}")
+        finally:
+            if old is None:
+                os.environ.pop("GITHUB_OUTPUT", None)
+            else:
+                os.environ["GITHUB_OUTPUT"] = old
+    py = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    my = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    check("s3_left: ${{ steps.s3.outputs.named_left }}" in my and "value: ${{ jobs.assemble.outputs.s3_left }}" in my
+          and "S3LEFT: ${{ needs.map.outputs.s3_left }}" in py and '[ "${S3LEFT:-0}" = "0" ]' in py
+          and "KILL SWITCH INCOMPLETE" in py,
+          "map-data.yml / pages.yml (mbC2k): the S3 publish's undeleted owner-names count reaches map-alert, which says so "
+          "and never closes the issue while it's non-zero")
+
+
+check_names6()
+
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:

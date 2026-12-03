@@ -485,8 +485,9 @@ function ownerOf(pid){const n=nameOf(pid);
 function publicOwner(cls){return cls==='county'?(COUNTY?COUNTY+' County':'County land'):({state:'State of Wisconsin',fed:'United States',cfl:'Public land'})[cls]||''}
 // Placeholder STATEIDs that aren't tax parcels: county FIPS + letters only (053DEEDED ROW, 053WATER, 053UNIDENTIFIED, ...).
 // Right-of-way and water ones are named as such (no owner, no removal link); any other placeholder stays a normal parcel.
-function pidKind(pid){const m=/^\d{3}\s*([A-Z][A-Z .&\/-]*)$/i.exec(String(pid||'').trim());if(!m)return '';const t=m[1].toUpperCase();
-  return /\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER/.test(t)?'water':''}
+// The apostrophe and CREEK / SPRING / FLOWAGE / POND / CHANNEL: Vilas (map-data Gate 1) names its water placeholders.
+function pidKind(pid){const m=/^\d{3}\s*([A-Z][A-Z .&\/'\u2019-]*)$/i.exec(String(pid||'').trim());if(!m)return '';const t=m[1].toUpperCase();
+  return /\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER|CREEK|SPRING|FLOWAGE|POND|CHANNEL/.test(t)?'water':''}
 // Owner block. "Request name removal" shows on every parcel that goes through ownerOf (named or "Private" alike, so it reveals
 // nothing about removed names); not on public owners (tax-roll class) or right-of-way / water placeholders (QA MB3).
 function ownerHtml(pid,cls){const pub=publicOwner(cls),pk=pidKind(pid);
