@@ -8,8 +8,9 @@
 // Land map (/map/): the page is network-first like the others (stored as map/); its vendored code and glyphs
 // (/map/vendor/, pinned by hash in tools/check.py) are cache-first, cached when first used (not on install, so home-page
 // visitors don't download MapLibre). Bump CACHE whenever a vendor file changes. wi-v4 added the map.
+// wi-v5: the move from GitHub Pages to CloudFront, so every device fetches fresh copies from the new host.
 // The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
-const CACHE = 'wi-v4';
+const CACHE = 'wi-v5';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
