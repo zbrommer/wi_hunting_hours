@@ -1,6 +1,8 @@
-# Builds, checks and publishes the site (dist/) to GitHub Pages on every push to main, and hourly when the
-# owner-name removal list changed (Map Step B). The build itself (site + map data + the Pages artifact) is the
-# reusable map-data.yml. Upload and deploy are separate jobs: with both in one job, deploy-pages sometimes
+# Builds, checks and publishes the site (dist/) to GitHub Pages on every push to main, by hand, and once a week
+# (Mondays ~06:00 America/Chicago) so owner-name removals (Map Step B) go out in the weekly map update, well within the
+# 10-business-day promise (mb19: weekly batching replaced the hourly removal-list check and decoys). The build itself
+# (site + map data + the Pages artifact) is the reusable map-data.yml; it reads the removal list fresh every run and fails
+# closed (no names file) if it can't. Upload and deploy are separate jobs: with both in one job, deploy-pages sometimes
 # looked for the artifact before GitHub had registered it ("No artifacts named github-pages").
 name: Deploy to GitHub Pages
 
@@ -19,7 +21,7 @@ on:
         type: boolean
         default: false
   schedule:
-    - cron: "23 * * * *"   # hourly: pick up owner-name removals (builds only if the list changed)
+    - cron: "7 12 * * 1"   # weekly, Monday 12:07 UTC = 06:07 CST (07:07 CDT): the weekly map update with removals
 
 # Least privilege per job (SecOps S8): only deploy can write Pages; id-token only where OIDC is used.
 permissions:
@@ -30,61 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # Cheap check: has the removal list (S3 ETag) changed since the last deploy? Scheduled runs build only then;
-  # pushes and manual runs always build. No environment: (the AWS role trusts only ref:refs/heads/main).
-  # Secrets, not variables, so the account ID is masked in the public log. Counts and yes/no only in the log.
-  removals:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write   # OIDC token for the read-only removals role
-    env:
-      ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
-    outputs:
-      build: ${{ steps.decide.outputs.build }}
-    steps:
-      - if: env.ROLE != ''
-        # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
-        continue-on-error: true
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.REMOVALS_ROLE_ARN }}
-          aws-region: us-east-1
-          mask-aws-account-id: true
-          retry-max-attempts: 2
-      - id: head
-        if: env.ROLE != ''
-        env:
-          B: ${{ secrets.REMOVALS_BUCKET }}
-        run: |
-          e=$(aws s3api head-object --bucket "$B" --key suppressions.json --query ETag --output text 2>/dev/null) || e=""
-          k=""
-          [ -n "$e" ] && k=$(printf '%s' "$B$e" | sha256sum | cut -c1-32)
-          echo "key=$k" >> "$GITHUB_OUTPUT"
-      # The marker is only "this list version was deployed" (no list content); saved by the mark job.
-      - id: seen
-        if: steps.head.outputs.key != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .removals-seen
-          key: removals-seen-${{ steps.head.outputs.key }}
-          lookup-only: true
-      - id: decide
-        env:
-          EVENT: ${{ github.event_name }}
-          KEY: ${{ steps.head.outputs.key }}
-          HIT: ${{ steps.seen.outputs.cache-hit }}
-        run: |
-          if [ "$EVENT" != "schedule" ]; then b=true
-          elif [ -z "$KEY" ]; then b=false
-          elif [ "$HIT" = "true" ]; then b=false
-          else b=true; fi
-          echo "build=$b" | tee -a "$GITHUB_OUTPUT"
-
   upload:
-    needs: removals
-    if: needs.removals.outputs.build == 'true'
     permissions:
       contents: read
       id-token: write   # passed to map-data.yml's build job (removals role)
@@ -109,22 +57,6 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
-
-  # Remember the removal list version only after a successful deploy with working map data (while the map build
-  # fails, the next hourly run tries again).
-  mark:
-    needs: [upload, deploy]
-    if: needs.upload.outputs.removals_key != '' && needs.upload.outputs.map_status == 'ok'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      - run: echo ok > .removals-seen
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .removals-seen
-          key: removals-seen-${{ needs.upload.outputs.removals_key }}
 
   # Names dry run (manual input names_dry_run): the run goes red if the names file that NAMES_LIVE=true would publish
   # failed a privacy check. Needs only upload, so it never holds back the deploy (which publishes no names file).

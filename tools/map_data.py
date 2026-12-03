@@ -10,8 +10,7 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   base-<fips>.pmtiles        Protomaps basemap extract (pinned build date), county bbox + ~3 km, z0-15
   overlays-<fips>.pmtiles    layers parcel (pid = STATEID, cls = land class from AUXCLASS), dnr, cfl, bcpl, fed, vpa,
                              dmu, mfl (open MFL/FCL points; never OWNER_TEXT)
-  ids-<fips>.json            STATEIDs that show an owner name after removals (public; the removals service picks decoys
-                             from it), always published
+  ids-<fips>.json            STATEIDs that show an owner name after removals (public), always published
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
                              merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
@@ -19,8 +18,8 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
 Hours are never blocked by the map: this script exits 0 whenever it can and writes map_status to $GITHUB_OUTPUT
 (pages.yml opens / updates / closes the "Map data build failing" issue from it).
 Removals fail closed for the NAMES LAYER ONLY: an entry for a built county that matches no parcel, an entry whose parcel
-is in a built county under another county name, a malformed list, pending decoys for a county whose names are live, or no
-readable list while NAMES_LIVE is true -> no names file at all (every parcel "Private"), the last good ids file, the rest
+is in a built county under another county name, a malformed list, any pending decoy set (decoys are off since mb19, so
+there should be none; one appearing means the removals service changed), or no readable list while NAMES_LIVE is true -> no names file at all (every parcel "Private"), the last good ids file, the rest
 fresh; status "names-withheld". Never a stale names file after such a failure.
 A source / network / tool failure (V12, DNR, Protomaps, tippecanoe, ...) -> the last good map data is fetched back from
 the live site (LIVE; every file checked against the deployed manifest's sha256) and republished: status "restored", or
@@ -162,8 +161,8 @@ def plan(rows, county, supp, names_live):
             hidden.add(sid)   # keyed by STATEID, so every row with that ID is hidden
         elif sid in by_id:
             raise Fail("removal list: an entry names another county for a parcel of a built county")
-    if names_live and county in pending:
-        raise Fail("removal list: decoys not picked yet (pending_noise) for a county whose names are live")
+    if pending:   # decoys are off (owner, Dec 2 2026; mb19): any pending set means something changed upstream
+        raise Fail("removal list: has pending decoy sets (pending_noise), but decoys are off and there should be none")
     names = {k: v for k, v in named.items() if k not in hidden}
     stats = {"rows": rows_n, "no_id": no_id, "ids": len(by_id), "dup_ids": len(dups), "named": len(named), "entries": len(entries),
              "matched": len(hidden), "pending_sets": len(pending), "shown": len(names)}
@@ -202,8 +201,8 @@ def verify_names(b, rows, county, supp):
             by_id.setdefault(sid, []).append(own)
     hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", [])
               if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
-    if any(isinstance(p, dict) and str(p.get("county", "")).strip().upper() == county for p in supp.get("pending_noise", [])):
-        raise Fail("names check: decoys not picked yet (pending_noise) for this county")
+    if supp.get("pending_noise"):
+        raise Fail("names check: the removal list has pending decoy sets, but decoys are off (mb19)")
     for k, v in o.items():
         if k not in by_id:
             raise Fail("names check: an entry isn't a parcel ID of this county")
@@ -934,7 +933,8 @@ def restore(url, out, names_key, fetch=None):
 
 def last_ids(url, fips, fetch=None):
     """(name, bytes) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
-    public list says nothing new, while a fresh one could reveal a removal before its decoys exist."""
+    public list says nothing new, while a fresh one could reveal a removal the withheld names layer hasn't been
+    checked against."""
     try:
         m, _ = last_good(url, fetch)
         c = next((c for c in m["counties"] if c.get("fips") == fips and c.get("ids")), None)

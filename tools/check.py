@@ -666,16 +666,22 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"removals", "upload", "deploy", "mark", "map-alert", "names-dry-run"} and set(mj) == {"build"},
-      f"pages.yml jobs should be removals/upload/deploy/mark/map-alert/names-dry-run and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"upload", "deploy", "map-alert", "names-dry-run"} and set(mj) == {"build"},
+      f"pages.yml jobs should be upload/deploy/map-alert/names-dry-run and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+# mb19 (owner, Dec 2 2026): removals go out in a weekly rebuild (Mondays ~06:00 Chicago) plus manual runs, not an hourly
+# removal-list check. Every scheduled run builds (no skip gate); map_data.py still fails closed without the list.
+_cron = re.findall(r'^\s+- cron: "([^"]+)"', pages_yml, re.M)
+check(_cron == ["7 12 * * 1"] and "workflow_dispatch:" in pages_yml and "\n  push:\n    branches: [main]" in pages_yml
+      and "needs: removals" not in pages_yml and "removals-seen" not in pages_yml and "if:" not in pj["upload"],
+      f"pages.yml: one weekly schedule (Monday 12:07 UTC = ~06:00 Chicago) + push + manual, every run builds (mb19), got {_cron}")
 for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
     check(("pages: write" in j) == (name == "deploy"), f"pages.yml/map-data.yml: only the deploy job gets pages: write ({name})")
     check(bool(re.search(r"^\s+environment:", j, re.M)) == (name == "deploy"),
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
     check("permissions:" in j, f"{name}: set permissions per job")
     if "id-token: write" in j:
-        check(name in ("deploy", "removals", "upload", "map-data build"), f"{name}: no id-token: write needed here")
-check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and "id-token" not in pj["mark"],
+        check(name in ("deploy", "upload", "map-data build"), f"{name}: no id-token: write needed here")
+check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and "id-token" not in pj["map-alert"],
       "pages.yml: id-token only for deploy-pages and the removals OIDC read")
 check("uses: ./.github/workflows/map-data.yml" in pj["upload"] and "secrets: inherit" not in pages_yml,
       "pages.yml: upload calls map-data.yml and passes only the two removals secrets")
@@ -715,8 +721,8 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     for m in re.finditer(r"uses: actions/(cache[\w/]*|upload-artifact)@.*\n(?:\s+(?!path:).*\n)*?\s+path:\s*(.*)", y):
         path = m.group(2).strip()
         if m.group(1).startswith("cache"):
-            check(re.search(r"map-cache/(base|dnr)$|^\.removals-seen$", path),
-                  f"{wf.name}: cache only the basemap / DNR layers / the removals marker, not {path}")
+            check(re.search(r"map-cache/(base|dnr)$", path),
+                  f"{wf.name}: cache only the basemap / DNR layers, not {path}")
         elif wf.name in ("pages.yml", "map-data.yml"):
             check(path == "${{ runner.temp }}/artifact.tar", f"{wf.name}: upload no artifact except the Pages one")
     if wf.name not in ("pages.yml", "map-data.yml"):
@@ -729,10 +735,10 @@ check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_y
       "map-data.yml: the removal list lives only in $RUNNER_TEMP and is deleted at the end (if: always())")
 check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
-      and "mask-aws-account-id: true" in map_yml and "mask-aws-account-id: true" in pages_yml,
+      and "mask-aws-account-id: true" in map_yml and "aws-actions/" not in pages_yml,
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
 check(all(len(re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@", y)) == 1
-          and y.count("aws-actions/configure-aws-credentials@") == 1 for y in (map_yml, pages_yml)),
+          and y.count("aws-actions/configure-aws-credentials@") == 1 for y in (map_yml,)),
       "an AWS/OIDC hiccup must not stop the site deploy: configure-aws-credentials is continue-on-error (map_data.py "
       "still fails without the list when NAMES_LIVE is true)")
 check(re.search(r"PMTILES_SHA256: [0-9a-f]{64}", map_yml) and "sha256sum -c" in map_yml
@@ -770,8 +776,12 @@ check(not isinstance(_r, str) and sorted(_r[0]) == ["FAKE01", "FAKE04"] and _r[1
       "map_data.plan: a removed STATEID must hide every row with it; disagreeing duplicate rows show no name")
 check(isinstance(_plan(_s([("FAKE99", "JACKSON")])), str), "map_data.plan: an unmatched removal must fail the build")
 check(isinstance(_plan(_s([("FAKE01", "ADAMS")])), str), "map_data.plan: a removal naming the wrong county must fail")
-check(isinstance(_plan(_s([], ["JACKSON"]), live=True), str) and not isinstance(_plan(_s([], ["JACKSON"])), str),
-      "map_data.plan: pending decoys fail the build when that county's names are live (and only then)")
+# mb19: decoys are off (owner, Dec 2 2026). An empty pending_noise is a no-op; any pending set, for any county, names
+# live or not, fails the names layer (so it shows up in the "Map data build failing" issue).
+check(isinstance(_plan(_s([], ["JACKSON"]), live=True), str) and isinstance(_plan(_s([], ["JACKSON"])), str)
+      and isinstance(_plan(_s([], ["ADAMS"]), live=True), str) and not isinstance(_plan(_s([]), live=True), str)
+      and not isinstance(_plan({"version": 1, "parcels": []}, live=True), str),
+      "map_data.plan: any pending decoy set fails the names layer (decoys are off, mb19); none is a no-op")
 check(isinstance(_plan(None, live=True), str) and not isinstance(_plan(None), str),
       "map_data.plan: an unreadable removal list is fatal when NAMES_LIVE is true")
 check(isinstance(_plan({"version": 2, "parcels": []}), str) and isinstance(_plan(_s([(" ", "JACKSON")])), str),
@@ -794,8 +804,6 @@ check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and "gh issue close" in pj["map-alert"],
       "pages.yml: map-alert opens one 'Map data build failing' issue (edit, don't duplicate), closes it when the map "
       "builds again, and is the only job with issues: write")
-check("needs.upload.outputs.map_status == 'ok'" in pj["mark"],
-      "pages.yml: mark the removal list version only when the map data built normally (failing runs retry)")
 _mstep = map_yml.split("- name: Map data (counts only)", 1)[-1].split("- name:", 1)[0]
 check("id: map" in _mstep and "|| {" in _mstep and "rm -rf dist/map/data" in _mstep and "map_status=error" in _mstep
       and "continue-on-error" not in _mstep and '--simulate "$SIMULATE"' in _mstep and "SIMULATE: ${{ inputs.simulate }}" in _mstep
@@ -975,7 +983,8 @@ for _bad, _why in (
         ({k: v for k, v in _nv.items() if k != "FAKE04"}, "a named parcel left out")):
     check(isinstance(_vn(_bad), str), f"map_data.verify_names: must fail on {_why}")
 check(isinstance(_vn(raw=json.dumps(_nv, indent=1).encode()), str) and isinstance(_vn(raw=b"[1]"), str)
-      and isinstance(_vn(supp=None), str) and isinstance(_vn(supp=_s([("FAKE01", "JACKSON")], ["JACKSON"])), str),
+      and isinstance(_vn(supp=None), str) and isinstance(_vn(supp=_s([("FAKE01", "JACKSON")], ["JACKSON"])), str)
+      and isinstance(_vn(supp=_s([("FAKE01", "JACKSON")], ["ADAMS"])), str),
       "map_data.verify_names: must fail on a non-canonical file, a non-object, no removal list, or pending decoys")
 check(map_data.verify_names(map_data.names_bytes({"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]}), _rows, "JACKSON",
                             _s([("FAKE01", "JACKSON"), ("ZZZ9", "ADAMS")]))["hidden"] == 1,
@@ -1003,7 +1012,7 @@ check(_b[0].splitlines() == ["map_status=ok", "names_dry_run=pass"] and not any(
       and _b[2]["counties"][0]["names"] is None and (_b[3] / "ids-053.json").read_bytes() == b'["FAKE02","FAKE04"]',
       "map_data.main: the names dry run publishes no names file (manifest names null) and reports pass")
 _b = _fake_build(_s([], ["JACKSON"]), False, _fake_site(), dry=True)
-check(_b[0].splitlines() == ["map_status=ok", "names_dry_run=fail"] and not any(n.startswith("names-") for n in _b[1]),
+check(_b[0].splitlines() == ["map_status=names-withheld", "names_dry_run=fail"] and not any(n.startswith("names-") for n in _b[1]),
       "map_data.main: a names dry run that fails a check reports fail and still deploys the map without names")
 _b = _fake_build(_s([]), False, _fake_site(), simulate="source", dry=True)
 check(_b[0].splitlines() == ["map_status=restored", "names_dry_run=fail"],
@@ -1304,6 +1313,13 @@ check(bool(_pz) and int(_pz.group(1)) == map_data.PARCEL_ZOOMS[0] and "minZoom:7
       "map page: parcel lines from the tiles' parcel min zoom, minZoom 7.5, area line drawn, night zoom control, toggles without isStyleLoaded (QA M1-M5, M7)")
 check("For landowners" in _pv and "10 business days" in _pv and "90 days" in _pv and _rm_addr in _pv and "proof" in _pv,
       "privacy.html: For landowners (where names come from, removal, 10 business days, email kept 90 days, no proof)")
+# mb19 disclosure (owner, Dec 2 2026): the same plain words on the map's removal fallback and in privacy.html.
+_disc = ("Removing your name from our map doesn’t remove it from county records. "
+         "Someone comparing the two could notice the difference.")
+_wk = "Removals take effect in our weekly map update, within 10 business days."
+check(_disc in _pv and _wk in _pv and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
+      and "${esc(pid)}. ${REMOVAL_NOTE}</p>" in mp_src,
+      "map page + privacy.html: removal fallback says weekly update within 10 business days and that county records keep the name (mb19)")
 
 # m43 mini-map fixes. Q2: no USPS short names as town names (they're folded into the full name's row as search
 # aliases, PLACES[i][5]), no town twice in a county, and town search reads the aliases.

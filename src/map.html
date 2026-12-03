@@ -318,6 +318,9 @@ function show(lat,lng,why){
 // every open and a changed file is downloaded again; a copy not confirmed by a fresh manifest within NAME_DAYS is not shown.
 // No search by owner name, ever: NAMES is only read one parcel at a time, by ownerOf.
 const REMOVAL_EMAIL='removals@wishootinghours.com';
+// mb19 disclosure (owner, Dec 2 2026; same words in privacy.html "For landowners"): removals are batched weekly, and a
+// removed name is still in the county's records.
+const REMOVAL_NOTE='Removals take effect in our weekly map update, within 10 business days. Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference.';
 const NAME_DAYS=30;
 let NAMES=null,COUNTY='',ASOF={};
 async function loadNames(db,m,c){NAMES=null;refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}
@@ -365,7 +368,7 @@ function ownerHtml(pid,cls){const pub=publicOwner(cls),pk=pidKind(pid);
   if(pk)return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
-    `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}.</p>`):'')}
+    `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}. ${REMOVAL_NOTE}</p>`):'')}
 const outsideHtml=()=>`<h3>Land here</h3><div class="lc"><p><b>Outside the ${esc(COUNTY)} County pilot: no land data here. Check the DNR's maps.</b></p><p class="sub">${PAL}</p></div>`;
 // Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.
 function removalHref(pid,county){return 'mailto:'+REMOVAL_EMAIL+'?subject='+encodeURIComponent(`Name removal request: parcel ${pid}`)+
