@@ -1055,6 +1055,10 @@ pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
 check(lock.get("packages", {}).get("", {}).get("dependencies") == pkg.get("dependencies")
       and all("integrity" in v for k, v in lock["packages"].items() if k),
       "app/package-lock.json is out of date with app/package.json: run npm-lock.yml and commit its lockfile")
+# S18: tar < 8.0.2 (via @capacitor/cli) carries the Dependabot alerts; package.json overrides it.
+_tars = [v.get("version", "") for k, v in lock.get("packages", {}).items() if k == "node_modules/tar" or k.endswith("/node_modules/tar")]
+check(_tars and all(tuple(int(x) for x in re.findall(r"\d+", t)[:3]) >= (8, 0, 2) for t in _tars),
+      "app/package-lock.json: every locked tar must be >= 8.0.2 (keep the overrides entry in app/package.json)")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     check("npm ci --ignore-scripts" in y and "npm install" not in y,
           f"{name}: install with npm ci --ignore-scripts from app/package-lock.json, never npm install")
