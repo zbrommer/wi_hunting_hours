@@ -58,6 +58,64 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4.0.5
 
+  # Dual publish until the DNS cutover (card H4): the same validated map data also goes to the wi-site S3 bucket behind
+  # CloudFront, through tools/mapdata_s3.py only (guard() re-run, manifest last with no-store, then every unlisted object
+  # under site/map/data/ deleted: with NAMES_LIVE not true that removes every names-* / own-* file, even when this run
+  # built no map data). The wi-site-mapdata role trusts only the plain refs/heads/main OIDC subject: no environment:.
+  # Skips green until the MAPDATA_ROLE_ARN / SITE_BUCKET / SITE_DISTRIBUTION_ID secrets exist. Never blocks Pages.
+  map-s3:
+    needs: upload
+    if: always() && needs.upload.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the wi-site-mapdata role (no environment: here, see above)
+    env:
+      ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
+      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      STATUS: ${{ needs.upload.outputs.map_status }}
+      NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+    steps:
+      - name: Secrets present?
+        id: gate
+        run: |
+          if [ -n "$ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -n "$SITE_DISTRIBUTION_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Map data S3 publish skipped: the MAPDATA_ROLE_ARN, SITE_BUCKET and SITE_DISTRIBUTION_ID secrets aren't set. GitHub Pages still gets the map data."
+          fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/pages
+      - if: steps.gate.outputs.ready == 'true'
+        name: Unpack map data only
+        run: |
+          mkdir -p "$RUNNER_TEMP/site"
+          tar -C "$RUNNER_TEMP/site" -xf "$RUNNER_TEMP/pages/artifact.tar" ./map/data 2>/dev/null || echo "no map data in this run's artifact"
+          rm -f "$RUNNER_TEMP/pages/artifact.tar"
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Publish map data to S3 + invalidate (counts only)
+        run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/site/map/data" --status "$STATUS" --names-live "${NAMES_LIVE:-false}"
+      - name: Delete the unpacked map data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/site" "$RUNNER_TEMP/pages"
+
   # Names dry run (manual input names_dry_run): the run goes red if the names file that NAMES_LIVE=true would publish
   # failed a privacy check. Needs only upload, so it never holds back the deploy (which publishes no names file).
   names-dry-run:

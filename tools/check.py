@@ -666,8 +666,8 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"upload", "deploy", "map-alert", "names-dry-run"} and set(mj) == {"build"},
-      f"pages.yml jobs should be upload/deploy/map-alert/names-dry-run and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"upload", "deploy", "map-alert", "names-dry-run", "map-s3"} and set(mj) == {"build"},
+      f"pages.yml jobs should be upload/deploy/map-alert/names-dry-run/map-s3 and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
 # mb19 (owner, Dec 2 2026): removals go out in a weekly rebuild (Mondays ~06:00 Chicago) plus manual runs, not an hourly
 # removal-list check. Every scheduled run builds (no skip gate); map_data.py still fails closed without the list.
 _cron = re.findall(r'^\s+- cron: "([^"]+)"', pages_yml, re.M)
@@ -680,7 +680,7 @@ for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
     check("permissions:" in j, f"{name}: set permissions per job")
     if "id-token: write" in j:
-        check(name in ("deploy", "upload", "map-data build"), f"{name}: no id-token: write needed here")
+        check(name in ("deploy", "upload", "map-data build", "map-s3"), f"{name}: no id-token: write needed here")
 check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and "id-token" not in pj["map-alert"],
       "pages.yml: id-token only for deploy-pages and the removals OIDC read")
 check("uses: ./.github/workflows/map-data.yml" in pj["upload"] and "secrets: inherit" not in pages_yml,
@@ -735,7 +735,8 @@ check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_y
       "map-data.yml: the removal list lives only in $RUNNER_TEMP and is deleted at the end (if: always())")
 check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
-      and "mask-aws-account-id: true" in map_yml and "aws-actions/" not in pages_yml,
+      and "mask-aws-account-id: true" in map_yml
+      and all("aws-actions/" not in j for k, j in pj.items() if k != "map-s3") and "REMOVALS_" not in pj["map-s3"],
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
 check(all(len(re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@", y)) == 1
           and y.count("aws-actions/configure-aws-credentials@") == 1 for y in (map_yml,)),
@@ -2371,6 +2372,169 @@ const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
 check_mbc1_client()
 
 
+def check_mapdata_s3():
+    """H4: pages.yml job map-s3 publishes the validated map data to S3 through tools/mapdata_s3.py (dual publish with
+    Pages). Upload / delete plan, kill switch and fail-closed paths on a fake aws CLI. Its own function (parallel branches)."""
+    import contextlib, io, types
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mapdata_s3 as ms
+    py = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    j = jobs_of(py)["map-s3"]
+    check("needs: upload" in j and "id-token: write" in j and not re.search(r"^\s+environment:", j, re.M)
+          and not re.search(r"^\s+[\w-]+: write", j.replace("id-token: write", ""), re.M),
+          "pages.yml map-s3: needs upload, only id-token: write, no environment: (the role trusts the plain main subject)")
+    check("role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in j and "ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}" in j
+          and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in j and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in j
+          and "mask-aws-account-id: true" in j and "NAMES_LIVE: ${{ vars.NAMES_LIVE }}" in j
+          and "STATUS: ${{ needs.upload.outputs.map_status }}" in j and "vars.SITE" not in py and "vars.MAPDATA" not in py,
+          "pages.yml map-s3: role, bucket and distribution from Actions secrets (masked), NAMES_LIVE from the variable")
+    steps = re.split(r"\n      - ", j.split("steps:", 1)[1])[1:]
+    check(steps and "id: gate" in steps[0] and "::notice::" in steps[0] and "ready=false" in steps[0]
+          and all(st.startswith("if: steps.gate.outputs.ready == 'true'") for st in steps[1:-1])
+          and "if: always()" in steps[-1] and "rm -rf" in steps[-1],
+          "pages.yml map-s3: skips green while the secrets are missing; every step gated; unpacked data deleted at the end")
+    check("python3 tools/mapdata_s3.py" in j and "name: github-pages" in j and "upload-artifact" not in j
+          and not re.search(r"aws s3 |--recursive|--content-type|cat |jq ", j),
+          "pages.yml map-s3: reads the Pages artifact and uploads only through tools/mapdata_s3.py")
+    for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
+        if wf.name != "pages.yml":
+            check("MAPDATA_ROLE_ARN" not in wf.read_text(encoding="utf-8"), f"{wf.name}: only pages.yml map-s3 uses the map-data role")
+    # Cache headers: manifest no-store; names / own 10-minute edge window; ids short; un-hashed archives revalidate.
+    R = ms.rule_for
+    check(R("manifest.json") == ("application/json", "no-store")
+          and R("names-053-0123456789ab.json")[1] == "public, max-age=0, s-maxage=600"
+          and R("own-053.pmtiles") == ("application/octet-stream", "public, max-age=0, s-maxage=600")
+          and R("ids-053.json")[1] == "public, max-age=0, s-maxage=300"
+          and "immutable" not in R("base-053.pmtiles")[1] and "immutable" not in R("overlays-053.pmtiles")[1]
+          and "immutable" in R("base-wi-0123456789ab.pmtiles")[1],
+          "mapdata_s3.RULES: manifest no-store, names/own s-maxage 600, ids 300, only content-hashed archives immutable")
+    try:
+        R("evil.html")
+        check(False, "mapdata_s3: an unknown file name must stop the publish")
+    except ms.Fail:
+        pass
+    # plan(): normal publish
+    L = {"manifest.json": ("m2", 10), "base-053.pmtiles": ("b1", 5), "overlays-053.pmtiles": ("o2", 6),
+         "ids-053.json": ("i2", 3), "names-053-aaaaaaaaaaaa.json": ("n2", 4), "own-053.pmtiles": ("w1", 7)}
+    Rm = {"manifest.json": ("m1", 10), "base-053.pmtiles": ("b1", 5), "overlays-053.pmtiles": ("o1", 6),
+          "ids-053.json": ("i1", 3), "names-053-bbbbbbbbbbbb.json": ("n1", 4), "own-053.pmtiles": ("w1", 7),
+          "base-081.pmtiles": ("x", 1)}
+    p = ms.plan(L, Rm, True)
+    check(p["upload"] == ["ids-053.json", "names-053-aaaaaaaaaaaa.json", "overlays-053.pmtiles", "manifest.json"]
+          and p["delete"] == ["base-081.pmtiles", "names-053-bbbbbbbbbbbb.json"] and not p["scrub"]
+          and p["invalidate"] == ["/map/data/base-081.pmtiles", "/map/data/ids-053.json", "/map/data/manifest.json",
+                                  "/map/data/names-*", "/map/data/overlays-053.pmtiles"],
+          f"mapdata_s3.plan: changed files then manifest last, unlisted (old names, dropped county) deleted + invalidated; got {p}")
+    # Kill switch: NAMES_LIVE false -> the manifest lists no names / own -> every one on S3 is deleted and invalidated.
+    L2 = {k: v for k, v in L.items() if not k.startswith(("names-", "own-"))}
+    p = ms.plan(L2, Rm, False)
+    check({"names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"} <= set(p["delete"]) and p["upload"][-1] == "manifest.json"
+          and {"/map/data/names-*", "/map/data/own-*", "/map/data/manifest.json"} <= set(p["invalidate"]),
+          f"mapdata_s3.plan kill switch: names off deletes every names-* / own-* object and invalidates them; got {p}")
+    for bad in (L, {**L2, "own-053.pmtiles": ("w", 1)}):
+        try:
+            ms.plan(bad, Rm, False)
+            check(False, "mapdata_s3.plan: a names / own file while NAMES_LIVE is not true must stop the publish")
+        except ms.Fail:
+            pass
+    # No map data this run (error / none): keep the last good copy; with names off still delete names / own + scrub.
+    p = ms.plan(None, Rm, True)
+    check(p == {"upload": [], "delete": [], "scrub": False, "invalidate": []},
+          f"mapdata_s3.plan: no map data and names live -> S3 untouched (last good kept); got {p}")
+    p = ms.plan(None, Rm, False)
+    check(p["upload"] == [] and p["delete"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"] and p["scrub"]
+          and p["invalidate"] == ["/map/data/manifest.json", "/map/data/names-*", "/map/data/own-*"],
+          f"mapdata_s3.plan: no map data and names off -> delete only names / own, scrub the manifest; got {p}")
+    sm = ms.scrub_manifest({"version": 2, "own": None, "counties": [{"fips": "053", "names": "names-053-bbbbbbbbbbbb.json",
+                            "own": "own-053.pmtiles", "removals": "k", "base": "base-053.pmtiles"}],
+                            "files": {"names-053-bbbbbbbbbbbb.json": {}, "own-053.pmtiles": {}, "base-053.pmtiles": {}}})
+    check(sm["counties"][0]["names"] is None and sm["counties"][0]["own"] is None and "removals" not in sm["counties"][0]
+          and list(sm["files"]) == ["base-053.pmtiles"], f"mapdata_s3.scrub_manifest: names / own nulled and dropped; got {sm}")
+    # A fake publish against a fake aws CLI: order, guard re-run, fail-closed deletes, nothing secret in the log.
+    with tempfile.TemporaryDirectory() as tmp:
+        dd = Path(tmp) / "data"
+        dd.mkdir()
+        body = {"base-053.pmtiles": b"base", "overlays-053.pmtiles": b"over", "ids-053.json": b"[]"}
+        for n, b in body.items():
+            (dd / n).write_bytes(b)
+        man = {"version": 2, "files": {n: {"bytes": len(b), "sha256": _hl.sha256(b).hexdigest()} for n, b in body.items()}}
+        (dd / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
+        md5 = lambda b: _hl.md5(b).hexdigest()
+        listing = {"Contents": [{"Key": "site/map/data/base-053.pmtiles", "ETag": '"%s"' % md5(b"base"), "Size": 4},
+                                {"Key": "site/map/data/names-053-bbbbbbbbbbbb.json", "ETag": '"x"', "Size": 9},
+                                {"Key": "site/map/data/own-053.pmtiles", "ETag": '"y"', "Size": 9},
+                                {"Key": "site/map/data/manifest.json", "ETag": '"z"', "Size": 9}]}
+        calls = []
+
+        def fake(err=None):
+            def run(cmd):
+                calls.append(cmd)
+                if err and cmd[2] == err:
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied) on wi-site-123456789012 E2SECRETDIST")
+                if cmd[2] == "list-objects-v2":
+                    return types.SimpleNamespace(returncode=0, stdout=json.dumps(listing), stderr="")
+                if cmd[2] == "get-object":
+                    Path(cmd[-1]).write_text(json.dumps({"counties": [{"names": "names-053-bbbbbbbbbbbb.json"}],
+                                                         "files": {"names-053-bbbbbbbbbbbb.json": {}}}), encoding="utf-8")
+                return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return run
+        key = lambda c: c[c.index("--key") + 1].rsplit("/", 1)[-1] if "--key" in c else ""
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ms.publish(str(dd), "names-withheld", False, "wi-site-123456789012", "E2SECRETDIST", run=fake())
+        ops = [(c[2], key(c)) for c in calls]
+        check(ops == [("list-objects-v2", ""), ("put-object", "ids-053.json"), ("put-object", "overlays-053.pmtiles"),
+                      ("put-object", "manifest.json"), ("delete-object", "names-053-bbbbbbbbbbbb.json"),
+                      ("delete-object", "own-053.pmtiles"), ("create-invalidation", "")]
+              and all(c[c.index("--key") + 1].startswith("site/map/data/") for c in calls if "--key" in c),
+              f"mapdata_s3.publish: list, changed files, manifest last, then the kill-switch deletes, one invalidation; got {ops}")
+        mput = next(c for c in calls if key(c) == "manifest.json")
+        check(mput[mput.index("--cache-control") + 1] == "no-store", "mapdata_s3: manifest.json uploaded with no-store")
+        check("123456789012" not in out.getvalue() and "E2SECRETDIST" not in out.getvalue() and "bbbbbbbbbbbb" not in out.getvalue(),
+              "mapdata_s3: the log never names the bucket, distribution or a file hash")
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(dd), "error", True, "b", "d", run=fake())
+        check([c[2] for c in calls] == ["list-objects-v2"], "mapdata_s3: status error + names live -> S3 untouched (last good kept)")
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(Path(tmp) / "missing"), "none", False, "b", "d", run=fake())
+        ops = [(c[2], key(c)) for c in calls]
+        check(ops == [("list-objects-v2", ""), ("get-object", "manifest.json"), ("put-object", "manifest.json"),
+                      ("delete-object", "names-053-bbbbbbbbbbbb.json"), ("delete-object", "own-053.pmtiles"),
+                      ("create-invalidation", "")],
+              f"mapdata_s3: no map data + names off -> manifest scrubbed, names / own deleted, invalidated; got {ops}")
+        calls.clear()
+        # guard() failure (a names file while names are off) still removes names / own from S3, then stops.
+        (dd / "names-053-cccccccccccc.json").write_bytes(b"{}")
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(dd), "ok", False, "b", "d", run=fake())
+            check(False, "mapdata_s3: a names file while NAMES_LIVE is not true must stop the publish")
+        except ms.Fail:
+            check(("delete-object", "names-053-bbbbbbbbbbbb.json") in [(c[2], key(c)) for c in calls]
+                  and not any(c[2] == "put-object" and "cccccccccccc" in key(c) for c in calls),
+                  "mapdata_s3: a folder that fails guard() uploads nothing and still deletes names / own (names off)")
+        (dd / "names-053-cccccccccccc.json").unlink()
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(dd), "ok", False, "wi-site-123456789012", "E2SECRETDIST", run=fake(err="put-object"))
+            check(False, "mapdata_s3: a failed upload must stop the publish")
+        except ms.Fail as e:
+            check("123456789012" not in str(e) and "AccessDenied" in str(e)
+                  and [key(c) for c in calls if c[2] == "delete-object"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"]
+                  and "create-invalidation" not in [c[2] for c in calls] and "manifest.json" not in [key(c) for c in calls if c[2] == "put-object"],
+                  "mapdata_s3: a failed upload stops before the manifest, reports only the error code, still deletes names / own")
+        (dd / "ids-053.json").write_bytes(b"[1]")
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(dd), "ok", True, "b", "d", run=fake())
+            check(False, "mapdata_s3: a file that doesn't match its manifest entry must stop the publish")
+        except ms.Fail:
+            pass
+
+
 def check_site_deploy():
     """H2 (S3 + CloudFront hosting): site.yml, tools/site_deploy.py, src/404.html and the response-header values.
     Its own function so parallel branches rebase cleanly."""
@@ -2537,6 +2701,7 @@ def check_site_deploy():
 
 
 check_site_deploy()
+check_mapdata_s3()
 
 
 if fails:
