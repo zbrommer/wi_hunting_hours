@@ -98,8 +98,11 @@ on:
       names_stage:
         description: Names API staging (NA4) - off, unconfigured, misconfigured, not-run, failure, staged or nothing.
         value: ${{ jobs.assemble.outputs.names_result }}
+      names_missing:
+        description: Names API (NA4) - how many NAMES_COUNTIES counties got no shards this run ("" or 0 = none missing).
+        value: ${{ jobs.assemble.outputs.names_missing }}
       names_switch:
-        description: Names API switch (NA4) - misconfigured, skipped, or off/flip/nothing-<step outcome>.
+        description: Names API switch (NA4) - misconfigured, skipped, flip-cleanup, or off/flip/nothing-<step outcome>.
         value: ${{ jobs.names-publish.outputs.result }}
 
 permissions:
@@ -298,6 +301,7 @@ jobs:
       names_counties: ${{ steps.nstage.outputs.counties }}
       names_files: ${{ steps.nstage.outputs.files }}
       names_result: ${{ steps.nresult.outputs.names_stage }}
+      names_missing: ${{ steps.map.outputs.names_missing }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -556,7 +560,8 @@ jobs:
           MODE: ${{ steps.mode.outputs.mode }}
         run: python3 tools/names_publish.py "--$MODE"
       # For pages.yml map-alert (output names_switch): misconfigured, error / off-error (checkout or credentials failed;
-      # off-error = with names off, so the kill switch didn't run), skipped, or <off|flip|nothing>-<outcome>.
+      # off-error = with names off, so the kill switch didn't run), skipped, flip-cleanup (control was switched to this
+      # run, then re-reading it or deleting older runs failed), or <off|flip|nothing>-<outcome>.
       - name: Names API switch result
         id: res
         if: always()
@@ -565,12 +570,14 @@ jobs:
           READY: ${{ steps.gate.outputs.ready }}
           MODE: ${{ steps.mode.outputs.mode }}
           SW: ${{ steps.sw.outcome }}
+          SWITCHED: ${{ steps.sw.outputs.switched }}
         run: |
           if [ "$GATEO" = "failure" ]; then r=misconfigured
           elif [ "$READY" = "true" ] && [ -z "$MODE" ] && [ "${NAMES_LIVE:-false}" != "true" ]; then r=off-error
           elif [ "$READY" = "true" ] && [ -z "$MODE" ]; then r=error
           elif [ -z "$MODE" ]; then r=skipped
           elif [ "$MODE" = "nothing" ]; then r=nothing-success
+          elif [ "$MODE" = "flip" ] && [ "$SW" = "failure" ] && [ "$SWITCHED" = "true" ]; then r=flip-cleanup
           else r="$MODE-${SW:-skipped}"; fi
           echo "result=$r" >> "$GITHUB_OUTPUT"
           echo "names API switch: $r"

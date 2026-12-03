@@ -24,7 +24,8 @@ on:
   schedule:
     - cron: "7 12 * * 1"   # weekly, Monday 12:07 UTC = 06:07 CST (07:07 CDT): the weekly map update with removals
 
-# Least privilege per job (SecOps S8): id-token only where OIDC is used; issues: write only in map-alert.
+# Least privilege per job (SecOps S8): id-token only where OIDC is used; issues: write only in the alert jobs (map-alert,
+# names-off-alert).
 permissions:
   contents: read
 
@@ -136,17 +137,59 @@ jobs:
           echo "names dry run: ${RESULT:-no result}"
           [ "$RESULT" = "pass" ] || { echo "::error::names dry run failed: see the map / county logs (counts only)"; exit 1; }
 
+  # Names API kill switch alert (NA4): needs only names-off, so it reports within minutes of the kill switch, never
+  # behind a map build (map-alert waits for the map job, which can queue up to ~150 min in the pages group). Its own
+  # deduped issue "Names API kill switch failing" (status words only), opened or edited when names-off failed or was
+  # cancelled, closed by the next names-off that succeeded; a skipped names-off (NAMES_LIVE true) leaves it as it is.
+  # The concurrency group keeps two of these from creating the issue twice (never cancel-in-progress: a pending one
+  # can only be replaced by a newer one, which reports the newer kill switch).
+  names-off-alert:
+    needs: names-off
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: issue-names-kill-switch
+      cancel-in-progress: false
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NAMESOFF: ${{ needs.names-off.result }}
+    steps:
+      - run: |
+          t="Names API kill switch failing"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "kill switch job: ${NAMESOFF:-no result}"
+          case "$NAMESOFF" in
+            skipped|"") echo "the kill switch job didn't run (NAMES_LIVE is true): nothing to report"; exit 0 ;;
+          esac
+          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
+                --jq "map(select(.title == \"$t\")) | .[0].number // empty")
+          if [ "$NAMESOFF" = "success" ]; then
+            [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API kill switch completed in $run"
+            exit 0
+          fi
+          body=$(printf 'NAMES API KILL SWITCH INCOMPLETE: the kill switch job (pages.yml, names off) ended with %s, so control.json may still be live or names objects remain in the names bucket (see the log of that job; counts only). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md.\n\nLast failing run: %s (updated %s UTC). This issue closes itself on the next run whose kill switch job succeeds.' \
+            "$NAMESOFF" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+          echo "::error::NAMES API KILL SWITCH INCOMPLETE (kill switch job: $NAMESOFF)"
+          if [ -n "$n" ]; then gh issue edit "$n" -R "$GITHUB_REPOSITORY" --body "$body"
+          else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
+
   # The map never blocks the hours site (site.yml), so its failures surface here: one open issue "Map data build failing"
   # (created once, then only its body is updated; status words only, never the list, IDs or names), closed by the
   # next run whose map data built normally and reached S3 (the only map host since H7). Also runs when the map job
-  # itself failed (e.g. the site check), which publishes no new map data, and whenever names-off didn't succeed, even
-  # if the map job was cancelled (a newer run cancels a waiting map job through the pages group): a failed kill switch
-  # is always reported.
+  # itself failed (e.g. the site check), which publishes no new map data. pages.yml's names-off is reported by
+  # names-off-alert (within minutes); this job reports map-data.yml's names API stage / switch (its own --off included).
+  # The concurrency group keeps two runs' alerts from creating the issue twice (never cancel-in-progress).
   map-alert:
-    needs: [map, names-off]
-    if: ${{ always() && ((needs.names-off.result != 'success' && needs.names-off.result != 'skipped') || (!cancelled() && needs.map.result != 'cancelled')) }}
+    needs: map
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: issue-map-data
+      cancel-in-progress: false
     permissions:
       issues: write
     env:
@@ -160,7 +203,7 @@ jobs:
       REFUSED: ${{ needs.map.outputs.refused }}
       PULL: ${{ needs.map.outputs.pull }}
       LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
-      NAMESOFF: ${{ needs.names-off.result }}
+      NMISS: ${{ needs.map.outputs.names_missing }}
       NSTAGE: ${{ needs.map.outputs.names_stage }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
     steps:
@@ -169,10 +212,10 @@ jobs:
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
                 --jq "map(select(.title == \"$t\")) | .[0].number // empty")
-          # Names API (NA4): the kill switch (pages.yml names-off, or names-publish --off) and the weekly stage / switch.
+          # Names API (NA4): map-data.yml's kill switch (names-publish --off; pages.yml names-off has names-off-alert) and
+          # the weekly stage / switch.
           names=""
-          if { [ -n "$NAMESOFF" ] && [ "$NAMESOFF" != "success" ] && [ "$NAMESOFF" != "skipped" ]; } \
-             || { [ "${NSWITCH#off-}" != "$NSWITCH" ] && [ "$NSWITCH" != "off-success" ]; }; then
+          if [ "${NSWITCH#off-}" != "$NSWITCH" ] && [ "$NSWITCH" != "off-success" ]; then
             names="$names NAMES API KILL SWITCH INCOMPLETE: control.json may still be live or names objects remain in the names bucket (see the names-off / names-publish log). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md."
           fi
           case "$NSTAGE" in
@@ -180,8 +223,10 @@ jobs:
             not-run) names="$names Names API stage didn't run (the map data publish didn't succeed): the names API still serves the previous run." ;;
             misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
           esac
+          if [ -n "$NMISS" ] && [ "$NMISS" != "0" ]; then names="$names Names API: $NMISS county(ies) in NAMES_COUNTIES got no names API shards this run (shards failed a check, the county was restored from its last good copy, or nothing could be staged), so the names API answers nothing there until a later run. The names files are unaffected; see the map / assemble log."; fi
           case "$NSWITCH" in
             flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
+            flip-cleanup) names="$names Names API switched to this run, but afterwards control.json couldn't be re-read or older runs' names objects couldn't be listed or deleted (they aren't served; the names bucket's 14-day expiry removes them). See the names-publish log." ;;
             *) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
           esac
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi

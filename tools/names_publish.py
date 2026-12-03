@@ -12,11 +12,14 @@ Run with the wi-names-publish role assumed (ListBucket on names/, Put/Delete nam
 else) and NAMES_BUCKET set. Stdlib + the aws CLI. Three steps:
   --stage DIR   map-data.yml assemble job, names live: refuses if control already names a newer run (or this run's
                 names-off); uploads DIR/<run>/ to names/<run>/ (not served yet: the Lambda reads only control's run), checks
-                the object count, and writes run / built / counties / files to $GITHUB_OUTPUT for the flip.
+                the object count, and writes run / built / counties / files to $GITHUB_OUTPUT for the flip. Any failure
+                after the upload (a failed listing included) still deletes every key the upload may have written.
   --flip        map-data.yml names-publish job (concurrency group names-publish): re-reads control, refuses a newer run
                 or a newer names-off, re-checks the object count, writes control {live: true, ...} with If-Match on the
                 ETag it read (If-None-Match when there's none), then after FLIP_PAUSE (the Lambda re-reads control every
-                30 s) deletes every OLDER run's objects. A newer run's staging is never touched.
+                30 s) deletes every OLDER run's objects. A newer run's staging is never touched. Once control is
+                written it outputs switched=true, so a later failure (re-reading control, listing or deleting older
+                runs) is reported as cleanup only (map-data.yml names_switch flip-cleanup), not as a failed switch.
   --off         the kill switch (pages.yml names-off job, and names-publish while NAMES_LIVE isn't true): writes control
                 {live: false, run: this run, built: now, counties: []} unconditionally, then deletes every names/ object and
                 lists again (red if any remain). The Lambda answers off within ~30 s of the control write.
@@ -194,6 +197,20 @@ def emit(**kv):
                 f.write(f"{k}={v}\n")
 
 
+def take_back(bucket, pre, files, run, tmp, listed=None):
+    """Deletes this run's staged objects: every key the upload was meant to write plus whatever is listed under its
+    prefix. A listing that fails still deletes the expected keys (never skips the cleanup). Returns how many are left
+    (an unverifiable listing counts the expected keys that couldn't be deleted)."""
+    keys = set(listed or ())
+    if listed is None:
+        try:
+            keys |= set(list_keys(bucket, pre, run))
+        except Fail:
+            pass
+    keys |= {pre + f for f in files}
+    return delete_keys(bucket, sorted(keys), run, tmp)
+
+
 def stage(d, bucket, run=_run):
     """Upload the staged run (not served until --flip). Returns the plan."""
     p = read_plan(d)
@@ -213,9 +230,14 @@ def stage(d, bucket, run=_run):
         pre = f"{NAMES}{p['run']}/"
         r = run(["aws", "s3", "cp", str(Path(d) / p["run"]), f"s3://{bucket}/{pre}", "--recursive", "--only-show-errors",
                  "--no-progress", "--content-type", "application/json", "--cache-control", "no-store"])
-        got = list_keys(bucket, pre, run)
+        try:
+            got = list_keys(bucket, pre, run)
+        except Fail as e:   # can't tell what landed: take back every key this upload may have written, then fail
+            left = take_back(bucket, pre, files, run, tmp)
+            raise Fail(f"the staged objects couldn't be listed after the upload ({e}); this run's uploaded objects "
+                       f"removed ({left} left)") from None
         if r.returncode != 0 or sorted(k[len(pre):] for k in got) != files:
-            left = delete_keys(bucket, got, run, tmp)
+            left = take_back(bucket, pre, files, run, tmp, got)
             raise Fail(f"the upload didn't complete ({code_of(r) if r.returncode else 'object count differs'}); "
                        f"staged objects removed ({left} left)")
         # A names-off (or a newer run) that switched control while the upload ran has already listed and deleted
@@ -230,7 +252,7 @@ def stage(d, bucket, run=_run):
         elif not why and etag2 != "denied" and etag2 != etag and not (ctl2 or {}).get("live"):
             why = "names were switched off during the upload"
         if why:
-            left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
+            left = take_back(bucket, pre, files, run, tmp)
             raise Fail(f"{why}: not staged, this run's uploaded objects removed ({left} left)")
     emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]), files=p["files"])
     print(f"names API: staged {p['files']} objects for {len(p['counties'])} counties (not live until the flip)")
@@ -271,16 +293,26 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
         print(f"names API: live run switched ({len(counties)} counties, {files} objects)")
+        emit(switched="true")   # from here on a failure is cleanup only: the switch itself landed (map-alert words)
         pause(FLIP_PAUSE)
-        ctl2, _ = read_control(bucket, run, tmp)   # Denied here (it was just written) is an IAM fault: fails
+        try:
+            ctl2, _ = read_control(bucket, run, tmp)   # Denied here (it was just written) is an IAM fault: fails
+        except Fail as e:
+            raise Fail(f"SWITCHED, but control couldn't be re-read after the pause ({e}), so older runs weren't deleted "
+                       f"(the bucket's 14-day expiry is the backstop)") from None
         if not ctl2 or ctl2.get("run") != run_tag or not ctl2.get("live"):
             print("names API: control changed after the switch (names-off or a newer run); older runs left to it")
             return
-        old = [k for k in list_keys(bucket, NAMES, run) if older(k, run_tag)]
+        try:
+            old = [k for k in list_keys(bucket, NAMES, run) if older(k, run_tag)]
+        except Fail as e:
+            raise Fail(f"SWITCHED, but older runs couldn't be listed ({e}) and weren't deleted (the bucket's 14-day "
+                       f"expiry is the backstop)") from None
         left = delete_keys(bucket, old, run, tmp)
         print(f"names API: {len(old) - left} objects of older runs deleted, {left} left")
         if left:
-            raise Fail(f"{left} objects of older runs couldn't be deleted (the bucket's 14-day expiry is the backstop)")
+            raise Fail(f"SWITCHED, but {left} objects of older runs couldn't be deleted (the bucket's 14-day expiry is "
+                       f"the backstop)")
 
 
 def older(key, run_tag):

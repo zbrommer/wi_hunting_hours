@@ -846,13 +846,15 @@ def section_counts(per_county):
     return {n: m for n, m in sec.items() if m}
 
 
-def write_names_api(d, run, built, api, withdraw=""):
+def write_names_api(d, run, built, api, withdraw="", expected=()):
     """Assemble job (names live): writes the names API staging folder for tools/names_publish.py, outside the map data:
     d/<run>/<fips>/<x>-<y>.json, d/<run>/sections.json and d/plan.json {v, run, built, counties, files} (files = object
     count under names/<run>/, sections.json included). api: {fips: (shards dict, names dict)} of the counties whose names
     file this run publishes (finish()). withdraw (a reason: a removal-list problem, or a restore without names): no county,
     so control lists none and the publisher deletes every older run. A county whose shards fail check_shards is left out.
-    Prints totals only. Returns the plan."""
+    expected: the built NAMES_COUNTIES counties; any of them without shards here (left out, restored from its last good
+    copy, no shards built) drops out of the names API for the week, so it's a ::warning:: and output names_missing=<n>
+    (map-alert opens the issue). Prints totals only (a count, never which county). Returns the plan."""
     if not API_RUN.fullmatch(run):
         raise Fail("names API: the run tag must be <run id>-<attempt>")
     shutil.rmtree(d, ignore_errors=True)
@@ -878,6 +880,11 @@ def write_names_api(d, run, built, api, withdraw=""):
     plan_ = {"v": 1, "run": run, "built": built, "counties": counties_, "files": files + 1}
     write_json(d / "plan.json", plan_)
     left = len(api) - len(counties_) if not withdraw else 0
+    missing = 0 if withdraw else len(set(expected) - set(counties_))
+    emit_var("names_missing", missing)
+    if missing:
+        print(f"::warning::names API: {counties(missing)} in NAMES_COUNTIES got no names API shards this run, so the "
+              f"names API answers nothing there until a later run (the names files are unaffected)")
     print(f"names API: staged {files} shard files for {counties(len(counties_))} ({parcels} named parcels)"
           + (f"; {counties(left)} left out (shards failed their check)" if left else "")
           + (f"; none ({withdraw}: the publisher lists no county)" if withdraw else ""))
@@ -2332,9 +2339,10 @@ def main():
     if a.api is not None and withdraw is not None:
         try:
             write_names_api(Path(a.names_api), run_tag(), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            a.api, withdraw)
+                            a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips])
         except Exception as e:
             shutil.rmtree(a.names_api, ignore_errors=True)
+            emit_var("names_missing", sum(c["fips"] in names_fips for c in todo) if not withdraw else 0)
             print(f"::warning::names API: nothing staged this run ({where(e)}); the live names stay as they are")
     a.api = None
     if a.names_dry_run:
