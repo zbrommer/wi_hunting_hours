@@ -2342,6 +2342,174 @@ const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
 check_mbc1_client()
 
 
+def check_site_deploy():
+    """H2 (S3 + CloudFront hosting): site.yml, tools/site_deploy.py, src/404.html and the response-header values.
+    Its own function so parallel branches rebase cleanly."""
+    import contextlib, io, types
+    sys.path.insert(0, str(ROOT / "tools"))
+    import site_deploy as sd
+    wfd = ROOT / ".github" / "workflows"
+    sy = (wfd / "site.yml").read_text(encoding="utf-8")
+    sj = jobs_of(sy)
+    check(set(sj) == {"build", "deploy"} and "\n  push:\n    branches: [main]" in sy and "workflow_dispatch:" in sy
+          and "schedule:" not in sy and "pull_request" not in sy,
+          "site.yml: jobs build + deploy, on push to main and by hand only")
+    check("secrets." not in sj["build"] and "id-token" not in sj["build"] and "aws-actions/" not in sj["build"]
+          and "python build.py" in sj["build"] and "python tools/check.py" in sj["build"],
+          "site.yml: build runs build.py + check.py with no secrets or AWS rights")
+    check("--exclude=./map/data" in sj["build"], "site.yml: the site artifact never carries dist/map/data")
+    d = sj["deploy"]
+    check("needs: build" in d and "id-token: write" in d and not re.search(r"^\s+environment:", d, re.M)
+          and not re.search(r"^\s+[\w-]+: write", d.replace("id-token: write", ""), re.M),
+          "site.yml: deploy needs build, has only id-token: write and no environment: (OIDC subject is plain main)")
+    check("role-to-assume: ${{ secrets.SITE_DEPLOY_ROLE_ARN }}" in d and "mask-aws-account-id: true" in d
+          and "ROLE: ${{ secrets.SITE_DEPLOY_ROLE_ARN }}" in d and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in d
+          and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in d and "vars.SITE" not in sy,
+          "site.yml: role, bucket and distribution come from Actions secrets (account ID masked)")
+    # Until the SITE_* secrets exist, the deploy skips green with a notice: every step after the gate is gated.
+    steps = re.split(r"\n      - ", d.split("steps:", 1)[1])[1:]
+    check(steps and "id: gate" in steps[0] and "::notice::" in steps[0] and "ready=false" in steps[0]
+          and all(st.startswith("if: steps.gate.outputs.ready == 'true'") for st in steps[1:]),
+          "site.yml: deploy skips (green, ::notice::) while the SITE_* secrets are missing; every later step is gated")
+    check("python3 tools/site_deploy.py" in d and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive|--content-type", sy),
+          "site.yml: uploads only through tools/site_deploy.py (one content-type table; no sync / rm / recursive)")
+    for wf in wfd.glob("*.yml"):
+        if wf.name != "site.yml":
+            check("SITE_DEPLOY_ROLE_ARN" not in wf.read_text(encoding="utf-8"), f"{wf.name}: only site.yml uses the site deploy role")
+    src = (ROOT / "tools" / "site_deploy.py").read_text(encoding="utf-8")
+    check(src.count('"delete-object"') == 1 and not re.search(r"list-objects|\"rm\"|\"sync\"|delete-objects|--recursive", src),
+          "site_deploy.py: deletes one known path at a time (never lists the bucket, never a recursive delete)")
+    # One content-type / cache table covers every dist/ file; the critical ones are exact.
+    dist = ROOT / "dist"
+    files = sd.local_files(dist)
+    for p in files:
+        try:
+            sd.rule_for(p)
+        except sd.Fail:
+            check(False, f"site_deploy.py: no content-type rule for dist/{p}")
+    want = {".well-known/assetlinks.json": ("application/json", "public, max-age=300"),
+            "index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/index.html": ("text/html; charset=utf-8", sd.HTML_CC),
+            "privacy.html": ("text/html; charset=utf-8", sd.HTML_CC), "404.html": ("text/html; charset=utf-8", sd.HTML_CC),
+            "sw.js": ("text/javascript; charset=utf-8", "no-cache"),
+            "manifest.webmanifest": ("application/manifest+json", "public, max-age=300"),
+            "robots.txt": ("text/plain; charset=utf-8", "public, max-age=300"), "sitemap.xml": ("application/xml", "public, max-age=300"),
+            "icons/og.png": ("image/png", "public, max-age=86400"),
+            "map/vendor/maplibre-gl.js": ("text/javascript; charset=utf-8", "public, max-age=86400"),
+            "map/vendor/glyphs/noto-regular/0-255.pbf": ("application/x-protobuf", "public, max-age=86400")}
+    for p, v in want.items():
+        check(p in files and sd.rule_for(p) == v, f"site_deploy.py: {p} must be {v}")
+    try:
+        sd.rule_for("x/unknown.bin")
+        check(False, "site_deploy.py: an unknown file type must stop the deploy, not be guessed")
+    except sd.Fail:
+        pass
+    # plan(): sha256 diff; map/data never uploaded or deleted, even if an old state lists it; pages and sw.js last.
+    up, gone = sd.plan({"a.png": "1", "index.html": "2", "sw.js": "3", "icons/b.png": "9", "map/data/manifest.json": "4"},
+                       {"a.png": "1", "index.html": "0", "old.html": "5", "map/data/names-053-x.json": "6", "map/data/x": "7"})
+    check(up == ["icons/b.png", "sw.js", "index.html"] and gone == ["old.html"],
+          f"site_deploy.plan: changed/new uploaded (pages last), removed deleted, map/data untouched; got {up} / {gone}")
+    check(sd.invalidation_paths(["index.html", "map/index.html", "icons/a.png", "icons/b.png", "map/vendor/x.js", "sw.js",
+                                 ".well-known/assetlinks.json", "map/data/manifest.json"])
+          == ["/", "/.well-known/assetlinks.json", "/icons/*", "/index.html", "/map/", "/map/index.html", "/map/vendor/*", "/sw.js"]
+          and sd.invalidation_paths([]) == [],
+          "site_deploy.invalidation_paths: changed pages (+ their / URL), wildcards only for icons/ and map/vendor/, never map/data")
+    # A fake deploy against a fake aws CLI: puts and deletes only site/ keys outside map/data, invalidates once,
+    # writes the state last, and logs no bucket / distribution / AWS error text.
+    with tempfile.TemporaryDirectory() as tmp:
+        dd = Path(tmp) / "dist"
+        for p, body in (("index.html", "<p>new"), ("sw.js", "x"), ("icons/a.png", "png"), ("map/data/names-053-ab.json", "{}"),
+                        ("map/data/manifest.json", "{}")):
+            (dd / p).parent.mkdir(parents=True, exist_ok=True)
+            (dd / p).write_text(body, encoding="utf-8")
+        h = lambda t: __import__("hashlib").sha256(t.encode()).hexdigest()
+        state = {"index.html": h("<p>old"), "sw.js": h("x"), "icons/a.png": h("png"), "gone.html": "0",
+                 "map/data/names-053-old.json": "0"}
+        calls = []
+
+        def fake(state_out, err=None):
+            def run(cmd):
+                calls.append(cmd)
+                if cmd[1:3] == ["s3api", "get-object"]:
+                    if state_out is None:
+                        return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied) when calling GetObject on wi-site-123456789012")
+                    Path(cmd[-1]).write_text(json.dumps({"version": 1, "files": state_out}), encoding="utf-8")
+                if err and cmd[2] == err:
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr=f"An error occurred (AccessDenied) on wi-site-123456789012 E2SECRETDIST")
+                return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return run
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            sd.deploy(dd, "wi-site-123456789012", "E2SECRETDIST", run=fake(state))
+        keys = [c[c.index("--key") + 1] for c in calls if "--key" in c]
+        ops = [c[2] for c in calls]
+        check(ops == ["get-object", "put-object", "delete-object", "create-invalidation", "put-object"]
+              and keys == [sd.STATE_KEY, "site/index.html", "site/gone.html", sd.STATE_KEY]
+              and not any("map/data" in k for k in keys),
+              f"site_deploy: fake deploy should get state, put index.html, delete gone.html, invalidate, write state; got {ops} {keys}")
+        inv = json.loads(calls[3][calls[3].index("--invalidation-batch") + 1])
+        check(inv["Paths"]["Items"] == ["/", "/gone.html", "/index.html"], f"site_deploy: invalidation paths {inv['Paths']['Items']}")
+        check("123456789012" not in out.getvalue() and "E2SECRETDIST" not in out.getvalue(),
+              "site_deploy: the log never names the bucket or distribution")
+        calls.clear()
+        local = sd.local_files(dd)
+        with contextlib.redirect_stdout(io.StringIO()):
+            sd.deploy(dd, "b", "d", run=fake(local))
+        check([c[2] for c in calls] == ["get-object"], "site_deploy: nothing changed -> no upload, invalidation or state write")
+        calls.clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            sd.deploy(dd, "b", "d", run=fake(None))
+        check("delete-object" not in [c[2] for c in calls] and [c[2] for c in calls].count("put-object") == 4,
+              "site_deploy: first deploy (no state) uploads every file but map/data, deletes nothing, writes the state")
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                sd.deploy(dd, "wi-site-123456789012", "E2SECRETDIST", run=fake(state, err="create-invalidation"))
+            check(False, "site_deploy: a failed AWS call must stop the deploy")
+        except sd.Fail as e:
+            check("123456789012" not in str(e) and "E2SECRETDIST" not in str(e) and "AccessDenied" in str(e),
+                  "site_deploy: AWS failures report only the error code")
+            check(calls[-1][2] == "create-invalidation", "site_deploy: a failed invalidation leaves the old state (next run redoes it)")
+    # Response headers (the wi-site-headers policy must send exactly sd.SECURITY_HEADERS; print with --print-headers).
+    csp = sd.CSP
+    dirs = {x.split()[0]: x.split()[1:] for x in csp.split("; ")}
+    hosts = {re.sub(r"^https://", "", t) for v in dirs.values() for t in v if t.startswith("https://")}
+    check(hosts - {"wishootinghours.com"} <= sd.THIRD_PARTY and sd.THIRD_PARTY == {"fonts.googleapis.com", "fonts.gstatic.com",
+          "gc.zgo.at", "wishootinghours.goatcounter.com"},
+          f"CSP: the only third-party hosts are Google Fonts and GoatCounter, got {sorted(hosts)}")
+    check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
+          and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
+          and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
+          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["https://fonts.gstatic.com"]
+          and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
+          and "blob:" in dirs.get("worker-src", []),
+          "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
+          "(+ connect-src for sw.js), blob: workers for MapLibre, frame-ancestors / object-src / form-action 'none'")
+    H = sd.SECURITY_HEADERS
+    check(H.get("Strict-Transport-Security", "").startswith("max-age=31536000") and H.get("X-Content-Type-Options") == "nosniff"
+          and H.get("X-Frame-Options") == "DENY" and "geolocation=(self)" in H.get("Permissions-Policy", "")
+          and H.get("Cross-Origin-Opener-Policy") == "same-origin" and "Cross-Origin-Embedder-Policy" not in H
+          and H.get("Content-Security-Policy") == csp,
+          "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
+    # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
+    for page in ("index.html", "map/index.html", "privacy.html", "404.html"):
+        t = (dist / page).read_text(encoding="utf-8")
+        t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
+        t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
+        t = re.sub(r"href=\\?\"https://[^\"]*\"", "", t)  # links built in script strings
+        t = t.replace("const APPSTORE='https://apps.apple.com/", "")  # a link target (navigation isn't limited by the CSP)
+        used = set(re.findall(r"https?://([\w.-]+)", t)) - {"www.w3.org"}
+        check(used <= hosts, f"CSP: dist/{page} loads from hosts the CSP doesn't allow: {sorted(used - hosts)}")
+    # 404 page: served for every missing path, so absolute links; brand; no outside requests; not in the sitemap.
+    nf = (ROOT / "src" / "404.html").read_text(encoding="utf-8")
+    check("404.html" in build.STATIC and 'href="/"' in nf and "Page not found" in nf and "WI Shooting Hours" in nf
+          and "WI Hours" not in nf and not re.search(r"https?://", nf) and 'content="noindex"' in nf
+          and 'href="icons/' not in nf and "404" not in (ROOT / "src" / "sitemap.xml").read_text(encoding="utf-8"),
+          "404.html: in STATIC, brand, link home with absolute paths, noindex, no outside requests, not in the sitemap")
+
+
+check_site_deploy()
+
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
