@@ -817,7 +817,7 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and all("issues: write" not in j for k, j in pj.items() if k != "map-alert") and "issues:" not in map_yml
       and "REMOVALS_" not in pj["map-alert"] and "checkout" not in pj["map-alert"]
-      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' }}" in pj["map-alert"] and "needs: map\n" in pj["map-alert"]
+      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' }}" in pj["map-alert"] and "needs: [map, names-off]\n" in pj["map-alert"]
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
       and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
@@ -4619,6 +4619,44 @@ def check_na4():
     bad(lambda t: t[k1]["l"].insert(0, [P(1), -90.8695, 44.3355, 1.0, "TEST ONE"]), "label points out of r order")
     bad(lambda t: t[k1].__setitem__("x", 1), "an extra field")
     bad(lambda t: t[k1]["l"][0].append("TEST MORE"), "a label row with three names")
+    # Raw rows the names file never names (redacted, SEE, unnormalized) and a placeholder ID: never in t, never labelled.
+    PH = "053DEEDED ROW"
+    rows2 = rows + [(P(8), ["TEST NOT AVAILABLE"]), (P(9), ["SEE 053-1"]), (P(10), ["TEST  DOUBLE"]), (PH, ["TEST ROAD"])]
+    boxes2 = dict(boxes, **{P(8): box(-90.861, 44.33), P(9): box(-90.861, 44.33), P(10): box(-90.861, 44.33),
+                            PH: box(-90.861, 44.33)})
+    parcels2 = parcels + [(P(8), None), (P(9), None), (P(10), None), (PH, None)]
+    names2 = {k: v for k, v in map_data.plan(rows2, "JACKSON", supp, True)[0].items() if k not in (P(8), P(9), P(10))}
+    tiles2 = map_data.name_shards(names2, boxes2, labels, "053")   # (owner() / verify_names keep those three out)
+    try:
+        map_data.verify_shards(tiles2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+        ok2 = PH in {p for t in tiles2.values() for p in t["t"]}
+    except map_data.Fail:
+        ok2 = False
+    check(ok2, "NA4: a named placeholder parcel may be in t (it reads its name like the names file)")
+    kb = map_data.tkey(*map_data.tile_of(-90.861, 44.33))
+    for pid_, own_, why in ((P(8), ["TEST NOT AVAILABLE"], "a NOT AVAILABLE name"), (P(9), ["SEE 053-1"], "a SEE value"),
+                            (P(10), ["TEST  DOUBLE"], "an unnormalized name")):
+        t2 = json.loads(json.dumps(tiles2))
+        t2.setdefault(kb, {"l": [], "t": {}})["t"][pid_] = own_
+        try:
+            map_data.verify_shards(t2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+            check(False, f"NA4: verify_shards must refuse {why}")
+        except map_data.Fail:
+            pass
+    t2 = json.loads(json.dumps(tiles2))
+    t2[kb]["l"].append([PH, -90.8605, 44.3305, 1.0, "TEST ROAD"])
+    try:
+        map_data.verify_shards(t2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
+        check(False, "NA4: verify_shards must refuse a label on a placeholder ID")
+    except map_data.Fail:
+        pass
+    tiles_e = map_data.name_shards(map_data.plan(rows, "JACKSON", _s([]), True)[0], boxes, labels, "053")
+    try:
+        map_data.verify_shards(tiles_e, rows, "JACKSON", _s([]), "053", boxes, parcels)
+        map_data.verify_shards(tiles_e, rows, "JACKSON", None, "053", boxes, parcels)
+        check(False, "NA4: verify_shards needs a removal list (supp None)")
+    except map_data.Fail:
+        pass
     try:
         map_data.verify_shards(tiles, rows, "JACKSON", _s([(P(3), "JACKSON")], pending=["JACKSON"]), "053", boxes, parcels)
         check(False, "NA4: verify_shards refuses a removal list with pending decoy sets")
@@ -4776,7 +4814,12 @@ def check_na4():
             check(json.loads(store["control.json"][0])["run"] == "200-1", "NA4: an older names-off keeps the newer run tag")
             # A missing control.json can read as AccessDenied (the role lists names/ only): treated as missing, and the
             # flip then writes with If-None-Match, so an existing control is never overwritten blindly.
-            def denied(cmd):
+            def denied(cmd):   # S3 answers 403 for a MISSING key when the role can't list it
+                if "get-object" in cmd and "control.json" not in store:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+
+            def deny_all(cmd):   # the role can't read control.json at all: an IAM fault
                 if "get-object" in cmd:
                     return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
                 return aws_(cmd)
@@ -4791,11 +4834,22 @@ def check_na4():
             put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
             try:
                 with contextlib.redirect_stdout(plog):
-                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=denied, pause=pauses.append)
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=deny_all, pause=pauses.append)
                 check(False, "NA4: a flip that can't read an existing control must not overwrite it")
-            except npub.Fail:
-                pass
+            except npub.Fail as e:
+                check("IAM fault" in str(e) and "changed while publishing" not in str(e),
+                      f"NA4 fix 6: AccessDenied on an existing control is reported as an IAM fault, not a race: {e}")
             check(json.loads(store["control.json"][0])["live"] is False, "NA4: If-None-Match keeps an existing off control")
+            # Fix 6: AccessDenied on the post-pause re-read (control was just written) fails instead of skipping the deletes.
+            store.clear()
+            put("names/123-2/sections.json", b"{}")
+            put("names/100-1/053/1-1.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=deny_all, pause=pauses.append)
+                check(False, "NA4 fix 6: a 403 on the post-flip control read must fail (old runs not deleted)")
+            except npub.Fail as e:
+                check("IAM fault" in str(e), f"NA4 fix 6: post-flip AccessDenied names the IAM fault: {e}")
 
             def stuck(cmd):
                 if "delete-objects" in cmd:
@@ -4809,6 +4863,146 @@ def check_na4():
             except npub.Fail:
                 pass
             check(not json.loads(store["control.json"][0])["live"], "NA4: names-off writes control off before deleting")
+            # Off ordering: control off is written before the first delete (live control, deletes stuck).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/100-1/053/1-1.json", b"{}")
+            cmds.clear()
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=lambda c_: (cmds.append(c_), stuck(c_))[1], pause=pauses.append)
+            except npub.Fail:
+                pass
+            ops = [c_[2] for c_ in cmds if c_[1] == "s3api"]
+            check("put-object" in ops and "delete-objects" in ops and ops.index("put-object") < ops.index("delete-objects"),
+                  f"NA4: names-off writes control off before its first delete: {ops}")
+            # Off with an unreadable control (not 403): still switched off, with this run's tag.
+            def broken_read(cmd):
+                if "get-object" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (InternalError) when")
+                return aws_(cmd)
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=broken_read, pause=pauses.append)
+            co = json.loads(store["control.json"][0])
+            check(co["live"] is False and co["run"] == "123-2", f"NA4: names-off with an unreadable control still writes off: {co}")
+            # Fix 3: the control write fails -> every delete is still attempted, then it fails (KILL SWITCH INCOMPLETE).
+            def no_put(cmd):
+                if "put-object" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+                return aws_(cmd)
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/100-1/053/1-1.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.off("b", "123-2", run=no_put, pause=pauses.append)
+                check(False, "NA4 fix 3: names-off must fail when control can't be switched off")
+            except npub.Fail as e:
+                check("KILL SWITCH INCOMPLETE" in str(e) and not any(k.startswith("names/") for k in store),
+                      f"NA4 fix 3: a failed control write still deletes every names object, then fails: {e}")
+            # Fix 4: a stand-down whose cleanup leaves objects fails (not a green Refused).
+            store.clear()
+            put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", []))
+            put("names/123-2/sections.json", b"{}")
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=stuck, pause=pauses.append)
+                check(False, "NA4 fix 4: a refused flip whose cleanup leaves objects must fail")
+            except npub.Refused:
+                check(False, "NA4 fix 4: a refused flip whose cleanup leaves objects must fail, not stand down green")
+            except npub.Fail:
+                pass
+            # Flip completeness: the staged count off by one, or sections.json missing -> Fail, control unchanged.
+            for files_, keys_, why in ((2, ("names/123-2/sections.json",), "an object short"),
+                                       (1, ("names/123-2/053/1-1.json",), "sections.json missing")):
+                store.clear()
+                put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+                before = store["control.json"]
+                for k in keys_:
+                    put(k, b"{}")
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], files_, run=aws_, pause=pauses.append)
+                    check(False, f"NA4: flip must refuse incomplete staging ({why})")
+                except npub.Refused:
+                    check(False, f"NA4: incomplete staging ({why}) is a failure")
+                except npub.Fail:
+                    pass
+                check(store["control.json"] == before, f"NA4: incomplete staging ({why}) leaves control unchanged")
+            # The post-pause re-read: a names-off during the pause means older runs are left to it (not deleted here).
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+            put("names/123-2/sections.json", b"{}")
+            put("names/100-1/053/1-1.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_,
+                          pause=lambda t: put("control.json", npub.control_bytes(False, "124-1", "2026-12-07T12:30:00Z", [])))
+            check("names/100-1/053/1-1.json" in store and not json.loads(store["control.json"][0])["live"],
+                  "NA4: after the pause flip re-reads control and deletes nothing if it changed")
+            # Stage: an upload that loses a file -> Fail, the staging removed.
+            store.clear()
+
+            def lossy(cmd):
+                r_ = aws_(cmd)
+                if cmd[1] == "s3" and cmd[2] == "cp":
+                    store.pop(next(k for k in sorted(store) if k.endswith("sections.json")))
+                return r_
+            try:
+                with contextlib.redirect_stdout(plog):
+                    npub.stage(str(d), "b", run=lossy)
+                check(False, "NA4: stage must fail when an upload loses a file")
+            except npub.Refused:
+                check(False, "NA4: a lossy upload is a failure")
+            except npub.Fail:
+                pass
+            check(not any(k.startswith("names/") for k in store), "NA4: a failed stage removes what it uploaded")
+            # Stage: a first publish (control missing reads as 403) still stages; a plan whose count doesn't match the folder,
+            # or a folder from another run, is refused.
+            store.clear()
+            with contextlib.redirect_stdout(plog):
+                npub.stage(str(d), "b", run=denied)
+            check(any(k.startswith("names/123-2/") for k in store), "NA4: stage tolerates a 403 on a missing control (first publish)")
+            store.clear()
+            pj_ = json.loads((d / "plan.json").read_text())
+            for mut_, why in ((dict(pj_, files=pj_["files"] + 1), "a plan count that doesn't match the folder"),
+                              (dict(pj_, run="123-1"), "a folder of another run")):
+                (d / "plan.json").write_text(json.dumps(mut_))
+                if mut_["run"] != pj_["run"]:
+                    shutil.copytree(d / pj_["run"], d / mut_["run"])
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        npub.stage(str(d), "b", run=aws_)
+                    check(False, f"NA4: stage must refuse {why}")
+                except npub.Refused:
+                    check(False, f"NA4: stage: {why} is a failure")
+                except npub.Fail:
+                    pass
+                shutil.rmtree(d / "123-1", ignore_errors=True)
+            (d / "plan.json").write_text(json.dumps(pj_))
+            check(not store, "NA4: a refused stage uploads nothing")
+            # A malformed control (no run tag) doesn't block a flip; If-Match on what was read still guards it.
+            store.clear()
+            put("control.json", b'{"live": true, "run": "garbage"}')
+            put("names/123-2/sections.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_, pause=pauses.append)
+            check(json.loads(store["control.json"][0])["run"] == "123-2", "NA4: a malformed control is replaced by a flip")
+            # main(): --flip only for this run's staging (API_RUN), with a numeric API_FILES.
+            # (another run's complete staging: only the API_RUN check stops it)
+            store.clear()
+            put("names/999-1/sections.json", b"{}")
+            os.environ.update(NAMES_BUCKET="b", API_RUN="999-1", API_FILES="1", API_COUNTIES="053",
+                              API_BUILT="2026-12-07T12:00:00Z")
+            with contextlib.redirect_stdout(plog):
+                rc_other = npub.main(["--flip"], run=aws_)
+                os.environ["API_RUN"], os.environ["API_FILES"] = "123-2", "x"
+                rc_files = npub.main(["--flip"], run=aws_)
+            check("control.json" not in store, "NA4: --flip with another run's API_RUN writes no control")
+            for k in ("NAMES_BUCKET", "API_RUN", "API_FILES", "API_COUNTIES", "API_BUILT"):
+                os.environ.pop(k, None)
+            check(rc_other == 1 and rc_files == 1, "NA4: names_publish --flip refuses another run's API_RUN or a bad API_FILES")
         finally:
             for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT"):
                 os.environ.pop(k, None)
@@ -4835,12 +5029,22 @@ def check_na4():
           and (frags / "053" / "shards.json").is_file() and "names API: staged" in lg,
           f"NA4: the matrix stages the names API for every county whose names file it publishes: {st} {pl}")
     st, lg, pl, _ = run_na4(_s([("FAKE99", "JACKSON")]))
-    check(st == ["map_status=names-withheld"] and pl and pl["counties"] == [],
+    check(st == ["map_status=names-withheld"] and pl and pl["counties"] == [] and "none (removal-list problem" in lg,
           f"NA4: a removal-list problem withdraws every county from the names API: {pl}")
     st, lg, pl, _ = run_na4(_sv, fail=("MONROE",))
     check(pl and pl["counties"] == ["053"], f"NA4: a county restored from its last good copy isn't in the names API: {pl}")
     st, lg, pl, frags = run_na4(_sv, live=False)
     check(pl is None and not (frags / "053" / "shards.json").exists(), "NA4: names off: no shards, nothing staged")
+    saved_ns = map_data.name_shards
+    map_data.name_shards = lambda n_, b_, l_, f_: dict(saved_ns(n_, b_, l_, f_), **(
+        {"1-1": {"l": [], "t": {"081A": ["MONROE M"]}}} if f_ == "081" else {}))
+    try:
+        st, lg, pl, frags = run_na4(_s([("FAKE01", "JACKSON"), ("081A", "MONROE")]))
+    finally:
+        map_data.name_shards = saved_ns
+    check(pl and pl["counties"] == ["053"] and not (frags / "081" / "shards.json").exists()
+          and (frags / "053" / "shards.json").exists(),
+          f"NA4: verify_shards in the county build stops shards holding a removed parcel (that county is left out): {pl}")
     st, lg, pl, _ = run_na4(_sv, names=("053",))
     check(pl and pl["counties"] == ["053"], f"NA4: only NAMES_COUNTIES are staged: {pl}")
     # Workflows: names-off (pages.yml) runs without needs or a concurrency group whenever NAMES_LIVE isn't true; pages.yml
@@ -4856,7 +5060,9 @@ def check_na4():
           "NA4: pages.yml: the pages concurrency group is on the map job (not the workflow), so names-off never waits")
     npj = mj["names-publish"]
     check("needs: assemble" in npj and "group: names-publish\n      cancel-in-progress: false" in npj
-          and "names_publish.py --off" in npj and "names_publish.py --flip" in npj and 'if [ "${NAMES_LIVE:-false}" != "true" ]' in npj
+          and 'python3 tools/names_publish.py "--$MODE"' in npj
+          and 'if [ "${NAMES_LIVE:-false}" != "true" ]; then echo "mode=off"' in npj
+          and 'elif [ "$STAGED" = "true" ]; then echo "mode=flip"' in npj
           and "STAGED: ${{ needs.assemble.outputs.names_staged }}" in npj,
           "NA4: map-data.yml names-publish: concurrency group names-publish, flips a staged run, else the kill switch while names are off")
     asm = mj["assemble"]
@@ -4873,6 +5079,61 @@ def check_na4():
           and all("NAMES_PUBLISH_ROLE_ARN" not in y and "NAMES_BUCKET" not in y for w, y in _wfs.items()
                   if w not in ("pages.yml", "map-data.yml")),
           f"NA4: only map-data assemble / names-publish and pages names-off use the names publish role: {users}")
+    # Every names step is behind its secrets gate (names-off, names-publish; assemble's behind ngate).
+    for jn, jt, g in (("names-off", no, "steps.gate.outputs.ready == 'true'"), ("names-publish", npj, "steps.gate.outputs.ready == 'true'")):
+        steps_ = re.split(r"\n      - ", jt.split("steps:", 1)[1])[1:]
+        check(all(g in st_ for st_ in steps_ if "id: gate" not in st_ and "id: res" not in st_),
+              f"NA4: every {jn} step after the gate runs only when the names secrets are set")
+    asteps = re.split(r"\n      - ", asm.split("steps:", 1)[1])
+    check(all("steps.ngate.outputs.ready == 'true'" in st_ or "steps.ncreds.outcome == 'success'" in st_
+              for st_ in asteps if ("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN" in st_ or "names_publish.py" in st_)),
+          "NA4: assemble's names role and stage steps run only behind the names gate")
+    bash = shutil.which("bash")
+    if bash:
+        def sh(script, env):
+            with tempfile.TemporaryDirectory() as td:
+                out = Path(td) / "out"
+                r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
+                                   env={**os.environ, "GITHUB_OUTPUT": str(out), **env}, capture_output=True, text=True)
+                return r.returncode, r.stdout, out.read_text() if out.exists() else ""
+        gates = [run_blocks(t[t.index("Names API configured?"):])[0] for t in (no, npj, asm)]
+        for gs in gates:
+            c1 = sh(gs, {"NAMES_ROLE": "", "NAMES_BUCKET": "", "NAMES_API": "configured"})
+            c2 = sh(gs, {"NAMES_ROLE": "", "NAMES_BUCKET": "", "NAMES_API": ""})
+            c3 = sh(gs, {"NAMES_ROLE": "r", "NAMES_BUCKET": "b", "NAMES_API": ""})
+            check(c1[0] == 1 and "::error::" in c1[1] and c2[0] == 0 and "ready=false" in c2[2] and "::notice::" in c2[1]
+                  and c3[0] == 0 and "ready=true" in c3[2],
+                  "NA4 fix 2: names gates fail when NAMES_API=configured and the secrets are empty, skip with a notice otherwise")
+        nres = run_blocks(asm[asm.index("name: Names API stage result"):])[0]
+        base_ = {"NAMES_LIVE": "true", "NGATE": "success", "NREADY": "true", "GATE": "true", "S3OUT": "success",
+                 "CREDS": "success", "STAGE": "success", "STAGED": "true"}
+        for env_, rc_, word in (({}, 0, "staged"), ({"STAGE": "failure"}, 1, "failure"), ({"CREDS": "failure"}, 1, "failure"),
+                                ({"STAGED": ""}, 0, "nothing"), ({"S3OUT": "failure"}, 0, "not-run"),
+                                ({"NGATE": "failure", "NREADY": ""}, 1, "misconfigured"), ({"NAMES_LIVE": "false"}, 0, "off")):
+            r_ = sh(nres, {**base_, **env_})
+            check(r_[0] == rc_ and f"names_stage={word}" in r_[2],
+                  f"NA4 fix 1: the stage result {env_} -> {word}, exit {rc_} (a failed stage turns the run red): got {r_[0]} {r_[2]}")
+        alert = run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):])[0]
+        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", "GH_TOKEN": "x",
+              "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success", "LIFECYCLE": "ok",
+              "REFUSED": "", "STATUS": "ok", "NAMESOFF": "", "NSTAGE": "", "NSWITCH": ""}
+        with tempfile.TemporaryDirectory() as td:
+            for env_, want, nowant in (({"NAMESOFF": "failure"}, "KILL SWITCH INCOMPLETE", None),
+                                       ({"NSWITCH": "off-failure", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "crashed"),
+                                       ({"NSTAGE": "failure", "MAPJOB": "failure"}, "Names API stage failed", "crashed"),
+                                       ({"NSWITCH": "flip-failure", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
+                                       ({"NSTAGE": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed")):
+                log_ = Path(td) / "log"
+                log_.unlink(missing_ok=True)
+                r_ = sh(stub + alert, {**ab, **env_, "LOG": str(log_)})
+                got = log_.read_text() if log_.exists() else ""
+                check(r_[0] == 0 and "GH issue create" in got and want in got and (nowant is None or nowant not in got),
+                      f"NA4 fix 5: map-alert reports {env_} as '{want}' (and never as a map_data.py crash)")
+            log_ = Path(td) / "log"
+            log_.unlink(missing_ok=True)
+            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NAMESOFF": "skipped", "LOG": str(log_)})
+            check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
     check("names-api" not in (ROOT / "build.py").read_text(encoding="utf-8") and "/dist" not in asm.split('--names-api "', 1)[1][:30],
           "NA4: the names API folder never goes under dist/")
 

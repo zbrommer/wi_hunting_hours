@@ -40,6 +40,16 @@ class Fail(Exception):
     pass
 
 
+class Denied(Fail):
+    """S3 refused to read control.json (AccessDenied / 403). For a missing key that's what S3 answers when the role
+    can't list it, so a first publish may treat it as "no control yet" (its write is If-None-Match); anywhere else it's
+    an IAM fault and fails."""
+
+
+IAM = ("the wi-names-publish role can't read control.json (AccessDenied): an IAM fault, not a race; check the role's "
+       "s3:GetObject on control.json")
+
+
 class Refused(Fail):
     """A newer run (or this run's names-off) owns control: this publish stands down (not an error: the kill switch or a
     later run won)."""
@@ -88,14 +98,15 @@ def control_bytes(live, run, built, counties):
 
 
 def read_control(bucket, run, tmp):
-    """(control dict or None, ETag or None). Missing = (None, None); any other failure raises. AccessDenied also counts
-    as missing: S3 answers 403 for a missing key when the role can't list it (its ListBucket covers names/ only). That
-    never fails open: a flip that saw no control writes with If-None-Match, which fails if control.json exists."""
+    """(control dict or None, ETag or None). Missing = (None, None). AccessDenied raises Denied (callers decide: a first
+    publish may write with If-None-Match, see flip()); any other failure raises Fail (never fail open)."""
     f = Path(tmp) / "control-read.json"
     r = run(["aws", "s3api", "get-object", "--bucket", bucket, "--key", CONTROL, str(f), "--output", "json"])
     if r.returncode != 0:
-        if code_of(r) in ("NoSuchKey", "404", "AccessDenied", "403"):
+        if code_of(r) in ("NoSuchKey", "404"):
             return None, None
+        if code_of(r) in ("AccessDenied", "403"):
+            raise Denied(IAM)
         raise Fail(f"couldn't read control ({code_of(r)})")
     try:
         etag = (json.loads(r.stdout or "{}") or {}).get("ETag")
@@ -191,7 +202,10 @@ def stage(d, bucket, run=_run):
     if len(files) != p["files"]:
         raise Fail("the names API folder doesn't match its plan")
     with tempfile.TemporaryDirectory() as tmp:
-        ctl, _ = read_control(bucket, run, tmp)
+        try:
+            ctl, _ = read_control(bucket, run, tmp)
+        except Denied:
+            ctl = None   # maybe no control yet: the flip writes it with If-None-Match, which fails over an existing one
         why = stand_down(ctl, p["run"])
         if why:
             raise Refused(why)
@@ -213,11 +227,17 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
     body = control_bytes(True, run_tag, built, counties)
     pre = f"{NAMES}{run_tag}/"
     with tempfile.TemporaryDirectory() as tmp:
-        ctl, etag = read_control(bucket, run, tmp)
+        denied = False
+        try:
+            ctl, etag = read_control(bucket, run, tmp)
+        except Denied:
+            ctl, etag, denied = None, None, True   # first publish (no control yet), or an IAM fault: If-None-Match decides
         why = stand_down(ctl, run_tag)
         if why:
             left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
-            raise Refused(f"{why}; this run's staged objects removed ({left} left)")
+            if left:
+                raise Fail(f"{why}; {left} of this run's staged objects couldn't be removed")
+            raise Refused(f"{why}; this run's staged objects removed")
         got = list_keys(bucket, pre, run)
         if len(got) != files or pre + "sections.json" not in got:
             raise Fail("the staged objects are missing or incomplete (a names-off may have deleted them)")
@@ -227,12 +247,14 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
         r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
                  "--content-type", "application/json", "--cache-control", "no-store", *cond])
         if r.returncode != 0:
+            if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict") and denied:
+                raise Fail(IAM + " (control.json exists, so this isn't a first publish)")
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
         print(f"names API: live run switched ({len(counties)} counties, {files} objects)")
         pause(FLIP_PAUSE)
-        ctl2, _ = read_control(bucket, run, tmp)
+        ctl2, _ = read_control(bucket, run, tmp)   # Denied here (it was just written) is an IAM fault: fails
         if not ctl2 or ctl2.get("run") != run_tag or not ctl2.get("live"):
             print("names API: control changed after the switch (names-off or a newer run); older runs left to it")
             return
@@ -257,17 +279,23 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
     with tempfile.TemporaryDirectory() as tmp:
         try:
             ctl, _ = read_control(bucket, run, tmp)
-        except Fail:
+        except Fail as e:
             ctl = None   # unreadable: still switch off, with this run's tag
+            print(f"::warning::names API: control unreadable before the kill switch ({e}); writing off with this run's tag")
         tag = run_tag
         k = run_key((ctl or {}).get("run"))
         if k and k > run_key(run_tag) and RUN_RE.fullmatch(str(ctl["run"])):
             tag = ctl["run"]
         f = Path(tmp) / "control.json"
         f.write_bytes(control_bytes(False, tag, now_z(), []))
-        aws(["s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
-             "--content-type", "application/json", "--cache-control", "no-store"], run)
-        print("names API: control switched off")
+        wrote = None
+        try:
+            aws(["s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
+                 "--content-type", "application/json", "--cache-control", "no-store"], run)
+            print("names API: control switched off")
+        except Fail as e:
+            wrote = e   # still delete every names object below, then fail
+            print(f"::error::names API: couldn't write control off ({e}); deleting the names objects anyway")
         gone = left = 0
         for i in range(OFF_PASSES):
             keys = list_keys(bucket, NAMES, run)
@@ -281,12 +309,14 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
         else:
             left = len(list_keys(bucket, NAMES, run))
         print(f"names API: {gone} names objects deleted, {left} left")
+        if wrote is not None:
+            raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); {left} names objects left")
         if left:
             raise Fail(f"{left} names objects are still in the bucket after the kill switch (control is off, so the "
                        f"Lambda serves none of them); re-run, or the owner deletes names/ by hand")
 
 
-def main(argv=None):
+def main(argv=None, run=_run):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--stage", default="")
@@ -299,9 +329,9 @@ def main(argv=None):
         return 1
     try:
         if a.off:
-            off(bucket, this_run())
+            off(bucket, this_run(), run=run)
         elif a.stage:
-            stage(a.stage, bucket)
+            stage(a.stage, bucket, run=run)
         else:
             files = os.environ.get("API_FILES", "")
             counties = [c for c in os.environ.get("API_COUNTIES", "").split(",") if c]
@@ -310,7 +340,7 @@ def main(argv=None):
             run_tag = os.environ.get("API_RUN", "")
             if run_key(run_tag) is None or run_tag.split("-")[0] != this_run().split("-")[0]:
                 raise Fail("API_RUN must be this run's staged run")
-            flip(bucket, run_tag, os.environ.get("API_BUILT", ""), counties, int(files))
+            flip(bucket, run_tag, os.environ.get("API_BUILT", ""), counties, int(files), run=run)
     except Refused as e:
         print(f"::warning::names API: not published: {e}")
         return 0
