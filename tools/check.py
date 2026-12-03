@@ -254,7 +254,7 @@ check('id="mapsvg" tabindex="0" role="group"' in html and "$('mapsvg').addEventL
       and "$('mapsvg').addEventListener('keydown'" in html, "the mini map must take taps and arrow keys (#mapsvg, tabindex 0)")
 mr = re.search(r"function mapResult\(\)\{.*?\n\}", html, re.S)
 check(bool(mr) and "inNorth(lat,lon)" in mr.group(0) and "zoneFor(lon)" in mr.group(0) and "hoursAt(" in mr.group(0)
-      and "inState(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
+      and "inStateW(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
 check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
       "'Use this spot' must be a .btn (at least 44px tall)")
 check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
@@ -266,7 +266,7 @@ check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found 
 check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
       "the #found 'Today: opens … closes' line must come from fTimes(), called by render (QA B25)")
 # QA B26: while the cross-hair is shown, the bold zone label is the cross-hair's zone.
-check("on=pr&&inState(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
+check("on=pr&&inStateW(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
       "the mini map must bold the cross-hair's zone while it's shown (QA B26)")
 # QA B27: a used map spot passes its tap tolerance separately (not as GPS accuracy) and gets map-spot wording.
 mu = re.search(r"\$\('mapuse'\)\.addEventListener\('click'.*?\n.*?\n", html)
@@ -1870,9 +1870,9 @@ check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
 _tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
 _mr = _tp[_tp.index("function mapResult(){"):]
 _mr = _mr[:_mr.index("\n}\n")]
-check("if(!inState(lat,lon))" in _mr and "inLand(" not in _mr
-      and re.search(r"const inState=\(lat,lon\)=>inLand\(lat,lon\)\|\|!!countyAt\(lat,lon\)", _tp),
-      "home page: mapResult() must use inState (outline or county), not the ~1 km outline alone (QA MB-H1)")
+check("if(!inStateW(lat,lon))" in _mr and "inLand(" not in _mr
+      and re.search(r"const inStateW=\(lat,lon\)=>inLand\(lat,lon\)\|\|!!countyAt\(lat,lon\)", _tp),
+      "home page: mapResult() must use inStateW (outline or county), not the ~1 km outline alone (QA MB-H1)")
 if node:
     _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
     _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
