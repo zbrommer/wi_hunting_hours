@@ -1588,7 +1588,8 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
     _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
-    _js = (re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const val=[^\n]*", mp_src).group(0) + "\n"
+    _js = ("let FAKE='2026-07-15';const chi=()=>({iso:FAKE});\n"   # a fixed "today" for the dated closed areas (mbC2b)
+           + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const val=[^\n]*", mp_src).group(0) + "\n"
            + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + mp_src[_c0:_c1] + "\n"
            + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -1635,13 +1636,13 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'Closed to hunting Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting Sept. 1 to Nov. 30'},'restricted',TL],
   [{entry:'Y',rest:'No hunting during the waterfowl season'},'restricted',TL],[{entry:'Y',rest:'No hunting 9/1 - 11/30'},'restricted',TL],
   [{entry:'Y',rest:'No hunting',closed:'September 15th through December 1st'},'restricted',TL],
-  [{entry:'L',rest:'Waterfowl refuge: closed to all entry Sept 15 - Nov 30'},'restricted',TL+' Limited entry.'],
+  [{entry:'L',rest:'Waterfowl refuge: closed to all entry Sept 15 - Nov 30'},'restricted','Refuge Sep 15–Nov 30: no entry or hunting then. Check the rules below. Limited entry.'],
   [{entry:'Y',rest:'No discharge of firearms or bows during the gun deer season'},'restricted',TL],
   [{entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'No hunting Sept 1 - Nov 30 except by permit'},'restricted',GEN],
   // a timed clause next to an unconditional ban, all-year wording, entry N and "may": still no
   [{entry:'Y',rest:'Closed to hunting; no entry Sept 1 - Nov 30'},'no','No hunting here. Closed to hunting.'],
-  [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'restricted',TL],
+  [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'restricted','Refuge Sep 15–Nov 30: no entry or hunting then. Check the rules below.'],
   [{entry:'Y',rest:'Closed to hunting all seasons'},'no',''],[{entry:'Y',rest:'No hunting year-round'},'no',''],
   [{entry:'Y',rest:'No hunting all year'},'no',''],[{entry:'Y',rest:'Closed to hunting until further notice'},'no',''],
   [{entry:'N',rest:'Closed to hunting Sept 1 - Nov 30'},'no','No hunting here. No public entry.'],
@@ -1713,13 +1714,14 @@ for(const [q,k,lead] of [
   t('mbc2b never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
 // Every distinct RESTRICTIONS / CLOSED / PUBLIC_ENTRY value in the statewide DNR closed / restricted layer (37 values on
 // 290 areas, Dec 3 2026; table with counts in store/company/eng/closed-texts.md). Third field 1 = judged by hand (16): the
-// expectation needs knowledge beyond the words (refuges, no entry, closed areas, timed refuges). Never open.
+// expectation needs knowledge beyond the words (refuges, no entry, closed areas, timed refuges); R&D checked all 37 against
+// NR 11 (Dec 2026). States as of Dec 3 2026 (dated refuges follow the date, see the window table below). Never open.
 const REAL=[
   [{entry:'Y',rest:'Hunting/trapping Restrictions',closed:'See property map link provided'},'restricted',0],
   [{entry:'Y',rest:'Closed to hunting and trapping',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'L',rest:'No entry wildlife refuge',closed:'Sep 1 - Nov 30'},'restricted',1],
   [{entry:'Y',rest:'State Fish Hatchery Closed Area; No hunting or trapping',closed:'Jan 1 - Dec 31'},'no',0],
-  [{entry:'L',rest:'No entry wildlife refuge',closed:'Sep 1 - Dec 31'},'restricted',1],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Sep 1 - Dec 31'},'no',1],
   [{entry:'Y',rest:'Year round closed area: No person may discharge any firearm, airgun, bow, or crossbow or trap upon',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'N',rest:'Closed to Public',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'Y',rest:'Year-round game refuge',closed:'Jan 1 - Dec 31'},'no',1],
@@ -1740,11 +1742,11 @@ const REAL=[
   [{entry:'Y',rest:'Closed to hunting; trapping permitted by special permit',closed:'Jan 1 - Dec 31'},'no',1],
   [{entry:'Y',rest:'Closed to jump shooting dove hunting',closed:'Jan 1 - Dec 31'},'restricted',0],
   [{entry:'Y',rest:'Early waterfowl closed area',closed:'OPEN AND CLOSED DATES ESTABLISHED ANNUALLY'},'restricted',1],
-  [{entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'},'restricted',1],
   [{entry:'Y',rest:'Hunting/Firearm Restrictions',closed:'See property map link provided'},'restricted',0],
   [{entry:'Y',rest:'Hunting/trapping Restrictions',closed:'Jan 1 - Dec 31'},'restricted',0],
   [{entry:'Y',rest:'No Hunting or Trapping',closed:'Jan 1 - Dec 31'},'no',0],
-  [{entry:'L',rest:'No entry wildlife refuge',closed:'Dec 1 - Mar 31'},'restricted',1],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Dec 1 - Mar 31'},'no',1],
   [{entry:'L',rest:'No entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1],
   [{entry:'Y',rest:'No firearm hunting during all gun/muzzleloader deer seasons',closed:'Jan 1 - Dec 31'},'restricted',0],
   [{entry:'Y',rest:'Quiet area zone',closed:'Jan 1 - Dec 31'},'other',1],
@@ -1752,9 +1754,38 @@ const REAL=[
   [{entry:'N',rest:'Temporary no entry year round',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'Y',rest:'Waterfowl closed area',closed:'No hunting from first day of waterfowl season to first Sat. in December'},'restricted',1],
   [{entry:'L',rest:'Year-round no entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1]];
+FAKE='2026-12-03';
 for(const [q,k,h] of REAL){t('real '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);
   t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
 t('real count',REAL.length===37&&REAL.filter(x=>x[2]).length===16);
+// Dated refuges / closed areas (R&D, NR 11.04-11.08, 11.10): 'no' inside the window (today, America/Chicago), 'restricted'
+// with the dates outside it; boundary days, the year wrap and a year-specific range; never open.
+const RF='No entry wildlife refuge';
+for(const [q,d,k,lead] of [
+  [{entry:'L',rest:RF,closed:'Sep 1 - Nov 30'},'2026-12-03','restricted','Refuge Sep 1–Nov 30: no entry or hunting then. Check the rules below. Limited entry.'],
+  [{entry:'L',rest:RF,closed:'Sep 1 - Nov 30'},'2026-09-01','no','No entry or hunting here now, until Nov 30. (Refuge Sep 1–Nov 30.)'],
+  [{entry:'L',rest:RF,closed:'Sep 1 - Nov 30'},'2026-11-30','no',''],[{entry:'L',rest:RF,closed:'Sep 1 - Nov 30'},'2026-08-31','restricted',''],
+  [{entry:'L',rest:RF,closed:'Sep 1 - Nov 30'},'2026-12-01','restricted',''],
+  [{entry:'L',rest:RF,closed:'Sep 1 - Dec 31'},'2026-12-03','no','No entry or hunting here now, until Dec 31. (Refuge Sep 1–Dec 31.)'],
+  [{entry:'L',rest:RF,closed:'Sep 1 - Dec 31'},'2026-12-31','no',''],[{entry:'L',rest:RF,closed:'Sep 1 - Dec 31'},'2027-01-01','restricted',''],
+  [{entry:'L',rest:RF,closed:'Dec 1 - Mar 31'},'2026-12-03','no','No entry or hunting here now, until Mar 31. (Refuge Dec 1–Mar 31.)'],
+  [{entry:'L',rest:RF,closed:'Dec 1 - Mar 31'},'2027-01-15','no',''],[{entry:'L',rest:RF,closed:'Dec 1 - Mar 31'},'2027-03-31','no',''],
+  [{entry:'L',rest:RF,closed:'Dec 1 - Mar 31'},'2027-04-01','restricted','Refuge Dec 1–Mar 31: no entry or hunting then. Check the rules below. Limited entry.'],
+  [{entry:'L',rest:RF,closed:'Dec 1 - Mar 31'},'2026-11-30','restricted',''],
+  [{entry:'L',rest:RF+', rookeries, special areas when posted with department signs',closed:'Apr 1 - Aug 24'},'2026-06-01','no',''],
+  [{entry:'L',rest:RF+', rookeries, special areas when posted with department signs',closed:'Apr 1 - Aug 24'},'2026-08-25','restricted',''],
+  [{entry:'Y',rest:'Closed to hunting Sept 1 - Nov 30'},'2026-10-10','no','No hunting here now, until Nov 30. (Closed to hunting Sep 1–Nov 30.)'],
+  [{entry:'Y',rest:'Closed to hunting Sept 1 - Nov 30'},'2026-07-15','restricted',TL],
+  [{entry:'Y',rest:'No hunting Nov 1-30'},'2026-11-15','no',''],[{entry:'Y',rest:'No hunting 9/1 - 11/30'},'2026-09-30','no',''],
+  [{entry:'Y',rest:'No hunting',closed:'September 15th through December 1st'},'2026-12-01','no',''],
+  [{entry:'Y',rest:'No hunting effective Sept 1, 2026 - Nov 30, 2026'},'2026-10-01','no',''],
+  [{entry:'Y',rest:'Waterfowl closed area',closed:'No hunting from first day of waterfowl season to first Sat. in December'},'2026-10-15','restricted',TL],
+  [{entry:'N',rest:RF,closed:'Sep 1 - Nov 30'},'2026-07-01','no','No hunting here. No public entry.'],
+  [{entry:'L',rest:'Year-round no entry wildlife refuge',closed:'Jan 1 - Dec 31'},'2026-07-01','no','No hunting here. No public entry.']]){
+  FAKE=d;t('window '+d+' '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);if(lead)t('window lead '+d+' '+closedLead(q),closedLead(q)===lead);
+  t('window never open '+d,!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))));
+  t('window explicit today '+d,closedState(q,d)===k)}
+FAKE='2026-07-15';
 t('mbc2b no firearms lead not on timed bans',!closedLead({entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'}).includes('no firearms'));
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
 t('firearm-only limited entry',closedCard({entry:'L',rest:'Discharge of firearms prohibited'}).includes(GL+' Limited entry.'));
