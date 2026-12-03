@@ -2292,8 +2292,9 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
       "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
-      and "async function loadNames(db,m,c){NAMES.delete(c.fips);refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()})" in mp_src and mp_src.count("ownLabels(") == 2,
+      and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLG++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLG++;refreshLabels()}}" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',e=>{if(e.sourceId==='own'&&e.tile)LBLG++});" in mp_src
+      and mp_src.count("ownLabels(") == 3,
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
       "NAMES, refreshed (cleared first) by every loadNames")
 if node:
@@ -2317,7 +2318,8 @@ const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
 const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.800006,44.299994),pt(A,-90.79997,44.30004),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
-let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
+let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>-91,getSouth:()=>44.2,getEast:()=>-90.3,getNorth:()=>44.4}),querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
 const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
 (async()=>{
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
@@ -2343,6 +2345,46 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+    # MB-L4: Milwaukee has ~95k label points; refreshLabels sent all of them (~12 MB, JSON-compared) on every idle and froze
+    # the page for up to 2.6 s on a phone. With the real refreshLabels on a 95k-point fixture: labels only for the view plus
+    # its margin, at most one per 32 x 12 px cell, an idle with nothing changed does no work, a tile load or loadNames
+    # rebuilds, below OWNZ or without names the source is emptied once.
+    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',MAN=null,DB=null;const meets=()=>false;\n"
+            + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+let view={w:-87.995,s:43.04,e:-87.935,n:43.09},Z=13,SET=null,SETS=0,Q=0;
+const PTS=[],names={};let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+for(let i=0;i<95000;i++){const p='079'+String(1e8+i);if(i%7)names[p]=['OWNER '+i];
+  PTS.push({properties:{p},geometry:{type:'Point',coordinates:[-88.05+0.17*rnd(),42.99+0.14*rnd()]}})}
+map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d;SETS++}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>view.w,getSouth:()=>view.s,getEast:()=>view.e,getNorth:()=>view.n}),
+  querySourceFeatures:(s,o)=>{Q++;return s==='own'&&o.sourceLayer==='ownpt'?PTS:[]}};
+const bump=()=>{try{LBLG++}catch(e){}};
+NAMES.set('079',names);bump();refreshLabels();
+const inBox=(f,m)=>{const[x,y]=f.geometry.coordinates,dx=(view.e-view.w)*m,dy=(view.n-view.s)*m;
+  return x>=view.w-dx&&x<=view.e+dx&&y>=view.s-dy&&y<=view.n+dy};
+const named=PTS.filter(f=>inBox(f,0)&&names[f.properties.p]).length;
+t('labels only near the view',SET.features.length>0&&SET.features.every(f=>inBox(f,.2501)));
+t('thinned to screen cells (not every in-view point)',SET.features.length<named/2);
+t('payload small (was ~12 MB)',JSON.stringify(SET).length<1e6);
+t('every label is a named parcel',SET.features.every(f=>/^OWNER \d+$/.test(f.properties.t)));
+const q=Q,n=SETS;refreshLabels();view={w:view.w+.002,s:view.s,e:view.e+.002,n:view.n};refreshLabels();
+t('idle with nothing changed does no work',Q===q&&SETS===n);
+bump();refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
+view={w:view.w+.05,s:view.s,e:view.e+.05,n:view.n};refreshLabels();t('leaving the box rebuilds',Q===q+2);
+const a=SET.features.map(f=>f.properties.t).sort().join();bump();refreshLabels();
+t('same view, same labels (lowest ID per cell)',SET.features.map(f=>f.properties.t).sort().join()===a);
+Z=12.9;refreshLabels();t('below OWNZ: emptied, no query',SET.features.length===0&&Q===q+3);
+const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
+Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0);
+NAMES.clear();bump();refreshLabels();t('no names, no labels',SET.features.length===0);
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbl4.js"
+        f.write_text(_js4, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: MB-L4 owner-label performance tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
