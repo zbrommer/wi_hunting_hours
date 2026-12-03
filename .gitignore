@@ -18,3 +18,4 @@ IDEAS.md
 # Agent git worktrees (parallel pilots): never commit
 .claude/worktrees/
 .claude/hookify.*.local.md
+.impeccable/
