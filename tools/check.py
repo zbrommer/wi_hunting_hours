@@ -1056,9 +1056,16 @@ check(lock.get("packages", {}).get("", {}).get("dependencies") == pkg.get("depen
       and all("integrity" in v for k, v in lock["packages"].items() if k),
       "app/package-lock.json is out of date with app/package.json: run npm-lock.yml and commit its lockfile")
 # S18: tar < 8.0.2 (via @capacitor/cli) carries the Dependabot alerts; package.json overrides it.
+def _tar_ok(v):  # plain x.y.z >= 8.0.2; a prerelease ("8.0.2-rc.1") is below its release, so refuse any
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v or "")
+    return bool(m) and tuple(map(int, m.groups())) >= (8, 0, 2)
 _tars = [v.get("version", "") for k, v in lock.get("packages", {}).items() if k == "node_modules/tar" or k.endswith("/node_modules/tar")]
-check(_tars and all(tuple(int(x) for x in re.findall(r"\d+", t)[:3]) >= (8, 0, 2) for t in _tars),
-      "app/package-lock.json: every locked tar must be >= 8.0.2 (keep the overrides entry in app/package.json)")
+check(_tars and all(_tar_ok(t) for t in _tars) and _tar_ok(re.sub(r"^\^", "", pkg.get("overrides", {}).get("tar", ""))),
+      "app/package.json must keep overrides tar ^8.0.2+ and every tar in app/package-lock.json must be >= 8.0.2 (S18)")
+# tar 8 needs Node >= 22: the workflows that npm ci / lock the app must set it up.
+for _wf in ("ios.yml", "widget-preview.yml", "npm-lock.yml"):
+    _nv = re.findall(r"node-version:\s*['\"]?(\d+)", (ROOT / ".github" / "workflows" / _wf).read_text(encoding="utf-8"))
+    check(_nv and all(int(n) >= 22 for n in _nv), f"{_wf}: node-version must be 22 or newer (tar 8 in app/ needs it)")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     check("npm ci --ignore-scripts" in y and "npm install" not in y,
           f"{name}: install with npm ci --ignore-scripts from app/package-lock.json, never npm install")
