@@ -426,8 +426,9 @@ def parcel_list(path):
 
 def ownership(parcel, groups, work, parcels, obase=0):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
-    DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is, except
-    a parcel with no ID, which gets no shape (the page's tax-parcel line already draws it; mbC2b). Writes work/own.geojson
+    DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is (a
+    parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
+    but a tap still outlines it through hl-own; mbC2b). Writes work/own.geojson
     (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
     i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
     the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
@@ -467,13 +468,15 @@ def ownership(parcel, groups, work, parcels, obase=0):
     dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", obase, 0
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
-            # A parcel with no ID gets no shape: the page draws it with the tax-parcel line in every county (parcel-line
-            # keeps pid-less parcels), so here it would be drawn twice (mbC2b). It never merges, so it's alone in its group.
+            # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
+            # already draws pid-less parcels in every county, so own-line skips o < 0 (one outline, not two), while a tap
+            # still finds and outlines the shape (hl-own by o). mbC2b.
+            sign = 1 if m or parcels[ix[0]][0] else -1
             shapes = ([{"type": "Polygon", "coordinates": p} for p in merged[gid]] if gid in merged
-                      else [geoms[i] for i in ix if geoms[i] and parcels[i][0]])
+                      else [geoms[i] for i in ix if geoms[i]])
             for g in shapes:
                 o += 1
-                f.write(json.dumps(feature("own", {"o": o}, g), separators=(",", ":")) + "\n")
+                f.write(json.dumps(feature("own", {"o": sign * o}, g), separators=(",", ":")) + "\n")
             if m:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
                 for _, pt in group_labels([polygons(g) for g in shapes]):
                     fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0]}, {"type": "Point", "coordinates": pt}),

@@ -1623,14 +1623,14 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'Discharge of firearms or bows is not permitted'},'no',''],
   [{entry:'Y',rest:'Discharge of firearms or bows not allowed'},'no',''],
   [{entry:'Y',rest:'No discharge of firearms or bows permitted'},'no',''],
-  [{entry:'Y',rest:'No person may discharge a firearm, bow or crossbow within the property'},'no',''],
-  [{entry:'Y',rest:'No discharge of firearms or crossbows within the property boundary'},'no',''],
-  [{entry:'Y',rest:'No discharge of firearms or bows. Allowance for staff only'},'restricted',''],
+  [{entry:'Y',rest:'No person may discharge a firearm, bow or crossbow within the property'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or crossbows within the property boundary'},'restricted',GEN],
+  [{entry:'Y',rest:'No discharge of firearms or bows. Allowance for staff only'},'no',''],
   [{entry:'Y',rest:'Discharge of firearms not permitted'},'restricted',GL],
   [{entry:'Y',rest:'No discharge of firearms; bow hunting allowed'},'restricted',GEN],
   [{entry:'Y',rest:'No discharge of firearms or bows except by permit'},'restricted',GEN],
   [{entry:'Y',rest:'No discharge of firearms or bows within 200 feet of the trail'},'restricted',GEN],
-  [{entry:'Y',rest:'Allowed uses: hiking. Discharge of a firearm or bow prohibited'},'restricted',GEN],
+  [{entry:'Y',rest:'Allowed uses: hiking. Discharge of a firearm or bow prohibited'},'no',''],
   // date / season-limited bans
   [{entry:'Y',rest:'Closed to hunting Sept 1 - Nov 30'},'restricted',TL],[{entry:'Y',rest:'Closed to hunting Sept. 1 to Nov. 30'},'restricted',TL],
   [{entry:'Y',rest:'No hunting during the waterfowl season'},'restricted',TL],[{entry:'Y',rest:'No hunting 9/1 - 11/30'},'restricted',TL],
@@ -1638,7 +1638,7 @@ for(const [q,k,lead] of [
   [{entry:'L',rest:'Waterfowl refuge: closed to all entry Sept 15 - Nov 30'},'restricted',TL+' Limited entry.'],
   [{entry:'Y',rest:'No discharge of firearms or bows during the gun deer season'},'restricted',TL],
   [{entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'},'restricted',TL],
-  [{entry:'Y',rest:'No hunting Sept 1 - Nov 30 except by permit'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting Sept 1 - Nov 30 except by permit'},'restricted',GEN],
   // a timed clause next to an unconditional ban, all-year wording, entry N and "may": still no
   [{entry:'Y',rest:'Closed to hunting; no entry Sept 1 - Nov 30'},'no','No hunting here. Closed to hunting.'],
   [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'no',''],
@@ -1646,7 +1646,7 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting all year'},'no',''],[{entry:'Y',rest:'Closed to hunting until further notice'},'no',''],
   [{entry:'N',rest:'Closed to hunting Sept 1 - Nov 30'},'no','No hunting here. No public entry.'],
   [{entry:'Y',rest:'No person may discharge a firearm or bow'},'no',''],
-  [{entry:'Y',rest:'No hunting within 1/4 mile of the dam'},'no',''],[{entry:'Y',rest:'Discharge of firearms or bows prohibited within 1/2 mile of the building'},'restricted',GEN],[{entry:'Y',rest:'No discharge of firearms or bows within 50 meters'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting within 1/4 mile of the dam'},'restricted',GEN],[{entry:'Y',rest:'Discharge of firearms or bows prohibited within 1/2 mile of the building'},'restricted',GEN],[{entry:'Y',rest:'No discharge of firearms or bows within 50 meters'},'restricted',GEN],
   // PR 31 review: a "no …" across a comma isn't a negation; exceptions still weaken the new prohibited forms; all-time
   // wording stays no; distance forms are limits; fractions and abbreviations aren't dates / clause breaks.
   [{entry:'Y',rest:'No dogs, hunting allowed'},'restricted',GEN],[{entry:'Y',rest:'No vehicles, bow hunting allowed'},'restricted',GEN],
@@ -1658,7 +1658,7 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No discharge of firearms or bows within sight of the trail'},'restricted',GEN],
   [{entry:'Y',rest:'No discharge of firearms or bows within the safety zone'},'restricted',GEN],
   [{entry:'Y',rest:'No discharge of firearms or bows within 1 km of the dam'},'restricted',GEN],
-  [{entry:'Y',rest:'No hunting within 1/4-mile of the dam'},'no',''],[{entry:'Y',rest:'No hunting within 1/2 of a mile'},'no',''],
+  [{entry:'Y',rest:'No hunting within 1/4-mile of the dam'},'restricted',GEN],[{entry:'Y',rest:'No hunting within 1/2 of a mile'},'restricted',GEN],
   [{entry:'Y',rest:'No hunting 9/1/2026 through 11/30/2026'},'restricted',TL],
   // PR 31 review 2: comma lists of weapons are one ban; a lone date (order / adoption / since) isn't a time limit.
   [{entry:'Y',rest:'No discharge of firearms, bows or crossbows permitted'},'no','No hunting here. Closed to hunting.'],
@@ -1682,9 +1682,64 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'Closed to vehicles Sept 1 - Nov 30'},'other',''],[{entry:'Y',rest:'Bow fishing allowed'},'other',''],
   [{entry:'Y',rest:'No wake. Boats allowed'},'other',''],[{entry:'Y',rest:'Elbow Lake boat launch, no wake'},'other',''],
   [{entry:'Y',rest:'Wastewater discharge outfall; Gunderson Rd closed'},'other',''],
-  [{entry:'Y',rest:HW},'no','No hunting here. Closed to hunting.'],[{entry:'Y',rest:HW+' during the deer season'},'restricted',TL]]){
+  [{entry:'Y',rest:HW},'no','No hunting here. Closed to hunting.'],[{entry:'Y',rest:HW+' during the deer season'},'restricted',TL],
+  // Merger (PR 31): species / method, an unrelated "no", excepted / allowable, conditional bans only limit hunting.
+  [{entry:'Y',rest:'Bow hunting prohibited'},'restricted',GEN],[{entry:'Y',rest:'Deer hunting not allowed'},'restricted',GEN],
+  [{entry:'Y',rest:'No vehicles beyond the gate but hunting permitted'},'restricted',GEN],
+  [{entry:'Y',rest:'Discharge of firearms and bows prohibited, licensed hunters excepted'},'restricted',GEN],
+  [{entry:'Y',rest:'Discharge of firearms and bows prohibited, licensed hunters excepting'},'restricted',GEN],
+  [{entry:'Y',rest:'Discharge of firearms and bows prohibited, allowable for licensed hunters'},'restricted',GEN],
+  [{entry:'Y',rest:'Hunting prohibited without permission'},'restricted',GEN],[{entry:'Y',rest:'Hunting prohibited near buildings'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting Nov 1-30'},'restricted',TL],[{entry:'Y',rest:'No hunting effective Sept 1 through Nov 30'},'restricted',TL],
+  [{entry:'Y',rest:'Closed to hunting through Nov 30'},'restricted',TL],
+  [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
+  [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],[{entry:'Y',rest:'No firearms, dogs allowed'},'other','']]){
   t('mbc2b '+JSON.stringify(q),closedState(q)===k);if(lead)t('mbc2b lead '+JSON.stringify(q)+' '+closedLead(q),closedLead(q)===lead);
   t('mbc2b never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
+// Every distinct RESTRICTIONS / CLOSED / PUBLIC_ENTRY value in the statewide DNR closed / restricted layer (37 values on
+// 290 areas, Dec 3 2026; table with counts in store/company/eng/closed-texts.md). Third field 1 = judged by hand (16): the
+// expectation needs knowledge beyond the words (refuges, no entry, closed areas, timed refuges). Never open.
+const REAL=[
+  [{entry:'Y',rest:'Hunting/trapping Restrictions',closed:'See property map link provided'},'restricted',0],
+  [{entry:'Y',rest:'Closed to hunting and trapping',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Sep 1 - Nov 30'},'restricted',1],
+  [{entry:'Y',rest:'State Fish Hatchery Closed Area; No hunting or trapping',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Sep 1 - Dec 31'},'restricted',1],
+  [{entry:'Y',rest:'Year round closed area: No person may discharge any firearm, airgun, bow, or crossbow or trap upon',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'N',rest:'Closed to Public',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'Y',rest:'Year-round game refuge',closed:'Jan 1 - Dec 31'},'no',1],
+  [{entry:'Y',rest:'Closed to Hunting',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'N',rest:'Closed to Public Access/Entry',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'Y',rest:'Hunting/trapping Restrictions',closed:'See property maps at link provided'},'restricted',0],
+  [{entry:'N',rest:'No public access',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'L',rest:'No entry wildlife refuge, rookeries, special areas when posted with department signs',closed:'Apr 1 - Aug 24'},'restricted',1],
+  [{entry:'Y',rest:'Hunting/Firearm Restrictions',closed:'See property maps at link provided'},'restricted',0],
+  [{entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Waterfowl closed area',closed:'OPEN AND CLOSED DATES ESTABLISHED ANNUALLY'},'restricted',1],
+  [{entry:'L',rest:'Year-round no entry',closed:'Jan 1 - Dec 31'},'no',1],
+  [{entry:'N',rest:'Closed to Public Access',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'Y',rest:'Archery only; firearms prohibited; trapping permitted by special permit',closed:'Jan 1 - Dec 31'},'restricted',0],
+  [{entry:'Y',rest:'Beaver/otter closed area',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'N',rest:'Closed no Entry',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'Y',rest:'Closed to hunting and trapping',closed:'See property map link provided'},'no',0],
+  [{entry:'Y',rest:'Closed to hunting; trapping permitted by special permit',closed:'Jan 1 - Dec 31'},'no',1],
+  [{entry:'Y',rest:'Closed to jump shooting dove hunting',closed:'Jan 1 - Dec 31'},'restricted',0],
+  [{entry:'Y',rest:'Early waterfowl closed area',closed:'OPEN AND CLOSED DATES ESTABLISHED ANNUALLY'},'restricted',1],
+  [{entry:'Y',rest:'Horicon Marsh Fur Farm',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Hunting/Firearm Restrictions',closed:'See property map link provided'},'restricted',0],
+  [{entry:'Y',rest:'Hunting/trapping Restrictions',closed:'Jan 1 - Dec 31'},'restricted',0],
+  [{entry:'Y',rest:'No Hunting or Trapping',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Dec 1 - Mar 31'},'restricted',1],
+  [{entry:'L',rest:'No entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1],
+  [{entry:'Y',rest:'No firearm hunting during all gun/muzzleloader deer seasons',closed:'Jan 1 - Dec 31'},'restricted',0],
+  [{entry:'Y',rest:'Quiet area zone',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Sandhill Wildlife Area public access, hunting, and trapping seasons are administered through Administrative Code NR10.22 and are managed separately from statewide regulations',closed:'Jan 1 - Dec 31'},'restricted',0],
+  [{entry:'N',rest:'Temporary no entry year round',closed:'Jan 1 - Dec 31'},'no',0],
+  [{entry:'Y',rest:'Waterfowl closed area',closed:'No hunting from first day of waterfowl season to first Sat. in December'},'restricted',1],
+  [{entry:'L',rest:'Year-round no entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1]];
+for(const [q,k,h] of REAL){t('real '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);
+  t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
+t('real count',REAL.length===37&&REAL.filter(x=>x[2]).length===16);
 t('mbc2b no firearms lead not on timed bans',!closedLead({entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'}).includes('no firearms'));
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
 t('firearm-only limited entry',closedCard({entry:'L',rest:'Discharge of firearms prohibited'}).includes(GL+' Limited entry.'));
@@ -2032,8 +2087,8 @@ check(len(_shp) == 8 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == 
 check(sorted(f["properties"]["p"] for f in _pts) == ["053F01", "053F01"] and all(set(f["properties"]) == {"p"} for f in _pts)
       and all(f["geometry"]["type"] == "Point" for f in _pts),
       f"map_data.ownership: label points only for merged-owner shapes, only a member ID p: {[f['properties'] for f in _pts]}")
-# mbC2b: a parcel with no ID gets no ownership shape, so in a county with ownership lines only parcel-line (whose filter
-# keeps pid-less parcels) draws its outline, once, like in a tile-only county.
+# mbC2b: a parcel with no ID gets a negative ownership shape number: own-line skips o < 0, so only parcel-line (whose
+# filter keeps pid-less parcels) draws its outline, once; a tap still outlines it through hl-own.
 _nt = Path(_tf.mkdtemp())
 _npf = _nt / "parcel.geojson"
 _npar = [("053F01", None), ("", None), ("053F09", None)]
@@ -2042,8 +2097,9 @@ _npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p el
 _nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
 _nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
 shutil.rmtree(_nt, ignore_errors=True)
-check(len(_nl) == 2 and _nout == 2 and _nin == 3,
-      f"map_data.ownership: a parcel with no ID gets no ownership shape (drawn once, by parcel-line): {len(_nl)} shapes, {_nin} parcels")
+_no = [f["properties"]["o"] for f in _nl]
+check(len(_nl) == 3 and _nout == 3 and _nin == 3 and sum(1 for v in _no if v < 0) == 1 and _no[1] < 0 and len(set(map(abs, _no))) == 3,
+      f"map_data.ownership: a parcel with no ID gets one negative-numbered shape (own-line skips it, a tap outlines it): {_no}")
 _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
 check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|NOT AVAILABLE|053F0[3-7]|DEEDED", _otxt),
       "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
@@ -2122,7 +2178,7 @@ except map_data.Fail:
 # Page: ownership lines are the property lines when present (tax parcels faint from TAXZ 15, no grid), the tapped
 # ownership shape gets the dashed property outline, owner labels only from the verified names file.
 check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom:PZ," in mp_src and "{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ," in mp_src
-      and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ" in mp_src
+      and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,filter:['>',['get','o'],0]," in mp_src
       and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own)," in mp_src
       and "OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';" in mp_src and "const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);" in mp_src
       and "label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label']" in mp_src,
@@ -2205,6 +2261,8 @@ h=tapHL({},'053000000010',[]);t('no shape there: tax parcel',JSON.stringify(h)==
 h=tapHL({},'025000000010',pieces);t('tile-only county (Dane, MB-C2) under an own shape: tax parcel',JSON.stringify(h)==='{"parcel":"025000000010"}');
 OWNF=new Set(['053','081']);h=tapHL({},'081000000010',pieces);t('Monroe with its own file: own shape',JSON.stringify(h)==='{"own":7}');OWNF=new Set(['053']);
 h=tapHL({},'025000000010',[]);t('tile-only county (Dane, MB-C2): tax parcel',JSON.stringify(h)==='{"parcel":"025000000010"}');
+// mbC2b: a parcel with no ID in a county with ownership lines: its own negative-numbered shape is outlined.
+h=tapHL({},'',[{properties:{o:-12}}]);t('no-ID parcel in an own county: its shape',JSON.stringify(h)==='{"own":-12}');
 h=tapHL({},'081000000010',pieces);t('Monroe parcel under a Jackson own shape: tax parcel',JSON.stringify(h)==='{"parcel":"081000000010"}');
 OWN='';
 h=tapHL({},'053000000010',pieces);t('names off: tax parcel',JSON.stringify(h)==='{"parcel":"053000000010"}');
