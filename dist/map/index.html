@@ -188,17 +188,24 @@ const PACKS=new Map(),REMOTE=new Map();
 // A county has land data when the manifest lists its base and overlays files (v1 manifests have no status).
 const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');
 const filesOf=c=>[c.base,c.overlays,...(c.names&&c.own?[c.own]:[])].filter(f=>f&&MAN.files[f]);
-const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0);
+// A saved county keeps its names file too (when names are on and WebCrypto can check it), so the size shown counts it.
+const namesOf=c=>c&&c.names&&MAN.files[c.names]&&window.crypto&&crypto.subtle?c.names:'';
+const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
 // Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
 const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
 const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]))}catch(e){}};
+// QC2: a county's names file stays in IndexedDB only while that county is saved; streamed counties keep names in memory.
+const keepNames=c=>savedSet().has(c.fips);
+// QC1: the status line when the map opens from saved counties without range streaming (offline, or a host without ranges).
+const savedMsg=(names,fresh)=>(fresh?'Showing':'Offline: showing')+' your '+(names.length===1?`saved ${names[0]} County map.`:
+  names.length===2?`saved ${names[0]} and ${names[1]} County maps.`:`${names.length} saved county maps.`);
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
   catch(e){REMOTE.clear();return false}}
-async function openPacks(c,onp){const fs=filesOf(c),tot=sizeOf(c),done={};
-  for(const f of fs){const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0),tot)});
+async function openPacks(c,onp){const fs=filesOf(c),done={};
+  for(const f of fs){const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))});
     PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))))}}
 // One tile for MapLibre (protocol wi://base|ov|own/z/x/y): from every county with data whose box meets the tile, a saved
 // file first, else a range read (when streaming works). Base tiles are the same in every county file (one planet build):
@@ -248,11 +255,15 @@ async function saveCounty(c,auto){const tot=sizeOf(c);
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
   say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
-  try{await openPacks(c,(n,t)=>say(`Downloading the ${c.name} County map (${MB(t)}): ${Math.floor(n/t*10)*10}%`))}
+  const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
+  try{await openPacks(c,pct)}
   catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
+  // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
+  const nf=namesOf(c),packs=tot-(nf?MAN.files[nf].bytes:0);
+  if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
   const s=savedSet();s.add(c.fips);setSaved(s);say(`${c.name} County map saved on this device (${MB(tot)}).`);retile();drawSave();return true}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);
-  for(const f of [c.base,c.overlays,c.own].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
+  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   say(`${c.name} County map removed from this device.`);retile();drawSave()}
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
@@ -441,9 +452,11 @@ async function namesFile(db,m,c){
     if(k!=='manifest.json'&&!m.files[k])await tx(db,'readwrite',s=>s.delete(k))}catch(e){}return}
   // Names are shown only from a file whose sha256 was checked against the manifest (getFile skips it without crypto.subtle).
   if(!(window.crypto&&crypto.subtle))return;
-  try{const info=m.files[c.names],blob=await getFile(db,c.names,info,()=>{});
-    if(!m.fresh){const have=db&&await tx(db,'readonly',s=>s.get(c.names)).catch(()=>null);if(!have||Date.now()-have.fetched>NAME_DAYS*864e5)return}
-    else if(db)await tx(db,'readwrite',s=>s.put({file:c.names,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
+  // Kept in IndexedDB only while the county is saved (keepNames); a streamed county's names live in memory for this open.
+  const kdb=db&&keepNames(c)?db:null;
+  try{const info=m.files[c.names],blob=await getFile(kdb,c.names,info,()=>{});
+    if(!m.fresh){const have=kdb&&await tx(kdb,'readonly',s=>s.get(c.names)).catch(()=>null);if(!have||Date.now()-have.fetched>NAME_DAYS*864e5)return}
+    else if(kdb)await tx(kdb,'readwrite',s=>s.put({file:c.names,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
     const o=JSON.parse(await blob.text());if(o&&typeof o==='object'&&!Array.isArray(o))NAMES.set(c.fips,o)}
   catch(e){NAMES.delete(c.fips)}
 }
@@ -665,8 +678,9 @@ async function start(){
   let sv=savedSet(),first=false;try{first=localStorage.getItem('wiMapSaved')===null}catch(e){}
   if(DB&&first)try{const keys=new Set(await tx(DB,'readonly',s=>s.getAllKeys()));sv=new Set(have.filter(c=>keys.has(c.base)).map(c=>c.fips));setSaved(sv)}catch(e){}
   // Drop saved files the manifest no longer lists, and map files of counties that aren't saved.
-  const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own]));
-  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||(/\.pmtiles$/.test(k)&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
+  // Names files too: one stays only while its county is saved (QC2).
+  const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
+  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
   COVER=new Set(have.map(x=>x.name));
   OWN=have.some(c=>c.names&&c.own&&MAN.files[c.own])?'own':'';
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
@@ -682,6 +696,7 @@ async function start(){
     const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
     if(!await saveCounty(c0,true)){$('retry').hidden=false;return}}
   else if(RANGE)say('');
+  else say(savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh));
   maplibregl.addProtocol('wi',wiTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],minZoom:7.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
