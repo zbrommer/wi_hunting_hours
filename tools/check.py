@@ -2423,9 +2423,9 @@ def check_mbc1_counties():
     pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
     check({f: c["name"] for f, c in cos.items()} == pilot,
           f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
-    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053"],
+    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053", "081", "125", "051"],
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2, one matrix job each); names for "
-          "Jackson only (NAMES_COUNTIES): a county joins names in its own PR after its names dry run (county-rollout)")
+          "Jackson, Monroe, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026): a county joins names in its own PR after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
@@ -4182,7 +4182,7 @@ def check_names6():
     import contextlib, io, types
     sys.path.insert(0, str(ROOT / "tools"))
     import mapdata_s3 as ms
-    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and "SEE ..." cross-references (name 1 -> Private,
+    # 1. Owner values that aren't names: UNKNOWN as a word anywhere, and values starting with the word SEE (name 1 -> Private,
     # name 2 -> dropped), in owner() AND verify_names' REDACTED (also the ownership check's rule).
     for v in ("SMITH UNKNOWN HEIRS", "Jones, Unknown", "UNKNOWN", "OWNER UNKNOWN", "UNKNOWN-POND", "ESTATE OF UNKNOWN",
               "SEE 081-0001-0000", "See attached list", "SEE", "SEE  ABOVE"):

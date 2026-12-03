@@ -154,7 +154,8 @@ def land_class(aux):
 # Whole owner values some counties use instead of a name (V12 statewide counts, mbC1 design section 3): no name ("Private").
 NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDACTED"}
 # Not a name either (map-data Gate 1, Dec 3 2026, Monroe / Milwaukee / Dane; Jackson has 3): the word UNKNOWN anywhere
-# ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and "SEE ..." cross-references to another record.
+# ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and values starting with the word SEE. Some of those may be
+# real surnames; they're hidden on purpose anyway (privacy review, Dec 3 2026): the rule stays.
 NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(\s|$)", re.I)
 
 
