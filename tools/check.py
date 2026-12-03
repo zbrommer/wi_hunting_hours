@@ -1246,6 +1246,7 @@ if node:
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+let KEEP=true;const keepNames=c=>KEEP;
 const STORE=new Map();let FETCHES=[];const SITE={};
 const tx=(db,mode,fn)=>{const s={get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
@@ -1286,6 +1287,10 @@ const load=async m=>{await loadNames('db',m,m.counties[0]);return NAMES};
   STORE.set('manifest.json',{file:'manifest.json'});STORE.set('b.pmtiles',{file:'b.pmtiles'});STORE.set('o.pmtiles',{file:'o.pmtiles'});
   FETCHES=[];await load(await man(true,null));
   t('names off',ownerOf(PID)==='Private'&&!STORE.has(NF)&&STORE.has('manifest.json')&&STORE.has('b.pmtiles')&&STORE.has('o.pmtiles')&&FETCHES.length===0);
+  // QC2: a county that isn't saved keeps its names in memory only (never written to IndexedDB), and offline shows none.
+  KEEP=false;STORE.clear();FETCHES=[];await load(await man(true));
+  t('unsaved not stored',FETCHES.length===1&&ownerOf(PID)!=='Private'&&!STORE.has(NF));
+  await load(await man(false));t('unsaved offline private',ownerOf(PID)==='Private');KEEP=true;
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e])));""")
     with tempfile.TemporaryDirectory() as tmp:
@@ -1294,6 +1299,29 @@ const load=async m=>{await loadNames('db',m,m.counties[0]);return NAMES};
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb14 names-path tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+# QC1 / QC2 (QA q13): an open from saved counties without range streaming says so in #mstat (never stuck on "Opening");
+# a county's names file is kept in IndexedDB only while the county is saved (deleted on Remove and by start()'s cleanup),
+# is downloaded with Save, and is counted in the size shown.
+check("else say(savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh));" in mp_src
+      and "for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);" in mp_src
+      and "flatMap(c=>[c.base,c.overlays,c.own,c.names])" in mp_src and r"(/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k)" in mp_src
+      and "const kdb=db&&keepNames(c)?db:null;" in mp_src and "+(namesOf(c)?MAN.files[c.names].bytes:0)" in mp_src
+      and "if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf]" in mp_src,
+      "map page: offline status from saved counties (QC1); names file saved with its county, removed with it, counted in its size (QC2)")
+if node:
+    _js = re.search(r"const savedMsg=.*?\n.*?\n", mp_src).group(0) + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+t('one offline',savedMsg(['Jackson'],false)==='Offline: showing your saved Jackson County map.');
+t('one online',savedMsg(['Jackson'],true)==='Showing your saved Jackson County map.');
+t('two',savedMsg(['Jackson','Monroe'],false)==='Offline: showing your saved Jackson and Monroe County maps.');
+t('many',savedMsg(['A','B','C'],false)==='Offline: showing your 3 saved county maps.');
+console.log(JSON.stringify(r));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "qc1.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: QC1 savedMsg tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 # mb14 names dry run: pages.yml input names_dry_run -> map-data.yml -> map_data.py --names-dry-run; a names-dry-run job
 # turns the run red on a failure without holding back the deploy; nothing named names-* may ship while names are off.
 check("names_dry_run:" in pages_yml and "names_dry_run: ${{ inputs.names_dry_run == true }}" in pages_yml
@@ -1967,6 +1995,7 @@ if node:
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*")) +"\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b2)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const keepNames=()=>true;
 const STORE=new Map();const SITE={};
 const tx=(db,mode,fn)=>{const s={get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
