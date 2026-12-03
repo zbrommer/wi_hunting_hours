@@ -17,7 +17,8 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   manifest.json              version 2: file names, sizes, sha256, and per county fips, name, bbox, status, files, as-of dates
 Counties (card mbC1): data/map-counties.json lists them; each is built on its own (build_all / build_county) and fails on its
 own (its last good files are kept), and owner names are published only for counties in its "names" list (NAMES_COUNTIES)
-while NAMES_LIVE is true.
+while NAMES_LIVE is true. In CI that's a GitHub matrix (mbC1b): --fragment builds one county per job, --assemble joins
+the fragments (the same finish() as build_all) into the full set that tools/mapdata_s3.py publishes to S3 + CloudFront.
 Hours are never blocked by the map: this script exits 0 whenever it can and writes map_status to $GITHUB_OUTPUT
 (pages.yml opens / updates / closes the "Map data build failing" issue from it).
 Removals fail closed for the NAMES LAYER ONLY: an entry for a built county that matches no parcel, an entry whose parcel
@@ -250,10 +251,10 @@ def verify_names(b, rows, county, supp):
             "dup_hidden": len({k for k in dups if k not in agree and any(by_id[k])})}
 
 
-def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None):
+def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None, lines=None):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
-    the output folder, so it can't reach the Pages artifact. With the parcel tile file (parcel) and a scratch folder
+    the output folder, so it can't be published. With the parcel tile file (parcel) and a scratch folder
     (work) it also builds and checks the ownership layer (build_own, mb16) in that folder and deletes it. Prints counts,
     size and hash only. With several counties built, label names the county and the line leaves out how many removals
     hit it (the per-county count would tell which county a removal is in; build_all prints the total), and a removal-list
@@ -275,10 +276,10 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
                 shutil.rmtree(d, ignore_errors=True)
-            print(f"ownership dry run{label}: PASS. {line}. Not published.")
+            (lines.append if lines is not None else print)(f"ownership dry run{label}: PASS. {line}. Not published.")
         del names
         hid = "" if label else f", {v['hidden']} hidden in this county"
-        print(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
+        (lines.append if lines is not None else print)(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
               f"(blank, redacted, removed or decoy); removal list {v['entries']} entries (removals and decoys are "
               f"mixed in it and can't be told apart){hid}, {v['pending']} pending decoy "
               f"sets; {v['dup_ids']} IDs on several rows ({v['dup_hidden']} disagree: no name); names file "
@@ -1163,9 +1164,15 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     county, fips = cfg["name"].upper(), cfg["fips"]
     label = f" ({cfg['name']} County)" if multi else ""
     rows, parcel, v12_asof = v12(county, work)
+    # With several counties, lines whose presence depends on the removal list (a county's dry-run PASS and ownership
+    # lines) aren't printed here: finish() prints them for every county, or for none when the list had a problem, so no
+    # county's log (each has its own in the matrix) stands out (mbC1b).
+    lines = [] if multi else None
+    say = lines.append if multi else print
     if a.names_dry_run:
-        a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs))
-    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "err": None, "st": None, "shown": 0}
+        a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines))
+    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "err": None, "st": None, "shown": 0,
+         "lines": lines if multi else []}   # the same list say() appends to
     names = None
     if not (a.read_err or a.simulate == "privacy"):
         try:
@@ -1184,15 +1191,19 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
         try:
             own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7)
-            print(f"ownership lines: {line}")
+            say(f"ownership lines{label}: {line}")
         except Exception as e:
             own_src = None
-            print(f"::warning::map data: no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
+            say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
+    # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
+    # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
+    b = plan(rows, county, None, False)[1]
     del rows, names
+    # With several counties no per-county named count: next to the published count it would give the county's removals.
+    print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
+          + ("" if multi else f", {b['named']} with an owner name"))
     st = r["st"]
     if st:
-        print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
-              f"{st['named']} with an owner name")
         if supp is None:
             print("removal list: not available (owner names are not live, so continuing without names)")
         elif not multi:
@@ -1246,22 +1257,19 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
             r["own"] = own_mb
         except Exception as e:
-            print(f"::warning::map data: couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
+            say(f"::warning::map data:{label} couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
     return r
 
 
-def build_all(a, todo, names_fips, out, work, supp, names_live):
-    """The normal build, county by county (card mbC1). A county whose build fails keeps its last good files (or gets
-    status none); if every county fails this raises and main() restores the whole deployed set. Then the names layer is
-    decided per county: published only when NAMES_LIVE is true, the county is in NAMES_COUNTIES, its names passed every
-    check and the removal list is fine; a removal-list problem withholds names in every county. Returns the status."""
-    if a.simulate == "source":
-        raise Fail("simulated source failure (dry run)")
-    multi, errs, dry_errs, results = len(todo) > 1, [], [], []
+def build_parts(a, todo, names_fips, out, work, supp, names_live, multi):
+    """Builds each county in todo on its own (build_county). Returns (results, errs, dry_errs): a failed county's result
+    is {"cfg", "failed": True}; errs are removal-list problems (ListFail messages, printed once by finish(), never next
+    to a county name)."""
+    errs, dry_errs, results = [], [], []
     for cfg in todo:
         cw = work / cfg["fips"]
         cw.mkdir(parents=True, exist_ok=True)
-        if multi:
+        if len(todo) > 1:
             print(f"== {cfg['name']} County ==")
         try:
             results.append(build_county(a, cfg, out, cw, supp, names_live and cfg["fips"] in names_fips, multi, errs, dry_errs))
@@ -1274,18 +1282,54 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
                 a.dry_results.append("fail")
         shutil.rmtree(cw / "v12", ignore_errors=True)   # the raw parcels (owner names) go as soon as a county is done
         (cw / "v12.zip").unlink(missing_ok=True)
+    return results, errs, dry_errs
+
+
+def _n(x):
+    return len(x) if isinstance(x, list) else 0
+
+
+def list_state(a, supp, errs, results):
+    """What finish() needs to know about the removal list (no ID, no name): whether it was read, its version key, the
+    first problem (unreadable, simulated, or a ListFail), and the counts for the one total line."""
+    ok = isinstance(supp, dict)
+    return {"read": supp is not None, "key": a.removals_key or "",
+            "err": a.read_err or ("simulated removal-list failure (dry run)" if a.simulate == "privacy" else None)
+            or (sorted(set(errs))[0] if errs else None),
+            "entries": _n(supp.get("parcels")) if ok else 0, "pending": _n(supp.get("pending_noise")) if ok else 0,
+            "matched": sum(r["st"]["matched"] for r in results if r.get("st"))}
+
+
+def build_all(a, todo, names_fips, out, work, supp, names_live):
+    """The normal build in one job, county by county (card mbC1; the matrix splits the same steps into write_fragment +
+    assemble, mbC1b). A county whose build fails keeps its last good files (or gets status none); if every county fails
+    this raises and main() restores the whole deployed set. Returns the status (finish())."""
+    if a.simulate == "source":
+        raise Fail("simulated source failure (dry run)")
+    multi = len(todo) > 1
+    results, errs, dry_errs = build_parts(a, todo, names_fips, out, work, supp, names_live, multi)
+    print_dry_errs(dry_errs)
+    if all(r.get("failed") for r in results):
+        raise Fail("every county's build failed")
+    return finish(a, results, names_fips, out, names_live, dict(list_state(a, supp, errs, results), dry_err=bool(dry_errs)), multi)
+
+
+def print_dry_errs(dry_errs):
     for msg in sorted(set(dry_errs)):
         print(f"::error::names dry run: FAILED: {msg}. With NAMES_LIVE=true this build would publish no names file "
               f"(every parcel Private).")
-    if all(r.get("failed") for r in results):
-        raise Fail("every county's build failed")
-    if multi and supp is not None:
-        sts = [r["st"] for r in results if r.get("st")]
-        print(f"removal list: {len(supp.get('parcels', []))} parcels, {len(supp.get('pending_noise', []))} pending decoy "
-              f"sets; matched {sum(s['matched'] for s in sts)} in the built counties")
-    gerr = a.read_err or ("simulated removal-list failure (dry run)" if a.simulate == "privacy" else None) \
-        or (sorted(set(errs))[0] if errs else None)
-    key, m_live, entries = a.removals_key or None, False, []
+
+
+def finish(a, results, names_fips, out, names_live, lst, multi):
+    """Decides the names layer per county and writes the manifest. Names are published only when NAMES_LIVE is true, the
+    county is in NAMES_COUNTIES, its names passed every check and the removal list is fine (lst["err"] None); a
+    removal-list problem withholds names in every county. A failed county keeps its last good files (restore_county).
+    Returns the overall status (the worst county's)."""
+    if multi and lst["read"]:
+        print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy "
+              f"sets; matched {lst['matched']} in the built counties")
+    gerr = lst["err"]
+    key, m_live, entries = lst["key"] or None, False, []
     for r in results:
         cfg = r["cfg"]
         fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
@@ -1297,7 +1341,7 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
                     print(f"::warning::map data: couldn't read the last good map data ({where(e)})")
                     m_live = None
             try:
-                e, st = restore_county(m_live, a.last_good, out, cfg, key if pub and supp is not None and not gerr else "")
+                e, st = restore_county(m_live, a.last_good, out, cfg, key if pub and lst["read"] and not gerr else "")
             except Exception as e2:
                 print(f"::warning::map data: {label}couldn't restore its last good map data ({where(e2)}); no map data for it")
                 for k in FILE_KEYS:
@@ -1341,6 +1385,10 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
         e["status"] = st
         entries.append(e)
         r["names_b"] = None
+    if multi and not gerr and not lst.get("dry_err"):
+        for r in results:
+            for ln in r.get("lines") or []:
+                print(ln)
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private), last good ids files; the rest of the map data is fresh and the hours site still deploys.")
@@ -1355,6 +1403,120 @@ def build_all(a, todo, names_fips, out, work, supp, names_live):
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     return max((e["status"] for e in entries), key=RANK.get)
+
+
+# ---------- The matrix (card mbC1b) ----------
+# map-data.yml builds each county in its own job (write_fragment -> a "fragment" folder the job uploads to the private
+# S3 prefix build/runs/<run id>/<fips>/ with tools/mapdata_s3.py), then one assemble job pulls them back and runs the
+# same finish() as the one-job build: per-county fallback, the names decision, the manifest and guard(). The fragment
+# holds the county's tiles, ids.json, and (only when owner names are live for it and passed every check) names.json +
+# own.pmtiles; fragment.json (counts, as-of dates, removal-list state) is written last, so a half-written fragment is
+# never read. A missing or malformed fragment = that county's build failed.
+FRAG_RE = re.compile(r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\.pmtiles|fragment\.json")
+
+
+def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
+    """Matrix job: build one county into frag/ for the assemble job. Never raises for a county failure (the fragment then
+    says failed and the assemble job keeps the county's last good map data). Removal-list problems go into the fragment
+    and are printed once by the assemble job, never in this county's log."""
+    shutil.rmtree(frag, ignore_errors=True)
+    frag.mkdir(parents=True)
+    pub = names_live and cfg["fips"] in names_fips
+    errs, dry_errs = [], []
+    if a.simulate == "source":
+        print("::warning::map data: DRY RUN, simulated source failure: this county isn't built")
+        results = [{"cfg": cfg, "failed": True}]
+        if a.names_dry_run:
+            a.dry_results.append("fail")
+    else:
+        results, errs, dry_errs = build_parts(a, [cfg], names_fips, frag, work, supp, names_live, multi)
+    r = results[0]
+    fr = {"v": 1, "fips": cfg["fips"], "name": cfg["name"], "failed": bool(r.get("failed")),
+          "list": list_state(a, supp, errs, results), "dry_errs": sorted(set(dry_errs)),
+          "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
+    if not r.get("failed"):
+        fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
+                  lines=r.get("lines") or [])
+        if r["ids"] is not None:
+            write_json(frag / "ids.json", r["ids"])
+        if pub and r["names_b"] is not None:
+            (frag / "names.json").write_bytes(r["names_b"])
+            if r["own"] and r["own"].exists():
+                shutil.move(str(r["own"]), str(frag / "own.pmtiles"))
+        r["names_b"] = None
+    write_json(frag / "fragment.json", fr)
+    # No file count: a county whose names were withheld has fewer files, and its public log must read like the others.
+    print(f"fragment: {'build failed (the assemble job keeps the last good map data)' if fr['failed'] else 'built'}")
+    return fr
+
+
+def _read_one(d, cfg, out):
+    """One county's fragment from d/<fips>/: (result, removal-list state, dry, dry_errs). Raises on anything unexpected."""
+    fips, fd = cfg["fips"], d / cfg["fips"]
+    fr = json.loads((fd / "fragment.json").read_text(encoding="utf-8"))
+    base, ov = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles"
+    allowed = {"fragment.json", "ids.json", "names.json", "own.pmtiles", base, ov}
+    if not isinstance(fr, dict) or fr.get("v") != 1 or fr.get("fips") != fips or not isinstance(fr.get("list"), dict) \
+            or any(p.name not in allowed for p in fd.iterdir()):
+        raise Fail("a county fragment is malformed")
+    lst, dry, dry_errs = fr["list"], fr.get("dry"), [str(x) for x in fr.get("dry_errs") or []]
+    if fr.get("failed"):
+        return {"cfg": cfg, "failed": True}, lst, dry, dry_errs
+    if fr.get("base") != base or fr.get("ov") != ov:
+        raise Fail("a county fragment is malformed")
+    ids = json.loads((fd / "ids.json").read_text(encoding="utf-8")) if (fd / "ids.json").is_file() else None
+    if ids is not None and not (isinstance(ids, list) and all(isinstance(x, str) for x in ids)):
+        raise Fail("a county fragment is malformed")
+    if ids is None and not fr.get("err") and not lst.get("err"):   # a county built without problems always has its ids
+        raise Fail("a county fragment is malformed")
+    for k in (base, ov):
+        shutil.move(str(fd / k), str(out / k))
+    st = fr.get("st")
+    r = {"cfg": cfg, "asof": fr.get("asof"), "dnr": fr.get("dnr"), "base": base, "ov": ov, "err": fr.get("err"),
+         "st": st if isinstance(st, dict) else None, "shown": int(fr.get("shown") or 0), "ids": ids,
+         "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
+         "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
+         "lines": [str(x) for x in fr.get("lines") or []]}
+    return r, lst, dry, dry_errs
+
+
+def read_fragments(d, todo, out):
+    """Assemble job: every county's fragment, checked (only expected file names, the right county). A missing or
+    malformed one = that county's build failed. Moves the tiles into out. Returns (results, lists, dry, dry_errs)."""
+    results, lists, dry, dry_errs = [], [], [], []
+    for cfg in todo:
+        try:
+            r, lst, dr, de = _read_one(d, cfg, out)
+            lists.append(lst)
+            dry_errs += de
+        except Exception as e:
+            why = "no fragment from its matrix job" if not (d / cfg["fips"] / "fragment.json").is_file() else where(e)
+            print(f"::warning::map data: {cfg['name']} County: {why}; keeping its last good map data")
+            for k in (f"base-{cfg['fips']}.pmtiles", f"overlays-{cfg['fips']}.pmtiles"):
+                (out / k).unlink(missing_ok=True)
+            r, dr = {"cfg": cfg, "failed": True}, "fail"
+        results.append(r)
+        dry.append(dr or "fail")
+    return results, lists, dry, dry_errs
+
+
+def merge_lists(a, lists, results):
+    """The removal-list state of the whole run from the county jobs' (each read the list itself). One version for every
+    county or the names layer waits (a list that changed between county jobs can't be matched to one version); any
+    county's problem is every county's (ListFail rule: no county singled out)."""
+    keys = {str(x.get("key") or "") for x in lists if x.get("read")}
+    errs = sorted({str(x["err"]) for x in lists if x.get("err")})
+    if len(keys) > 1:
+        errs.insert(0, "removal list: it changed while the counties were being built, so no single version can be "
+                       "matched (the next run publishes names again)")
+    sim = "simulated removal-list failure (dry run)" if a.simulate == "privacy" else None
+    return {"read": bool(lists) and all(x.get("read") for x in lists), "key": next(iter(keys)) if len(keys) == 1 else "",
+            "err": sim or (errs[0] if errs else None),
+            "entries": max((int(x.get("entries") or 0) for x in lists), default=0),
+            "pending": max((int(x.get("pending") or 0) for x in lists), default=0),
+            "matched": sum(int(r["st"].get("matched") or 0) for r in results if r.get("st"))}
+
+
 
 
 def emit(status):
@@ -1386,20 +1548,57 @@ def pick_counties(cos, build_list, want):
     return out
 
 
+def fallback(a, out, key, names_fips, names_live, e):
+    """The build stopped before any county could be published: put the whole deployed (last good) set back. Returns the
+    status."""
+    print(f"::warning::map data: the build failed ({where(e)}). The hours site still deploys; "
+          f"restoring the last good map data from the live site.")
+    try:
+        status = restore(a.last_good, out, key, names_fips=names_fips)
+        guard(out, names_ok=names_live and bool(key), names_fips=names_fips)
+        m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
+        print(f"restored the map data built {m.get('built')} ({len(m['files'])} files, each checked by sha256)")
+        return status
+    except Exception as e2:
+        print(f"::warning::map data: couldn't restore the last good map data ({where(e2)}); publishing none")
+        shutil.rmtree(out, ignore_errors=True)
+        return "none"
+
+
+def read_list(path):
+    """(parsed removal list or None, read error or None). Never prints it."""
+    if path and Path(path).is_file():
+        try:
+            return json.loads(Path(path).read_text(encoding="utf-8")), None
+        except ValueError:
+            return None, "removal list: not valid JSON"
+    return None, None
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--counties", default="")      # comma-separated FIPS or names; default: build in data/map-counties.json
     ap.add_argument("--out", default=str(ROOT / "dist" / "map" / "data"))
-    ap.add_argument("--cache", required=True)      # Actions-cached: basemap + DNR layers only
-    ap.add_argument("--work", required=True)       # scratch: raw V12 (has names); never cached, deleted after
+    ap.add_argument("--cache", default="")         # Actions-cached: basemap + DNR layers only
+    ap.add_argument("--work", default="")          # scratch: raw V12 (has names); never cached, deleted after
     ap.add_argument("--suppressions", default="")  # $RUNNER_TEMP/suppressions.json, or missing
     ap.add_argument("--removals-key", default="")  # version hash of that list ("" if not read)
     ap.add_argument("--names-live", default="false")
-    ap.add_argument("--protomaps-build", required=True)
+    ap.add_argument("--protomaps-build", default="")
     ap.add_argument("--last-good", default=LIVE)   # the deployed map data, restored after a source failure
     ap.add_argument("--simulate", default="")      # dry run (workflow_dispatch): source | privacy | none
     ap.add_argument("--names-dry-run", default="false")   # workflow_dispatch: build + check names as if live, publish none
+    # The matrix (mbC1b): --matrix prints the county list for the county jobs; --fragment DIR builds one county
+    # (--counties) into DIR for the assemble job; --assemble DIR turns every county's fragment into --out (the full set
+    # tools/mapdata_s3.py publishes to S3).
+    ap.add_argument("--matrix", action="store_true")
+    ap.add_argument("--fragment", default="")
+    ap.add_argument("--assemble", default="")
     a = ap.parse_args()
+    cos, build_list, names_list = load_counties()
+    if a.matrix:
+        print("matrix=" + json.dumps([{"fips": f, "name": cos[f]["name"]} for f in build_list], separators=(",", ":")))
+        return
     a.names_dry_run = a.names_dry_run.strip().lower() == "true"
     a.dry_results = []
     a.simulate = a.simulate.strip().lower()
@@ -1409,43 +1608,60 @@ def main():
         raise Fail("--simulate must be source, privacy or none")
     if a.simulate:
         print(f"::warning::map data: DRY RUN, simulating a {a.simulate} failure")
-    cos, build_list, names_list = load_counties()
     todo, names_fips = pick_counties(cos, build_list, a.counties), set(names_list)
     names_live = a.names_live.strip().lower() == "true"
     if not re.fullmatch(r"\d{8}", a.protomaps_build):
         raise Fail("PROTOMAPS_BUILD must look like 20261201")
-    print(f"map data: {len(todo)} county build(s): {', '.join(c['name'] for c in todo)}; owner names "
+    if a.fragment and a.assemble:
+        raise Fail("--fragment and --assemble are separate jobs")
+    if not a.assemble and not (a.cache and a.work):
+        raise Fail("--cache and --work are needed to build")
+    mode = "county job" if a.fragment else "assemble" if a.assemble else "build"
+    print(f"map data ({mode}): {len(todo)} county build(s): {', '.join(c['name'] for c in todo)}; owner names "
           f"{'live' if names_live else 'off'} (NAMES_COUNTIES: {', '.join(cos[f]['name'] for f in names_list) or 'none'})")
-    out, work = Path(a.out), Path(a.work)
-    shutil.rmtree(out, ignore_errors=True)
-    shutil.rmtree(work, ignore_errors=True)
-    out.mkdir(parents=True)
-    work.mkdir(parents=True)
 
-    supp, names_err = None, None
-    if a.suppressions and Path(a.suppressions).is_file():
-        try:
-            supp = json.loads(Path(a.suppressions).read_text(encoding="utf-8"))
-        except ValueError:
-            names_err = "removal list: not valid JSON"
-    a.read_err = names_err
-    try:
-        status = build_all(a, todo, names_fips, out, work, supp, names_live)
-    except Exception as e:
-        print(f"::warning::map data: the build failed ({where(e)}). The hours site still deploys; "
-              f"restoring the last good map data from the live site.")
+    if a.fragment:
+        if len(todo) != 1:
+            raise Fail("--fragment builds exactly one county (--counties)")
+        work = Path(a.work)
         shutil.rmtree(work, ignore_errors=True)
-        key = a.removals_key if names_live and supp is not None and not names_err else ""
+        work.mkdir(parents=True)
+        supp, a.read_err = read_list(a.suppressions)
         try:
-            status = restore(a.last_good, out, key, names_fips=names_fips)
-            guard(out, names_ok=names_live and bool(key), names_fips=names_fips)
-            m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
-            print(f"restored the map data built {m.get('built')} ({len(m['files'])} files, each checked by sha256)")
-        except Exception as e2:
-            print(f"::warning::map data: couldn't restore the last good map data ({where(e2)}); publishing none")
-            shutil.rmtree(out, ignore_errors=True)
-            status = "none"
-    shutil.rmtree(work, ignore_errors=True)
+            write_fragment(a, todo[0], Path(a.fragment), work, supp, names_live, names_fips, len(build_list) > 1)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        return
+
+    out = Path(a.out)
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    if a.assemble:
+        multi, lst = len(todo) > 1, None
+        try:
+            results, lists, a.dry_results, dry_errs = read_fragments(Path(a.assemble), todo, out)
+            lst = dict(merge_lists(a, lists, results), dry_err=bool(dry_errs))
+            print_dry_errs(dry_errs)
+            if a.simulate == "source":
+                raise Fail("simulated source failure (dry run)")
+            if all(r.get("failed") for r in results):
+                raise Fail("every county's build failed")
+            status = finish(a, results, names_fips, out, names_live, lst, multi)
+        except Exception as e:
+            ok = lst and names_live and lst["read"] and not lst["err"]
+            status = fallback(a, out, lst["key"] if ok else "", names_fips, names_live, e)
+    else:
+        work = Path(a.work)
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True)
+        supp, a.read_err = read_list(a.suppressions)
+        try:
+            status = build_all(a, todo, names_fips, out, work, supp, names_live)
+        except Exception as e:
+            shutil.rmtree(work, ignore_errors=True)
+            key = a.removals_key if names_live and supp is not None and not a.read_err else ""
+            status = fallback(a, out, key, names_fips, names_live, e)
+        shutil.rmtree(work, ignore_errors=True)
     emit(status)
     if a.names_dry_run:
         if len(a.dry_results) < len(todo):

@@ -1,5 +1,5 @@
 {
-  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given). build: the counties the live map build makes (Jackson only while the map data rides in the GitHub Pages artifact, 1 GB limit; widen to the 7 pilot counties once hosting is on AWS). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
+  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
   "counties": [
     {"fips": "053", "name": "Jackson", "bbox": [-91.204, 44.0439, -90.2747, 44.624]},
     {"fips": "081", "name": "Monroe"},

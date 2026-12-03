@@ -645,14 +645,15 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
     for m in re.finditer(r"^( *)(?:- )?run: \|?(.*)\n((?:\1  .*\n|\s*\n)*)", y, re.M):
         check("${{" not in m.group(2) + m.group(3), f"{wf.name}: a run: script interpolates ${{{{ }}}}; pass it via env:")
     # dx2: every job that runs on a runner has a timeout-minutes (a hung Mac job otherwise burns up to 6 h);
-    # Mac jobs get >= 60 (builds take ~15-30 min), map-data >= 120 (first NAIP run ~75 min).
+    # Mac jobs get >= 60 (builds take ~15-30 min), map-data's county job >= 120 (one county's first run with new basemap
+    # and DNR caches; mbC1b matrix).
     # Jobs that call a reusable workflow (uses: ./...) can't set one; the called job has its own.
     _body = y.split("\njobs:\n", 1)[1] if "\njobs:\n" in y else ""
     for jn, jt in re.findall(r"^  ([\w-]+):\n((?:(?:    .*|\s*)\n)*)", _body + "\n", re.M):
         if "runs-on:" not in jt:
             continue
         tm = re.search(r"^    timeout-minutes: (\d+)\s*$", jt, re.M)
-        floor = 60 if "macos" in jt else 120 if wf.name == "map-data.yml" else 1
+        floor = 60 if "macos" in jt else 120 if (wf.name, jn) == ("map-data.yml", "county") else 1
         check(tm and floor <= int(tm.group(1)) <= 360,
               f"{wf.name}: job {jn} needs timeout-minutes (>= {floor}, <= 360) (dx2)")
 pages_yml =(ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
@@ -666,25 +667,34 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"upload", "deploy", "map-alert", "names-dry-run", "map-s3"} and set(mj) == {"build"},
-      f"pages.yml jobs should be upload/deploy/map-alert/names-dry-run/map-s3 and map-data.yml one build job, got {sorted(pj)} / {sorted(mj)}")
+check(set(pj) == {"map", "map-alert", "names-dry-run", "map-s3"} and set(mj) == {"counties", "county", "assemble"},
+      f"pages.yml jobs should be map/map-alert/names-dry-run/map-s3 (no Pages deploy, card H7) and map-data.yml "
+      f"counties/county/assemble (mbC1b matrix), got {sorted(pj)} / {sorted(mj)}")
+# H7: GitHub Pages no longer deploys anything; site.yml + map-data.yml's S3 publish are the deploys.
+_wfs_all = "".join(f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml"))
+check(not re.search(r"deploy-pages|configure-pages|upload-pages-artifact|pages: write|name: github-pages", _wfs_all),
+      "card H7: no workflow deploys GitHub Pages (deploy-pages / configure-pages / pages: write / the github-pages artifact)")
 # mb19 (owner, Dec 2 2026): removals go out in a weekly rebuild (Mondays ~06:00 Chicago) plus manual runs, not an hourly
 # removal-list check. Every scheduled run builds (no skip gate); map_data.py still fails closed without the list.
 _cron = re.findall(r'^\s+- cron: "([^"]+)"', pages_yml, re.M)
 check(_cron == ["7 12 * * 1"] and "workflow_dispatch:" in pages_yml and "\n  push:\n    branches: [main]" in pages_yml
-      and "needs: removals" not in pages_yml and "removals-seen" not in pages_yml and "if:" not in pj["upload"],
+      and "needs: removals" not in pages_yml and "removals-seen" not in pages_yml and "if:" not in pj["map"],
       f"pages.yml: one weekly schedule (Monday 12:07 UTC = ~06:00 Chicago) + push + manual, every run builds (mb19), got {_cron}")
 for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
-    check(("pages: write" in j) == (name == "deploy"), f"pages.yml/map-data.yml: only the deploy job gets pages: write ({name})")
-    check(bool(re.search(r"^\s+environment:", j, re.M)) == (name == "deploy"),
+    check(not re.search(r"^\s+environment:", j, re.M),
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
     check("permissions:" in j, f"{name}: set permissions per job")
     if "id-token: write" in j:
-        check(name in ("deploy", "upload", "map-data build", "map-s3"), f"{name}: no id-token: write needed here")
-check("id-token: write" in pj["deploy"] and "id-token: write" in mj["build"] and "id-token" not in pj["map-alert"],
-      "pages.yml: id-token only for deploy-pages and the removals OIDC read")
-check("uses: ./.github/workflows/map-data.yml" in pj["upload"] and "secrets: inherit" not in pages_yml,
-      "pages.yml: upload calls map-data.yml and passes only the two removals secrets")
+        check(name in ("map", "map-data county", "map-data assemble"), f"{name}: no id-token: write needed here")
+check("id-token: write" in pj["map"] and "id-token: write" in mj["county"] and "id-token: write" in mj["assemble"]
+      and "id-token" not in pj["map-alert"] and "id-token" not in mj["counties"] and "secrets." not in mj["counties"],
+      "pages.yml / map-data.yml: id-token only for the removals read (county jobs) and the map-data role "
+      "(county + assemble); the county list job has no secrets")
+_up_secrets = re.findall(r"^      ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$", pj["map"], re.M)
+check("uses: ./.github/workflows/map-data.yml" in pj["map"] and "secrets: inherit" not in pages_yml
+      and sorted(a for a, b in _up_secrets if a == b) == ["MAPDATA_ROLE_ARN", "REMOVALS_BUCKET", "REMOVALS_ROLE_ARN",
+                                                          "SITE_BUCKET", "SITE_DISTRIBUTION_ID"] and len(_up_secrets) == 5,
+      "pages.yml: job map calls map-data.yml and passes only the removals and map-data secrets")
 # Parallel Engineering (p1): PRs to main get a read-only build + check ("pr-check / build") and may not change dist/.
 pr_yml = (ROOT / ".github" / "workflows" / "pr-check.yml").read_text(encoding="utf-8")
 prj = jobs_of(pr_yml)
@@ -724,24 +734,27 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
             check(re.search(r"map-cache/(base|dnr)$", path),
                   f"{wf.name}: cache only the basemap / DNR layers, not {path}")
         elif wf.name in ("pages.yml", "map-data.yml"):
-            check(path == "${{ runner.temp }}/artifact.tar", f"{wf.name}: upload no artifact except the Pages one")
+            check(False, f"{wf.name}: no artifacts at all (fragments with names go only to the private S3 prefix)")
     if wf.name not in ("pages.yml", "map-data.yml"):
         check("map_data" not in y and "map-data.yml" not in y and "REMOVALS_" not in y,
               f"{wf.name}: only pages.yml / map-data.yml build map data or read the removal list")
-check(map_yml.count("upload-artifact") == 1 and "upload-artifact" not in pages_yml and "name: github-pages" in map_yml,
-      "map-data.yml uploads exactly one artifact (github-pages); pages.yml uploads none")
+check("upload-artifact" not in map_yml + pages_yml and "download-artifact" not in map_yml + pages_yml,
+      "map-data.yml / pages.yml upload and download no artifacts (H7: no Pages artifact; fragments go via private S3)")
 check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_yml and "if: always()" in map_yml
       and 'f="$RUNNER_TEMP/suppressions.json"' in map_yml,
       "map-data.yml: the removal list lives only in $RUNNER_TEMP and is deleted at the end (if: always())")
 check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
       and "mask-aws-account-id: true" in map_yml
-      and all("aws-actions/" not in j for k, j in pj.items() if k != "map-s3") and "REMOVALS_" not in pj["map-s3"],
+      and all("aws-actions/" not in j for j in pj.values()) and "REMOVALS_" not in pj["map-s3"],
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
-check(all(len(re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@", y)) == 1
-          and y.count("aws-actions/configure-aws-credentials@") == 1 for y in (map_yml,)),
-      "an AWS/OIDC hiccup must not stop the site deploy: configure-aws-credentials is continue-on-error (map_data.py "
-      "still fails without the list when NAMES_LIVE is true)")
+_rm_assume = re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@.*\n\s+with:\n"
+                        r"\s+role-to-assume: \$\{\{ secrets\.REMOVALS_ROLE_ARN \}\}", mj["county"])
+check(len(_rm_assume) == 1 and map_yml.count("secrets.REMOVALS_ROLE_ARN }}\n") == 1 + len(_rm_assume)
+      and "REMOVALS_" not in mj["assemble"] + mj["counties"] and map_yml.count("aws-actions/configure-aws-credentials@") == 3
+      and mj["county"].count("aws-actions/configure-aws-credentials@") == 2 and "continue-on-error: true\n" in mj["county"].split("strategy:")[0],
+      "an AWS/OIDC hiccup must not stop the site deploy: the removals assume is continue-on-error (map_data.py still "
+      "fails without the list when NAMES_LIVE is true), only the county jobs read the list, and a county job can't fail the run")
 check(re.search(r"PMTILES_SHA256: [0-9a-f]{64}", map_yml) and "sha256sum -c" in map_yml
       and re.search(r'PROTOMAPS_BUILD: "\d{8}"', map_yml),
       "map-data.yml: go-pmtiles checked by sha256 and the Protomaps build date pinned")
@@ -800,16 +813,23 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and all("issues: write" not in j for k, j in pj.items() if k != "map-alert") and "issues:" not in map_yml
       and "REMOVALS_" not in pj["map-alert"] and "checkout" not in pj["map-alert"]
-      and "always() && needs.upload.result == 'success'" in pj["map-alert"]
+      and "if: ${{ !cancelled() }}" in pj["map-alert"] and "needs: map\n" in pj["map-alert"]
+      and '[ "$STATUS" = "ok" ] && [ "$S3" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and 't="Map data build failing"' in pj["map-alert"] and "gh issue edit" in pj["map-alert"]
       and "gh issue close" in pj["map-alert"],
       "pages.yml: map-alert opens one 'Map data build failing' issue (edit, don't duplicate), closes it when the map "
       "builds again, and is the only job with issues: write")
-_mstep = map_yml.split("- name: Map data (counts only)", 1)[-1].split("- name:", 1)[0]
-check("id: map" in _mstep and "|| {" in _mstep and "rm -rf dist/map/data" in _mstep and "map_status=error" in _mstep
+_mstep = mj["county"].split("name: Map data (counts only)", 1)[-1].split("\n      - ", 1)[0]
+_astep = mj["assemble"].split("- name: Assemble map data (counts only)", 1)[-1].split("\n      - ", 1)[0]
+check("id: map" in _mstep and "|| {" in _mstep and "--fragment" in _mstep and '--counties "$FIPS"' in _mstep
       and "continue-on-error" not in _mstep and '--simulate "$SIMULATE"' in _mstep and "SIMULATE: ${{ inputs.simulate }}" in _mstep
-      and '--removals-key "$KEY"' in _mstep and "map_status: ${{ steps.map.outputs.map_status }}" in map_yml
-      and "simulate: ${{ inputs.simulate_map_failure }}" in pj["upload"] and "simulate_map_failure:" in pages_yml,
+      and '--removals-key "$KEY"' in _mstep
+      and "id: map" in _astep and "|| {" in _astep and 'rm -rf "$RUNNER_TEMP/mapdata"' in _astep and "map_status=error" in _astep
+      and "--assemble" in _astep and "--pages-out" not in _astep and "dist/map/data" not in _astep and "continue-on-error" not in _astep
+      and '--simulate "$SIMULATE"' in _astep and "SIMULATE: ${{ inputs.simulate }}" in _astep
+      and "map_status: ${{ steps.map.outputs.map_status }}" in mj["assemble"]
+      and "value: ${{ jobs.assemble.outputs.map_status }}" in map_yml
+      and "simulate: ${{ inputs.simulate_map_failure }}" in pj["map"] and "simulate_map_failure:" in pages_yml,
       "map-data.yml: the map step never fails the job (a crash ships no map data, map_status=error); dry-run input wired")
 check(map_data.LIVE == "https://wishootinghours.com/map/data/" and map_data.SIMULATE == ("", "source", "privacy"),
       "map_data.py: restores from the live site's /map/data/; dry runs are source / privacy")
@@ -1326,11 +1346,12 @@ console.log(JSON.stringify(r));"""
 # mb14 names dry run: pages.yml input names_dry_run -> map-data.yml -> map_data.py --names-dry-run; a names-dry-run job
 # turns the run red on a failure without holding back the deploy; nothing named names-* may ship while names are off.
 check("names_dry_run:" in pages_yml and "names_dry_run: ${{ inputs.names_dry_run == true }}" in pages_yml
-      and "names-dry-run" in pj and "needs: upload" in pj["names-dry-run"] and "permissions: {}" in pj["names-dry-run"]
-      and "needs: [upload, names-dry-run]" not in pages_yml and "names-dry-run" not in pj["deploy"]
+      and "names-dry-run" in pj and "needs: map" in pj["names-dry-run"] and "permissions: {}" in pj["names-dry-run"]
+      and "needs: [map, names-dry-run]" not in pages_yml
       and '--names-dry-run "${NAMES_DRY_RUN:-false}"' in map_yml and "names_dry_run: ${{ steps.map.outputs.names_dry_run }}" in map_yml
-      and "find dist/map/data -name 'names-*'" in map_yml,
-      "names dry run: pages.yml input -> map-data.yml -> map_data.py; its own job reports it; deploy never waits on it; "
+      and "find \"$d\" -name 'names-*'" in mj["assemble"] and 'd="$RUNNER_TEMP/mapdata"' in mj["assemble"]
+      and '[ -e "$RUNNER_TEMP/frag/names.json" ]' in mj["county"],
+      "names dry run: pages.yml input -> map-data.yml -> map_data.py; its own job reports it; "
       "no names-* file ships while names are off")
 # Tiles: parcels carry the public STATEID (pid) so every parcel can get a removal link; descriptive layer fields never
 # include owner or address fields; parcels are tiled in their own run (no per-feature minzoom key, QA M2).
@@ -2090,7 +2111,7 @@ def check_mbc1_counties():
     check({f: c["name"] for f, c in cos.items()} == pilot,
           f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
     check(bl == ["053"] and nl == ["053"],
-          "data/map-counties.json: the live build makes Jackson only (GitHub Pages 1 GB limit until hosting is on AWS), "
+          "data/map-counties.json: the live build makes Jackson only until the mbC1b matrix has run on main, "
           "names for Jackson only (NAMES_COUNTIES)")
     check(cos["053"]["bbox"] == (-91.204, 44.0439, -90.2747, 44.624),
           "data/map-counties.json: Jackson keeps its B1 box (the same DNR / basemap extract as before)")
@@ -2293,6 +2314,288 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
+def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1"):
+    """map_data.main() with extra args (a county job --fragment, or --assemble) and the network tools faked, for Jackson +
+    Monroe. Returns (GITHUB_OUTPUT lines, log)."""
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "load_counties")}
+    env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
+    tmp = Path(_tf.mkdtemp())
+    os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
+    real = map_data.load_counties()
+
+    def v12(county, work):
+        if county in fail:
+            raise OSError("fake network failure 081A")
+        (work / "parcel.geojson").write_text("")
+        rows = list(_rows) if county == "JACKSON" else [("081A", ["MONROE M"]), ("081B", None)]
+        return rows, work / "parcel.geojson", "2026-06-17"
+
+    def basemap(cfg, cache, build, dest):
+        dest.write_bytes(b"NEWBASE" + cfg["fips"].encode())
+
+    def run(cmd, quiet=False):
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
+
+    map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    map_data.load_counties = lambda path=None, outlines=None: (real[0], ["053", "081"], list(names))
+    sp = tmp / "supp.json"
+    if supp is not None:
+        sp.write_text(json.dumps(supp))
+    argv = sys.argv
+    sys.argv = ["map_data.py", "--cache", str(tmp / "c"), "--work", str(tmp / "w"), "--suppressions", str(sp),
+                "--removals-key", key, "--names-live", "true" if live else "false", "--protomaps-build", "20261201", *args]
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log):
+            map_data.main()
+    finally:
+        sys.argv = argv
+        for k, v in saved.items():
+            setattr(map_data, k, v)
+        os.environ.pop("GITHUB_OUTPUT", None)
+        os.environ.update(env)
+    lg = log.getvalue()
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|081A|MONROE M", lg), "map_data.main (mbC1b): the log must not quote IDs or names")
+    check(not re.search(r"in this county", lg), "map_data.main (mbC1b): no per-county removal count is printed")
+    st = tmp / "status"
+    return (st.read_text().strip().splitlines() if st.exists() else []), lg
+
+
+def _mbc1b(supp, live=True, site=None, names=("053", "081"), fail=(), keys=("K1", "K1"), drop=(), extra=(), dry=False,
+           simulate=""):
+    """The matrix end to end: one county job per county (--fragment), then the assemble job (--assemble). drop: counties
+    whose fragment never arrived; extra: counties whose fragment gets an unexpected file. Returns (status lines, files,
+    manifest, out, by fips, assemble log, county logs, the fragments folder)."""
+    site = site if site is not None else _site2()
+    tmp = Path(_tf.mkdtemp())
+    frags, out = tmp / "frags", tmp / "out"
+    flags = ["--simulate", simulate, "--names-dry-run", "true" if dry else "false"]
+    clogs = {}
+    for fips, k in zip(("053", "081"), keys):
+        _, clogs[fips] = _mbc1b_run(["--counties", fips, "--fragment", str(frags / fips), *flags], site, supp, live, names, fail, k)
+        if fips in drop:
+            shutil.rmtree(frags / fips)
+        if fips in extra:
+            (frags / fips / "evil.json").write_text("{}")
+    st, lg = _mbc1b_run(["--assemble", str(frags), "--out", str(out), *flags],
+                        site, None, live, names, (), "")
+    files = sorted(p.name for p in out.iterdir()) if out.exists() else []
+    man = json.loads((out / "manifest.json").read_text()) if (out / "manifest.json").exists() else {}
+    by = {c["fips"]: c for c in man.get("counties", [])}
+    return st, files, man, out, by, lg, clogs, frags
+
+
+def check_mbc1b_matrix():
+    """mbC1b: the map build as a GitHub matrix (one job per county -> fragment on the private S3 prefix) + one assemble
+    job; S3 + CloudFront is the only map data host (H7). Fake counties and tools only."""
+    js = lambda out, n: json.loads((out / n).read_text(encoding="utf-8"))
+    # The matrix gives the same answer as the one-job build.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]))
+    one = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
+    check(st == ["map_status=ok"] and files == one[1] and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
+          and js(out, by["053"]["names"]) == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]}
+          and js(out, by["081"]["names"]) == {"081A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
+          and by["053"]["removals"] == "K1" and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081"
+          and "Jackson ok, Monroe ok" in lg and "matched 1 in the built counties" in lg
+          and all("fragment: built" in c for c in cl.values()),
+          f"map_data (mbC1b): county jobs + assemble publish what the one-job build does: {st} {files} vs {one[1]}")
+    check("ownership lines (Monroe County):" in lg and not any("ownership lines" in c for c in cl.values())
+          and not any("with an owner name" in c for c in cl.values()),
+          "map_data (mbC1b): ownership lines are reported by the assemble job; county logs print no named count (next to "
+          "the published count it would give a county's removals)")
+    clean = cl
+    # A removal-list problem in one county: printed once by the assemble job, never in that county's log, and every
+    # county's own (public) log reads exactly as in a run without the problem (numbers aside); names withheld everywhere.
+    norm = lambda t: [re.sub(r"\d+", "N", ln) for ln in t.splitlines()]
+    # A removal-list problem in one county: printed once by the assemble job, never in that county's log; names withheld
+    # in every county.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE99", "JACKSON")]))
+    check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
+          and all(by[f]["status"] == "names-withheld" and by[f]["names"] is None for f in ("053", "081"))
+          and lg.count("removal list: an entry matches no parcel") == 1 and not any("removal list: an entry" in c for c in cl.values())
+          and all(norm(cl[f]) == norm(clean[f]) for f in ("053", "081")) and "ownership lines" not in lg,
+          "map_data (mbC1b): one county's removal-list problem withholds names everywhere, printed once (assemble), not in "
+          "the county's own log, which reads like every other county's")
+    # The list changed between county jobs: no single version, so the names layer waits.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K1", "K2"))
+    check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
+          and "changed while the counties were being built" in lg,
+          "map_data (mbC1b): county jobs that read different removal-list versions publish no names file")
+    # A county whose fragment never arrived (job failed / timed out) or is malformed keeps its last good map data.
+    for kw, why in (({"drop": ("081",)}, "a missing fragment"), ({"extra": ("081",)}, "a fragment with an unexpected file"),
+                    ({"fail": ("MONROE",)}, "a county build that failed")):
+        st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), **kw)
+        check(st == ["map_status=restored"] and by["053"]["status"] == "ok" and by["081"]["status"] == "restored"
+              and (out / "base-081.pmtiles").read_bytes() == b"MBASE" and by["081"]["names"] == "names-081-0123456789ab.json"
+              and "evil.json" not in files,
+              f"map_data (mbC1b): {why} -> that county keeps its last good files, the other publishes fresh")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
+    check(st == ["map_status=none"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
+          "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, drop=("053", "081"))
+    check(st == ["map_status=restored-no-names"] and "base-081.pmtiles" in files and not any(n.startswith("names-") for n in files),
+          "map_data (mbC1b): no fragment at all restores the whole deployed set (names dropped while names are off)")
+    # Names off (kill switch): no county job writes a names file, nothing named names-* anywhere.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
+    check(st == ["map_status=ok"] and not any(n.startswith(("names-", "own-")) for n in files)
+          and all(by[f]["names"] is None and by[f]["own"] is None for f in ("053", "081")),
+          "map_data (mbC1b): NAMES_LIVE not true -> no names / ownership file from any county job")
+    # NAMES_COUNTIES: only listed counties' jobs keep names.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), names=("053",))
+    check(by["053"]["names"] and by["081"]["names"] is None and not any(n.startswith(("names-081", "own-081")) for n in files),
+          "map_data (mbC1b): names only for counties in NAMES_COUNTIES")
+    # Dry runs.
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), simulate="source")
+    check(st == ["map_status=restored"] and all("simulated source failure" in c for c in cl.values()),
+          "map_data (mbC1b): the source dry run builds no county and restores the last good map data")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), simulate="privacy")
+    check(st == ["map_status=names-withheld"] and not any(n.startswith("names-") for n in files),
+          "map_data (mbC1b): the privacy dry run withholds the names layer")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False, dry=True)
+    check(st == ["map_status=ok", "names_dry_run=pass"] and not any(n.startswith("names-") for n in files)
+          and "names dry run (Jackson County): PASS" in lg and "names dry run (Monroe County): PASS" in lg
+          and not any("PASS" in c for c in cl.values()),
+          "map_data (mbC1b): the names dry run checks every county in its own job, reports it from the assemble job, "
+          "publishes none, passes overall")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([("FAKE99", "JACKSON")]), live=False, dry=True)
+    check(st == ["map_status=names-withheld", "names_dry_run=fail"] and lg.count("names dry run: FAILED: removal list") == 1
+          and not any("FAILED" in c or "PASS" in c for c in cl.values()) and "PASS" not in lg,
+          "map_data (mbC1b): a removal-list failure in the dry run is printed once by the assemble job (and no county's "
+          "PASS line, so none stands out)")
+    # A fragment that says it built fine but has no ids file is malformed (never publish ids = null).
+    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), extra=())
+    tmp2 = Path(_tf.mkdtemp())
+    for fips in ("053", "081"):
+        _mbc1b_run(["--counties", fips, "--fragment", str(tmp2 / fips)], _site2(), _s([("FAKE01", "JACKSON")]))
+    (tmp2 / "081" / "ids.json").unlink()
+    st, lg = _mbc1b_run(["--assemble", str(tmp2), "--out", str(tmp2 / "out")], _site2())
+    m2 = js(tmp2 / "out", "manifest.json")
+    check(st == ["map_status=restored"] and {c["fips"]: c["status"] for c in m2["counties"]} == {"053": "ok", "081": "restored"},
+          "map_data (mbC1b): a built fragment without its ids file is malformed (that county keeps its last good data)")
+    # H7 kill switch end to end: names off -> the assembled set has no names / own, and publishing it to an S3 that still
+    # has them deletes every one and invalidates them (fake aws CLI).
+    import types
+    import mapdata_s3 as ms
+    st, files, man, out, by, lg, cl, fr = _mbc1b(_s([("FAKE01", "JACKSON")]), live=False)
+    remote = {"Contents": [{"Key": "site/map/data/" + n, "ETag": '"x"', "Size": 1} for n in
+                           ("manifest.json", "names-053-0123456789ab.json", "own-081.pmtiles", "names-081-0123456789ab.json",
+                            "base-053.pmtiles")]}
+    calls = []
+
+    def fake(cmd):
+        calls.append(cmd)
+        return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(remote) if cmd[2] == "list-objects-v2" else "{}")
+    with contextlib.redirect_stdout(io.StringIO()):
+        pl = ms.publish(str(out), st[0].split("=")[1], False, "b", "d", run=fake)
+    dels = sorted(c[c.index("--key") + 1].rsplit("/", 1)[-1] for c in calls if c[2] == "delete-object")
+    puts = [c[c.index("--key") + 1].rsplit("/", 1)[-1] for c in calls if c[2] == "put-object"]
+    check(dels == ["names-053-0123456789ab.json", "names-081-0123456789ab.json", "own-081.pmtiles"] and puts[-1] == "manifest.json"
+          and not any(n.startswith(("names-", "own-")) for n in puts)
+          and {"/map/data/names-*", "/map/data/own-*", "/map/data/manifest.json"} <= set(pl["invalidate"])
+          and calls[-1][2] == "create-invalidation",
+          f"kill switch (H7, S3 only): NAMES_LIVE false -> the assembled map data has no names and the S3 publish deletes "
+          f"every names / own object, manifest last, one invalidation; got {dels} {pl['invalidate']}")
+    st, files, man, out, by, lg, cl, pg = _mbc1b(_s([]), live=False, dry=True, drop=("081",))
+    check(st[-1] == "names_dry_run=fail", "map_data (mbC1b): a dry run where a county's fragment is missing reports fail")
+    # The county list for the matrix comes from data/map-counties.json.
+    lines = io.StringIO()
+    argv = sys.argv
+    sys.argv = ["map_data.py", "--matrix"]
+    try:
+        with contextlib.redirect_stdout(lines):
+            map_data.main()
+    finally:
+        sys.argv = argv
+    _, bl, _ = map_data.load_counties()
+    mx = lines.getvalue().strip()
+    check(mx.startswith("matrix=") and [c["fips"] for c in json.loads(mx[7:])] == bl and "\n" not in mx,
+          f"map_data --matrix: one GITHUB_OUTPUT line listing data/map-counties.json build: {mx[:80]}")
+    # The workflow: matrix from the counties job, a county can't fail the run, assemble runs anyway.
+    y = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    jj = jobs_of(y)
+    check("include: ${{ fromJSON(needs.counties.outputs.matrix) }}" in jj["county"] and "fail-fast: false" in jj["county"]
+          and re.search(r"^    continue-on-error: true$", jj["county"], re.M) and "needs: counties" in jj["county"]
+          and "needs: [counties, county]" in jj["assemble"] and "if: ${{ !cancelled() }}" in jj["assemble"]
+          and "python3 tools/map_data.py --matrix" in jj["counties"]
+          and "${{ matrix.fips }}" in jj["county"].split("key: map-base")[1].split("\n")[0]
+          and "${{ matrix.fips }}" in jj["county"].split("key: map-dnr")[1].split("\n")[0]
+          and '[ -e "$RUNNER_TEMP/frag/names.json" ]' in jj["county"] and 'rm -rf "$RUNNER_TEMP/frag"' in jj["county"],
+          "map-data.yml (mbC1b): county matrix from data/map-counties.json, per-county caches, a county job never fails the "
+          "run, no names file in a fragment while names are off, the assemble job always runs")
+
+
+def check_mbc1b_s3_fragments():
+    """mbC1b: tools/mapdata_s3.py moves the county fragments through the private build/runs/<run id>/ prefix on a fake
+    aws CLI: expected file names only, fragment.json last, only complete fragments of built counties pulled, swept."""
+    import contextlib, io, types
+    import mapdata_s3 as ms
+    with tempfile.TemporaryDirectory() as tmp:
+        fd = Path(tmp) / "frag"
+        fd.mkdir()
+        for n, b in (("base-053.pmtiles", b"b"), ("overlays-053.pmtiles", b"o"), ("ids.json", b"[]"), ("names.json", b"{}"),
+                     ("fragment.json", b"{}")):
+            (fd / n).write_bytes(b)
+        calls, store = [], {}
+
+        def run(cmd):
+            calls.append(cmd)
+            k = cmd[cmd.index("--key") + 1] if "--key" in cmd else ""
+            if cmd[2] == "put-object":
+                store[k] = Path(cmd[cmd.index("--body") + 1]).read_bytes()
+            elif cmd[2] == "list-objects-v2":
+                pre = cmd[cmd.index("--prefix") + 1]
+                return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                    {"Contents": [{"Key": x, "Size": len(v)} for x, v in store.items() if x.startswith(pre)]}))
+            elif cmd[2] == "get-object":
+                Path(cmd[-1]).write_bytes(store[k])
+            elif cmd[2] == "delete-object":
+                store.pop(k)
+            return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+        log = io.StringIO()
+        with contextlib.redirect_stdout(log):
+            ms.push_fragment(str(fd), "053", "123", "wi-site-123456789012", run=run)
+        keys = [c[c.index("--key") + 1] for c in calls if c[2] == "put-object"]
+        check(keys[-1] == "build/runs/123/053/fragment.json" and len(keys) == 5
+              and all(k.startswith("build/runs/123/053/") for k in keys),
+              f"mapdata_s3.push_fragment: every file under build/runs/<run>/<fips>/, fragment.json last: {keys}")
+        for bad, why in ((("evil.html", b"x"), "an unexpected file"), (("base-081.pmtiles", b"x"), "another county's tiles")):
+            (fd / bad[0]).write_bytes(bad[1])
+            try:
+                ms.push_fragment(str(fd), "053", "123", "b", run=run)
+                check(False, f"mapdata_s3.push_fragment must refuse {why}")
+            except ms.Fail:
+                pass
+            (fd / bad[0]).unlink()
+        for rid in ("", "12/../x", "abc"):
+            try:
+                ms.run_prefix(rid)
+                check(False, "mapdata_s3.run_prefix must refuse a run id that isn't digits")
+            except ms.Fail:
+                pass
+        # A half-uploaded fragment (no fragment.json) and a county outside the build list are never pulled.
+        store["build/runs/123/081/base-081.pmtiles"] = b"half"
+        store["build/runs/123/025/fragment.json"] = b"{}"
+        store["build/runs/999/053/fragment.json"] = b"{}"
+        dest = Path(tmp) / "frags"
+        with contextlib.redirect_stdout(log):
+            got = ms.pull_fragments(str(dest), {"053", "081"}, "123", "b", run=run)
+        check(got == 1 and sorted(p.name for p in (dest / "053").iterdir()) == sorted(p.name for p in fd.iterdir())
+              and not (dest / "081").exists() and not (dest / "025").exists(),
+              "mapdata_s3.pull_fragments: only complete fragments (fragment.json present) of built counties from this run")
+        with contextlib.redirect_stdout(log):
+            ms.sweep_build("b", "123", run=run)
+        check(sorted(store) == ["build/runs/999/053/fragment.json"],
+              f"mapdata_s3.sweep_build: deletes this run's and older runs' fragment files (names files included), never a "
+              f"later run's: {sorted(store)}")
+        check("123456789012" not in log.getvalue() and "build/runs" not in log.getvalue(),
+              "mapdata_s3 fragments: the log prints counts only (no bucket, no keys)")
+
+
+check_mbc1b_matrix()
+check_mbc1b_s3_fragments()
+
+
 def check_mbc1_redaction():
     """mbC1 (V12 statewide counts): whole owner values that mean 'no name' read Private, and verify_names refuses them."""
     for v in ("OWNER UNKNOWN", "No Owner Name", " private ", "PRIVATE OWNERS", "REDACTED"):
@@ -2386,32 +2689,60 @@ check_mbc1_client()
 
 
 def check_mapdata_s3():
-    """H4: pages.yml job map-s3 publishes the validated map data to S3 through tools/mapdata_s3.py (dual publish with
-    Pages). Upload / delete plan, kill switch and fail-closed paths on a fake aws CLI. Its own function (parallel branches)."""
+    """H4 + mbC1b: map-data.yml's assemble job publishes the full map data (every county) to S3 through
+    tools/mapdata_s3.py, and the county jobs move their fragments through the private build/runs/ prefix; pages.yml job
+    map-s3 only reports the publish. Upload / delete plan, kill switch and fail-closed paths on a fake aws CLI. Its own
+    function (parallel branches)."""
     import contextlib, io, types
     sys.path.insert(0, str(ROOT / "tools"))
     import mapdata_s3 as ms
     py = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    j = jobs_of(py)["map-s3"]
-    check("needs: upload" in j and "id-token: write" in j and not re.search(r"^\s+environment:", j, re.M)
-          and not re.search(r"^\s+[\w-]+: write", j.replace("id-token: write", ""), re.M),
-          "pages.yml map-s3: needs upload, only id-token: write, no environment: (the role trusts the plain main subject)")
-    check("role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in j and "ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}" in j
-          and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in j and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in j
-          and "mask-aws-account-id: true" in j and "NAMES_LIVE: ${{ vars.NAMES_LIVE }}" in j
-          and "STATUS: ${{ needs.upload.outputs.map_status }}" in j and "vars.SITE" not in py and "vars.MAPDATA" not in py,
-          "pages.yml map-s3: role, bucket and distribution from Actions secrets (masked), NAMES_LIVE from the variable")
-    steps = re.split(r"\n      - ", j.split("steps:", 1)[1])[1:]
-    check(steps and "id: gate" in steps[0] and "::notice::" in steps[0] and "ready=false" in steps[0]
-          and all(st.startswith("if: steps.gate.outputs.ready == 'true'") for st in steps[1:-1])
-          and "if: always()" in steps[-1] and "rm -rf" in steps[-1],
-          "pages.yml map-s3: skips green while the secrets are missing; every step gated; unpacked data deleted at the end")
-    check("python3 tools/mapdata_s3.py" in j and "name: github-pages" in j and "upload-artifact" not in j
-          and not re.search(r"aws s3 |--recursive|--content-type|cat |jq ", j),
-          "pages.yml map-s3: reads the Pages artifact and uploads only through tools/mapdata_s3.py")
+    my = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    j, mjs = jobs_of(py)["map-s3"], jobs_of(my)
+    asm, cty = mjs["assemble"], mjs["county"]
+    check("needs: map" in j and "permissions: {}" in j and "S3: ${{ needs.map.outputs.s3 }}" in j
+          and "secrets." not in j and "aws" not in j and '[ "$S3" != "failure" ]' in j and "value: ${{ jobs.assemble.outputs.s3 }}" in my
+          and "s3: ${{ steps.s3.outcome }}" in asm,
+          "pages.yml map-s3: only reports the assemble job's S3 publish (red on failure), no rights or secrets of its own")
+    for jn, jt in (("assemble", asm), ("county", cty)):
+        check("id-token: write" in jt and not re.search(r"^\s+environment:", jt, re.M)
+              and not re.search(r"^\s+[\w-]+: write", jt.replace("id-token: write", ""), re.M)
+              and "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in jt and "MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}" in jt
+              and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in jt and jt.count("mask-aws-account-id: true") == jt.count("role-to-assume:"),
+              f"map-data.yml {jn}: only id-token: write, no environment: (the map-data role trusts the plain main subject); "
+              f"role and bucket from Actions secrets, account ID masked")
+    check("SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in asm and "NAMES_LIVE: ${{ vars.NAMES_LIVE }}" in asm
+          and "STATUS: ${{ steps.map.outputs.map_status }}" in asm and "vars.SITE" not in py + my and "vars.MAPDATA" not in py + my,
+          "map-data.yml assemble: distribution from a secret, NAMES_LIVE from the variable, status from the assemble step")
+    steps = re.split(r"\n      - ", asm.split("steps:", 1)[1])
+    pub = next((s for s in steps if "id: s3" in s), "")
+    gate = next((s for s in steps if "id: gate" in s), "")
+    check("ready=false" in gate and "::warning::" in gate
+          and all("steps.gate.outputs.ready == 'true'" in s for s in steps if "run: python3 tools/mapdata_s3.py" in s or "uses: aws-actions/" in s)
+          and "continue-on-error: true" in pub
+          and '--data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}"' in pub
+          and asm.index("id: s3") < asm.index("--sweep-build") and asm.index("id: map") < asm.index("id: s3")
+          and asm.index("--pull-fragments") < asm.index("id: map") and asm.index("id: gate") < asm.index("name: Build")
+          and "if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' }}" in pub
+          and 'rm -rf "$RUNNER_TEMP/mapdata"' in asm and 'rm -rf "$RUNNER_TEMP/frags"' in asm,
+          "map-data.yml assemble: gate first, pull fragments, assemble, publish (continue-on-error; also after a failed "
+          "check or the names tripwire, so the kill-switch deletes still run), "
+          "sweep the build prefix; every AWS step gated on the secrets; map data deleted at the end")
+    check("--push-fragment \"$RUNNER_TEMP/frag\" --fips \"$FIPS\"" in cty and "unset-current-credentials: true" in cty
+          and cty.index("Delete the removal list") < cty.index("role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}")
+          < cty.index("--push-fragment"),
+          "map-data.yml county: the removal list is deleted before the map-data role is assumed (dropping the removals keys) "
+          "and the fragment uploaded")
+    check(all(not re.search(r"aws s3 |--recursive|--content-type|cat |jq ", jt) for jt in (j, asm, cty))
+          and "upload-artifact" not in cty + asm,
+          "map data goes to S3 only through tools/mapdata_s3.py; no artifacts")
     for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
-        if wf.name != "pages.yml":
-            check("MAPDATA_ROLE_ARN" not in wf.read_text(encoding="utf-8"), f"{wf.name}: only pages.yml map-s3 uses the map-data role")
+        y = wf.read_text(encoding="utf-8")
+        if wf.name == "pages.yml":
+            check(y.count("MAPDATA_ROLE_ARN") == 2 and "MAPDATA_ROLE_ARN: ${{ secrets.MAPDATA_ROLE_ARN }}" in jobs_of(y)["map"],
+                  "pages.yml: the map-data role ARN is only passed to map-data.yml")
+        elif wf.name != "map-data.yml":
+            check("MAPDATA_ROLE_ARN" not in y, f"{wf.name}: only map-data.yml (from pages.yml) uses the map-data role")
     # Cache headers: manifest no-store; names / own 10-minute edge window; ids short; un-hashed archives revalidate.
     R = ms.rule_for
     check(R("manifest.json") == ("application/json", "no-store")

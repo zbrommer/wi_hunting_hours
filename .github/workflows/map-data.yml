@@ -1,17 +1,26 @@
-# Reusable (called by pages.yml): builds the site (build.py + check.py) and the hunting-map data (tools/map_data.py)
-# into dist/, then uploads the one Pages artifact. One job, because dist/map/data must reach the Pages artifact
-# without any other artifact or cache in between.
+# Reusable (called by pages.yml): checks the site (build.py + check.py) and builds the hunting-map data
+# (tools/map_data.py), then publishes the map data to its only host, S3 + CloudFront (/map/data/). The hours site itself is
+# deployed by site.yml; GitHub Pages no longer deploys anything (card H7).
+#
+# The map is a matrix (card mbC1b): job counties lists data/map-counties.json "build"; job county builds each county on its
+# own runner (map_data.py --fragment) and uploads its "fragment" to the private S3 prefix build/runs/<run id>/<fips>/
+# (never served); job assemble pulls the fragments back, decides the names layer and writes the manifest
+# (map_data.py --assemble: the same finish() as the one-job build), publishes the full set through tools/mapdata_s3.py and
+# deletes this run's build/runs/ prefix.
 #
 # Public repo, public logs. Rules (tools/check.py enforces them):
-# - The removal list lives only in $RUNNER_TEMP/suppressions.json: never printed, uploaded or cached; deleted at the end.
+# - The removal list lives only in $RUNNER_TEMP/suppressions.json in each county job: never printed, uploaded or cached;
+#   deleted at the end. Fragments (which can hold a county's names file) go only to our private S3 prefix, never to a
+#   GitHub artifact, and are deleted by the assemble job.
 # - Owner names, raw V12 parcels and the removal list are never in an Actions cache (a fork PR's workflow can restore
-#   main's caches). Only the basemap extract and the DNR layers are cached.
-# - No environment: on this job. The AWS role trusts only repo:zbrommer/wi_hunting_hours:ref:refs/heads/main, and an
-#   environment would change the OIDC subject.
-# - Logs print counts only. No artifact except github-pages.
-# - The map never blocks the hours site: a source/network failure republishes the last good map data from the live site;
-#   a removal-list (privacy) failure withholds only the names layer. map_status tells pages.yml (issue + marker).
-name: Site + map data
+#   main's caches). Only the basemap extract and the DNR layers are cached (per county).
+# - No environment: on any job. The AWS roles trust only the plain refs/heads/main OIDC subject, and an environment would
+#   change it.
+# - Logs print counts only. No artifacts at all.
+# - A county job is continue-on-error (a failed county keeps its last good map data), the map steps never fail their job,
+#   and the S3 publish (continue-on-error, reported by pages.yml job map-s3) still runs its kill-switch deletes after a
+#   failed check or the names tripwire.
+name: Site check + map data
 
 on:
   workflow_call:
@@ -31,57 +40,83 @@ on:
         required: false
       REMOVALS_BUCKET:
         required: false
+      MAPDATA_ROLE_ARN:
+        required: false
+      SITE_BUCKET:
+        required: false
+      SITE_DISTRIBUTION_ID:
+        required: false
     outputs:
-      removals_key:
-        description: Hash of the removal list version this build used ("" if none); pages.yml remembers it.
-        value: ${{ jobs.build.outputs.removals_key }}
       map_status:
         description: ok, names-withheld, restored, restored-no-names, none or error (see tools/map_data.py).
-        value: ${{ jobs.build.outputs.map_status }}
+        value: ${{ jobs.assemble.outputs.map_status }}
       names_dry_run:
         description: pass or fail when names_dry_run was asked for ("" otherwise).
-        value: ${{ jobs.build.outputs.names_dry_run }}
+        value: ${{ jobs.assemble.outputs.names_dry_run }}
+      s3:
+        description: Outcome of the map data publish to S3 (success, failure or skipped).
+        value: ${{ jobs.assemble.outputs.s3 }}
 
 permissions:
   contents: read
 
+# One copy for every job (the county jobs extract the basemap; the assemble job writes its date into the manifest).
+env:
+  PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
+  PMTILES_VERSION: "1.31.2"
+  PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+
 jobs:
-  build:
+  counties:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 5
     permissions:
       contents: read
-      id-token: write   # OIDC token for the read-only removals role (no environment: here, see above)
     outputs:
-      removals_key: ${{ steps.removals.outputs.key }}
-      map_status: ${{ steps.map.outputs.map_status }}
-      names_dry_run: ${{ steps.map.outputs.names_dry_run }}
-    env:
-      ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
-      PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
-      PMTILES_VERSION: "1.31.2"
-      PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
+      matrix: ${{ steps.list.outputs.matrix }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      - uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5.0.0
-      # Build the page from src/ and data/ here, so a template change can't ship without a rebuild,
-      # then check it (tools/check.py). A failed check stops the deploy and the live site stays as it was.
+        with:
+          persist-credentials: false
+      # The county list comes from data/map-counties.json ("build"); stdlib only, nothing secret here
+      - id: list
+        run: python3 tools/map_data.py --matrix >> "$GITHUB_OUTPUT"
+
+  county:
+    needs: counties
+    name: county ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    # A county that fails (or times out) never fails the run: the assemble job keeps its last good map data.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        include: ${{ fromJSON(needs.counties.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write   # OIDC tokens for the read-only removals role and the map-data role (no environment: here, see above)
+    env:
+      ROLE: ${{ secrets.REMOVALS_ROLE_ARN }}
+      MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
+      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      FIPS: ${{ matrix.fips }}
+    steps:
+      # Without the map data host there's nowhere to send the county's build: skip it (say so) instead of building for nothing.
+      - name: Map data host configured?
+        id: host
+        run: |
+          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "::warning::map data: the MAPDATA_ROLE_ARN / SITE_BUCKET secrets aren't set: this county isn't built"; fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 22
-      - name: Build
-        run: |
-          pip install -r requirements.txt
-          python build.py
-      - name: Check
-        run: python tools/check.py
-      - name: Committed dist/ up to date?
-        run: git diff --stat --exit-code -- dist app/widget/hours.json || echo "::warning::dist/ in the repo was stale; deployed a fresh build. Run python build.py and commit dist/."
-
-      - name: Map tools
+      - if: steps.host.outputs.ready == 'true'
+        name: Map tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq tippecanoe gdal-bin >/dev/null
@@ -94,18 +129,17 @@ jobs:
           echo "tippecanoe $(tippecanoe --version 2>&1 | head -1), $(ogr2ogr --version)"
       - id: month
         run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
-      # Non-name public data only. Never add the V12 parcels, names, ids or the removal list here. The keys follow
-      # data/map-counties.json, so a widened county list gets a cache with every county in it.
+      # Non-name public data only, one cache per county. Never add the V12 parcels, names, ids or the removal list here.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/base
-          key: map-base-v1-${{ env.PROTOMAPS_BUILD }}-${{ hashFiles('data/map-counties.json') }}
+          key: map-base-v2-${{ env.PROTOMAPS_BUILD }}-${{ matrix.fips }}-${{ hashFiles('data/map-counties.json') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/dnr
-          key: map-dnr-v1-${{ steps.month.outputs.m }}-${{ hashFiles('data/map-counties.json') }}
+          key: map-dnr-v2-${{ steps.month.outputs.m }}-${{ matrix.fips }}-${{ hashFiles('data/map-counties.json') }}
 
-      - if: env.ROLE != ''
+      - if: env.ROLE != '' && steps.host.outputs.ready == 'true'
         # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
         continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -114,7 +148,8 @@ jobs:
           aws-region: us-east-1
           mask-aws-account-id: true
           retry-max-attempts: 2
-      - name: Read removal list (counts only)
+      - if: steps.host.outputs.ready == 'true'
+        name: Read removal list (counts only)
         id: removals
         env:
           B: ${{ secrets.REMOVALS_BUCKET }}
@@ -137,10 +172,11 @@ jobs:
             echo "removal list: no role configured"
           fi
           echo "key=$k" >> "$GITHUB_OUTPUT"
-      # Never fails the job (hours first): map_data.py falls back by itself; if it still crashes, no map data ships.
-      # The counties come from data/map-counties.json ("build"; names only for its "names" list, NAMES_COUNTIES), each
-      # built on its own: a failing county keeps its last good files and the others publish (card mbC1).
-      - name: Map data (counts only)
+      # One county into its fragment folder. Never fails the job: if map_data.py crashes there's no fragment, and the
+      # assemble job keeps the county's last good map data. Removal-list problems go into the fragment and are printed
+      # once by the assemble job, never in this county's log.
+      - if: steps.host.outputs.ready == 'true'
+        name: Map data (counts only)
         id: map
         env:
           NAMES_LIVE: ${{ vars.NAMES_LIVE }}
@@ -148,31 +184,148 @@ jobs:
           SIMULATE: ${{ inputs.simulate }}
           NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
         run: |
-          python tools/map_data.py --out dist/map/data \
+          python tools/map_data.py --counties "$FIPS" --fragment "$RUNNER_TEMP/frag" \
             --cache "$RUNNER_TEMP/map-cache" --work "$RUNNER_TEMP/map-work" \
             --suppressions "$RUNNER_TEMP/suppressions.json" --removals-key "$KEY" --names-live "${NAMES_LIVE:-false}" \
             --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" --names-dry-run "${NAMES_DRY_RUN:-false}" || {
-            rm -rf dist/map/data
-            echo "::error::map data: map_data.py crashed; publishing no map data (the hours site still deploys)"
-            echo "map_status=error" >> "$GITHUB_OUTPUT"
+            rm -rf "$RUNNER_TEMP/frag"
+            echo "::warning::map data: map_data.py crashed for this county; the assemble job keeps its last good map data"
           }
-          # Names dry run: the names file is only built in memory. Belt and braces: while names aren't live, nothing
-          # named names-* may be in the Pages folder (map_data.py's guard() already refuses one; this fails the job).
-          if [ "${NAMES_LIVE:-false}" != "true" ] && [ -d dist/map/data ] && [ -n "$(find dist/map/data -name 'names-*' -print -quit)" ]; then
-            echo "::error::map data: a names file is in dist/map/data while NAMES_LIVE is not true"
-            exit 1
+          # Belt and braces: while names aren't live, no names file may be in the fragment (map_data.py never writes one).
+          if [ "${NAMES_LIVE:-false}" != "true" ] && [ -e "$RUNNER_TEMP/frag/names.json" ]; then
+            rm -rf "$RUNNER_TEMP/frag"
+            echo "::error::map data: a names file was in the fragment while NAMES_LIVE is not true; dropped the fragment"
           fi
       - name: Delete the removal list and raw parcels
         if: always()
         run: rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"
 
-      # Same as actions/upload-pages-artifact, but keeps dot-folders: that action always
-      # drops them, and Android needs dist/.well-known/assetlinks.json. Not verbose: no file list in the log.
-      - name: Archive dist
-        run: tar --dereference --hard-dereference --directory dist -cf "$RUNNER_TEMP/artifact.tar" --exclude=.git .
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Fragment upload possible?
+        id: gate
+        run: |
+          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -d "$RUNNER_TEMP/frag" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::map data: no fragment upload (no fragment, or the MAPDATA_ROLE_ARN / SITE_BUCKET secrets aren't set); the assemble job keeps this county's last good map data"
+          fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
-          name: github-pages
-          path: ${{ runner.temp }}/artifact.tar
-          retention-days: 1
-          if-no-files-found: error
+          role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          unset-current-credentials: true   # drop the removals role's keys first
+      - if: steps.gate.outputs.ready == 'true'
+        name: Upload the fragment to the private build prefix (counts only)
+        run: python3 tools/mapdata_s3.py --push-fragment "$RUNNER_TEMP/frag" --fips "$FIPS"
+      - name: Delete the fragment
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/frag"
+
+  assemble:
+    needs: [counties, county]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the map-data role (no environment: here, see above)
+    outputs:
+      map_status: ${{ steps.map.outputs.map_status }}
+      names_dry_run: ${{ steps.map.outputs.names_dry_run }}
+      s3: ${{ steps.s3.outcome }}
+    env:
+      MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
+      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+    steps:
+      # First, so the kill-switch publish and the build-prefix sweep below still run when a later step fails.
+      - name: Map data host reachable?
+        id: gate
+        run: |
+          if [ -n "$MAPDATA_ROLE" ] && [ -n "$SITE_BUCKET" ] && [ -n "$SITE_DISTRIBUTION_ID" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::map data: the MAPDATA_ROLE_ARN / SITE_BUCKET / SITE_DISTRIBUTION_ID secrets aren't set: no map data is published"
+          fi
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # Build the page from src/ and data/ and check it (tools/check.py): a failed check publishes no new map data (the
+      # kill-switch deletes below still run).
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Build
+        run: |
+          pip install -r requirements.txt
+          python build.py
+      - name: Check
+        run: python tools/check.py
+      - name: Committed dist/ up to date?
+        run: git diff --stat --exit-code -- dist app/widget/hours.json || echo "::warning::dist/ in the repo is stale. Run python build.py and commit dist/ (site.yml deploys a fresh build anyway)."
+
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' }}
+        id: creds
+        continue-on-error: true   # without the role: no fragments (last good map data restored) and the S3 publish reports failure
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Download the county fragments (counts only)
+        continue-on-error: true   # a county without its fragment keeps its last good map data
+        run: python3 tools/mapdata_s3.py --pull-fragments "$RUNNER_TEMP/frags"
+      # Never fails the job: map_data.py falls back by itself (last good map data from the live site); if it still
+      # crashes, no map data this run (S3 keeps its last good copy).
+      - name: Assemble map data (counts only)
+        id: map
+        env:
+          SIMULATE: ${{ inputs.simulate }}
+          NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/frags"
+          python tools/map_data.py --assemble "$RUNNER_TEMP/frags" --out "$RUNNER_TEMP/mapdata" \
+            --names-live "${NAMES_LIVE:-false}" --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" \
+            --names-dry-run "${NAMES_DRY_RUN:-false}" || {
+            rm -rf "$RUNNER_TEMP/mapdata"
+            echo "::error::map data: map_data.py crashed; publishing no map data (S3 keeps its last good copy)"
+            echo "map_status=error" >> "$GITHUB_OUTPUT"
+          }
+          # Names dry run: the names file is only built in memory. Belt and braces: while names aren't live, nothing
+          # named names-* may be in the map data (map_data.py's guard() already refuses one; this fails the job, and the
+          # S3 step below then refuses the folder and still deletes every names / ownership file).
+          d="$RUNNER_TEMP/mapdata"
+          if [ "${NAMES_LIVE:-false}" != "true" ] && [ -d "$d" ] && [ -n "$(find "$d" -name 'names-*' -print -quit)" ]; then
+            echo "::error::map data: a names file is in the map data while NAMES_LIVE is not true"
+            exit 1
+          fi
+      - name: Delete the county fragments
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/frags"
+      # The only map data host. continue-on-error, so the run's other jobs report it (pages.yml map-s3 turns the run red).
+      # Runs even after a failed step (!cancelled()): with no map data this run mapdata_s3.py keeps S3's last good copy, and
+      # with names off it still deletes every names / ownership file (the kill switch never waits for a good build).
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' }}
+        id: s3
+        continue-on-error: true
+        name: Publish map data to S3 + invalidate (counts only)
+        env:
+          STATUS: ${{ steps.map.outputs.map_status }}
+        run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}"
+      - if: always() && steps.gate.outputs.ready == 'true'
+        name: Delete this run's fragments from the build prefix (counts only)
+        continue-on-error: true
+        run: python3 tools/mapdata_s3.py --sweep-build
+      - name: Delete the full map data
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/mapdata"

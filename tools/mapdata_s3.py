@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Publish the validated map data (dist/map/data/) to s3://$SITE_BUCKET/site/map/data/ (card H4; design in the private
-Engineering notes wi-aws-hosting.md §1-2.3 and wi-map-statewide.md §1.5). Until the DNS cutover this runs next to the
-GitHub Pages deploy (dual publish): pages.yml job map-s3 unpacks map/data/ from the same github-pages artifact.
+"""Publish the validated map data to s3://$SITE_BUCKET/site/map/data/ (card H4; design in the private Engineering notes
+wi-aws-hosting.md §1-2.3 and wi-map-statewide.md §1.5). S3 + CloudFront is the only map data host (mbC1b; GitHub Pages
+was retired in card H7): map-data.yml's assemble job publishes the full set (every county) from here. It also moves the
+county jobs' fragments through the private build/runs/ prefix (--push-fragment, --pull-fragments, --sweep-build; below).
 
-Run with the wi-site-mapdata role already assumed (Put/Get/Delete on site/map/data/*, ListBucket, CreateInvalidation):
+Run with the wi-site-mapdata role already assumed (Put/Get/Delete on site/map/data/* and build/*, ListBucket on those
+prefixes, CreateInvalidation):
     SITE_BUCKET=… SITE_DISTRIBUTION_ID=… python tools/mapdata_s3.py --data <dir> --status <map_status> --names-live <bool>
 Stdlib + the aws CLI. The plan is the pure function plan(); tools/check.py tests it, including the kill switch.
 
@@ -229,13 +231,107 @@ def publish(data, status, names_live, bucket, dist_id, run=_run):
     return p
 
 
+# ---------- County fragments between the matrix jobs (card mbC1b) ----------
+# Each county job uploads its fragment (map_data.write_fragment) to the private prefix build/runs/<run id>/<fips>/ (never
+# served: CloudFront reads only site/), fragment.json last; the assemble job downloads the complete ones and, at the end,
+# deletes everything under build/runs/. A fragment can hold that county's owner-names file (only while names are live for
+# it), which is why it goes through our own bucket and role instead of a (public-repo) GitHub artifact.
+RUNS = "build/runs/"
+
+
+def run_prefix(run_id):
+    if not re.fullmatch(r"\d{1,20}", str(run_id or "")):
+        raise Fail("GITHUB_RUN_ID must be set (digits) to name the fragment folder")
+    return f"{RUNS}{run_id}/"
+
+
+def push_fragment(frag, fips, run_id, bucket, run=_run):
+    """Upload one county's fragment folder, fragment.json last. Only the expected file names (map_data.FRAG_RE)."""
+    if not re.fullmatch(r"\d{3}", fips or ""):
+        raise Fail("--fips must be a 3-digit county FIPS code")
+    names = sorted(p.name for p in Path(frag).iterdir()) if Path(frag).is_dir() else []
+    if "fragment.json" not in names or not all(map_data.FRAG_RE.fullmatch(n) for n in names) \
+            or any(re.fullmatch(r"(base|overlays)-\d{3}\.pmtiles", n) and n[-11:-8] != fips for n in names):
+        raise Fail("the county fragment folder has unexpected or missing files")
+    names.remove("fragment.json")
+    pre = run_prefix(run_id) + fips + "/"
+    # A re-run (same run id) must not mix in files an earlier attempt left (e.g. an own.pmtiles this attempt didn't build).
+    r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", pre, "--output", "json"], run)
+    for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
+        if o["Key"].startswith(pre):
+            aws(["s3api", "delete-object", "--bucket", bucket, "--key", o["Key"]], run)
+    for n in names + ["fragment.json"]:
+        aws(["s3api", "put-object", "--bucket", bucket, "--key", pre + n, "--body", str(Path(frag) / n),
+             "--content-type", "application/octet-stream"], run)
+    # No file count: a county whose names were withheld has fewer files, and its public log must read like the others.
+    print("county fragment uploaded to the private build prefix")
+
+
+def pull_fragments(dest, fipss, run_id, bucket, run=_run):
+    """Download every complete county fragment (one with fragment.json) of this run for the counties in fipss."""
+    pre = run_prefix(run_id)
+    r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", pre, "--output", "json"], run)
+    by = {}
+    for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
+        rest = o["Key"][len(pre):].split("/")
+        if len(rest) == 2 and rest[0] in fipss and map_data.FRAG_RE.fullmatch(rest[1]):
+            by.setdefault(rest[0], []).append(rest[1])
+    got = 0
+    for fips, names in sorted(by.items()):
+        if "fragment.json" not in names:
+            continue
+        d = Path(dest) / fips
+        d.mkdir(parents=True, exist_ok=True)
+        for n in sorted(names):
+            aws(["s3api", "get-object", "--bucket", bucket, "--key", pre + fips + "/" + n, str(d / n)], run)
+        got += 1
+    print(f"county fragments downloaded: {got} of {len(fipss)} counties")
+    return got
+
+
+def sweep_build(bucket, run_id, run=_run):
+    """Delete this run's fragments and any an earlier (cancelled) run left behind: every object under build/runs/<id>/
+    with id <= this run's id. A later run's fragments are never touched."""
+    run_prefix(run_id)
+    r = aws(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", RUNS, "--output", "json"], run)
+    keys = []
+    for o in (json.loads(r.stdout or "{}") or {}).get("Contents") or []:
+        rid = o["Key"][len(RUNS):].split("/")[0] if o["Key"].startswith(RUNS) else ""
+        if rid.isdigit() and int(rid) <= int(run_id):
+            keys.append(o["Key"])
+    for k in keys:
+        aws(["s3api", "delete-object", "--bucket", bucket, "--key", k], run)
+    print("build prefix cleaned")   # no count: it would tell how many counties had a names file
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=str(ROOT / "dist" / "map" / "data"))
     ap.add_argument("--status", default="")
     ap.add_argument("--names-live", default="false")
+    ap.add_argument("--push-fragment", default="")    # county job: the fragment folder (with --fips)
+    ap.add_argument("--fips", default="")
+    ap.add_argument("--pull-fragments", default="")   # assemble job: download this run's fragments here
+    ap.add_argument("--sweep-build", action="store_true")   # assemble job, at the end: delete build/runs/
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
+    run_id = os.environ.get("GITHUB_RUN_ID", "")
+    try:
+        if a.push_fragment or a.pull_fragments or a.sweep_build:
+            if not bucket:
+                print("::error::SITE_BUCKET must be set")
+                return 1
+            if a.push_fragment:
+                push_fragment(a.push_fragment, a.fips.strip(), run_id, bucket)
+            elif a.pull_fragments:
+                _, build_list, _ = map_data.load_counties()
+                pull_fragments(a.pull_fragments, set(build_list), run_id, bucket)
+            else:
+                sweep_build(bucket, run_id)
+            return 0
+    except Fail as e:
+        print(f"::error::map data fragments: {e}")
+        return 1
     if not (bucket and dist_id):
         print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
         return 1

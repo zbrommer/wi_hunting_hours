@@ -36,7 +36,7 @@ The verdict goes into the merger brief, one line per PR: `#<n> review: clear` or
 3. `git switch main && git merge --ff-only <branch>`. If it isn't a fast-forward, main moved: go back to step 1.
 4. `python build.py && python tools/check.py`. Stage `dist/` and `app/widget/hours.json` only if changed (`git add dist app/widget/hours.json`, never `-A`). Commit `PR <n> merge: rebuild dist for <short title> (<card>)` plus the Co-Authored-By line.
 5. `git push origin main`. GitHub marks the PR merged because its head is on main. Check: `gh pr view <n> --json state` → `MERGED`.
-6. Watch **both** deploys from that push: `gh run list -L4 --json databaseId,workflowName,headSha` and filter to your sha, then `gh run watch <id> --exit-status` for `Deploy to GitHub Pages` (pages.yml) and `Deploy site to S3` (site.yml). After the cutover, only site.yml.
+6. Watch **both** deploys from that push: `gh run list -L4 --json databaseId,workflowName,headSha` and filter to your sha, then `gh run watch <id> --exit-status` for `Map data` (pages.yml: county builds + the S3 map data publish) and `Deploy site to S3` (site.yml). GitHub Pages no longer deploys (card H7).
 7. Next PR. Never start the next rebase before step 6 is green: a red deploy means main is broken and the next PR would build on top of it.
 
 ## Branch cleanup

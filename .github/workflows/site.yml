@@ -1,6 +1,6 @@
 # Deploys the site (dist/, never dist/map/data/) to the wi-site S3 bucket behind CloudFront (card H2; design in the
-# private Engineering notes, wi-aws-hosting.md §4). Until the DNS cutover this runs next to pages.yml (dual deploy):
-# GitHub Pages keeps serving wishootinghours.com and both targets get the same files.
+# private Engineering notes, wi-aws-hosting.md §4). The only deploy of the hours site since card H7 retired GitHub Pages;
+# the map data under /map/data/ is published separately by the map data workflow (pages.yml).
 #
 # - build: build.py + check.py (same as pr-check), then the built dist/ (without map/data/) as artifact site-dist.
 #   No AWS rights in this job.
@@ -73,7 +73,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::S3 site deploy skipped: the SITE_DEPLOY_ROLE_ARN, SITE_BUCKET and SITE_DISTRIBUTION_ID secrets aren't set yet (wi-site stack not deployed). GitHub Pages still deploys."
+            echo "::notice::S3 site deploy skipped: the SITE_DEPLOY_ROLE_ARN, SITE_BUCKET and SITE_DISTRIBUTION_ID secrets aren't set yet (wi-site stack not deployed). Nothing deployed."
           fi
       - if: steps.gate.outputs.ready == 'true'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
