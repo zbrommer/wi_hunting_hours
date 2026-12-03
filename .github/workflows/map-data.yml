@@ -555,8 +555,8 @@ jobs:
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         run: python3 tools/names_publish.py "--$MODE"
-      # For pages.yml map-alert (output names_switch): misconfigured, error (checkout / credentials failed), skipped, or
-      # <off|flip|nothing>-<outcome>.
+      # For pages.yml map-alert (output names_switch): misconfigured, error / off-error (checkout or credentials failed;
+      # off-error = with names off, so the kill switch didn't run), skipped, or <off|flip|nothing>-<outcome>.
       - name: Names API switch result
         id: res
         if: always()
@@ -567,6 +567,7 @@ jobs:
           SW: ${{ steps.sw.outcome }}
         run: |
           if [ "$GATEO" = "failure" ]; then r=misconfigured
+          elif [ "$READY" = "true" ] && [ -z "$MODE" ] && [ "${NAMES_LIVE:-false}" != "true" ]; then r=off-error
           elif [ "$READY" = "true" ] && [ -z "$MODE" ]; then r=error
           elif [ -z "$MODE" ]; then r=skipped
           elif [ "$MODE" = "nothing" ]; then r=nothing-success

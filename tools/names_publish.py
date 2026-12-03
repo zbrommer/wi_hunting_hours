@@ -30,6 +30,7 @@ from pathlib import Path
 CONTROL = "control.json"
 NAMES = "names/"
 FLIP_PAUSE = 60          # seconds between the control flip and deleting older runs (Lambda control TTL 30 s)
+OFF_TRIES = 3            # names-off: conditional control writes before an unconditional one
 OFF_PASSES = 3           # names-off: delete + list again this many times before going red
 RUN_RE = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")
 BUILT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
@@ -203,9 +204,9 @@ def stage(d, bucket, run=_run):
         raise Fail("the names API folder doesn't match its plan")
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            ctl, _ = read_control(bucket, run, tmp)
+            ctl, etag = read_control(bucket, run, tmp)
         except Denied:
-            ctl = None   # maybe no control yet: the flip writes it with If-None-Match, which fails over an existing one
+            ctl = etag = None   # maybe no control yet: the flip writes it with If-None-Match, which fails over one
         why = stand_down(ctl, p["run"])
         if why:
             raise Refused(why)
@@ -217,6 +218,20 @@ def stage(d, bucket, run=_run):
             left = delete_keys(bucket, got, run, tmp)
             raise Fail(f"the upload didn't complete ({code_of(r) if r.returncode else 'object count differs'}); "
                        f"staged objects removed ({left} left)")
+        # A names-off (or a newer run) that switched control while the upload ran has already listed and deleted
+        # names/, so this upload would outlive the kill switch: re-read control and take the upload back.
+        try:
+            ctl2, etag2 = read_control(bucket, run, tmp)
+        except Fail as e:
+            ctl2, etag2 = None, ("denied" if isinstance(e, Denied) and etag is None else "unreadable")
+        why = stand_down(ctl2, p["run"]) if etag2 not in ("denied", "unreadable") else None
+        if etag2 == "unreadable":
+            why = "control couldn't be read after the upload"
+        elif not why and etag2 != "denied" and etag2 != etag and not (ctl2 or {}).get("live"):
+            why = "names were switched off during the upload"
+        if why:
+            left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
+            raise Fail(f"{why}: not staged, this run's uploaded objects removed ({left} left)")
     emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]), files=p["files"])
     print(f"names API: staged {p['files']} objects for {len(p['counties'])} counties (not live until the flip)")
     return p
@@ -275,36 +290,53 @@ def older(key, run_tag):
     return k is None or k < run_key(run_tag)
 
 
+def off_tag(bucket, run_tag, ctl, run):
+    """The off control's run tag: the newest of this run, control's run and (control unreadable or missing) every run
+    folder under names/, so run order never goes backwards."""
+    tag = run_tag
+    seen = [str(ctl.get("run"))] if ctl else []
+    if not ctl:
+        try:
+            seen += [k[len(NAMES):].split("/", 1)[0] for k in list_keys(bucket, NAMES, run)]
+        except Fail:
+            pass
+    for cand in seen:
+        if RUN_RE.fullmatch(cand) and run_key(cand) > run_key(tag):
+            tag = cand
+    return tag
+
+
 def off(bucket, run_tag, run=_run, pause=time.sleep):
     """The kill switch: control off first (the Lambda answers off within ~30 s), then delete every names/ object. The
     off control carries the newer of this run and control's run, so run order never goes backwards (a late names-off
-    must not let an older run flip live over a newer one). The write itself is unconditional."""
+    must not let an older run flip live over a newer one). The write is conditional on the control it read (a flip in
+    between makes it re-read and keep the newer tag); the last try is unconditional, so off always lands."""
     with tempfile.TemporaryDirectory() as tmp:
-        try:
-            ctl, _ = read_control(bucket, run, tmp)
-        except Fail as e:
-            ctl = None   # unreadable: still switch off; the tag comes from the newest run folder instead (below)
-            print(f"::warning::names API: control unreadable before the kill switch ({e}); using the newest run seen")
-        tag = run_tag
-        seen = [str(ctl.get("run"))] if ctl else []
-        if not ctl:   # unreadable or missing: no run folder in names/ may be newer than the off control's tag
-            try:
-                seen += [k[len(NAMES):].split("/", 1)[0] for k in list_keys(bucket, NAMES, run)]
-            except Fail:
-                pass
-        for cand in seen:
-            if RUN_RE.fullmatch(cand) and run_key(cand) > run_key(tag):
-                tag = cand
-        f = Path(tmp) / "control.json"
-        f.write_bytes(control_bytes(False, tag, now_z(), []))
         wrote = None
-        try:
-            aws(["s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
-                 "--content-type", "application/json", "--cache-control", "no-store"], run)
-            print("names API: control switched off")
-        except Fail as e:
-            wrote = e   # still delete every names object below, then fail
-            print(f"::error::names API: couldn't write control off ({e}); deleting the names objects anyway")
+        for attempt in range(OFF_TRIES):
+            try:
+                ctl, etag = read_control(bucket, run, tmp)
+            except Fail as e:
+                ctl = etag = None   # unreadable: still switch off; the tag comes from the newest run folder (below)
+                print(f"::warning::names API: control unreadable before the kill switch ({e}); using the newest run seen")
+            tag = off_tag(bucket, run_tag, ctl, run)
+            f = Path(tmp) / "control.json"
+            f.write_bytes(control_bytes(False, tag, now_z(), []))
+            # Conditional (If-Match the control just read, or If-None-Match when there was none) so a flip landing in
+            # between can't be overwritten with an older tag; the last try is unconditional: off always wins.
+            last = attempt == OFF_TRIES - 1
+            cond = [] if last else (["--if-match", etag] if etag else ["--if-none-match", "*"])
+            r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
+                     "--content-type", "application/json", "--cache-control", "no-store", *cond])
+            if r.returncode == 0:
+                wrote = None
+                print("names API: control switched off")
+                break
+            wrote = Fail(f"aws s3api put-object failed (exit {r.returncode}, {code_of(r)})")
+            if code_of(r) not in ("PreconditionFailed", "ConditionalRequestConflict"):
+                break
+        if wrote is not None:   # still delete every names object below, then fail
+            print(f"::error::names API: couldn't write control off ({wrote}); deleting the names objects anyway")
         gone, left = 0, "unknown"
         try:
             for i in range(OFF_PASSES):
