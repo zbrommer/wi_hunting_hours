@@ -1641,7 +1641,7 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting Sept 1 - Nov 30 except by permit'},'restricted',GEN],
   // a timed clause next to an unconditional ban, all-year wording, entry N and "may": still no
   [{entry:'Y',rest:'Closed to hunting; no entry Sept 1 - Nov 30'},'no','No hunting here. Closed to hunting.'],
-  [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'no',''],
+  [{entry:'Y',rest:'Refuge. Closed to entry Sept 15 - Nov 30.'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting all seasons'},'no',''],[{entry:'Y',rest:'No hunting year-round'},'no',''],
   [{entry:'Y',rest:'No hunting all year'},'no',''],[{entry:'Y',rest:'Closed to hunting until further notice'},'no',''],
   [{entry:'N',rest:'Closed to hunting Sept 1 - Nov 30'},'no','No hunting here. No public entry.'],
@@ -1693,7 +1693,22 @@ for(const [q,k,lead] of [
   [{entry:'Y',rest:'No hunting Nov 1-30'},'restricted',TL],[{entry:'Y',rest:'No hunting effective Sept 1 through Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to hunting through Nov 30'},'restricted',TL],
   [{entry:'Y',rest:'Closed to public vehicles'},'other',''],[{entry:'L',rest:'Year-round no entry'},'no','No hunting here. No public entry.'],
-  [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],[{entry:'Y',rest:'No firearms, dogs allowed'},'other','']]){
+  [{entry:'Y',rest:'Firearms prohibited'},'restricted',GEN],
+  // PR 31 review 4: access limits for vehicles / boats / a structure aren't no-entry bans; abbreviations don't split a
+  // clause from its dates; a year after the range start keeps the range; scoped bans; a later clause's exception or range.
+  [{entry:'Y',rest:'No access by motor vehicle'},'other',''],[{entry:'Y',rest:'No public access from Hwy 21'},'other',''],
+  [{entry:'Y',rest:'No access to the island by boat'},'other',''],[{entry:'Y',rest:'No public access to the dam structure'},'other',''],
+  [{entry:'Y',rest:'Closed to the public for hunting'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting Sat. and Sun. during the deer season'},'restricted',TL],[{entry:'Y',rest:'Hunting prohibited Nov. thru Jan.'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting from Oct. through Dec.'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting effective Sept 1, 2026 - Nov 30, 2026'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting',closed:'Effective Sept 1, 2026 - Nov 30, 2026'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting with firearms'},'restricted',GEN],[{entry:'Y',rest:'No hunting of waterfowl'},'restricted',GEN],
+  [{entry:'Y',rest:'No hunting on Sundays'},'restricted',''],[{entry:'Y',rest:'No hunting after Sept 1'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting in Oct and Nov'},'restricted',TL],
+  [{entry:'Y',rest:'No hunting; bow hunting permitted'},'restricted',GEN],
+  [{entry:'Y',rest:'Closed area: no hunting Sept 1 - Nov 30. Waterfowl refuge.'},'restricted',TL],
+  [{entry:'Y',rest:'No entry',closed:'Jan 1 - Dec 31'},'no','No hunting here. No public entry.'],[{entry:'Y',rest:'No firearms, dogs allowed'},'other','']]){
   t('mbc2b '+JSON.stringify(q),closedState(q)===k);if(lead)t('mbc2b lead '+JSON.stringify(q)+' '+closedLead(q),closedLead(q)===lead);
   t('mbc2b never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
 // Every distinct RESTRICTIONS / CLOSED / PUBLIC_ENTRY value in the statewide DNR closed / restricted layer (37 values on

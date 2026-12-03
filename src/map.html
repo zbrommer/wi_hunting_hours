@@ -540,32 +540,44 @@ const warnTxt=t=>`<span class="no">${t}</span>`;
 // "at certain times". Anything else about hunting, shooting, waterfowl or discharge = 'restricted' ("check the rules
 // below", the rules text is always shown); an unrelated "no X" never makes a ban; anything else = 'other'. Never open.
 // The DNR card under it then never says "open to hunting" (dnrCard's cz). check.py tests every distinct real DNR text.
-const MON=/(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s*/.source,
-  MD=MON+/\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s*\d{4}\b)?/.source,
+const MONW=/(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)/.source,
+  MON=MONW+/\.?\s*/.source,MD=MON+/\d{1,2}(?:st|nd|rd|th)?\b(?:,?\s*\d{4}\b)?/.source,
   DT='(?:'+MD+'|'+/\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/.source+')',RNG=/\s*(?:-|–|—|\bto\b|\bthrough\b|\bthru\b|\buntil\b)\s*/.source,
-  TIME=new RegExp(/\b/.source+DT+RNG+DT+'|'+/\b/.source+MON+/\d{1,2}\s*[-–—]\s*\d{1,2}\b/.source+'|'+/\b(?:until|through|thru)\s+/.source+DT
-    +'|'+/\bseasons?\b|\bduring\b(?!\s+(?:the\s+)?(?:daylight|darkness|night(?:time)?|day(?:time)?|hours)\b)/.source,'i'),
-  DATED=new RegExp(/\b(?:since|dated|established|est\.?|adopted|effective|ord(?:er|\.)?)\s+(?:on\s+)?/.source+DT+/(?![\d\/])(?!\s*(?:[-–—]|(?:to|through|thru|until)\b))/.source,'gi'),
+  TIME=new RegExp(/\b/.source+DT+RNG+DT+'|'+/\b/.source+MON+/\d{1,2}\s*[-–—]\s*\d{1,2}\b/.source+'|'+/\b(?:until|through|thru|after|before)\s+/.source+DT
+    +'|'+/\b/.source+MONW+/\.?\s*(?:-|–|—|\bto\b|\bthrough\b|\bthru\b|\band\b)\s*/.source+MONW+/\b/.source
+    +'|'+/\b(?:mon|tues|wednes|thurs|fri|satur|sun)days?\b|\bseasons?\b|\bduring\b(?!\s+(?:the\s+)?(?:daylight|darkness|night(?:time)?|day(?:time)?|hours)\b)/.source,'i'),
+  DATED=new RegExp(/\b(?:since|dated|established|est\.?|adopted|effective|ord(?:er|\.)?)\s+(?:on\s+)?/.source+DT+/(?![\d\/])(?!(?:,?\s*\d{4})?\s*(?:[-–—]|(?:to|through|thru|until)\b))/.source,'gi'),
   ALLYR=/\b(?:jan(?:uary)?\.?\s*1(?:st)?\s*(?:-|–|—|to|through|thru)\s*dec(?:ember)?\.?\s*31(?:st)?|1\/1\s*(?:-|–|—|to|through|thru)\s*12\/31|all[-\s]+(?:year|(?:hunting\s+)?seasons)|year[-\s]round|any\s+(?:time|(?:hunting\s+)?season)|at\s+all\s+times|(?:during|throughout)\s+the\s+(?:entire\s+|whole\s+)?year)\b/i,
   SH_NO=/\bno\s+hunting\b|\bclosed\s+to\s+(?:all\s+)?hunting\b/i,
   SH_PRO=/(?:^|[:(]\s*|\ball\s+)hunting(?:\s*(?:\/|and|or)\s*trapping)?(?:\s+(?:is|are))?\s*:?\s*(?:prohibited|forbidden)\b/i,
-  SH_ENTRY=/\bno[-\s]+(?:public\s+)?(?:entry|access)\b|\bclosed\s+to\s+(?:the\s+)?public\b(?!\s+(?:vehicles?|motor|boats?|use|parking|camping))|\bclosed\s+to\s+(?:all\s+)?entry\b/i,
-  SH_REF=/\brefuges?\b/i,
+  // A no-entry clause is one only when nothing but dates, all-year words and "refuge" is left around it, so "No access by
+  // motor vehicle" or "No public access to the dam structure" aren't.
+  ENTRY_ONLY=/^(?:no (?:public )?(?:entry|access)|closed to (?:the )?public(?: (?:access|entry)(?:\/(?:access|entry))?)?|closed no entry|closed to (?:all )?entry)$/i,
+  SH_REF=/\brefuges?\b/i,SCOPE=/\b(?:no|closed\s+to\s+(?:all\s+)?)\s*hunting\s+(?:with|of|for|by|on|using)\b/i,
   DISCH=/discharg/i,GUNW=/\b(?:firearms?|(?:air|shot)?guns?|rifles?)\b/i,BOWW=/\b(?:cross)?bows?\b/i,BANMK=/\bno\b|prohibit|forbid|\bmay\s+not\b/i,
-  QUAL=/\b(?:without|except(?:ed|ing|ions?)?|unless|near|within|permits?|permitted|permitting|permission|allow(?:ed|s|able|ing|ance)?|but|only|beyond|when|if|while|yards?|yds?|feet|foot|ft|miles?|mi|meters?|metres?|km|rods?)\b|\d\s*['’]/i;
+  QUAL=/\b(?:without|except(?:ed|ing|ions?)?|unless|near|within|permits?|permitted|permitting|permission|allow(?:ed|s|able|ing|ance)?|but|only|beyond|when|if|while|yards?|yds?|feet|foot|ft|miles?|mi|meters?|metres?|km|rods?)\b|\d\s*['’]/i,
+  ABBR=/^(?:jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun|est|ord|ave|hwy)$/i;
+const gre=r=>new RegExp(r.source,'gi');
+const entryShape=c=>ENTRY_ONLY.test(c.replace(gre(TIME),' ').replace(gre(ALLYR),' ').replace(/\b(?:temporary|(?:wildlife|game|waterfowl)\s+refuges?|refuges?)\b/gi,' ').replace(/[^a-z\/]+/gi,' ').trim());
 // Lone 4-digit-year dates go too, unless they're one end of a range.
 const undate=t=>t.replace(DATED,' ').replace(/\b\d{1,2}\/\d{1,2}\/\d{4}\b/g,(m,o,x)=>/(?:-|–|—|\bto|\bthrough|\bthru|\buntil)\s*$/i.test(x.slice(0,o))||/^\s*(?:-|–|—|to\b|through\b|thru\b|until\b)/i.test(x.slice(o+m.length))?m:' ');
 // "not / never permitted", "no … permitted" are ban words, so they aren't read as qualifiers (QUAL).
 const negp=t=>t.replace(/\b(?:not|never)\s+(?:be\s+)?(?:permitted|allowed)\b/gi,'prohibited').replace(/(\bno\b[^.;]*?)\b(?:permitted|allowed)\b/gi,'$1prohibited');
 const timed=t=>TIME.test(t)&&!ALLYR.test(t),fireBan=t=>DISCH.test(t)&&(GUNW.test(t)||BOWW.test(t));
-const clauses=t=>String(t||'').replace(/([a-z]{3}|\d)\.\s+(?=[a-z])/gi,'$1;').split(';').map(c=>c.trim()).filter(Boolean);
-// {no, entry (the ban is a no-entry one), tm (a ban limited only in time), gun (a plain firearms-only discharge ban), about}
-function closedInfo(q){const rest=val(q.rest)?String(q.rest):'',cl=val(q.closed)?String(q.closed):'',ct=timed(undate(cl)),all=rest+' '+cl,r={no:false,entry:false,tm:false,gun:false};
-  for(const c0 of [...clauses(rest),...clauses(cl)]){const c=negp(undate(c0)),en=SH_ENTRY.test(c),dis=fireBan(c)&&GUNW.test(c)&&BOWW.test(c)&&BANMK.test(c),
-      sh=SH_NO.test(c)||SH_PRO.test(c)||en||SH_REF.test(c)||dis,ql=QUAL.test(c),t=ct||timed(c);
+// Clauses: ';' or a '.' after a digit or a 3+ letter word that isn't a month / weekday / road abbreviation (ABBR).
+const clauses=t=>String(t||'').replace(/(\b[a-z]+|\d)\.\s+(?=[a-z])/gi,(m,w)=>/\d/.test(w)||w.length>=3&&!ABBR.test(w)?w+';':m).split(';').map(c=>c.trim()).filter(Boolean);
+// {no, entry (the ban is a no-entry one), tm (a ban limited only in time), gun (a plain firearms-only discharge ban), about}.
+// An exception about hunting or weapons in another clause ("No hunting; bow hunting permitted") qualifies a bare ban too,
+// and a bare "refuge" clause takes the date range of another clause.
+function closedInfo(q){const rest=val(q.rest)?String(q.rest):'',cl=val(q.closed)?String(q.closed):'',ct=timed(undate(cl)),all=rest+' '+cl,
+    cs=[...clauses(rest),...clauses(cl)].map(c0=>negp(undate(c0))),exc=cs.some(c=>/hunt|discharg|firearm|\bbows?\b|archery/i.test(c)&&QUAL.test(c)),
+    anyT=ct||cs.some(timed),r={no:false,entry:false,tm:false,gun:false,about:false};
+  for(const c of cs){const en=entryShape(c),dis=fireBan(c)&&GUNW.test(c)&&BOWW.test(c)&&BANMK.test(c),hs=SH_NO.test(c)||SH_PRO.test(c),
+      ref=SH_REF.test(c),sh=hs||en||ref||dis,ql=QUAL.test(c)||SCOPE.test(c)||exc,t=ct||timed(c)||ref&&!hs&&!en&&!dis&&anyT;
+    if(sh)r.about=true;
     if(sh&&!ql){if(t)r.tm=true;else{r.no=true;if(en&&!SH_NO.test(c))r.entry=true}}
     else if(!sh&&!ql&&fireBan(c)&&BANMK.test(c)){if(t)r.tm=true;else if(/\bfirearms?\b/i.test(c)&&!BOWW.test(c))r.gun=true}}
-  r.gun=r.gun&&!/hunt/i.test(all);r.about=r.tm||/hunt|shoot|waterfowl|refuge|archery|\b(?:firearms?|guns?|rifles?|(?:cross)?bows?)\s+(?:(?:is|are)\s+)?(?:prohibited|forbidden|not\s+(?:permitted|allowed))/i.test(all)||fireBan(all)||SH_ENTRY.test(all);return r}
+  r.gun=r.gun&&!/hunt/i.test(all);r.about=r.about||r.tm||/hunt|shoot|waterfowl|refuge|archery|\b(?:firearms?|guns?|rifles?|(?:cross)?bows?)\s+(?:(?:is|are)\s+)?(?:prohibited|forbidden|not\s+(?:permitted|allowed))/i.test(all)||fireBan(all);return r}
 function closedState(q){const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q);
   return e==='N'||r.no?'no':r.about?'restricted':'other'}
 const CZ_RANK={'':0,other:1,restricted:2,no:3};
