@@ -254,7 +254,7 @@ check('id="mapsvg" tabindex="0" role="group"' in html and "$('mapsvg').addEventL
       and "$('mapsvg').addEventListener('keydown'" in html, "the mini map must take taps and arrow keys (#mapsvg, tabindex 0)")
 mr = re.search(r"function mapResult\(\)\{.*?\n\}", html, re.S)
 check(bool(mr) and "inNorth(lat,lon)" in mr.group(0) and "zoneFor(lon)" in mr.group(0) and "hoursAt(" in mr.group(0)
-      and "inLand(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
+      and "inState(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
 check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
       "'Use this spot' must be a .btn (at least 44px tall)")
 check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
@@ -266,7 +266,7 @@ check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found 
 check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
       "the #found 'Today: opens … closes' line must come from fTimes(), called by render (QA B25)")
 # QA B26: while the cross-hair is shown, the bold zone label is the cross-hair's zone.
-check("on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
+check("on=pr&&inState(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
       "the mini map must bold the cross-hair's zone while it's shown (QA B26)")
 # QA B27: a used map spot passes its tap tolerance separately (not as GPS accuracy) and gets map-spot wording.
 mu = re.search(r"\$\('mapuse'\)\.addEventListener\('click'.*?\n.*?\n", html)
@@ -1174,7 +1174,7 @@ check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dm
       f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
-check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inLand(lat,lon)")) and "hoursAt(iso,rg,zn)" in mp_src,
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src,
       "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
 _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
 _miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
@@ -1860,6 +1860,43 @@ console.log(JSON.stringify(r));""")
         f.write_text(_js, encoding="utf-8")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: mb13 county-edge tests failed (QA MB4): {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+# QA MB-H1: the WI outline (WIMAP) is simplified to ~1 km, so a tap ~400 m inside the Montreal River border at Hurley
+# (Iron) read "outside Wisconsin" with no hours or land. Both maps count a spot as in Wisconsin when it is in the outline
+# or in a county (~100 m borders; the land map also when a parcel is under the tap), and the area / zone stay right there.
+_sh = mp_src[mp_src.index("function show(lat,lng,why){"):mp_src.index("// ---- Land at a tapped spot")]
+check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
+      "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
+_tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+_mr = _tp[_tp.index("function mapResult(){"):]
+_mr = _mr[:_mr.index("\n}\n")]
+check("if(!inState(lat,lon))" in _mr and "inLand(" not in _mr
+      and re.search(r"const inState=\(lat,lon\)=>inLand\(lat,lon\)\|\|!!countyAt\(lat,lon\)", _tp),
+      "home page: mapResult() must use inState (outline or county), not the ~1 km outline alone (QA MB-H1)")
+if node:
+    _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
+    _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
+           + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
+           + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
+              else "const inState=()=>false;\n"))
+    _js = "let map=null;const PZ=10;\n" + _js + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
+const H=[46.43884,-90.17660];
+t('hurley outline is the cause',!inLand(H[0],-H[1]));
+t('hurley in state',inState(H[0],H[1]));
+t('hurley county',countyAt(H[0],H[1])==='Iron');
+t('hurley area/zone',inNorth(H[0],-H[1])&&zoneFor(-H[1])==='D');
+// Still outside: Michigan across the river, Lake Superior, Iowa, Minnesota.
+for(const [la,ln] of [[46.50,-90.10],[47.0,-90.0],[42.9,-91.3],[45.0,-93.2]])t('outside '+la+','+ln,!inState(la,ln));
+// Ordinary inland spots stay inside.
+for(const [la,ln] of [[44.3,-90.85],[43.07,-89.4],[45.9,-89.25]])t('inside '+la+','+ln,inState(la,ln));
+console.log(JSON.stringify(r));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbh1.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: MB-H1 in-Wisconsin tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
 # mb13: the closed-area layer is clipped to the built county (+ CLIP_PAD) before tiling, so its hatch doesn't draw where a
 # tap says "Outside the pilot" (Meadow Valley, Buffalo River trail). Pieces GEOS drops but that touch the county stay whole.

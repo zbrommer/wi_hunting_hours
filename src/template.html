@@ -764,6 +764,9 @@ function coShapes(){if(coShapes.v)return coShapes.v;const n=COUNTIES.a.map(()=>0
 const coHas=(R,x,lat)=>{let c=false;for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const[xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
 const countyAt=(lat,lon)=>{const x=-lon;for(const[name,R,b]of coShapes().C){if(x<b[0]||x>b[1]||lat<b[2]||lat>b[3])continue;
   if(coHas(R,x,lat))return name}return null};
+// In Wisconsin for a tap (QA MB-H1): the ~1 km outline cuts off spots near the border rivers (Hurley), so a spot in a
+// county (~100 m borders) counts too. Lon is degrees west.
+const inState=(lat,lon)=>inLand(lat,lon)||!!countyAt(lat,lon);
 const mapReq=()=>{if(!mraf)mraf=requestAnimationFrame(()=>{mraf=0;mapPaint()})};
 // Spots for a forced town label (w × 16 px) at dot X,Y (QA Q1b): right, left, above and below the dot, each pushed out
 // past the marks (cross-hair box first, then the spot dot's) plus 2 px, sides facing away from the cross-hair first.
@@ -778,7 +781,7 @@ const lblSpots=(X,Y,w,marks)=>{const ov=(r,o)=>r[0]<o[0]+o[2]&&o[0]<r[0]+w&&r[1]
 function mapPaint(){
   const m=$('mapsvg'),s=m.querySelector('svg');if(!s)return;mapClamp();
   const W=m.getBoundingClientRect().width||300,Hp=W*MH/MW,k=MW/W/mz,vw=MW/mz,vh=MH/mz,x0=mcx-vw/2,y0=mcy-vh/2,f=v=>+v.toFixed(3),
-    pr=probe,on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone,zoomed=mz>1.01,fam=getComputedStyle(m).fontFamily,
+    pr=probe,on=pr&&inState(pr[0],pr[1])?zoneFor(pr[1]):zone,zoomed=mz>1.01,fam=getComputedStyle(m).fontFamily,
     sx=x=>(x-x0)/k,sy=y=>(y-y0)/k,boxes=[[0,Hp-20,W,20]],
     hit=b=>b[0]<2||b[1]<0||b[0]+b[2]>W-2||b[1]+b[3]>Hp||boxes.some(o=>b[0]<o[0]+o[2]&&o[0]<b[0]+b[2]&&b[1]<o[1]+o[3]&&o[1]<b[1]+b[3]),
     spt=spotPt&&[MX(spotPt[1]),MY(spotPt[0])],ppt=pr&&[MX(pr[1]),MY(pr[0])];
@@ -803,7 +806,7 @@ function mapPaint(){
   // the bay) and it doesn't hit a label, a mark or a town dot that's always drawn (tiers 1-2, forced); else no name. A
   // tier 3 town whose dot a county name covers is dropped. At 1× none: a name is wider than most counties at ~300 px.
   if(zoomed){
-    const ip=pr&&inLand(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
+    const ip=pr&&inState(pr[0],pr[1])?nearest(pr[0],pr[1]):-1,is=spotPt?nearest(spotPt[0],spotPt[1]):-1,c=[];
     PLACES.forEach((p,i)=>{const x=MX(p[3]),y=MY(p[2]),pri=i===ip||i===is?0:mz>=[0,2,4,8][p[4]]-.01?p[4]:9;
       if(pri<9&&x>=x0&&x<=x0+vw&&y>=y0&&y<=y0+vh)c.push([pri,(x-mcx)**2+(y-mcy)**2,i,sx(x),sy(y)])});
     if(mz>=1.95){COUNTIES.c.forEach(([,,l],j)=>{const x=MX(-l[0]),y=MY(l[1]);
@@ -871,7 +874,7 @@ const mapPt=(cx,cy)=>{const r=$('mapsvg').getBoundingClientRect(),k=MW/r.width/m
 function mapResult(){
   $('mapuse').hidden=$('mapzin').hidden=true;if(!probe){mapResult.r=null;put('maptxt','');return}
   const [lat,lon]=probe;
-  if(!inLand(lat,lon)){mapResult.r=null;put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
+  if(!inState(lat,lon)){mapResult.r=null;put('maptxt','That’s outside Wisconsin. Tap inside the state outline.');return}
   // County by point-in-polygon (the nearest town can be across a county line); the area still comes from the area line.
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],cy=countyAt(lat,lon),cn=cy||p[1],t=hoursAt(chi().iso,rg,zn),dec=mz>=4?3:2,far=mz<8,
     tol=mapTol(),zkm=Math.abs(lon-Math.round(lon))*78.8,akm=lineKm(lat,lon),edge=zkm<tol&&lon>87.5&&lon<92.5,areaEdge=akm<tol,
