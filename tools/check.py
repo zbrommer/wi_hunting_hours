@@ -254,7 +254,7 @@ check('id="mapsvg" tabindex="0" role="group"' in html and "$('mapsvg').addEventL
       and "$('mapsvg').addEventListener('keydown'" in html, "the mini map must take taps and arrow keys (#mapsvg, tabindex 0)")
 mr = re.search(r"function mapResult\(\)\{.*?\n\}", html, re.S)
 check(bool(mr) and "inNorth(lat,lon)" in mr.group(0) and "zoneFor(lon)" in mr.group(0) and "hoursAt(" in mr.group(0)
-      and "inLand(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
+      and "inStateW(lat,lon)" in mr.group(0), "a map tap must use inNorth + zoneFor + hoursAt, and say when it's outside Wisconsin")
 check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", html),
       "'Use this spot' must be a .btn (at least 44px tall)")
 check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
@@ -266,7 +266,7 @@ check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found 
 check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
       "the #found 'Today: opens … closes' line must come from fTimes(), called by render (QA B25)")
 # QA B26: while the cross-hair is shown, the bold zone label is the cross-hair's zone.
-check("on=pr&&inLand(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
+check("on=pr&&inStateW(pr[0],pr[1])?zoneFor(pr[1]):zone" in html and "z===on?' class=\"on\"'" in html,
       "the mini map must bold the cross-hair's zone while it's shown (QA B26)")
 # QA B27: a used map spot passes its tap tolerance separately (not as GPS accuracy) and gets map-spot wording.
 mu = re.search(r"\$\('mapuse'\)\.addEventListener\('click'.*?\n.*?\n", html)
@@ -1059,6 +1059,17 @@ pkg = json.loads((ROOT / "app" / "package.json").read_text(encoding="utf-8"))
 check(lock.get("packages", {}).get("", {}).get("dependencies") == pkg.get("dependencies")
       and all("integrity" in v for k, v in lock["packages"].items() if k),
       "app/package-lock.json is out of date with app/package.json: run npm-lock.yml and commit its lockfile")
+# S18: tar < 8.0.2 (via @capacitor/cli) carries the Dependabot alerts; package.json overrides it.
+def _tar_ok(v):  # plain x.y.z >= 8.0.2; a prerelease ("8.0.2-rc.1") is below its release, so refuse any
+    m = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", v or "")
+    return bool(m) and tuple(map(int, m.groups())) >= (8, 0, 2)
+_tars = [v.get("version", "") for k, v in lock.get("packages", {}).items() if k == "node_modules/tar" or k.endswith("/node_modules/tar")]
+check(_tars and all(_tar_ok(t) for t in _tars) and _tar_ok(re.sub(r"^\^", "", pkg.get("overrides", {}).get("tar", ""))),
+      "app/package.json must keep overrides tar ^8.0.2+ and every tar in app/package-lock.json must be >= 8.0.2 (S18)")
+# tar 8 needs Node >= 22: the workflows that npm ci / lock the app must set it up.
+for _wf in ("ios.yml", "widget-preview.yml", "npm-lock.yml"):
+    _nv = re.findall(r"node-version:\s*['\"]?(\d+)", (ROOT / ".github" / "workflows" / _wf).read_text(encoding="utf-8"))
+    check(_nv and all(int(n) >= 22 for n in _nv), f"{_wf}: node-version must be 22 or newer (tar 8 in app/ needs it)")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     check("npm ci --ignore-scripts" in y and "npm install" not in y,
           f"{name}: install with npm ci --ignore-scripts from app/package-lock.json, never npm install")
@@ -1178,7 +1189,7 @@ check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dm
       f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
-check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inLand(lat,lon)")) and "hoursAt(iso,rg,zn)" in mp_src,
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src,
       "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
 _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
 _miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
@@ -1865,6 +1876,43 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: mb13 county-edge tests failed (QA MB4): {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
+# QA MB-H1: the WI outline (WIMAP) is simplified to ~1 km, so a tap ~400 m inside the Montreal River border at Hurley
+# (Iron) read "outside Wisconsin" with no hours or land. Both maps count a spot as in Wisconsin when it is in the outline
+# or in a county (~100 m borders; the land map also when a parcel is under the tap), and the area / zone stay right there.
+_sh = mp_src[mp_src.index("function show(lat,lng,why){"):mp_src.index("// ---- Land at a tapped spot")]
+check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
+      "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
+_tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+_mr = _tp[_tp.index("function mapResult(){"):]
+_mr = _mr[:_mr.index("\n}\n")]
+check("if(!inStateW(lat,lon))" in _mr and "inLand(" not in _mr
+      and re.search(r"const inStateW=\(lat,lon\)=>inLand\(lat,lon\)\|\|!!countyAt\(lat,lon\)", _tp),
+      "home page: mapResult() must use inStateW (outline or county), not the ~1 km outline alone (QA MB-H1)")
+if node:
+    _c0, _c1 = mp_src.index("const ARCS="), mp_src.index("// Area line (AREALINE")
+    _js = (re.search(r"const WIMAP=.*?;\n", mp).group(0) + re.search(r"const AREALINE=.*?;\n", mp).group(0)
+           + re.search(r"const COUNTIES=\{.*?\};", mp).group(0) + "\n" + shared + "\n" + mp_src[_c0:_c1] + "\n"
+           + (_ist.group(0) if (_ist := re.search(r"\nconst parcelUnder=.*?\nfunction inState\(lat,lng\)\{.*?\n", mp_src, re.S))
+              else "const inState=()=>false;\n"))
+    _js = "let map=null;const PZ=10;\n" + _js + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Hurley (Iron), ~400 m inside the Montreal River: outside the 1 km outline, inside Iron County; Northern Area, Zone D.
+const H=[46.43884,-90.17660];
+t('hurley outline is the cause',!inLand(H[0],-H[1]));
+t('hurley in state',inState(H[0],H[1]));
+t('hurley county',countyAt(H[0],H[1])==='Iron');
+t('hurley area/zone',inNorth(H[0],-H[1])&&zoneFor(-H[1])==='D');
+// Still outside: Michigan across the river, Lake Superior, Iowa, Minnesota.
+for(const [la,ln] of [[46.50,-90.10],[47.0,-90.0],[42.9,-91.3],[45.0,-93.2]])t('outside '+la+','+ln,!inState(la,ln));
+// Ordinary inland spots stay inside.
+for(const [la,ln] of [[44.3,-90.85],[43.07,-89.4],[45.9,-89.25]])t('inside '+la+','+ln,inState(la,ln));
+console.log(JSON.stringify(r));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbh1.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"map page: MB-H1 in-Wisconsin tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
 # mb13: the closed-area layer is clipped to the built county (+ CLIP_PAD) before tiling, so its hatch doesn't draw where a
 # tap says "Outside the pilot" (Meadow Valley, Buffalo River trail). Pieces GEOS drops but that touch the county stay whole.
 _md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
@@ -2248,8 +2296,9 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
       "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
-      and "async function loadNames(db,m,c){NAMES.delete(c.fips);refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()})" in mp_src and mp_src.count("ownLabels(") == 2,
+      and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);" in mp_src
+      and mp_src.count("ownLabels(") == 3,
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
       "NAMES, refreshed (cleared first) by every loadNames")
 if node:
@@ -2273,7 +2322,8 @@ const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
 const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.800006,44.299994),pt(A,-90.79997,44.30004),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
-let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
+let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>-91,getSouth:()=>44.2,getEast:()=>-90.3,getNorth:()=>44.4}),querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
 const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
 (async()=>{
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
@@ -2299,6 +2349,61 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+    # MB-L4: Milwaukee has ~95k label points; refreshLabels sent all of them (~12 MB, JSON-compared) on every idle and froze
+    # the page for up to 2.6 s on a phone. With the real refreshLabels on a 95k-point fixture: labels only for the view plus
+    # its margin, at most one per 32 x 12 px cell of a grid fixed to the map (pans up, down and sideways keep the labels
+    # of points that stay in view), an idle with nothing changed does no work, a pan, an own tile of the zoom in use or
+    # loadNames rebuilds (cached tiles come back without an event), built from OWNZ - .5, below that or without names
+    # the source is emptied once.
+    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',MAN=null,DB=null;const meets=()=>false;\n"
+            + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+let view={w:-87.995,s:43.04,e:-87.935,n:43.09},Z=13,SET=null,SETS=0,Q=0;
+const PTS=[],names={};let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+for(let i=0;i<95000;i++){const p='079'+String(1e8+i);if(i%7)names[p]=['OWNER '+i];
+  PTS.push({properties:{p},geometry:{type:'Point',coordinates:[-88.05+0.17*rnd(),42.99+0.14*rnd()]}})}
+map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d;SETS++}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>view.w,getSouth:()=>view.s,getEast:()=>view.e,getNorth:()=>view.n}),
+  querySourceFeatures:(s,o)=>{Q++;return s==='own'&&o.sourceLayer==='ownpt'?PTS:[]}};
+NAMES.set('079',names);LBLG++;refreshLabels();
+const inBox=(f,m)=>{const[x,y]=f.geometry.coordinates,dx=(view.e-view.w)*m,dy=(view.n-view.s)*m;
+  return x>=view.w-dx&&x<=view.e+dx&&y>=view.s-dy&&y<=view.n+dy};
+const named=PTS.filter(f=>inBox(f,0)&&names[f.properties.p]).length;
+t('labels only near the view',SET.features.length>0&&SET.features.every(f=>inBox(f,.2501)));
+t('thinned to screen cells (not every in-view point)',SET.features.length<named/2);
+t('payload small (was ~12 MB)',JSON.stringify(SET).length<1e6);
+t('every label is a named parcel',SET.features.every(f=>/^OWNER \d+$/.test(f.properties.t)));
+const q=Q,n=SETS;refreshLabels();
+t('idle with nothing changed does no work',Q===q&&SETS===n);
+LBLG++;refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
+const lab=()=>new Map(SET.features.map(f=>[f.geometry.coordinates.join(),f.properties.t]));
+const inner=(f,v)=>{const[x,y]=f.geometry.coordinates;return x>=v.w&&x<=v.e&&y>=v.s&&y<=v.n};
+const same=(dx,dy,c)=>{const v0=view,m0=SET.features.filter(f=>inner(f,v0)).map(f=>f.geometry.coordinates.join()+f.properties.t).sort().join();
+  view={w:v0.w+dx,s:v0.s+dy,e:v0.e+dx,n:v0.n+dy};refreshLabels();
+  const m1=SET.features.filter(f=>inner(f,v0)).map(f=>f.geometry.coordinates.join()+f.properties.t).sort().join();t(c,m0.length>0&&m0===m1)};
+same(0,.003,'pan up: labels that stay in view are unchanged (grid fixed to the map)');
+same(0,-.0047,'pan down: labels unchanged');
+same(.0031,0,'pan sideways: labels unchanged');
+same(-.0013,.0021,'diagonal pan: labels unchanged');
+t('a pan rebuilds (cached tiles fire no event)',Q>=q+5);
+const q2=Q,g=LBLG,ev=z=>({sourceId:'own',tile:{tileID:{canonical:{z}}}});
+ownTile(ev(12));ownTile({sourceId:'base',tile:{tileID:{canonical:{z:13}}}});t('only own tiles of the zoom in use count',LBLG===g);
+ownTile(ev(13));t('an own tile of the zoom in use counts',LBLG===g+1);
+Z=12.4;ownTile(ev(12));t('no count below OWNZ - .5',LBLG===g+1);
+Z=12.6;refreshLabels();t('from OWNZ - .5: built ahead of the layer',SET.features.length>0&&Q===q2+1);
+Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0&&Q===q2+2);
+LBLN++;refreshLabels();t('names changed: rebuilt',Q===q2+3);
+Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q2+3);
+const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
+Z=13;refreshLabels();t('back again',SET.features.length>0);
+NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbl4.js"
+        f.write_text(_js4, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: MB-L4 owner-label performance tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
