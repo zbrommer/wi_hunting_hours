@@ -14,7 +14,10 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
                              merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
-  manifest.json              file names, sizes, sha256, as-of dates
+  manifest.json              version 2: file names, sizes, sha256, and per county fips, name, bbox, status, files, as-of dates
+Counties (card mbC1): data/map-counties.json lists them; each is built on its own (build_all / build_county) and fails on its
+own (its last good files are kept), and owner names are published only for counties in its "names" list (NAMES_COUNTIES)
+while NAMES_LIVE is true.
 Hours are never blocked by the map: this script exits 0 whenever it can and writes map_status to $GITHUB_OUTPUT
 (pages.yml opens / updates / closes the "Map data build failing" issue from it).
 Removals fail closed for the NAMES LAYER ONLY: an entry for a built county that matches no parcel, an entry whose parcel
@@ -28,15 +31,18 @@ Every names file is re-checked by verify_names() before it's published. --names-
 names_dry_run) builds the names file exactly as NAMES_LIVE=true would and runs the same checks, in memory only (never
 published), printing counts, size and sha256; the result goes to $GITHUB_OUTPUT as names_dry_run=pass|fail.
 """
-import argparse, datetime as dt, email.utils, gzip, hashlib, json, os, re, shutil, subprocess, sys, time, traceback
+import argparse, datetime as dt, email.utils, gzip, hashlib, json, math, os, re, shutil, subprocess, sys, time, traceback
 import urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 UA = {"User-Agent": "wishootinghours-map-build"}
 
-# One county for the pilot. bbox = county extent + ~3 km (lon/lat, WGS84), measured in B1.
-COUNTIES = {"JACKSON": {"fips": "053", "name": "Jackson", "bbox": (-91.204, 44.0439, -90.2747, 44.624)}}
+# The counties (card mbC1): data/map-counties.json lists the phase's counties (FIPS, name, optional bbox), the ones the
+# live build makes ("build") and NAMES_COUNTIES ("names", the counties whose owner names may be published; NAMES_LIVE
+# stays the global kill switch). Each county is built on its own and fails on its own (load_counties / build_all).
+COUNTY_LIST = ROOT / "data" / "map-counties.json"
+BBOX_PAD = (0.039, 0.027)   # ~3 km in degrees of lon / lat at Wisconsin's latitudes, added around a county's outline
 
 # The deployed site: the last good map data is fetched back from here after a source failure (public files anyway).
 LIVE = "https://wishootinghours.com/map/data/"
@@ -88,11 +94,13 @@ DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa")
 # Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
 # outline has no slivers inside it. Outer corners are kept.
 DISSOLVE_CLOSE = 1e-5
-# Layers clipped to the built county before tiling (QA mb13): the closed-area hatch drew around Meadow Valley and the
-# Buffalo River trail outside Jackson, where a tap says "Outside the pilot". Clipped to the county outline in
-# data/wi-counties.json (~100 m simplified) grown by CLIP_PAD degrees (~300-450 m), so a closed area just inside the
-# true border is never cut off (missing a closed area is worse than a sliver of hatch past the line).
-CLIP = ("closed",)
+# Layers clipped to the built county before tiling (QA mb13; every land layer since mbC1): the closed-area hatch drew
+# around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
+# the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
+# (clip_sql): cut to the county outline in data/wi-counties.json (~100 m simplified), plus CLIP_PAD degrees (~300-450 m)
+# only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc. Not dmu:
+# deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
+CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
 CLIP_PAD = 0.004
 # Sanity check after tiling (count-only log): the z15 tile over downtown Black River Falls must hold at least this many parcels.
 PARCEL_PROBE = (15, 44.295, -90.852, 200)
@@ -104,6 +112,11 @@ CLASSES = [("W5", "mfl-open"), ("W7", "mfl-open"), ("W6", "mfl-closed"), ("W8", 
 
 class Fail(Exception):
     """A fail-closed stop. The message is printed, so it must never contain an ID, a name or a county of a removal."""
+
+
+class ListFail(Fail):
+    """A problem with the removal list itself (unreadable, malformed, pending decoys, an entry that matches no parcel or
+    names the wrong county). It withholds owner names in EVERY built county, so no county is singled out by a removal."""
 
 
 def land_class(aux):
@@ -124,7 +137,7 @@ def plan(rows, county, supp, names_live):
     Returns (names {STATEID: owner}, stats). Raises Fail (fail closed). Pure: no I/O, no printing."""
     county = county.upper()
     if names_live and supp is None:
-        raise Fail("NAMES_LIVE is true but the removal list couldn't be read: not publishing owner names")
+        raise ListFail("NAMES_LIVE is true but the removal list couldn't be read: not publishing owner names")
     by_id, rows_n, no_id, dups = {}, 0, 0, set()
     for sid, own in rows:
         rows_n += 1
@@ -142,27 +155,27 @@ def plan(rows, county, supp, names_live):
     if supp is not None:
         if not isinstance(supp, dict) or supp.get("version") != 1 or not isinstance(supp.get("parcels"), list) \
                 or not isinstance(supp.get("pending_noise", []), list):
-            raise Fail("removal list: unexpected format")
+            raise ListFail("removal list: unexpected format")
         for e in supp["parcels"]:
             if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"].strip() \
                     or not isinstance(e.get("county"), str):
-                raise Fail("removal list: an entry is malformed")
+                raise ListFail("removal list: an entry is malformed")
             entries.append((e["id"].strip(), e["county"].strip().upper()))
         for p in supp.get("pending_noise", []):
             if not isinstance(p, dict) or not isinstance(p.get("county"), str):
-                raise Fail("removal list: a pending decoy set is malformed")
+                raise ListFail("removal list: a pending decoy set is malformed")
             pending.append(p["county"].strip().upper())
     hidden = set()
     for sid, c in entries:
         if c == county:
             if sid not in by_id:
-                raise Fail("removal list: an entry matches no parcel in the current V-series release "
+                raise ListFail("removal list: an entry matches no parcel in the current V-series release "
                            "(fail closed; re-map it by hand, see the removals README)")
             hidden.add(sid)   # keyed by STATEID, so every row with that ID is hidden
         elif sid in by_id:
-            raise Fail("removal list: an entry names another county for a parcel of a built county")
+            raise ListFail("removal list: an entry names another county for a parcel of a built county")
     if pending:   # decoys are off (owner, Dec 2 2026; mb19): any pending set means something changed upstream
-        raise Fail("removal list: has pending decoy sets (pending_noise), but decoys are off and there should be none")
+        raise ListFail("removal list: has pending decoy sets (pending_noise), but decoys are off and there should be none")
     names = {k: v for k, v in named.items() if k not in hidden}
     stats = {"rows": rows_n, "no_id": no_id, "ids": len(by_id), "dup_ids": len(dups), "named": len(named), "entries": len(entries),
              "matched": len(hidden), "pending_sets": len(pending), "shown": len(names)}
@@ -223,12 +236,15 @@ def verify_names(b, rows, county, supp):
             "dup_hidden": len({k for k in dups if k not in agree and any(by_id[k])})}
 
 
-def names_dry_run(rows, county, supp, read_err, parcel=None, work=None):
+def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
     the output folder, so it can't reach the Pages artifact. With the parcel tile file (parcel) and a scratch folder
     (work) it also builds and checks the ownership layer (build_own, mb16) in that folder and deletes it. Prints counts,
-    size and hash only. Returns pass or fail."""
+    size and hash only. With several counties built, label names the county and the line leaves out how many removals
+    hit it (the per-county count would tell which county a removal is in; build_all prints the total), and a removal-list
+    failure (ListFail) isn't printed here but added to errs, which build_all prints once after every county. Returns
+    pass or fail."""
     try:
         if read_err:
             raise Fail(read_err)
@@ -245,16 +261,21 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None):
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
                 shutil.rmtree(d, ignore_errors=True)
-            print(f"ownership dry run: PASS. {line}. Not published.")
+            print(f"ownership dry run{label}: PASS. {line}. Not published.")
         del names
-        print(f"names dry run: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
+        hid = "" if label else f", {v['hidden']} hidden in this county"
+        print(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
               f"(blank, redacted, removed or decoy); removal list {v['entries']} entries (removals and decoys are "
-              f"mixed in it and can't be told apart), {v['hidden']} hidden in this county, {v['pending']} pending decoy "
+              f"mixed in it and can't be told apart){hid}, {v['pending']} pending decoy "
               f"sets; {v['dup_ids']} IDs on several rows ({v['dup_hidden']} disagree: no name); names file "
               f"{len(b)} bytes ({len(gzip.compress(b))} gzip), sha256 {hashlib.sha256(b).hexdigest()}. Not published.")
         return "pass"
     except Fail as e:
-        print(f"::error::names dry run: FAILED: {e}. With NAMES_LIVE=true this build would publish no names file "
+        if label and isinstance(e, ListFail) and errs is not None:
+            errs.append(str(e))
+            return "fail"
+        msg = "the names checks failed" if label else str(e)
+        print(f"::error::names dry run{label}: FAILED: {msg}. With NAMES_LIVE=true this build would publish no names file "
               f"(every parcel Private).")
         return "fail"
 
@@ -360,14 +381,15 @@ def parcel_list(path):
     return out
 
 
-def ownership(parcel, groups, work, parcels):
+def ownership(parcel, groups, work, parcels, obase=0):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
     DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is. Writes work/own.geojson
     (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: one label point per shape of a
     merge group, at its pole of inaccessibility, properties {p: one member STATEID} ONLY; the page looks the name up in
     the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
-    any failure (the caller then ships tax-parcel lines and no labels). Returns (shapes file, points file, parcel
-    features with a shape, ownership shapes, label points)."""
+    any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
+    10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). Returns
+    (shapes file, points file, parcel features with a shape, ownership shapes, label points)."""
     geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(geoms) != sum(len(ix) for _, ix in groups):
         raise Fail("ownership: the parcel file and the groups disagree")
@@ -398,7 +420,7 @@ def ownership(parcel, groups, work, parcels):
         tmp_out.unlink()
         if any(not merged.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
             raise Fail("ownership: GDAL didn't return every merge group")
-    dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", 0, 0
+    dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", obase, 0
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             shapes = ([{"type": "Polygon", "coordinates": p} for p in merged[gid]] if gid in merged
@@ -415,7 +437,7 @@ def ownership(parcel, groups, work, parcels):
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m for i in ix})
-    return dst, pts, sum(1 for g in geoms if g), o, n_pt
+    return dst, pts, sum(1 for g in geoms if g), o - obase, n_pt
 
 
 def ring_area(poly):
@@ -507,13 +529,13 @@ def own_counts(st, n_in, n_out, n_pt):
             f"removed or decoy), {st['public']} public, {st['placeholder']} placeholder IDs")
 
 
-def build_own(parcel, names, rows, county, supp, work):
+def build_own(parcel, names, rows, county, supp, work, obase=0):
     """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
     verify_names. Returns (shapes file, points file, log line). Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county))
     verify_ownership(groups, parcels, rows, county, supp)
-    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels)
+    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase)
     return f, fp, own_counts(st, n_in, n_out, n_pt)
 
 
@@ -621,11 +643,12 @@ def polygons(geom):
     return []
 
 
-def dissolve(name, src, work):
+def dissolve(name, src, work, nbase=0):
     """Merges one land layer's pieces by property (see DISSOLVE) with ogr2ogr (SQLite dialect + SpatiaLite ST_Union).
     The properties never go through GDAL: each group gets a number (gid), GDAL unions the geometry by gid, and the
     group's own properties are put back here. A group GDAL can't union keeps its original pieces; any GDAL failure keeps
-    the whole layer as it was (with a warning). Returns (file to tile, pieces in, features out)."""
+    the whole layer as it was (with a warning). BCPL piece numbers start after nbase (county FIPS x 10^5 in a build, so
+    they stay unique when neighboring counties' tiles are joined). Returns (file to tile, pieces in, features out)."""
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
     groups = dissolve_groups(feats)
     if not groups:
@@ -663,7 +686,7 @@ def dissolve(name, src, work):
             if not polys:
                 continue
             if name == "bcpl":   # no fields: one feature per connected piece, numbered for the tap highlight
-                parts = [{**props, "n": i + 1} for i in range(len(polys))]
+                parts = [{**props, "n": nbase + i + 1} for i in range(len(polys))]
                 geo = [{"type": "Polygon", "coordinates": p} for p in polys]
             else:
                 parts = [props]
@@ -678,10 +701,7 @@ def dissolve(name, src, work):
     return dst, len(feats), n_out
 
 
-def county_rings(name, path=None):
-    """Pure (reads data/wi-counties.json): the county's outline rings as closed [(lon, lat), ...] lists (~100 m
-    simplified). Raises Fail if the county is missing."""
-    d = json.loads((path or ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+def _arcs(d):
     arcs = []
     for a in d["arcs"]:
         x, y, p = a[0], a[1], [(a[0], a[1])]
@@ -689,9 +709,10 @@ def county_rings(name, path=None):
             x, y = x + a[i], y + a[i + 1]
             p.append((x, y))
         arcs.append([(u / 1e3, v / 1e3) for u, v in p])
-    c = next((c for c in d["counties"] if c[0].lower() == name.lower()), None)
-    if not c:
-        raise Fail("county outline not found in data/wi-counties.json")
+    return arcs
+
+
+def _rings_of(c, arcs):
     out = []
     for ring in c[1]:
         pts = []
@@ -704,10 +725,95 @@ def county_rings(name, path=None):
     return out
 
 
+def county_rings(name, path=None):
+    """Pure (reads data/wi-counties.json): the county's outline rings as closed [(lon, lat), ...] lists (~100 m
+    simplified). Raises Fail if the county is missing."""
+    d = json.loads((path or ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    c = next((c for c in d["counties"] if c[0].lower() == name.lower()), None)
+    if not c:
+        raise Fail("county outline not found in data/wi-counties.json")
+    return _rings_of(c, _arcs(d))
+
+
+def neighbor_rings(name, pad=CLIP_PAD, path=None):
+    """Pure: [rings, ...] of every other county whose outline box comes within pad of this county's box (the counties a
+    padded clip could reach). Shared borders are the same arcs in data/wi-counties.json, so neighbors' lines match exactly."""
+    d = json.loads((path or ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    arcs = _arcs(d)
+    box = lambda rs: (min(x for r in rs for x, _ in r), min(y for r in rs for _, y in r),
+                      max(x for r in rs for x, _ in r), max(y for r in rs for _, y in r))
+    me = county_rings(name, path)
+    x0, y0, x1, y1 = box(me)
+    out = []
+    for c in d["counties"]:
+        if c[0].lower() == name.lower():
+            continue
+        rs = _rings_of(c, arcs)
+        a0, b0, a1, b1 = box(rs)
+        if a0 <= x1 + pad and a1 >= x0 - pad and b0 <= y1 + pad and b1 >= y0 - pad:
+            out.append(rs)
+    return out
+
+
+def county_bbox(name, path=None):
+    """Pure: the county's outline box grown by ~3 km (BBOX_PAD), rounded outward to 4 decimals (lon/lat, WGS84)."""
+    rs = county_rings(name, path)
+    xs, ys = [x for r in rs for x, _ in r], [y for r in rs for _, y in r]
+    f = lambda v, up: (math.ceil if up else math.floor)(v * 1e4) / 1e4
+    return (f(min(xs) - BBOX_PAD[0], False), f(min(ys) - BBOX_PAD[1], False), f(max(xs) + BBOX_PAD[0], True),
+            f(max(ys) + BBOX_PAD[1], True))
+
+
+def load_counties(path=None, outlines=None):
+    """Pure (reads data/map-counties.json): ({fips: {fips, name, bbox}}, build [fips], names [fips]). Fails on a malformed
+    list: FIPS not 3 digits or repeated, a name without an outline, a build / names FIPS that isn't listed, no build."""
+    d = json.loads((path or COUNTY_LIST).read_text(encoding="utf-8"))
+    cos = {}
+    for c in d.get("counties") or []:
+        fips, name = str(c.get("fips", "")), str(c.get("name", "")).strip()
+        if not re.fullmatch(r"\d{3}", fips) or not name or fips in cos:
+            raise Fail("data/map-counties.json: a county needs a unique 3-digit FIPS and a name")
+        bb = c.get("bbox")
+        if bb is not None and not (isinstance(bb, list) and len(bb) == 4 and bb[0] < bb[2] and bb[1] < bb[3]):
+            raise Fail("data/map-counties.json: a bbox must be [west, south, east, north]")
+        cos[fips] = {"fips": fips, "name": name, "bbox": tuple(bb) if bb else county_bbox(name, outlines)}
+    build, names = d.get("build"), d.get("names")
+    if not isinstance(build, list) or not build or len(set(build)) != len(build) or any(f not in cos for f in build) \
+            or not isinstance(names, list) or any(f not in cos for f in names):
+        raise Fail("data/map-counties.json: build (at least one) and names must list FIPS codes from counties")
+    return cos, list(build), list(names)
+
+
 def county_wkt(rings):
     """Pure: the rings as a WKT MULTIPOLYGON, every ring its own polygon (a hole would be filled in: over-inclusive,
     the safe side for clipping)."""
     return "MULTIPOLYGON(" + ",".join("((" + ",".join(f"{x:.3f} {y:.3f}" for x, y in r) + "))" for r in rings) + ")"
+
+
+def clip_sql(rings, others, table):
+    """Pure: the SQLite-dialect query that cuts each feature (gid) to the county. With no neighbor rings: the county grown
+    by CLIP_PAD (mb13). With neighbors (shared-arc clipping, mbC1): county + (county grown by CLIP_PAD - every neighbor),
+    so the pad only reaches past the outer state edge (lake, rivers, state lines) and two neighbors' pieces meet on the
+    identical shared arc with no gap and no overlap."""
+    me = f"GeomFromText('{county_wkt(rings)}')"
+    g = f"ST_Buffer({me}, {CLIP_PAD})"
+    for o in others:
+        g = f"ST_Difference({g}, GeomFromText('{county_wkt(o)}'))"
+    if others:
+        g = f"ST_Union({me}, {g})"
+    return f'SELECT ST_Intersection(geometry, SetSRID({g}, ST_SRID(geometry))) AS geometry, gid FROM "{table}"'
+
+
+def _in_rings(lng, lat, rings):
+    c = False
+    for P in rings:
+        j = len(P) - 1
+        for i in range(len(P)):
+            (xi, yi), (xj, yj) = P[i], P[j]
+            if (yi > lat) != (yj > lat) and lng < (xj - xi) * (lat - yi) / (yj - yi) + xi:
+                c = not c
+            j = i
+    return c
 
 
 def touches(geom, rings):
@@ -715,67 +821,88 @@ def touches(geom, rings):
     for poly in polygons(geom):
         for ring in poly:
             for pt in ring:
-                lng, lat = pt[0], pt[1]
-                for P in rings:
-                    c, j = False, len(P) - 1
-                    for i in range(len(P)):
-                        (xi, yi), (xj, yj) = P[i], P[j]
-                        if (yi > lat) != (yj > lat) and lng < (xj - xi) * (lat - yi) / (yj - yi) + xi:
-                            c = not c
-                        j = i
-                    if c:
-                        return True
+                if _in_rings(pt[0], pt[1], rings):
+                    return True
     return False
 
 
-def clip(name, src, work, rings):
-    """Clips one layer to the county outline (rings) grown by CLIP_PAD, with ogr2ogr (SQLite dialect + SpatiaLite). Like
-    dissolve(), the properties never go through GDAL (each feature gets a number). Pieces left with no area are dropped,
-    unless a vertex of the original lies inside the county (GEOS gave up on a bad shape): those are kept whole, since a
-    missing closed area is worse than extra hatch. Any GDAL failure keeps the layer unclipped (with a warning).
+def keep_point(pt, rings, others):
+    """Pure: does a point feature belong to this county (shared-arc clipping for points, e.g. the MFL open-lands points)?
+    Inside the county: yes. Inside a neighbor: no (the neighbor's build has it). Outside every county (in a lake or
+    across the state line): yes if within CLIP_PAD of the county's outline."""
+    x, y = pt[0], pt[1]
+    if _in_rings(x, y, rings):
+        return True
+    if any(_in_rings(x, y, o) for o in others):
+        return False
+    d2 = float("inf")
+    for r in rings:
+        for i in range(len(r) - 1):
+            (ax, ay), (bx, by) = r[i], r[i + 1]
+            dx, dy = bx - ax, by - ay
+            t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+            d2 = min(d2, (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2)
+    return d2 ** 0.5 <= CLIP_PAD
+
+
+def clip(name, src, work, rings, others=()):
+    """Clips one layer to the county (clip_sql: shared-arc clipping with the neighbors' rings, CLIP_PAD only past the
+    state edge) with ogr2ogr (SQLite dialect + SpatiaLite). Like dissolve(), the properties never go through GDAL (each
+    feature gets a number). Points are kept or dropped whole by keep_point (no GDAL). Polygon pieces left with no area are
+    dropped, unless a vertex of the original lies inside the county (GEOS gave up on a bad shape): those are kept whole,
+    since a missing closed area is worse than extra hatch. Any GDAL failure keeps the layer unclipped (with a warning).
     Returns (file to tile, features in, features out)."""
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not feats:
         return src, 0, 0
-    tmp_in, tmp_out, dst = work / f"clip-{name}-in.geojsonl", work / f"clip-{name}-out.geojsonl", work / f"{name}-clipped.geojson"
-    with open(tmp_in, "w", encoding="utf-8") as f:
-        for gid, ft in enumerate(feats):
-            f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": ft.get("geometry")},
-                               separators=(",", ":")) + "\n")
-    wkt = county_wkt(rings)
-    sql = (f"SELECT ST_Intersection(geometry, SetSRID(ST_Buffer(GeomFromText('{wkt}'), {CLIP_PAD}), ST_SRID(geometry))) "
-           f'AS geometry, gid FROM "{tmp_in.stem}"')
-    try:
-        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
-             str(tmp_out), str(tmp_in)])
-        cut = {}
-        for line in tmp_out.read_text(encoding="utf-8").splitlines():
-            line = line.strip().lstrip("\x1e")
-            if line:
-                ft = json.loads(line)
-                gid = (ft.get("properties") or {}).get("gid")
-                if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut:
-                    raise Fail(f"clip {name}: unexpected feature in the clipped output")
-                cut[gid] = polygons(ft.get("geometry"))
-    except Exception as e:
-        print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
-        return src, len(feats), len(feats)
+    dst = work / f"{name}-clipped.geojson"
+    pts = [(ft.get("geometry") or {}).get("type") in ("Point", "MultiPoint") for ft in feats]
+    cut = {}
+    if not all(pts):
+        tmp_in, tmp_out = work / f"clip-{name}-in.geojsonl", work / f"clip-{name}-out.geojsonl"
+        with open(tmp_in, "w", encoding="utf-8") as f:
+            for gid, ft in enumerate(feats):
+                if not pts[gid]:
+                    f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": ft.get("geometry")},
+                                       separators=(",", ":")) + "\n")
+        try:
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", clip_sql(rings, others, tmp_in.stem),
+                 "-lco", "COORDINATE_PRECISION=6", str(tmp_out), str(tmp_in)])
+            for line in tmp_out.read_text(encoding="utf-8").splitlines():
+                line = line.strip().lstrip("\x1e")
+                if line:
+                    ft = json.loads(line)
+                    gid = (ft.get("properties") or {}).get("gid")
+                    if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut or pts[gid]:
+                        raise Fail(f"clip {name}: unexpected feature in the clipped output")
+                    cut[gid] = polygons(ft.get("geometry"))
+        except Exception as e:
+            print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
+            return src, len(feats), len(feats)
+        tmp_in.unlink()
+        tmp_out.unlink()
     n_out, kept = 0, 0
     with open(dst, "w", encoding="utf-8") as f:
         for gid, ft in enumerate(feats):
-            polys = cut.get(gid)
-            if not polys and touches(ft.get("geometry"), rings):
-                kept += 1
-                polys = polygons(ft.get("geometry"))
-            if not polys:
-                continue
-            g = {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}
+            g0 = ft.get("geometry") or {}
+            if pts[gid]:
+                coords = [g0["coordinates"]] if g0["type"] == "Point" else g0["coordinates"]
+                coords = [c for c in coords if keep_point(c, rings, others)]
+                if not coords:
+                    continue
+                g = {"type": "Point", "coordinates": coords[0]} if len(coords) == 1 else {"type": "MultiPoint", "coordinates": coords}
+            else:
+                polys = cut.get(gid)
+                if not polys and touches(g0, rings):
+                    kept += 1
+                    polys = polygons(g0)
+                if not polys:
+                    continue
+                g = {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}
             f.write(json.dumps(feature(name, ft.get("properties") or {}, g), separators=(",", ":")) + "\n")
             n_out += 1
     if kept:
         print(f"::warning::map data: {kept} {name} feature(s) inside the county couldn't be clipped; tiled whole")
-    tmp_in.unlink()
-    tmp_out.unlink()
     return dst, len(feats), n_out
 
 
@@ -874,18 +1001,32 @@ def where(e):
     return f"{type(e).__name__}" + (f" at {Path(tb.filename).name}:{tb.lineno}" if tb else "")
 
 
+FILE_KEYS = ("base", "overlays", "ids", "names", "own")
+# map_status ranks: the overall status of a run is its worst county's (pages.yml's map-alert issue reads it).
+RANK = {"ok": 0, "names-withheld": 1, "restored": 2, "restored-no-names": 3, "none": 4}
+
+
 def last_good(url, fetch=None):
-    """The deployed manifest (dict, raw bytes), checked: version 1, only expected file names, every file it points at listed."""
+    """The deployed manifest (dict, raw bytes), checked: version 1 or 2 (mbC1), only expected file names, every file it
+    points at listed. A v2 county with status none has no files; v2's statewide archives (base / overlays / own) must be
+    null until they exist (S3 phase)."""
     raw = (fetch or get)(url + "manifest.json")[0]
     m = json.loads(raw)
     files = m.get("files") if isinstance(m, dict) else None
-    if not isinstance(files, dict) or m.get("version") != 1 or not isinstance(m.get("counties"), list) or not m["counties"]:
+    if not isinstance(files, dict) or m.get("version") not in (1, 2) or not isinstance(m.get("counties"), list) \
+            or not m["counties"] or any(m.get(k) for k in ("base", "overlays", "own")):
         raise Fail("last good map data: unexpected manifest format")
     used = set()
     for c in m["counties"]:
-        if not isinstance(c, dict) or not c.get("base") or not c.get("overlays"):
+        if not isinstance(c, dict):
+            raise Fail("last good map data: a county entry is malformed")
+        if c.get("status") == "none":
+            if any(c.get(k) for k in FILE_KEYS):
+                raise Fail("last good map data: a county without data lists files")
+            continue
+        if not c.get("base") or not c.get("overlays"):
             raise Fail("last good map data: a county has no base or overlays file")
-        used |= {c.get(k) for k in ("base", "overlays", "ids", "names", "own") if c.get(k)}
+        used |= {c.get(k) for k in FILE_KEYS if c.get(k)}
     for name, meta in files.items():
         if not FILE_RE.fullmatch(name) or not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) \
                 or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("sha256"))):
@@ -902,17 +1043,19 @@ def pull(url, name, meta, fetch=None):
     return b
 
 
-def restore(url, out, names_key, fetch=None):
-    """Source failure: put the deployed (last good) map data back into out/. Its names file is kept only if names_key (the
-    removal list version read this run; passed only while NAMES_LIVE is true and the list parsed) equals the version that
-    names file was built with (county "removals"); otherwise it's dropped and the manifest rewritten with names null.
-    Returns the status."""
+def restore(url, out, names_key, fetch=None, names_fips=None):
+    """Every county failed (or the run stopped before any county was built): put the deployed (last good) map data back
+    into out/. A county's names file is kept only if names_key (the removal list version read this run; passed only while
+    NAMES_LIVE is true and the list parsed) equals the version that names file was built with (county "removals") and,
+    when names_fips is given, the county is in NAMES_COUNTIES; otherwise it's dropped and the manifest rewritten with
+    names null. Returns the status."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     m, raw = last_good(url, fetch)
     drop = set()
     for c in m["counties"]:
-        if c.get("names") and (not names_key or c.get("removals") != names_key):
+        if c.get("names") and (not names_key or c.get("removals") != names_key
+                               or (names_fips is not None and c.get("fips") not in names_fips)):
             drop.add(c["names"])
             c["names"] = None
             c.pop("removals", None)
@@ -931,6 +1074,28 @@ def restore(url, out, names_key, fetch=None):
     return "restored"
 
 
+def restore_county(m, url, out, cfg, names_key, fetch=None):
+    """One county's build failed while others built (mbC1): put that county's last good files (from the deployed
+    manifest m, already checked by last_good; None if there's none) into out and return (manifest entry, status). Its
+    names file (and ownership file) is kept only when names_key is set (passed only while names are live for this county,
+    the list read fine this run) and equals the version it was built with; else restored-no-names. No last good copy
+    of the county -> an entry with status none and no files."""
+    c = next((c for c in (m or {}).get("counties", []) if c.get("fips") == cfg["fips"] and c.get("status") != "none"), None)
+    if not c:
+        return {"fips": cfg["fips"], "name": cfg["name"], "bbox": list(cfg["bbox"]), "status": "none"}, "none"
+    e, st = dict(c), "restored"
+    if e.get("names") and (not names_key or e.get("removals") != names_key):
+        e["names"], st = None, "restored-no-names"
+    if not e.get("names"):
+        e.pop("removals", None)
+        e["own"] = None   # ownership lines come from names: never without them (mb16)
+    for k in FILE_KEYS:
+        if e.get(k):
+            (out / e[k]).write_bytes(pull(url, e[k], m["files"][e[k]], fetch))
+    e["status"] = st
+    return e, st
+
+
 def last_ids(url, fips, fetch=None):
     """(name, bytes) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
     public list says nothing new, while a fresh one could reveal a removal the withheld names layer hasn't been
@@ -944,68 +1109,74 @@ def last_ids(url, fips, fetch=None):
         return None
 
 
-def guard(out, names_ok):
-    """Last line of defence: only expected files, every one listed in the manifest, a names file only when allowed."""
+def guard(out, names_ok, names_fips=None):
+    """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
+    allowed, and (names_fips given) only for a county in NAMES_COUNTIES."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
+    named = [n for n in got if n.startswith(("names-", "own-"))]
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
-            or (not names_ok and any(n.startswith(("names-", "own-")) for n in got)):
+            or (not names_ok and named) or (names_fips is not None and any(n.split("-")[1][:3] not in names_fips for n in named)):
         raise Fail("dist/map/data has unexpected files")
 
 
-def build(a, county, cfg, out, work, supp, names_err, names_live):
-    """The normal build. Source problems raise; removal-list problems only withhold the names layer (returns the status)."""
-    if a.simulate == "source":
-        raise Fail("simulated source failure (dry run)")
+def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
+    """One county's normal build (card mbC1: every county on its own). Source problems raise: build_all then keeps the
+    county's last good data. Writes base-<fips> and overlays-<fips> into out; returns what build_all needs to decide the
+    names layer (names bytes, the ids list, the ownership tile in work, or why this county's names are withheld). A
+    removal-list problem (ListFail) goes into errs and withholds names in every county. pub: owner names are live for
+    this county (NAMES_LIVE and NAMES_COUNTIES)."""
+    county, fips = cfg["name"].upper(), cfg["fips"]
+    label = f" ({cfg['name']} County)" if multi else ""
     rows, parcel, v12_asof = v12(county, work)
-    if a.simulate == "privacy":
-        names_err = names_err or "simulated removal-list failure (dry run)"
     if a.names_dry_run:
-        a.dry_result = names_dry_run(rows, county, supp, a.read_err, parcel, work)
-    names, st, names_b, own_src, own_pt = None, None, None, None, None
-    if not names_err:
+        a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs))
+    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "err": None, "st": None, "shown": 0}
+    names = None
+    if not (a.read_err or a.simulate == "privacy"):
         try:
-            names, st = plan(rows, county, supp, names_live)
-            if names_live:   # the same bytes and checks as the dry run: a file that fails them is never published
-                names_b = names_bytes(names)
-                verify_names(names_b, rows, county, supp)
+            names, st = plan(rows, county, supp, pub)
+            r["st"], r["ids"], r["shown"] = st, sorted(names), st["shown"]
+            if pub:   # the same bytes and checks as the dry run: a file that fails them is never published
+                r["names_b"] = names_bytes(names)
+                verify_names(r["names_b"], rows, county, supp)
+        except ListFail as e:
+            errs.append(str(e))
+            names, r["names_b"] = None, None
         except Fail as e:
-            names_err = str(e)
-    if names_live and not names_err:
+            r["err"], names, r["names_b"] = str(e), None, None
+    own_src = own_pt = None
+    if pub and r["names_b"] is not None and not errs:
         # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
         try:
-            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work)
+            own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7)
             print(f"ownership lines: {line}")
         except Exception as e:
             own_src = None
             print(f"::warning::map data: no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
-    del rows
+    del rows, names
+    st = r["st"]
     if st:
         print(f"parcel IDs: {st['ids']} ({st['dup_ids']} on more than one row; {st['no_id']} rows without one), "
               f"{st['named']} with an owner name")
         if supp is None:
             print("removal list: not available (owner names are not live, so continuing without names)")
-        else:
+        elif not multi:
             print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
                   f"matched {st['matched']} in this county")
-    if names_err:
-        print(f"::error::map data: {names_err}. Names layer withheld: no names file (every parcel shows Private), "
-              f"last good ids file; the rest of the map data is fresh and the hours site still deploys.")
 
-    fips = cfg["fips"]
     cache = Path(a.cache)
     dnr_asof, layers = dnr_layers(cfg, cache)
-    base = f"base-{fips}.pmtiles"
-    basemap(cfg, cache, a.protomaps_build, out / base)
-    ov = f"overlays-{fips}.pmtiles"
+    r["base"], r["ov"], r["dnr"] = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles", dnr_asof
+    basemap(cfg, cache, a.protomaps_build, out / r["base"])
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
     parts = [parcel_mb]
     cmd = ["tippecanoe", "-o", str(parcel_mb), *keep, f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}", "-L", f"parcel:{parcel}"]
     run(cmd)
-    n = parcel_count(parcel_mb)
+    n = parcel_count(parcel_mb) if fips == "053" else None   # the probe tile is in Black River Falls (Jackson)
     if n is not None:
         print(f"parcel tiles: {n} parcels in the check tile (need {PARCEL_PROBE[3]})")
         if n < PARCEL_PROBE[3]:
@@ -1014,68 +1185,143 @@ def build(a, county, cfg, out, work, supp, names_err, names_live):
     layers = dict(layers)
     for name in DISSOLVE:
         if name in layers and layers[name].stat().st_size:
-            layers[name], n_in, n_out = dissolve(name, layers[name], work)
+            layers[name], n_in, n_out = dissolve(name, layers[name], work, int(fips) * 10 ** 5)
             print(f"land merge: {name} {n_in} pieces -> {n_out} features")
-    # Clip the closed / restricted areas to the county (CLIP), so their hatch stops where the land data stops.
-    rings = county_rings(cfg["name"])
-    for name in CLIP:
-        if name in layers and layers[name].stat().st_size:
-            layers[name], n_in, n_out = clip(name, layers[name], work, rings)
-            print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
+    # Clip the land layers to the county (CLIP, shared-arc clipping), so neighbors' tiles never hold the same land twice.
+    if any(name in layers and layers[name].stat().st_size for name in CLIP):
+        rings, others = county_rings(cfg["name"]), neighbor_rings(cfg["name"])
+        for name in CLIP:
+            if name in layers and layers[name].stat().st_size:
+                layers[name], n_in, n_out = clip(name, layers[name], work, rings, others)
+                print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
     land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
     if land:
         # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).
         run(["tippecanoe", "-o", str(land_mb), *keep, "-r1", f"-Z{LAND_ZOOMS[0]}", f"-z{LAND_ZOOMS[1]}", *land])
         parts.append(land_mb)
-    run(["tile-join", "-o", str(out / ov), "--force", "--quiet", "--no-tile-size-limit",
+    run(["tile-join", "-o", str(out / r["ov"]), "--force", "--quiet", "--no-tile-size-limit",
          "-n", "WI Shooting Hours land overlays", "-A", "Wisconsin DNR; Wisconsin Statewide Parcel Map Initiative V12",
          *map(str, parts)])
-    # Ownership lines + owner label points: their own file, so they're published (and restored) only together with the
-    # names file. -y keeps only the shape number / member ID in the tiles; -r1 keeps every label point at every zoom.
-    own_name = None
-    if own_src and not names_err:
-        own_name = f"own-{fips}.pmtiles"
+    # Ownership lines + owner label points: their own file, published (and restored) only together with the names file.
+    # Built into work; build_all moves it into out only if the names file is published. -y keeps only the shape number /
+    # member ID in the tiles; -r1 keeps every label point at every zoom.
+    if own_src:
+        own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(out / own_name), *keep, "-y", "o", "-y", "p", f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
+            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
                  "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
+            r["own"] = own_mb
         except Exception as e:
             print(f"::warning::map data: couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
-            (out / own_name).unlink(missing_ok=True)
-            own_name = None
+    return r
 
-    names_name, ids_name, removals = None, f"ids-{fips}.json", None
-    if names_err:
-        old = last_ids(a.last_good, fips)
-        ids_name = old[0] if old else None
-        if old:
-            (out / ids_name).write_bytes(old[1])
-    else:
-        write_json(out / ids_name, sorted(names))
-        if names_live:
-            names_name = f"names-{fips}-{hashlib.sha256(names_b).hexdigest()[:12]}.json"
-            (out / names_name).write_bytes(names_b)
-            removals = a.removals_key or None
-            print(f"names file: published, {st['shown']} parcels")
+
+def build_all(a, todo, names_fips, out, work, supp, names_live):
+    """The normal build, county by county (card mbC1). A county whose build fails keeps its last good files (or gets
+    status none); if every county fails this raises and main() restores the whole deployed set. Then the names layer is
+    decided per county: published only when NAMES_LIVE is true, the county is in NAMES_COUNTIES, its names passed every
+    check and the removal list is fine; a removal-list problem withholds names in every county. Returns the status."""
+    if a.simulate == "source":
+        raise Fail("simulated source failure (dry run)")
+    multi, errs, dry_errs, results = len(todo) > 1, [], [], []
+    for cfg in todo:
+        cw = work / cfg["fips"]
+        cw.mkdir(parents=True, exist_ok=True)
+        if multi:
+            print(f"== {cfg['name']} County ==")
+        try:
+            results.append(build_county(a, cfg, out, cw, supp, names_live and cfg["fips"] in names_fips, multi, errs, dry_errs))
+        except Exception as e:
+            print(f"::warning::map data: {cfg['name']} County: the build failed ({where(e)}); keeping its last good map data")
+            for k in (f"base-{cfg['fips']}.pmtiles", f"overlays-{cfg['fips']}.pmtiles"):
+                (out / k).unlink(missing_ok=True)
+            results.append({"cfg": cfg, "failed": True})
+            if a.names_dry_run and len(a.dry_results) < len(results):
+                a.dry_results.append("fail")
+        shutil.rmtree(cw / "v12", ignore_errors=True)   # the raw parcels (owner names) go as soon as a county is done
+        (cw / "v12.zip").unlink(missing_ok=True)
+    for msg in sorted(set(dry_errs)):
+        print(f"::error::names dry run: FAILED: {msg}. With NAMES_LIVE=true this build would publish no names file "
+              f"(every parcel Private).")
+    if all(r.get("failed") for r in results):
+        raise Fail("every county's build failed")
+    if multi and supp is not None:
+        sts = [r["st"] for r in results if r.get("st")]
+        print(f"removal list: {len(supp.get('parcels', []))} parcels, {len(supp.get('pending_noise', []))} pending decoy "
+              f"sets; matched {sum(s['matched'] for s in sts)} in the built counties")
+    gerr = a.read_err or ("simulated removal-list failure (dry run)" if a.simulate == "privacy" else None) \
+        or (sorted(set(errs))[0] if errs else None)
+    key, m_live, entries = a.removals_key or None, False, []
+    for r in results:
+        cfg = r["cfg"]
+        fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
+        if r.get("failed"):
+            if m_live is False:
+                try:
+                    m_live = last_good(a.last_good)[0]
+                except Exception as e:
+                    print(f"::warning::map data: couldn't read the last good map data ({where(e)})")
+                    m_live = None
+            try:
+                e, st = restore_county(m_live, a.last_good, out, cfg, key if pub and supp is not None and not gerr else "")
+            except Exception as e2:
+                print(f"::warning::map data: {label}couldn't restore its last good map data ({where(e2)}); no map data for it")
+                for k in FILE_KEYS:
+                    for p in out.glob(f"{k}-{fips}*"):
+                        p.unlink()
+                e, st = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "status": "none"}, "none"
+            entries.append(e)
+            continue
+        e = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": r["base"], "overlays": r["ov"],
+             "ids": None, "names": None, "own": None,
+             "asof": {"parcels": r["asof"], "parcels_release": "V12", "dnr": r["dnr"], "basemap": a.protomaps_build}}
+        err = gerr or r["err"]
+        if err:
+            if r["err"] and not gerr:
+                # A county's own names check failed. With several counties the reason isn't printed next to the county
+                # name (it could say a removed parcel was involved, which would place a removal in that county).
+                print(f"::error::map data: {label}{'the names checks failed' if multi else r['err']}. Names layer withheld"
+                      f"{' for this county' if multi else ''}: no names file (every parcel shows Private), last good ids file.")
+            old = last_ids(a.last_good, fips)
+            if old:
+                (out / old[0]).write_bytes(old[1])
+                e["ids"] = old[0]
+            st = "names-withheld"
         else:
-            print(f"names file: not published (NAMES_LIVE is not true); {st['shown']} parcels would show a name")
-    del names, names_b
-
+            e["ids"] = f"ids-{fips}.json"
+            write_json(out / e["ids"], r["ids"])
+            if pub and r["names_b"] is not None:
+                e["names"] = f"names-{fips}-{hashlib.sha256(r['names_b']).hexdigest()[:12]}.json"
+                (out / e["names"]).write_bytes(r["names_b"])
+                if key:
+                    e["removals"] = key   # the removal-list version these names were built with (restore() matches it)
+                if r["own"] and r["own"].exists():
+                    e["own"] = f"own-{fips}.pmtiles"
+                    shutil.move(str(r["own"]), str(out / e["own"]))
+                print(f"names file: {label}published, {r['shown']} parcels")
+            elif names_live:
+                print(f"names file: {label}not published (not in NAMES_COUNTIES); {r['shown']} parcels would show a name")
+            else:
+                print(f"names file: {label}not published (NAMES_LIVE is not true); {r['shown']} parcels would show a name")
+            st = "ok"
+        e["status"] = st
+        entries.append(e)
+        r["names_b"] = None
+    if gerr:
+        print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
+              f"Private), last good ids files; the rest of the map data is fresh and the hours site still deploys.")
     files = {}
     for p in sorted(out.iterdir()):
         b = p.read_bytes()
         files[p.name] = {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
-    entry = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": base, "overlays": ov,
-             "ids": ids_name, "names": names_name, "own": own_name if names_name else None,
-             "asof": {"parcels": v12_asof, "parcels_release": "V12", "dnr": dnr_asof, "basemap": a.protomaps_build}}
-    if removals:
-        entry["removals"] = removals   # the removal-list version these names were built with (restore() matches it)
-    manifest = {"version": 1, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "counties": [entry], "files": files}
+    manifest = {"version": 2, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "base": None, "overlays": None, "own": None, "counties": entries, "files": files}
     write_json(out / "manifest.json", manifest)
-    guard(out, names_ok=names_live and not names_err)
+    guard(out, names_ok=names_live and not gerr, names_fips=names_fips)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
-    return "names-withheld" if names_err else "ok"
+    print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
+    return max((e["status"] for e in entries), key=RANK.get)
 
 
 def emit(status):
@@ -1095,9 +1341,21 @@ def emit_dry(result):
                 f.write(line)
 
 
+def pick_counties(cos, build_list, want):
+    """Pure: the county configs to build: --counties (comma-separated FIPS codes or names) or the list's build."""
+    out = []
+    for w in [x.strip() for x in (want or "").split(",") if x.strip()] or build_list:
+        c = cos.get(w) or next((c for c in cos.values() if c["name"].upper() == w.upper()), None)
+        if not c:
+            raise Fail("--counties: a county isn't in data/map-counties.json")
+        if c not in out:
+            out.append(c)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--county", default="JACKSON")
+    ap.add_argument("--counties", default="")      # comma-separated FIPS or names; default: build in data/map-counties.json
     ap.add_argument("--out", default=str(ROOT / "dist" / "map" / "data"))
     ap.add_argument("--cache", required=True)      # Actions-cached: basemap + DNR layers only
     ap.add_argument("--work", required=True)       # scratch: raw V12 (has names); never cached, deleted after
@@ -1110,7 +1368,7 @@ def main():
     ap.add_argument("--names-dry-run", default="false")   # workflow_dispatch: build + check names as if live, publish none
     a = ap.parse_args()
     a.names_dry_run = a.names_dry_run.strip().lower() == "true"
-    a.dry_result = None
+    a.dry_results = []
     a.simulate = a.simulate.strip().lower()
     if a.simulate == "none":
         a.simulate = ""
@@ -1118,11 +1376,13 @@ def main():
         raise Fail("--simulate must be source, privacy or none")
     if a.simulate:
         print(f"::warning::map data: DRY RUN, simulating a {a.simulate} failure")
-    county = a.county.upper()
-    cfg = COUNTIES[county]
+    cos, build_list, names_list = load_counties()
+    todo, names_fips = pick_counties(cos, build_list, a.counties), set(names_list)
     names_live = a.names_live.strip().lower() == "true"
     if not re.fullmatch(r"\d{8}", a.protomaps_build):
         raise Fail("PROTOMAPS_BUILD must look like 20261201")
+    print(f"map data: {len(todo)} county build(s): {', '.join(c['name'] for c in todo)}; owner names "
+          f"{'live' if names_live else 'off'} (NAMES_COUNTIES: {', '.join(cos[f]['name'] for f in names_list) or 'none'})")
     out, work = Path(a.out), Path(a.work)
     shutil.rmtree(out, ignore_errors=True)
     shutil.rmtree(work, ignore_errors=True)
@@ -1137,15 +1397,15 @@ def main():
             names_err = "removal list: not valid JSON"
     a.read_err = names_err
     try:
-        status = build(a, county, cfg, out, work, supp, names_err, names_live)
+        status = build_all(a, todo, names_fips, out, work, supp, names_live)
     except Exception as e:
         print(f"::warning::map data: the build failed ({where(e)}). The hours site still deploys; "
               f"restoring the last good map data from the live site.")
         shutil.rmtree(work, ignore_errors=True)
         key = a.removals_key if names_live and supp is not None and not names_err else ""
         try:
-            status = restore(a.last_good, out, key)
-            guard(out, names_ok=names_live and bool(key))
+            status = restore(a.last_good, out, key, names_fips=names_fips)
+            guard(out, names_ok=names_live and bool(key), names_fips=names_fips)
             m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
             print(f"restored the map data built {m.get('built')} ({len(m['files'])} files, each checked by sha256)")
         except Exception as e2:
@@ -1155,9 +1415,9 @@ def main():
     shutil.rmtree(work, ignore_errors=True)
     emit(status)
     if a.names_dry_run:
-        if a.dry_result is None:
+        if len(a.dry_results) < len(todo):
             print("::error::names dry run: FAILED: the map build stopped before the names could be built and checked.")
-        emit_dry(a.dry_result or "fail")
+        emit_dry("pass" if len(a.dry_results) == len(todo) and all(x == "pass" for x in a.dry_results) else "fail")
 
 
 if __name__ == "__main__":

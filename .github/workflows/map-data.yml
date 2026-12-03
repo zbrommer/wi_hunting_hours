@@ -94,15 +94,16 @@ jobs:
           echo "tippecanoe $(tippecanoe --version 2>&1 | head -1), $(ogr2ogr --version)"
       - id: month
         run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
-      # Non-name public data only. Never add the V12 parcels, names, ids or the removal list here.
+      # Non-name public data only. Never add the V12 parcels, names, ids or the removal list here. The keys follow
+      # data/map-counties.json, so a widened county list gets a cache with every county in it.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/base
-          key: map-base-v1-${{ env.PROTOMAPS_BUILD }}
+          key: map-base-v1-${{ env.PROTOMAPS_BUILD }}-${{ hashFiles('data/map-counties.json') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/dnr
-          key: map-dnr-v1-${{ steps.month.outputs.m }}
+          key: map-dnr-v1-${{ steps.month.outputs.m }}-${{ hashFiles('data/map-counties.json') }}
 
       - if: env.ROLE != ''
         # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
@@ -137,6 +138,8 @@ jobs:
           fi
           echo "key=$k" >> "$GITHUB_OUTPUT"
       # Never fails the job (hours first): map_data.py falls back by itself; if it still crashes, no map data ships.
+      # The counties come from data/map-counties.json ("build"; names only for its "names" list, NAMES_COUNTIES), each
+      # built on its own: a failing county keeps its last good files and the others publish (card mbC1).
       - name: Map data (counts only)
         id: map
         env:
@@ -145,7 +148,7 @@ jobs:
           SIMULATE: ${{ inputs.simulate }}
           NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
         run: |
-          python tools/map_data.py --county JACKSON --out dist/map/data \
+          python tools/map_data.py --out dist/map/data \
             --cache "$RUNNER_TEMP/map-cache" --work "$RUNNER_TEMP/map-work" \
             --suppressions "$RUNNER_TEMP/suppressions.json" --removals-key "$KEY" --names-live "${NAMES_LIVE:-false}" \
             --protomaps-build "$PROTOMAPS_BUILD" --simulate "$SIMULATE" --names-dry-run "${NAMES_DRY_RUN:-false}" || {

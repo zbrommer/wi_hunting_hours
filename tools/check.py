@@ -1123,8 +1123,10 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
         check(bool(re.search(r'<a [^>]*href="$', before[-300:])), f"map page: third-party URL that isn't a plain link: {m.group(0)[:60]}")
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
-check("Range" not in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
-      and "fetch(DATA+name,{cache:'no-store'})" in mp_src, "map page: whole-file GETs (no Range) into IndexedDB, read with pmtiles FileSource")
+check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
+      and "fetch(DATA+name,{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
+      and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
+      "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
 check("function countEv(path,title){if(wiApp)return;" in mp_src and "countEv('map-open'" in mp_src and "countEv('map-layer'" in mp_src
       and not re.search(r"countEv\([^)]*(lat|lng|lon|center)", mp_src), "map page: map-open / map-layer are anonymous, website-only events")
 # Attribution always visible: the credits line (design section 6) as plain text over the map; MapLibre's collapsible one is off.
@@ -1166,7 +1168,7 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="webonly maplink" href="map/">Open land map (Jackson County pilot)</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
+check('<a class="webonly maplink" href="map/">Open land map</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
       "home page: the land map link sits under the mini map and is website only (.webonly) until the iOS build ships it")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
@@ -1208,12 +1210,14 @@ check(mp_src.count("removalHref(") == 2 and "removalHref(pid,COUNTY)" in mp_src
       "map page: every parcel result gets the removal link and the plain-text fallback")
 check("countEv('name-removal-click','Name removal link')" in mp_src and not re.search(r"countEv\('name-removal-click'[^)]*pid", mp_src),
       "map page: name-removal-click is an anonymous, web-only event (no parcel ID)")
-check(not re.search(r"<input|<datalist|<select|type=\"search\"|contenteditable", mp_src, re.I)
-      and not re.search(r"(Object\.(keys|values|entries)\(NAMES|\b(in|of)\s+NAMES\b|NAMES\.(filter|find|some|forEach|map))", mp_src)
-      and mp_src.count("NAMES[") == 1,
-      "map page: no owner-name search: no text inputs, and NAMES is only read one parcel at a time")
+check(not re.search(r"<input|<datalist|type=\"search\"|contenteditable", mp_src, re.I)
+      and re.findall(r"<select\b[^>]*>", mp_src, re.I) == ['<select id="county">']
+      and "o=(n,d)=>`<option value=\"${esc(n)}\"" in mp_src and "all=COUNTIES.c.map(c=>c[0]).sort()" in mp_src
+      and not re.search(r"(Object\.(keys|values|entries)\((NAMES|N)\b|\b(in|of)\s+(NAMES|N)\b|NAMES\.(filter|find|some|forEach|map|keys|values|entries))", mp_src)
+      and mp_src.count("N[pid]") == 1 and mp_src.count("NAMES.get(") == 1,
+      "map page: no owner-name search: no text inputs (the one select lists county names only), and names are only read one parcel at a time")
 _ow = re.search(r"function ownerOf\(pid\)\{(.*?)\}\n", mp_src, re.S)
-check(bool(_ow) and "NAMES[pid]" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
+check(bool(_ow) and "nameOf(pid)" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
       and mp_src.count("function ownerOf(") == 1,
       "map page: blank, redacted, removed and decoy parcels share one path (ownerOf: absent from the names file = 'Private')")
 _fakes = [("BLANK1", map_data.owner("", "")), ("REDACT1", map_data.owner("NOT AVAILABLE", "")), ("SUPP1", ["ALPHA OWNER"]),
@@ -1250,7 +1254,7 @@ globalThis.fetch=async u=>{FETCHES.push(u);const k=u.split('/').pop();if(!(k in 
 const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
 const NF='names-053-0123456789ab.json',PID='053010203040',XSS='053000000001',IMG='053000000002',GONE='053000000003';
 const FILE=JSON.stringify({[PID]:['SMITH JOHN','SMITH JANE'],[XSS]:['<script>alert(1)</script>'],[IMG]:['<img src=x onerror=alert(1)> & "Q"']});
-const man=async(fresh,names=NF)=>({fresh,counties:[{base:'b.pmtiles',overlays:'o.pmtiles',names}],
+const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',overlays:'o.pmtiles',names}],
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]||FILE).length,sha256:await sha(SITE[names]||FILE)}}:{})});
 const load=async m=>{await loadNames('db',m,m.counties[0]);return NAMES};
 (async()=>{COUNTY='Jackson';
@@ -1425,8 +1429,8 @@ check([(p["ease"], p["tt"], len(g)) for p, g in _dg] == [("1111", 1, 3), ("1122"
       f"map_data.dissolve_groups: merge only pieces with every property equal (never mixed access codes): {[(p, len(g)) for p, g in _dg]}")
 check(set(map_data.DISSOLVE) == {"dnr", "cfl", "bcpl", "fed", "vpa"} and "closed" not in map_data.DISSOLVE,
       "map_data.py: DNR, county forest, BCPL, federal and VPA land are merged by property before tiling")
-_bsrc = _mdsrc[_mdsrc.index("def build("):]
-check("dissolve(name, layers[name], work)" in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
+_bsrc = _mdsrc[_mdsrc.index("def build_county("):]
+check("dissolve(name, layers[name], work, int(fips) * 10 ** 5)" in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
       "map_data.build: land layers are merged (dissolve) before the land tippecanoe run")
 
 
@@ -1513,10 +1517,10 @@ console.log(JSON.stringify(bad.slice(0,10)));"""
 # mb12 (QA MB1-MB3): outside the pilot county no "No public land here"; a closed / restricted area at the spot means the DNR
 # card never says "open to hunting"; a low-zoom note; no removal link on public owners and right-of-way / water placeholders.
 _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
-check("if(!COVER.has(countyAt(lat,lng))&&" in _lh and _lh.index("outsideHtml()") < _lh.index("if(map.getZoom()<PZ)")
-      and "COVER=new Set(m.counties.map(x=>x.name))" in mp_src
-      and "Outside the ${esc(COUNTY)} County pilot: no land data here. Check the DNR's maps." in mp_src,
-      "map page: a tap outside the manifest's counties says 'Outside the … County pilot: no land data here' before anything else (QA MB1)")
+check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and _lh.index("outsideHtml(cn)") < _lh.index("if(map.getZoom()<PZ)")
+      and "COVER=new Set(have.map(x=>x.name))" in mp_src
+      and "${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps." in mp_src,
+      "map page: a tap outside the counties with land data says 'No land data for X County yet' before anything else (QA MB1, mbC1)")
 check("L.push(dnrCard(q,cz))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
@@ -1556,13 +1560,13 @@ for(const [pid,k] of [['053DEEDED ROW','row'],['053ROW','row'],['053 RIGHT OF WA
 for(const cls of ['state','county','fed','cfl'])t('pub '+cls,!ownerHtml('053010203040',cls).includes(RM)&&ownerHtml('053010203040',cls).includes(publicOwner(cls)));
 t('pub county name',ownerHtml('053010203040','county').includes('Jackson County'));
 for(const pid of ['053DEEDED ROW','053WATER'])t('row '+pid,!ownerHtml(pid,'').includes(RM)&&!ownerHtml(pid,'').includes('Private'));
-NAMES=null;const priv=ownerHtml('053010203040','');
+NAMES.clear();const priv=ownerHtml('053010203040','');
 t('private',priv.includes('<p>Private</p>')&&priv.includes(RM)&&priv.includes('parcel%20053010203040'));
 for(const cls of ['','mfl-open','mfl-closed','exempt'])t('private cls '+cls,ownerHtml('053010203040',cls).includes(RM));
 t('unidentified',ownerHtml('053UNIDENTIFIED','').includes(RM));
-NAMES={'053010203040':['A B']};const named=ownerHtml('053010203040','');
+NAMES.set('053',{'053010203040':['A B']});const named=ownerHtml('053010203040','');
 t('named',named.includes('<p>A B</p>')&&named.replace('A B','Private')===priv&&ownerHtml('053999','')===priv.split('053010203040').join('053999'));
-t('outside',outsideHtml().includes("Outside the Jackson County pilot: no land data here. Check the DNR's maps.")&&!/No public land|Private/.test(outsideHtml()));
+t('outside',outsideHtml('Monroe').includes("No land data for Monroe County yet. Check the DNR's maps.")&&outsideHtml('').includes("No land data here. Check the DNR's maps.")&&!/No public land|Private|pilot/.test(outsideHtml('Monroe')+outsideHtml('')));
 // countyAt (QA MB1 repro points): inside Jackson / Juneau / Trempealeau / Dane, and Lake Michigan.
 for(const [la,ln,n] of [[44.3,-90.85,'Jackson'],[44.3565,-90.6547,'Jackson'],[44.2133,-90.6182,'Jackson'],[44.06,-90.15,'Juneau'],[44.30,-91.40,'Trempealeau'],
   [43.07,-89.4,'Dane'],[43.0,-87.0,'']])t('county '+la+','+ln,countyAt(la,ln)===n);
@@ -1598,7 +1602,7 @@ console.log(JSON.stringify(r));""")
 # tap says "Outside the pilot" (Meadow Valley, Buffalo River trail). Pieces GEOS drops but that touch the county stay whole.
 _md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
 check("closed" in map_data.CLIP and 0.002 <= map_data.CLIP_PAD <= 0.006
-      and "clip(name, layers[name], work, rings)" in _md and _md.index("for name in CLIP:") < _md.index('run(["tippecanoe", "-o", str(land_mb)'),
+      and "clip(name, layers[name], work, rings, others)" in _md and _md.index("for name in CLIP:") < _md.index('run(["tippecanoe", "-o", str(land_mb)'),
       "map_data.py: clip the closed / restricted areas to the county (CLIP, CLIP_PAD ~300-450 m) before tiling")
 _jr = map_data.county_rings("Jackson")
 _wkt = map_data.county_wkt(_jr)
@@ -1946,13 +1950,13 @@ except map_data.Fail:
 check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "minzoom:OWN?TAXZ:PZ" in mp_src
       and "{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ" in mp_src
       and "{id:'hl-own',type:'line',source:'own','source-layer':'own',filter:hlFilter(HL.own)," in mp_src
-      and "if(c.own&&c.names&&m.files[c.own])" in mp_src and "OWN=own?src(c.own,own):'';" in mp_src
+      and "OWN=have.some(c=>c.names&&c.own&&MAN.files[c.own])?'own':'';" in mp_src and "const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);" in mp_src
       and "label:'Property lines',ids:['own-line','parcel-line','own-label']" in mp_src,
       "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
-      and "async function loadNames(db,m,c){NAMES=null;refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
-      and "map.on('idle',refreshLabels)" in mp_src and mp_src.count("ownLabels(") == 2,
+      and "async function loadNames(db,m,c){NAMES.delete(c.fips);refreshLabels();try{await namesFile(db,m,c)}finally{refreshLabels()}}" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()})" in mp_src and mp_src.count("ownLabels(") == 2,
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
       "NAMES, refreshed (cleared first) by every loadNames")
 if node:
@@ -1971,7 +1975,7 @@ globalThis.fetch=async u=>{const k=u.split('/').pop();if(!(k in SITE))return {ok
 const sha=async s=>hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)));
 const NF='names-053-0123456789ab.json',A='053000000010',B='053000000011',GONE='053000000012',RED='053000000013';
 SITE[NF]=JSON.stringify({[A]:['SMITH JOHN','SMITH JANE'],[B]:['<b>DOE</b>']});
-const man=async(fresh,names=NF)=>({fresh,counties:[{base:'b.pmtiles',overlays:'o.pmtiles',own:names?'own-053.pmtiles':null,names}],
+const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',overlays:'o.pmtiles',own:names?'own-053.pmtiles':null,names}],
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
 const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
@@ -1985,11 +1989,11 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
   t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
   const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
-  t('expired, no labels',NAMES===null&&SET.features.length===0);
+  t('expired, no labels',!NAMES.size&&SET.features.length===0);
   // Back on, then the kill switch (manifest names null) clears the label source.
   const on=await man(true);await loadNames('db',on,on.counties[0]);t('back on',SET.features.length===3);
   const off=await man(true,null);await loadNames('db',off,off.counties[0]);
-  t('kill switch clears labels',NAMES===null&&SET.features.length===0&&!STORE.has(NF));
+  t('kill switch clears labels',!NAMES.size&&SET.features.length===0&&!STORE.has(NF));
   // A bad checksum: no names, no labels.
   const m2=await man(true);SITE[NF]=SITE[NF].replace('SMITH','SMYTH');await loadNames('db',m2,m2.counties[0]);
   t('checksum, no labels',SET.features.length===0);
@@ -2033,6 +2037,298 @@ console.log(JSON.stringify(r));"""
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: mb21 tap-highlight tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+
+
+# mbC1 (statewide land map, phase 1): the county list, per-county builds that fail on their own, names gated per county
+# (NAMES_LIVE + NAMES_COUNTIES), removal-list problems withholding names everywhere, manifest v2 and shared-arc clipping.
+def check_mbc1_counties():
+    cos, bl, nl = map_data.load_counties()
+    pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
+    check({f: c["name"] for f, c in cos.items()} == pilot,
+          f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
+    check(bl == ["053"] and nl == ["053"],
+          "data/map-counties.json: the live build makes Jackson only (GitHub Pages 1 GB limit until hosting is on AWS), "
+          "names for Jackson only (NAMES_COUNTIES)")
+    check(cos["053"]["bbox"] == (-91.204, 44.0439, -90.2747, 44.624),
+          "data/map-counties.json: Jackson keeps its B1 box (the same DNR / basemap extract as before)")
+    for f, c in cos.items():
+        w, s, e, n = c["bbox"]
+        rs = map_data.county_rings(c["name"])
+        check(all(w < x < e and s < y < n for r in rs for x, y in r) and -93.2 < w and e < -86.5 and 42.3 < s and n < 47.4,
+              f"map_data.load_counties: {c['name']}'s box holds its whole outline (+ ~3 km) inside Wisconsin")
+    bad = Path(_tf.mkdtemp()) / "c.json"
+    for d, why in (({"counties": [{"fips": "53", "name": "Jackson"}], "build": ["53"], "names": []}, "a 2-digit FIPS"),
+                   ({"counties": [{"fips": "053", "name": "Jackson"}], "build": ["081"], "names": []}, "an unlisted build county"),
+                   ({"counties": [{"fips": "053", "name": "Jackson"}], "build": [], "names": []}, "no build county"),
+                   ({"counties": [{"fips": "053", "name": "Jackson"}], "build": ["053"], "names": ["081"]}, "an unlisted names county"),
+                   ({"counties": [{"fips": "053", "name": "Nowhere"}], "build": ["053"], "names": []}, "a name without an outline")):
+        bad.write_text(json.dumps(d))
+        try:
+            map_data.load_counties(bad)
+            check(False, f"map_data.load_counties must fail on {why}")
+        except map_data.Fail:
+            pass
+    check([c["fips"] for c in map_data.pick_counties(cos, bl, "")] == ["053"]
+          and [c["fips"] for c in map_data.pick_counties(cos, bl, "081, Jackson,053")] == ["081", "053"],
+          "map_data.pick_counties: --counties takes FIPS codes or names; default is the list's build")
+    # Shared-arc clipping: Jackson and Monroe share the identical border arc, and the clip query cuts the padded county
+    # by every neighbor (the pad only reaches past the state edge).
+    jr, mr = map_data.county_rings("Jackson"), map_data.county_rings("Monroe")
+    common = {p for r in jr for p in r} & {p for r in mr for p in r}
+    nb = map_data.neighbor_rings("Jackson")
+    check(len(common) >= 10 and len(nb) >= 6 and any(r == mr for r in nb) and not any(r == jr for r in nb),
+          f"map_data.neighbor_rings: Jackson's neighbors (Monroe among them) share its border points exactly ({len(common)} shared)")
+    q = map_data.clip_sql(jr, nb, "t")
+    check(q.count("ST_Difference(") == len(nb) and q.startswith("SELECT ST_Intersection(geometry, SetSRID(ST_Union(")
+          and f"ST_Buffer(GeomFromText('{map_data.county_wkt(jr)}'), {map_data.CLIP_PAD})" in q and 'FROM "t"' in q
+          and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
+          "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county")
+    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl"} and "dmu" not in map_data.CLIP,
+          "map_data.py: every land layer is clipped to its county (not the deer units, whose outline is drawn)")
+    mw = map_data.county_rings("Milwaukee")
+    ex = max((p for r in mw for p in r), key=lambda p: p[0])
+    check(map_data.keep_point((-90.85, 44.3), jr, nb) and not map_data.keep_point((-90.62, 43.95), jr, nb)
+          and map_data.keep_point((-90.62, 43.95), mr, map_data.neighbor_rings("Monroe"))
+          and map_data.keep_point((ex[0] + .002, ex[1]), mw, map_data.neighbor_rings("Milwaukee"))
+          and not map_data.keep_point((ex[0] + .02, ex[1]), mw, map_data.neighbor_rings("Milwaukee")),
+          "map_data.keep_point: a point belongs to the county it's in; past the state edge only within CLIP_PAD")
+
+
+def _site2(monroe=True, key="K1", jackson_names=True):
+    """A fake deployed /map/data/ with Jackson and (optionally) Monroe, manifest v2."""
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]'}
+    cs = [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
+           "ids": "ids-053.json", "names": None, "own": None}]
+    if jackson_names:
+        fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
+        cs[0].update(names="names-053-0123456789ab.json", removals=key)
+    if monroe:
+        fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["081A"]',
+                   "names-081-0123456789ab.json": b'{"081A":["MONROE M"]}', "own-081.pmtiles": b"MOWN"})
+        cs.append({"fips": "081", "name": "Monroe", "status": "ok", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles",
+                   "ids": "ids-081.json", "names": "names-081-0123456789ab.json", "own": "own-081.pmtiles", "removals": key})
+    man = {"version": 2, "built": "2026-12-01T00:00:00Z", "base": None, "overlays": None, "own": None, "counties": cs,
+           "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
+    site = {"L/" + k: v for k, v in fl.items()}
+    site["L/manifest.json"] = json.dumps(man).encode()
+    return site
+
+
+def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simulate=""):
+    """map_data.main() for Jackson + Monroe with the network tools faked (fail: county names whose V12 download fails)."""
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "load_counties")}
+    env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
+    tmp = Path(_tf.mkdtemp())
+    os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
+    real = map_data.load_counties()
+
+    def v12(county, work):
+        if county in fail:
+            raise OSError("fake network failure 081A")
+        (work / "parcel.geojson").write_text("")
+        rows = list(_rows) if county == "JACKSON" else [("081A", ["MONROE M"]), ("081B", None)]
+        return rows, work / "parcel.geojson", "2026-06-17"
+
+    def basemap(cfg, cache, build, dest):
+        dest.write_bytes(b"NEWBASE")
+
+    def run(cmd, quiet=False):
+        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
+
+    map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    map_data.load_counties = lambda path=None, outlines=None: (real[0], ["053", "081"], list(names))
+    sp = tmp / "supp.json"
+    if supp is not None:
+        sp.write_text(json.dumps(supp))
+    argv = sys.argv
+    sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
+                "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
+                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false"]
+    log = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(log):
+            map_data.main()
+    finally:
+        sys.argv = argv
+        for k, v in saved.items():
+            setattr(map_data, k, v)
+        os.environ.pop("GITHUB_OUTPUT", None)
+        os.environ.update(env)
+    out = tmp / "out"
+    files = sorted(p.name for p in out.iterdir()) if out.exists() else []
+    man = json.loads((out / "manifest.json").read_text()) if out.exists() else {}
+    lg = log.getvalue()
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|081A|MONROE M", lg), "map_data.main (mbC1): the log must not quote IDs or names")
+    check(not re.search(r"in this county", lg), "map_data.main (mbC1): with several counties no per-county removal count is printed")
+    by = {c["fips"]: c for c in man.get("counties", [])}
+    return (tmp / "status").read_text().strip().splitlines(), files, man, out, by, lg
+
+
+def check_mbc1_pipeline():
+    js = lambda out, n: json.loads((out / n).read_text(encoding="utf-8"))
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
+    check(st == ["map_status=ok"] and man.get("version") == 2 and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
+          and js(out, by["053"]["names"]) == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]}
+          and js(out, by["081"]["names"]) == {"081A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
+          and by["081"]["removals"] == "K1" and man["base"] is None and "Jackson ok, Monroe ok" in lg
+          and "matched 1 in the built counties" in lg,
+          f"map_data.main (mbC1): two counties build, each with its own names file, manifest v2: {st} {files}")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), True, _site2(), names=("053",))
+    check(st == ["map_status=ok"] and by["081"]["names"] is None and by["081"]["own"] is None and by["081"]["ids"] == "ids-081.json"
+          and not any(n.startswith(("names-081", "own-081")) for n in files) and by["053"]["names"],
+          "map_data.main (mbC1): names only for counties in NAMES_COUNTIES (others: ids, no names, no ownership lines)")
+    for supp, why in ((_s([("FAKE99", "JACKSON")]), "an unmatched removal in one county"), (_s([], ["ADAMS"]), "a pending decoy set"),
+                      (None, "an unreadable list")):
+        st, files, man, out, by, lg = _mbc1_build(supp, True, _site2())
+        check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
+              and all(by[f]["status"] == "names-withheld" and by[f]["names"] is None for f in ("053", "081"))
+              and by["053"]["ids"] == "ids-053.json" and (out / "ids-053.json").read_bytes() == b'["FAKE01"]'
+              and (out / "overlays-081.pmtiles").read_bytes() == b"NEWTILES",
+              f"map_data.main (mbC1): {why} withholds names in every county (last good ids, fresh tiles)")
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2(), fail=("MONROE",))
+    check(st == ["map_status=restored"] and by["053"]["status"] == "ok" and by["081"]["status"] == "restored"
+          and (out / "base-081.pmtiles").read_bytes() == b"MBASE" and (out / "base-053.pmtiles").read_bytes() == b"NEWBASE"
+          and by["081"]["names"] == "names-081-0123456789ab.json" and "own-081.pmtiles" in files,
+          "map_data.main (mbC1): a county whose build fails keeps its last good files; the others publish fresh")
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2(key="K0"), fail=("MONROE",))
+    check(st == ["map_status=restored-no-names"] and by["081"]["status"] == "restored-no-names" and by["081"]["names"] is None
+          and not any(n.startswith(("names-081", "own-081")) for n in files) and by["053"]["names"],
+          "map_data.main (mbC1): a failed county's old names file is dropped when the removal list changed")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), True, _site2(), names=("053",), fail=("MONROE",))
+    check(by["081"]["status"] == "restored-no-names" and not any(n.startswith(("names-081", "own-081")) for n in files),
+          "map_data.main (mbC1): a restored county outside NAMES_COUNTIES gets no names file")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(monroe=False), fail=("MONROE",))
+    check(st == ["map_status=none"] and by["081"] == {"fips": "081", "name": "Monroe", "bbox": by["081"]["bbox"], "status": "none"}
+          and not any("-081" in n for n in files) and by["053"]["status"] == "ok",
+          "map_data.main (mbC1): a failed county with no last good copy is listed with status none and no files")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(), fail=("JACKSON", "MONROE"))
+    check(st == ["map_status=restored-no-names"] and json.loads(_site2()["L/manifest.json"])["counties"][1]["fips"] == "081"
+          and "base-081.pmtiles" in files and not any(n.startswith("names-") for n in files),
+          "map_data.main (mbC1): every county failing restores the whole deployed set (names dropped while names are off)")
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), False, _site2(), dry=True)
+    check(st == ["map_status=ok", "names_dry_run=pass"] and not any(n.startswith("names-") for n in files)
+          and "names dry run (Jackson County): PASS" in lg and "names dry run (Monroe County): PASS" in lg,
+          "map_data.main (mbC1): the names dry run checks every built county, publishes none")
+    st, files, man, out, by, lg = _mbc1_build(_s([("FAKE99", "JACKSON")]), False, _site2(), dry=True)
+    check(st == ["map_status=names-withheld", "names_dry_run=fail"] and "(Jackson County): FAILED" not in lg
+          and lg.count("names dry run: FAILED: removal list") == 1,
+          "map_data.main (mbC1): a removal-list failure in the dry run is printed once, not next to a county")
+    st, files, man, out, by, lg = _mbc1_build(_s([]), True, _site2(), dry=True, fail=("MONROE",))
+    check(st[-1] == "names_dry_run=fail", "map_data.main (mbC1): a dry run where one county didn't build reports fail")
+    # Unique numbers across counties: ownership shapes (o) and BCPL pieces (n) start after the county's FIPS block.
+    check("int(fips) * 10 ** 7" in _mdsrc and "int(fips) * 10 ** 5" in _mdsrc and "o - obase" in _mdsrc,
+          "map_data.py: ownership shape and BCPL piece numbers are county-prefixed (unique when counties are joined)")
+    # last_good: v2 with a status-none county; statewide archives not expected yet; guard: names only for NAMES_COUNTIES.
+    s2 = _site2()
+    m2 = json.loads(s2["L/manifest.json"])
+    m2["counties"].append({"fips": "025", "name": "Dane", "status": "none"})
+    s2["L/manifest.json"] = json.dumps(m2).encode()
+    try:
+        map_data.last_good("L/", lambda u: (s2[u], {}))
+        ok = True
+    except map_data.Fail:
+        ok = False
+    m2["overlays"] = "overlays-wi.pmtiles"
+    s2["L/manifest.json"] = json.dumps(m2).encode()
+    try:
+        map_data.last_good("L/", lambda u: (s2[u], {}))
+        ok = False
+    except map_data.Fail:
+        pass
+    check(ok, "map_data.last_good: reads manifest v2 (status-none counties) and refuses statewide archives until they exist")
+    d = Path(_tf.mkdtemp())
+    (d / "names-081-0123456789ab.json").write_bytes(b"{}")
+    (d / "manifest.json").write_text(json.dumps({"files": {"names-081-0123456789ab.json": {}}}))
+    try:
+        map_data.guard(d, names_ok=True, names_fips={"053"})
+        check(False, "map_data.guard: a names file of a county outside NAMES_COUNTIES must fail the last-line check")
+    except map_data.Fail:
+        pass
+    _mwf = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    check("--county " not in _mwf and "map-counties.json" in _mwf,
+          "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
+
+
+check_mbc1_counties()
+check_mbc1_pipeline()
+
+
+def check_mbc1_client():
+    """mbC1 page side: streaming by default with the whole-file fallback, Save / Remove a county, the county picker,
+    per-county names, no 'pilot' wording, and (Node, CI) the tile router and the vector-tile merge at county lines."""
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="webonly maplink"')[1][:80],
+          "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
+    check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
+          and '<small id="cov">' in mp_src, "map page: title, region label and header name Wisconsin, with the counties that have data")
+    check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
+          and "catch(e){REMOTE.clear();return false}" in mp_src,
+          "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
+    check("navigator.storage.estimate()" in mp_src and "e.quota-(e.usage||0)-tot<100e6" in mp_src and "navigator.storage.persist()" in mp_src
+          and "id=\"save\"" in mp_src and "data-rm=" in mp_src and "Safari can delete saved maps after 7 days" in mp_src,
+          "map page: Save this county checks free space (100 MB margin), asks to persist storage; saved counties can be removed")
+    check("const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');" in mp_src and "COUNTY=pc.name" in mp_src
+          and "const fipsOf=pid=>" in mp_src and "await ensureNames(f)" in mp_src and ".slice(0,4).forEach(c=>ensureNames(c.fips))" in mp_src,
+          "map page: counties with status none have no data; a tap's county is the parcel's own (FIPS prefix); names load per county")
+    check("if(k!=='manifest.json'&&!m.files[k])await tx(db,'readwrite',s=>s.delete(k))" in mp_src,
+          "map page: names off for a county (kill switch) deletes every saved file the manifest doesn't list, its names file among them")
+    _sw = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
+    check("/map/data/" in _sw, "sw.js: /map/data/ (range reads included) passes straight to the network")
+    if not node:
+        return
+    a, b = mp_src.index("let MAN=null,DB=null"), mp_src.index("function retile(")
+    js = ("let map=null;const DATA='https://x.test/map/data/';\n" + mp_src[a:b] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Hand-made vector tiles: layers with features (id, tags, a geometry), keys and string values.
+function layer(name,feats,keys,vals){const l=pbOut();l.f(1,2,utf.encode(name));
+  for(const f of feats){const o=pbOut();o.f(1,0,f.id);const tg=pbOut();f.tags.forEach(n=>tg.v(n));o.f(2,2,tg.a);o.f(3,0,3);const g=pbOut();[9,50,34,0].forEach(n=>g.v(n));o.f(4,2,g.a);l.f(2,2,o.a)}
+  for(const k of keys)l.f(3,2,utf.encode(k));for(const v of vals){const q=pbOut();q.f(1,2,utf.encode(v));l.f(4,2,q.a)}l.f(5,0,4096);l.f(15,0,2);return l.a}
+const tile=(...ls)=>{const o=pbOut();for(const l of ls)o.f(3,2,l);return new Uint8Array(o.a)};
+const dec=u=>{const o={};for(const [f,,x] of pbFields(u))if(f===3){const fs=pbFields(x),nm=ftu.decode(fs.find(q=>q[0]===1)[2]),
+    keys=fs.filter(q=>q[0]===3).map(q=>ftu.decode(q[2])),vals=fs.filter(q=>q[0]===4).map(q=>ftu.decode(pbFields(q[2])[0][2]));
+  o[nm]={ext:(fs.find(q=>q[0]===5)||[])[2],raw:Array.from(x).join(),feats:fs.filter(q=>q[0]===2).map(q=>{const ff=pbFields(q[2]),tg=vlist(ff.find(z=>z[0]===2)[2]),p={};
+    for(let i=0;i<tg.length;i+=2)p[keys[tg[i]]]=vals[tg[i+1]];return {id:ff.find(z=>z[0]===1)[2],p,g:Array.from(ff.find(z=>z[0]===4)[2]).join()}})}}return o};
+const many=Array.from({length:151},(_,i)=>'k'+i);
+const A=tile(layer('parcel',[{id:1,tags:[0,0,1,1]},{id:300000,tags:[0,2]}],['pid','cls'],['053A','mfl-open','053C']),layer('dnr',[{id:5,tags:[0,0]}],['name'],['X']));
+const B=tile(layer('parcel',[{id:2,tags:[0,0,150,1]}],['pid',...many.slice(1)],['081B','v150']),layer('own',[{id:9,tags:[0,0]}],['o'],['81']));
+const M=dec(mergeMVT([A,B])),dA=dec(A),dB=dec(B);
+t('layers',Object.keys(M).join()==='parcel,dnr,own');
+t('parcel merged',JSON.stringify(M.parcel.feats.map(f=>[f.id,f.p]))===JSON.stringify([[1,{pid:'053A',cls:'mfl-open'}],[300000,{pid:'053C'}],[2,{pid:'081B',k150:'v150'}]]));
+t('geometry kept',M.parcel.feats.every(f=>f.g===dA.parcel.feats[0].g)&&M.parcel.ext===4096);
+t('single layers byte for byte',M.dnr.raw===dA.dnr.raw&&M.own.raw===dB.own.raw);
+t('keys once',(()=>{const fs=pbFields(pbFields(mergeMVT([A,B])).find(q=>q[0]===3)[2]);return fs.filter(q=>q[0]===3).length===152&&fs.filter(q=>q[0]===4).length===5})());
+// The router: base from the first county file with the tile, overlays merged across the line, ownership lines only for
+// counties with names, nothing from a county whose box misses the tile, range reads only when streaming works.
+const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
+const fake=u=>({getZxy:async()=>u?{data:u.buffer}:undefined});
+MAN={fresh:true,files:{b1:{sha256:'a'.repeat(64)},o1:{sha256:'b'.repeat(64)},w1:{},b2:{},o2:{sha256:'c'.repeat(64)},w2:{}},counties:[
+  {fips:'053',bbox:[-91.2,44.04,-90.27,44.62],base:'b1',overlays:'o1',own:'w1',names:'n1'},
+  {fips:'081',bbox:[-90.99,43.71,-90.27,44.2],base:'b2',overlays:'o2',own:'w2',names:null},{fips:'025',name:'Dane',status:'none'}]};
+const T1=tile(layer('earth',[{id:1,tags:[]}],[],[])),T2=tile(layer('earth',[{id:2,tags:[]}],[],[])),W=tile(layer('own',[{id:7,tags:[0,0]}],['o'],['53']));
+PACKS.set('b1',fake(T1));PACKS.set('b2',fake(T2));PACKS.set('o1',fake(A));PACKS.set('o2',fake(B));PACKS.set('w1',fake(W));PACKS.set('w2',fake(A));
+const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
+(async()=>{const get=async(k,x,y)=>(await wiTile({url:`wi://${k}/12/${x}/${y}?g=3`}))
+  .data;
+  t('base first',dec(await get('base',bx,by)).earth.feats[0].id===1);
+  t('overlays merged',dec(await get('ov',bx,by)).parcel.feats.length===3);
+  t('own only with names',dec(await get('own',bx,by)).own&&!dec(await get('own',bx,by)).parcel);
+  t('box misses',(await get('ov',fx,fy)).length===0);
+  PACKS.delete('o2');RANGE=false;t('no range: saved only',dec(await get('ov',bx,by)).parcel.feats.length===2);
+  let asked=[];globalThis.pmtiles={PMTiles:class{constructor(u){asked.push(u)}async getZxy(){return {data:B.buffer}}}};RANGE=true;
+  t('range read',dec(await get('ov',bx,by)).parcel.feats.length===3&&asked.join()==='https://x.test/map/data/o2?v=cccccccccccc');
+  t('bad url',(await wiTile({url:'https://evil.test/x'})).data.length===0);
+  console.log(JSON.stringify(r));
+})().catch(e=>console.log(JSON.stringify(['threw '+e+' '+e.stack])));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mbc1.js"
+        f.write_text(js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: mbC1 tile router / merge tests failed: {rr.stdout.strip()[:500]} {rr.stderr.strip()[:300]}")
+
+
+check_mbc1_client()
 
 
 if fails:
