@@ -2293,7 +2293,7 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',e=>{if(e.sourceId==='own'&&e.tile)LBLG++});" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);" in mp_src
       and mp_src.count("ownLabels(") == 3,
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
       "NAMES, refreshed (cleared first) by every loadNames")
@@ -2347,9 +2347,10 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
               f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
     # MB-L4: Milwaukee has ~95k label points; refreshLabels sent all of them (~12 MB, JSON-compared) on every idle and froze
     # the page for up to 2.6 s on a phone. With the real refreshLabels on a 95k-point fixture: labels only for the view plus
-    # its margin, at most one per 32 x 12 px cell, an idle with nothing changed does no work, a pan, a tile load or
-    # loadNames rebuilds (cached tiles come back without an event), labels kept from OWNZ - .5 unless names changed,
-    # below that or without names the source is emptied once.
+    # its margin, at most one per 32 x 12 px cell of a grid fixed to the map (pans up, down and sideways keep the labels
+    # of points that stay in view), an idle with nothing changed does no work, a pan, an own tile of the zoom in use or
+    # loadNames rebuilds (cached tiles come back without an event), built from OWNZ - .5, below that or without names
+    # the source is emptied once.
     _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',MAN=null,DB=null;const meets=()=>false;\n"
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -2371,13 +2372,24 @@ t('every label is a named parcel',SET.features.every(f=>/^OWNER \d+$/.test(f.pro
 const q=Q,n=SETS;refreshLabels();
 t('idle with nothing changed does no work',Q===q&&SETS===n);
 LBLG++;refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
-view={w:view.w+.002,s:view.s,e:view.e+.002,n:view.n};refreshLabels();t('a pan rebuilds (cached tiles fire no event)',Q===q+2);
-const a=SET.features.map(f=>f.properties.t).sort().join();LBLG++;refreshLabels();
-t('same view, same labels (lowest ID per cell)',SET.features.map(f=>f.properties.t).sort().join()===a);
-Z=12.8;refreshLabels();t('just below OWNZ: kept, no query',SET.features.length>0&&Q===q+3);
-LBLN++;refreshLabels();t('names changed just below OWNZ: emptied',SET.features.length===0&&Q===q+3);
-Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0&&Q===q+4);
-Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q+4);
+const lab=()=>new Map(SET.features.map(f=>[f.geometry.coordinates.join(),f.properties.t]));
+const inner=(f,v)=>{const[x,y]=f.geometry.coordinates;return x>=v.w&&x<=v.e&&y>=v.s&&y<=v.n};
+const same=(dx,dy,c)=>{const v0=view,m0=SET.features.filter(f=>inner(f,v0)).map(f=>f.geometry.coordinates.join()+f.properties.t).sort().join();
+  view={w:v0.w+dx,s:v0.s+dy,e:v0.e+dx,n:v0.n+dy};refreshLabels();
+  const m1=SET.features.filter(f=>inner(f,v0)).map(f=>f.geometry.coordinates.join()+f.properties.t).sort().join();t(c,m0.length>0&&m0===m1)};
+same(0,.003,'pan up: labels that stay in view are unchanged (grid fixed to the map)');
+same(0,-.0047,'pan down: labels unchanged');
+same(.0031,0,'pan sideways: labels unchanged');
+same(-.0013,.0021,'diagonal pan: labels unchanged');
+t('a pan rebuilds (cached tiles fire no event)',Q>=q+5);
+const q2=Q,g=LBLG,ev=z=>({sourceId:'own',tile:{tileID:{canonical:{z}}}});
+ownTile(ev(12));ownTile({sourceId:'base',tile:{tileID:{canonical:{z:13}}}});t('only own tiles of the zoom in use count',LBLG===g);
+ownTile(ev(13));t('an own tile of the zoom in use counts',LBLG===g+1);
+Z=12.4;ownTile(ev(12));t('no count below OWNZ - .5',LBLG===g+1);
+Z=12.6;refreshLabels();t('from OWNZ - .5: built ahead of the layer',SET.features.length>0&&Q===q2+1);
+Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0&&Q===q2+2);
+LBLN++;refreshLabels();t('names changed: rebuilt',Q===q2+3);
+Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q2+3);
 const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
 Z=13;refreshLabels();t('back again',SET.features.length>0);
 NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
