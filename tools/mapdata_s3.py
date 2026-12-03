@@ -282,7 +282,7 @@ def emit_left(n):
             f.write(f"named_left={n}\n")
 
 
-def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True):
+def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True, emit=True):
     """Names off and a step failed: best effort, delete every owner-derived file and every names index the live manifest
     lists (no stop on the first error, each delete retried; the caller still fails). Returns the names still not
     deleted and the names it tried (for the invalidation). all_ids=False (the new manifest is already live): an unreadable manifest doesn't delete every ids file,
@@ -305,7 +305,8 @@ def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True):
     if left:
         print(f"::error::map data to S3: the kill-switch fallback couldn't delete {len(left)} file(s) "
               f"({sum(sensitive(n, False) for n in left)} owner-names / ownership / names indexes)")
-    emit_left(sum(sensitive(n, False) for n in left))
+    if emit:   # else the caller writes one count over everything still left
+        emit_left(sum(sensitive(n, False) for n in left))
     return left, gone
 
 
@@ -344,8 +345,11 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
         print(f"::error::map data to S3: {len(left)} file(s) couldn't be deleted after {DELETE_TRIES} tries "
               f"({sum(sensitive(n, names_live) for n in left)} owner-names / ownership / names indexes)")
         if not names_live:   # the kill switch: try every owner-derived file and names index once more
-            kl, gone = kill_fallback(remote, bucket, run, pause, all_ids=False)
-            left = sorted(set(kl) | {n for n in left if not sensitive(n, False)})
+            kl, gone = kill_fallback(remote, bucket, run, pause, all_ids=False, emit=False)
+            # Everything still there stays in left: the fallback's failures, and the plan's own failed deletes it didn't
+            # retry (e.g. an ids file of a county no longer built). Any of them keeps the job red.
+            left = sorted(set(kl) | (set(left) - set(gone)))
+            emit_left(sum(sensitive(n, False) for n in left))
             extra = sorted(set(gone) - set(p["delete"]))   # deleted beyond the plan: invalidate them too
             if extra:
                 inv = sorted(set(p["invalidate"]) | set(wild(extra)))

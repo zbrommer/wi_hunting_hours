@@ -4404,6 +4404,60 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                 check(r.returncode == 0 and "GH issue create" in got and "KILL SWITCH IS INCOMPLETE" in got,
                       f"pages.yml map-alert (#33): a names index left on S3 -> the issue says the kill switch is incomplete: "
                       f"{r.stderr[-200:]}")
+            # Merger review 2 (#33): every delete-failure path ends red, nothing it tried to delete silently dropped.
+            # names live / off x file kind x path (the plan's own delete, the names-off fallback's, the fallback after a
+            # failed upload). named_left counts names / own always and any ids file with names off.
+            F = {"names": "names-081-aaaaaaaaaaaa.json", "own": "own-081.pmtiles", "named-ids": "ids-081.json",
+                 "all-ids": "ids-053.json", "other": "base-081.pmtiles"}
+            live_m = {"version": 2, "counties": [{"fips": "081", "ids": "ids-081.json", "ids_kind": "named",
+                                                  "names": "names-081-aaaaaaaaaaaa.json", "own": "own-081.pmtiles"},
+                                                 {"fips": "053", "ids": "ids-053.json", "ids_kind": "all", "names": None}],
+                      "files": {v: {} for v in F.values()}}
+            rem = {v: ("e", 1) for v in F.values()} | {"manifest.json": ("e", 1), "base-099.pmtiles": ("e", 1)}
+
+            def fk(bad, put_fail=False):
+                def run(cmd):
+                    calls.append(cmd)
+                    k = cmd[cmd.index("--key") + 1].rsplit("/", 1)[-1] if "--key" in cmd else ""
+                    if (cmd[2] == "delete-object" and k in bad) or (put_fail and cmd[2] == "put-object" and k != "manifest.json"):
+                        return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied)")
+                    if cmd[2] == "get-object":
+                        Path(cmd[-1]).write_text(json.dumps(live_m), encoding="utf-8")
+                        return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+                    return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+                return run
+            rows_ = []
+            for live in (True, False):
+                for kind_, f in F.items():
+                    for path in ("plan", "fallback", "upload-fallback"):
+                        if live and path != "plan":
+                            continue   # no fallback while names are live
+                        tried_by_fb = f in {F["names"], F["own"], F["named-ids"]}
+                        if path != "plan" and not tried_by_fb:
+                            continue   # the fallback never deletes all-parcels ids or tiles
+                        if path == "plan":
+                            p_ = {"upload": [], "delete": [f], "invalidate": [ms.URL + f], "scrub": False}
+                            bad = {f}
+                        elif path == "fallback":   # a plan delete fails (base-099), the fallback then fails on f
+                            p_ = {"upload": [], "delete": ["base-099.pmtiles"], "invalidate": [], "scrub": False}
+                            bad = {"base-099.pmtiles", f}
+                        else:
+                            p_ = {"upload": ["base-081.pmtiles"], "delete": [], "invalidate": [], "scrub": False}
+                            bad = {f}
+                        calls.clear(); go.write_text("")
+                        try:
+                            with contextlib.redirect_stdout(io.StringIO()):
+                                ms.execute(p_, str(Path(tmp)), live, dict(rem), "b", "d",
+                                           fk(bad, path == "upload-fallback"), pause=lambda s: None)
+                            red = False
+                        except ms.Fail:
+                            red = True
+                        nl_ = (re.findall(r"named_left=(\d+)", go.read_text()) or ["0"])[-1]
+                        want = "1" if (kind_ in ("names", "own") or (not live and kind_.endswith("ids"))) else "0"
+                        rows_.append((live, kind_, path, red, nl_))
+                        check(red and nl_ == want and dels(f) >= ms.DELETE_TRIES,
+                              f"mapdata_s3 (#33 table): names {'on' if live else 'off'}, {kind_} {path} delete fails -> "
+                              f"red and named_left={want}; got red={red} named_left={nl_}")
             # Owner-derived files are deleted first, whatever their names sort as.
             calls.clear()
             check(ms.delete_keys("b", ["base-053.pmtiles", "ids-053.json", "own-053.pmtiles", "names-053-aaaaaaaaaaaa.json"],
