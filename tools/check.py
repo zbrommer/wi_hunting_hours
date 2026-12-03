@@ -2704,6 +2704,20 @@ check_site_deploy()
 check_mapdata_s3()
 
 
+def check_h5_cutover():
+    """H5 DNS cutover: the privacy page names the real host (CloudFront, request logs off), not GitHub Pages,
+    and sw.js drops the copies cached from GitHub Pages (CACHE wi-v5+)."""
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check("GitHub Pages" not in pv and "Amazon CloudFront" in pv and "We don’t turn on request logs" in pv
+          and "send no analytics" in pv and "load no third-party fonts" in pv,
+          "privacy.html: hosted by Amazon CloudFront with request logs off (no GitHub Pages wording); apps send no analytics")
+    cv = re.search(r"const CACHE = 'wi-v(\d+)'", (ROOT / "src" / "sw.js").read_text(encoding="utf-8"))
+    check(bool(cv) and int(cv.group(1)) >= 5, "sw.js: CACHE bumped to wi-v5+ for the move to CloudFront")
+
+
+check_h5_cutover()
+
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
