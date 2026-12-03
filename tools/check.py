@@ -2292,7 +2292,7 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
       "map page: ownership lines are the property lines (only with names), tax parcels faint from z15, tapped property outlined")
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
-      and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLG++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLG++;refreshLabels()}}" in mp_src
+      and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
       and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',e=>{if(e.sourceId==='own'&&e.tile)LBLG++});" in mp_src
       and mp_src.count("ownLabels(") == 3,
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
@@ -2347,8 +2347,9 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
               f"map page: mb16 owner-label tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
     # MB-L4: Milwaukee has ~95k label points; refreshLabels sent all of them (~12 MB, JSON-compared) on every idle and froze
     # the page for up to 2.6 s on a phone. With the real refreshLabels on a 95k-point fixture: labels only for the view plus
-    # its margin, at most one per 32 x 12 px cell, an idle with nothing changed does no work, a tile load or loadNames
-    # rebuilds, below OWNZ or without names the source is emptied once.
+    # its margin, at most one per 32 x 12 px cell, an idle with nothing changed does no work, a pan, a tile load or
+    # loadNames rebuilds (cached tiles come back without an event), labels kept from OWNZ - .5 unless names changed,
+    # below that or without names the source is emptied once.
     _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',MAN=null,DB=null;const meets=()=>false;\n"
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -2359,8 +2360,7 @@ for(let i=0;i<95000;i++){const p='079'+String(1e8+i);if(i%7)names[p]=['OWNER '+i
 map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d;SETS++}}:undefined,getZoom:()=>Z,
   getBounds:()=>({getWest:()=>view.w,getSouth:()=>view.s,getEast:()=>view.e,getNorth:()=>view.n}),
   querySourceFeatures:(s,o)=>{Q++;return s==='own'&&o.sourceLayer==='ownpt'?PTS:[]}};
-const bump=()=>{try{LBLG++}catch(e){}};
-NAMES.set('079',names);bump();refreshLabels();
+NAMES.set('079',names);LBLG++;refreshLabels();
 const inBox=(f,m)=>{const[x,y]=f.geometry.coordinates,dx=(view.e-view.w)*m,dy=(view.n-view.s)*m;
   return x>=view.w-dx&&x<=view.e+dx&&y>=view.s-dy&&y<=view.n+dy};
 const named=PTS.filter(f=>inBox(f,0)&&names[f.properties.p]).length;
@@ -2368,16 +2368,19 @@ t('labels only near the view',SET.features.length>0&&SET.features.every(f=>inBox
 t('thinned to screen cells (not every in-view point)',SET.features.length<named/2);
 t('payload small (was ~12 MB)',JSON.stringify(SET).length<1e6);
 t('every label is a named parcel',SET.features.every(f=>/^OWNER \d+$/.test(f.properties.t)));
-const q=Q,n=SETS;refreshLabels();view={w:view.w+.002,s:view.s,e:view.e+.002,n:view.n};refreshLabels();
+const q=Q,n=SETS;refreshLabels();
 t('idle with nothing changed does no work',Q===q&&SETS===n);
-bump();refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
-view={w:view.w+.05,s:view.s,e:view.e+.05,n:view.n};refreshLabels();t('leaving the box rebuilds',Q===q+2);
-const a=SET.features.map(f=>f.properties.t).sort().join();bump();refreshLabels();
+LBLG++;refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
+view={w:view.w+.002,s:view.s,e:view.e+.002,n:view.n};refreshLabels();t('a pan rebuilds (cached tiles fire no event)',Q===q+2);
+const a=SET.features.map(f=>f.properties.t).sort().join();LBLG++;refreshLabels();
 t('same view, same labels (lowest ID per cell)',SET.features.map(f=>f.properties.t).sort().join()===a);
-Z=12.9;refreshLabels();t('below OWNZ: emptied, no query',SET.features.length===0&&Q===q+3);
+Z=12.8;refreshLabels();t('just below OWNZ: kept, no query',SET.features.length>0&&Q===q+3);
+LBLN++;refreshLabels();t('names changed just below OWNZ: emptied',SET.features.length===0&&Q===q+3);
+Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0&&Q===q+4);
+Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q+4);
 const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
-Z=13;refreshLabels();t('back at OWNZ',SET.features.length>0);
-NAMES.clear();bump();refreshLabels();t('no names, no labels',SET.features.length===0);
+Z=13;refreshLabels();t('back again',SET.features.length>0);
+NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
 console.log(JSON.stringify(r));""")
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "mbl4.js"

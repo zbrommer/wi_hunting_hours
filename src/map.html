@@ -437,7 +437,7 @@ const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
 const NAMES=new Map(),NAMEP=new Map();let COUNTY='',ASOF={};
 const fipsOf=pid=>{const m=/^(\d{3})/.exec(String(pid||''));return m?m[1]:''};
-async function loadNames(db,m,c){NAMES.delete(c.fips);LBLG++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLG++;refreshLabels()}}
+async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}
 async function namesFile(db,m,c){
   // Names off for this county (the manifest's names is null: NAMES_LIVE false, the kill switch, or not in NAMES_COUNTIES):
   // delete every saved file the manifest no longer lists (its names file among them) right away.
@@ -465,13 +465,14 @@ function nameOf(pid){const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototy
 // for parcels that may carry a name), the text from the verified names file. No names -> no labels; a parcel absent from
 // the names file (blank, redacted, removed, decoy) -> no label. Rebuilt on idle and whenever loadNames runs (kill switch,
 // expiry and checksum failures clear them).
-// MB-L4 (Milwaukee has ~95k label points; sending all of them on every idle froze the page for up to 2.6 s on a phone):
-// labels are built only from OWNZ, only for points inside the view plus LBLM of its size on each side (LBLR = that box),
-// at most one per LBLC screen cell (32 x 12 px at the zoom they were built for; the lowest parcel ID wins, so a pan
-// doesn't swap them; labels closer than that collide and only one would draw anyway), and rebuilt only when the view
-// leaves the last box, the zoom moves by half a step or LBLG moves on (an own tile loaded, or loadNames ran).
-// Below OWNZ or without names the source is emptied (once), so the clearing rules above still hold.
-const LBLM=.25,LBLC=[32,12];let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLR=null,LBLS=true;
+// MB-L4 (Milwaukee has ~95k label points; sending all of them, JSON-compared, on every idle froze the page for up to
+// 2.6 s on a phone): labels are built only for points inside the view plus LBLM of its size on each side, at most one per
+// LBLC screen cell (32 x 12 px on a fixed grid at the zoom rounded down to a half step; the lowest parcel ID wins, so a
+// pan doesn't swap them; labels that close collide and only one would draw anyway), and rebuilt only when the view, the
+// zoom, LBLG (an own tile loaded) or LBLN (loadNames ran) changed since the last build (LBLR.k). From OWNZ - .5 to OWNZ
+// they're kept as they are (the layer starts at OWNZ) unless names changed; below that, or without names, the source is
+// emptied (once), so the clearing rules above still hold.
+const LBLM=.25,LBLC=[32,12];let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;
 // One label per point: the same point comes from neighbouring tiles' buffers and from tiles of other zooms with slightly
 // different coordinates, so a point of the same p within LBLD degrees (~16 x 22 m) of one already kept is the same point
 // (MB-L1; the build puts two labelled pieces of one owner >= 30 m apart, LABEL_MIN_M in map_data.py).
@@ -489,12 +490,13 @@ function ownLabels(feats,look,box,cell){const out=[],seen=new Map(),win=new Map(
     const k=(Math.floor(x/cell[0])-i0)*1e6+Math.floor(y/cell[1])-j0,o=win.get(k);if(!o||p<o.p)win.set(k,{p,n,x,y})}
   for(const o of win.values())add(o.n,o.x,o.y);
   return {type:'FeatureCollection',features:out}}
-function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom();
+function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR;
+  if(s&&NAMES.size&&z<OWNZ&&z>=OWNZ-.5&&r&&r.n===LBLN)return;
   if(!s||!NAMES.size||z<OWNZ){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
-  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),r=LBLR;
-  if(r&&r.g===LBLG&&Math.abs(z-r.z)<.5&&w>=r.b[0]&&so>=r.b[1]&&e<=r.b[2]&&n<=r.b[3])return;
-  const dx=(e-w)*LBLM,dy=(n-so)*LBLM,box=[w-dx,so-dy,e+dx,n+dy],d=360/(512*2**z);LBLR={g:LBLG,z,b:box};
-  LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),nameOf,box,[LBLC[0]*d,LBLC[1]*d*Math.cos((so+n)*Math.PI/360)]);
+  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN;
+  if(r&&r.k===k)return;LBLR={k,n:LBLN};
+  const dx=(e-w)*LBLM,dy=(n-so)*LBLM,d=360/(512*2**(Math.floor(z*2)/2));
+  LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),nameOf,[w-dx,so-dy,e+dx,n+dy],[LBLC[0]*d,LBLC[1]*d*Math.cos((so+n)*Math.PI/360)]);
   LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
