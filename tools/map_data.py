@@ -10,11 +10,10 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   base-<fips>.pmtiles        Protomaps basemap extract (pinned build date), county bbox + ~3 km, z0-15
   overlays-<fips>.pmtiles    layers parcel (pid = STATEID, cls = land class from AUXCLASS), dnr, cfl, bcpl, fed, vpa,
                              dmu, mfl (open MFL/FCL points; never OWNER_TEXT)
-  ids-<fips>.json            the removals service's parcel index, always published: for a county whose names file is
-                             published (NAMES_LIVE + NAMES_COUNTIES) the STATEIDs that show a name after removals (the
-                             names file's keys, public anyway; ids_kind "named"); for every other county EVERY parcel ID
-                             in it (ids_kind "all", the same IDs as the tiles' pid), so a tiles-only county's file can't
-                             be compared with the V12 roll to find its removals (mbC1b-2)
+  ids-<fips>.json            the removals service's parcel index, always published: EVERY parcel ID in the county
+                             (ids_kind "all", the same IDs as the tiles' pid), names county or not, so no county's file
+                             can be compared with the V12 roll to find its removals (mbC1b-2, NA7a / SecOps S46a). The
+                             removals service only checks that a parcel exists. No "named" index is built or kept.
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
                              merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
@@ -27,8 +26,8 @@ Hours are never blocked by the map: this script exits 0 whenever it can and writ
 (pages.yml opens / updates / closes the "Map data build failing" issue from it).
 Removals fail closed for the NAMES LAYER ONLY: an entry for a built county that matches no parcel, an entry whose parcel
 is in a built county under another county name, a malformed list, any pending decoy set (decoys are off since mb19, so
-there should be none; one appearing means the removals service changed), or no readable list while NAMES_LIVE is true -> no names file at all (every parcel "Private"), the last good ids file, the rest
-fresh; status "names-withheld". Never a stale names file after such a failure.
+there should be none; one appearing means the removals service changed), or no readable list while NAMES_LIVE is true -> no names file at all (every parcel "Private"), the rest
+fresh (the ids file lists every parcel, so it needs no list); status "names-withheld". Never a stale names file after such a failure.
 A source / network / tool failure (V12, DNR, Protomaps, tippecanoe, ...) -> the last good map data is fetched back from
 the live site (LIVE; every file checked against the deployed manifest's sha256) and republished: status "restored", or
 "restored-no-names" when its names file can't be proven to match the current removal list, or "none" with no last good copy.
@@ -1530,14 +1529,13 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
 
 
 def ids_keep(c):
-    """May a restored county keep its ids file? Only an all-parcels index (ids_kind "all"), or a names index next to the
-    names file it was built with (those IDs are the public names file's keys). A names index without its names file
-    (names dropped, kill switch, county left NAMES_COUNTIES) would list who's hidden (mbC1b-2). A manifest from before
-    ids_kind (the live one at the merge) only had names indexes: no kind = "named", kept exactly while its names file
-    is. No all-parcels file can stand in for a dropped one here (a restored county has no fresh parcel rows); the next
-    build of the county writes one, and until then the removals service has no index for it (it accepts any parcel ID
-    there, and the map build fails closed on an entry that matches no parcel)."""
-    return c.get("ids_kind") == "all" or bool(c.get("names"))
+    """May a restored county keep its ids file? Only an all-parcels index (ids_kind "all"). A names index ("named", or a
+    manifest from before ids_kind, which only had names indexes) is never kept, names file or not (NA7a / SecOps S46a:
+    next to the public V12 roll it gives the county's removals). No all-parcels file can stand in for a dropped one here
+    (a restored county has no fresh parcel rows); the next build of the county writes one, and until then the removals
+    service has no index for it (it accepts any parcel ID there, and the map build fails closed on an entry that
+    matches no parcel)."""
+    return c.get("ids_kind") == "all"
 
 
 def restore_county(m, url, out, cfg, names_key, fetch=None):
@@ -1558,29 +1556,14 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     if not e.get("names"):
         e.pop("removals", None)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
-    if e.get("ids") and not ids_keep(e):
+    if not ids_keep(e):   # a names index (or a pre-ids_kind one) is never kept (NA7a)
         e["ids"] = None
         e.pop("ids_kind", None)
-    elif e.get("ids") and not e.get("ids_kind"):
-        e["ids_kind"] = "named"   # a pre-ids_kind manifest (see ids_keep)
     for k in FILE_KEYS:
         if e.get(k):
             (out / e[k]).write_bytes(pull(url, e[k], m["files"][e[k]], fetch))
     e["status"] = st
     return e, st
-
-
-def last_ids(url, fips, fetch=None):
-    """(name, bytes, ids_kind) of the deployed ids file for this county, or None. Used when the names layer is withheld: the old
-    public list says nothing new, while a fresh one could reveal a removal the withheld names layer hasn't been
-    checked against."""
-    try:
-        m, _ = last_good(url, fetch)
-        c = next((c for c in m["counties"] if c.get("fips") == fips and c.get("ids")), None)
-        return (c["ids"], pull(url, c["ids"], m["files"][c["ids"]], fetch), c.get("ids_kind") or "named") if c else None
-    except Exception as e:
-        print(f"::warning::map data: couldn't fetch the last good ids file ({where(e)}); publishing none")
-        return None
 
 
 NAMES_API_RUN = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")   # a run tag (names_publish.RUN_RE)
@@ -1609,11 +1592,11 @@ def names_api_strip(m):
     return gone
 
 
-def guard(out, names_ok, names_fips=None, ids_named_ok=None):
+def guard(out, names_ok, names_fips=None):
     """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
-    allowed, and (names_fips given) only for a county in NAMES_COUNTIES. A names-kind ids file (any ids file that isn't
-    ids_kind "all") only where names may be published (ids_named_ok, default names_ok, and NAMES_COUNTIES): for any
-    other county it would list who's hidden (mbC1b-2)."""
+    allowed, and (names_fips given) only for a county in NAMES_COUNTIES. Every ids file is an all-parcels index
+    (ids_kind "all"): a names index ("named", or no kind) is refused for every county, names or not (NA7a / SecOps
+    S46a: next to the public V12 roll it gives the county's removals)."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
@@ -1621,11 +1604,8 @@ def guard(out, names_ok, names_fips=None, ids_named_ok=None):
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
             or (not names_ok and named) or (names_fips is not None and any(n.split("-")[1][:3] not in names_fips for n in named)):
         raise Fail("dist/map/data has unexpected files")
-    ok_named = names_ok if ids_named_ok is None else ids_named_ok
-    for c in m.get("counties") or []:
-        if isinstance(c, dict) and c.get("ids") and c.get("ids_kind") != "all" \
-                and not (ok_named and (names_fips is None or c.get("fips") in names_fips)):
-            raise Fail("dist/map/data has a names index for a county without published names")
+    if ids_named(m):
+        raise Fail("dist/map/data has a names index (every ids file must list every parcel)")
     # The names API switch (NA6): only while names may be published and some county has a names file; never on a county
     # without names.
     has = [c for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")]
@@ -1634,6 +1614,13 @@ def guard(out, names_ok, names_fips=None, ids_named_ok=None):
         raise Fail("dist/map/data's manifest switches the names API on without published names")
     if "names_api" in m and not names_api_ok(m["names_api"]):
         raise Fail("dist/map/data's manifest has a malformed names API switch")
+
+
+def ids_named(m):
+    """Does this manifest list an ids file that isn't an all-parcels index (ids_kind "named", missing or anything else)?
+    guard() and tools/check.py refuse that (NA7a)."""
+    return any(isinstance(c, dict) and (c.get("ids") or "ids_kind" in c) and c.get("ids_kind") != "all"
+               for c in (m or {}).get("counties") or [])
 
 
 def names_live_any(a):
@@ -1665,8 +1652,6 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         try:
             names, st = plan(rows, county, supp, pub)
             r["st"], r["shown"] = st, st["shown"]
-            if pub:
-                r["ids"], r["ids_kind"] = sorted(names), "named"
             if pub:   # the same bytes and checks as the dry run: a file that fails them is never published
                 r["names_b"] = names_bytes(names)
                 verify_names(r["names_b"], rows, county, supp)
@@ -1704,8 +1689,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         except Exception as e:
             r["shards"] = None
             say(f"::warning::map data:{label} no names API shards this build ({where(e)}); the names file is unaffected")
-    if not pub:   # every parcel ID (as in the tiles): says nothing about removals, needs no removal list
-        r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
+    # Every parcel ID (as in the tiles), names county or not (NA7a): says nothing about removals, needs no removal list.
+    r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
     # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
     b = plan(rows, county, None, False)[1]
@@ -1879,30 +1864,22 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
              "ids": None, "names": None, "own": None,
              "asof": {"parcels": r["asof"], "parcels_release": "V12", "dnr": r["dnr"], "basemap": a.protomaps_build}}
         err = (gerr or r["err"]) if pub else None   # a county without names has nothing to withhold
-        if not pub:
-            # Only an all-parcels index (a fragment built while names were live for it carries a names index: with the
-            # kill switch flipped mid-run that one is never published; the removals service then accepts any request
-            # for the county until the next build).
-            if r.get("ids_kind") == "all" and r["ids"] is not None:
-                e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
-                write_json(out / e["ids"], r["ids"])
-            else:
-                print(f"::warning::map data: {label}no all-parcels index this run (names switched off mid-run); no ids file")
+        # Only an all-parcels index, names county or not, names withheld or not (NA7a). A fragment without one (built
+        # before NA7a) publishes no ids file: the removals service then accepts any request for the county until its
+        # next build.
+        if r.get("ids_kind") == "all" and r["ids"] is not None:
+            e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
+            write_json(out / e["ids"], r["ids"])
+        else:
+            print(f"::warning::map data: {label}no all-parcels index this run; no ids file")
         if err:
             if r["err"] and not gerr:
                 # A county's own names check failed. With several counties the reason isn't printed next to the county
                 # name (it could say a removed parcel was involved, which would place a removal in that county).
                 print(f"::error::map data: {label}{'the names checks failed' if multi else r['err']}. Names layer withheld"
-                      f"{' for this county' if multi else ''}: no names file (every parcel shows Private), last good ids file.")
-            old = last_ids(a.last_good, fips)
-            if old:
-                (out / old[0]).write_bytes(old[1])
-                e["ids"], e["ids_kind"] = old[0], old[2]
+                      f"{' for this county' if multi else ''}: no names file (every parcel shows Private).")
             st = "names-withheld"
         else:
-            if pub and r["ids"] is not None:
-                e["ids"], e["ids_kind"] = f"ids-{fips}.json", r.get("ids_kind") or "named"
-                write_json(out / e["ids"], r["ids"])
             if pub and r["names_b"] is not None:
                 e["names"] = f"names-{fips}-{hashlib.sha256(r['names_b']).hexdigest()[:12]}.json"
                 (out / e["names"]).write_bytes(r["names_b"])
@@ -1947,7 +1924,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
                     and all(x == "pass" for x in a.dry_results))
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
-              f"Private), last good ids files; the rest of the map data is fresh and the hours site still deploys.")
+              f"Private); the rest of the map data is fresh and the hours site still deploys.")
     files = {}
     for p in sorted(out.iterdir()):
         b = p.read_bytes()
@@ -1955,7 +1932,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     manifest = {"version": 2, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "base": None, "overlays": None, "own": None, "counties": entries, "files": files}
     write_json(out / "manifest.json", manifest)
-    guard(out, names_ok=names_live and not gerr, names_fips=names_fips, ids_named_ok=names_live)
+    guard(out, names_ok=names_live and not gerr, names_fips=names_fips)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
@@ -2074,10 +2051,11 @@ def reuse_ok(r, lst, fresh_keys, any_fresh):
 
 
 def list_free(r):
-    """Nothing in this fragment depends on the removal list: no names / ownership file, an all-parcels ids file (not a
-    names county when it was built) and no names-check error. Its own list state is ignored when it's reused."""
-    return (r.get("names_b") is None and r.get("own") is None and r.get("shards") is None and r.get("ids_kind") == "all"
-            and not r.get("err"))
+    """Nothing in this fragment depends on the removal list: not a names county when it was built ("pub" false: since
+    NA7a every county's ids file is an all-parcels one, so the ids kind no longer tells), no names / ownership file, an
+    all-parcels ids file and no names-check error. Its own list state is ignored when it's reused."""
+    return (not r.get("pub") and r.get("names_b") is None and r.get("own") is None and r.get("shards") is None
+            and r.get("ids_kind") == "all" and not r.get("err"))
 
 
 def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
@@ -2096,7 +2074,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
     else:
         results, errs, dry_errs = build_parts(a, [cfg], names_fips, frag, work, supp, names_live, multi)
     r = results[0]
-    fr = {"v": 1, "run": run_tag(), "fips": cfg["fips"], "name": cfg["name"], "failed": bool(r.get("failed")),
+    fr = {"v": 1, "run": run_tag(), "fips": cfg["fips"], "name": cfg["name"], "failed": bool(r.get("failed")), "pub": pub,
           "list": list_state(a, supp, errs, results), "dry_errs": sorted(set(dry_errs)),
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
@@ -2151,8 +2129,8 @@ def _read_one(d, cfg, out):
          "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
          "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
-         "lines": list(fr.get("lines") or []),
-         "ids_kind": fr.get("ids_kind") if fr.get("ids_kind") in ("all", "named") else None}
+         "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
+         "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 
 

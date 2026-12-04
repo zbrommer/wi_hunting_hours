@@ -865,7 +865,7 @@ def _fake_site(names_key=None, corrupt=None):
     if names_key:
         c["removals"] = names_key
     if names_key is None:
-        c["ids_kind"] = "all"   # a county without names publishes every parcel ID (mbC1b-2)
+        c["ids_kind"] = "all"   # every parcel ID (mbC1b-2; a names county's too since NA7a)
     man = {"version": 1, "built": "2026-12-01T00:00:00Z", "counties": [c],
            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
     site = {"L/" + k: v for k, v in fl.items()}
@@ -977,10 +977,11 @@ for _supp, _why in ((_s([("FAKE99", "JACKSON")]), "an unmatched removal"), (_s([
                     (None, "an unreadable removal list")):
     _b = _fake_build(_supp, True, _site)
     check(_b[0] == "map_status=names-withheld" and not any(n.startswith("names-") for n in _b[1])
-          and _b[2]["counties"][0]["names"] is None and (_b[3] / "ids-053.json").read_bytes() == b'["FAKE01"]'
+          and _b[2]["counties"][0]["names"] is None and _b[2]["counties"][0]["ids_kind"] == "all"
+          and json.loads((_b[3] / "ids-053.json").read_text()) == ["FAKE01", "FAKE02", "FAKE03", "FAKE04", "FAKE05"]
           and (_b[3] / "overlays-053.pmtiles").read_bytes() == b"NEWOVER",
-          f"map_data.main: {_why} while NAMES_LIVE withholds only the names layer (no names file, last good ids, "
-          f"fresh overlays), never fails the deploy")
+          f"map_data.main: {_why} while NAMES_LIVE withholds only the names layer (no names file, a fresh all-parcels "
+          f"ids file, fresh overlays), never fails the deploy")
 _b = _fake_build(_s([]), True, _site, simulate="privacy")
 check(_b[0] == "map_status=names-withheld" and not any(n.startswith("names-") for n in _b[1]),
       "map_data.main: the privacy dry run withholds the names layer")
@@ -2412,6 +2413,7 @@ for _supp, _live, _why in ((_s([]), False, "names are off"), (_s([("FAKE99", "JA
 _osite = _fake_site("K1")
 _om = json.loads(_osite["L/manifest.json"])
 _om["counties"][0]["own"] = "own-053.pmtiles"
+_om["counties"][0]["ids_kind"] = "all"   # NA7a: a names county's ids file lists every parcel too
 _om["files"]["own-053.pmtiles"] = {"bytes": 3, "sha256": _hl.sha256(b"OWN").hexdigest()}
 _osite["L/own-053.pmtiles"], _osite["L/manifest.json"] = b"OWN", json.dumps(_om).encode()
 check(_restore(_osite, "K1")[1] == sorted(["base-053.pmtiles", "ids-053.json", "manifest.json", "names-053-0123456789ab.json",
@@ -2866,9 +2868,11 @@ def check_mbc1_pipeline():
         st, files, man, out, by, lg = _mbc1_build(supp, True, _site2())
         check(st == ["map_status=names-withheld"] and not any(n.startswith(("names-", "own-")) for n in files)
               and all(by[f]["status"] == "names-withheld" and by[f]["names"] is None for f in ("053", "081"))
-              and by["053"]["ids"] == "ids-053.json" and (out / "ids-053.json").read_bytes() == b'["FAKE01"]'
+              and by["053"]["ids"] == "ids-053.json" and by["053"]["ids_kind"] == "all"
+              and js(out, "ids-053.json") == ["FAKE01", "FAKE02", "FAKE03", "FAKE04", "FAKE05"]
+              and js(out, "ids-081.json") == ["081A", "081B"] and not map_data.ids_named(man)
               and (out / "overlays-081.pmtiles").read_bytes() == b"NEWTILES",
-              f"map_data.main (mbC1): {why} withholds names in every county (last good ids, fresh tiles)")
+              f"map_data.main (mbC1): {why} withholds names in every county (fresh all-parcels ids, fresh tiles)")
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2(), fail=("MONROE",))
     check(st == ["map_status=restored"] and by["053"]["status"] == "ok" and by["081"]["status"] == "restored"
           and (out / "base-081.pmtiles").read_bytes() == b"MBASE" and (out / "base-053.pmtiles").read_bytes() == b"NEWBASE"
@@ -3293,19 +3297,21 @@ def check_mbc1b_matrix():
     st, out, by, lg = _asm(frags, attempt="1")
     check(by["081"]["status"] == "restored" and "SOMEONE" not in lg,
           f"map_data._read_one: a fragment whose log items aren't integer counts is refused: {st}")
-    # mbC1b-2 (Gate 1 follow-up): the ids file of a county without published names lists EVERY parcel ID (the tiles'
-    # pid set, nothing about removals); a names county's lists the names file's keys. The removals Lambda still finds
-    # every real parcel of a tiles-only county in its index, so requests there validate.
+    # mbC1b-2 (Gate 1 follow-up) + NA7a (SecOps S46a): EVERY county's ids file lists every parcel ID (the tiles' pid
+    # set, nothing about removals), names county or not, names withheld or not. The removals Lambda still finds every
+    # real parcel in its index, so requests validate.
+    jall = ["FAKE01", "FAKE02", "FAKE03", "FAKE04", "FAKE05"]
     for kw, why in (({}, "a clean run"), ({"supp": _s([("FAKE99", "JACKSON")])}, "a removal-list problem"),
-                    ({"live": False}, "names off")):
+                    ({"live": False}, "names off"), ({"supp": None}, "no removal list")):
         supp = kw.pop("supp", _s([("FAKE01", "JACKSON")]))
         st, files, man, out, by, lg, cl, _ = _mbc1b(supp, names=("053",), **kw)
         check(by["081"]["ids_kind"] == "all" and js(out, by["081"]["ids"]) == ["081A", "081B"]
-              and (kw.get("live") is False) == (by["053"]["ids_kind"] == "all"),
-              f"map_data (mbC1b-2): a tiles-only county's ids file lists every parcel ID ({why}): {by['081']}")
+              and by["053"]["ids_kind"] == "all" and js(out, by["053"]["ids"]) == jall and not map_data.ids_named(man),
+              f"map_data (NA7a): every county's ids file lists every parcel ID ({why}): {by['081']} {by['053'].get('ids_kind')}")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
-    check(by["053"]["ids_kind"] == "named" and js(out, by["053"]["ids"]) == sorted(js(out, by["053"]["names"])),
-          "map_data (mbC1b-2): a names county's ids file is its names file's keys")
+    check(by["053"].get("names") and by["053"]["ids_kind"] == "all" and js(out, by["053"]["ids"]) == jall
+          and "FAKE01" not in js(out, by["053"]["names"]),
+          "map_data (NA7a): a names county's ids file lists every parcel, removed ones too (not the names file's keys)")
     # Privacy sign-off (1): a tiles-only county's "all" index is byte-identical whatever the removal list says: none, an
     # unreadable one, removals elsewhere, or a removal in that very county.
     raw = []
@@ -3317,11 +3323,12 @@ def check_mbc1b_matrix():
     check(raw[0] is not None and all(r == raw[0] for r in raw),
           "map_data (mbC1b-2): a tiles-only county's all-parcels ids file is byte-identical with and without a removal "
           "list, with a removal in that county, and with names off")
-    # guard: a names-kind ids file only where names may be published.
+    # guard (NA7a): a names-kind ids file (or one without a kind) is refused everywhere, names published or not.
     gd = Path(_tf.mkdtemp())
     (gd / "ids-081.json").write_text('["081A"]')
-    for kind, ok, nf, want in (("named", False, None, False), ("named", True, {"053"}, False), ("named", True, {"081"}, True),
-                               ("all", False, None, True), (None, False, None, False)):
+    for kind, ok, nf, want in (("named", False, None, False), ("named", True, {"053"}, False), ("named", True, {"081"}, False),
+                               ("named", True, None, False), ("all", False, None, True), ("all", True, {"081"}, True),
+                               (None, False, None, False), (None, True, None, False), ("ALL", True, None, False)):
         c = {"fips": "081", "ids": "ids-081.json"}
         if kind:
             c["ids_kind"] = kind
@@ -3332,20 +3339,23 @@ def check_mbc1b_matrix():
         except map_data.Fail:
             got = False
         check(got == want, f"map_data.guard: ids_kind {kind}, names ok {ok}, NAMES_COUNTIES {nf} -> allowed {want}")
-    # restore: a names-kind ids file without its names file is dropped (kill switch, changed list, left NAMES_COUNTIES).
+    # restore (NA7a): a names-kind ids file is dropped, with or without its names file (kill switch, changed list, left
+    # NAMES_COUNTIES, or names kept): the next build of the county writes an all-parcels one.
     r = _restore(_fake_site("K1"), "")
     check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
           f"map_data.restore: a names index is dropped together with its names file: {r[1]}")
     r = _restore(_fake_site("K1"), "K1")
-    check(r[0] == "restored" and "ids-053.json" in r[1], "map_data.restore: a names index stays with its names file")
+    check(r[0] == "restored" and "ids-053.json" not in r[1] and any(n.startswith("names-053") for n in r[1])
+          and json.loads(r[2])["counties"][0]["ids"] is None and not map_data.ids_named(json.loads(r[2])),
+          f"map_data.restore (NA7a): a names index is dropped even when its names file stays: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
     s5 = _fake_site("K1")
     e, st = map_data.restore_county(json.loads(s5["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "",
                                     fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and e["ids"] is None and e["names"] is None,
           f"map_data.restore_county: a names index is dropped with its names file: {e}")
-    # Rollout (merger review): the live manifest at the merge is v2 without ids_kind. Its names index stays exactly while
-    # its names file does (no kind = "named"), passes guard() with names live, and goes with the names file otherwise.
+    # Rollout (NA7a): the live manifest at the merge lists names indexes without ids_kind (or "named"). restore() and
+    # restore_county() drop them whether the names file stays or not; guard() then passes.
     fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]',
           "names-053-0123456789ab.json": b'{"FAKE01":["ALPHA A"]}', "own-053.pmtiles": b"OWN"}
     lc = {"fips": "053", "name": "Jackson", "bbox": [-91.17, 44.07, -90.31, 44.6], "status": "ok",
@@ -3363,15 +3373,21 @@ def check_mbc1b_matrix():
         map_data.guard(r[3], names_ok=True, names_fips={"053"})
     except map_data.Fail:
         gok = False
-    check(r[0] == "restored" and "ids-053.json" in r[1] and gok,
-          f"map_data.restore: a pre-ids_kind manifest keeps its names index with its names file (guard passes): {r[:2]}")
+    check(r[0] == "restored" and "ids-053.json" not in r[1] and any(n.startswith("names-053") for n in r[1]) and gok,
+          f"map_data.restore (NA7a): a pre-ids_kind names index is dropped, the names file kept (guard passes): {r[:2]}")
     r = _restore(lsite, "K2")
     check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
           f"map_data.restore: a pre-ids_kind names index goes with its names file: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": lc["bbox"]}
     e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
-    check(st == "restored" and e["ids"] == "ids-053.json" and e["ids_kind"] == "named",
-          f"map_data.restore_county: a pre-ids_kind names index is kept as 'named' with its names file: {e.get('ids_kind')}")
+    check(st == "restored" and e["ids"] is None and "ids_kind" not in e and e.get("names"),
+          f"map_data.restore_county (NA7a): a pre-ids_kind names index is dropped, its names file kept: {e.get('ids_kind')}")
+    for kind in ("named", "all"):
+        lm = json.loads(lsite["L/manifest.json"])
+        lm["counties"][0]["ids_kind"] = kind
+        e, st = map_data.restore_county(lm, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
+        check(st == "restored" and (e["ids"] == "ids-053.json") == (kind == "all") and e.get("ids_kind") == (kind if kind == "all" else None),
+              f"map_data.restore_county (NA7a): an ids_kind {kind} index is {'kept' if kind == 'all' else 'dropped'}: {e.get('ids')}")
     e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K2", fetch=lf)
     check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e,
           "map_data.restore_county: a pre-ids_kind names index goes with its names file")
@@ -3393,6 +3409,14 @@ def check_mbc1b_matrix():
                                                 attempts=["2", "1"], asm_attempt="2")
     check("map_status=names-withheld" in st and not by["053"].get("names") and not any(n.startswith("names-") for n in files),
           f"map_data (mbC1b-2): a reused tiles-only fragment's list error withholds names in every county: {st}")
+    # NA7a review: every county's ids file is "all" now, so a names county whose names were withheld (a removal-list
+    # error in its own job) is NOT list-free: its earlier-attempt fragment is refused under another list version.
+    check(not map_data.list_free({"pub": True, "ids_kind": "all"}) and map_data.list_free({"pub": False, "ids_kind": "all"}),
+          "map_data.list_free (NA7a): a fragment built while names were live for its county is never list-free")
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE99", "JACKSON")]), names=("053",), keys=("K1", "K2"),
+                                                attempts=["1", "2"], asm_attempt="2")
+    check("refused=1" in st and by["053"]["status"] != "ok",
+          f"map_data (NA7a): a names county's earlier fragment withheld by a list error isn't reused as list-free: {st}")
     # NoProof still reports the fragments it refused before stopping (map-alert names them).
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["1", "1"], asm_attempt="2",
                                                 ran=["081"])
@@ -3423,8 +3447,8 @@ def check_mbc1b_matrix():
                                                                        for f in ("053", "081"))
           and not any(n.startswith(("names-", "own-")) for n in files),
           f"map_data (mbC1b): NAMES_LIVE turned off mid-run -> nothing named names-* / own-* is published: {files}")
-    check(all(by[f].get("ids") is None for f in ("053", "081")) and not any(n.startswith("ids-") for n in files),
-          f"map_data (mbC1b-2): NAMES_LIVE turned off mid-run -> no names index (built while live) is published: {files}")
+    check(all(by[f].get("ids_kind") == "all" for f in ("053", "081")) and not map_data.ids_named(man),
+          f"map_data (NA7a): NAMES_LIVE turned off mid-run -> the all-parcels ids files are still published: {files}")
     # (b) One county fails while the removal list changed (K2, deployed K1): the restored county loses its names, the
     # fresh one publishes names; every county failing under K2 restores everything without names.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K2"), fail=("MONROE",))
@@ -3623,9 +3647,30 @@ def check_mbc1_redaction():
           "map_data.owner: only whole values are dropped (a name containing PRIVATE stays a name)")
 
 
+def check_na7a():
+    """NA7a (SecOps S46a): every published ids file lists every parcel ID of its county (ids_kind "all"). A names index
+    (the names file's keys) next to the public V12 roll gives the county's exact removal set, so none is built, kept
+    or published: map_data.py never assigns "named", ids_named() spots one (no kind counts as named), guard() refuses
+    one, and a built manifest (dist/map/data, when present) has none."""
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(not re.search(r'ids_kind[^\n]*=\s*[^=\n]*"named"', src) and "def last_ids(" not in src,
+          "map_data.py (NA7a): no ids file is ever marked or published as a names index")
+    for c, want in (({"fips": "053", "ids": "ids-053.json", "ids_kind": "all"}, False),
+                    ({"fips": "053", "ids": "ids-053.json", "ids_kind": "named"}, True),
+                    ({"fips": "053", "ids": "ids-053.json"}, True),
+                    ({"fips": "053", "ids": None, "ids_kind": "named"}, True),
+                    ({"fips": "053", "ids": None}, False), ({"fips": "053", "status": "none"}, False)):
+        check(map_data.ids_named({"counties": [c]}) is want, f"map_data.ids_named (NA7a): {c} -> {want}")
+    built = ROOT / "dist" / "map" / "data" / "manifest.json"
+    if built.is_file():
+        check(not map_data.ids_named(json.loads(built.read_text(encoding="utf-8"))),
+              "dist/map/data/manifest.json (NA7a): every county's ids file is an all-parcels index (no names index)")
+
+
 check_mbc1_counties()
 check_mbc1_redaction()
 check_mbc1_pipeline()
+check_na7a()
 
 
 def check_mbc1_client():

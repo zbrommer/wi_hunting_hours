@@ -287,8 +287,9 @@ def has_api(m):
 
 def sensitive(n, names_live):
     """Would this file, left on S3 after a failed delete, keep owner-derived data public? names-* / own-* always; with
-    names off also any ids-* being deleted (a names index lists who's hidden; the plan and the fallback only delete an
-    ids file that's no longer listed, or a names index; counting a stale all-parcels one too errs on the loud side)."""
+    names off also any ids-* being deleted (a names index, from before NA7a, lists who's hidden; the plan and the
+    fallback only delete an ids file that's no longer listed, or a names index; counting a stale all-parcels one too
+    errs on the loud side)."""
     return n == API_LEFT or named(n) or (not names_live and n.startswith("ids-"))
 
 
@@ -864,7 +865,7 @@ def sweep_names(bucket, tag, run=_run):
     keys = []
     for f, names in sorted(folders.items()):
         own = sorted(n for n in names if n in NAMES_FRAG)
-        if own:   # a names county's fragment: its ids.json is a names index too (who isn't hidden), so it goes as well
+        if own:   # a names county's fragment: its ids.json goes too (a names index before NA7a; the county is unusable anyway)
             own += ["ids.json"] if "ids.json" in names else []
             keys += ([f"{f}/fragment.json"] if "fragment.json" in names else []) + [f"{f}/{n}" for n in own]
     left = 0
