@@ -4518,7 +4518,9 @@ def check_e48_map_paths():
                 '  case "$1 $2" in\n'
                 '    "issue list") [ "$ISSUE" != fail ] || return 1; echo "$ISSUE" ;;\n'
                 '    api\\ */workflows/*) [ "$RUNS" != fail ] || return 1; printf "%s\\n" "$RUNS" ;;\n'
-                '    api\\ */jobs*) id=${2#*/runs/}; id=${id%%/*}; case " $OKRUNS " in *" $id "*) echo 2 ;; *) echo 1 ;; esac ;;\n'
+                # OKRUNS: assemble + map-s3 + "map data ok" succeeded (3); any other run: assemble + map-s3 only (2),
+                # like a restored / names-withheld / no-proof run or a drill.
+                '    api\\ */jobs*) id=${2#*/runs/}; id=${id%%/*}; case " $OKRUNS " in *" $id "*) echo 3 ;; *) echo 2 ;; esac ;;\n'
                 '    *) return 1 ;;\n'
                 '  esac\n'
                 '}\n')
@@ -4530,10 +4532,17 @@ def check_e48_map_paths():
         oldids_m = man(ids="i", names=None, own=None)   # a manifest from before ids_kind: its index counts as named
         api_m = man({"names_api": {"v": 1, "run": "1-1"}}, ids="i", ids_kind="named", names="n.json", own="o.pmtiles")
 
+        import datetime as _dt
+
+        def ago(days):
+            return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
         def run(event, after, runs, ok="9", issue="0", **env):
             out, summ = Path(td) / "out", Path(td) / "sum"
             for f in (out, summ):
                 f.write_text("", encoding="utf-8")
+            if runs != "fail":   # "id sha" lines get a created_at of an hour ago
+                runs = "\n".join(ln if len(ln.split()) > 2 else f"{ln} {ago(1 / 24)}" for ln in runs.splitlines())
             r = run_bash(bash, stub + f'cd "{repo.as_posix()}"\n' + script,
                          {**clean_env, "NAMES_LIVE": "true", "NAMES_API_CLIENT": "true", "MANIFEST": "",
                           "GITHUB_EVENT_NAME": event, "GITHUB_SHA": after, "RUNS": runs, "OKRUNS": ok, "ISSUE": issue,
@@ -4567,10 +4576,51 @@ def check_e48_map_paths():
                  ("API client off, names_api still live",
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=api_m), "true"),
                  ("API client off, names files allowed",
-                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=named_m), "false")]
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=named_m), "false"),
+                 # Review fixes (PR #51): a run without "map data ok" (restored, names-withheld, no-proof, a drill) is
+                 # never the base; a base older than 6 days builds; JSON that isn't a manifest is unreadable.
+                 ("restored / withheld run (no 'map data ok') isn't the base",
+                  dict(event=P, after=c3, runs=f"11 {c2}\n10 {c1}", ok="10"), "true"),
+                 ("base 5 days old", dict(event=P, after=c1, runs=f"9 {c0} {ago(5)}"), "false"),
+                 ("base 7 days old: backs up a missed weekly run", dict(event=P, after=c1, runs=f"9 {c0} {ago(7)}"), "true"),
+                 ("base date unreadable", dict(event=P, after=c1, runs=f"9 {c0} not-a-date"), "true"),
+                 ("names off, JSON that isn't a manifest",
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST='{"hello": 1}'), "true"),
+                 ("names off, a JSON list", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST="[]"), "true"),
+                 ("names off, counties not a list", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false",
+                                                         MANIFEST='{"version": 2, "counties": {"053": {}}}'), "true"),
+                 ("names off, clean v1 manifest", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false",
+                                                       MANIFEST='{"version": 1, "base": "b", "names": null, "own": null}'), "false"),
+                 ("names off, v1 manifest with names", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false",
+                                                            MANIFEST='{"version": 1, "base": "b", "names": "n.json"}'), "true")]
         for name, kw, want in cases:
             code, got, log = run(**kw)
             check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
+        code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
+        check(got == ["true"] and re.search(r"git diff exit [1-9]\d*: \S", log),
+              f"e48: a failed compare logs git diff's exit code and first error line: {log[-200:]}")
+        # map-alert's "map data ok" step: its output only for a fresh, fully published build, never a drill.
+        alert = run_blocks(pj["map-alert"])[0]
+        stub_gh = 'gh() { if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        base_env = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
+                    "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success",
+                    "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
+        for name, env, want in (("ok", {}, True), ("manual run, no drill", {"SIMULATED": "none"}, True),
+                                ("restored", {"STATUS": "restored"}, False), ("names-withheld", {"STATUS": "names-withheld"}, False),
+                                ("no-proof", {"STATUS": "no-proof"}, False), ("S3 failed", {"S3": "failure"}, False),
+                                ("drill", {"SIMULATED": "source"}, False)):
+            out = Path(td) / "alert-out"
+            out.write_text("", encoding="utf-8")
+            r = run_bash(bash, stub_gh + alert, {**clean_env, **base_env, **env, "GITHUB_OUTPUT": str(out)})
+            got = "ok=true" in out.read_text(encoding="utf-8")
+            check(r.returncode == 0 and got is want, f"e48: map-alert marks 'map data ok'={want} for {name} (exit {r.returncode})")
+    ok_step = pj["map-alert"].split("- name: map data ok", 1)[-1]
+    check("- name: map data ok\n        if: steps.alert.outputs.ok == 'true'\n" in pj["map-alert"] and "id: alert" in pj["map-alert"]
+          and '.name == "map data ok" and .conclusion == "success"' in ch and '[ "$ok" = "3" ]' in ch
+          and "--search" not in ch and "--limit 200" in ch and "per_page=100" in ch and "6 * 86400" in ch
+          and "\n      - " not in ok_step,
+          "e48: the changes job's base needs assemble + map-s3 + map-alert's 'map data ok' step (the last step of "
+          "map-alert); the issue check lists open issues (no search index); 100 runs; 6-day cutoff")
 
 
 def check_h8_support():
