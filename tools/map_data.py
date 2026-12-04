@@ -362,11 +362,12 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 # (i x PUB_GRID_DLON, j x PUB_GRID_DLAT) (~500 m apart at 44-47 N; a phone at z15 shows ~660 m across) that lie inside one
 # of its shapes and at least PUB_GRID_MIN_M from every edge (deep inside, so they never crowd private owner labels along
 # its border), and not within PUB_GRID_POLE of the steps of a pole. Each carries g = how coarse a lattice it's also on
-# (0: 500 m, 1: every 2nd node = 1 km, 2: 2 km, 3: 4 km); the page shows only g >= floor(15 - zoom), so labels stay
-# ~210-295 px apart from z12.5 to z15 and the choice never depends on the view (no jumps while panning). Public groups only:
+# (0: 500 m, 1: every 2nd node = 1 km, 2: 2 km); the page shows only g >= floor(14.5 - zoom) (zoom in half steps, from
+# 12.5), so labels stay ~145-290 px apart (a 390 px phone always has a column in view) and the choice never depends on
+# the view (no jumps while panning). Public groups only:
 # owner-name groups keep the one-label rule (MB-L1), and grid points never reach the names API shards.
 PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
-PUB_GRID_LEVELS = 3
+PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 200
 PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
@@ -699,7 +700,9 @@ def on_grid(pt):
 
 def _deep_nodes(poly, nodes, rad):
     """Pure: the nodes (x, y) inside poly (even-odd over its rings, same plane units) and at least rad from every edge.
-    Edges are bucketed in rad-sized cells (distance) and rad-high rows (the ray cast), so big merged shapes stay fast."""
+    Edges are bucketed in rad-sized cells (distance: the cells of points every rad/2 along the edge, so a long diagonal
+    edge costs its length, not its box; any edge point within rad of a node is within 1.25 rad of one of them, so 5 x 5
+    cells around the node cover it) and rad-high rows (the ray cast), so big merged shapes stay fast."""
     cells, rows = {}, {}
     edges = []
     for ring in poly:
@@ -707,12 +710,13 @@ def _deep_nodes(poly, nodes, rad):
             e = (a[0], a[1], b[0], b[1])
             k = len(edges)
             edges.append(e)
-            x0, x1 = sorted((e[0], e[2]))
             y0, y1 = sorted((e[1], e[3]))
             for cy in range(math.floor(y0 / rad), math.floor(y1 / rad) + 1):
                 rows.setdefault(cy, []).append(k)
-                for cx in range(math.floor(x0 / rad), math.floor(x1 / rad) + 1):
-                    cells.setdefault((cx, cy), []).append(k)
+            n = max(1, math.ceil(math.hypot(e[2] - e[0], e[3] - e[1]) / (rad / 2)))
+            for c in {(math.floor((e[0] + (e[2] - e[0]) * s / n) / rad), math.floor((e[1] + (e[3] - e[1]) * s / n) / rad))
+                      for s in range(n + 1)}:
+                cells.setdefault(c, []).append(k)
     out = []
     for x, y in nodes:
         inside = False
@@ -723,8 +727,8 @@ def _deep_nodes(poly, nodes, rad):
         if not inside:
             continue
         cx, cy, near = math.floor(x / rad), math.floor(y / rad), False
-        for gx in (cx - 1, cx, cx + 1):
-            for gy in (cy - 1, cy, cy + 1):
+        for gx in range(cx - 2, cx + 3):
+            for gy in range(cy - 2, cy + 3):
                 for k in cells.get((gx, gy), ()):
                     ax, ay, bx, by = edges[k]
                     dx, dy = bx - ax, by - ay
@@ -761,8 +765,9 @@ def public_grid(shapes, poles):
                 step *= 2
             kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
             proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
-            near = [(q[0] * kx, q[1] * ky) for q in poles]
             gap = PUB_GRID_POLE * min(PUB_GRID_DLON * kx, PUB_GRID_DLAT * ky)
+            near = [(q[0] * kx, q[1] * ky) for q in poles   # only poles that can be near this polygon's nodes
+                    if min(xs) * kx - gap <= q[0] * kx <= max(xs) * kx + gap and min(ys) * ky - gap <= q[1] * ky <= max(ys) * ky + gap]
             idx = {}
             for i in range(-(-i0 // step) * step, i1 + 1, step):
                 for j in range(-(-j0 // step) * step, j1 + 1, step):
@@ -800,7 +805,8 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
         if line.strip():
             ft = json.loads(line)
             p, geo = ft.get("properties"), ft.get("geometry") or {}
-            if isinstance(p, dict) and set(p) == {"c", "f", "g"} and (p["c"], p["f"]) in public and geo.get("type") == "Point":
+            if (isinstance(p, dict) and set(p) == {"c", "f", "g"} and isinstance(p["c"], str) and isinstance(p["f"], str)
+                    and (p["c"], p["f"]) in public and geo.get("type") == "Point"):
                 node = on_grid(geo.get("coordinates") or [])
                 g = p["g"]
                 if (node is None or type(g) is not int or grid_level(*node) != g
@@ -809,7 +815,8 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
                 grid.add((p["c"], p["f"]) + node)
                 continue
             ok = isinstance(p, dict) and ((set(p) == {"p"} and p["p"] in labelable)
-                                          or (set(p) == {"c", "f"} and (p["c"], p["f"]) in public))
+                                          or (set(p) == {"c", "f"} and isinstance(p["c"], str) and isinstance(p["f"], str)
+                                              and (p["c"], p["f"]) in public))
             if not ok or geo.get("type") != "Point":
                 raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID or a public "
                            "group's class and county")
