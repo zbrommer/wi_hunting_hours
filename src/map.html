@@ -502,10 +502,13 @@ async function napiSetup(m,db){const cs=(m&&m.counties)||[];
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
   NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
   NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;await secSweep()}
-async function napiGet(path){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
+// A 429 / 5xx pauses label lookups for a minute (napiBusy; NAPI.lw makes napiAge ask the view again after it); a tap
+// (quiet) decides that itself, after its one retry.
+const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};
+async function napiGet(path,quiet){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
   try{const r=await fetch(napiRoot()+path,{cache:'no-store',credentials:'omit',...(ac?{signal:ac.signal}:{})});let b=null;try{b=await r.json()}catch(e){}
     if(b&&b.off===true){await napiOff();return {status:r.status,off:true}}
-    if(r.status===429||r.status>=500){NAPI.down='busy';NAPI.downAt=Date.now()}else if([200,410,413].includes(r.status))NAPI.down='';
+    if(r.status===429||r.status>=500){NAPI.down='busy';NAPI.downAt=Date.now();if(!quiet)napiBusy()}else if([200,410,413].includes(r.status))NAPI.down='';
     return {status:r.status,body:b}}
   catch(e){NAPI.down='net';NAPI.downAt=Date.now();return null}
   finally{if(tm)clearTimeout(tm)}}
@@ -551,9 +554,9 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
   if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
   if(mine)return;
   const path='p/'+x+'/'+y+'/'+encodeURIComponent(pid);let a;NAPI.tp++;
-  try{a=await napiGet(path);
-    if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off)a=await napiGet(path)}
-    if(a&&(a.status===429||a.status>=500))NAPI.busyAt=Date.now()}
+  try{a=await napiGet(path,1);
+    if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off&&(!cur||cur()))a=await napiGet(path,1)}
+    if(a&&(a.status===429||a.status>=500))napiBusy()}
   finally{NAPI.tp--;lblPump()}
   if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
@@ -580,7 +583,7 @@ function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NA
     // when the request is sent, so a tile queued before the fix is dropped too).
     if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}
     NAPI.lf++;
-    napiGet('l/'+k).then(a=>{if(a&&(a.status===429||a.status>=500))NAPI.busyAt=Date.now();const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
+    napiGet('l/'+k).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
       if(!n||typeof n!=='object'||Array.isArray(n)){if(NAPI.l.get(k)===at)NAPI.l.set(k,at-NAPI_TTL+6e4);return}
       const t=Date.now();for(const p in n){const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})}napiBump()}).finally(()=>{NAPI.lf--;lblPump()})}}
 // ---- Saved map areas (NA5b) ----

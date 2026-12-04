@@ -5515,7 +5515,7 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   return res};
 const settle=()=>new Promise(k=>setTimeout(k,220)),tick=()=>new Promise(k=>setTimeout(k,5));
 const nl=()=>ASKED.filter(u=>u.startsWith(ROOT+'l/')).length;
-const rel=w=>HELD.splice(HELD.findIndex(h=>h.path[0]===w),1)[0].go();
+const rel=w=>{const i=HELD.findIndex(h=>h.path[0]===w);if(i<0)throw new Error('nothing held: '+w);HELD.splice(i,1)[0].go()};
 const drain=async()=>{for(let i=0;i<200&&HELD.length;i++){HELD.shift().go();await tick()}await tick()};
 const ctr=(x,y)=>[tLat(y+.5,13),tLon(x+.5,13)];
 const ONE='05399990000001',TWO='05399990000002',THREE='05399990000003',GONE='05399990000099',LIVE125='12599990000007',FIVE='08199990000005';
@@ -5773,6 +5773,16 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   t('a tap whose retry worked never pauses labels',NAPI.busyAt===0);
   const R4='05300000000403';SEQ['p/2028/2968/'+R4]=[B429,{status:200,body:{n:null}}];ASKED=[];await napiTap(R4,T0.la,T0.lo,false,'',()=>false);
   t('a 429 tap after a newer tap: not retried',ASKED.length===1);
+  const R6='05300000000405';SEQ['p/2028/2968/'+R6]=[B429,{status:200,body:{n:null}}];ASKED=[];let cur6=true;const q6=napiTap(R6,T0.la,T0.lo,false,'',()=>cur6);await tick();cur6=false;await q6;
+  t('a 429 tap outdated during its wait: not retried',ASKED.length===1);
+  // Any other 429 (a saved-area save / refresh) pauses labels too, and they come back after the minute without a map move.
+  SECST.clear();await napiSetup(man(),'db');map=MAP;Z=14;NAPI.l.clear();NAPI.lw=false;SEQ['s/2028/2968/2']=[B429];const sv429=await secSave(2,T0.la,T0.lo);
+  ASKED=[];namesInView();await settle();t('section 429 pauses labels',sv429==='busy'&&NAPI.busyAt>0&&ASKED.length===0&&NAPI.lw);
+  NAPI.busyAt=Date.now()-6e4-1;ASKED=[];napiAge();await settle();t('labels resume after a section 429',nl()>0);
+  // The last label in flight refused with nothing queued: the refused tile is asked again after the pause, no map move.
+  await napiSetup(man(),'db');NAPI.l.clear();NAPI.lw=false;{const at=Date.now(),k='14/4056/5936';NAPI.l.set(k,at);NAPI.lq=[{k,at,z:14,x:4056,y:5936}];
+    LBL429=true;ASKED=[];lblPump();await settle();LBL429=false;t('last label 429: pause noted',nl()===1&&NAPI.lq.length===0&&NAPI.lw);
+    NAPI.busyAt=Date.now()-6e4-1;NAPI.l.set(k,Date.now()-NAPI_TTL);ASKED=[];napiAge();await settle();t('last label 429: tile asked again',ASKED.some(u=>u.endsWith('l/'+k)))}
   const R5='05300000000404';SEQ['p/2028/2968/'+R5]=[B429,{status:200,body:{n:null}}];ASKED=[];await napiTap(R5,T0.la,T0.lo,false,'',()=>true);
   t('a 429 tap still current: retried',ASKED.length===2);
   // QA NA6 L1: no label request below the zoom where labels draw (OWNZ).
@@ -5830,6 +5840,9 @@ NA5_MUTANTS = [
     ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
     ("no labels below the draw zoom (NA6 L1)", "const z=map.getZoom();if(z<OWNZ)return;", "const z=map.getZoom();if(z<OWNZ-1)return;"),
     ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
+    ("every 429 pauses labels (NA6 B1 review)", "NAPI.downAt=Date.now();if(!quiet)napiBusy()}", "NAPI.downAt=Date.now()}"),
+    ("a pause schedules the resume (NA6 B1 review)", "const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};", "const napiBusy=()=>{NAPI.busyAt=Date.now()};"),
+    ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet(path,1)}", "if(!NAPI.off)a=await napiGet(path,1)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
     ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
