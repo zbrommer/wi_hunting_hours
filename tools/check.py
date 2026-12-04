@@ -935,7 +935,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     def basemap(cfg, cache, build, dest):
         dest.write_bytes(b"NEWBASE")
 
-    def run(cmd, quiet=False):
+    def run(cmd, quiet=False, timeout=None):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWOVER")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
@@ -1520,7 +1520,7 @@ def _fake_dissolve(name, feats, fail=False):
     saved = map_data.run
     tmp = Path(_tf.mkdtemp())
 
-    def run(cmd, quiet=False):
+    def run(cmd, quiet=False, timeout=None):
         if fail:
             raise map_data.Fail("ogr2ogr failed (exit 1)")
         src, dst, by = Path(cmd[-1]), Path(cmd[-2]), {}
@@ -2127,31 +2127,36 @@ _orows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in 
 _osupp = _s([("053F03", "JACKSON"), ("053P5", "JACKSON")])
 _onames = map_data.plan(_orows, "JACKSON", _osupp, True)[0]
 _opar = [(p, c) for p, c, _, _ in _ofx]
-_og, _ost = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"))
+_og, _ost = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"), "053")
 _merge = {tuple(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m is True}
 _pubg = {m + ":" + ",".join(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m == "public"}
 check(_merge == {("053F01", "053F02", "053F08")} and _ost["private"] == 4 and _ost["public"] == 1 and _ost["placeholder"] == 2
       and _ost["pub"] == 5 and _ost["pubmulti"] == 2,
       f"map_data.ownership_groups: only named, unremoved, private-class parcels with the same normalized owner merge: {_merge} {_ost}")
 check(_pubg == {"public:053F05,053P3", "public:053P1,053P2,053P5"}
-      and sorted(map_data.public_key(_opar[ix[0]][0], _opar[ix[0]][1]) for m, ix in _og if m == "public") == [("county", "053"), ("state", "053")],
+      and sorted(map_data.public_key(_opar[ix[0]][0], _opar[ix[0]][1], "053") for m, ix in _og if m == "public") == [("county", "053"), ("state", "053")],
       f"map_data.ownership_groups: public parcels merge by class and county only (a removed state parcel too; two classes "
       f"never share a group; public never with private): {_pubg}")
 check(all(not m and len(ix) == 1 for m, ix in _og if any(_opar[i][0] in ("053F03", "053F04", "053DEEDED ROW", "053F07", "053P4", "053STATE FOREST") for i in ix)),
       "map_data.ownership_groups: removed / decoy, redacted, exempt, placeholder and disagreeing parcels are never merged")
-check(map_data.public_key("053X", "exempt") is None and map_data.public_key("053WATER", "state") is None
-      and map_data.public_key("", "state") is None and map_data.public_key("053X1", "mfl-open") is None
-      and map_data.public_key("053X1", "cfl") == ("cfl", "053"),
-      "map_data.public_key: only state / county / fed / cfl parcels with a real ID get a public merge key")
+check(map_data.public_key("053X", "exempt", "053") is None and map_data.public_key("053WATER", "state", "053") is None
+      and map_data.public_key("", "state", "053") is None and map_data.public_key("053X1", "mfl-open", "053") is None
+      and map_data.public_key("053X1", "cfl", "053") == ("cfl", "053") and map_data.public_key("081X1", "cfl", "053") is None
+      and map_data.public_key("053X1", "cfl", None) is None,
+      "map_data.public_key: only state / county / fed / cfl parcels of the built county with a real ID get a public merge key")
+_og81 = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"), "081")[0]
+_og0 = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"))[0]
+check(not any(m == "public" for m, _ in _og81) and not any(m == "public" for m, _ in _og0),
+      "map_data.ownership_groups: no public group for parcels outside the built county, or without a county")
 try:
-    map_data.verify_ownership(_og, _opar, _orows, "JACKSON", _osupp)
+    map_data.verify_ownership(_og, _opar, _orows, "JACKSON", _osupp, "053")
 except map_data.Fail as e:
     check(False, f"map_data.verify_ownership: the real grouping must pass: {e}")
 
 
-def _ovf(groups, supp=_osupp):
+def _ovf(groups, supp=_osupp, fips="053"):
     try:
-        map_data.verify_ownership(groups, _opar, _orows, "JACKSON", supp)
+        map_data.verify_ownership(groups, _opar, _orows, "JACKSON", supp, fips)
         return None
     except map_data.Fail as e:
         check(not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", str(e)), "map_data.verify_ownership: Fail messages must not quote IDs or names")
@@ -2174,9 +2179,11 @@ for _bad, _why in (([(True, [_ix["053F01"], _ix["053F02"], _ix["053F03"]])], "a 
     check(_ovf(_bad + _rest) is not None, f"map_data.verify_ownership: must fail on a merge group with {_why}")
 check(_ovf([(False, [i]) for i in range(len(_opar) - 1)]) is not None and _ovf(_og, None) is not None,
       "map_data.verify_ownership: must fail when a parcel is left out, or with no removal list")
+check(_ovf(_og, fips="081") is not None and _ovf(_og, fips=None) is not None,
+      "map_data.verify_ownership: a public group must be of the built county (f == fips)")
 
 
-def _box_run(cmd, quiet=False):
+def _box_run(cmd, quiet=False, timeout=None):
     """Fake ogr2ogr union for the fixture's unit squares: each group's touching squares on one row become one box."""
     src, dst, by = Path(cmd[-1]), Path(cmd[-2]), {}
     check("GROUP BY gid" in cmd[cmd.index("-sql") + 1] and "ST_Union" in cmd[cmd.index("-sql") + 1], "map_data.ownership: union by group number")
@@ -2201,7 +2208,7 @@ def _own_build(fail=False):
     """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
     saved, tmp = map_data.run, Path(_tf.mkdtemp())
 
-    def run(cmd, quiet=False):
+    def run(cmd, quiet=False, timeout=None):
         if fail:
             raise map_data.Fail("ogr2ogr failed (exit 1)")
         _box_run(cmd)
@@ -2210,7 +2217,7 @@ def _own_build(fail=False):
                           for p, c, _, xy in _ofx), encoding="utf-8")
     map_data.run = run
     try:
-        return map_data.build_own(pf, _onames, _orows, "JACKSON", _osupp, tmp), pf, tmp
+        return map_data.build_own(pf, _onames, _orows, "JACKSON", _osupp, tmp, fips="053"), pf, tmp
     except map_data.Fail as e:   # the files as written so far are still checked below
         return (tmp / "own.geojson", tmp / "ownpt.geojson", "FAILED: " + str(e)), pf, tmp
     finally:
@@ -2238,7 +2245,7 @@ _olb = []
 _saved_run, map_data.run = map_data.run, _box_run
 try:
     _lt = Path(_tf.mkdtemp())
-    map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt, lbls=_olb)
+    map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt, lbls=_olb, fips="053")
     shutil.rmtree(_lt, ignore_errors=True)
 finally:
     map_data.run = _saved_run
@@ -2312,37 +2319,79 @@ check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1,
 check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
 # PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
 # shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
-def _pub_fail_run(cmd, quiet=False):
+_PUBX = [map_data.Fail("ogr2ogr failed (exit 1)")]
+_PUBT = []
+
+
+def _pub_fail_run(cmd, quiet=False, timeout=None):
     if "-pub" in cmd[-1]:
-        raise map_data.Fail("ogr2ogr failed (exit 1)")
+        _PUBT.append(timeout)
+        raise _PUBX[0]
+    check(timeout is None, "map_data.ownership: the owner-name union keeps no time limit (as before)")
     _box_run(cmd)
 
 
-_saved_run, map_data.run = map_data.run, _pub_fail_run
+def _pub_fail(exc):
+    """build_own with the public union raising exc: (shapes, points, log line, say lines, stdout, nums) or the error."""
+    _PUBX[0], said, nums, out = exc, [], {}, io.StringIO()
+    saved, map_data.run = map_data.run, _pub_fail_run
+    lt = Path(_tf.mkdtemp())
+    try:
+        with contextlib.redirect_stdout(out):
+            sh, pt, line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, lt, nums=nums, fips="053", say=said.append)
+        return ([json.loads(x) for x in sh.read_text(encoding="utf-8").splitlines() if x.strip()],
+                [json.loads(x)["properties"] for x in pt.read_text(encoding="utf-8").splitlines() if x.strip()],
+                line, said, out.getvalue(), nums)
+    except Exception as e:
+        return e
+    finally:
+        map_data.run = saved
+        shutil.rmtree(lt, ignore_errors=True)
+
+
+for _exc in (map_data.Fail("ogr2ogr failed (exit 1)"), map_data.Fail("ogr2ogr timed out after 1200 s"), OSError("disk"),
+             ValueError("bad json")):
+    _PUBT.clear()
+    _r = _pub_fail(_exc)
+    _ok = not isinstance(_r, Exception)
+    check(_ok and len(_r[0]) == 14 and _r[1] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
+          and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
+          and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
+          and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
+          f"map_data.ownership: a failed / timed-out public union ({type(_exc).__name__}) leaves only public land unmerged "
+          f"and unlabelled, counted (publoose), warned through say, with the time limit passed: "
+          f"{_r if not _ok else (len(_r[0]), _r[1], _r[2][:160], _r[3], _r[4][:80], _r[5].get('publoose'), _PUBT)}")
+_r = _pub_fail(RuntimeError("unexpected"))
+check(isinstance(_r, RuntimeError), f"map_data.ownership: an unexpected error in the public union fails the layer (tax lines): {_r}")
+_r = _pub_fail(map_data.Fail("x"))
 _pl = io.StringIO()
+with contextlib.redirect_stdout(_pl):
+    map_data.print_lines([{"lines": [{"k": "own", **_r[5]}]}, {"lines": [{"k": "own", **_r[5]}]}])
+check(map_data.line_ok({"k": "own", **_r[5]}) and "::warning::ownership lines: 10 public parcels left unmerged" in _pl.getvalue()
+      and "10 public parcels left unmerged this build" in _pl.getvalue(),
+      f"map_data.print_lines: the public-unmerged count is carried and totalled, with a warning: {_pl.getvalue()[:300]}")
+_pl = io.StringIO()
+with contextlib.redirect_stdout(_pl):
+    map_data.print_lines([{"lines": [{"k": "own", **dict(_r[5], publoose=0)}]}])
+check("::warning::" not in _pl.getvalue() and "left unmerged" not in _pl.getvalue(),
+      "map_data.print_lines: no unmerged warning when every public union worked")
 try:
-    _lt = Path(_tf.mkdtemp())
-    with contextlib.redirect_stdout(_pl):
-        _pf_sh, _pf_pt, _pf_line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt)
-    _pf_s = [json.loads(x) for x in _pf_sh.read_text(encoding="utf-8").splitlines() if x.strip()]
-    _pf_p = [json.loads(x)["properties"] for x in _pf_pt.read_text(encoding="utf-8").splitlines() if x.strip()]
-    shutil.rmtree(_lt, ignore_errors=True)
+    map_data.run([sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.5)
+    check(False, "map_data.run: a run past its time limit must raise Fail")
 except map_data.Fail as e:
-    _pf_s, _pf_p, _pf_line = [], [], "FAILED: " + str(e)
-finally:
-    map_data.run = _saved_run
-check(len(_pf_s) == 14 and _pf_p == [{"p": "053F01"}, {"p": "053F01"}] and "public land not merged" in _pl.getvalue()
-      and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _pl.getvalue()),
-      f"map_data.ownership: a failed public union leaves only public land unmerged and unlabelled: {len(_pf_s)} {_pf_p} {_pf_line[:120]}")
+    check("timed out" in str(e), f"map_data.run: a run past its time limit raises Fail: {e}")
+check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
+      and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
+      "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
 check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f",', _mdsrc) is not None,
       "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f (-y), nothing else")
 # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
-for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False: None, "fail")):
+for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
     _dl = io.StringIO()
     with contextlib.redirect_stdout(_dl):
         _saved_run, map_data.run = map_data.run, _run
         try:
-            _dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp)
+            _dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp, fips="053")
         finally:
             map_data.run = _saved_run
     check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
@@ -2763,7 +2812,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
     def basemap(cfg, cache, build, dest):
         dest.write_bytes(b"NEWBASE")
 
-    def run(cmd, quiet=False):
+    def run(cmd, quiet=False, timeout=None):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
@@ -2900,7 +2949,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     def basemap(cfg, cache, build, dest):
         dest.write_bytes(b"NEWBASE" + cfg["fips"].encode())
 
-    def run(cmd, quiet=False):
+    def run(cmd, quiet=False, timeout=None):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
