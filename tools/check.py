@@ -2215,241 +2215,322 @@ def _box_run(cmd, quiet=False, timeout=None):
 # lattice is tested on real-size shapes further down).
 _GRID_REAL = (map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT)
 map_data.PUB_GRID_DLON = map_data.PUB_GRID_DLAT = .25
-
-
-def _own_build(fail=False):
-    """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
-    saved, tmp = map_data.run, Path(_tf.mkdtemp())
-
-    def run(cmd, quiet=False, timeout=None):
-        if fail:
-            raise map_data.Fail("ogr2ogr failed (exit 1)")
-        _box_run(cmd)
-    pf = tmp / "parcel.geojson"
-    pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _osq(*xy))) + "\n"
-                          for p, c, _, xy in _ofx), encoding="utf-8")
-    map_data.run = run
-    try:
-        return map_data.build_own(pf, _onames, _orows, "JACKSON", _osupp, tmp, fips="053"), pf, tmp
-    except map_data.Fail as e:   # the files as written so far are still checked below
-        return (tmp / "own.geojson", tmp / "ownpt.geojson", "FAILED: " + str(e)), pf, tmp
-    finally:
-        map_data.run = saved
-
-
-(_osh, _opt, _oline), _opf, _otmp = _own_build()
-check(not _oline.startswith("FAILED"), f"map_data.build_own: the fixture builds: {_oline}")
-for _f in (_osh, _opt):
-    if not _f.exists():
-        _f.write_text("")
-_shp = [json.loads(x) for x in _osh.read_text(encoding="utf-8").splitlines() if x.strip()]
-_pts = [json.loads(x) for x in _opt.read_text(encoding="utf-8").splitlines() if x.strip()]
-# PL2: public shapes also get label grid points {c, f, g}; owner-name groups never (one-label rule, MB-L1).
-_gpts = [f for f in _pts if "g" in f["properties"]]
-_pts = [f for f in _pts if "g" not in f["properties"]]
-_gn = [map_data.on_grid(f["geometry"]["coordinates"]) for f in _gpts]
-check(len(_gpts) == 44 and all(set(f["properties"]) == {"c", "f", "g"} for f in _gpts)
-      and sum(f["properties"]["c"] == "state" for f in _gpts) == 28 and all(_gn)
-      and all(map_data.grid_level(*n) == f["properties"]["g"] for n, f in zip(_gn, _gpts))
-      and len({(f["properties"]["c"],) + n for n, f in zip(_gn, _gpts)}) == len(_gpts)
-      and not {(1.0, 3.5), (5.5, 3.5), (1.5, 1.5), (2.5, 3.5)} & {tuple(f["geometry"]["coordinates"]) for f in _gpts}
-      and all(y not in (1, 2, 3, 4) and x not in (0, 2, 3, 5, 6) for x, y in (f["geometry"]["coordinates"] for f in _gpts)),
-      f"map_data.ownership: public shapes get label grid points only inside, off their edges and away from their pole, "
-      f"each lattice node once with its level g (PL2): {len(_gpts)} {sorted(f['properties']['c'] for f in _gpts)[:3]}")
-check(_oline.count("(44 on public land's label grid)") == 1, f"map_data.build_own: the log counts the label grid points: {_oline}")
-check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
-      and len({f["properties"]["o"] for f in _shp}) == len(_shp),
-      f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
-check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
-      and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
-      == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
-      and all(set(f["properties"]) in ({"p"}, {"c", "f"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
-      f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
-      f"(public, PL1): {[f['properties'] for f in _pts]}")
-# PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
-_olb = []
-_saved_run, map_data.run = map_data.run, _box_run
 try:
-    _lt = Path(_tf.mkdtemp())
-    map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt, lbls=_olb, fips="053")
-    shutil.rmtree(_lt, ignore_errors=True)
-finally:
-    map_data.run = _saved_run
-check(sorted(x[0] for x in _olb) == ["053F01", "053F01"],
-      f"map_data.build_own: only owner-name label points go to the names API shards, never public ones: {len(_olb)}")
-_vt = map_data.verify_shards(map_data.name_shards(_onames, map_data.parcel_boxes(_opf), _olb, "053"), _orows, "JACKSON",
-                             _osupp, "053", map_data.parcel_boxes(_opf), _opar)
-check(_vt["labels"] == 2, f"map_data.verify_shards: the fixture's shards (public groups present) pass, owner points only: {_vt}")
-# mbC2b: a parcel with no ID gets a negative ownership shape number: own-line skips o < 0, so only parcel-line (whose
-# filter keeps pid-less parcels) draws its outline, once; a tap still outlines it through hl-own.
-_nt = Path(_tf.mkdtemp())
-_npf = _nt / "parcel.geojson"
-_npar = [("053F01", None), ("", None), ("053F09", None)]
-_npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p else {}, _osq(i, 0))) + "\n"
-                        for i, (p, _) in enumerate(_npar)), encoding="utf-8")
-_nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
-_nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
-shutil.rmtree(_nt, ignore_errors=True)
-_no = [f["properties"]["o"] for f in _nl]
-check(len(_nl) == 3 and _nout == 3 and _nin == 3 and sum(1 for v in _no if v < 0) == 1 and _no[1] < 0 and len(set(map(abs, _no))) == 3,
-      f"map_data.ownership: a parcel with no ID gets one negative-numbered shape (own-line skips it, a tap outlines it): {_no}")
-_otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
-check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|WISCONSIN|CHURCH|NOT AVAILABLE|053F0[3-7]|053P|DEEDED|STATE FOREST", _otxt),
-      "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
-      "disagreeing parcel ID on a label point")
-check(_oline.startswith("15 parcels -> 13 ownership shapes") and "5 public parcels merged by land class (2 classes" in _oline and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
-      and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
-_lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
-check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
-# MB-L1 (owner Dec 2: an owner label showed twice, one copy on a neighbor's property line): a sliver piece of a merge group
-# (a tax-roll strip ~1 m wide) gets no label; the group's deepest piece always does; a real second piece with room does.
-_rect = lambda x, y, w, h: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
-_big, _sliv = _rect(-91.07, 44.47, .006, .004), _rect(-91.07, 44.474, .006, .00001)   # ~480 x 440 m; ~480 x 1 m on its top
-_far, _thin = _rect(-91.05, 44.47, .003, .003), _rect(-91.04, 44.47, .006, .0002)        # ~240 m square; ~22 m wide strip
-_gl = map_data.group_labels([[_sliv], [_big]])
-check(len(_gl) == 1 and _gl[0][0] == 1 and -91.07 + .001 < _gl[0][1][0] < -91.064 - .001 and 44.471 < _gl[0][1][1] < 44.473,
-      f"map_data.group_labels: a sliver piece gets no owner label, the main piece one near its center: {_gl}")
-_gl = map_data.group_labels([[_sliv, _big], [_far], [_sliv]])
-check([k for k, _ in _gl] == [0, 1] and 44.471 < _gl[0][1][1] < 44.473,f"map_data.group_labels: one label per roomy piece (multi-part shape: in its deep part), none on slivers: {_gl}")
-check([k for k, _ in map_data.group_labels([[_thin], [_sliv]])] == [0] and map_data.group_labels([[_sliv]]) == []
-      and map_data.label_spot(_thin[:])[1] < map_data.LABEL_MIN_M <= map_data.label_spot(_far)[1],
-      "map_data.group_labels: a narrow-but-real only piece is still labelled; a group that is only a sliver gets no label")
-for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape"),
-                   ({"o": 1, "c": "state"}, "a class on a shape")):
-    _f = _otmp / "bad.geojson"
-    _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
-    try:
-        map_data.verify_own_file(_f, _opt, 99, {"053F01"})
-        check(False, f"map_data.verify_own_file: must fail on {_why}")
-    except map_data.Fail:
-        pass
-_f = _otmp / "badpt.geojson"
-_f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03"}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
-try:
-    map_data.verify_own_file(_osh, _f, 99, {"053F01", "053F02", "053F08"})
-    check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
-except map_data.Fail:
-    pass
-for _bad, _why in (({"c": "state", "f": "053"}, "a public point without a public group"),
-                   ({"c": "exempt", "f": "053"}, "an exempt point"), ({"c": "state", "f": "081"}, "another county's public point"),
-                   ({"c": "state", "f": "053", "p": "053P1"}, "a parcel ID on a public point"),
-                   ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN"}, "a name on a public point")):
-    _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
-    try:
-        map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")} if _why != "a public point without a public group" else set())
-        check(False, f"map_data.verify_own_file: must fail on {_why}")
-    except map_data.Fail:
-        pass
-_f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053"}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
-check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
-# PL2: label grid points: only {c, f, g} of a public group, exactly on a lattice node with its own level, each node once
-# per group (they're not bounded by the shape count: one big forest has many).
-_gp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
-_gok = [_gp({"c": "state", "f": "053", "g": map_data.grid_level(i, 14)}, map_data.grid_node(i, 14)) for i in range(1, 40)]
-_f.write_text("".join(_gok))
-check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
-      "map_data.verify_own_file: public label grid points pass, more of them than shapes")
-_f.write_text(_gp({"c": "county", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)))
-check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053"), ("county", "053")})[1] == 2,
-      "map_data.verify_own_file: two public groups may share a lattice node")
-for _bad, _why in ((_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(4, 12)), "a wrong grid level"),
-                   (_gp({"c": "state", "f": "053", "g": True}, map_data.grid_node(1, 13)), "a boolean grid level"),
-                   (_gp({"c": "state", "f": "053", "g": 0}, [map_data.grid_node(1, 13)[0] + 1e-4, map_data.grid_node(1, 13)[1]]),
-                    "a grid point off the lattice"),
-                   (_gok[0] * 2, "a lattice node twice"),
-                   (_gp({"c": "state", "f": "081", "g": 0}, map_data.grid_node(1, 13)), "another county's grid point"),
-                   (_gp({"c": "exempt", "f": "053", "g": 0}, map_data.grid_node(1, 13)), "an exempt grid point"),
-                   (_gp({"p": "053F01", "g": 0}, map_data.grid_node(1, 13)), "a grid level on an owner point"),
-                   (_gp({"c": "state", "f": "053", "g": 0, "p": "053P1"}, map_data.grid_node(1, 13)), "a parcel ID on a grid point")):
-    _f.write_text(_bad)
-    try:
-        map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
-        check(False, f"map_data.verify_own_file: must fail on {_why}")
-    except map_data.Fail:
-        pass
-check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
-# PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
-# shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
-_PUBX = [map_data.Fail("ogr2ogr failed (exit 1)")]
-_PUBT = []
 
 
-def _pub_fail_run(cmd, quiet=False, timeout=None):
-    if "-pub" in cmd[-1]:
-        _PUBT.append(timeout)
-        raise _PUBX[0]
-    check(timeout is None, "map_data.ownership: the owner-name union keeps no time limit (as before)")
-    _box_run(cmd)
+    def _own_build(fail=False):
+        """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
+        saved, tmp = map_data.run, Path(_tf.mkdtemp())
 
-
-def _pub_fail(exc):
-    """build_own with the public union raising exc: (shapes, points, log line, say lines, stdout, nums) or the error."""
-    _PUBX[0], said, nums, out = exc, [], {}, io.StringIO()
-    saved, map_data.run = map_data.run, _pub_fail_run
-    lt = Path(_tf.mkdtemp())
-    try:
-        with contextlib.redirect_stdout(out):
-            sh, pt, line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, lt, nums=nums, fips="053", say=said.append)
-        return ([json.loads(x) for x in sh.read_text(encoding="utf-8").splitlines() if x.strip()],
-                [json.loads(x)["properties"] for x in pt.read_text(encoding="utf-8").splitlines() if x.strip()],
-                line, said, out.getvalue(), nums)
-    except Exception as e:
-        return e
-    finally:
-        map_data.run = saved
-        shutil.rmtree(lt, ignore_errors=True)
-
-
-for _exc in (map_data.Fail("ogr2ogr failed (exit 1)"), map_data.Fail("ogr2ogr timed out after 1200 s"), OSError("disk"),
-             ValueError("bad json")):
-    _PUBT.clear()
-    _r = _pub_fail(_exc)
-    _ok = not isinstance(_r, Exception)
-    check(_ok and len(_r[0]) == 14 and _r[1] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
-          and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
-          and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
-          and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
-          f"map_data.ownership: a failed / timed-out public union ({type(_exc).__name__}) leaves only public land unmerged "
-          f"and unlabelled, counted (publoose), warned through say, with the time limit passed: "
-          f"{_r if not _ok else (len(_r[0]), _r[1], _r[2][:160], _r[3], _r[4][:80], _r[5].get('publoose'), _PUBT)}")
-_r = _pub_fail(RuntimeError("unexpected"))
-check(isinstance(_r, RuntimeError), f"map_data.ownership: an unexpected error in the public union fails the layer (tax lines): {_r}")
-_r = _pub_fail(map_data.Fail("x"))
-_pl = io.StringIO()
-with contextlib.redirect_stdout(_pl):
-    map_data.print_lines([{"lines": [{"k": "own", **_r[5]}]}, {"lines": [{"k": "own", **_r[5]}]}])
-check(map_data.line_ok({"k": "own", **_r[5]}) and "::warning::ownership lines: 10 public parcels left unmerged" in _pl.getvalue()
-      and "10 public parcels left unmerged this build" in _pl.getvalue(),
-      f"map_data.print_lines: the public-unmerged count is carried and totalled, with a warning: {_pl.getvalue()[:300]}")
-_pl = io.StringIO()
-with contextlib.redirect_stdout(_pl):
-    map_data.print_lines([{"lines": [{"k": "own", **dict(_r[5], publoose=0)}]}])
-check("::warning::" not in _pl.getvalue() and "left unmerged" not in _pl.getvalue(),
-      "map_data.print_lines: no unmerged warning when every public union worked")
-try:
-    map_data.run([sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.5)
-    check(False, "map_data.run: a run past its time limit must raise Fail")
-except map_data.Fail as e:
-    check("timed out" in str(e), f"map_data.run: a run past its time limit raises Fail: {e}")
-check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
-      and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
-      "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
-check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",\n\s+f"-Z', _mdsrc) is not None,
-      "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f / g (-y), nothing else")
-# The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
-for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
-    _dl = io.StringIO()
-    with contextlib.redirect_stdout(_dl):
-        _saved_run, map_data.run = map_data.run, _run
+        def run(cmd, quiet=False, timeout=None):
+            if fail:
+                raise map_data.Fail("ogr2ogr failed (exit 1)")
+            _box_run(cmd)
+        pf = tmp / "parcel.geojson"
+        pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _osq(*xy))) + "\n"
+                              for p, c, _, xy in _ofx), encoding="utf-8")
+        map_data.run = run
         try:
-            _dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp, fips="053")
+            return map_data.build_own(pf, _onames, _orows, "JACKSON", _osupp, tmp, fips="053"), pf, tmp
+        except map_data.Fail as e:   # the files as written so far are still checked below
+            return (tmp / "own.geojson", tmp / "ownpt.geojson", "FAILED: " + str(e)), pf, tmp
         finally:
-            map_data.run = _saved_run
-    check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
-          and (_want == "fail" or "ownership dry run: PASS. 15 parcels -> 13 ownership shapes" in _dl.getvalue()),
-          f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
-    check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
-map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT = _GRID_REAL
+            map_data.run = saved
+
+
+    (_osh, _opt, _oline), _opf, _otmp = _own_build()
+    check(not _oline.startswith("FAILED"), f"map_data.build_own: the fixture builds: {_oline}")
+    for _f in (_osh, _opt):
+        if not _f.exists():
+            _f.write_text("")
+    _shp = [json.loads(x) for x in _osh.read_text(encoding="utf-8").splitlines() if x.strip()]
+    _pts = [json.loads(x) for x in _opt.read_text(encoding="utf-8").splitlines() if x.strip()]
+    # PL2: public shapes also get label grid points {c, f, g}; owner-name groups never (one-label rule, MB-L1).
+    _gpts = [f for f in _pts if "g" in f["properties"]]
+    _pts = [f for f in _pts if "g" not in f["properties"]]
+    _gn = [map_data.on_grid(f["geometry"]["coordinates"]) for f in _gpts]
+    check(len(_gpts) == 44 and all(set(f["properties"]) == {"c", "f", "g"} for f in _gpts)
+          and sum(f["properties"]["c"] == "state" for f in _gpts) == 28 and all(_gn)
+          and all(map_data.grid_level(*n) == f["properties"]["g"] for n, f in zip(_gn, _gpts))
+          and len({(f["properties"]["c"],) + n for n, f in zip(_gn, _gpts)}) == len(_gpts)
+          and not {(1.0, 3.5), (5.5, 3.5), (1.5, 1.5), (2.5, 3.5)} & {tuple(f["geometry"]["coordinates"]) for f in _gpts}
+          and all(y not in (1, 2, 3, 4) and x not in (0, 2, 3, 5, 6) for x, y in (f["geometry"]["coordinates"] for f in _gpts)),
+          f"map_data.ownership: public shapes get label grid points only inside, off their edges and away from their pole, "
+          f"each lattice node once with its level g (PL2): {len(_gpts)} {sorted(f['properties']['c'] for f in _gpts)[:3]}")
+    check(_oline.count("(44 on public land's label grid)") == 1, f"map_data.build_own: the log counts the label grid points: {_oline}")
+    check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
+          and len({f["properties"]["o"] for f in _shp}) == len(_shp),
+          f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
+    check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
+          and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
+          == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
+          and all(set(f["properties"]) in ({"p"}, {"c", "f"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
+          f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
+          f"(public, PL1): {[f['properties'] for f in _pts]}")
+    # PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
+    _olb = []
+    _saved_run, map_data.run = map_data.run, _box_run
+    try:
+        _lt = Path(_tf.mkdtemp())
+        map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt, lbls=_olb, fips="053")
+        shutil.rmtree(_lt, ignore_errors=True)
+    finally:
+        map_data.run = _saved_run
+    check(sorted(x[0] for x in _olb) == ["053F01", "053F01"],
+          f"map_data.build_own: only owner-name label points go to the names API shards, never public ones: {len(_olb)}")
+    _vt = map_data.verify_shards(map_data.name_shards(_onames, map_data.parcel_boxes(_opf), _olb, "053"), _orows, "JACKSON",
+                                 _osupp, "053", map_data.parcel_boxes(_opf), _opar)
+    check(_vt["labels"] == 2, f"map_data.verify_shards: the fixture's shards (public groups present) pass, owner points only: {_vt}")
+    # mbC2b: a parcel with no ID gets a negative ownership shape number: own-line skips o < 0, so only parcel-line (whose
+    # filter keeps pid-less parcels) draws its outline, once; a tap still outlines it through hl-own.
+    _nt = Path(_tf.mkdtemp())
+    _npf = _nt / "parcel.geojson"
+    _npar = [("053F01", None), ("", None), ("053F09", None)]
+    _npf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p} if p else {}, _osq(i, 0))) + "\n"
+                            for i, (p, _) in enumerate(_npar)), encoding="utf-8")
+    _nsh, _, _nin, _nout, _ = map_data.ownership(_npf, [(False, [0]), (False, [1]), (False, [2])], _nt, _npar)
+    _nl = [json.loads(x) for x in _nsh.read_text(encoding="utf-8").splitlines() if x.strip()]
+    shutil.rmtree(_nt, ignore_errors=True)
+    _no = [f["properties"]["o"] for f in _nl]
+    check(len(_nl) == 3 and _nout == 3 and _nin == 3 and sum(1 for v in _no if v < 0) == 1 and _no[1] < 0 and len(set(map(abs, _no))) == 3,
+          f"map_data.ownership: a parcel with no ID gets one negative-numbered shape (own-line skips it, a tap outlines it): {_no}")
+    _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
+    check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|WISCONSIN|CHURCH|NOT AVAILABLE|053F0[3-7]|053P|DEEDED|STATE FOREST", _otxt),
+          "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
+          "disagreeing parcel ID on a label point")
+    check(_oline.startswith("15 parcels -> 13 ownership shapes") and "5 public parcels merged by land class (2 classes" in _oline and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
+          and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
+    _lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
+    check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
+    # MB-L1 (owner Dec 2: an owner label showed twice, one copy on a neighbor's property line): a sliver piece of a merge group
+    # (a tax-roll strip ~1 m wide) gets no label; the group's deepest piece always does; a real second piece with room does.
+    _rect = lambda x, y, w, h: [[[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]]]
+    _big, _sliv = _rect(-91.07, 44.47, .006, .004), _rect(-91.07, 44.474, .006, .00001)   # ~480 x 440 m; ~480 x 1 m on its top
+    _far, _thin = _rect(-91.05, 44.47, .003, .003), _rect(-91.04, 44.47, .006, .0002)        # ~240 m square; ~22 m wide strip
+    _gl = map_data.group_labels([[_sliv], [_big]])
+    check(len(_gl) == 1 and _gl[0][0] == 1 and -91.07 + .001 < _gl[0][1][0] < -91.064 - .001 and 44.471 < _gl[0][1][1] < 44.473,
+          f"map_data.group_labels: a sliver piece gets no owner label, the main piece one near its center: {_gl}")
+    _gl = map_data.group_labels([[_sliv, _big], [_far], [_sliv]])
+    check([k for k, _ in _gl] == [0, 1] and 44.471 < _gl[0][1][1] < 44.473,f"map_data.group_labels: one label per roomy piece (multi-part shape: in its deep part), none on slivers: {_gl}")
+    check([k for k, _ in map_data.group_labels([[_thin], [_sliv]])] == [0] and map_data.group_labels([[_sliv]]) == []
+          and map_data.label_spot(_thin[:])[1] < map_data.LABEL_MIN_M <= map_data.label_spot(_far)[1],
+          "map_data.group_labels: a narrow-but-real only piece is still labelled; a group that is only a sliver gets no label")
+    for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape"),
+                       ({"o": 1, "c": "state"}, "a class on a shape")):
+        _f = _otmp / "bad.geojson"
+        _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
+        try:
+            map_data.verify_own_file(_f, _opt, 99, {"053F01"})
+            check(False, f"map_data.verify_own_file: must fail on {_why}")
+        except map_data.Fail:
+            pass
+    _f = _otmp / "badpt.geojson"
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03"}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
+    try:
+        map_data.verify_own_file(_osh, _f, 99, {"053F01", "053F02", "053F08"})
+        check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
+    except map_data.Fail:
+        pass
+    for _bad, _why in (({"c": "state", "f": "053"}, "a public point without a public group"),
+                       ({"c": "exempt", "f": "053"}, "an exempt point"), ({"c": "state", "f": "081"}, "another county's public point"),
+                       ({"c": "state", "f": "053", "p": "053P1"}, "a parcel ID on a public point"),
+                       ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN"}, "a name on a public point")):
+        _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+        try:
+            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")} if _why != "a public point without a public group" else set())
+            check(False, f"map_data.verify_own_file: must fail on {_why}")
+        except map_data.Fail:
+            pass
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053"}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
+    # PL2: label grid points: only {c, f, g} of a public group, exactly on a lattice node with its own level, each node once
+    # per group (they're not bounded by the shape count: one big forest has many).
+    _gp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
+    _gok = [_gp({"c": "state", "f": "053", "g": map_data.grid_level(i, 14)}, map_data.grid_node(i, 14)) for i in range(1, 40)]
+    _f.write_text("".join(_gok))
+    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
+          "map_data.verify_own_file: public label grid points pass, more of them than shapes")
+    _f.write_text(_gp({"c": "county", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)))
+    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053"), ("county", "053")})[1] == 2,
+          "map_data.verify_own_file: two public groups may share a lattice node")
+    for _bad, _why in ((_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(4, 12)), "a wrong grid level"),
+                       (_gp({"c": "state", "f": "053", "g": True}, map_data.grid_node(1, 13)), "a boolean grid level"),
+                       (_gp({"c": "state", "f": "053", "g": 0}, [map_data.grid_node(1, 13)[0] + 1e-4, map_data.grid_node(1, 13)[1]]),
+                        "a grid point off the lattice"),
+                       (_gok[0] * 2, "a lattice node twice"),
+                       (_gp({"c": "state", "f": "081", "g": 0}, map_data.grid_node(1, 13)), "another county's grid point"),
+                       (_gp({"c": "exempt", "f": "053", "g": 0}, map_data.grid_node(1, 13)), "an exempt grid point"),
+                       (_gp({"p": "053F01", "g": 0}, map_data.grid_node(1, 13)), "a grid level on an owner point"),
+                       (_gp({"c": "state", "f": "053", "g": 0, "p": "053P1"}, map_data.grid_node(1, 13)), "a parcel ID on a grid point")):
+        _f.write_text(_bad)
+        try:
+            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            check(False, f"map_data.verify_own_file: must fail on {_why}")
+        except map_data.Fail:
+            pass
+    check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
+    # PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
+    # shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
+    _PUBX = [map_data.Fail("ogr2ogr failed (exit 1)")]
+    _PUBT = []
+
+
+    def _pub_fail_run(cmd, quiet=False, timeout=None):
+        if "-pub" in cmd[-1]:
+            _PUBT.append(timeout)
+            raise _PUBX[0]
+        check(timeout is None, "map_data.ownership: the owner-name union keeps no time limit (as before)")
+        _box_run(cmd)
+
+
+    def _pub_fail(exc):
+        """build_own with the public union raising exc: (shapes, points, log line, say lines, stdout, nums) or the error."""
+        _PUBX[0], said, nums, out = exc, [], {}, io.StringIO()
+        saved, map_data.run = map_data.run, _pub_fail_run
+        lt = Path(_tf.mkdtemp())
+        try:
+            with contextlib.redirect_stdout(out):
+                sh, pt, line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, lt, nums=nums, fips="053", say=said.append)
+            return ([json.loads(x) for x in sh.read_text(encoding="utf-8").splitlines() if x.strip()],
+                    [json.loads(x)["properties"] for x in pt.read_text(encoding="utf-8").splitlines() if x.strip()],
+                    line, said, out.getvalue(), nums)
+        except Exception as e:
+            return e
+        finally:
+            map_data.run = saved
+            shutil.rmtree(lt, ignore_errors=True)
+
+
+    for _exc in (map_data.Fail("ogr2ogr failed (exit 1)"), map_data.Fail("ogr2ogr timed out after 1200 s"), OSError("disk"),
+                 ValueError("bad json")):
+        _PUBT.clear()
+        _r = _pub_fail(_exc)
+        _ok = not isinstance(_r, Exception)
+        check(_ok and len(_r[0]) == 14 and _r[1] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
+              and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
+              and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
+              and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
+              f"map_data.ownership: a failed / timed-out public union ({type(_exc).__name__}) leaves only public land unmerged "
+              f"and unlabelled, counted (publoose), warned through say, with the time limit passed: "
+              f"{_r if not _ok else (len(_r[0]), _r[1], _r[2][:160], _r[3], _r[4][:80], _r[5].get('publoose'), _PUBT)}")
+    _r = _pub_fail(RuntimeError("unexpected"))
+    check(isinstance(_r, RuntimeError), f"map_data.ownership: an unexpected error in the public union fails the layer (tax lines): {_r}")
+    _r = _pub_fail(map_data.Fail("x"))
+    _pl = io.StringIO()
+    with contextlib.redirect_stdout(_pl):
+        map_data.print_lines([{"lines": [{"k": "own", **_r[5]}]}, {"lines": [{"k": "own", **_r[5]}]}])
+    check(map_data.line_ok({"k": "own", **_r[5]}) and "::warning::ownership lines: 10 public parcels left unmerged" in _pl.getvalue()
+          and "10 public parcels left unmerged this build" in _pl.getvalue(),
+          f"map_data.print_lines: the public-unmerged count is carried and totalled, with a warning: {_pl.getvalue()[:300]}")
+    _pl = io.StringIO()
+    with contextlib.redirect_stdout(_pl):
+        map_data.print_lines([{"lines": [{"k": "own", **dict(_r[5], publoose=0)}]}])
+    check("::warning::" not in _pl.getvalue() and "left unmerged" not in _pl.getvalue(),
+          "map_data.print_lines: no unmerged warning when every public union worked")
+    try:
+        map_data.run([sys.executable, "-c", "import time; time.sleep(10)"], timeout=0.5)
+        check(False, "map_data.run: a run past its time limit must raise Fail")
+    except map_data.Fail as e:
+        check("timed out" in str(e), f"map_data.run: a run past its time limit raises Fail: {e}")
+    check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
+          and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
+          "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
+    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",\n\s+f"-Z', _mdsrc) is not None,
+          "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f / g (-y), nothing else")
+    # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
+    for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
+        _dl = io.StringIO()
+        with contextlib.redirect_stdout(_dl):
+            _saved_run, map_data.run = map_data.run, _run
+            try:
+                _dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp, fips="053")
+            finally:
+                map_data.run = _saved_run
+        check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
+              and (_want == "fail" or "ownership dry run: PASS. 15 parcels -> 13 ownership shapes" in _dl.getvalue()),
+              f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
+        check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
+
+    # PL2 review: the label grid is isolated like the public union. A public_grid error (or too many points) skips that
+    # group's grid only, with one warning and the removal-free count gridfail; a bad point is dropped by grid_ok (counted);
+    # owner shapes, owner labels and pole labels still ship; an unexpected error still fails the layer (tax lines).
+    _real_grid = map_data.public_grid
+
+
+    def _grid_run(fake):
+        """build_own on the fixture with public_grid replaced: (point properties, log line, say lines, nums) or the error."""
+        said, nums, out = [], {}, io.StringIO()
+        saved, map_data.run, map_data.public_grid = map_data.run, _box_run, fake
+        lt = Path(_tf.mkdtemp())
+        try:
+            with contextlib.redirect_stdout(out):
+                _, pt, line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, lt, nums=nums, fips="053", say=said.append)
+            return [json.loads(x)["properties"] for x in pt.read_text(encoding="utf-8").splitlines() if x.strip()], line, said, nums
+        except Exception as e:
+            return e
+        finally:
+            map_data.run, map_data.public_grid = saved, _real_grid
+            shutil.rmtree(lt, ignore_errors=True)
+
+
+    def _grid_raise(exc):
+        def f(*a):
+            raise exc
+        return f
+
+
+    for _exc in (ZeroDivisionError("x"), IndexError("x"), ValueError("x"), TypeError("x")):
+        _r = _grid_run(_grid_raise(_exc))
+        _ok = not isinstance(_r, Exception)
+        check(_ok and sorted(q.get("p", "~") for q in _r[0]) == ["053F01", "053F01", "~", "~", "~", "~"]
+              and not any("g" in q for q in _r[0]) and _r[3].get("gridfail") == 2 and _r[3].get("pubgrid") == 0
+              and len(_r[2]) == 1 and "label grid: 2 land groups skipped" in _r[2][0] and type(_exc).__name__ in _r[2][0]
+              and "2 public label grid groups / points skipped" in _r[1] and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[1] + _r[2][0]),
+              f"map_data.ownership: a {type(_exc).__name__} in public_grid skips only the grid (owner + pole labels ship, "
+              f"warned once, counted): {_r if not _ok else (_r[0], _r[1][-120:], _r[2], _r[3].get('gridfail'))}")
+    _r = _grid_run(_grid_raise(RuntimeError("unexpected")))
+    check(isinstance(_r, RuntimeError), f"map_data.ownership: an unexpected public_grid error fails the layer (tax lines): {_r}")
+    _saved_max, map_data.PUB_GRID_MAX = map_data.PUB_GRID_MAX, 20
+    try:
+        _r = _grid_run(_real_grid)
+    finally:
+        map_data.PUB_GRID_MAX = _saved_max
+    check(not isinstance(_r, Exception) and sum("g" in q for q in _r[0]) == 16 and _r[3].get("gridfail") == 1,
+          f"map_data.ownership: a group over PUB_GRID_MAX grid points is skipped (the other keeps its grid): "
+          f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'))}")
+
+
+    def _grid_bad(shapes, poles):
+        good = _real_grid(shapes, poles)
+        n = map_data.on_grid(good[0][0])
+        return good + [(good[0][0], good[0][1]), (map_data.grid_node(n[0] + 1, n[1]), 9), (map_data.grid_node(-400, -400), 0),
+                       ([good[0][0][0] + 1e-4, good[0][0][1]], 0), (good[1][0], True)]
+
+
+    _r = _grid_run(_grid_bad)
+    check(not isinstance(_r, Exception) and sum("g" in q for q in _r[0]) == 44 and _r[3].get("gridfail") == 10
+          and _r[3].get("pubgrid") == 44 and len(_r[2]) == 1 and "10 points dropped" in _r[2][0],
+          f"map_data.ownership: grid points that fail grid_ok (repeat, wrong level, outside the group, off the lattice, "
+          f"boolean level) are dropped and counted, the rest ship: "
+          f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'), _r[2])}")
+    _pl = io.StringIO()
+    with contextlib.redirect_stdout(_pl):
+        map_data.print_lines([{"lines": [{"k": "own", **_r[3]}]}, {"lines": [{"k": "own", **_r[3]}]}])
+    check(map_data.line_ok({"k": "own", **_r[3]}) and "::warning::ownership lines: 20 public land label grid groups / points skipped" in _pl.getvalue(),
+          f"map_data.print_lines: gridfail is carried and totalled, with a warning: {_pl.getvalue()[-300:]}")
+    _f = _otmp / "capgrid.geojson"
+    _f.write_text("".join(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "g": map_data.grid_level(i, 14)},
+                                      "geometry": {"type": "Point", "coordinates": map_data.grid_node(i, 14)}}) + "\n" for i in range(1, 8)))
+    _saved_max, map_data.PUB_GRID_MAX = map_data.PUB_GRID_MAX, 6
+    try:
+        map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})
+        check(False, "map_data.verify_own_file: must fail on more grid points per group than PUB_GRID_MAX")
+    except map_data.Fail:
+        pass
+    finally:
+        map_data.PUB_GRID_MAX = _saved_max
+finally:
+    map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT = _GRID_REAL
 import math, time  # noqa: E402
 # PL2 on the real lattice (~500 m) and real-size shapes near Jackson County's forests (QA PL1 O1: inside a big merged
 # forest at z14-15 no owner label was in view). A 10 x 8 km block with a 2 km hole and a 300 m wide strip.
@@ -2596,7 +2677,7 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
   t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
-  t('only text props',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
+  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r'&&[0,1,2].includes(f.properties.r)));
   t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
   const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
@@ -2705,7 +2786,14 @@ const G=[pt({c:'cfl',f:'053'},-90.70,44.30)];for(let i=0;i<8;i++)G.push(pt({c:'c
 const at=z=>ownLabels(G,null,null,z,pubLabel).features.length;
 t('grid points by zoom ('+[15,14,13.5,13,12.5].map(at)+')',at(15)===9&&at(14)===9&&at(13.5)===5&&at(13)===5&&at(12.5)===3);
 const B=[-91,44.2,-90.3,44.4];t('with the map cells too',ownLabels(G,null,B,15,pubLabel).features.length===9&&ownLabels(G,null,B,12.5,pubLabel).features.length===3);
+// PL2 review: owner names are placed before public labels (r 0 / 1 pole / 2 grid: own-label's symbol-sort-key and the feature order), so a public label never wins the collision pass over the owner label next door.
+NAMES.set('053',{'053000000011':['DOE JANE']});const O=ownLabels([...G,pt({p:'053000000011'},-90.701,44.301)],nameOf,null,15,pubLabel).features;
+t('owner names placed first ('+O.map(f=>f.properties.r)+')',O[0].properties.t==='DOE JANE'&&O[0].properties.r===0&&O.every((f,i)=>!i||O[i-1].properties.r<=f.properties.r)
+  &&O.filter(f=>f.properties.r===1).length===1&&O.filter(f=>f.properties.r===2).length===8);
 console.log(JSON.stringify(r));""")
+    _ol = mp_src[mp_src.index("{id:'own-label',"):][:900]
+    check("'symbol-sort-key':['get','r']" in _ol,
+          "map page: own-label places by the sort key r (owner names before public labels)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
     for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False)):   # the mutant (filter dropped) must fail
@@ -6179,7 +6267,7 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   ASKED=[];namesInView();await settle();
   t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
   t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO & TEST SECOND OWNER']));
-  t('labels text only',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
+  t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r'&&[0,1,2].includes(f.properties.r)));
   ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
   ASKED=[];Z=13.2;namesInView();t('label answers reused at 13.2',ASKED.length===0);Z=14;
   // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.

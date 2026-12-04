@@ -415,7 +415,7 @@ function style(){
       // Owner labels (only while names are live): small uppercase text with a halo, collisions dropped (text-allow-overlap
       // off), below the town names. Text only through a text field (no HTML).
       ...(OWN?[{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':['interpolate',['linear'],['zoom'],OWNZ,10,16,12],
-        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.04,'text-max-width':8,'text-padding':6,'text-allow-overlap':false,'text-ignore-placement':false},paint:{...txt,'text-halo-width':1.8}}]:[]),
+        'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.04,'text-max-width':8,'text-padding':6,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','r']},paint:{...txt,'text-halo-width':1.8}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
 }
@@ -729,6 +729,8 @@ function ownTile(e){const z=map.getZoom(),t=e&&e.sourceId==='own'&&e.tile&&e.til
 // (MB-L1; the build puts two labelled pieces of one owner >= 30 m apart, LABEL_MIN_M in map_data.py).
 // box: [w, s, e, n]; z: the grid's zoom. With z, one label per lblCell, only from cells wholly inside box; without, every point.
 const LBLD=2e-4;
+// Placement order (PL2 review): r = 0 owner names, 1 public pole labels, 2 public grid labels; own-label's symbol-sort-key
+// places lower r first (and the features are sorted the same way), so a public label never hides the owner label next door.
 // Public land label grid (PL2): besides its pole label a big public shape has points on a lattice fixed to the map
 // (~500 m; g = 0..2: also on the 1 / 2 km lattice, public_grid in map_data.py). Only g >= lblGrid(z) are drawn (z = the
 // half-step zoom refreshLabels passes), so they stay ~145-290 px apart from z12.5 up (a 390 px wide phone always has a
@@ -736,7 +738,7 @@ const LBLD=2e-4;
 // jump while panning. Without a zoom, all.
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
 function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map();if(!look&&!pub)return {type:'FeatureCollection',features:out};
-  const add=(n,x,y)=>out.push({type:'Feature',properties:{t:n.map(String).join(' & ')},geometry:{type:'Point',coordinates:[x,y]}});
+  const add=(n,x,y,r)=>out.push({type:'Feature',properties:{t:n.map(String).join(' & '),r},geometry:{type:'Point',coordinates:[x,y]}});
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
@@ -745,10 +747,10 @@ function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map
     if(q.g!=null&&!(q.g>=lblGrid(z)))continue;
     const s=seen.get(p);if(s&&s.some(q=>Math.abs(q[0]-x)<LBLD&&Math.abs(q[1]-y)<LBLD))continue;
     const n=q.p?look&&look(p):pub&&pub(q.c,q.f);if(!n)continue;if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
-    if(!c){add(n,x,y);continue}
-    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||p<o.p)win.set(k,{p,n,x,y})}
-  for(const o of win.values())add(o.n,o.x,o.y);
-  return {type:'FeatureCollection',features:out}}
+    const r=q.p?0:q.g!=null?2:1;if(!c){add(n,x,y,r);continue}
+    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||p<o.p)win.set(k,{p,n,x,y,r})}
+  for(const o of win.values())add(o.n,o.x,o.y,o.r);
+  out.sort((a,b)=>a.properties.r-b.properties.r);return {type:'FeatureCollection',features:out}}
 // A public shape's label text (PL1), or null: only for a county whose names (and so own file) the manifest lists.
 function pubLabel(c,f){if((NAPI.on&&NAPI.off)||!OWNF.has(f))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&x.names),
   t=pc&&PUBLIC_LBL.includes(c)?publicOwner(c,pc.name):'';return t?[t]:null}

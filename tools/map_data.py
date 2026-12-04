@@ -371,6 +371,8 @@ PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 200
 PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
+PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
+PUB_GRID_ERRORS = (ArithmeticError, LookupError, ValueError, TypeError)   # skip one group's grid, never the layer
 PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
 
 
@@ -557,7 +559,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: public land not merged this build ({where(e)}); its tax parcels are drawn as they are")
     if stats is not None:
         stats["publoose"] = sum(len(pub[g]) for g in loose)
-    dst, pts, o, n_pt, n_grid = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0
+    dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
@@ -581,13 +583,29 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
                         lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad))
                 if pk:   # PL2: a public shape's label grid (public groups only; never in lbls)
-                    for pt, g in public_grid(polys, [s[1] for s in spots]):
+                    # Isolated like the public union: a failure skips this group's grid only (owner shapes, owner labels and
+                    # the pole labels still ship), and every point is checked before it's written (grid_ok); a bad one is
+                    # dropped and counted, so a grid bug can't cost the whole ownership layer at verify_own_file.
+                    try:
+                        cand = public_grid(polys, [s[1] for s in spots])
+                        if len(cand) > PUB_GRID_MAX:
+                            raise ValueError("too many grid points")
+                        ok = grid_ok(polys, cand)
+                    except PUB_GRID_ERRORS as e:
+                        cand, ok = [], []
+                        grid_fail.append(where(e))
+                    n_drop += len(cand) - len(ok)
+                    for pt, g in ok:
                         fp.write(json.dumps(feature("ownpt", dict(props, g=g), {"type": "Point", "coordinates": pt}),
                                             separators=(",", ":")) + "\n")
                         n_pt += 1
                         n_grid += 1
+    if grid_fail or n_drop:
+        say(f"::warning::ownership: public land label grid: {len(grid_fail)} land groups skipped"
+            + (f" ({grid_fail[0]})" if grid_fail else "") + f", {n_drop} points dropped by the check this build; "
+            "their pole labels still show")
     if stats is not None:
-        stats["pubgrid"] = n_grid
+        stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m is True for i in ix},
@@ -784,6 +802,32 @@ def public_grid(shapes, poles):
     return out
 
 
+def grid_ok(shapes, cand):
+    """Pure (PL2): the grid points of one public group that pass the checks verify_own_file applies (exactly on a lattice
+    node, g an int of that node's level, each node once) plus: inside one of the group's own shapes and at least
+    PUB_GRID_MIN_M / 4 off its edges (a separate, coarser look than public_grid's). Returns the passing [(point, g)]."""
+    seen, good = set(), []
+    for pt, g in cand:
+        node = on_grid(pt)
+        if node is None or type(g) is not int or not 0 <= g <= PUB_GRID_LEVELS or grid_level(*node) != g or node in seen:
+            continue
+        seen.add(node)
+        good.append((node, pt, g))
+    inside = set()
+    for polys in shapes:
+        for poly in polys:
+            if not poly or len(poly[0]) < 4:
+                continue
+            xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
+            kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+            near = {(pt[0] * kx, pt[1] * ky): node for node, pt, _ in good if node not in inside
+                    and min(xs) <= pt[0] <= max(xs) and min(ys) <= pt[1] <= max(ys)}
+            if near:
+                proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
+                inside.update(near[q] for q in _deep_nodes(proj, list(near), PUB_GRID_MIN_M / 4))
+    return [(pt, g) for node, pt, g in good if node in inside]
+
+
 def verify_own_file(path, pts, n_parcels, labelable, public=()):
     """The ownership tile inputs carry no names: shapes only geometry and a unique shape number o, never more shapes than
     parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
@@ -800,7 +844,7 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             os_.append(p["o"])
     if len(set(os_)) != len(os_) or len(os_) > n_parcels:
         raise Fail("ownership check: shape numbers repeat, or more shapes than parcels")
-    n_pt, grid = 0, set()
+    n_pt, grid, per = 0, set(), {}
     for line in pts.read_text(encoding="utf-8").splitlines():
         if line.strip():
             ft = json.loads(line)
@@ -813,6 +857,9 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
                         or (p["c"], p["f"]) + node in grid):
                     raise Fail("ownership check: a public label grid point isn't on its own lattice node, once")
                 grid.add((p["c"], p["f"]) + node)
+                per[(p["c"], p["f"])] = per.get((p["c"], p["f"]), 0) + 1
+                if per[(p["c"], p["f"])] > PUB_GRID_MAX:
+                    raise Fail("ownership check: more public label grid points than any county could hold")
                 continue
             ok = isinstance(p, dict) and ((set(p) == {"p"} and p["p"] in labelable)
                                           or (set(p) == {"c", "f"} and isinstance(p["c"], str) and isinstance(p["f"], str)
@@ -826,12 +873,13 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     return len(os_), n_pt + len(grid)
 
 
-def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0):
+def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
     """The ownership layer's counts (summed over counties when several are built: see finish()). All removal-free:
     publoose (public parcels left unmerged when their union failed) and pubgrid (public land label grid points, PL2) come
-    from the tax-roll class and the public shapes only."""
+    from the tax-roll class and the public shapes only, as does gridfail (public groups whose grid was skipped plus grid
+    points dropped by grid_ok)."""
     return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"], "publoose": publoose,
-            "pubgrid": pubgrid,
+            "pubgrid": pubgrid, "gridfail": gridfail,
             "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
 
 
@@ -840,13 +888,14 @@ def own_line(d):
             f"{d['points']} label points ({d.get('pubgrid', 0)} on public land's label grid); {d.get('pub', 0) - d.get('publoose', 0)} public parcels merged by land class "
             f"({d.get('pubmulti', 0)} classes with several)"
             + (f", {d['publoose']} public parcels left unmerged this build" if d.get("publoose") else "")
+            + (f", {d['gridfail']} public label grid groups / points skipped this build" if d.get("gridfail") else "")
             + f"; never merged or labelled by rule: {d['private']} private "
             f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
-def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0):
+def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
     """The count-only log line for the ownership layer (live builds and the names dry run)."""
-    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid))
+    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail))
 
 
 def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print):
@@ -859,8 +908,8 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
     ost = {}
     f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say)
     if nums is not None:
-        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0)))
-    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0))
+        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0)))
+    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0))
 
 
 # ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
@@ -2145,6 +2194,9 @@ def print_lines(results, all_pass=False):
         if tot["own"].get("publoose"):
             print(f"::warning::ownership lines: {tot['own']['publoose']} public parcels left unmerged this build "
                   f"(their union failed or timed out); they show as tax parcels until the next build")
+        if tot["own"].get("gridfail"):
+            print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
+                  f"build; those public shapes show only their pole labels until the next build")
     for k in ("own-dry", "dry"):
         if k in tot and not all_pass:
             print(f"{'ownership' if k == 'own-dry' else 'names'} dry run: PASS in {counties(tot[k]['counties'])}; "
