@@ -5602,6 +5602,13 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // Removing a county's saved map removes its areas.
   await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await secDropCounty({fips:'053',bbox:[-91.2,44.04,-90.27,44.62]});
   t('county removed: areas deleted',SECST.size===0);
+  // Review fixes: saving an area keeps lookups and label tiles; a 400 doesn't pause lookups; an empty-names neighbor
+  // area survives another county's removal; "Use my location" text.
+  await napiSetup(man(),'db');await napiTap(TWO,T0.la,T0.lo);NAPI.l.set('14/1/1',Date.now());await secSave(2,C(ctr(2000,2900)).la,C(ctr(2000,2900)).lo);
+  t('area save keeps answers',NAPI.t.has(TWO)&&NAPI.l.has('14/1/1'));
+  OVR['p/2028/2968/05300000000300']={status:400,body:{err:'bad-request'}};await napiTap('05300000000300',T0.la,T0.lo);
+  t('400 not busy',NAPI.down!=='busy');
+  NAPI.mine=true;t('location text',ownerOf('05300000000301')==='Tap the parcel on the map to look up its owner name');NAPI.mine=false;
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
 
@@ -5625,13 +5632,13 @@ NA5_MUTANTS = [
     ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
     ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
-    ("saved area used online only when current", "(!NAPI.fresh||NAPI.ok.has(s.sec)||(NAPI.run!==''&&s.run===NAPI.run))", "true"),
+    ("saved area used online only when current", "(!NAPI.fresh||NAPI.ok.has(s.sec)||secCurrent(s))", "true"),
     ("refused token deletes", "if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}", ""),
     ("names-off manifest deletes areas", "if(!s||!NAPI.on||!NAPI.fips.size||", "if(!s||"),
     ("areas expire at open", "||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys", "||Object.keys"),
     ("areas expire in memory", "for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}", ""),
     ("bundle keeps only counties with names", "if(v&&napiAsk(p))names[p]=v}", "if(v)names[p]=v}"),
-    ("county removal deletes its areas", "if(Object.keys(s.names).some(p=>fipsOf(p)===c.fips)||(c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
+    ("county removal deletes its areas", "if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
     ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
     ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at})", "NAPI.t.set(p,{n:n[p],at})"),
 ]
@@ -5651,10 +5658,13 @@ def check_na5():
           and "never show names more than 30 days old" in pv and "we send its parcel number and the map square it’s in" in pv,
           "NA5: privacy.html covers both owner-name paths (whole county files and lookups), the per-network counts, saved map "
           "areas (14 days) and the lookup host")
-    check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number may be sent to this site to look up its owner name" in mp_src,
-          "NA5: the map's fine print says a tapped parcel's number may be sent to look up its owner name")
-    check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection'};" in mp_src
-          and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
+          and "landAt(lat,lng,why==='your location');" in mp_src and "NAPI.mine=!!mine;if(NAPI.on&&!mine)await napiTap(" in mp_src
+          and "r.onblocked=()=>no(new Error('blocked'))" in mp_src and "r.result.onversionchange=()=>r.result.close()" in mp_src,
+          "NA5: the map's fine print says a tapped parcel's number and the view may be sent; Use my location is never looked up; "
+          "the IndexedDB v2 upgrade can't hang behind an old tab")
+    check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};" in mp_src
+          and "if(NAPI.on&&!mine)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
           and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(")
           and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>!NAPI.on&&" in mp_src
           and "function ensureNames(fips){if(NAPI.on)return Promise.resolve();" in mp_src
