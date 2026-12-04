@@ -503,7 +503,7 @@ jobs:
       # switch only while NAMES_API_CLIENT is exactly "true" (decided there, not here: GitHub's == ignores case) and names
       # are live, a county keeps names and the staged plan holds every such county; else it removes it. If-Match, only over
       # this run's manifest. Unset variable: these steps skip (the publish's carry_api already drops any switch with no
-      # read; only a run with no map data reads the live manifest once to remove a switch, drop_live_api). Before names-publish flips control: the page tolerates the minute or two where the
+      # read; only a run with no map data reads the live manifest (up to 3 tries) to remove a switch, drop_live_api). Before names-publish flips control: the page tolerates the minute or two where the
       # switch names a run control doesn't serve yet (see point_names_api in mapdata_s3.py). A failure (a failed role
       # assume included) is reported by map-alert. First, still on the names role, read control.json (words only): the
       # pointer never turns the switch on unless control is live and serves this run or an older one (off / missing ->
