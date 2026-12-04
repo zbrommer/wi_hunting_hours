@@ -994,6 +994,9 @@ $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Ente
 $('loc').addEventListener('click',()=>{if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
   $('panel').innerHTML='<p>Finding your location…</p>';
   navigator.geolocation.getCurrentPosition(g=>{const {latitude:lat,longitude:lng}=g.coords;
+    // Recorded before the map moves: it can settle (idle -> owner-label requests) before show() gets here, and the label
+    // tile holding the user's own position is never asked, not even the first time.
+    NAPI.gps=[lng,lat];
     if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location')},
     ()=>{$('panel').innerHTML='<p>Couldn’t get your location. Check that location is allowed for this site.</p>'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
 
