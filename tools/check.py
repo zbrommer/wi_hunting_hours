@@ -5478,6 +5478,7 @@ check_na4()
 # the 14-day sections, a removed parcel and a <script> name. Then every privacy rule is removed once (a mutant) and the
 # same test must fail.
 def _na5_js(src, contract):
+    shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     a = src.index("const REMOVAL_EMAIL=")
     b = src.index("function dnrCard(")
     pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
@@ -5486,7 +5487,9 @@ def _na5_js(src, contract):
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
     return ("const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
-            + pick + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
+            + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
+            + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
+            + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
 const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({result:[...st.values()].map(v=>JSON.parse(JSON.stringify(v)))}),
@@ -5496,6 +5499,9 @@ let CLEARFAIL=false;const LS=new Map();globalThis.localStorage={getItem:k=>LS.ha
 let PUTFAIL=false,GETFAIL=false,DELFAIL=false,PUTHOOK=null,WARN=[];console.warn=m=>WARN.push(m);
 const tx=mk(STORE),stx0=mk(SECST),stx=async(db,mode,fn)=>{let hook=null;const r=await stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()},getAll:()=>{if(GETFAIL)throw new Error('getAll');return q.getAll()},delete:k=>{if(DELFAIL)throw new Error('delete');return q.delete(k)},put:v=>{if(PUTFAIL)throw new Error('put');hook=PUTHOOK;PUTHOOK=null;return q.put(v)}}));if(hook)await hook();return r};
 const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
+// QA NA6 B1 helpers: HOLD / HOLDP keep label / tap requests open until released (HELD), INF / MAXINF count them in
+// flight, SEQ[path] = answers given in turn, LBL429 = every label tile refused.
+let HOLD=false,HOLDP=false,HELD=[],LBL429=false;const INF={l:0,p:0},MAXINF={l:0,p:0},SEQ={};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
 let MANRESP=null;
 globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')throw new TypeError('Failed to fetch');const st=typeof MANRESP==='number'?MANRESP:200,tx_=MANRESP==='junk'?'{nope':typeof MANRESP==='object'&&MANRESP?JSON.stringify(MANRESP):'{}';return {ok:st>=200&&st<300,status:st,text:async()=>{if(MANRESP==='bodyfail'){const e=new Error('aborted');e.name='AbortError';throw e}return tx_}}}
@@ -5503,8 +5509,14 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   if(MODE==='net')throw new TypeError('Failed to fetch');
   const ans=MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
     OVR[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{}}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
-  return {status:ans.status,json:async()=>JSON.parse(JSON.stringify(ans.body))}};
-const settle=()=>new Promise(k=>setTimeout(k,220));
+  const fin=SEQ[path]&&SEQ[path].length?SEQ[path].shift():LBL429&&path[0]==='l'?{status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}}:ans;
+  const res={status:fin.status,json:async()=>JSON.parse(JSON.stringify(fin.body))},w=path[0];
+  if((HOLD&&w==='l')||(HOLDP&&w==='p')){INF[w]++;MAXINF[w]=Math.max(MAXINF[w],INF[w]);return new Promise(k=>HELD.push({path,go:()=>{INF[w]--;k(res)}}))}
+  return res};
+const settle=()=>new Promise(k=>setTimeout(k,220)),tick=()=>new Promise(k=>setTimeout(k,5));
+const nl=()=>ASKED.filter(u=>u.startsWith(ROOT+'l/')).length;
+const rel=w=>HELD.splice(HELD.findIndex(h=>h.path[0]===w),1)[0].go();
+const drain=async()=>{for(let i=0;i<200&&HELD.length;i++){HELD.shift().go();await tick()}await tick()};
 const ctr=(x,y)=>[tLat(y+.5,13),tLon(x+.5,13)];
 const ONE='05399990000001',TWO='05399990000002',THREE='05399990000003',GONE='05399990000099',LIVE125='12599990000007',FIVE='08199990000005';
 const C=([la,lo])=>({la,lo});const T0=C(ctr(2028,2968)),T2=C(ctr(2030,2968));
@@ -5560,12 +5572,13 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // Labels: z14 tiles in view over counties with names, names only from the answers (never county 125), text only.
   // A label answer naming a parcel of a county without names, or a malformed value, is never shown.
   OVR['l/14/4056/5936']={status:200,body:{n:{...TABLE['l/14/4056/5936'].body.n,[LIVE125]:['TEST COUNTY NOT LIVE'],'05399990000009':[1]}}};
-  map=MAP;OWN='own';ASKED=[];Z=14;namesInView();await settle();
+  map=MAP;OWN='own';ASKED=[];Z=14;namesInView();await settle();t('a 429 pauses labels for a minute',ASKED.length===0);NAPI.busyAt=0;
+  ASKED=[];namesInView();await settle();
   t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
   t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO & TEST SECOND OWNER']));
   t('labels text only',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
   ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
-  ASKED=[];Z=13.2;namesInView();t('no labels asked below OWNZ - .5',ASKED.length===0);Z=14;
+  ASKED=[];Z=13.2;namesInView();t('label answers reused at 13.2',ASKED.length===0);Z=14;
   // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.
   await secSave(2,T0.la,T0.lo);await napiTap(GONE,T0.la,T0.lo);t('section saved',SECST.size===1&&NAPI.t.size>0);
   NAPI.l.clear();MODE='off';namesInView();await settle();
@@ -5708,23 +5721,68 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   t('recheck: county added',NAPI.fips.has('125'));
   MAN=man({names_api:undefined});await napiSetup(MAN,'db');t('starts off',!NAPI.on);await namesApply(man());t('recheck: api turned on',NAPI.on&&NAPI.fips.has('053'));
   // The label tile holding a "Use my location" fix is never asked; the others are.
-  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=[-90.87,44.335];ASKED=[];NAPI.l.clear();namesInView();
+  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=[-90.87,44.335];ASKED=[];NAPI.l.clear();namesInView();await settle();
   t('gps tile not asked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));NAPI.gps=null;
   // "Use my location" through the real button (geolocation fake -> map move -> label requests): the fix is recorded
   // before the map moves, so a map that settles (idle -> namesInView) before show() runs never asks the user's own tile.
   await napiSetup(man(),'db');NAPI.gps=null;NAPI.l.clear();ASKED=[];Z=14;
   {let click=null,SHOWN=null;const P={};const $f=id=>P[id]||(P[id]={innerHTML:'',addEventListener:(e,f)=>{if(id==='loc'&&e==='click')click=f}});
-    const nav={geolocation:{getCurrentPosition:ok=>ok({coords:{latitude:44.335,longitude:-90.87}})}};
-    map={...MAP,jumpTo:o=>{Z=o.zoom;namesInView()}};
+    const nav={geolocation:{getCurrentPosition:ok=>ok({coords:{latitude:tLat(5936.5,14),longitude:tLon(4056.5,14)}})}};
+    // The fake map moves its view like the real one (3 x 1 z14 tiles): the user's own tile is the middle one, which a
+    // fix recorded after the move would send first (the send-time check alone wouldn't catch it).
+    const V1={...VIEW};map={...MAP,jumpTo:o=>{Z=o.zoom;const hw=.03,hh=.003;Object.assign(VIEW,{w:o.center[0]-hw,e:o.center[0]+hw,s:o.center[1]-hh,n:o.center[1]+hh});namesInView()}};
     (($,navigator,show)=>eval(LOCBTN))($f,nav,(la,ln,w)=>{SHOWN=[la,ln,w]});click();await settle();
     t('use my location: own label tile never asked',!!click&&!!SHOWN&&SHOWN[2]==='your location'&&ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
-    map=MAP;NAPI.gps=null}
+    map=MAP;NAPI.gps=null;Object.assign(VIEW,V1)}
   // One refresh run at a time.
   await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({names_api:{v:1,run:'9000000006-1'}}),'db');
   OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000006-1'}};
   ASKED=[];await Promise.all([secRefreshAll(),secRefreshAll()]);t('one refresh run',ASKED.filter(u=>u.includes('?tok=')).length===1);
   // No database (IndexedDB upgrade blocked): saving fails and says so, nothing asked.
   await napiSetup(man(),null);ASKED=[];t('no db: save fails',await secSave(2,T0.la,T0.lo)==='nodb'&&ASKED.length===0&&SECS.length===0);
+  // QA NA6 B1: at most LBL_MAX (2) label requests in flight, nearest the center first, the rest queued.
+  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=null;NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;namesInView();await tick();
+  const lq0=NAPI.lq.length;t('labels: 2 in flight, the rest queued',nl()===2&&lq0>=2&&MAXINF.l===2);
+  await drain();t('labels: all asked, never more than 2 at once',nl()===2+lq0&&MAXINF.l===2&&NAPI.lf===0&&NAPI.lq.length===0);
+  // A tap goes out at once beside the 2 in flight; no queued label starts until it's answered.
+  await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;HOLDP=true;namesInView();await tick();
+  const tq=napiTap(TWO,T0.la,T0.lo);await tick();
+  t('tap: sent at once beside 2 labels',ASKED.length===3&&ASKED[2]===ROOT+'p/2028/2968/'+TWO&&NAPI.lq.length>0);
+  rel('l');await tick();
+  t('tap: no queued label starts while a tap is pending',nl()===2);
+  rel('p');await tq;await tick();
+  t('tap: labels resume after the tap',nl()===3&&ownerOf(TWO)==='TEST OWNER TWO & TEST SECOND OWNER');
+  HOLDP=false;await drain();HOLD=false;HELD=[];
+  // A tile queued before a "Use my location" fix is dropped when its turn comes.
+  await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];HELD=[];HOLD=true;namesInView();await tick();
+  const queued=NAPI.lq.map(j=>j.k);NAPI.gps=[-90.87,44.335];await drain();HOLD=false;NAPI.gps=null;
+  t('queued gps tile never asked',queued.includes('14/4056/5936')&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
+  // A tap refused with 429 is retried once after 300-800 ms; a second 429 reads "unavailable" (no third request).
+  await napiSetup(man(),'db');const R1='05300000000400',R2='05300000000401',B429={status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}};
+  SEQ['p/2028/2968/'+R1]=[B429,{status:200,body:{n:['TEST RETRY OWNER']}}];ASKED=[];let t0=Date.now();await napiTap(R1,T0.la,T0.lo);const dt=Date.now()-t0;
+  t('429 tap retried once',ASKED.length===2&&ownerOf(R1)==='TEST RETRY OWNER'&&dt>=290&&dt<2000);
+  SEQ['p/2028/2968/'+R2]=[B429,B429,{status:200,body:{n:['TEST RETRY OWNER']}}];ASKED=[];await napiTap(R2,T0.la,T0.lo);
+  t('429 tap: no second retry',ASKED.length===2&&ownerOf(R2)==='Owner name unavailable right now');
+  // A label 429 drops the queue and pauses labels for a minute, never taps.
+  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.l.clear();ASKED=[];LBL429=true;namesInView();await settle();LBL429=false;
+  t('label 429: queue dropped',nl()===2&&NAPI.lq.length===0&&NAPI.lf===0);
+  ASKED=[];NAPI.l.clear();namesInView();await settle();t('label 429: labels paused',ASKED.length===0);
+  await napiTap(ONE,T0.la,T0.lo);t('label 429 never pauses taps',ASKED.length===1&&ownerOf(ONE)==='TEST OWNER ONE');
+  NAPI.busyAt=Date.now()-6e4-1;ASKED=[];napiAge();await settle();t('labels resume after the pause without a map move',nl()>0);
+  await napiSetup(man(),'db');const R3='05300000000402';SEQ['p/2028/2968/'+R3]=[B429,{status:200,body:{n:null}}];await napiTap(R3,T0.la,T0.lo);
+  t('a tap whose retry worked never pauses labels',NAPI.busyAt===0);
+  const R4='05300000000403';SEQ['p/2028/2968/'+R4]=[B429,{status:200,body:{n:null}}];ASKED=[];await napiTap(R4,T0.la,T0.lo,false,'',()=>false);
+  t('a 429 tap after a newer tap: not retried',ASKED.length===1);
+  const R5='05300000000404';SEQ['p/2028/2968/'+R5]=[B429,{status:200,body:{n:null}}];ASKED=[];await napiTap(R5,T0.la,T0.lo,false,'',()=>true);
+  t('a 429 tap still current: retried',ASKED.length===2);
+  // QA NA6 L1: no label request below the zoom where labels draw (OWNZ).
+  await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];Z=12.9;namesInView();await settle();t('no labels below OWNZ',ASKED.length===0);
+  Z=13;namesInView();await settle();t('labels from OWNZ',nl()>0);Z=14;
+  // QA NA6 L2: a public tax-roll class names its owner without a lookup.
+  ASKED=[];for(const c of ['state','county','fed','cfl'])await napiTap('05300000000500',T0.la,T0.lo,false,c);
+  t('public owner: no lookup',ASKED.length===0);await napiTap('05300000000500',T0.la,T0.lo,false,'mfl-open');t('other class: looked up',ASKED.length===1);
+  // QA NA6 B2: a saved area's row names a nearby town (nearest() takes degrees west).
+  t('saved area town',secTown(T0.la,T0.lo)==='Black River Falls');
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
 
@@ -5735,7 +5793,7 @@ NA5_MUTANTS = [
     ("off answers handled", "if(b&&b.off===true){await napiOff();", "if(b&&b.off===false){await napiOff();"),
     ("off deletes saved areas", "async function secClear(db){for(let i=0;i<2&&db;i++)", "async function secClear(db){return true;for(let i=0;i<2&&db;i++)"),
     ("off drops answers", "async function napiOff(){NAPI.off=true;NAPI.t.clear();", "async function napiOff(){NAPI.off=true;"),
-    ("no lookups after off", "async function napiTap(pid,lat,lng,mine){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng,mine){if(!NAPI.on||"),
+    ("no lookups after off", "async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||"),
     ("1 h memory TTL", "const NAPI_TTL=36e5,", "const NAPI_TTL=36e9,"),
     ("dropped after 10 min hidden", "function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();", "function napiResume(ms){if(ms>NAPI_HIDDEN){"),
     ("14-day saved areas", "SECTION_DAYS=14,", "SECTION_DAYS=1400,"),
@@ -5762,7 +5820,17 @@ NA5_MUTANTS = [
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
-    ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y)continue}", ""),
+    ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}", ""),
+    ("label requests capped in flight (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(!NAPI.tp&&"),
+    ("taps go ahead of queued labels (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(NAPI.lf<LBL_MAX&&"),
+    ("a 429 tap retried at most once (NA6 B1)", "if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&a.status===429&&!NAPI.off&&(!cur||cur());i++){"),
+    ("a 429 tap retried (NA6 B1)", "if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){", "if(false){"),
+    ("label 429 never pauses taps (NA6 B1)", "async function napiTap(pid,lat,lng,mine,cls,cur){", "async function napiTap(pid,lat,lng,mine,cls,cur){if(Date.now()-NAPI.busyAt<6e4)return;"),
+    ("labels resume after a pause (NA6 B1)", "else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}", "}"),
+    ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
+    ("no labels below the draw zoom (NA6 L1)", "const z=map.getZoom();if(z<OWNZ)return;", "const z=map.getZoom();if(z<OWNZ-1)return;"),
+    ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
+    ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
     ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
      "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});NAPI.gps=[lng,lat];"),
@@ -5789,7 +5857,7 @@ NA5_MUTANTS = [
     ("Use my location never sent", "  if(mine)return;\n", ""),
     ("county removal deletes its areas", "if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
     ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
-    ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at})", "NAPI.t.set(p,{n:n[p],at})"),
+    ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})", "NAPI.t.set(p,{n:n[p],at:t})"),
 ]
 
 
@@ -5808,7 +5876,7 @@ def check_na5():
           "NA5: privacy.html covers both owner-name paths (whole county files and lookups), the per-network counts, saved map "
           "areas (14 days) and the lookup host")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
-          and "landAt(lat,lng,why==='your location');" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);" in mp_src and "NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];" in mp_src
+          and "landAt(lat,lng,why==='your location');" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -5816,7 +5884,7 @@ def check_na5():
           "NA5: the map's fine print says a tapped parcel's number and the view may be sent; Use my location is never looked up; "
           "the IndexedDB v2 upgrade can't hang behind an old tab")
     check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};" in mp_src
-          and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
+          and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
           and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(")
           and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>!NAPI.on&&" in mp_src
           and "function ensureNames(fips){if(NAPI.on)return Promise.resolve();" in mp_src
