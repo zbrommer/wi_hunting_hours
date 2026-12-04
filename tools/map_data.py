@@ -1505,10 +1505,20 @@ def last_ids(url, fips, fetch=None):
         return None
 
 
+NAMES_API_RUN = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")   # a run tag (names_publish.RUN_RE)
+
+
+def names_api_ok(v):
+    """Is v exactly the names API switch the map page reads, {"v": 1, "run": "<run id>-<attempt>"}?"""
+    return isinstance(v, dict) and set(v) == {"v", "run"} and v["v"] == 1 and not isinstance(v["v"], bool) \
+        and isinstance(v["run"], str) and bool(NAMES_API_RUN.fullmatch(v["run"]))
+
+
 def names_api_strip(m):
     """In place: drop the manifest's names API switch (top-level "names_api", NA6) and any county-level one when no
-    county has a names file, and a county's own when it has none. Returns True if it removed anything. Nothing writes
-    names_api yet (NA6/NA7 do). restore() uses it; restore_county() always drops a county's marker, mapdata_s3's
+    county has a names file, and a county's own when it has none. Returns True if it removed anything. Only
+    mapdata_s3.py writes names_api (NA6: carried over by the S3 publish and set by --point-names-api, both only while the
+    NAMES_API_CLIENT variable is true). restore() uses it; restore_county() always drops a county's marker, mapdata_s3's
     scrub_manifest drops every one, and guard() refuses one without names."""
     gone = False
     for c in m.get("counties") or []:
@@ -1544,6 +1554,8 @@ def guard(out, names_ok, names_fips=None, ids_named_ok=None):
     if ("names_api" in m and (not names_ok or not has)) \
             or any(isinstance(c, dict) and "names_api" in c and (not names_ok or not c.get("names")) for c in m.get("counties") or []):
         raise Fail("dist/map/data's manifest switches the names API on without published names")
+    if "names_api" in m and not names_api_ok(m["names_api"]):
+        raise Fail("dist/map/data's manifest has a malformed names API switch")
 
 
 def names_live_any(a):

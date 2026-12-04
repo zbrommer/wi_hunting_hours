@@ -30,6 +30,8 @@ Fail closed, in this order:
 4. Never older over newer (mbC1b-2): every manifest put carries the publishing run's id as object metadata (run=); a run
    whose id is lower than the live manifest's (an old run re-run: GitHub re-runs keep the old commit and county list)
    publishes nothing and fails, after the kill-switch deletes while names are off.
+5. The names API switch (manifest names_api, NA6) is written only while NAMES_API_CLIENT and NAMES_LIVE are true: carried
+   over from the live manifest by the publish, set to this run by --point-names-api after the names stage (see below).
 Logs: counts by file kind only (never the bucket, distribution, account, a file hash or AWS error text beyond its code).
 """
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
@@ -409,7 +411,133 @@ def kill_now(remote, data, bucket, dist_id, run, pause):
         print(f"::error::map data to S3: the kill-switch deletes failed too: {e}")
 
 
-def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep):
+# ---------- The names API switch in the manifest (card NA6) ----------
+# The map page asks the names API (/api/names/v1/) instead of the names files only while the manifest has the top-level
+# switch names_api = {"v": 1, "run": "<run tag>"}. Two writers, both only while the repo variable NAMES_API_CLIENT is
+# exactly "true" (unset = off; the owner sets it at cutover NA7) AND NAMES_LIVE is true AND a county keeps its names file
+# in that manifest AND every such county is served by the names API run it names (else the page would read "Private"
+# for a county whose names file is published, e.g. one restored from its last good copy, which isn't staged):
+#   1. publish() carries the live manifest's switch over, unchanged, into this run's manifest (carry_api). This run's
+#      names aren't staged yet, and control still serves the run the live switch names. Without it every weekly publish
+#      would turn the switch off for the minutes until step 2, and a map opened then deletes its saved areas.
+#   2. point_names_api() (assemble job, after the names stage): sets {"v": 1, "run": <the staged run>} once this run
+#      staged a plan holding every county with names; removes it otherwise; leaves it after no stage.
+# Order: the switch names this run a minute or two BEFORE names-publish flips control to it. The page tolerates that
+# gap: lookups name no run (the Lambda answers from control's run, or off: true), and a saved area refreshed meanwhile
+# carries control's run and counts as confirmed for that open (NAPI.ok). Every names-off path drops the switch
+# (scrub_manifest, restore()'s names_api_strip, restore_county, guard()); with NAMES_LIVE off neither writer writes.
+def named_fips(m):
+    """The counties of manifest m that keep their names file."""
+    if not isinstance(m, dict):
+        return set()
+    return {c.get("fips") for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")}
+
+
+def names_on(client, names_live, m):
+    """The switch's standing conditions: NAMES_API_CLIENT and NAMES_LIVE true, and a county with its names file in m."""
+    return client is True and names_live is True and isinstance(m, dict) and bool(named_fips(m))
+
+
+def names_api_value(client, names_live, m, stage):
+    """Pure: the top-level names_api manifest m should have after this run's names API stage. stage is None when this
+    run staged nothing (then a valid switch m already has is kept: control still serves that run), else (run tag,
+    counties) of the staged plan. {"v": 1, "run": run tag} only when names_on() holds and the staged plan has every
+    county that keeps its names file in m; otherwise None (no switch)."""
+    if not names_on(client, names_live, m):
+        return None
+    if stage is None:
+        cur = m.get("names_api")
+        return dict(cur) if map_data.names_api_ok(cur) else None
+    tag, counties = stage
+    val = {"v": 1, "run": tag}
+    return val if named_fips(m) <= set(counties) and map_data.names_api_ok(val) else None
+
+
+def carry_api(client, names_live, local_m, live_m):
+    """Pure: the switch publish() puts in this run's manifest (step 1 above): the live manifest's, when names_on()
+    holds for this run's manifest and every county with names in it had names in the live one too (the counties the
+    live switch's run serves); else None."""
+    if not names_on(client, names_live, local_m) or not isinstance(live_m, dict) \
+            or not named_fips(local_m) <= named_fips(live_m):
+        return None
+    cur = live_m.get("names_api")
+    return dict(cur) if map_data.names_api_ok(cur) else None
+
+
+def read_live(bucket, run, tmp):
+    """(live manifest dict, its run= metadata, its ETag). Raises Fail if it can't be read."""
+    f = Path(tmp) / "live.json"
+    g = aws(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", str(f), "--output", "json"], run)
+    try:
+        m = json.loads(f.read_text(encoding="utf-8"))
+        etag = (json.loads(g.stdout or "{}") or {}).get("ETag")
+    except (ValueError, OSError, AttributeError):
+        raise Fail("the live manifest is unreadable") from None
+    if not isinstance(m, dict):
+        raise Fail("the live manifest is unreadable")
+    return m, meta_run(g.stdout), etag
+
+
+def set_carry(data, names_live, api_client, remote, bucket, run):
+    """publish(), names live and map data this run: put carry_api()'s switch into data/manifest.json (or take a restored
+    copy's out) before the folder is checked. When the switch could be carried and the live manifest can't be read, the
+    publish stops (S3 keeps its last good copy, switch included): dropping the switch would delete maps' saved areas."""
+    f = Path(data) / "manifest.json"
+    m = json.loads(f.read_text(encoding="utf-8"))
+    live = None
+    if names_on(api_client, names_live, m) and "manifest.json" in remote:
+        with tempfile.TemporaryDirectory() as tmp:
+            try:
+                live = read_live(bucket, run, tmp)[0]
+            except Fail as e:
+                raise Fail(f"names API switch: {e}, so it can't be carried over; nothing published (re-run)") from None
+    val = carry_api(api_client, names_live, m, live)
+    if m.get("names_api") != val:
+        m.pop("names_api", None)
+        if val:
+            m["names_api"] = val
+        f.write_text(json.dumps(m, indent=1), encoding="utf-8")
+    print(f"names API switch: {'carried over from the live manifest' if val else 'none'} in this run's manifest")
+
+
+def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, run=_run):
+    """Step 2 above, after the names stage: rewrite the live manifest's switch to names_api_value() for this run's stage,
+    only while that manifest is this run's (run= metadata) and with If-Match on the ETag read (a later run's or a
+    kill-switch rewrite in between wins). Returns "on", "off", "unchanged" or "left"."""
+    rid = this_run()
+    if staged and (not map_data.names_api_ok({"v": 1, "run": str(tag)}) or str(tag).split("-")[0] != str(rid)):
+        raise Fail("the staged names API run isn't this run's")
+    with tempfile.TemporaryDirectory() as tmp:
+        m, mrun, etag = read_live(bucket, run, tmp)
+        if not rid or mrun != rid:
+            print("names API switch: the live manifest isn't this run's (a later run published since): left to it")
+            return "left"
+        val = names_api_value(client, names_live, m, (str(tag), list(counties)) if staged else None)
+        new = json.loads(json.dumps(m))
+        new.pop("names_api", None)
+        if val:
+            new["names_api"] = val
+        if new == m:
+            print(f"names API switch: unchanged ({'on' if val else 'off'})")
+            return "unchanged"
+        if not etag:
+            raise Fail("the live manifest has no ETag; the switch can't be written conditionally")
+        f = Path(tmp) / "m.json"
+        f.write_text(json.dumps(new, indent=1), encoding="utf-8")
+        r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
+                 "--content-type", "application/json", "--cache-control", "no-store", "--if-match", etag, *run_meta(rid)])
+        if r.returncode:
+            code = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
+            if code and code.group(1) in ("PreconditionFailed", "ConditionalRequestConflict"):
+                print("names API switch: the live manifest changed meanwhile (a later run or the kill switch): left to it")
+                return "left"
+            raise Fail(f"couldn't write the manifest ({code.group(1) if code else 'no error code'})")
+    invalidate({"invalidate": [URL + "manifest.json"]}, dist_id, run)
+    print(f"names API switch: {'on, for this run' if val else 'off'} ({len(counties) if staged else 0} counties staged)")
+    return "on" if val else "off"
+
+
+def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep, api_client=False):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
     rid = this_run()
@@ -429,6 +557,11 @@ def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.slee
             kill_now(remote, data, bucket, dist_id, run, pause)
         raise Fail("a later run's map data is live (not replaced by an older run)")
     try:
+        if have and names_live:   # names off: never a switch (guard() refuses one, so the kill switch below runs)
+            try:
+                set_carry(data, names_live, api_client, remote, bucket, run)
+            except (OSError, ValueError, AttributeError):
+                raise Fail("this run's manifest is unreadable") from None
         local = check_local(data, names_live) if have else None
     except Fail:
         if not names_live:   # the folder failed its checks: still remove every owner-derived file from S3
@@ -621,8 +754,24 @@ def main(argv=None):
     ap.add_argument("--sweep-build", action="store_true")   # assemble job, at the end: delete build/runs/
     ap.add_argument("--sweep-names", action="store_true")   # assemble job: delete owner-derived fragment files only
     ap.add_argument("--check-lifecycle", action="store_true")   # assemble job: is build/runs/ expired by a bucket rule?
+    # NA6: the repo variable NAMES_API_CLIENT; on only when exactly "true" (unset / anything else = off).
+    ap.add_argument("--names-api-client", default="false")
+    # NA6, assemble job after the names stage: set the manifest's names API switch (env STAGED, API_RUN, API_COUNTIES).
+    ap.add_argument("--point-names-api", action="store_true")
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
+    names_live, api_client = a.names_live.strip().lower() == "true", a.names_api_client == "true"
+    if a.point_names_api:
+        if not (bucket and dist_id):
+            print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
+            return 1
+        try:
+            point_names_api(bucket, dist_id, api_client, names_live, os.environ.get("STAGED", "") == "true",
+                            os.environ.get("API_RUN", ""), [c for c in os.environ.get("API_COUNTIES", "").split(",") if c])
+        except Fail as e:
+            print(f"::error::names API switch: {e}")
+            return 1
+        return 0
     if a.check_lifecycle:
         if not bucket:
             print("::error::SITE_BUCKET must be set")
@@ -664,7 +813,7 @@ def main(argv=None):
         print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
         return 1
     try:
-        publish(a.data, a.status.strip(), a.names_live.strip().lower() == "true", bucket, dist_id)
+        publish(a.data, a.status.strip(), names_live, bucket, dist_id, api_client=api_client)
     except Fail as e:
         print(f"::error::map data to S3 stopped: {e}")
         return 1

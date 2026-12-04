@@ -212,6 +212,7 @@ jobs:
       NMISS: ${{ needs.map.outputs.names_missing }}
       NSTAGE: ${{ needs.map.outputs.names_stage }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
+      NPOINT: ${{ needs.map.outputs.names_pointer }}
     steps:
       - run: |
           t="Map data build failing"
@@ -235,6 +236,7 @@ jobs:
             flip-cleanup) names="$names Names API switched to this run, but afterwards control.json couldn't be re-read or older runs' names objects couldn't be listed or deleted (they aren't served; the names bucket's 14-day expiry removes them). See the names-publish log." ;;
             *) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
           esac
+          if [ "$NPOINT" = "failure" ]; then names="$names Names API pointer failed: the map manifest's names_api switch wasn't updated to this run (it still names the run it named before, or none). The names files are unaffected; see the assemble log (step Point the map at this run's names API)."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
              && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ] \
