@@ -280,13 +280,8 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
   drawSave()});
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c)saveCounty(c,false)});
 $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c);
-  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(()=>say('Saved owner names for that area removed from this device.'))});
-// Names API memory rules: answers expire after an hour (checked every minute) and are dropped after 10 min in the background.
-napiWatch(document,recheckNames);
-// Names on or off can change while the tab stays open (kill switch): re-read the manifest when the tab comes back and every 30 min.
-async function recheckNames(){if(!MAN)return;let m=null;try{m=await manifest(DB)}catch(e){}await namesApply(m)}
-setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);
-setInterval(napiAge,6e4);
+  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
+    'Couldn’t remove the saved owner names for that area from this device. They won’t be shown, and the map tries again when it next opens.'))});
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
@@ -487,7 +482,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={mine:false,on:false,off:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,db:null,bt:0,ui:()=>{}};
+const NAPI={mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,db:null,bt:0,ui:()=>{}};
 const SECS=[];
 const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;
 // The Lambda's parcel ID shape (contract.go reParcel); placeholders (FIPS + letters only) are never looked up.
@@ -501,7 +496,7 @@ function tileXY(lon,lat,z){const n=2**z,x=Math.min(n-1,Math.max(0,Math.floor((lo
   return [x,y]}
 // Called by start() with this open's manifest, before anything is drawn.
 async function napiSetup(m,db){const cs=(m&&m.counties)||[];
-  NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=false;NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
+  NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=NAPI.off&&!(m&&m.fresh);NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
   NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
   NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';await secSweep()}
@@ -515,7 +510,13 @@ async function napiGet(path){const ac=typeof AbortController==='function'?new Ab
 // Names off (an off answer): nothing held in memory, no labels, no saved map areas.
 // If the saved areas can't be deleted (no database this open, or the clear fails twice), localStorage wiSecDead marks them
 // dead: secSweep never loads any saved area while it's set and deletes them all at the next chance.
-const secDead=v=>{try{if(v===undefined)return localStorage.getItem('wiSecDead')==='1';if(v)localStorage.setItem('wiSecDead','1');else localStorage.removeItem('wiSecDead')}catch(e){}return v};
+// One area whose delete failed (Remove, a sweep) goes on the same marker as a list of area ids ('1' = every area).
+const napiLog=c=>{try{console.warn('wi-names: '+c)}catch(e){}};
+const deadGet=()=>{try{const v=localStorage.getItem('wiSecDead');if(!v)return [];if(v==='1')return true;const a=JSON.parse(v);return Array.isArray(a)?a.filter(x=>typeof x==='string'):true}catch(e){return []}};
+const deadSet=v=>{try{if(v===true)localStorage.setItem('wiSecDead','1');else if(!v||!v.length)localStorage.removeItem('wiSecDead');else localStorage.setItem('wiSecDead',JSON.stringify(v))}catch(e){}};
+const secDead=v=>{if(v===undefined)return deadGet()===true;deadSet(v?true:[]);return v};
+const secDeadAdd=sec=>{const d=deadGet();if(typeof sec==='string'&&d!==true&&!d.includes(sec))deadSet(d.concat(sec))};
+const secDeadDel=sec=>{const d=deadGet();if(d!==true&&d.includes(sec))deadSet(d.filter(x=>x!==sec))};
 async function secClear(db){for(let i=0;i<2&&db;i++)try{await stx(db,'readwrite',s=>s.clear());return true}catch(e){}return false}
 async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;
   secDead(!await secClear(NAPI.db));
@@ -568,9 +569,10 @@ const secParse=r=>{const m=r&&typeof r.sec==='string'&&/^s\/(\d{1,5})\/(\d{1,5})
 const secHas=(s,x,y)=>x>=s.x&&x<s.x+s.n&&y>=s.y&&y<s.y+s.n;
 const secForget=()=>{for(const [k,e] of NAPI.t)if(e.s)NAPI.t.delete(k)};
 const secCurrent=s=>NAPI.run!==''?s.run===NAPI.run:Date.now()-s.refreshed<216e5;
-// Online, a saved area is used only while names were confirmed on within NAPI_RECHECK (30 min: namesApply), so an open tab
-// asks the server again (and hears off) once that runs out.
-const secUsable=s=>Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secCurrent(s))));
+// Saved areas work offline (the check couldn't reach the server) for up to 14 days since their last refresh. Online they're
+// used within NAPI_RECHECK (30 min) of the last good names check and once refreshed to the current run; after a check the
+// server answered badly (5xx, malformed: NAPI.bad) they aren't used until a good one. Any check or answer saying off wipes them.
+const secUsable=s=>!NAPI.bad&&Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secCurrent(s))));
 // A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape).
 function secRecord(b,sec,now){if(!b||b.v!==1||b.sec!==sec||typeof b.run!=='string'||!/^\d{1,20}(-\d{1,3})?$/.test(b.run)||typeof b.tok!=='string'||b.tok.length>300
     ||!Number.isFinite(Date.parse(b.built))||!b.names||typeof b.names!=='object'||Array.isArray(b.names))return null;
@@ -578,18 +580,26 @@ function secRecord(b,sec,now){if(!b||b.v!==1||b.sec!==sec||typeof b.run!=='strin
   return {sec,run:b.run,built:b.built,refreshed:now,names,tok:b.tok}}
 async function secPut(rec){const s=secParse(rec);if(!s||!NAPI.db)return false;
   try{await stx(NAPI.db,'readwrite',q=>q.put(rec))}catch(e){return false}
+  // Names went off (or the area's county did) while it was being written: delete it again (else mark it dead).
+  if(NAPI.off||!NAPI.on||Object.keys(s.names).some(p=>!napiAsk(p))){
+    try{await stx(NAPI.db,'readwrite',q=>q.delete(s.sec))}catch(e){napiLog('section-delete');secDeadAdd(s.sec)}return false}
+  secDeadDel(s.sec);
   const i=SECS.findIndex(q=>q.sec===s.sec);if(i>=0)SECS.splice(i,1,s);else SECS.push(s);secForget();LBLN++;refreshLabels();NAPI.ui();return true}
-async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.ok.delete(s.sec);secForget();
-  if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.delete(s.sec))}catch(e){}
-  LBLN++;refreshLabels();NAPI.ui()}
+// Removed from memory at once; if IndexedDB refuses the delete it's marked dead (never loaded again) and false is returned.
+async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.ok.delete(s.sec);secForget();let ok=true;
+  if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.delete(s.sec))}catch(e){ok=false;napiLog('section-delete');secDeadAdd(s.sec)}
+  LBLN++;refreshLabels();NAPI.ui();return ok}
 // At open: delete every saved area that's expired, malformed, holds a county whose names are off, or all of them when the
 // API path is off; keep the rest in SECS.
+// Dead areas (wiSecDead) are never loaded; storage that can't be read or a delete that fails marks them dead.
 async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){if(await secClear(db))secDead(false);return}if(!db)return;let all=[];
-  try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){}
+  try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){napiLog('sections-unreadable');secDead(true);return}
+  const dead=deadGet(),still=[];
   for(const r of all){const s=secParse(r);
-    if(!s||!NAPI.on||!NAPI.fips.size||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){
-      try{await stx(db,'readwrite',q=>q.delete(r&&r.sec))}catch(e){}continue}
-    SECS.push(s)}}
+    if(!s||NAPI.off||!NAPI.on||!NAPI.fips.size||(dead!==true&&dead.includes(r.sec))||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){
+      try{await stx(db,'readwrite',q=>q.delete(r&&r.sec))}catch(e){napiLog('section-delete');if(r&&typeof r.sec==='string')still.push(r.sec)}continue}
+    SECS.push(s)}
+  deadSet(still)}
 // Refresh with its token (design 5.3): ok -> confirmed for this open; a refused token or an over-cap area -> deleted.
 async function secRefresh(s){const a=await napiGet(s.sec+'?tok='+encodeURIComponent(s.tok));if(NAPI.off)return 'off';
   if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}
@@ -602,24 +612,35 @@ async function secRefreshAll(){if(!NAPI.on||NAPI.off||!NAPI.fresh)return;
 async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db||secDead())return 'nodb';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
   if(SECS.some(s=>s.sec===sec))return 'have';
   const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
-  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return 'nodb';NAPI.ok.add(sec);return 'ok'}
+  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return NAPI.off?'off':'nodb';NAPI.ok.add(sec);return 'ok'}
 // Removing a county's saved map removes the saved areas that hold its parcels or meet its box.
 async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
   const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
 // An open tab re-reads the manifest (no-store) when it comes back to the front and every NAPI_RECHECK while visible
-// (recheckNames). m = that manifest, or null / a stored copy when it couldn't be fetched (then this tab counts as offline:
-// saved areas follow the 14-day rule). Names files: a county whose names file is gone or changed drops its names at once
+// (recheckNames). st: ok (m = the fresh manifest), net (the fetch itself failed or timed out: this tab counts as offline and
+// saved areas follow the 14-day rule) or bad (the server answered, but not with a usable manifest: names from saved areas
+// stop until a good check; never the stored copy). Names files: a county whose names file is gone or changed drops its names at once
 // (loadNames, which also deletes the saved copy and clears labels). Names API: a county or the whole path switched off
 // drops every answer and deletes the saved areas it covers; a new run needs a fresh refresh.
 // On the names API path no names file stays in IndexedDB (start(), after napiSetup).
 async function namesFilesDrop(){if(DB&&NAPI.on)for(const c of MAN.counties)if(c.names)await tx(DB,'readwrite',s=>s.delete(c.names)).catch(()=>{})}
-async function namesApply(m){if(!m||!m.fresh){NAPI.fresh=false;return}const old=MAN;if(!old)return;
+async function recheckNames(){if(!MAN)return;const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
+  let m=null,st='net';
+  try{const r=await fetch(DATA+'manifest.json',{cache:'no-store',...(ac?{signal:ac.signal}:{})});st='bad';const text=r.ok?await r.text():'',x=text?JSON.parse(text):null;
+    if(x&&typeof x==='object'&&Array.isArray(x.counties)&&x.files&&typeof x.files==='object'){x.fresh=true;m=x;st='ok';
+      if(DB)await tx(DB,'readwrite',q=>q.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{})}}
+  catch(e){}finally{if(tm)clearTimeout(tm)}
+  await namesApply(m,st)}
+async function namesApply(m,st){st=m&&m.fresh?'ok':st||'net';
+  if(st==='net'){NAPI.fresh=false;return}
+  if(st==='bad'){NAPI.bad=true;NAPI.fresh=true;secForget();LBLN++;refreshLabels();NAPI.ui();return}
+  NAPI.bad=false;const old=MAN;if(!old)return;
   for(const c of old.counties||[]){const n=(m.counties||[]).find(x=>x.fips===c.fips),nn=n&&n.names&&m.files&&m.files[n.names]?n.names:null;
     if(c.names===nn)continue;const had=NAMES.has(c.fips);c.names=nn;if(nn)old.files[nn]=m.files[nn];NAMEP.delete(c.fips);
     if(!nn||had)await loadNames(NAPI.db,m,c)}
   const on=NAPI.on&&(NAPI_FLAG||!!(m.names_api&&m.names_api.v===1)),fips=new Set(on?(m.counties||[]).filter(c=>c.names).map(c=>c.fips):[]),
     run=on&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'',lost=NAPI.on&&(!on||[...NAPI.fips].some(f=>!fips.has(f)));
-  old.names_api=m.names_api;NAPI.fresh=true;NAPI.checkedAt=Date.now();
+  old.names_api=m.names_api;NAPI.fresh=true;NAPI.checkedAt=Date.now();if(on&&fips.size)NAPI.off=false;
   if(run!==NAPI.run)NAPI.ok.clear();NAPI.run=run;
   if(lost){NAPI.on=on;NAPI.fips=fips;NAPI.box=(m.counties||[]).filter(c=>fips.has(c.fips)&&c.bbox).map(c=>c.bbox);NAPI.t.clear();NAPI.l.clear();await secSweep()}
   LBLN++;refreshLabels();NAPI.ui();if(NAPI.on&&!NAPI.off)secRefreshAll().catch(()=>{})}
@@ -967,6 +988,9 @@ async function start(){
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
   NAPI.ui=drawSave;await napiSetup(MAN,DB);
+  // Names API memory rules (once per page): answers expire after an hour (checked every minute), are dropped after 10 min in
+  // the background, and names on / off is re-checked when the tab comes back and every 30 min (kill switch in an open tab).
+  if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}
   const have=(MAN.counties||[]).filter(hasData);
   if(!have.length){say('No land map data right now. Try again later.');$('retry').hidden=false;return}
   // Saved counties. Never set before: the old map saved every county it opened, so keep the ones still on this device.
