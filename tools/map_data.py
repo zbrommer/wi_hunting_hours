@@ -130,6 +130,10 @@ PARCEL_PROBES = {
     "051": (15, 46.450, -90.186, 60),      # Iron: Hurley
 }
 PARCEL_PROBE = PARCEL_PROBES["053"]
+# NA7a: a county's all-parcels ids file (the removals Lambda's index) must hold at least this many IDs, else the county
+# counts as failed and keeps its last good copy (an empty or near-empty index makes the Lambda reject real requests).
+# The check tile's minimum is a floor: the whole county has far more parcels than one town-center tile.
+IDS_MIN = {f: p[3] for f, p in PARCEL_PROBES.items()}
 
 # AUXCLASS (V12 schema): first match in this order wins when a parcel lists several codes.
 CLASSES = [("W5", "mfl-open"), ("W7", "mfl-open"), ("W6", "mfl-closed"), ("W8", "mfl-closed"), ("W4", "cfl"),
@@ -1497,7 +1501,7 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     m, raw = last_good(url, fetch)
-    drop = set()
+    drop, changed, idx = set(), False, 0
     for c in m["counties"]:
         if c.get("names") and (not names_key or c.get("removals") != names_key
                                or (names_fips is not None and c.get("fips") not in names_fips)):
@@ -1507,10 +1511,14 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         if c.get("own") and not c.get("names"):   # ownership lines come from names: never without them (mb16)
             drop.add(c["own"])
             c["own"] = None
-        if c.get("ids") and not ids_keep(c):
-            drop.add(c["ids"])
+        if not ids_keep(c) and (c.get("ids") or "ids_kind" in c):   # a names index is never kept (NA7a)
+            if c.get("ids"):
+                drop.add(c["ids"])
+                idx += 1
             c["ids"] = None
             c.pop("ids_kind", None)
+            changed = True
+    ids_dropped_warning(idx)
     # The names API switch (NA6) never outlives the names: dropped with the last county's names file.
     api_gone = names_api_strip(m)
     for name, meta in sorted(m["files"].items()):
@@ -1518,7 +1526,7 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
             (out / name).write_bytes(pull(url, name, meta, fetch))
     if api_gone:
         print("map data: the names API switch was dropped from the restored manifest (no county kept names)")
-    if drop or api_gone:
+    if drop or api_gone or changed:
         for n in drop:
             m["files"].pop(n)
         write_json(out / "manifest.json", m)
@@ -1536,6 +1544,19 @@ def ids_keep(c):
     service has no index for it (it accepts any parcel ID there, and the map build fails closed on an entry that
     matches no parcel)."""
     return c.get("ids_kind") == "all"
+
+
+def ids_dropped_warning(n):
+    """Counts only (no county): how many names indexes a restore dropped (NA7a)."""
+    if n:
+        print(f"::warning::map data: dropped {n} names index(es) from the last good copy; no removal index for "
+              f"{'that county' if n == 1 else 'those counties'} until its next build")
+
+
+def ids_ok(fips, ids):
+    """Is this a usable all-parcels index for the county: a non-empty list of ID strings, at least IDS_MIN (NA7a)?"""
+    return isinstance(ids, list) and bool(ids) and all(isinstance(x, str) and x for x in ids) \
+        and len(ids) >= IDS_MIN.get(fips, 1)
 
 
 def restore_county(m, url, out, cfg, names_key, fetch=None):
@@ -1557,6 +1578,7 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
         e.pop("removals", None)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
     if not ids_keep(e):   # a names index (or a pre-ids_kind one) is never kept (NA7a)
+        ids_dropped_warning(1 if e.get("ids") else 0)
         e["ids"] = None
         e.pop("ids_kind", None)
     for k in FILE_KEYS:
@@ -1606,6 +1628,12 @@ def guard(out, names_ok, names_fips=None):
         raise Fail("dist/map/data has unexpected files")
     if ids_named(m):
         raise Fail("dist/map/data has a names index (every ids file must list every parcel)")
+    # Every ids file is its own county's all-parcels index, and every county's ids entry is a listed file (no orphans).
+    ref = [c["ids"] for c in m.get("counties") or [] if isinstance(c, dict) and c.get("ids")]
+    if sorted(ref) != sorted(n for n in m["files"] if n.startswith("ids-")) \
+            or any(isinstance(c, dict) and c.get("ids") and c["ids"] != f"ids-{c.get('fips')}.json"
+                   for c in m.get("counties") or []):
+        raise Fail("dist/map/data has an ids file that isn't its county's all-parcels index")
     # The names API switch (NA6): only while names may be published and some county has a names file; never on a county
     # without names.
     has = [c for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")]
@@ -1843,6 +1871,14 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     for r in results:
         cfg = r["cfg"]
         fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
+        if not r.get("failed") and not (r.get("ids_kind") == "all" and ids_ok(fips, r.get("ids"))):
+            # NA7a: no usable all-parcels index (empty, too short, or a fragment from before NA7a): the county failed,
+            # so it keeps its last good copy (status restored / none, which map-alert reports).
+            print(f"::warning::map data: {label}no usable all-parcels index this run; keeping its last good map data")
+            for k in (r.get("base"), r.get("ov")):
+                if k:
+                    (out / k).unlink(missing_ok=True)
+            r["failed"] = True
         if r.get("failed"):
             if m_live is False:
                 try:
@@ -1864,14 +1900,9 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
              "ids": None, "names": None, "own": None,
              "asof": {"parcels": r["asof"], "parcels_release": "V12", "dnr": r["dnr"], "basemap": a.protomaps_build}}
         err = (gerr or r["err"]) if pub else None   # a county without names has nothing to withhold
-        # Only an all-parcels index, names county or not, names withheld or not (NA7a). A fragment without one (built
-        # before NA7a) publishes no ids file: the removals service then accepts any request for the county until its
-        # next build.
-        if r.get("ids_kind") == "all" and r["ids"] is not None:
-            e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
-            write_json(out / e["ids"], r["ids"])
-        else:
-            print(f"::warning::map data: {label}no all-parcels index this run; no ids file")
+        # Only an all-parcels index, names county or not, names withheld or not (NA7a; checked above).
+        e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
+        write_json(out / e["ids"], r["ids"])
         if err:
             if r["err"] and not gerr:
                 # A county's own names check failed. With several counties the reason isn't printed next to the county
