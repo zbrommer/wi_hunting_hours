@@ -354,6 +354,19 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
 PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt"}
 PUBLIC_MERGE = ("state", "county", "fed", "cfl")
 PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it public land is left unmerged that build
+# Public land label grid (card PL2, QA PL1 O1: a merged county forest got one label at its pole, so at z14-15 inside it no
+# owner label was in view). Besides its poles, a public merge group gets label points on a lattice fixed to the map: nodes
+# (i x PUB_GRID_DLON, j x PUB_GRID_DLAT) (~500 m apart at 44-47 N; a phone at z15 shows ~660 m across) that lie inside one
+# of its shapes and at least PUB_GRID_MIN_M from every edge (deep inside, so they never crowd private owner labels along
+# its border), and not within PUB_GRID_POLE of the steps of a pole. Each carries g = how coarse a lattice it's also on
+# (0: 500 m, 1: every 2nd node = 1 km, 2: 2 km, 3: 4 km); the page shows only g >= floor(15 - zoom), so labels stay
+# ~210-295 px apart from z12.5 to z15 and the choice never depends on the view (no jumps while panning). Public groups only:
+# owner-name groups keep the one-label rule (MB-L1), and grid points never reach the names API shards.
+PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
+PUB_GRID_LEVELS = 3
+PUB_GRID_MIN_M = 200
+PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
+PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
 PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
 
 
@@ -483,7 +496,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     but a tap still outlines it through hl-own; mbC2b). Writes work/own.geojson
     (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
     i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
-    the verified names file; a public group's points carry {c: class, f: county FIPS} ONLY, worded by the page, PL1). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
+    the verified names file; a public group's points carry {c: class, f: county FIPS} ONLY, worded by the page, PL1, plus
+    its label grid points {c, f, g: grid level}, public_grid, PL2). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
     gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). fips: the built county (public
@@ -539,7 +553,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: public land not merged this build ({where(e)}); its tax parcels are drawn as they are")
     if stats is not None:
         stats["publoose"] = sum(len(pub[g]) for g in loose)
-    dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", obase, 0
+    dst, pts, o, n_pt, n_grid = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
@@ -554,12 +568,22 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
             if m and gid not in loose:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
                 pk = public_key(*parcels[ix[0]], fips) if m == "public" else None
                 props = {"c": pk[0], "f": pk[1]} if pk else {"p": parcels[ix[0]][0]}
-                for _, pt, rad in group_spots([polygons(g) for g in shapes]):
+                polys = [polygons(g) for g in shapes]
+                spots = group_spots(polys)
+                for _, pt, rad in spots:
                     fp.write(json.dumps(feature("ownpt", props, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
                     if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
                         lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad))
+                if pk:   # PL2: a public shape's label grid (public groups only; never in lbls)
+                    for pt, g in public_grid(polys, [s[1] for s in spots]):
+                        fp.write(json.dumps(feature("ownpt", dict(props, g=g), {"type": "Point", "coordinates": pt}),
+                                            separators=(",", ":")) + "\n")
+                        n_pt += 1
+                        n_grid += 1
+    if stats is not None:
+        stats["pubgrid"] = n_grid
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m is True for i in ix},
@@ -648,11 +672,116 @@ def group_spots(shapes):
     return [(k, pt, r) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
 
 
+def grid_level(i, j):
+    """Pure: the label grid level g of lattice node (i, j): how many times both indices halve evenly (0..PUB_GRID_LEVELS)."""
+    k = 0
+    while k < PUB_GRID_LEVELS and i % (2 ** (k + 1)) == 0 and j % (2 ** (k + 1)) == 0:
+        k += 1
+    return k
+
+
+def grid_node(i, j):
+    """Pure: the [lon, lat] of lattice node (i, j), rounded like every tile input."""
+    return [round(i * PUB_GRID_DLON, 6), round(j * PUB_GRID_DLAT, 6)]
+
+
+def on_grid(pt):
+    """Pure: (i, j) if pt is exactly a lattice node (as grid_node writes it), else None."""
+    try:
+        i, j = round(pt[0] / PUB_GRID_DLON), round(pt[1] / PUB_GRID_DLAT)
+    except (TypeError, IndexError, ValueError, ZeroDivisionError):
+        return None
+    return (i, j) if grid_node(i, j) == [pt[0], pt[1]] else None
+
+
+def _deep_nodes(poly, nodes, rad):
+    """Pure: the nodes (x, y) inside poly (even-odd over its rings, same plane units) and at least rad from every edge.
+    Edges are bucketed in rad-sized cells (distance) and rad-high rows (the ray cast), so big merged shapes stay fast."""
+    cells, rows = {}, {}
+    edges = []
+    for ring in poly:
+        for a, b in zip(ring, ring[1:]):
+            e = (a[0], a[1], b[0], b[1])
+            k = len(edges)
+            edges.append(e)
+            x0, x1 = sorted((e[0], e[2]))
+            y0, y1 = sorted((e[1], e[3]))
+            for cy in range(math.floor(y0 / rad), math.floor(y1 / rad) + 1):
+                rows.setdefault(cy, []).append(k)
+                for cx in range(math.floor(x0 / rad), math.floor(x1 / rad) + 1):
+                    cells.setdefault((cx, cy), []).append(k)
+    out = []
+    for x, y in nodes:
+        inside = False
+        for k in rows.get(math.floor(y / rad), ()):
+            ax, ay, bx, by = edges[k]
+            if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+                inside = not inside
+        if not inside:
+            continue
+        cx, cy, near = math.floor(x / rad), math.floor(y / rad), False
+        for gx in (cx - 1, cx, cx + 1):
+            for gy in (cy - 1, cy, cy + 1):
+                for k in cells.get((gx, gy), ()):
+                    ax, ay, bx, by = edges[k]
+                    dx, dy = bx - ax, by - ay
+                    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+                    if (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 < rad * rad:
+                        near = True
+                        break
+                if near:
+                    break
+            if near:
+                break
+        if not near:
+            out.append((x, y))
+    return out
+
+
+def public_grid(shapes, poles):
+    """Pure (PL2). shapes: one PUBLIC merge group's shapes (each a list of polygons, [lon, lat] rings); poles: that group's
+    label points (group_spots). Returns [(point, g)]: every lattice node (grid_node) inside a shape, at least PUB_GRID_MIN_M
+    from all its edges and not within PUB_GRID_POLE lattice steps of a pole, each once, with its grid_level g. Never for
+    owner-name groups (the caller only passes public ones)."""
+    seen, out = set(), []
+    for polys in shapes:
+        for poly in polys:
+            if not poly or len(poly[0]) < 4:
+                continue
+            xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
+            i0, i1 = math.ceil(min(xs) / PUB_GRID_DLON), math.floor(max(xs) / PUB_GRID_DLON)
+            j0, j1 = math.ceil(min(ys) / PUB_GRID_DLAT), math.floor(max(ys) / PUB_GRID_DLAT)
+            if i1 < i0 or j1 < j0:
+                continue
+            step = 1
+            while ((i1 - i0) // step + 1) * ((j1 - j0) // step + 1) > PUB_GRID_CAND:
+                step *= 2
+            kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+            proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
+            near = [(q[0] * kx, q[1] * ky) for q in poles]
+            gap = PUB_GRID_POLE * min(PUB_GRID_DLON * kx, PUB_GRID_DLAT * ky)
+            idx = {}
+            for i in range(-(-i0 // step) * step, i1 + 1, step):
+                for j in range(-(-j0 // step) * step, j1 + 1, step):
+                    if (i, j) in seen:
+                        continue
+                    x, y = grid_node(i, j)
+                    if any((x * kx - a) ** 2 + (y * ky - b) ** 2 < gap * gap for a, b in near):
+                        continue
+                    idx[(x * kx, y * ky)] = (i, j)
+            for node in _deep_nodes(proj, list(idx), PUB_GRID_MIN_M):
+                i, j = idx[node]
+                seen.add((i, j))
+                out.append((grid_node(i, j), grid_level(i, j)))
+    return out
+
+
 def verify_own_file(path, pts, n_parcels, labelable, public=()):
     """The ownership tile inputs carry no names: shapes only geometry and a unique shape number o, never more shapes than
     parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
     blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
-    per shape. Raises Fail. Returns (shapes, points)."""
+    per shape; plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
+    grid_level is g, each node once per group. Raises Fail. Returns (shapes, points)."""
     public = set(public)
     os_ = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -663,41 +792,51 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             os_.append(p["o"])
     if len(set(os_)) != len(os_) or len(os_) > n_parcels:
         raise Fail("ownership check: shape numbers repeat, or more shapes than parcels")
-    n_pt = 0
+    n_pt, grid = 0, set()
     for line in pts.read_text(encoding="utf-8").splitlines():
         if line.strip():
             ft = json.loads(line)
-            p = ft.get("properties")
+            p, geo = ft.get("properties"), ft.get("geometry") or {}
+            if isinstance(p, dict) and set(p) == {"c", "f", "g"} and (p["c"], p["f"]) in public and geo.get("type") == "Point":
+                node = on_grid(geo.get("coordinates") or [])
+                g = p["g"]
+                if (node is None or type(g) is not int or grid_level(*node) != g
+                        or (p["c"], p["f"]) + node in grid):
+                    raise Fail("ownership check: a public label grid point isn't on its own lattice node, once")
+                grid.add((p["c"], p["f"]) + node)
+                continue
             ok = isinstance(p, dict) and ((set(p) == {"p"} and p["p"] in labelable)
                                           or (set(p) == {"c", "f"} and (p["c"], p["f"]) in public))
-            if not ok or (ft.get("geometry") or {}).get("type") != "Point":
+            if not ok or geo.get("type") != "Point":
                 raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID or a public "
                            "group's class and county")
             n_pt += 1
     if n_pt > len(os_):
         raise Fail("ownership check: more label points than shapes")
-    return len(os_), n_pt
+    return len(os_), n_pt + len(grid)
 
 
-def own_nums(st, n_in, n_out, n_pt, publoose=0):
+def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0):
     """The ownership layer's counts (summed over counties when several are built: see finish()). All removal-free:
-    publoose (public parcels left unmerged when their union failed) comes from the tax-roll class only."""
+    publoose (public parcels left unmerged when their union failed) and pubgrid (public land label grid points, PL2) come
+    from the tax-roll class and the public shapes only."""
     return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"], "publoose": publoose,
+            "pubgrid": pubgrid,
             "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
 
 
 def own_line(d):
     return (f"{d['parcels']} parcels -> {d['shapes']} ownership shapes ({d['multi']} owners with several parcel features), "
-            f"{d['points']} label points; {d.get('pub', 0) - d.get('publoose', 0)} public parcels merged by land class "
+            f"{d['points']} label points ({d.get('pubgrid', 0)} on public land's label grid); {d.get('pub', 0) - d.get('publoose', 0)} public parcels merged by land class "
             f"({d.get('pubmulti', 0)} classes with several)"
             + (f", {d['publoose']} public parcels left unmerged this build" if d.get("publoose") else "")
             + f"; never merged or labelled by rule: {d['private']} private "
             f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
-def own_counts(st, n_in, n_out, n_pt, publoose=0):
+def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0):
     """The count-only log line for the ownership layer (live builds and the names dry run)."""
-    return own_line(own_nums(st, n_in, n_out, n_pt, publoose))
+    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid))
 
 
 def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print):
@@ -710,8 +849,8 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
     ost = {}
     f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say)
     if nums is not None:
-        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0)))
-    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0))
+        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0)))
+    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0))
 
 
 # ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
@@ -1766,11 +1905,11 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
          *map(str, parts)])
     # Ownership lines + owner label points: their own file, published (and restored) only together with the names file.
     # Built into work; build_all moves it into out only if the names file is published. -y keeps only the shape number /
-    # member ID / public class + county (PL1) in the tiles; -r1 keeps every label point at every zoom.
+    # member ID / public class + county (PL1) / label grid level (PL2) in the tiles; -r1 keeps every label point at every zoom.
     if own_src:
         own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f",
+            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",
                  f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
                  "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
