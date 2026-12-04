@@ -667,20 +667,23 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert"}
+check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert"}
       and set(mj) == {"counties", "county", "assemble", "names-publish"},
-      f"pages.yml jobs should be map/map-alert/names-dry-run/map-s3/names-off/names-off-alert (no Pages deploy, card H7; names API kill "
+      f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert (no Pages deploy, card H7; names API kill "
       f"switch NA4) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
 # H7: GitHub Pages no longer deploys anything; site.yml + map-data.yml's S3 publish are the deploys.
 _wfs_all = "".join(f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml"))
 check(not re.search(r"deploy-pages|configure-pages|upload-pages-artifact|pages: write|name: github-pages", _wfs_all),
       "card H7: no workflow deploys GitHub Pages (deploy-pages / configure-pages / pages: write / the github-pages artifact)")
 # mb19 (owner, Dec 2 2026): removals go out in a weekly rebuild (Mondays ~06:00 Chicago) plus manual runs, not an hourly
-# removal-list check. Every scheduled run builds (no skip gate); map_data.py still fails closed without the list.
+# removal-list check. Every scheduled and manual run builds; a push builds when it changed a map input (e48,
+# check_e48_map_paths); map_data.py still fails closed without the list.
 _cron = re.findall(r'^\s+- cron: "([^"]+)"', pages_yml, re.M)
 check(_cron == ["7 12 * * 1"] and "workflow_dispatch:" in pages_yml and "\n  push:\n    branches: [main]" in pages_yml
-      and "needs: removals" not in pages_yml and "removals-seen" not in pages_yml and "if:" not in pj["map"],
-      f"pages.yml: one weekly schedule (Monday 12:07 UTC = ~06:00 Chicago) + push + manual, every run builds (mb19), got {_cron}")
+      and "needs: removals" not in pages_yml and "removals-seen" not in pages_yml
+      and re.findall(r"^    if: (.*)$", pj["map"], re.M) == ["${{ !cancelled() && needs.changes.outputs.build != 'false' }}"],
+      f"pages.yml: one weekly schedule (Monday 12:07 UTC = ~06:00 Chicago) + push + manual; the map builds unless the "
+      f"changes job said false (mb19, e48), got {_cron}")
 for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
     check(not re.search(r"^\s+environment:", j, re.M),
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
@@ -826,7 +829,7 @@ check(_issue_jobs == ["map-alert", "names-off-alert"] and "issues:" not in map_y
       f"pages.yml: only map-alert and names-off-alert have issues: write (and nothing else to write), each in its own "
       f"issue concurrency group (no duplicate issues): {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
-      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' }}" in pj["map-alert"] and re.search(r"^    needs: map$", pj["map-alert"], re.M)
+      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"] and re.search(r"^    needs: map$", pj["map-alert"], re.M)
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
       and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
@@ -3781,7 +3784,8 @@ def check_mapdata_s3():
     # rule and the no-proof status.
     pa = pages_yml[pages_yml.index("\n  map-alert:"):] if "\n  map-alert:" in pages_yml else ""
     check("actions: read" in asm and "actions: read" not in cty and map_yml.count("actions: read") == 1
-          and pages_yml.count("actions: read") == 1 and "actions: read" in pages_yml.split("\n  map:", 1)[1].split("uses:", 1)[0]
+          and sorted(k for k, j in jobs_of(pages_yml).items() if "actions: read" in j) == ["changes", "map"]   # e48: changes reads past runs
+          and pages_yml.count("actions: read") == 2 and "actions: read" in pages_yml.split("\n  map:", 1)[1].split("uses:", 1)[0]
           and "/attempts/$GITHUB_RUN_ATTEMPT/jobs" in asm and "select(.run_attempt ==" in asm
           and '--ran-file "$RUNNER_TEMP/ran.txt"' in asm and asm.index("ran.txt") < asm.index("id: map")
           and "--check-lifecycle" in asm and "id: lifecycle" in asm and "steps.creds.outcome == 'success'" in asm
@@ -4436,6 +4440,139 @@ def check_workflow_bash():
             check(ok, f"pages.yml map-alert runs for status case '{name}' (exit {r.returncode}): {r.stderr[-200:]}")
 
 
+# Card e48: what makes a push rebuild the map data. Every file the map build reads or runs (the assemble job runs build.py
+# and check.py, and a failed check publishes nothing), so a change to any of them must rebuild.
+E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml", "tools/map_data.py",
+                  "tools/mapdata_s3.py", "tools/names_publish.py", "tools/check.py", "build.py", "requirements.txt",
+                  "data/map-counties.json", "data/wi-counties.json", "data/api-contract-names-v1.json"}
+
+
+def check_e48_map_paths():
+    """Card e48: pages.yml builds the map on a push only when needed: owner-name files the variables say must go are
+    still on the live map (the S3 kill switch runs only in a map build), the map alert issue is open (retry), or a map
+    input changed since the newest run whose map assemble + map-s3 succeeded. Manual and weekly runs always build, and
+    anything unclear builds. names-off / names-off-alert never depend on it; a skipped map skips map-s3 / map-alert
+    (nothing red, the issue left alone). Runs the changes job's script against a scratch git repo with a fake gh / curl
+    when bash and git are available."""
+    ch, mp = pj["changes"], pj["map"]
+    head = ch.split("steps:", 1)[0]
+    m = re.search(r"cat <<'MAP_INPUTS'\n(.*?)\n\s*MAP_INPUTS\n", ch, re.S)
+    listed = {ln.strip() for ln in m.group(1).splitlines() if ln.strip()} if m else set()
+    check(listed == E48_MAP_INPUTS,
+          f"e48: pages.yml changes job lists exactly the map inputs (missing {sorted(E48_MAP_INPUTS - listed)}, "
+          f"extra {sorted(listed - E48_MAP_INPUTS)})")
+    check(re.findall(r"^      ([a-z-]+): (\w+)", head, re.M) == [("contents", "read"), ("actions", "read"), ("issues", "read")]
+          and "secrets." not in ch and "needs:" not in head and "id-token" not in ch and "persist-credentials: false" in ch
+          and "if: github.event_name == 'push'" in ch and "GH_TOKEN: ${{ github.token }}" in ch
+          and "NAMES_LIVE: ${{ vars.NAMES_LIVE }}" in ch and "NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}" in ch
+          and "build: ${{ steps.diff.outputs.build }}" in head,
+          "e48: changes job: read-only (contents, actions, issues), no secrets or needs, checkout only on a push")
+    check(re.search(r"^    needs: changes$", mp, re.M)
+          and "if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}" in mp
+          and "needs:" not in pj["names-off"] and "if: vars.NAMES_LIVE != 'true'" in pj["names-off"]
+          and re.search(r"^    needs: names-off$", pj["names-off-alert"], re.M) and "changes" not in pj["names-off-alert"]
+          and "changes" not in pj["names-off"].split("steps:", 1)[0],
+          "e48: map needs changes and builds unless it said false (a failed changes job builds); names-off and "
+          "names-off-alert stay independent of it")
+    bash, git = shutil.which("bash"), shutil.which("git")
+    if not (bash and git):
+        print("e48 changes-script test skipped (no bash or git)")
+        return
+    script = run_blocks(ch)[0]
+    clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # never the real repo (hooks)
+    with tempfile.TemporaryDirectory() as td:
+        repo = Path(td) / "r"
+        repo.mkdir()
+        genv = {**clean_env, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+        def g(*a):
+            return subprocess.run([git, "-C", str(repo), "-c", "commit.gpgsign=false", *a], capture_output=True,
+                                  text=True, env=genv, check=True).stdout.strip()
+
+        n = [0]
+
+        def commit(*paths, rm=()):
+            n[0] += 1
+            for p in paths:
+                f = repo / p
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(f"{p} {n[0]}\n", encoding="utf-8")
+            for p in rm:
+                (repo / p).unlink()
+            g("add", "-A")
+            g("commit", "-q", "-m", "c")
+            return g("rev-parse", "HEAD")
+
+        g("init", "-q")
+        c0 = commit("src/template.html", "tools/map_data.py", "data/wi-counties.json", "build.py")
+        c1 = commit("src/template.html", "dist/index.html")                       # hours-only
+        c2 = commit("tools/map_data.py")                                           # map input
+        c3 = commit("src/map.html", "data/season-dates.json")                      # hours-only again
+        c4 = commit(rm=("data/wi-counties.json",))                                 # a map input deleted
+        c5 = commit("build.py")
+        # Fake gh / curl, and python3 = this interpreter (Windows' python3 can be a store stub).
+        stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
+                'curl() { [ -n "$MANIFEST" ] || return 22; printf "%s" "$MANIFEST"; }\n'
+                'gh() {\n'
+                '  case "$1 $2" in\n'
+                '    "issue list") [ "$ISSUE" != fail ] || return 1; echo "$ISSUE" ;;\n'
+                '    api\\ */workflows/*) [ "$RUNS" != fail ] || return 1; printf "%s\\n" "$RUNS" ;;\n'
+                '    api\\ */jobs*) id=${2#*/runs/}; id=${id%%/*}; case " $OKRUNS " in *" $id "*) echo 2 ;; *) echo 1 ;; esac ;;\n'
+                '    *) return 1 ;;\n'
+                '  esac\n'
+                '}\n')
+
+        def man(top=None, **c):
+            return json.dumps({"version": 2, **(top or {}), "counties": [{"fips": "053", "base": "b", "overlays": "o", **c}]})
+        clean_m = man(ids="i", ids_kind="all", names=None, own=None)
+        named_m = man(ids="i", ids_kind="named", names="n.json", own="o.pmtiles")
+        oldids_m = man(ids="i", names=None, own=None)   # a manifest from before ids_kind: its index counts as named
+        api_m = man({"names_api": {"v": 1, "run": "1-1"}}, ids="i", ids_kind="named", names="n.json", own="o.pmtiles")
+
+        def run(event, after, runs, ok="9", issue="0", **env):
+            out, summ = Path(td) / "out", Path(td) / "sum"
+            for f in (out, summ):
+                f.write_text("", encoding="utf-8")
+            r = run_bash(bash, stub + f'cd "{repo.as_posix()}"\n' + script,
+                         {**clean_env, "NAMES_LIVE": "true", "NAMES_API_CLIENT": "true", "MANIFEST": "",
+                          "GITHUB_EVENT_NAME": event, "GITHUB_SHA": after, "RUNS": runs, "OKRUNS": ok, "ISSUE": issue,
+                          "GITHUB_RUN_ID": "100", "GITHUB_REPOSITORY": "o/r",
+                          "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summ), **env})
+            return r.returncode, re.findall(r"^build=(\w+)$", out.read_text(encoding="utf-8"), re.M), r.stdout + r.stderr
+        P = "push"
+        cases = [("manual", dict(event="workflow_dispatch", after=c1, runs="fail"), "true"),
+                 ("weekly", dict(event="schedule", after=c1, runs="fail"), "true"),
+                 ("hours-only push", dict(event=P, after=c1, runs=f"9 {c0}"), "false"),
+                 ("map input push", dict(event=P, after=c2, runs=f"9 {c1}"), "true"),
+                 ("two commits, one map input", dict(event=P, after=c2, runs=f"9 {c0}"), "true"),
+                 ("later hours-only push", dict(event=P, after=c3, runs=f"9 {c2}"), "false"),
+                 ("map input deleted", dict(event=P, after=c4, runs=f"9 {c3}"), "true"),
+                 ("build.py", dict(event=P, after=c5, runs=f"9 {c4}"), "true"),
+                 ("newer map build cancelled / failed: diff from the last one that published",
+                  dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="10"), "true"),
+                 ("the newest run that published is the base", dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="11 10"), "false"),
+                 ("this run is never its own base", dict(event=P, after=c3, runs=f"100 {c2}\n10 {c1}", ok="100 10"), "true"),
+                 ("no run that published", dict(event=P, after=c1, runs=f"9 {c0}", ok=""), "true"),
+                 ("run list unreadable", dict(event=P, after=c1, runs="fail"), "true"),
+                 ("base commit unknown (force-push)", dict(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345"), "true"),
+                 ("map alert issue open: retry", dict(event=P, after=c1, runs=f"9 {c0}", issue="1"), "true"),
+                 ("map alert issue unreadable", dict(event=P, after=c1, runs=f"9 {c0}", issue="fail"), "true"),
+                 ("names off, names files still live: kill switch",
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=named_m), "true"),
+                 ("names off, old-style names index still live",
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=oldids_m), "true"),
+                 ("names off, manifest unreadable", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false"), "true"),
+                 ("names off, map clean", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=clean_m), "false"),
+                 ("API client off, names_api still live",
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=api_m), "true"),
+                 ("API client off, names files allowed",
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=named_m), "false")]
+        for name, kw, want in cases:
+            code, got, log = run(**kw)
+            check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
+
+
 def check_h8_support():
     """H8 step 1: public pages never send people to GitHub (the repo goes private). Feedback goes to the support
     address by a plain mailto (subject only, no body / user data), a 44 px footer link; privacy.html names both
@@ -4463,6 +4600,7 @@ def check_h8_support():
 
 check_h8_support()
 check_workflow_bash()
+check_e48_map_paths()
 
 
 def check_names6():
@@ -5544,9 +5682,11 @@ def check_na4():
               .replace("&&", " and ").replace("||", " or "))
         check(re.fullmatch(r"[\w'() =!-]*", e_ := e_.replace("!=", " != ")) is not None, f"NA4: map-alert if parses: {e_}")
         return eval(e_, {"RC": run_cancelled, "True": True})
+    _scond = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", pj["map-s3"].split("steps:", 1)[0]).group(1)
     for mj_, rc_, want in (("cancelled", True, False), ("cancelled", False, False), ("failure", False, True),
-                           ("success", False, True), ("success", True, False)):
+                           ("success", False, True), ("success", True, False), ("skipped", False, False)):
         check(gh_if(_cond, "n/a", mj_, rc_) is want, f"NA4: map-alert runs={want} when map={mj_}, run cancelled={rc_}")
+        check(gh_if(_scond, "n/a", mj_, rc_) is want, f"e48: map-s3 runs={want} when map={mj_}, run cancelled={rc_}")
     _ncond = (re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _nh) or re.match("(.*)", "False")).group(1)
     for nf, rc_ in (("failure", True), ("failure", False), ("cancelled", True), ("success", False), ("skipped", False)):
         check(gh_if(_ncond, nf, "n/a", rc_) is True,
@@ -6724,7 +6864,9 @@ def check_na6():
     s3s = next((s for s in steps if "id: s3" in s), "")
     check("NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}" in asm.split("steps:", 1)[0]
           and all("secrets.NAMES_API_CLIENT" not in y for y in wfs.values())
-          and [w for w, y in wfs.items() if "NAMES_API_CLIENT" in y] == ["map-data.yml"]
+          and sorted(w for w, y in wfs.items() if "NAMES_API_CLIENT" in y) == ["map-data.yml", "pages.yml"]
+          # e48: pages.yml's changes job reads it only to decide whether a push builds the map
+          and [j for j, t in pj.items() if "NAMES_API_CLIENT" in t] == ["changes"]
           and all("NAMES_API_CLIENT" not in t for j, t in mj.items() if j != "assemble")
           and '--names-api-client "${NAMES_API_CLIENT:-false}"' in s3s
           and '--point-names-api' in ptr and '--names-api-client "${NAMES_API_CLIENT:-false}"' in ptr

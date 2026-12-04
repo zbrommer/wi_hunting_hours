@@ -1,6 +1,6 @@
 # The map data workflow (card H7: GitHub Pages no longer deploys; the hours site goes to S3 + CloudFront through site.yml).
-# On every push to main, by hand, and once a week (Mondays ~06:00 America/Chicago) so owner-name removals (Map Step B) go
-# out in the weekly map update, well within the 10-business-day promise (mb19: weekly batching replaced the hourly
+# On every push to main that changes a map input (card e48, job changes), by hand, and once a week (Mondays ~06:00
+# America/Chicago) so owner-name removals (Map Step B) go out in the weekly map update, well within the 10-business-day promise (mb19: weekly batching replaced the hourly
 # removal-list check and decoys). The work is the reusable map-data.yml: build.py + check.py, a matrix job per county,
 # then one assemble job that publishes the map data to its only host, S3 + CloudFront (mbC1b). Each county job reads the
 # removal list fresh and the build fails closed (no names file) if it can't. The file keeps its old name (pages.yml)
@@ -32,7 +32,125 @@ permissions:
 # No workflow-level concurrency (NA4): it would hold a whole new run, and so its names-off kill switch, until the previous
 # run's map build finished. Map builds still run one at a time through the job-level group on map.
 jobs:
+  # Card e48: the map build (~45 runner-min for 7 counties) runs on a push only when it's needed; manual and weekly runs
+  # always build. A push builds when (1) the live map manifest still lists owner-name files (names, ownership, a names
+  # index, or the names_api switch) that NAMES_LIVE / NAMES_API_CLIENT say must go (only a map build's S3 publish deletes
+  # them, so a push still applies the S3 kill switch), (2) the "Map data build failing" issue is open (a failed map is
+  # retried by the next push), or (3) a map input changed since the newest pages.yml run whose map assemble and map-s3
+  # jobs both succeeded (not just this push's before: an earlier push's build may have been cancelled or failed).
+  # Anything unclear (a failed lookup, no such run in the last 30, a commit git can't compare) builds, and so does this
+  # job failing. Map inputs (MAP_INPUTS, = E48_MAP_INPUTS in check.py): the map / S3 / names API tools, the county list
+  # and outlines, the names contract, these two workflows, and build.py / tools/check.py / requirements.txt (the assemble
+  # job runs them and a failed check publishes nothing). Not inputs: the pages (src/, deployed by site.yml) and the
+  # hours data. names-off and names-off-alert never wait on this job.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read     # pages.yml's earlier runs and their jobs (the last map build that published)
+      issues: read      # is the "Map data build failing" issue open?
+    outputs:
+      build: ${{ steps.diff.outputs.build }}   # "false" only for a push that needs no map build
+    steps:
+      - if: github.event_name == 'push'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          filter: blob:none   # commits and trees only: a name-only diff needs no file contents
+          persist-credentials: false
+      - id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+          NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}
+        run: |
+          build=true
+          why=""
+          if [ "$GITHUB_EVENT_NAME" != "push" ]; then why="$GITHUB_EVENT_NAME run: always builds"; fi
+          # (1) Owner-name files on S3 that the variables say must go (the public manifest; words only in the log).
+          if [ -z "$why" ] && { [ "$NAMES_LIVE" != "true" ] || [ "$NAMES_API_CLIENT" != "true" ]; }; then
+            left=$(curl -fsS --max-time 20 -H "Cache-Control: no-cache" "https://wishootinghours.com/map/data/manifest.json" \
+                   | python3 -c '
+          import json, os, sys
+          m = json.load(sys.stdin)
+          off, api = os.environ.get("NAMES_LIVE") != "true", os.environ.get("NAMES_API_CLIENT") != "true"
+          cs = m.get("counties") or []
+          named = bool(m.get("names") or m.get("own")) or any(
+              c.get("names") or c.get("own") or c.get("ids_kind", "named" if c.get("ids") else "all") != "all" for c in cs)
+          if off and named:
+              print("owner-name files still on the live map while NAMES_LIVE is off")
+          elif (off or api) and (m.get("names_api") or any(c.get("names_api") for c in cs)):
+              print("the names_api switch is still on the live map")
+          else:
+              print("clean")
+          ') || left=""
+            case "$left" in
+              clean) ;;
+              "") why="live map manifest unreadable: builds" ;;
+              *) why="$left: builds (its S3 publish deletes them)" ;;
+            esac
+          fi
+          # (2) A failed map is retried by the next push.
+          if [ -z "$why" ]; then
+            if ! open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search '"Map data build failing" in:title' \
+                          --json title --jq 'map(select(.title == "Map data build failing")) | length'); then
+              why="couldn't read the map alert issue: builds"
+            elif [ "$open" != "0" ]; then why="the last map build failed (issue open): retry"; fi
+          fi
+          # (3) A map input changed since the last map build that published.
+          base=""
+          if [ -z "$why" ]; then
+            if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?branch=main&status=completed&per_page=30" \
+                        --jq '.workflow_runs[] | "\(.id) \(.head_sha)"'); then
+              while read -r id sha; do
+                { [ -n "$id" ] && [ "$id" != "$GITHUB_RUN_ID" ]; } || continue
+                ok=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                       --jq '[.jobs[] | select((.name == "map / assemble" or .name == "map-s3") and .conclusion == "success")] | length') || break
+                if [ "$ok" = "2" ]; then base="$sha"; break; fi
+              done <<< "$runs"
+            fi
+            [ -n "$base" ] || why="no earlier map build that published found: builds"
+          fi
+          if [ -z "$why" ]; then
+            if ! changed=$(git diff --no-renames --name-only "$base" "$GITHUB_SHA" 2>/dev/null); then
+              why="the last published map build's commit can't be compared (force-push?): builds"
+            fi
+          fi
+          if [ -z "$why" ]; then
+            # MAP_INPUTS (check.py reads this list): a path ending in / is a folder prefix.
+            inputs=$(cat <<'MAP_INPUTS'
+          .github/workflows/pages.yml
+          .github/workflows/map-data.yml
+          tools/map_data.py
+          tools/mapdata_s3.py
+          tools/names_publish.py
+          tools/check.py
+          build.py
+          requirements.txt
+          data/map-counties.json
+          data/wi-counties.json
+          data/api-contract-names-v1.json
+          MAP_INPUTS
+          )
+            hits=""
+            while IFS= read -r f; do
+              [ -n "$f" ] || continue
+              while IFS= read -r p; do
+                case "$p" in */) case "$f" in "$p"*) hits="$hits $f"; break ;; esac ;; *) [ "$f" != "$p" ] || { hits="$hits $f"; break; } ;; esac
+              done <<< "$inputs"
+            done <<< "$changed"
+            if [ -n "$hits" ]; then why="map inputs changed since the last published map build:$hits"
+            else build=false; why="no map input changed since the last published map build: map build skipped (names-off still runs)"; fi
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "map build: $why"
+          echo "Map build: **$build** ($why)" >> "$GITHUB_STEP_SUMMARY"
+
   map:
+    needs: changes
+    # Builds unless the changes job said "false": if it failed (no output), the map still builds.
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
     concurrency:
       group: pages
       cancel-in-progress: false
@@ -100,10 +218,11 @@ jobs:
   # The map data host is S3 + CloudFront (card mbC1b): map-data.yml's assemble job publishes every county there through
   # tools/mapdata_s3.py (continue-on-error, so the rest of the run still reports). This job only reports that publish:
   # it turns the run red if it failed, or if it didn't run although the map data host is set up (then nothing was
-  # published and the names kill switch didn't run either); without the host secrets it only warns.
+  # published and the names kill switch didn't run either); without the host secrets it only warns. A map build skipped
+  # because the push changed no map input (e48) skips this job: nothing to report, nothing red.
   map-s3:
     needs: map
-    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
@@ -188,9 +307,10 @@ jobs:
   # itself failed (e.g. the site check), which publishes no new map data. pages.yml's names-off is reported by
   # names-off-alert (within minutes); this job reports map-data.yml's names API stage / switch (its own --off included).
   # The concurrency group keeps two runs' alerts from creating the issue twice (never cancel-in-progress).
+  # A map build skipped because the push changed no map input (e48) skips this job: the issue is neither opened nor closed.
   map-alert:
     needs: map
-    if: ${{ !cancelled() && needs.map.result != 'cancelled' }}
+    if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
