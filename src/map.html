@@ -729,6 +729,11 @@ function ownTile(e){const z=map.getZoom(),t=e&&e.sourceId==='own'&&e.tile&&e.til
 // (MB-L1; the build puts two labelled pieces of one owner >= 30 m apart, LABEL_MIN_M in map_data.py).
 // box: [w, s, e, n]; z: the grid's zoom. With z, one label per lblCell, only from cells wholly inside box; without, every point.
 const LBLD=2e-4;
+// Public land label grid (PL2): besides its pole label a big public shape has points on a lattice fixed to the map
+// (~500 m; g = 0..3: also on the 1 / 2 / 4 km lattice, public_grid in map_data.py). Only g >= lblGrid(zoom) are drawn, so
+// they stay ~210-295 px apart from z12.5 to z15 (a phone at z15 is ~390 px = ~660 m wide); the choice depends on the
+// zoom only, never the view, so labels don't jump while panning. Without a zoom, all.
+const lblGrid=z=>z==null?0:Math.max(0,Math.min(3,Math.floor(15-z)));
 function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map();if(!look&&!pub)return {type:'FeatureCollection',features:out};
   const add=(n,x,y)=>out.push({type:'Feature',properties:{t:n.map(String).join(' & ')},geometry:{type:'Point',coordinates:[x,y]}});
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
@@ -736,6 +741,7 @@ function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
     let c=null;if(g0){c=lblCell(x,y,z);if(c[0]<=g0[0]||c[0]>=g1[0]||c[1]<=g0[1]||c[1]>=g1[1])continue}
     else if(box&&!(x>=box[0]&&x<=box[2]&&y>=box[1]&&y<=box[3]))continue;
+    if(q.g!=null&&!(q.g>=lblGrid(z)))continue;
     const s=seen.get(p);if(s&&s.some(q=>Math.abs(q[0]-x)<LBLD&&Math.abs(q[1]-y)<LBLD))continue;
     const n=q.p?look&&look(p):pub&&pub(q.c,q.f);if(!n)continue;if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
     if(!c){add(n,x,y);continue}

@@ -2210,6 +2210,13 @@ def _box_run(cmd, quiet=False, timeout=None):
     dst.write_text("\n".join(out) + "\n")
 
 
+# PL2: the fixture's parcels are 1-degree squares (~110 km), so its public label grid would have tens of thousands of
+# ~500 m nodes; a 0.25-degree lattice keeps it small and countable here (restored after the names dry run below; the real
+# lattice is tested on real-size shapes further down).
+_GRID_REAL = (map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT)
+map_data.PUB_GRID_DLON = map_data.PUB_GRID_DLAT = .25
+
+
 def _own_build(fail=False):
     """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
     saved, tmp = map_data.run, Path(_tf.mkdtemp())
@@ -2237,6 +2244,19 @@ for _f in (_osh, _opt):
         _f.write_text("")
 _shp = [json.loads(x) for x in _osh.read_text(encoding="utf-8").splitlines() if x.strip()]
 _pts = [json.loads(x) for x in _opt.read_text(encoding="utf-8").splitlines() if x.strip()]
+# PL2: public shapes also get label grid points {c, f, g}; owner-name groups never (one-label rule, MB-L1).
+_gpts = [f for f in _pts if "g" in f["properties"]]
+_pts = [f for f in _pts if "g" not in f["properties"]]
+_gn = [map_data.on_grid(f["geometry"]["coordinates"]) for f in _gpts]
+check(len(_gpts) == 44 and all(set(f["properties"]) == {"c", "f", "g"} for f in _gpts)
+      and sum(f["properties"]["c"] == "state" for f in _gpts) == 28 and all(_gn)
+      and all(map_data.grid_level(*n) == f["properties"]["g"] for n, f in zip(_gn, _gpts))
+      and len({(f["properties"]["c"],) + n for n, f in zip(_gn, _gpts)}) == len(_gpts)
+      and not {(1.0, 3.5), (5.5, 3.5), (1.5, 1.5), (2.5, 3.5)} & {tuple(f["geometry"]["coordinates"]) for f in _gpts}
+      and all(y not in (1, 2, 3, 4) and x not in (0, 2, 3, 5, 6) for x, y in (f["geometry"]["coordinates"] for f in _gpts)),
+      f"map_data.ownership: public shapes get label grid points only inside, off their edges and away from their pole, "
+      f"each lattice node once with its level g (PL2): {len(_gpts)} {sorted(f['properties']['c'] for f in _gpts)[:3]}")
+check(_oline.count("(44 on public land's label grid)") == 1, f"map_data.build_own: the log counts the label grid points: {_oline}")
 check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
       and len({f["properties"]["o"] for f in _shp}) == len(_shp),
       f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
@@ -2322,6 +2342,31 @@ for _bad, _why in (({"c": "state", "f": "053"}, "a public point without a public
         pass
 _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053"}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
 check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
+# PL2: label grid points: only {c, f, g} of a public group, exactly on a lattice node with its own level, each node once
+# per group (they're not bounded by the shape count: one big forest has many).
+_gp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
+_gok = [_gp({"c": "state", "f": "053", "g": map_data.grid_level(i, 14)}, map_data.grid_node(i, 14)) for i in range(1, 40)]
+_f.write_text("".join(_gok))
+check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
+      "map_data.verify_own_file: public label grid points pass, more of them than shapes")
+_f.write_text(_gp({"c": "county", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)))
+check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053"), ("county", "053")})[1] == 2,
+      "map_data.verify_own_file: two public groups may share a lattice node")
+for _bad, _why in ((_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(4, 12)), "a wrong grid level"),
+                   (_gp({"c": "state", "f": "053", "g": True}, map_data.grid_node(1, 13)), "a boolean grid level"),
+                   (_gp({"c": "state", "f": "053", "g": 0}, [map_data.grid_node(1, 13)[0] + 1e-4, map_data.grid_node(1, 13)[1]]),
+                    "a grid point off the lattice"),
+                   (_gok[0] * 2, "a lattice node twice"),
+                   (_gp({"c": "state", "f": "081", "g": 0}, map_data.grid_node(1, 13)), "another county's grid point"),
+                   (_gp({"c": "exempt", "f": "053", "g": 0}, map_data.grid_node(1, 13)), "an exempt grid point"),
+                   (_gp({"p": "053F01", "g": 0}, map_data.grid_node(1, 13)), "a grid level on an owner point"),
+                   (_gp({"c": "state", "f": "053", "g": 0, "p": "053P1"}, map_data.grid_node(1, 13)), "a parcel ID on a grid point")):
+    _f.write_text(_bad)
+    try:
+        map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+        check(False, f"map_data.verify_own_file: must fail on {_why}")
+    except map_data.Fail:
+        pass
 check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
 # PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
 # shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
@@ -2389,8 +2434,8 @@ except map_data.Fail as e:
 check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
       and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
       "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
-check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f",', _mdsrc) is not None,
-      "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f (-y), nothing else")
+check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",\n\s+f"-Z', _mdsrc) is not None,
+      "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f / g (-y), nothing else")
 # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
 for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
     _dl = io.StringIO()
@@ -2404,6 +2449,63 @@ for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: 
           and (_want == "fail" or "ownership dry run: PASS. 15 parcels -> 13 ownership shapes" in _dl.getvalue()),
           f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
     check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
+map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT = _GRID_REAL
+import math, time  # noqa: E402
+# PL2 on the real lattice (~500 m) and real-size shapes near Jackson County's forests (QA PL1 O1: inside a big merged
+# forest at z14-15 no owner label was in view). A 10 x 8 km block with a 2 km hole and a 300 m wide strip.
+_kx, _ky = 111320 * math.cos(math.radians(44.32)), 110540
+_blk = [[[-90.80, 44.28], [-90.80 + 10000 / _kx, 44.28], [-90.80 + 10000 / _kx, 44.28 + 8000 / _ky], [-90.80, 44.28 + 8000 / _ky],
+         [-90.80, 44.28]],
+        [[-90.75, 44.30], [-90.75, 44.30 + 2000 / _ky], [-90.75 + 2000 / _kx, 44.30 + 2000 / _ky], [-90.75 + 2000 / _kx, 44.30],
+         [-90.75, 44.30]]]
+_strip = [[[-90.60, 44.28], [-90.60 + 300 / _kx, 44.28], [-90.60 + 300 / _kx, 44.34], [-90.60, 44.34], [-90.60, 44.28]]]
+_gs = map_data.group_spots([[_blk], [_strip]])
+_gpole = [s[1] for s in _gs]
+_grid = map_data.public_grid([[_blk], [_strip]], _gpole)
+_gxy = [(p[0] * _kx, p[1] * _ky) for p, _ in _grid]
+_bm = [[[x * _kx, y * _ky] for x, y in r] for r in _blk]
+_sm = [[[x * _kx, y * _ky] for x, y in r] for r in _strip]
+_step = min(map_data.PUB_GRID_DLON * _kx, map_data.PUB_GRID_DLAT * _ky)
+check(len(_gs) == 2 and 200 <= len(_grid) <= 300 and all(map_data.on_grid(p) for p, _ in _grid)
+      and all(map_data.grid_level(*map_data.on_grid(p)) == g for p, g in _grid) and len({tuple(p) for p, _ in _grid}) == len(_grid)
+      and all(map_data._sdist(x, y, _bm) >= map_data.PUB_GRID_MIN_M for x, y in _gxy)
+      and all(map_data._sdist(x, y, _sm) < 0 for x, y in _gxy)
+      and all(math.hypot(x - a * _kx, y - b * _ky) >= map_data.PUB_GRID_POLE * _step for x, y in _gxy for a, b in _gpole)
+      and 400 < _step < 600,
+      f"map_data.public_grid: ~500 m lattice nodes only deep inside the block (>= PUB_GRID_MIN_M from its edges and its hole), "
+      f"none on the 300 m strip (its pole label only), none next to a pole, each once with its level: {len(_grid)} points, "
+      f"step {_step:.0f} m")
+# Coverage: a phone-sized view (390 x 700 px) wholly inside the block's deep part at z15 / z14 / z13 always holds a label
+# (a grid point the page draws at that zoom, g >= floor(15 - z), or a pole), the owner's complaint.
+_lbl = lambda g: [xy for xy, (_, gg) in zip(_gxy, _grid) if gg >= g] + [(a * _kx, b * _ky) for a, b in _gpole]
+_hole = (-90.75 * _kx, 44.30 * _ky, (-90.75 + 2000 / _kx) * _kx, (44.30 + 2000 / _ky) * _ky)
+_miss = []
+for _z in (15, 14, 13):
+    _mpp = 40075016 * math.cos(math.radians(44.32)) / (512 * 2 ** _z)
+    _w, _h, _pts_z = 390 * _mpp, 700 * _mpp, _lbl(max(0, 15 - _z))
+    _x0, _y0 = -90.80 * _kx + 250, 44.28 * _ky + 250
+    for _i in range(0, int((10000 - 500 - _w) // 150) + 1):
+        for _j in range(0, int((8000 - 500 - _h) // 150) + 1):
+            _a, _b = _x0 + _i * 150, _y0 + _j * 150
+            if _a < _hole[2] + 250 and _a + _w > _hole[0] - 250 and _b < _hole[3] + 250 and _b + _h > _hole[1] - 250:
+                continue   # a view over the hole: not inside the shape
+            if not any(_a <= x <= _a + _w and _b <= y <= _b + _h for x, y in _pts_z):
+                _miss.append((_z, _i, _j))
+check(not _miss, f"map_data.public_grid: every phone-sized view inside a big public block holds a label at z13-15: "
+                 f"{len(_miss)} misses, first {_miss[:3]}")
+# A huge polygon looks at only every 2nd (4th, ...) node, so those points all have g >= 1; a detailed outline stays fast.
+_saved_cand, map_data.PUB_GRID_CAND = map_data.PUB_GRID_CAND, 100
+try:
+    _gc = map_data.public_grid([[_blk]], _gpole[:1])
+finally:
+    map_data.PUB_GRID_CAND = _saved_cand
+_circ = [[[-90.7 + 8000 / _kx * math.cos(t / 5000 * 2 * math.pi), 44.3 + 8000 / _ky * math.sin(t / 5000 * 2 * math.pi)]
+          for t in range(5000)] + [[-90.7 + 8000 / _kx, 44.3]]]
+_t0 = time.time()
+_gcirc = map_data.public_grid([[_circ]], [])
+check(_gc and all(g >= 1 for _, g in _gc) and len(_gc) < len(_grid) / 2 and 700 < len(_gcirc) < 900 and time.time() - _t0 < 20,
+      f"map_data.public_grid: past PUB_GRID_CAND nodes only coarser ones (g >= 1); a 5000-vertex 8 km circle is quick: "
+      f"{len(_gc)} {len(_gcirc)} {time.time() - _t0:.1f} s")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
 _b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K1"))
 check("own-053.pmtiles" in _b[1] and _b[2]["counties"][0].get("own") == "own-053.pmtiles",
@@ -2574,6 +2676,14 @@ NAPI.bad=false;MAN.counties[0].names=null;LBLN++;refreshLabels();t('county names
 MAN.counties[0].names='n';OWNF=new Set();LBLN++;refreshLabels();t('no own file: no public labels',txt()==='');
 t('one wording with the tap panel',publicOwner('cfl','Jackson')==='Jackson County Forest'&&publicOwner('county','Jackson')==='Jackson County'
   &&publicOwner('state','Jackson')==='State of Wisconsin'&&publicOwner('exempt','Jackson')===''&&(COUNTY='Monroe',publicOwner('cfl'))==='Monroe County Forest');
+// PL2: label grid points (g) are drawn only from g >= floor(15 - zoom) (~210-295 px apart), the pole points (no g) always;
+// the choice depends on the zoom only, so panning never swaps them.
+t('lblGrid by zoom',[17,15,14.5,14,13.5,13,12.5,12,10].map(lblGrid).join()==='0,0,0,1,1,2,2,3,3'&&lblGrid(null)===0);
+OWNF=new Set(['053']);MAN.counties[0].names='n';
+const G=[pt({c:'cfl',f:'053'},-90.70,44.30)];for(let i=0;i<8;i++)G.push(pt({c:'cfl',f:'053',g:i%4===0?2:i%2===0?1:0},-90.75+i*.00625,44.32));
+const at=z=>ownLabels(G,null,null,z,pubLabel).features.length;
+t('grid points by zoom ('+[15,14,13,12].map(at)+')',at(15)===9&&at(14.5)===9&&at(14)===5&&at(13)===3&&at(12)===1);
+const B=[-91,44.2,-90.3,44.4];t('with the map cells too',ownLabels(G,null,B,15,pubLabel).features.length===9&&ownLabels(G,null,B,13,pubLabel).features.length===3);
 console.log(JSON.stringify(r));""")
     with tempfile.TemporaryDirectory() as tmp:
         f = Path(tmp) / "pl1.js"
