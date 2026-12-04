@@ -282,7 +282,7 @@ $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips
 $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c);
   const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(()=>say('Saved owner names for that area removed from this device.'))});
 // Names API memory rules: answers expire after an hour (checked every minute) and are dropped after 10 min in the background.
-let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheckNames()}});
+napiWatch(document,recheckNames);
 // Names on or off can change while the tab stays open (kill switch): re-read the manifest when the tab comes back and every 30 min.
 async function recheckNames(){if(!MAN)return;let m=null;try{m=await manifest(DB)}catch(e){}await namesApply(m)}
 setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);
@@ -527,6 +527,9 @@ function napiAge(){const now=Date.now();let ch=false;
   for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
   for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
   if(ch){LBLN++;refreshLabels();napiLabels()}}
+// The page records when it went hidden; back in front after more than NAPI_HIDDEN it drops the answers, then re-checks names.
+function napiWatch(doc,recheck){let hidAt=0;doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();
+  else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheck()}})}
 function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();LBLN++;refreshLabels();napiLabels()}napiAge()}
 function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return e.n;
   for(const s of SECS)if(secUsable(s)&&Object.prototype.hasOwnProperty.call(s.names,pid))return okNames(s.names[pid]);return null}
@@ -608,6 +611,8 @@ async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,
 // saved areas follow the 14-day rule). Names files: a county whose names file is gone or changed drops its names at once
 // (loadNames, which also deletes the saved copy and clears labels). Names API: a county or the whole path switched off
 // drops every answer and deletes the saved areas it covers; a new run needs a fresh refresh.
+// On the names API path no names file stays in IndexedDB (start(), after napiSetup).
+async function namesFilesDrop(){if(DB&&NAPI.on)for(const c of MAN.counties)if(c.names)await tx(DB,'readwrite',s=>s.delete(c.names)).catch(()=>{})}
 async function namesApply(m){if(!m||!m.fresh){NAPI.fresh=false;return}const old=MAN;if(!old)return;
   for(const c of old.counties||[]){const n=(m.counties||[]).find(x=>x.fips===c.fips),nn=n&&n.names&&m.files&&m.files[n.names]?n.names:null;
     if(c.names===nn)continue;const had=NAMES.has(c.fips);c.names=nn;if(nn)old.files[nn]=m.files[nn];NAMEP.delete(c.fips);
@@ -972,7 +977,7 @@ async function start(){
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
   // On the names API path no names file is kept (names come from lookups and saved map areas).
-  if(DB&&NAPI.on)for(const c of MAN.counties)if(c.names)await tx(DB,'readwrite',s=>s.delete(c.names)).catch(()=>{});
+  await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
   OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));

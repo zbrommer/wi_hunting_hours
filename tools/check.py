@@ -5480,9 +5480,9 @@ check_na4()
 def _na5_js(src, contract):
     a = src.index("const REMOVAL_EMAIL=")
     b = src.index("function dnrCard(")
-    pick = "\n".join(re.search(p, src).group(0) for p in (
+    pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*",
-        r"const tileBox=[^\n]*", r"const meets=[^\n]*"))
+        r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
     return ("globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + pick + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -5633,6 +5633,36 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   await napiSetup(man({fresh:false}),'db');t('tombstone honoured offline',SECS.length===0&&napiName(THREE)===null);
   t('no save while dead',await secSave(2,T0.la,T0.lo)==='nodb');
   CLEARFAIL=false;await napiSetup(man({fresh:false}),'db');t('tombstone cleared',SECST.size===0&&!LS.has('wiSecDead'));
+  // Through the real visibility listener: hidden 11 min drops the answers, 5 min keeps them; each return re-checks names.
+  const DOC={hidden:false,h:null,addEventListener:(e,f)=>{if(e==='visibilitychange')DOC.h=f}};let RECHECKS=0,NOW=Date.now();const realNow=Date.now;
+  napiWatch(DOC,()=>{RECHECKS++});MAN=man();await napiSetup(MAN,'db');await napiTap(ONE,T0.la,T0.lo);
+  Date.now=()=>NOW;DOC.hidden=true;DOC.h();NOW+=5*6e4;DOC.hidden=false;DOC.h();t('listener: 5 min kept',NAPI.t.has(ONE)&&RECHECKS===1);
+  DOC.hidden=true;DOC.h();NOW+=11*6e4;DOC.hidden=false;DOC.h();t('listener: 11 min dropped',!NAPI.t.has(ONE)&&RECHECKS===2);Date.now=realNow;
+  // One county's names off, another's on: at open the areas holding the off county's parcels are deleted, the others kept.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
+  OVR['s/2000/2900/2']={status:200,body:{v:1,sec:'s/2000/2900/2',run:'9000000001-1',built:'2026-12-01T12:00:00Z',names:{[THREE]:['TEST OWNER THREE']},tok:'1.y'}};
+  await secSave(2,C(ctr(2000,2900)).la,C(ctr(2000,2900)).lo);t('two areas',SECST.size===2);
+  await napiSetup(man({counties:man().counties.map(c=>c.fips==='081'?{...c,names:null}:c)}),'db');
+  t('one county off: its areas deleted',!SECST.has('s/2028/2968/2')&&SECST.has('s/2000/2900/2')&&SECS.length===1);
+  // A 413 on refresh drops the area like a 410.
+  await napiSetup(man({names_api:{v:1,run:'9000000003-1'}}),'db');OVR['s/2000/2900/2?tok=1.y']={status:413,body:{err:'too-big'}};
+  await secRefresh(SECS[0]);t('413 refresh deletes',SECST.size===0&&SECS.length===0);
+  // Label tiles only over counties with names: a view elsewhere asks nothing.
+  await napiSetup(man(),'db');map=MAP;const V0={...VIEW};Object.assign(VIEW,{w:-88.1,s:43.0,e:-88.0,n:43.05});ASKED=[];NAPI.l.clear();namesInView();
+  t('no labels outside names counties',ASKED.length===0);Object.assign(VIEW,V0);
+  // The API path deletes saved names files at open (start -> namesFilesDrop).
+  STORE.set('names-053-a.json',{file:'names-053-a.json'});STORE.set('b.pmtiles',{file:'b.pmtiles'});MAN=man();DB='db';await napiSetup(MAN,'db');await namesFilesDrop();
+  t('api path drops names files',!STORE.has('names-053-a.json')&&STORE.has('b.pmtiles'));
+  // The real idb() on a fake IndexedDB: a v1 device (files store with saved map files) upgrades to v2 keeping them and
+  // gains sections; an upgrade blocked by an old tab rejects (the map opens without saved files) instead of hanging.
+  const fakeIDB=(stores,oldv,blocked)=>({open:(name,v)=>{const q={};const d={objectStoreNames:{contains:n=>stores.has(n)},close(){},
+      createObjectStore:n=>{if(stores.has(n))throw new Error('ConstraintError');stores.set(n,new Map())}};
+    setTimeout(()=>{if(blocked){q.onblocked&&q.onblocked();return}q.result=d;if(v>oldv)try{q.onupgradeneeded()}catch(e){q.error=e;q.onerror();return}q.onsuccess()},0);return q}});
+  const V1=new Map([['files',new Map([['b.pmtiles',{file:'b.pmtiles'}]])]]);globalThis.indexedDB=fakeIDB(V1,1,false);
+  let up=null;try{up=await idb()}catch(e){}
+  t('v1 -> v2 upgrade keeps files',!!up&&V1.get('files').has('b.pmtiles')&&V1.has('sections')&&typeof up.onversionchange==='function');
+  globalThis.indexedDB=fakeIDB(new Map(),0,true);let bl='hang';await Promise.race([idb().then(()=>{bl='ok'},()=>{bl='rejected'}),settle()]);
+  t('blocked upgrade rejects',bl==='rejected');
   // No database (IndexedDB upgrade blocked): saving fails and says so, nothing asked.
   await napiSetup(man(),null);ASKED=[];t('no db: save fails',await secSave(2,T0.la,T0.lo)==='nodb'&&ASKED.length===0&&SECS.length===0);
   console.log(JSON.stringify(r));
@@ -5654,6 +5684,14 @@ NA5_MUTANTS = [
      "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()+pid}"),
     ("names-off counties never asked", "NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);",
      "NAPI.fips=new Set(NAPI.on?cs.map(c=>c.fips):[]);"),
+    ("API path drops names files", "async function namesFilesDrop(){if(DB&&NAPI.on)", "async function namesFilesDrop(){if(false)"),
+    ("visibility listener records hidden time", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=0;"),
+    ("413 on refresh drops the area", "a.status===410||a.status===413)){await secDrop(s)", "a.status===410)){await secDrop(s)"),
+    ("one county off deletes its areas", "||Object.keys(s.names).some(p=>!napiAsk(p))){", "){"),
+    ("labels only over counties with names", "if(!NAPI.box.some(c=>meets(c,bb)))continue;", ""),
+    ("v1 upgrade keeps files", "if(!d.objectStoreNames.contains('files'))d.createObjectStore", "d.createObjectStore"),
+    ("blocked upgrade rejects", "r.onblocked=()=>no(new Error('blocked'));", ""),
+    ("off clears the labels", "secDead(!await secClear(NAPI.db));\n  LBLN++;refreshLabels();", "secDead(!await secClear(NAPI.db));\n"),
     ("placeholders never asked (S42)", "&&!/^\\d{3}\\s*[A-Z][A-Z .&\\/'\\u2019-]*$/i.test(pid);", ";"),
     ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
@@ -5694,7 +5732,8 @@ def check_na5():
           "areas (14 days) and the lookup host")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
           and "landAt(lat,lng,why==='your location');" in mp_src and "NAPI.mine=!!mine;if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);" in mp_src
-          and "else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheckNames()}" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
+          and "napiWatch(document,recheckNames);" in mp_src
+          and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
           and "r.onblocked=()=>no(new Error('blocked'))" in mp_src and "r.result.onversionchange=()=>r.result.close()" in mp_src,
           "NA5: the map's fine print says a tapped parcel's number and the view may be sent; Use my location is never looked up; "
           "the IndexedDB v2 upgrade can't hang behind an old tab")
@@ -5734,12 +5773,18 @@ def check_na5():
         check(rr.stdout.strip() == "[false,true,true,false,false]", f"NA5: the ?names=api / ?names=file QA flag: {rr.stdout.strip()[:200]} {rr.stderr.strip()[:200]}")
     if code != 0 or out != "[]":
         return
+    # A mutant whose code drifted (not in the page exactly once) didn't apply: reported on its own line, never counted as killed.
+    drift, alive = [], []
     for why, old, new in NA5_MUTANTS:
         if mp_src.count(old) != 1:
-            check(False, f"NA5 mutant '{why}': its code isn't in the page exactly once (update NA5_MUTANTS)")
+            drift.append(why)
             continue
         mcode, mout, _ = run(mp_src.replace(old, new))
-        check(mout != "[]", f"NA5 mutant '{why}': removing this rule didn't fail the names API tests")
+        if mout == "[]":
+            alive.append(why)
+    check(not drift, f"NA5: {len(drift)} mutant(s) didn't apply (their code changed; update NA5_MUTANTS): {drift}")
+    check(not alive, f"NA5: {len(alive)} mutant(s) survived (removing the rule didn't fail the tests): {alive}")
+    print(f"NA5 mutants: {len(NA5_MUTANTS) - len(drift) - len(alive)} killed, {len(alive)} survived, {len(drift)} didn't apply")
 
 
 check_na5()
