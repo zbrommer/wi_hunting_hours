@@ -5490,7 +5490,8 @@ const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
 const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({result:[...st.values()].map(v=>JSON.parse(JSON.stringify(v)))}),
   put:v=>{st.set(v.file||v.sec,JSON.parse(JSON.stringify(v)));return {}},delete:k=>{st.delete(k);return {}},clear:()=>{st.clear();return {}},
   getAllKeys:()=>({result:[...st.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
-const tx=mk(STORE),stx=mk(SECST);
+let CLEARFAIL=false;const LS=new Map();globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
+const tx=mk(STORE),stx0=mk(SECST),stx=(db,mode,fn)=>stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()}}));
 const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
 globalThis.fetch=async(u,o)=>{ASKED.push(u);OPTS.push(o);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);const path=u.slice(ROOT.length);
@@ -5502,7 +5503,7 @@ const settle=()=>new Promise(k=>setTimeout(k,220));
 const ctr=(x,y)=>[tLat(y+.5,13),tLon(x+.5,13)];
 const ONE='05399990000001',TWO='05399990000002',THREE='05399990000003',GONE='05399990000099',LIVE125='12599990000007',FIVE='08199990000005';
 const C=([la,lo])=>({la,lo});const T0=C(ctr(2028,2968)),T2=C(ctr(2030,2968));
-const man=(o={})=>({fresh:true,names_api:{v:1,run:'9000000001-1'},files:{},counties:[
+const man=(o={})=>({fresh:true,names_api:{v:1,run:'9000000001-1'},files:{'names-053-a.json':{},'names-081-a.json':{}},counties:[
   {fips:'053',name:'Jackson',bbox:[-91.2,44.04,-90.27,44.62],names:'names-053-a.json'},
   {fips:'081',name:'Monroe',bbox:[-90.99,43.71,-90.27,44.2],names:'names-081-a.json'},
   {fips:'125',name:'Vilas',bbox:[-90.9,44.2,-90.8,44.4],names:null}],...o});
@@ -5609,6 +5610,31 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   OVR['p/2028/2968/05300000000300']={status:400,body:{err:'bad-request'}};await napiTap('05300000000300',T0.la,T0.lo);
   t('400 not busy',NAPI.down!=='busy');
   NAPI.mine=true;t('location text',ownerOf('05300000000301')==='Tap the parcel on the map to look up its owner name');NAPI.mine=false;
+  // Use my location inside a saved area: answered from the area, never sent; outside one, never sent.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);ASKED=[];NAPI.mine=true;
+  await napiTap(GONE,T0.la,T0.lo,true);await napiTap('05300000000302',T2.la,T2.lo,true);
+  t('location in an area',ASKED.length===0&&ownerOf(GONE)==='Private'&&ownerOf('05300000000302')==='Tap the parcel on the map to look up its owner name');NAPI.mine=false;
+  // Open tab, kill switch: a confirmed area stops being used 30 min after the last names check, and the re-check that
+  // sees names off (manifest) deletes it at once; a failed re-check counts as offline (14-day rule).
+  MAN=man();await napiSetup(MAN,'db');await secRefresh(SECS[0]);t('confirmed',secUsable(SECS[0]));
+  NAPI.checkedAt=Date.now()-NAPI_RECHECK-1;ASKED=[];NAPI.t.clear();await napiTap(THREE,T0.la,T0.lo);t('30 min: asks the server again',ASKED.length===1);
+  await namesApply(man());t('re-check confirms',secUsable(SECS[0]));
+  await namesApply(null);t('re-check failed: offline rule',!NAPI.fresh&&secUsable(SECS[0]));
+  await namesApply(man({counties:man().counties.map(c=>({...c,names:null}))}));NAPI.t.clear();ASKED=[];await napiTap(THREE,T0.la,T0.lo);
+  t('re-check names off: areas deleted',SECST.size===0&&SECS.length===0&&ASKED.length===0&&ownerOf(THREE)==='Private');
+  MAN=man();await napiSetup(MAN,'db');await secSave(2,T0.la,T0.lo);await namesApply(man({names_api:undefined}));
+  t('re-check api off: areas deleted',SECST.size===0&&!NAPI.on);
+  // Names-file path in an open tab: the manifest's names going null drops the loaded names at once.
+  MAN=man({names_api:undefined});await napiSetup(MAN,'db');NAMES.set('053',{[ONE]:['FILE OWNER']});t('file names',ownerOf(ONE)==='FILE OWNER');
+  await namesApply(man({names_api:undefined,counties:man().counties.map(c=>({...c,names:null}))}));t('file path re-check off',ownerOf(ONE)==='Private'&&!NAMES.has('053'));
+  // An off answer whose delete fails: tombstone, never loaded again (offline too) until a clear succeeds.
+  MAN=man();await napiSetup(MAN,'db');await secSave(2,T0.la,T0.lo);CLEARFAIL=true;MODE='off';await napiTap('05300000000303',T2.la,T2.lo);MODE='';
+  t('tombstone set',LS.get('wiSecDead')==='1'&&SECST.size===1);
+  await napiSetup(man({fresh:false}),'db');t('tombstone honoured offline',SECS.length===0&&napiName(THREE)===null);
+  t('no save while dead',await secSave(2,T0.la,T0.lo)==='nodb');
+  CLEARFAIL=false;await napiSetup(man({fresh:false}),'db');t('tombstone cleared',SECST.size===0&&!LS.has('wiSecDead'));
+  // No database (IndexedDB upgrade blocked): saving fails and says so, nothing asked.
+  await napiSetup(man(),null);ASKED=[];t('no db: save fails',await secSave(2,T0.la,T0.lo)==='nodb'&&ASKED.length===0&&SECS.length===0);
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
 
@@ -5617,9 +5643,9 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
 NA5_MUTANTS = [
     ("esc() on the owner text", "<p>${esc(publicOwner(cls)||ownerOf(pid))}</p>", "<p>${publicOwner(cls)||ownerOf(pid)}</p>"),
     ("off answers handled", "if(b&&b.off===true){await napiOff();", "if(b&&b.off===false){await napiOff();"),
-    ("off deletes saved areas", "if(NAPI.db)try{await stx(NAPI.db,'readwrite',s=>s.clear())}catch(e){}", ""),
+    ("off deletes saved areas", "async function secClear(db){for(let i=0;i<2&&db;i++)", "async function secClear(db){return true;for(let i=0;i<2&&db;i++)"),
     ("off drops answers", "async function napiOff(){NAPI.off=true;NAPI.t.clear();", "async function napiOff(){NAPI.off=true;"),
-    ("no lookups after off", "async function napiTap(pid,lat,lng){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng){if(!NAPI.on||"),
+    ("no lookups after off", "async function napiTap(pid,lat,lng,mine){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng,mine){if(!NAPI.on||"),
     ("1 h memory TTL", "const NAPI_TTL=36e5,", "const NAPI_TTL=36e9,"),
     ("dropped after 10 min hidden", "function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();", "function napiResume(ms){if(ms>NAPI_HIDDEN){"),
     ("14-day saved areas", "SECTION_DAYS=14,", "SECTION_DAYS=1400,"),
@@ -5632,12 +5658,20 @@ NA5_MUTANTS = [
     ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
     ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
-    ("saved area used online only when current", "(!NAPI.fresh||NAPI.ok.has(s.sec)||secCurrent(s))", "true"),
+    ("saved area used online only when current", "&&(NAPI.ok.has(s.sec)||secCurrent(s))))", "))"),
     ("refused token deletes", "if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}", ""),
     ("names-off manifest deletes areas", "if(!s||!NAPI.on||!NAPI.fips.size||", "if(!s||"),
     ("areas expire at open", "||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys", "||Object.keys"),
     ("areas expire in memory", "for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}", ""),
     ("bundle keeps only counties with names", "if(v&&napiAsk(p))names[p]=v}", "if(v)names[p]=v}"),
+    ("areas need a names check within 30 min", "(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(", "(!NAPI.fresh||((("),
+    ("re-check: API off / county off deletes areas", "NAPI.t.clear();NAPI.l.clear();await secSweep()}", "NAPI.t.clear();NAPI.l.clear()}"),
+    ("re-check: names file gone drops names", "if(!nn||had)await loadNames(NAPI.db,m,c)}", "}"),
+    ("re-check failure is offline, not confirmed", "async function namesApply(m){if(!m||!m.fresh){NAPI.fresh=false;return}", "async function namesApply(m){if(!m||!m.fresh){NAPI.checkedAt=Date.now();return}"),
+    ("off: tombstone when the delete fails", "secDead(!await secClear(NAPI.db));", "await secClear(NAPI.db);"),
+    ("tombstone honoured at open", "if(secDead()){if(await secClear(db))secDead(false);return}", ""),
+    ("no database: secSave refuses", "if(!NAPI.db||secDead())return 'nodb';", ""),
+    ("Use my location never sent", "  if(mine)return;\n", ""),
     ("county removal deletes its areas", "if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
     ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
     ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at})", "NAPI.t.set(p,{n:n[p],at})"),
@@ -5659,12 +5693,13 @@ def check_na5():
           "NA5: privacy.html covers both owner-name paths (whole county files and lookups), the per-network counts, saved map "
           "areas (14 days) and the lookup host")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
-          and "landAt(lat,lng,why==='your location');" in mp_src and "NAPI.mine=!!mine;if(NAPI.on&&!mine)await napiTap(" in mp_src
+          and "landAt(lat,lng,why==='your location');" in mp_src and "NAPI.mine=!!mine;if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);" in mp_src
+          and "else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheckNames()}" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
           and "r.onblocked=()=>no(new Error('blocked'))" in mp_src and "r.result.onversionchange=()=>r.result.close()" in mp_src,
           "NA5: the map's fine print says a tapped parcel's number and the view may be sent; Use my location is never looked up; "
           "the IndexedDB v2 upgrade can't hang behind an old tab")
     check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};" in mp_src
-          and "if(NAPI.on&&!mine)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
+          and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
           and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(")
           and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>!NAPI.on&&" in mp_src
           and "function ensureNames(fips){if(NAPI.on)return Promise.resolve();" in mp_src

@@ -276,13 +276,16 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
   else{SECN=4;say(({ok:`Owner names for this area are saved on this device. They update when you’re online and are deleted if not updated for ${SECTION_DAYS} days.`,
     have:'Owner names for this area are already saved.',big:'Too many properties here to save owner names offline.',
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
-    off:'Owner names are off right now.'})[r])}
+    off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c)saveCounty(c,false)});
 $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c);
   const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(()=>say('Saved owner names for that area removed from this device.'))});
 // Names API memory rules: answers expire after an hour (checked every minute) and are dropped after 10 min in the background.
-let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}});
+let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheckNames()}});
+// Names on or off can change while the tab stays open (kill switch): re-read the manifest when the tab comes back and every 30 min.
+async function recheckNames(){if(!MAN)return;let m=null;try{m=await manifest(DB)}catch(e){}await namesApply(m)}
+setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);
 setInterval(napiAge,6e4);
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
@@ -480,11 +483,11 @@ const fipsOf=pid=>{const m=/^(\d{3})/.exec(String(pid||''));return m?m[1]:''};
 // successful refresh, and while online only once refreshed to the current run (the manifest's names_api.run, else a
 // refresh this open). Deleted at open when expired, when the API path or a county's names are off, on a refused token
 // (410) or an over-cap refresh (413), with its county's saved map, and on any off answer.
-const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16;
+const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16;
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={mine:false,on:false,off:false,fresh:false,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,db:null,bt:0,ui:()=>{}};
+const NAPI={mine:false,on:false,off:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,db:null,bt:0,ui:()=>{}};
 const SECS=[];
 const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;
 // The Lambda's parcel ID shape (contract.go reParcel); placeholders (FIPS + letters only) are never looked up.
@@ -498,7 +501,7 @@ function tileXY(lon,lat,z){const n=2**z,x=Math.min(n-1,Math.max(0,Math.floor((lo
   return [x,y]}
 // Called by start() with this open's manifest, before anything is drawn.
 async function napiSetup(m,db){const cs=(m&&m.counties)||[];
-  NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=false;NAPI.fresh=!!(m&&m.fresh);NAPI.db=db||null;
+  NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=false;NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
   NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
   NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';await secSweep()}
@@ -510,8 +513,12 @@ async function napiGet(path){const ac=typeof AbortController==='function'?new Ab
   catch(e){NAPI.down='net';NAPI.downAt=Date.now();return null}
   finally{if(tm)clearTimeout(tm)}}
 // Names off (an off answer): nothing held in memory, no labels, no saved map areas.
+// If the saved areas can't be deleted (no database this open, or the clear fails twice), localStorage wiSecDead marks them
+// dead: secSweep never loads any saved area while it's set and deletes them all at the next chance.
+const secDead=v=>{try{if(v===undefined)return localStorage.getItem('wiSecDead')==='1';if(v)localStorage.setItem('wiSecDead','1');else localStorage.removeItem('wiSecDead')}catch(e){}return v};
+async function secClear(db){for(let i=0;i<2&&db;i++)try{await stx(db,'readwrite',s=>s.clear());return true}catch(e){}return false}
 async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;
-  if(NAPI.db)try{await stx(NAPI.db,'readwrite',s=>s.clear())}catch(e){}
+  secDead(!await secClear(NAPI.db));
   LBLN++;refreshLabels();NAPI.ui()}
 function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
 // Memory TTL: answers older than NAPI_TTL and map areas past SECTION_DAYS are dropped (run every minute and on idle).
@@ -529,9 +536,10 @@ const napiKnown=pid=>!NAPI.on||NAPI.off||!napiAsk(pid)||!!napiName(pid)||(NAPI.t
 // "Use my location" never sends the parcel under the user (privacy.html: location stays on the device): tap it instead.
 const napiDown=()=>NAPI.mine?NAPI_DOWN.mine:NAPI.down==='net'||!NAPI.fresh?NAPI_DOWN.net:NAPI_DOWN.busy;
 // A tap: before the panel is drawn. A usable saved area holding the parcel's tile answers without a request.
-async function napiTap(pid,lat,lng){if(!NAPI.on||NAPI.off||!napiAsk(pid))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
+async function napiTap(pid,lat,lng,mine){if(!NAPI.on||NAPI.off||!napiAsk(pid))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
   const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
   if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
+  if(mine)return;
   const a=await napiGet('p/'+x+'/'+y+'/'+encodeURIComponent(pid));
   if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n)))NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()})}
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
@@ -557,21 +565,23 @@ const secParse=r=>{const m=r&&typeof r.sec==='string'&&/^s\/(\d{1,5})\/(\d{1,5})
 const secHas=(s,x,y)=>x>=s.x&&x<s.x+s.n&&y>=s.y&&y<s.y+s.n;
 const secForget=()=>{for(const [k,e] of NAPI.t)if(e.s)NAPI.t.delete(k)};
 const secCurrent=s=>NAPI.run!==''?s.run===NAPI.run:Date.now()-s.refreshed<216e5;
-const secUsable=s=>Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||NAPI.ok.has(s.sec)||secCurrent(s));
+// Online, a saved area is used only while names were confirmed on within NAPI_RECHECK (30 min: namesApply), so an open tab
+// asks the server again (and hears off) once that runs out.
+const secUsable=s=>Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secCurrent(s))));
 // A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape).
 function secRecord(b,sec,now){if(!b||b.v!==1||b.sec!==sec||typeof b.run!=='string'||!/^\d{1,20}(-\d{1,3})?$/.test(b.run)||typeof b.tok!=='string'||b.tok.length>300
     ||!Number.isFinite(Date.parse(b.built))||!b.names||typeof b.names!=='object'||Array.isArray(b.names))return null;
   const names={};for(const p in b.names){const v=okNames(b.names[p]);if(v&&napiAsk(p))names[p]=v}
   return {sec,run:b.run,built:b.built,refreshed:now,names,tok:b.tok}}
-async function secPut(rec){const s=secParse(rec);if(!s)return;
-  if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.put(rec))}catch(e){}
-  const i=SECS.findIndex(q=>q.sec===s.sec);if(i>=0)SECS.splice(i,1,s);else SECS.push(s);secForget();LBLN++;refreshLabels();NAPI.ui()}
+async function secPut(rec){const s=secParse(rec);if(!s||!NAPI.db)return false;
+  try{await stx(NAPI.db,'readwrite',q=>q.put(rec))}catch(e){return false}
+  const i=SECS.findIndex(q=>q.sec===s.sec);if(i>=0)SECS.splice(i,1,s);else SECS.push(s);secForget();LBLN++;refreshLabels();NAPI.ui();return true}
 async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.ok.delete(s.sec);secForget();
   if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.delete(s.sec))}catch(e){}
   LBLN++;refreshLabels();NAPI.ui()}
 // At open: delete every saved area that's expired, malformed, holds a county whose names are off, or all of them when the
 // API path is off; keep the rest in SECS.
-async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(!db)return;let all=[];
+async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(secDead()){if(await secClear(db))secDead(false);return}if(!db)return;let all=[];
   try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){}
   for(const r of all){const s=secParse(r);
     if(!s||!NAPI.on||!NAPI.fips.size||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){
@@ -586,13 +596,28 @@ async function secRefresh(s){const a=await napiGet(s.sec+'?tok='+encodeURICompon
 async function secRefreshAll(){if(!NAPI.on||NAPI.off||!NAPI.fresh)return;
   for(const s of SECS.slice())if(!secCurrent(s)&&!NAPI.off)await secRefresh(s)}
 // Save a new area holding (lat, lng): ok | have | big (over the cap: try a smaller n) | busy | net | off.
-async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
+async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db||secDead())return 'nodb';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
   if(SECS.some(s=>s.sec===sec))return 'have';
   const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
-  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';NAPI.ok.add(sec);await secPut(rec);return 'ok'}
+  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';if(!await secPut(rec))return 'nodb';NAPI.ok.add(sec);return 'ok'}
 // Removing a county's saved map removes the saved areas that hold its parcels or meet its box.
 async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
   const ks=Object.keys(s.names);if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
+// An open tab re-reads the manifest (no-store) when it comes back to the front and every NAPI_RECHECK while visible
+// (recheckNames). m = that manifest, or null / a stored copy when it couldn't be fetched (then this tab counts as offline:
+// saved areas follow the 14-day rule). Names files: a county whose names file is gone or changed drops its names at once
+// (loadNames, which also deletes the saved copy and clears labels). Names API: a county or the whole path switched off
+// drops every answer and deletes the saved areas it covers; a new run needs a fresh refresh.
+async function namesApply(m){if(!m||!m.fresh){NAPI.fresh=false;return}const old=MAN;if(!old)return;
+  for(const c of old.counties||[]){const n=(m.counties||[]).find(x=>x.fips===c.fips),nn=n&&n.names&&m.files&&m.files[n.names]?n.names:null;
+    if(c.names===nn)continue;const had=NAMES.has(c.fips);c.names=nn;if(nn)old.files[nn]=m.files[nn];NAMEP.delete(c.fips);
+    if(!nn||had)await loadNames(NAPI.db,m,c)}
+  const on=NAPI.on&&(NAPI_FLAG||!!(m.names_api&&m.names_api.v===1)),fips=new Set(on?(m.counties||[]).filter(c=>c.names).map(c=>c.fips):[]),
+    run=on&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'',lost=NAPI.on&&(!on||[...NAPI.fips].some(f=>!fips.has(f)));
+  old.names_api=m.names_api;NAPI.fresh=true;NAPI.checkedAt=Date.now();
+  if(run!==NAPI.run)NAPI.ok.clear();NAPI.run=run;
+  if(lost){NAPI.on=on;NAPI.fips=fips;NAPI.box=(m.counties||[]).filter(c=>fips.has(c.fips)&&c.bbox).map(c=>c.bbox);NAPI.t.clear();NAPI.l.clear();await secSweep()}
+  LBLN++;refreshLabels();NAPI.ui();if(NAPI.on&&!NAPI.off)secRefreshAll().catch(()=>{})}
 async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}
 async function namesFile(db,m,c){
   // Names off for this county (the manifest's names is null: NAMES_LIVE false, the kill switch, or not in NAMES_COUNTIES):
@@ -890,7 +915,7 @@ const asofOf=n=>((MAN&&MAN.counties.find(x=>x.name===n&&hasData(x)))||{}).asof||
 const pidAt=(lat,lng)=>{if(map.getZoom()<PZ)return '';const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});const v=q.length?(q[0].properties||{}).pid:'';return val(v)?String(v):''};
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
-  const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);NAPI.mine=!!mine;if(NAPI.on&&!mine)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);
+  const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);NAPI.mine=!!mine;if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);else if(f&&!NAMES.has(f))await ensureNames(f);
     if(tok===landTok&&$('land'))$('land').innerHTML=landHtml(lat,lng)};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
