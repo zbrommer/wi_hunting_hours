@@ -116,7 +116,8 @@ def wild(names):
 
 
 def scrub_manifest(m):
-    """Pure: (the manifest with every county's names / own set to null, its removals key dropped and every ids file that
+    """Pure: (the manifest with every county's names / own set to null, its removals key dropped, the names API switch
+    names_api removed (top level and per county) and every ids file that
     isn't an all-parcels index (ids_kind "all") set to null, those files removed from files; the set of dropped file
     names). Used only while names aren't live. A names index (ids_kind "named", or a manifest from before ids_kind,
     which only ever had names indexes) left public without its names file would list who's hidden (mbC1b-2 review)."""
@@ -135,6 +136,10 @@ def scrub_manifest(m):
     if m.get("own"):
         drop.add(m["own"])
         m["own"] = None
+    m.pop("names_api", None)   # the names API switch (NA6) goes with the names: the kill switch leaves it off
+    for c in m.get("counties") or []:
+        if isinstance(c, dict):
+            c.pop("names_api", None)
     files = m.get("files") or {}
     for n in list(files):
         if n in drop or named(n):

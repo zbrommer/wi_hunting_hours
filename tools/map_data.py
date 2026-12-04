@@ -1434,10 +1434,12 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
             drop.add(c["ids"])
             c["ids"] = None
             c.pop("ids_kind", None)
+    # The names API switch (NA6) never outlives the names: dropped with the last county's names file.
+    api_gone = names_api_strip(m)
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
             (out / name).write_bytes(pull(url, name, meta, fetch))
-    if drop:
+    if drop or api_gone:
         for n in drop:
             m["files"].pop(n)
         write_json(out / "manifest.json", m)
@@ -1472,6 +1474,7 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
         e["names"], st = None, "restored-no-names"
     if not e.get("names"):
         e.pop("removals", None)
+        e.pop("names_api", None)   # no names API marker on a county without names (NA6 prerequisite)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
     if e.get("ids") and not ids_keep(e):
         e["ids"] = None
@@ -1498,6 +1501,22 @@ def last_ids(url, fips, fetch=None):
         return None
 
 
+def names_api_strip(m):
+    """In place: drop the manifest's names API switch (top-level "names_api", NA6) and any county-level one when no
+    county has a names file, and a county's own when it has none. Returns True if it removed anything. Nothing writes
+    names_api yet (NA6/NA7 do); every names-off path calls this first, so a client never sees the API switched on
+    after the kill switch or with names dropped."""
+    gone = False
+    for c in m.get("counties") or []:
+        if isinstance(c, dict) and "names_api" in c and not c.get("names"):
+            c.pop("names_api")
+            gone = True
+    if "names_api" in m and not any(isinstance(c, dict) and c.get("names") for c in m.get("counties") or []):
+        m.pop("names_api")
+        gone = True
+    return gone
+
+
 def guard(out, names_ok, names_fips=None, ids_named_ok=None):
     """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
     allowed, and (names_fips given) only for a county in NAMES_COUNTIES. A names-kind ids file (any ids file that isn't
@@ -1515,6 +1534,12 @@ def guard(out, names_ok, names_fips=None, ids_named_ok=None):
         if isinstance(c, dict) and c.get("ids") and c.get("ids_kind") != "all" \
                 and not (ok_named and (names_fips is None or c.get("fips") in names_fips)):
             raise Fail("dist/map/data has a names index for a county without published names")
+    # The names API switch (NA6): only while names may be published and some county has a names file; never on a county
+    # without names.
+    has = [c for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")]
+    if ("names_api" in m and (not names_ok or not has)) \
+            or any(isinstance(c, dict) and "names_api" in c and (not names_ok or not c.get("names")) for c in m.get("counties") or []):
+        raise Fail("dist/map/data's manifest switches the names API on without published names")
 
 
 def names_live_any(a):

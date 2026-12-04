@@ -5483,7 +5483,9 @@ def _na5_js(src, contract):
     pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*",
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
-    return ("globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
+    loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
+    return ("const LOCBTN=" + json.dumps(loc) + ";\n"
+            + "globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + pick + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
@@ -5708,6 +5710,15 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // The label tile holding a "Use my location" fix is never asked; the others are.
   await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=[-90.87,44.335];ASKED=[];NAPI.l.clear();namesInView();
   t('gps tile not asked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));NAPI.gps=null;
+  // "Use my location" through the real button (geolocation fake -> map move -> label requests): the fix is recorded
+  // before the map moves, so a map that settles (idle -> namesInView) before show() runs never asks the user's own tile.
+  await napiSetup(man(),'db');NAPI.gps=null;NAPI.l.clear();ASKED=[];Z=14;
+  {let click=null,SHOWN=null;const P={};const $f=id=>P[id]||(P[id]={innerHTML:'',addEventListener:(e,f)=>{if(id==='loc'&&e==='click')click=f}});
+    const nav={geolocation:{getCurrentPosition:ok=>ok({coords:{latitude:44.335,longitude:-90.87}})}};
+    map={...MAP,jumpTo:o=>{Z=o.zoom;namesInView()}};
+    (($,navigator,show)=>eval(LOCBTN))($f,nav,(la,ln,w)=>{SHOWN=[la,ln,w]});click();await settle();
+    t('use my location: own label tile never asked',!!click&&!!SHOWN&&SHOWN[2]==='your location'&&ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
+    map=MAP;NAPI.gps=null}
   // One refresh run at a time.
   await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({names_api:{v:1,run:'9000000006-1'}}),'db');
   OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000006-1'}};
@@ -5752,6 +5763,9 @@ NA5_MUTANTS = [
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
     ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y)continue}", ""),
+    ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
+    ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
+     "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});NAPI.gps=[lng,lat];"),
     ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "}catch(e){r=null}text=r&&r.ok?await r.text().catch(()=>''):'';"),
     ("recheck picks up added counties", "NAPI.on=on;NAPI.fips=fips;NAPI.box=", "if(lost){NAPI.on=on;NAPI.fips=fips}NAPI.box="),
     ("one refresh run at a time", "return SECRF||(SECRF=", "return (SECRF="),
@@ -5850,6 +5864,124 @@ def check_na5():
     check(not alive, f"NA5: {len(alive)} mutant(s) survived (removing the rule didn't fail the tests): {alive}")
     print(f"NA5 mutants: {len(NA5_MUTANTS) - len(drift) - len(alive)} killed, {len(alive)} survived, {len(drift)} didn't apply")
 
+
+
+def check_na6_prep():
+    """NA6 prerequisite: nothing writes the manifest's names API switch (top-level "names_api") yet, but every names-off
+    path already drops it (or refuses it): the S3 kill-switch scrub, the kill-switch publish (no map data, and a folder
+    that carries it), restore() / restore_county() when names are dropped, and guard()."""
+    import contextlib, io, types
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mapdata_s3 as ms
+    API = {"v": 1, "run": "9000000001-1"}
+    # scrub_manifest: gone at the top level and on every county.
+    sm, _ = ms.scrub_manifest({"version": 2, "names_api": API, "counties": [
+        {"fips": "053", "names": "names-053-bbbbbbbbbbbb.json", "names_api": API}], "files": {"names-053-bbbbbbbbbbbb.json": {}}})
+    check("names_api" not in sm and all("names_api" not in c for c in sm["counties"]),
+          f"NA6 prep: mapdata_s3.scrub_manifest drops names_api (top level and per county): {sorted(sm)}")
+
+    # The kill-switch publish (names off, no map data this run): the rewritten S3 manifest has no names_api, also when
+    # nothing else owner-derived is live (the switch alone is enough to rewrite it).
+    def fake(objs, man, put):
+        def run(cmd):
+            if cmd[2] == "list-objects-v2":
+                return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
+                    {"Contents": [{"Key": k, "ETag": '"e"', "Size": 1} for k in objs]}))
+            if cmd[2] == "get-object":
+                Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
+            if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith("manifest.json"):
+                put.append(json.loads(Path(cmd[cmd.index("--body") + 1]).read_text(encoding="utf-8")))
+            return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+        return run
+    base = {"fips": "053", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles", "ids": "ids-053.json", "ids_kind": "all"}
+    for why, c, files in (("names files live", dict(base, names="names-053-aaaaaaaaaaaa.json", own="own-053.pmtiles"),
+                           ["names-053-aaaaaaaaaaaa.json", "own-053.pmtiles"]),
+                          ("only the switch left", dict(base, names=None, own=None), [])):
+        man = {"version": 2, "names_api": API, "counties": [c],
+               "files": {n: {} for n in ["base-053.pmtiles", "overlays-053.pmtiles", "ids-053.json"] + files}}
+        objs = ["site/map/data/" + n for n in ["manifest.json"] + list(man["files"])]
+        put = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(ROOT / "nonexistent-map-data"), "error", False, "b", "d", run=fake(objs, man, put))
+        check(len(put) == 1 and "names_api" not in put[0] and put[0]["counties"][0].get("names") is None,
+              f"NA6 prep: the kill-switch publish rewrites the S3 manifest without names_api ({why}): {len(put)} put(s)")
+    # Names live with no map data this run: S3 keeps the last good copy untouched (not this rule's business).
+    put = []
+    with contextlib.redirect_stdout(io.StringIO()):
+        ms.publish(str(ROOT / "nonexistent-map-data"), "error", True, "b", "d",
+                   run=fake(["site/map/data/manifest.json"], {"version": 2, "names_api": API, "counties": [], "files": {}}, put))
+    check(put == [], "NA6 prep: names live and no map data: the live manifest is left alone")
+
+    # guard() (and so mapdata_s3.check_local): names_api only while names may be published and a county has names.
+    def folder(top, county_api=False, names=True):
+        d = Path(_tf.mkdtemp())
+        fl = {"base-053.pmtiles": b"B", "overlays-053.pmtiles": b"O"}
+        c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
+             "ids": None, "names": None, "own": None, "status": "ok"}
+        if names:
+            fl["names-053-0123456789ab.json"] = b"{}"
+            c["names"] = "names-053-0123456789ab.json"
+        if county_api:
+            c["names_api"] = API
+        m = {"version": 2, "base": None, "overlays": None, "own": None, "counties": [c],
+             "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
+        if top:
+            m["names_api"] = API
+        for k, v in fl.items():
+            (d / k).write_bytes(v)
+        (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+        return d
+
+    def gok(d, ok):
+        try:
+            map_data.guard(d, names_ok=ok, names_fips={"053"})
+            return True
+        except map_data.Fail:
+            return False
+    for top, capi, names, ok, want, why in ((True, False, True, True, True, "names live and published"),
+                                            (True, False, True, False, False, "names not allowed"),
+                                            (True, False, False, True, False, "no county has names"),
+                                            (True, False, False, False, False, "names off, no names"),
+                                            (False, True, False, True, False, "a county without names carries it"),
+                                            (False, False, False, False, True, "no switch, names off")):
+        got = gok(folder(top, capi, names), ok)
+        check(got == want, f"NA6 prep: guard() with names_api: {why} -> allowed {want}, got {got}")
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.check_local(str(folder(True, names=False)), False)
+        check(False, "NA6 prep: mapdata_s3.check_local must refuse a folder whose manifest has names_api while names are off")
+    except ms.Fail:
+        pass
+
+    # restore(): the switch goes with the names (names off / another list version), and with a deployed copy that has
+    # it but no names; it stays only next to names restored for the same list version.
+    def site(key, api=True):
+        s = _fake_site(key)
+        m = json.loads(s["L/manifest.json"])
+        if api:
+            m["names_api"] = API
+        s["L/manifest.json"] = json.dumps(m).encode()
+        return s
+    for key, use, want_api, why in (("K1", "", False, "names off"), ("K1", "K2", False, "another list version"),
+                                    (None, "K1", False, "the deployed copy has no names"),
+                                    ("K1", "K1", True, "names kept for the same list version")):
+        r = _restore(site(key), use)
+        m = json.loads(r[2]) if r[2] else {}
+        check(bool(r[2]) and ("names_api" in m) == want_api,
+              f"NA6 prep: restore() keeps names_api only next to restored names ({why}): status {r[0]}")
+    # restore_county(): a county entry never keeps a names API marker without its names.
+    s5 = site("K1")
+    m5 = json.loads(s5["L/manifest.json"])
+    m5["counties"][0]["names_api"] = API
+    cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
+    e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "", fetch=lambda u: (s5[u], {}))
+    check(st == "restored-no-names" and "names_api" not in e, f"NA6 prep: restore_county() drops names_api with the names: {st}")
+    e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lambda u: (s5[u], {}))
+    check(st == "restored" and e.get("names_api") == API, f"NA6 prep: restore_county() keeps it with the names: {st}")
+
+
+check_na6_prep()
 
 check_na5()
 
