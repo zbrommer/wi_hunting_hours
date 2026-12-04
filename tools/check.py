@@ -6290,7 +6290,9 @@ def check_na6():
           and "value: ${{ jobs.assemble.outputs.names_pointer }}" in wfs["map-data.yml"]
           and "NPOINT: ${{ needs.map.outputs.names_pointer }}" in wfs["pages.yml"]
           and 'if [ "$NPOINT" = "failure" ]; then names="$names Names API pointer failed' in wfs["pages.yml"]
-          and all(x in pcr for x in ("vars.NAMES_LIVE == 'true'", "steps.s3.outcome == 'success'", "steps.nstage.outputs.staged == 'true'",
+          and "names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}" in asm
+          and all(x in pcr for x in ("vars.NAMES_LIVE == 'true'", "vars.NAMES_API_CLIENT != ''", "steps.s3.outcome == 'success'",
+                                     "steps.nstage.outputs.staged == 'true'",
                                      "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}", "unset-current-credentials: true",
                                      "continue-on-error: true"))
           and "steps.pcreds.outcome == 'success'" in ptr and "continue-on-error: true" in ptr
