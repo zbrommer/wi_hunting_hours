@@ -5491,12 +5491,12 @@ const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({re
   put:v=>{st.set(v.file||v.sec,JSON.parse(JSON.stringify(v)));return {}},delete:k=>{st.delete(k);return {}},clear:()=>{st.clear();return {}},
   getAllKeys:()=>({result:[...st.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
 let CLEARFAIL=false;const LS=new Map();globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
-let GETFAIL=false,DELFAIL=false,PUTHOOK=null,WARN=[];console.warn=m=>WARN.push(m);
-const tx=mk(STORE),stx0=mk(SECST),stx=async(db,mode,fn)=>{let hook=null;const r=await stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()},getAll:()=>{if(GETFAIL)throw new Error('getAll');return q.getAll()},delete:k=>{if(DELFAIL)throw new Error('delete');return q.delete(k)},put:v=>{hook=PUTHOOK;PUTHOOK=null;return q.put(v)}}));if(hook)await hook();return r};
+let PUTFAIL=false,GETFAIL=false,DELFAIL=false,PUTHOOK=null,WARN=[];console.warn=m=>WARN.push(m);
+const tx=mk(STORE),stx0=mk(SECST),stx=async(db,mode,fn)=>{let hook=null;const r=await stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()},getAll:()=>{if(GETFAIL)throw new Error('getAll');return q.getAll()},delete:k=>{if(DELFAIL)throw new Error('delete');return q.delete(k)},put:v=>{if(PUTFAIL)throw new Error('put');hook=PUTHOOK;PUTHOOK=null;return q.put(v)}}));if(hook)await hook();return r};
 const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
 let MANRESP=null;
-globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')throw new TypeError('Failed to fetch');const st=typeof MANRESP==='number'?MANRESP:200,tx_=MANRESP==='junk'?'{nope':typeof MANRESP==='object'&&MANRESP?JSON.stringify(MANRESP):'{}';return {ok:st>=200&&st<300,status:st,text:async()=>tx_}}
+globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')throw new TypeError('Failed to fetch');const st=typeof MANRESP==='number'?MANRESP:200,tx_=MANRESP==='junk'?'{nope':typeof MANRESP==='object'&&MANRESP?JSON.stringify(MANRESP):'{}';return {ok:st>=200&&st<300,status:st,text:async()=>{if(MANRESP==='bodyfail'){const e=new Error('aborted');e.name='AbortError';throw e}return tx_}}}
   ASKED.push(u);OPTS.push(o);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);const path=u.slice(ROOT.length);
   if(MODE==='net')throw new TypeError('Failed to fetch');
   const ans=MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
@@ -5694,6 +5694,24 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   await secSave(2,T0.la,T0.lo);DELFAIL=true;await napiSetup(man({counties:man().counties.map(c=>({...c,names:null}))}),'db');DELFAIL=false;
   t('sweep delete failed: marked',JSON.parse(LS.get('wiSecDead')||'[]').includes('s/2028/2968/2'));
   await napiSetup(man(),'db');t('marked area never loaded, deleted',SECS.length===0&&SECST.size===0&&!LS.has('wiSecDead'));
+  // A refresh whose new copy can't be written (storage full): the old copy is dropped, never served again.
+  LS.clear();SECST.clear();await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
+  await napiSetup(man({names_api:{v:1,run:'9000000005-1'}}),'db');OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000005-1',names:{[ONE]:['TEST OWNER ONE']}}};
+  PUTFAIL=true;const rf=await secRefresh(SECS[0]);PUTFAIL=false;NAPI.t.clear();
+  t('refresh write failed: old copy dropped',rf==='fail'&&SECS.length===0&&SECST.size===0&&napiName(THREE)===null&&!NAPI.ok.has('s/2028/2968/2'));
+  // Body read aborted / timed out: a network failure (offline rule), not a bad answer.
+  MANRESP='bodyfail';await recheckNames();t('recheck body abort: offline',!NAPI.fresh&&!NAPI.bad);MANRESP=man();
+  // A recheck picks up a county whose names were added and the API turning on.
+  MAN=man();await napiSetup(MAN,'db');await namesApply(man({counties:man().counties.map(c=>c.fips==='125'?{...c,names:'names-125-a.json'}:c),files:{...man().files,'names-125-a.json':{}}}));
+  t('recheck: county added',NAPI.fips.has('125'));
+  MAN=man({names_api:undefined});await napiSetup(MAN,'db');t('starts off',!NAPI.on);await namesApply(man());t('recheck: api turned on',NAPI.on&&NAPI.fips.has('053'));
+  // The label tile holding a "Use my location" fix is never asked; the others are.
+  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=[-90.87,44.335];ASKED=[];NAPI.l.clear();namesInView();
+  t('gps tile not asked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));NAPI.gps=null;
+  // One refresh run at a time.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({names_api:{v:1,run:'9000000006-1'}}),'db');
+  OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000006-1'}};
+  ASKED=[];await Promise.all([secRefreshAll(),secRefreshAll()]);t('one refresh run',ASKED.filter(u=>u.includes('?tok=')).length===1);
   // No database (IndexedDB upgrade blocked): saving fails and says so, nothing asked.
   await napiSetup(man(),null);ASKED=[];t('no db: save fails',await secSave(2,T0.la,T0.lo)==='nodb'&&ASKED.length===0&&SECS.length===0);
   console.log(JSON.stringify(r));
@@ -5723,7 +5741,7 @@ NA5_MUTANTS = [
     ("v1 upgrade keeps files", "if(!d.objectStoreNames.contains('files'))d.createObjectStore", "d.createObjectStore"),
     ("blocked upgrade rejects", "r.onblocked=()=>no(new Error('blocked'));", ""),
     ("off clears the labels", "secDead(!await secClear(NAPI.db));\n  LBLN++;refreshLabels();", "secDead(!await secClear(NAPI.db));\n"),
-    ("recheck: server answer never falls back to offline", "st='bad';const text=r.ok", "st='net';const text=r.ok"),
+    ("recheck: server answer never falls back to offline", "if(r){st='bad';try{", "if(r){st='net';try{"),
     ("recheck bad: saved areas not used", "const secUsable=s=>!NAPI.bad&&", "const secUsable=s=>"),
     ("off sticky across an offline setup", "NAPI.off=NAPI.off&&!(m&&m.fresh);", "NAPI.off=false;"),
     ("off sticky: sweep loads nothing", "if(!s||NAPI.off||!NAPI.on||", "if(!s||!NAPI.on||"),
@@ -5732,6 +5750,11 @@ NA5_MUTANTS = [
     ("write across off deleted", "if(NAPI.off||!NAPI.on||Object.keys(s.names).some(p=>!napiAsk(p))){", "if(false){"),
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
+    ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
+    ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y)continue}", ""),
+    ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "}catch(e){r=null}text=r&&r.ok?await r.text().catch(()=>''):'';"),
+    ("recheck picks up added counties", "NAPI.on=on;NAPI.fips=fips;NAPI.box=", "if(lost){NAPI.on=on;NAPI.fips=fips}NAPI.box="),
+    ("one refresh run at a time", "return SECRF||(SECRF=", "return (SECRF="),
     ("placeholders never asked (S42)", "&&!/^\\d{3}\\s*[A-Z][A-Z .&\\/'\\u2019-]*$/i.test(pid);", ";"),
     ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
@@ -5771,7 +5794,7 @@ def check_na5():
           "NA5: privacy.html covers both owner-name paths (whole county files and lookups), the per-network counts, saved map "
           "areas (14 days) and the lookup host")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
-          and "landAt(lat,lng,why==='your location');" in mp_src and "NAPI.mine=!!mine;if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);" in mp_src
+          and "landAt(lat,lng,why==='your location');" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine);" in mp_src and "NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
