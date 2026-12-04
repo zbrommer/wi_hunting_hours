@@ -717,6 +717,8 @@ check("git diff --name-only HEAD^1 HEAD -- dist" in prj["build"] and "fetch-dept
 # Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
 sys.path.insert(0, str(ROOT / "tools"))
 import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
+IDS_MIN_REAL = dict(map_data.IDS_MIN)
+map_data.IDS_MIN = {}   # the fake counties below have a handful of parcels; check_na7a() tests the real minimums
 try:
     files = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split()
     bad = [f for f in files if re.search(r"(^|/)suppressions[^/]*\.json$|(^|/)names-[^/]*\.json$|(^|/)ids-\d{3}\.json$|"
@@ -3661,6 +3663,68 @@ def check_na7a():
                     ({"fips": "053", "ids": None, "ids_kind": "named"}, True),
                     ({"fips": "053", "ids": None}, False), ({"fips": "053", "status": "none"}, False)):
         check(map_data.ids_named({"counties": [c]}) is want, f"map_data.ids_named (NA7a): {c} -> {want}")
+    # Hardening (PR #54 review): an index below the county's minimum, empty or not a list of IDs is unusable.
+    check(IDS_MIN_REAL == {f: p_[3] for f, p_ in map_data.PARCEL_PROBES.items()} and set(IDS_MIN_REAL) >= {"053", "081"},
+          "map_data.IDS_MIN (NA7a): one minimum per built county, from PARCEL_PROBES")
+    saved = map_data.IDS_MIN
+    map_data.IDS_MIN = IDS_MIN_REAL
+    try:
+        for fips, ids, want in (("053", [], False), ("053", None, False), ("053", [f"053{i}" for i in range(199)], False),
+                                ("053", [f"053{i}" for i in range(200)], True), ("053", ["x", 3] * 150, False),
+                                ("053", [""] * 300, False), ("999", ["999A"], True), ("999", [], False)):
+            check(map_data.ids_ok(fips, ids) is want, f"map_data.ids_ok (NA7a): {fips} {len(ids or [])} IDs -> {want}")
+    finally:
+        map_data.IDS_MIN = saved
+    # finish(): a county whose index is below its minimum fails and keeps its last good copy (never an empty index).
+    map_data.IDS_MIN = {"081": 3}   # fake Monroe has 2 parcels
+    try:
+        st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",), site=_site2(jackson_names=False))
+    finally:
+        map_data.IDS_MIN = saved
+    check(by["081"]["status"] == "restored-no-names" and (out / "base-081.pmtiles").read_bytes() == b"MBASE"
+          and by["081"].get("ids") is None and by["053"]["status"] == "ok" and by["053"]["ids_kind"] == "all"
+          and st == ["map_status=restored-no-names"] and "no usable all-parcels index" in lg,
+          f"map_data.finish (NA7a): a too-short ids list fails the county (last good copy, names index dropped): {st} {by.get('081')}")
+    # guard(): every ids file is its own county's all-parcels index; an orphan or misnamed one is refused.
+    gd = Path(_tf.mkdtemp())
+    for name, counties, want in (
+            ("ids-081.json", [{"fips": "081", "ids": "ids-081.json", "ids_kind": "all"}], True),
+            ("ids-081.json", [{"fips": "081", "ids": None}], False),                                 # orphan file
+            ("ids-081.json", [{"fips": "053", "ids": "ids-081.json", "ids_kind": "all"}], False),    # another county's
+            ("ids-081.json", [{"fips": "081", "ids": "ids-081.json", "ids_kind": "all"},
+                              {"fips": "053", "ids": "ids-081.json", "ids_kind": "all"}], False),    # shared
+            (None, [{"fips": "081", "ids": "ids-081.json", "ids_kind": "all"}], False)):             # not listed
+        for f in gd.iterdir():
+            f.unlink()
+        files = {}
+        if name:
+            (gd / name).write_text('["081A"]')
+            files[name] = {}
+        (gd / "manifest.json").write_text(json.dumps({"files": files, "counties": counties}))
+        try:
+            map_data.guard(gd, names_ok=True)
+            got = True
+        except map_data.Fail:
+            got = False
+        check(got == want, f"map_data.guard (NA7a): ids file {name} with {counties} -> allowed {want}")
+    # restore(): ids_kind goes even without an ids file (a leftover "named" kind would fail guard), counts-only warning.
+    rs = _fake_site()
+    rm = json.loads(rs["L/manifest.json"])
+    rm["counties"][0].update(ids_kind="named")
+    rm["counties"].append({"fips": "081", "name": "Monroe", "status": "none", "ids": None, "ids_kind": "named"})
+    rs["L/manifest.json"] = json.dumps(rm).encode()
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        r = _restore(rs, "")
+    rc = json.loads(r[2])["counties"]
+    gok = True
+    try:
+        map_data.guard(r[3], names_ok=False)
+    except map_data.Fail:
+        gok = False
+    check(r[0] == "restored" and all("ids_kind" not in c and c["ids"] is None for c in rc) and gok
+          and "dropped 1 names index(es)" in log.getvalue() and "053" not in log.getvalue(),
+          f"map_data.restore (NA7a): ids_kind dropped unconditionally, counts-only warning, guard passes: {rc}")
     built = ROOT / "dist" / "map" / "data" / "manifest.json"
     if built.is_file():
         check(not map_data.ids_named(json.loads(built.read_text(encoding="utf-8"))),
@@ -3915,7 +3979,8 @@ def check_mapdata_s3():
         body = {"base-053.pmtiles": b"base", "overlays-053.pmtiles": b"over", "ids-053.json": b"[]"}
         for n, b in body.items():
             (dd / n).write_bytes(b)
-        man = {"version": 2, "files": {n: {"bytes": len(b), "sha256": _hl.sha256(b).hexdigest()} for n, b in body.items()}}
+        man = {"version": 2, "files": {n: {"bytes": len(b), "sha256": _hl.sha256(b).hexdigest()} for n, b in body.items()},
+               "counties": [{"fips": "053", "ids": "ids-053.json", "ids_kind": "all"}]}   # NA7a: an ids file has its county
         (dd / "manifest.json").write_text(json.dumps(man), encoding="utf-8")
         md5 = lambda b: _hl.md5(b).hexdigest()
         listing = {"Contents": [{"Key": "site/map/data/base-053.pmtiles", "ETag": '"%s"' % md5(b"base"), "Size": 4},
