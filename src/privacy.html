@@ -15,14 +15,15 @@ p,li{margin:0 0 10px}ul{padding-left:22px}.mute{color:var(--mute);font-size:15px
 </style></head><body><main>
 <p><a href="./">← Back to shooting hours</a></p>
 <h1>Privacy</h1>
-<p class="mute">WI Shooting Hours (wishootinghours.com and its apps) · Updated December 2, 2026</p>
+<p class="mute">WI Shooting Hours (wishootinghours.com and its apps) · Updated December 3, 2026</p>
 
 <p>Short version: there are no accounts, no ads, no cookies, and nothing you enter is sent to us. The iPhone and Android apps send no analytics.</p>
 
 <h2>What stays on your device</h2>
 <ul>
 <li><b>Your settings</b> (hunt type, area, zone, town, whether alerts are on, and whether you’ve visited before) are saved only on your device, in the browser’s local storage. Clearing site data or uninstalling removes them.</li>
-<li><b>Your location</b>, if you tap “Use my location,” is used on your device to pick your zone and area. It is never sent anywhere or stored. The same goes for a spot you tap on the map.</li>
+<li><b>Your location</b>, if you tap “Use my location,” is used on your device to pick your zone and area. It is never sent anywhere or stored. The same goes for a spot you tap on the small map on the shooting-hours page.</li>
+<li><b>Saved map areas.</b> If you save an area of the land map for offline use, the owner names inside it are kept on your device only. Removing the area or clearing site data deletes them.</li>
 <li><b>Alerts</b> are created by your device. No server sends them, and we don’t collect any notification token.</li>
 </ul>
 
@@ -33,18 +34,18 @@ p,li{margin:0 0 10px}ul{padding-left:22px}.mute{color:var(--mute);font-size:15px
 <p>On the website, we count visits with <a href="https://www.goatcounter.com/">GoatCounter</a>, a privacy-friendly analytics service. It records the page viewed, the referring site, browser and screen size, and an approximate country. It does not use cookies, does not store your IP address, and does not track you across sites. It also counts a few taps as plain totals (the App Store link, tapping the map to check a spot, opening the land map, switching its layers, and tapping “Request name removal”), never where on the map you tapped or which spot you checked. We only see totals.</p>
 
 <h2>The land map</h2>
-<p>The land map (on the website, county by county as land data is added) loads everything from wishootinghours.com, our own domain: the map code, its fonts, and the county map files. No outside map service is used. Map pieces load from our own domain as you move the map, so our host (see “Other services the website loads” below) receives requests for the area on screen, the same way it serves any page you open. We don’t collect or look at which areas are viewed. If you save a county for offline use, its files are downloaded whole and kept on your device (in the browser’s storage) until you remove them or clear site data. Owner names, where shown, come as one whole file per county, so the host only sees which county’s names were loaded. Spots you tap, your location and the map’s last view stay on your device.</p>
+<p>The land map (on the website, county by county as land data is added) loads everything from wishootinghours.com, our own domain: the map code, its fonts, and the county map files. No outside map service is used. Map pieces load from our own domain as you move the map, so our host (see “Other services the website loads” below) receives requests for the area on screen, the same way it serves any page you open. We don’t collect or look at which areas are viewed. If you save a county for offline use, its files are downloaded whole and kept on your device (in the browser’s storage) until you remove them or clear site data. Owner names, where shown, also come from our own domain: either as one whole file per county (then the host only sees which county’s names were loaded), or looked up only for the part of the map on screen and for a parcel you tap (we send its parcel number and the map square it’s in). Our server answers each lookup and keeps no record of which places or parcels were looked up. To stop anyone copying the names in bulk, it counts lookups per network for one day: it keeps only a scrambled code that can’t be turned back into your IP address, plus counts, and deletes them within about a day. Each network can also save only a few map areas with owner names a week; for that limit it keeps the same kind of scrambled code and a count, and deletes them within about a week. Your location, other spots you tap and the map’s last view stay on your device.</p>
 
 <h2>For landowners</h2>
 <p>Tapping a parcel on the land map can show the owner name from the public county tax roll, as published by the Wisconsin Statewide Parcel Map Initiative (V12 parcel data). Names that the county left blank or withheld show as “Private.” Once names are shown, the same owner name may also appear as a small label on the land map, one per property, when you zoom in close with property lines turned on. Names are never searchable, and we don’t show mailing or site addresses.</p>
-<p><b>To remove a name</b>, tap the parcel and then “Request name removal.” It opens your own email app with a message to removals@wishootinghours.com that contains only the parcel number and county. You can also write to removals@wishootinghours.com yourself with the parcel number. We honor every request and don’t ask for proof of who you are. Removals take effect in our weekly map update, within 10 business days. The parcel then shows “Private” like any other, and its label is removed from the map too. Phones that saved the map offline stop showing the name the next time they go online, and never show names more than 30 days old.</p>
+<p><b>To remove a name</b>, tap the parcel and then “Request name removal.” It opens your own email app with a message to removals@wishootinghours.com that contains only the parcel number and county. You can also write to removals@wishootinghours.com yourself with the parcel number. We honor every request and don’t ask for proof of who you are. Removals take effect in our weekly map update, within 10 business days. The parcel then shows “Private” like any other, and its label is removed from the map too. Phones that saved the map offline stop showing the name the next time they go online. Saved county maps never show names more than 30 days old, and map areas saved with their owner names are deleted if they haven’t been updated for 14 days.</p>
 <p>Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference.</p>
 <p>We use your email only to process the request and delete it after 90 days. We don’t add you to any list or share it with anyone.</p>
 
 <h2>Other services the website loads</h2>
 <ul>
 <li><b>Google Fonts</b> supplies the website’s typefaces (not in the apps). Your browser requests them from Google, which receives your IP address as part of any web request (<a href="https://policies.google.com/privacy">Google’s privacy policy</a>).</li>
-<li><b>Amazon CloudFront</b> serves the site. We don’t turn on request logs; Amazon processes requests to deliver the site (<a href="https://aws.amazon.com/privacy/">Amazon’s privacy notice</a>).</li>
+<li><b>Amazon Web Services</b> serves the site (Amazon CloudFront) and answers owner-name lookups (AWS Lambda). We don’t turn on request logs; Amazon processes requests to deliver the site (<a href="https://aws.amazon.com/privacy/">Amazon’s privacy notice</a>).</li>
 </ul>
 
 <h2>Children</h2>

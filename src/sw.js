@@ -10,7 +10,9 @@
 // visitors don't download MapLibre). Bump CACHE whenever a vendor file changes. wi-v4 added the map.
 // wi-v5: the move from GitHub Pages to CloudFront, so every device fetches fresh copies from the new host.
 // The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
-const CACHE = 'wi-v5';
+// Owner-name lookups (/api/, card NA5) pass straight through too: never stored, never answered from a cache.
+// wi-v6 drops anything a v5 worker could have stored for /api/ before this rule.
+const CACHE = 'wi-v6';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -27,6 +29,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   // Map data (owner names, removal-sensitive) is never kept in Cache Storage; the map page stores it itself with expiry.
   if (url.origin === location.origin && url.pathname.includes('/map/data/')) return;
+  if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
   if (url.origin === location.origin) {
     // The home page under './' (queries ignored), the map page under 'map/'; everything else under its own path.
     const root = new URL(self.registration.scope).pathname, p = url.pathname;

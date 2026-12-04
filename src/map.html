@@ -102,14 +102,14 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 <div class="acts"><button type="button" class="btn" id="check" aria-pressed="false">Check a spot</button><button type="button" class="btn go" id="checkgo" hidden>Check the cross-hair spot</button><button type="button" class="btn" id="loc">Use my location</button></div>
 <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
 <div class="cty"><label for="county">County</label><select id="county"><option value="">Go to a county…</option></select></div>
-<div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button></div>
+<div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
 <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
 <div id="saved"></div>
 <h2>Layers</h2>
 <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
 <div class="sw"><span>Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightbtn" role="switch" aria-checked="false">Off</button></div>
 <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files come from this site; nothing you tap leaves your device. Without a saved county, the map needs a signal.<span class="webonly"> Opening the map, switching layers and tapping “Request name removal” are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number may be sent to this site to look up its owner name. Without a saved county, the map needs a signal.<span class="webonly"> Opening the map, switching layers and tapping “Request name removal” are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
@@ -141,10 +141,13 @@ function countEv(path,title){if(wiApp)return;if(path==='map-layer'&&Date.now()-(
 // downloaded like before. The iOS app and local previews read the live site.
 const LIVE='https://wishootinghours.com/map/data/';
 const DATA=location.protocol==='capacitor:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?LIVE:new URL('data/',location.href).href;
-const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',1);r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'file'});
+// Version 2 adds the store sections (NA5b: owner names saved for a map area, {sec, run, built, refreshed, names, tok}).
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',2);r.onupgradeneeded=()=>{const d=r.result;
+    if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'file'});if(!d.objectStoreNames.contains('sections'))d.createObjectStore('sections',{keyPath:'sec'})};
   r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
-const tx=(db,mode,fn)=>new Promise((ok,no)=>{const t=db.transaction('files',mode),r=fn(t.objectStore('files'));
+const tx=(db,mode,fn,st='files')=>new Promise((ok,no)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));
   t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+const stx=(db,mode,fn)=>tx(db,mode,fn,'sections');
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const MB=n=>(n/1e6).toFixed(1)+' MB';
 async function manifest(db){
@@ -173,7 +176,8 @@ const PACKS=new Map(),REMOTE=new Map();
 const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');
 const filesOf=c=>[c.base,c.overlays,...(c.names&&c.own?[c.own]:[])].filter(f=>f&&MAN.files[f]);
 // A saved county keeps its names file too (when names are on and WebCrypto can check it), so the size shown counts it.
-const namesOf=c=>c&&c.names&&MAN.files[c.names]&&window.crypto&&crypto.subtle?c.names:'';
+// Not on the names API path (NAPI.on): names come from lookups and saved map areas there.
+const namesOf=c=>!NAPI.on&&c&&c.names&&MAN.files[c.names]&&window.crypto&&crypto.subtle?c.names:'';
 const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
 // Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
 const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
@@ -246,7 +250,7 @@ async function saveCounty(c,auto){const tot=sizeOf(c);
   const nf=namesOf(c),packs=tot-(nf?MAN.files[nf].bytes:0);
   if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
   const s=savedSet();s.add(c.fips);setSaved(s);say(`${c.name} County map saved on this device (${MB(tot)}).`);retile();drawSave();return true}
-async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);
+async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   say(`${c.name} County map removed from this device.`);retile();drawSave()}
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
@@ -255,9 +259,31 @@ function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=c
 function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet();
   b.hidden=!c||sv.has(c.fips);if(c&&!b.hidden){b.dataset.f=c.fips;b.textContent=RANGE?`Save ${c.name} County offline (${MB(sizeOf(c))})`:`Download ${c.name} County to see its land (${MB(sizeOf(c))})`}
   const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
-  $('saved').innerHTML=list.length?'<h2>Saved on this device</h2>'+list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x))}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`).join(''):''}
+  // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
+  const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
+  sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
+  if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secKm(SECN,ce.lat)} km square)`;
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x))}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+    .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
+      return `<p class="svrow"><span>Owner names near ${esc(PLACES[nearest(la,lo)][0])} · about ${secKm(q.n,la)} km square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+  $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
+// Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
+let SECN=4;const secKm=(n,lat)=>Math.round(n*40075*Math.cos(lat*Math.PI/180)/8192);
+$('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCenter(),n=SECN;
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+  say('Saving owner names for this area…');const r=await secSave(n,c.lat,c.lng);
+  if(r==='big'&&n>2){SECN=n-1;say('Too many properties in this area to save its owner names. Try the smaller area.')}
+  else{SECN=4;say(({ok:`Owner names for this area are saved on this device. They update when you’re online and are deleted if not updated for ${SECTION_DAYS} days.`,
+    have:'Owner names for this area are already saved.',big:'Too many properties here to save owner names offline.',
+    busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
+    off:'Owner names are off right now.'})[r])}
+  drawSave()});
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c)saveCounty(c,false)});
-$('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c)});
+$('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c);
+  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(()=>say('Saved owner names for that area removed from this device.'))});
+// Names API memory rules: answers expire after an hour (checked every minute) and are dropped after 10 min in the background.
+let hidAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)hidAt=Date.now();else if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}});
+setInterval(napiAge,6e4);
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
@@ -437,6 +463,132 @@ const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
 const NAMES=new Map(),NAMEP=new Map();let COUNTY='',ASOF={};
 const fipsOf=pid=>{const m=/^(\d{3})/.exec(String(pid||''));return m?m[1]:''};
+// ---- Owner names from the names lookup (/api/names/v1/, cards NA5 / NA5b; side by side with the names files until NA7) ----
+// Switch: on only when the manifest has names_api {v: 1, run} or, for QA (NA6), this tab was opened with ?names=api
+// (kept for the tab in sessionStorage wiNamesApi; ?names=file turns it off). A county is looked up only while the manifest
+// lists its names file (c.names: the field the kill switch and the S3 scrub clear), so names off = no lookups at all.
+// Lookups: a tapped parcel (p/{z13 x}/{z13 y}/{STATEID}, the ID percent-encoded; placeholder IDs like 053DEEDED ROW / 053WATER,
+// FIPS + letters, are never sent: SecOps S42) and owner labels (l/{z}/{x}/{y}, z14-16, the names of the top label points
+// of a tile in view). Answers live in memory only (NAPI.t, pid -> {n, at}), for at most NAPI_TTL (1 h), all dropped when
+// the page comes back after more than NAPI_HIDDEN (10 min) hidden. Any answer with off: true (names off, control missing,
+// or the live run more than 8 days old) drops every answer, clears the labels and deletes every saved map area (napiOff).
+// A parcel the server answers null for (no name, redacted, removed, decoy) reads "Private" like every other; a failed
+// lookup reads the same NAPI_DOWN text for every parcel (never "Private"). Names reach the page only through ownerOf (esc)
+// and the label layer's text, one parcel at a time; there is no owner-name search.
+// Saved map areas (NA5b, design section 5): an n x n block of z13 tiles on the fixed grid (n 4, then 3 / 2 if too many
+// properties) with every owner name in it, in IndexedDB store sections. Used only within SECTION_DAYS (14) of its last
+// successful refresh, and while online only once refreshed to the current run (the manifest's names_api.run, else a
+// refresh this open). Deleted at open when expired, when the API path or a county's names are off, on a refused token
+// (410) or an over-cap refresh (413), with its county's saved map, and on any off answer.
+const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16;
+const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection'};
+const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
+  else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
+const NAPI={on:false,off:false,fresh:false,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,db:null,bt:0,ui:()=>{}};
+const SECS=[];
+const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;
+// The Lambda's parcel ID shape (contract.go reParcel); placeholders (FIPS + letters only) are never looked up.
+const napiAsk=pid=>typeof pid==='string'&&NAPI.fips.has(fipsOf(pid))&&pid.length<=43&&/^\d{3}[0-9A-Za-z .\-\/]{1,40}$/.test(pid)&&!/^\d{3}\s*[A-Z][A-Z .&\/'\u2019-]*$/i.test(pid);
+const okNames=v=>Array.isArray(v)&&v.length>=1&&v.length<=2&&v.every(x=>typeof x==='string'&&x.length>0&&x.length<=200)?v.slice():null;
+// z13 tile math, the Lambda's inTile (west / north edges in, east / south out).
+const tLon=(x,z)=>x/2**z*360-180,tLat=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
+function tileXY(lon,lat,z){const n=2**z,x=Math.min(n-1,Math.max(0,Math.floor((lon+180)/360*n))),
+    y=Math.min(n-1,Math.max(0,Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n)));
+  for(const dx of [0,-1,1])for(const dy of [0,-1,1])if(lon>=tLon(x+dx,z)&&lon<tLon(x+dx+1,z)&&lat<=tLat(y+dy,z)&&lat>tLat(y+dy+1,z))return [x+dx,y+dy];
+  return [x,y]}
+// Called by start() with this open's manifest, before anything is drawn.
+async function napiSetup(m,db){const cs=(m&&m.counties)||[];
+  NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=false;NAPI.fresh=!!(m&&m.fresh);NAPI.db=db||null;
+  NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
+  NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
+  NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';await secSweep()}
+async function napiGet(path){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
+  try{const r=await fetch(napiRoot()+path,{cache:'no-store',credentials:'omit',...(ac?{signal:ac.signal}:{})});let b=null;try{b=await r.json()}catch(e){}
+    if(b&&b.off===true){await napiOff();return {status:r.status,off:true}}
+    NAPI.down=[200,410,413].includes(r.status)?'':'busy';NAPI.downAt=Date.now();return {status:r.status,body:b}}
+  catch(e){NAPI.down='net';NAPI.downAt=Date.now();return null}
+  finally{if(tm)clearTimeout(tm)}}
+// Names off (an off answer): nothing held in memory, no labels, no saved map areas.
+async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;
+  if(NAPI.db)try{await stx(NAPI.db,'readwrite',s=>s.clear())}catch(e){}
+  LBLN++;refreshLabels();NAPI.ui()}
+function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
+// Memory TTL: answers older than NAPI_TTL and map areas past SECTION_DAYS are dropped (run every minute and on idle).
+function napiAge(){const now=Date.now();let ch=false;
+  for(const [k,e] of NAPI.t)if(now-e.at>=NAPI_TTL){NAPI.t.delete(k);ch=true}
+  for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
+  for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
+  if(ch){LBLN++;refreshLabels()}}
+function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();LBLN++;refreshLabels()}napiAge()}
+function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return e.n;
+  for(const s of SECS)if(secUsable(s)&&Object.prototype.hasOwnProperty.call(s.names,pid))return okNames(s.names[pid]);return null}
+// Known = an answer for this parcel (name or null), or a parcel that is never looked up (its county's names are off, a
+// placeholder ID, names off for this open): those read "Private".
+const napiKnown=pid=>!NAPI.on||NAPI.off||!napiAsk(pid)||!!napiName(pid)||(NAPI.t.has(pid)&&Date.now()-NAPI.t.get(pid).at<NAPI_TTL);
+const napiDown=()=>NAPI.down==='net'||!NAPI.fresh?NAPI_DOWN.net:NAPI_DOWN.busy;
+// A tap: before the panel is drawn. A usable saved area holding the parcel's tile answers without a request.
+async function napiTap(pid,lat,lng){if(!NAPI.on||NAPI.off||!napiAsk(pid))return;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return;
+  const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
+  if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now()});return}
+  const a=await napiGet('p/'+x+'/'+y+'/'+encodeURIComponent(pid));
+  if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n)))NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()})}
+// Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
+// center first), only over counties with names and not inside a usable saved area; an answer is used for NAPI_TTL, a
+// failure retried after a minute, nothing asked for a minute after a refusal (429).
+function napiLabels(){if(!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const z=map.getZoom();if(z<OWNZ-.5)return;
+  if(NAPI.down==='busy'&&Date.now()-NAPI.downAt<6e4)return;
+  const lz=Math.min(16,Math.max(14,Math.floor(z))),b=map.getBounds(),[x0,y0]=tileXY(b.getWest(),b.getNorth(),lz),[x1,y1]=tileXY(b.getEast(),b.getSouth(),lz),
+    cx=(x0+x1)/2,cy=(y0+y1)/2,want=[],now=Date.now();
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)want.push([x,y]);
+  want.sort((a,c)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(c[0]-cx,c[1]-cy));
+  for(const [x,y] of want.slice(0,LBL_TILES)){const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)continue;
+    const bb=tileBox(lz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))continue;
+    if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
+    NAPI.l.set(k,now);
+    napiGet('l/'+k).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
+      if(!n||typeof n!=='object'||Array.isArray(n)){if(NAPI.l.get(k)===now)NAPI.l.set(k,now-NAPI_TTL+6e4);return}
+      const at=Date.now();for(const p in n){const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at})}napiBump()})}}
+// ---- Saved map areas (NA5b) ----
+const secParse=r=>{const m=r&&typeof r.sec==='string'&&/^s\/(\d{1,5})\/(\d{1,5})\/([234])$/.exec(r.sec);
+  return m&&typeof r.run==='string'&&typeof r.tok==='string'&&Number.isFinite(r.refreshed)&&r.names&&typeof r.names==='object'&&!Array.isArray(r.names)?
+    {sec:r.sec,run:r.run,built:r.built,refreshed:r.refreshed,names:r.names,tok:r.tok,x:+m[1],y:+m[2],n:+m[3]}:null};
+const secHas=(s,x,y)=>x>=s.x&&x<s.x+s.n&&y>=s.y&&y<s.y+s.n;
+const secUsable=s=>Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||NAPI.ok.has(s.sec)||(NAPI.run!==''&&s.run===NAPI.run));
+// A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape).
+function secRecord(b,sec,now){if(!b||b.v!==1||b.sec!==sec||typeof b.run!=='string'||!/^\d{1,20}(-\d{1,3})?$/.test(b.run)||typeof b.tok!=='string'||b.tok.length>300
+    ||!Number.isFinite(Date.parse(b.built))||!b.names||typeof b.names!=='object'||Array.isArray(b.names))return null;
+  const names={};for(const p in b.names){const v=okNames(b.names[p]);if(v&&napiAsk(p))names[p]=v}
+  return {sec,run:b.run,built:b.built,refreshed:now,names,tok:b.tok}}
+async function secPut(rec){const s=secParse(rec);if(!s)return;
+  if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.put(rec))}catch(e){}
+  const i=SECS.findIndex(q=>q.sec===s.sec);if(i>=0)SECS.splice(i,1,s);else SECS.push(s);NAPI.t.clear();LBLN++;refreshLabels();NAPI.ui()}
+async function secDrop(s){const i=SECS.indexOf(s);if(i>=0)SECS.splice(i,1);NAPI.ok.delete(s.sec);NAPI.t.clear();
+  if(NAPI.db)try{await stx(NAPI.db,'readwrite',q=>q.delete(s.sec))}catch(e){}
+  LBLN++;refreshLabels();NAPI.ui()}
+// At open: delete every saved area that's expired, malformed, holds a county whose names are off, or all of them when the
+// API path is off; keep the rest in SECS.
+async function secSweep(){const db=NAPI.db,now=Date.now();SECS.length=0;if(!db)return;let all=[];
+  try{all=await stx(db,'readonly',q=>q.getAll())||[]}catch(e){}
+  for(const r of all){const s=secParse(r);
+    if(!s||!NAPI.on||!NAPI.fips.size||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){
+      try{await stx(db,'readwrite',q=>q.delete(r&&r.sec))}catch(e){}continue}
+    SECS.push(s)}}
+// Refresh with its token (design 5.3): ok -> confirmed for this open; a refused token or an over-cap area -> deleted.
+async function secRefresh(s){const a=await napiGet(s.sec+'?tok='+encodeURIComponent(s.tok));if(NAPI.off)return 'off';
+  if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}
+  const rec=a&&a.status===200?secRecord(a.body,s.sec,Date.now()):null;if(!rec)return 'fail';
+  NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}
+// Online at open: refresh the areas not already on the current run (each one counts against a weekly refresh budget).
+async function secRefreshAll(){if(!NAPI.on||NAPI.off||!NAPI.fresh)return;
+  for(const s of SECS.slice())if(!(NAPI.run!==''&&s.run===NAPI.run)&&!NAPI.off)await secRefresh(s)}
+// Save a new area holding (lat, lng): ok | have | big (over the cap: try a smaller n) | busy | net | off.
+async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
+  if(SECS.some(s=>s.sec===sec))return 'have';
+  const a=await napiGet(sec);if(NAPI.off)return 'off';if(!a)return 'net';if(a.status===413)return 'big';if(a.status!==200)return 'busy';
+  const rec=secRecord(a.body,sec,Date.now());if(!rec)return 'busy';NAPI.ok.add(sec);await secPut(rec);return 'ok'}
+// Removing a county's saved map removes the saved areas that hold its parcels or meet its box.
+async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,13),tLat(s.y+s.n,13),tLon(s.x+s.n,13),tLat(s.y,13)];
+  if(Object.keys(s.names).some(p=>fipsOf(p)===c.fips)||(c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}
 async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}
 async function namesFile(db,m,c){
   // Names off for this county (the manifest's names is null: NAMES_LIVE false, the kill switch, or not in NAMES_COUNTIES):
@@ -454,12 +606,12 @@ async function namesFile(db,m,c){
   catch(e){NAMES.delete(c.fips)}
 }
 // Loads a county's names once per open (MAN = this open's manifest).
-function ensureNames(fips){const c=MAN&&MAN.counties.find(x=>x.fips===fips&&x.names);if(!c)return Promise.resolve();
+function ensureNames(fips){if(NAPI.on)return Promise.resolve();const c=MAN&&MAN.counties.find(x=>x.fips===fips&&x.names);if(!c)return Promise.resolve();
   if(!NAMEP.has(fips))NAMEP.set(fips,loadNames(DB,MAN,c).catch(()=>{}));return NAMEP.get(fips)}
-function namesInView(){if(!map||!MAN||map.getZoom()<OWNZ-1)return;const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+function namesInView(){if(NAPI.on){napiAge();napiLabels();return}if(!map||!MAN||map.getZoom()<OWNZ-1)return;const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
   MAN.counties.filter(c=>c.names&&c.bbox&&meets(c.bbox,v)).slice(0,4).forEach(c=>ensureNames(c.fips))}
 // The one read of a parcel's names: from its own county's file (the STATEID starts with the county FIPS code).
-function nameOf(pid){const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototype.hasOwnProperty.call(N,pid)?N[pid]:null;
+function nameOf(pid){if(NAPI.on)return napiName(pid);const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototype.hasOwnProperty.call(N,pid)?N[pid]:null;
   return Array.isArray(n)&&n.length?n:null}
 // Owner labels (mb16): one point per ownership shape in the own tiles (layer ownpt, only a member parcel ID p, set only
 // for parcels that may carry a name), the text from the verified names file. No names -> no labels; a parcel absent from
@@ -499,15 +651,16 @@ function ownLabels(feats,look,box,z){const out=[],seen=new Map(),win=new Map();i
   for(const o of win.values())add(o.n,o.x,o.y);
   return {type:'FeatureCollection',features:out}}
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR;
-  if(!s||!NAMES.size||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
+  if(!s||!(NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
   const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN;
   if(r&&r.k===k)return;LBLR={k};const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
   LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),nameOf,[w-dx,so-dy,e+dx,n+dy],Math.floor(z*2)/2);
   LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
+// Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.
 function ownerOf(pid){const n=nameOf(pid);
-  return n?n.map(String).join(' & '):'Private'}
+  return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()}
 // Public parcels by tax-roll class (AUXCLASS X2 state, X3 county, X1 federal, W4 county forest) name the public owner, not
 // "Private" (QA M11). No removal link on them (no person's name; see ownerHtml).
 function publicOwner(cls){return cls==='county'?(COUNTY?COUNTY+' County':'County land'):({state:'State of Wisconsin',fed:'United States',cfl:'Public land'})[cls]||''}
@@ -730,9 +883,10 @@ function landHtml(lat,lng){
 let landTok=0;
 const asofOf=n=>((MAN&&MAN.counties.find(x=>x.name===n&&hasData(x)))||{}).asof||{};
 // The county FIPS of the parcel under a spot ('' below PZ or with no parcel): its names file is loaded before the panel is drawn.
-const fipsAt=(lat,lng)=>{if(map.getZoom()<PZ)return '';const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});return q.length?fipsOf((q[0].properties||{}).pid):''};
+const pidAt=(lat,lng)=>{if(map.getZoom()<PZ)return '';const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});const v=q.length?(q[0].properties||{}).pid:'';return val(v)?String(v):''};
+const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 function landAt(lat,lng){const tok=++landTok;if(!map||!$('land'))return;
-  const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);if(f&&!NAMES.has(f))await ensureNames(f);
+  const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);
     if(tok===landTok&&$('land'))$('land').innerHTML=landHtml(lat,lng)};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
@@ -777,6 +931,8 @@ async function start(){
   $('retry').hidden=true;say('Opening the land map…');
   if(!DB)try{DB=await idb()}catch(e){}
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
+  // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
+  NAPI.ui=drawSave;await napiSetup(MAN,DB);
   const have=(MAN.counties||[]).filter(hasData);
   if(!have.length){say('No land map data right now. Try again later.');$('retry').hidden=false;return}
   // Saved counties. Never set before: the old map saved every county it opened, so keep the ones still on this device.
@@ -786,6 +942,8 @@ async function start(){
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
+  // On the names API path no names file is kept (names come from lookups and saved map areas).
+  if(DB&&NAPI.on)for(const c of MAN.counties)if(c.names)await tx(DB,'readwrite',s=>s.delete(c.names)).catch(()=>{});
   COVER=new Set(have.map(x=>x.name));
   OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
@@ -816,9 +974,9 @@ async function start(){
   map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
   // The last view stays on this device only (localStorage wiMapView), so the map opens where it was left.
-  map.on('moveend',()=>{const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave()});
+  map.on('moveend',()=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave()});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
-  drawSave();
+  drawSave();secRefreshAll().catch(()=>{});
   $('iosnote').hidden=!(/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone);
   countEv('map-open','Map opened');
 }

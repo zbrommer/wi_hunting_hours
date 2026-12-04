@@ -5471,6 +5471,235 @@ def check_na4():
 check_na4()
 
 
+# NA5 / NA5b (names lookup on the land map, side by side with the names files): the page asks /api/names/v1/ only when
+# the manifest's names_api (or the QA flag ?names=api) says so, and only for counties whose names file the manifest lists
+# (the field the kill switch clears). The real page functions run in Node against a fake API seeded from the pinned
+# contract (data/api-contract-names-v1.json): taps, labels, sections, off answers, 429 / network failures, the memory TTL,
+# the 14-day sections, a removed parcel and a <script> name. Then every privacy rule is removed once (a mutant) and the
+# same test must fail.
+def _na5_js(src, contract):
+    a = src.index("const REMOVAL_EMAIL=")
+    b = src.index("function dnrCard(")
+    pick = "\n".join(re.search(p, src).group(0) for p in (
+        r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*",
+        r"const tileBox=[^\n]*", r"const meets=[^\n]*"))
+    return ("globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
+            + pick + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
+const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({result:[...st.values()].map(v=>JSON.parse(JSON.stringify(v)))}),
+  put:v=>{st.set(v.file||v.sec,JSON.parse(JSON.stringify(v)));return {}},delete:k=>{st.delete(k);return {}},clear:()=>{st.clear();return {}},
+  getAllKeys:()=>({result:[...st.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
+const tx=mk(STORE),stx=mk(SECST);
+const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
+const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
+globalThis.fetch=async(u,o)=>{ASKED.push(u);OPTS.push(o);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);const path=u.slice(ROOT.length);
+  if(MODE==='net')throw new TypeError('Failed to fetch');
+  const ans=MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
+    OVR[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{}}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
+  return {status:ans.status,json:async()=>JSON.parse(JSON.stringify(ans.body))}};
+const settle=()=>new Promise(k=>setTimeout(k,220));
+const ctr=(x,y)=>[tLat(y+.5,13),tLon(x+.5,13)];
+const ONE='05399990000001',TWO='05399990000002',THREE='05399990000003',GONE='05399990000099',LIVE125='12599990000007',FIVE='08199990000005';
+const C=([la,lo])=>({la,lo});const T0=C(ctr(2028,2968)),T2=C(ctr(2030,2968));
+const man=(o={})=>({fresh:true,names_api:{v:1,run:'9000000001-1'},files:{},counties:[
+  {fips:'053',name:'Jackson',bbox:[-91.2,44.04,-90.27,44.62],names:'names-053-a.json'},
+  {fips:'081',name:'Monroe',bbox:[-90.99,43.71,-90.27,44.2],names:'names-081-a.json'},
+  {fips:'125',name:'Vilas',bbox:[-90.9,44.2,-90.8,44.4],names:null}],...o});
+const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
+const PTS=[pt(ONE,-90.87,44.335),pt(TWO,-90.865,44.33),pt(FIVE,-90.81,44.33),pt(LIVE125,-90.86,44.30),pt(LIVE125,-90.866,44.333),pt(GONE,-90.868,44.334),pt('05399990000009',-90.869,44.332)];
+let SET=null,Z=14;const VIEW={w:-90.875,s:44.325,e:-90.805,n:44.34};
+const MAP={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>VIEW.w,getSouth:()=>VIEW.s,getEast:()=>VIEW.e,getNorth:()=>VIEW.n}),
+  querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};
+const lbl=()=>SET?SET.features.map(f=>f.properties.t).sort():[];
+const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
+(async()=>{COUNTY='Jackson';
+  // Off unless the manifest says so (or the QA flag): the file path stays the default.
+  await napiSetup(man({names_api:undefined}),'db');t('default off',!NAPI.on&&!NAPI_FLAG);
+  ASKED=[];await napiTap(ONE,T0.la,T0.lo);t('default: no lookup',ASKED.length===0);
+  await napiSetup(man(),'db');t('manifest on',NAPI.on&&NAPI.fips.has('053')&&!NAPI.fips.has('125'));
+  // Taps: the parcel's z13 tile and ID, same origin, no cookies, no cache.
+  ASKED=[];OPTS=[];await napiTap(ONE,T0.la,T0.lo);
+  t('tap url',ASKED.join()===ROOT+'p/2028/2968/'+ONE&&OPTS[0].cache==='no-store'&&OPTS[0].credentials==='omit');
+  t('tap name',ownerOf(ONE)==='TEST OWNER ONE'&&ownerHtml(ONE,'').includes('<p>TEST OWNER ONE</p>'));
+  await napiTap(TWO,T0.la,T0.lo);t('two names',ownerOf(TWO)==='TEST OWNER TWO & TEST SECOND OWNER');
+  ASKED=[];await napiTap(ONE,T0.la,T0.lo);t('answer reused',ASKED.length===0);
+  // A removed / blank / decoy parcel: the server's null, "Private", the same panel as everyone (removal link included).
+  await napiTap(GONE,T0.la,T0.lo);const hg=ownerHtml(GONE,''),h1=ownerHtml(ONE,'');
+  t('removed private',ownerOf(GONE)==='Private'&&hg.includes('Request name removal')&&hg.includes('parcel%20'+GONE));
+  t('same shape',shape(hg,GONE,'Private')===shape(h1,ONE,'TEST OWNER ONE'));
+  // A county without names (manifest names null): never asked, "Private".
+  ASKED=[];await napiTap(LIVE125,T0.la,T0.lo);t('county off: no lookup',ASKED.length===0&&ownerOf(LIVE125)==='Private');
+  // Placeholder IDs never asked (S42); other IDs percent-encoded.
+  ASKED=[];await napiTap('053DEEDED ROW',T0.la,T0.lo);await napiTap('053UNIDENTIFIED',T0.la,T0.lo);
+  t('placeholder: no lookup',ASKED.length===0&&ownerOf('053UNIDENTIFIED')==='Private');
+  await napiTap('0531-2/3 A',T0.la,T0.lo);t('encoded',ASKED.join()===ROOT+'p/2028/2968/0531-2%2F3%20A');
+  // Names are text: escaped before they reach the panel.
+  const XSS='05300000000777';OVR['p/2028/2968/'+XSS]={status:200,body:{n:['<script>alert(1)</script>']}};await napiTap(XSS,T0.la,T0.lo);
+  const hx=ownerHtml(XSS,'');t('xss',hx.includes('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>')&&!/<script/i.test(hx));
+  // 429 (limits / ceilings / break-glass) and no connection: one text for every parcel, never "Private".
+  MODE='busy';await napiTap('05300000000100',T0.la,T0.lo);await napiTap('05300000000101',T0.la,T0.lo);
+  const hb=ownerHtml('05300000000100','');
+  t('429 unavailable',ownerOf('05300000000100')==='Owner name unavailable right now'&&ownerOf('05300000000101')==='Owner name unavailable right now'
+    &&shape(hb,'05300000000100','Owner name unavailable right now')===shape(h1,ONE,'TEST OWNER ONE'));
+  MODE='net';await napiTap('05300000000102',T0.la,T0.lo);t('offline text',ownerOf('05300000000102')==='Owner names need a connection');
+  MODE='';OVR['p/2028/2968/05300000000103']={status:200,body:{n:[1,2,3]}};await napiTap('05300000000103',T0.la,T0.lo);
+  t('malformed answer: unavailable',ownerOf('05300000000103')==='Owner name unavailable right now');
+  await napiTap('05300000000100',T0.la,T0.lo);t('retried after a failure',ownerOf('05300000000100')==='Private');
+  // Memory only, for at most an hour; dropped after 10 min in the background.
+  NAPI.t.get(ONE).at=Date.now()-36e5-1;t('1 h ttl',ownerOf(ONE)!=='TEST OWNER ONE');napiAge();t('ttl swept',!NAPI.t.has(ONE));
+  await napiTap(ONE,T0.la,T0.lo);napiResume(5*6e4);t('5 min hidden kept',ownerOf(ONE)==='TEST OWNER ONE');
+  napiResume(11*6e4);t('11 min hidden dropped',NAPI.t.size===0);
+  // Labels: z14 tiles in view over counties with names, names only from the answers (never county 125), text only.
+  // A label answer naming a parcel of a county without names, or a malformed value, is never shown.
+  OVR['l/14/4056/5936']={status:200,body:{n:{...TABLE['l/14/4056/5936'].body.n,[LIVE125]:['TEST COUNTY NOT LIVE'],'05399990000009':[1]}}};
+  map=MAP;OWN='own';ASKED=[];Z=14;namesInView();await settle();
+  t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
+  t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO & TEST SECOND OWNER']));
+  t('labels text only',SET.features.every(f=>Object.keys(f.properties).join()==='t'));
+  ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
+  ASKED=[];Z=13.2;namesInView();t('no labels asked below OWNZ - .5',ASKED.length===0);Z=14;
+  // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.
+  await secSave(2,T0.la,T0.lo);await napiTap(GONE,T0.la,T0.lo);t('section saved',SECST.size===1&&NAPI.t.size>0);
+  NAPI.l.clear();MODE='off';namesInView();await settle();
+  t('off clears',NAPI.off&&NAPI.t.size===0&&SECS.length===0&&SECST.size===0&&lbl().length===0);
+  MODE='';ASKED=[];await napiTap(TWO,T0.la,T0.lo);namesInView();t('off: no more lookups',ASKED.length===0&&ownerOf(TWO)==='Private');
+  for(const c of CONTRACT.off_controls){await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);MODE='off';await napiTap('05300000000200',T2.la,T2.lo);MODE='';
+    t('off: '+c.why,NAPI.off&&SECST.size===0&&ownerOf(THREE)==='Private')}
+  // Sections: the contract bundle, stored as {sec, run, built, refreshed, names, tok} only.
+  await napiSetup(man(),'db');ASKED=[];t('save 2x2',await secSave(2,T0.la,T0.lo)==='ok'&&ASKED.join()===ROOT+'s/2028/2968/2');
+  const rec=SECST.get('s/2028/2968/2');t('record fields',Object.keys(rec).sort().join()==='built,names,refreshed,run,sec,tok'&&rec.names[THREE][0]==='TEST OWNER THREE');
+  ASKED=[];await napiTap(THREE,T0.la,T0.lo);await napiTap(GONE,T0.la,T0.lo);
+  t('section answers taps',ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE'&&ownerOf(GONE)==='Private');
+  t('save again',await secSave(2,T0.la,T0.lo)==='have');
+  t('over the cap',await secSave(2,T2.la,T2.lo)==='big'&&SECST.size===1);
+  // A bundle with a parcel of a county whose names are off keeps none of it.
+  t('record drops counties off',!('12500000000001' in (secRecord({v:1,sec:'s/0/0/2',run:'1-1',built:'2026-12-01T12:00:00Z',tok:'x',names:{'12500000000001':['A'],[ONE]:['B']}},'s/0/0/2',1).names)));
+  // Next open, online, a newer run: unusable until a refresh to the current run succeeds; a refused token deletes it.
+  await napiSetup(man({names_api:{v:1,run:'9000000002-1'}}),'db');ASKED=[];await napiTap(THREE,T0.la,T0.lo);
+  t('stale run: asks the API',ASKED.length===1);
+  MODE='busy';await secRefreshAll();MODE='';t('failed refresh: still unusable',!secUsable(SECS[0]));
+  OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000002-1'}};
+  await secRefreshAll();t('refresh confirms',secUsable(SECS[0])&&Date.now()-SECST.get('s/2028/2968/2').refreshed<5e3);
+  OVR['s/2028/2968/2?tok='+encodeURIComponent(SECS[0].tok)]={status:410,body:{err:'token'}};await secRefresh(SECS[0]);
+  t('refused token deletes',SECS.length===0&&SECST.size===0);
+  // Offline (stored manifest): used for 14 days after the last refresh, then deleted even offline.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
+  const old=SECST.get('s/2028/2968/2');old.refreshed=Date.now()-13*864e5;await napiSetup(man({fresh:false}),'db');
+  ASKED=[];await napiTap(THREE,T0.la,T0.lo);t('offline 13 days used',ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE');
+  SECS[0].refreshed=Date.now()-14*864e5-1;NAPI.t.clear();t('14 days: not used',napiName(THREE)===null);napiAge();t('14 days: deleted',SECST.size===0);
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);SECST.get('s/2028/2968/2').refreshed=Date.now()-15*864e5;
+  await napiSetup(man({fresh:false}),'db');t('expired at open',SECS.length===0&&SECST.size===0);
+  // Kill switch in the manifest (names null) or the API path off: saved areas deleted at open, nothing asked.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
+  OVR['s/2000/2900/2']={status:200,body:{v:1,sec:'s/2000/2900/2',run:'9000000001-1',built:'2026-12-01T12:00:00Z',names:{},tok:'1.x'}};
+  t('empty area saved',await secSave(2,C(ctr(2000,2900)).la,C(ctr(2000,2900)).lo)==='ok'&&SECST.size===2);
+  await napiSetup(man({counties:man().counties.map(c=>({...c,names:null}))}),'db');ASKED=[];await napiTap(ONE,T0.la,T0.lo);
+  t('names off: areas deleted',SECST.size===0&&SECS.length===0&&ASKED.length===0&&ownerOf(ONE)==='Private');
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({names_api:undefined}),'db');
+  t('api off: areas deleted',SECST.size===0);
+  // Removing a county's saved map removes its areas.
+  await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await secDropCounty({fips:'053',bbox:[-91.2,44.04,-90.27,44.62]});
+  t('county removed: areas deleted',SECST.size===0);
+  console.log(JSON.stringify(r));
+})().catch(e=>console.log(JSON.stringify(['threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
+
+
+# Each mutant removes one privacy rule from the page; the test above must then fail.
+NA5_MUTANTS = [
+    ("esc() on the owner text", "<p>${esc(publicOwner(cls)||ownerOf(pid))}</p>", "<p>${publicOwner(cls)||ownerOf(pid)}</p>"),
+    ("off answers handled", "if(b&&b.off===true){await napiOff();", "if(b&&b.off===false){await napiOff();"),
+    ("off deletes saved areas", "if(NAPI.db)try{await stx(NAPI.db,'readwrite',s=>s.clear())}catch(e){}", ""),
+    ("off drops answers", "async function napiOff(){NAPI.off=true;NAPI.t.clear();", "async function napiOff(){NAPI.off=true;"),
+    ("no lookups after off", "async function napiTap(pid,lat,lng){if(!NAPI.on||NAPI.off||", "async function napiTap(pid,lat,lng){if(!NAPI.on||"),
+    ("1 h memory TTL", "const NAPI_TTL=36e5,", "const NAPI_TTL=36e9,"),
+    ("dropped after 10 min hidden", "function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();", "function napiResume(ms){if(ms>NAPI_HIDDEN){"),
+    ("14-day saved areas", "SECTION_DAYS=14,", "SECTION_DAYS=1400,"),
+    ("failure is never Private", "napiKnown(pid)?'Private':napiDown()", "'Private'"),
+    ("failure text the same for all", "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()}",
+     "return n?n.map(String).join(' & '):napiKnown(pid)?'Private':napiDown()+pid}"),
+    ("names-off counties never asked", "NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);",
+     "NAPI.fips=new Set(NAPI.on?cs.map(c=>c.fips):[]);"),
+    ("placeholders never asked (S42)", "&&!/^\\d{3}\\s*[A-Z][A-Z .&\\/'\\u2019-]*$/i.test(pid);", ";"),
+    ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
+    ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
+    ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
+    ("saved area used online only when current", "(!NAPI.fresh||NAPI.ok.has(s.sec)||(NAPI.run!==''&&s.run===NAPI.run))", "true"),
+    ("refused token deletes", "if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}", ""),
+    ("names-off manifest deletes areas", "if(!s||!NAPI.on||!NAPI.fips.size||", "if(!s||"),
+    ("areas expire at open", "||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys", "||Object.keys"),
+    ("areas expire in memory", "for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}", ""),
+    ("bundle keeps only counties with names", "if(v&&napiAsk(p))names[p]=v}", "if(v)names[p]=v}"),
+    ("county removal deletes its areas", "if(Object.keys(s.names).some(p=>fipsOf(p)===c.fips)||(c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
+    ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
+    ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at})", "NAPI.t.set(p,{n:n[p],at})"),
+]
+
+
+def check_na5():
+    contract = json.loads((ROOT / "data" / "api-contract-names-v1.json").read_text(encoding="utf-8"))
+    sw = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
+    cv = re.search(r"const CACHE = 'wi-v(\d+)'", sw)
+    check("if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 6
+          and sw.index("startsWith('/api/')) return;") < sw.index("if (url.origin === location.origin) {"),
+          "NA5: sw.js passes /api/ (owner-name lookups) straight to the network before any caching (CACHE wi-v6+)")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check("<b>Saved map areas.</b>" in pv and "keeps no record of which places or parcels were looked up" in pv
+          and "can’t be turned back into your IP address" in pv and "deleted if they haven’t been updated for 14 days" in pv
+          and "answers owner-name lookups (AWS Lambda)" in pv and "one whole file per county" in pv
+          and "never show names more than 30 days old" in pv and "we send its parcel number and the map square it’s in" in pv,
+          "NA5: privacy.html covers both owner-name paths (whole county files and lookups), the per-network counts, saved map "
+          "areas (14 days) and the lookup host")
+    check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number may be sent to this site to look up its owner name" in mp_src,
+          "NA5: the map's fine print says a tapped parcel's number may be sent to look up its owner name")
+    check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection'};" in mp_src
+          and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
+          and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(")
+          and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>!NAPI.on&&" in mp_src
+          and "function ensureNames(fips){if(NAPI.on)return Promise.resolve();" in mp_src
+          and "indexedDB.open('wiMap',2)" in mp_src and "createObjectStore('sections',{keyPath:'sec'})" in mp_src
+          and "napiResume(Date.now()-hidAt)" in mp_src and "setInterval(napiAge,6e4);" in mp_src
+          and "await secDropCounty(c);" in mp_src,
+          "NA5: the names API path is wired: taps looked up before the panel, set up (and saved areas swept) before the map is "
+          "drawn, no names files on that path, the sections store, the memory TTL timers, county removal deletes its areas")
+    check(mp_src.count("fetch(napiRoot()+path") == 1 and mp_src.count("napiRoot()") == 1
+          and "const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;" in mp_src,
+          "NA5: one fetch for every names lookup, to /api/names/v1/ on the map data's own host")
+    if not node:
+        return
+
+    def run(src):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "na5.js"
+            f.write_text(_na5_js(src, contract), encoding="utf-8")
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=60)
+            return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
+    code, out, err = run(mp_src)
+    check(code == 0 and out == "[]", f"NA5: names API client tests failed: {out[:600]} {err[:300]}")
+    # The QA flag: ?names=api turns the path on for the tab (sessionStorage), ?names=file off.
+    flag = re.search(r"const NAPI_FLAG=.*?\}\)\(\);", mp_src, re.S).group(0)
+    fjs = ("const S=new Map();globalThis.sessionStorage={getItem:k=>S.has(k)?S.get(k):null,setItem:(k,v)=>S.set(k,String(v)),removeItem:k=>S.delete(k)};\n"
+           "const r=[];const f=q=>{globalThis.location={search:q};return eval(" + json.dumps(flag.replace("const NAPI_FLAG=", "")) + ")};\n"
+           "r.push(f(''),f('?names=api'),f(''),f('?names=file'),f(''));console.log(JSON.stringify(r))")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "flag.js"
+        f.write_text(fjs, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=30)
+        check(rr.stdout.strip() == "[false,true,true,false,false]", f"NA5: the ?names=api / ?names=file QA flag: {rr.stdout.strip()[:200]} {rr.stderr.strip()[:200]}")
+    if code != 0 or out != "[]":
+        return
+    for why, old, new in NA5_MUTANTS:
+        if mp_src.count(old) != 1:
+            check(False, f"NA5 mutant '{why}': its code isn't in the page exactly once (update NA5_MUTANTS)")
+            continue
+        mcode, mout, _ = run(mp_src.replace(old, new))
+        check(mout != "[]", f"NA5 mutant '{why}': removing this rule didn't fail the names API tests")
+
+
+check_na5()
+
+
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
