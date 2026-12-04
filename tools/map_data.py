@@ -344,7 +344,14 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
 # parcel). Never merged, each its own shape (so a grouping can't link a hidden parcel to its owner's named ones): parcels
 # on the removal list (removals and decoys), blank / redacted / disagreeing names (anything not in the names file), public
 # tax-roll classes and placeholder IDs (county FIPS + letters only: right-of-way, water, ...).
+# Public land (card PL1, owner Dec 4: public land still drew as 40-acre boxes): touching parcels of the same public
+# tax-roll class in PUBLIC_MERGE (state, county, federal, county forest) merge into their own "public" groups, keyed ONLY
+# by that class and the county (the STATEID's FIPS prefix), never by owner text, the names file or the removal list, so
+# nothing about a private or removed parcel can change a public shape, and a public and a private parcel never share one.
+# Their label points carry only the class c and the county f (the page words them with publicOwner, no names lookup).
+# exempt (X4: churches, schools, cemeteries, towns, ...) is owned by many different bodies: never merged, as before.
 PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt"}
+PUBLIC_MERGE = ("state", "county", "fed", "cfl")
 PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
 
 
@@ -360,9 +367,18 @@ def hidden_ids(supp, county):
             if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
 
 
+def public_key(pid, cls):
+    """Pure: the public merge key (class, county FIPS) of a parcel of a PUBLIC_MERGE class with a real (non-placeholder)
+    ID, else None. Built from the tax-roll class and the ID's prefix only (PL1)."""
+    if pid and cls in PUBLIC_MERGE and not PLACEHOLDER.fullmatch(pid) and re.match(r"\d{3}", pid):
+        return cls, pid[:3]
+    return None
+
+
 def merge_block(pid, cls, names, hidden):
-    """Pure: why a parcel feature may never merge ('private', 'public', 'placeholder'), or '' if it may. 'private' covers no
-    ID, blank / redacted / disagreeing names, removals and decoys alike (counted together, so the log reveals nothing new)."""
+    """Pure: why a parcel feature may never merge by owner name ('private', 'public', 'placeholder'), or '' if it may.
+    'private' covers no ID, blank / redacted / disagreeing names, removals and decoys alike (counted together, so the log
+    reveals nothing new). Parcels of a PUBLIC_MERGE class still merge, by class (public_key, PL1)."""
     if not pid or pid in hidden or not names.get(pid):
         return "private"
     if PLACEHOLDER.fullmatch(pid):
@@ -374,21 +390,32 @@ def merge_block(pid, cls, names, hidden):
 
 def ownership_groups(parcels, names, hidden):
     """Pure. parcels: [(pid, cls)] per parcel feature in file order. names: the names file's dict (plan() with names live,
-    removals applied). hidden: hidden_ids(). Returns (groups, stats): groups = [(merge?, [feature index, ...])], every
-    feature in exactly one group; only merge groups go through the union (and only their touching members join)."""
-    groups, at, why = [], {}, {"private": 0, "public": 0, "placeholder": 0}
+    removals applied). hidden: hidden_ids(). Returns (groups, stats): groups = [(merge, [feature index, ...])], every
+    feature in exactly one group; merge is True (one owner name), "public" (one PUBLIC_MERGE class in one county, decided
+    before and without names / hidden: PL1) or False (never merged); only merge groups go through the union (and only
+    their touching members join)."""
+    groups, at, why, pub = [], {}, {"private": 0, "public": 0, "placeholder": 0}, 0
     for i, (pid, cls) in enumerate(parcels):
+        pk = public_key(pid, cls)
+        if pk:
+            pub += 1
+            if pk not in at:
+                at[pk] = len(groups)
+                groups.append(("public", []))
+            groups[at[pk]][1].append(i)
+            continue
         r = merge_block(pid, cls, names, hidden)
         if r:
             why[r] += 1
             groups.append((False, [i]))
             continue
-        k = owner_key(names[pid])
+        k = "n:" + owner_key(names[pid])
         if k not in at:
             at[k] = len(groups)
             groups.append((True, []))
         groups[at[k]][1].append(i)
-    return groups, {"parcels": len(parcels), "multi": sum(1 for m, ix in groups if m and len(ix) > 1), **why}
+    return groups, {"parcels": len(parcels), "multi": sum(1 for m, ix in groups if m is True and len(ix) > 1),
+                    "pub": pub, "pubmulti": sum(1 for m, ix in groups if m == "public" and len(ix) > 1), **why}
 
 
 def verify_ownership(groups, parcels, rows, county, supp):
@@ -405,10 +432,18 @@ def verify_ownership(groups, parcels, rows, county, supp):
     if sorted(i for _, ix in groups for i in ix) != list(range(len(parcels))):
         raise Fail("ownership check: every parcel feature must be in exactly one group")
     for merge, ix in groups:
-        if not merge:
+        if merge is False:
             if len(ix) != 1:
                 raise Fail("ownership check: an unmerged group has more than one parcel")
             continue
+        if merge == "public":   # PL1: one public class in one county, decided from the tax roll alone (no names)
+            pks = {public_key(*parcels[i]) for i in ix}
+            if not ix or None in pks or len(pks) != 1:
+                raise Fail("ownership check: a public merge group holds a private, exempt, placeholder or no-ID parcel, "
+                           "or mixes classes or counties")
+            continue
+        if merge is not True:
+            raise Fail("ownership check: unknown group kind")
         keys = set()
         for i in ix:
             pid, cls = parcels[i]
@@ -422,6 +457,9 @@ def verify_ownership(groups, parcels, rows, county, supp):
             keys.add(owner_key(owns[0]))
         if len(keys) != 1:
             raise Fail("ownership check: a merge group mixes owner names")
+    pkeys = [public_key(*parcels[ix[0]]) for m, ix in groups if m == "public"]
+    if len(set(pkeys)) != len(pkeys):
+        raise Fail("ownership check: one public class of a county is split over several groups")
     return {"parcels": len(parcels), "groups": len(groups)}
 
 
@@ -442,7 +480,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None):
     but a tap still outlines it through hl-own; mbC2b). Writes work/own.geojson
     (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
     i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
-    the verified names file). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
+    the verified names file; a public group's points carry {c: class, f: county FIPS} ONLY, worded by the page, PL1). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
     gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). Returns
@@ -450,10 +488,13 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None):
     geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(geoms) != sum(len(ix) for _, ix in groups):
         raise Fail("ownership: the parcel file and the groups disagree")
-    multi = {gid: ix for gid, (m, ix) in enumerate(groups) if m and len(ix) > 1}
-    merged = {}
-    if multi:
-        tmp_in, tmp_out = work / "own-in.geojsonl", work / "own-out.geojsonl"
+    merged, loose = {}, set()
+
+    def union(multi, tag):
+        """ST_Union each group (one ogr2ogr run) into merged; raises on any failure."""
+        if not multi:
+            return
+        tmp_in, tmp_out = work / f"own-in{tag}.geojsonl", work / f"own-out{tag}.geojsonl"
         with open(tmp_in, "w", encoding="utf-8") as f:
             for gid, ix in multi.items():
                 for i in ix:
@@ -463,20 +504,34 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None):
         r = DISSOLVE_CLOSE
         sql = (f'SELECT ST_Buffer(ST_Union(ST_Buffer(geometry, {r})), -{r}) AS geometry, gid '
                f'FROM "{tmp_in.stem}" GROUP BY gid')
-        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
-             str(tmp_out), str(tmp_in)])
-        for line in tmp_out.read_text(encoding="utf-8").splitlines():
-            line = line.strip().lstrip("\x1e")
-            if line:
-                ft = json.loads(line)
-                gid = (ft.get("properties") or {}).get("gid")
-                if gid not in multi or gid in merged:
-                    raise Fail("ownership: unexpected group in the merged output")
-                merged[gid] = polygons(ft.get("geometry"))
-        tmp_in.unlink()
-        tmp_out.unlink()
-        if any(not merged.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
+        got = {}
+        try:
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
+                 str(tmp_out), str(tmp_in)])
+            for line in tmp_out.read_text(encoding="utf-8").splitlines():
+                line = line.strip().lstrip("\x1e")
+                if line:
+                    ft = json.loads(line)
+                    gid = (ft.get("properties") or {}).get("gid")
+                    if gid not in multi or gid in got:
+                        raise Fail("ownership: unexpected group in the merged output")
+                    got[gid] = polygons(ft.get("geometry"))
+        finally:
+            tmp_in.unlink(missing_ok=True)
+            tmp_out.unlink(missing_ok=True)
+        if any(not got.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
             raise Fail("ownership: GDAL didn't return every merge group")
+        merged.update(got)
+
+    # Owner-name groups first (a failure fails the layer, as before); public groups (PL1: all the state / county land of
+    # a county, the biggest unions) in their own run, so if GDAL can't union them only they stay unmerged and unlabelled.
+    union({gid: ix for gid, (m, ix) in enumerate(groups) if m is True and len(ix) > 1}, "")
+    pub = {gid: ix for gid, (m, ix) in enumerate(groups) if m == "public" and len(ix) > 1}
+    try:
+        union(pub, "-pub")
+    except Exception as e:
+        loose = set(pub)
+        print(f"::warning::ownership: public land not merged this build ({where(e)}); its tax parcels are drawn as they are")
     dst, pts, o, n_pt = work / "own.geojson", work / "ownpt.geojson", obase, 0
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
@@ -489,16 +544,19 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None):
             for g in shapes:
                 o += 1
                 f.write(json.dumps(feature("own", {"o": sign * o}, g), separators=(",", ":")) + "\n")
-            if m:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
+            if m and gid not in loose:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
+                pk = public_key(*parcels[ix[0]]) if m == "public" else None
+                props = {"c": pk[0], "f": pk[1]} if pk else {"p": parcels[ix[0]][0]}
                 for _, pt, rad in group_spots([polygons(g) for g in shapes]):
-                    fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0]}, {"type": "Point", "coordinates": pt}),
+                    fp.write(json.dumps(feature("ownpt", props, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
-                    if lbls is not None:
+                    if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
                         lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad))
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
-                    {parcels[i][0] for m, ix in groups if m for i in ix})
+                    {parcels[i][0] for m, ix in groups if m is True for i in ix},
+                    {public_key(*parcels[ix[0]]) for gid, (m, ix) in enumerate(groups) if m == "public" and gid not in loose})
     return dst, pts, sum(1 for g in geoms if g), o - obase, n_pt   # parcels incl. no-ID ones (counted as private)
 
 
@@ -583,10 +641,12 @@ def group_spots(shapes):
     return [(k, pt, r) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
 
 
-def verify_own_file(path, pts, n_parcels, labelable):
+def verify_own_file(path, pts, n_parcels, labelable, public=()):
     """The ownership tile inputs carry no names: shapes only geometry and a unique shape number o, never more shapes than
-    parcel pieces; label points only a member STATEID p of a merge group (never a removed, decoy, redacted, blank, public
-    or placeholder parcel), at most one per shape. Raises Fail. Returns (shapes, points)."""
+    parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
+    blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
+    per shape. Raises Fail. Returns (shapes, points)."""
+    public = set(public)
     os_ = []
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
@@ -601,9 +661,11 @@ def verify_own_file(path, pts, n_parcels, labelable):
         if line.strip():
             ft = json.loads(line)
             p = ft.get("properties")
-            if not isinstance(p, dict) or set(p) != {"p"} or p["p"] not in labelable \
-                    or (ft.get("geometry") or {}).get("type") != "Point":
-                raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID")
+            ok = isinstance(p, dict) and ((set(p) == {"p"} and p["p"] in labelable)
+                                          or (set(p) == {"c", "f"} and (p["c"], p["f"]) in public))
+            if not ok or (ft.get("geometry") or {}).get("type") != "Point":
+                raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID or a public "
+                           "group's class and county")
             n_pt += 1
     if n_pt > len(os_):
         raise Fail("ownership check: more label points than shapes")
@@ -612,14 +674,15 @@ def verify_own_file(path, pts, n_parcels, labelable):
 
 def own_nums(st, n_in, n_out, n_pt):
     """The ownership layer's counts (summed over counties when several are built: see finish())."""
-    return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "private": st["private"],
-            "public": st["public"], "placeholder": st["placeholder"]}
+    return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"],
+            "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
 
 
 def own_line(d):
     return (f"{d['parcels']} parcels -> {d['shapes']} ownership shapes ({d['multi']} owners with several parcel features), "
-            f"{d['points']} owner label points; never merged or labelled by rule: {d['private']} private (blank, redacted, "
-            f"removed or decoy), {d['public']} public, {d['placeholder']} placeholder IDs")
+            f"{d['points']} label points; {d.get('pub', 0)} public parcels merged by land class "
+            f"({d.get('pubmulti', 0)} classes with several); never merged or labelled by rule: {d['private']} private "
+            f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
 def own_counts(st, n_in, n_out, n_pt):
@@ -1687,11 +1750,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
          *map(str, parts)])
     # Ownership lines + owner label points: their own file, published (and restored) only together with the names file.
     # Built into work; build_all moves it into out only if the names file is published. -y keeps only the shape number /
-    # member ID in the tiles; -r1 keeps every label point at every zoom.
+    # member ID / public class + county (PL1) in the tiles; -r1 keeps every label point at every zoom.
     if own_src:
         own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
+            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f",
+                 f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
                  "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
             r["own"] = own_mb

@@ -1295,7 +1295,7 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
-    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='';\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -1560,7 +1560,8 @@ check("bcpl:['bcpl','n',null]" in mp_src and "h.bcpl=bc[0].n" in mp_src and "'li
       and "k==='parcel'?{'line-color':C.hl" in mp_src,
       "map page: BCPL gets a tap outline; the property outline uses hlp, not the tapped parcel's color")
 check("${esc(publicOwner(cls)||ownerOf(pid))}" in mp_src and "state:'State of Wisconsin'" in mp_src and "fed:'United States'" in mp_src
-      and "cfl:'Public land'" in mp_src and "COUNTY+' County'" in mp_src,
+      and "cn+' County Forest'" in mp_src and "cn+' County'" in mp_src and "function publicOwner(cls,cn=COUNTY)" in mp_src
+      and mp_src.count("function publicOwner(") == 1 and "publicOwner(c,pc.name)" in mp_src,
       "map page: public parcels (state / county / federal / county forest) name the public owner instead of 'Private' (QA M11)")
 check("{id:'water-edge',type:'line',source:'base'" in mp_src and "'line-color':C.waterEdge" in mp_src,
       "map page: water polygons get an edge line (night contrast)")
@@ -2115,17 +2116,33 @@ _ofx = [("053F01", None, ["SMITH JOHN"], (0, 0)), ("053F02", None, ["Smith,  Joh
         ("053F05", "county", ["JACKSON COUNTY"], (1, 1)),   # public class
         ("053DEEDED ROW", None, ["SMITH JOHN"], (2, 1)),    # placeholder ID
         ("053F07", None, ["BROWN B"], (5, 5)), ("053F07", None, ["GREEN G"], (5, 5)),   # rows disagree
-        ("053F08", "mfl-open", ["SMITH JOHN"], (9, 9))]     # same owner, not touching: its own shape
+        ("053F08", "mfl-open", ["SMITH JOHN"], (9, 9)),     # same owner, not touching: its own shape
+        # PL1: public land merges by tax-roll class (state / county / fed / cfl) and county only, never by name.
+        ("053P1", "state", ["STATE OF WISCONSIN"], (0, 3)), ("053P2", "state", ["STATE OF WIS DNR"], (1, 3)),   # one shape
+        ("053P3", "county", ["JACKSON COUNTY"], (2, 3)),    # touches P2, other class: county group (with F05)
+        ("053P4", "exempt", ["ST MARY CHURCH"], (3, 3)),    # exempt: never merged, no label
+        ("053P5", "state", ["STATE OF WISCONSIN"], (5, 3)),  # on the removal list: still merges by class (state group)
+        ("053STATE FOREST", "state", ["STATE OF WISCONSIN"], (7, 3))]   # placeholder ID: never merged
 _orows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _ofx]
-_osupp = _s([("053F03", "JACKSON")])
+_osupp = _s([("053F03", "JACKSON"), ("053P5", "JACKSON")])
 _onames = map_data.plan(_orows, "JACKSON", _osupp, True)[0]
 _opar = [(p, c) for p, c, _, _ in _ofx]
 _og, _ost = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp, "JACKSON"))
-_merge = {tuple(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m}
-check(_merge == {("053F01", "053F02", "053F08")} and _ost["private"] == 4 and _ost["public"] == 1 and _ost["placeholder"] == 1,
+_merge = {tuple(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m is True}
+_pubg = {m + ":" + ",".join(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m == "public"}
+check(_merge == {("053F01", "053F02", "053F08")} and _ost["private"] == 4 and _ost["public"] == 1 and _ost["placeholder"] == 2
+      and _ost["pub"] == 5 and _ost["pubmulti"] == 2,
       f"map_data.ownership_groups: only named, unremoved, private-class parcels with the same normalized owner merge: {_merge} {_ost}")
-check(all(not m and len(ix) == 1 for m, ix in _og if any(_opar[i][0] in ("053F03", "053F04", "053F05", "053DEEDED ROW", "053F07") for i in ix)),
-      "map_data.ownership_groups: removed / decoy, redacted, public, placeholder and disagreeing parcels are never merged")
+check(_pubg == {"public:053F05,053P3", "public:053P1,053P2,053P5"}
+      and sorted(map_data.public_key(_opar[ix[0]][0], _opar[ix[0]][1]) for m, ix in _og if m == "public") == [("county", "053"), ("state", "053")],
+      f"map_data.ownership_groups: public parcels merge by class and county only (a removed state parcel too; two classes "
+      f"never share a group; public never with private): {_pubg}")
+check(all(not m and len(ix) == 1 for m, ix in _og if any(_opar[i][0] in ("053F03", "053F04", "053DEEDED ROW", "053F07", "053P4", "053STATE FOREST") for i in ix)),
+      "map_data.ownership_groups: removed / decoy, redacted, exempt, placeholder and disagreeing parcels are never merged")
+check(map_data.public_key("053X", "exempt") is None and map_data.public_key("053WATER", "state") is None
+      and map_data.public_key("", "state") is None and map_data.public_key("053X1", "mfl-open") is None
+      and map_data.public_key("053X1", "cfl") == ("cfl", "053"),
+      "map_data.public_key: only state / county / fed / cfl parcels with a real ID get a public merge key")
 try:
     map_data.verify_ownership(_og, _opar, _orows, "JACKSON", _osupp)
 except map_data.Fail as e:
@@ -2146,8 +2163,14 @@ for _bad, _why in (([(True, [_ix["053F01"], _ix["053F02"], _ix["053F03"]])], "a 
                    ([(True, [_ix["053F01"], _ix["053F04"]])], "a redacted parcel"),
                    ([(True, [_ix["053F01"], _ix["053F05"]])], "a public parcel"),
                    ([(True, [_ix["053F01"], _ix["053DEEDED ROW"]])], "a placeholder parcel"),
-                   ([(True, [_ix["053F01"], 6])], "a parcel whose rows disagree")):
-    _rest = [(False, [i]) for i in range(len(_opar)) if i not in _bad[0][1]]
+                   ([(True, [_ix["053F01"], 6])], "a parcel whose rows disagree"),
+                   ([("public", [_ix["053P1"], _ix["053F01"]])], "a private parcel in a public group"),
+                   ([("public", [_ix["053P1"], _ix["053P3"]])], "two public classes in one group"),
+                   ([("public", [_ix["053P1"], _ix["053P4"]])], "an exempt parcel in a public group"),
+                   ([("public", [_ix["053P1"], _ix["053STATE FOREST"]])], "a placeholder parcel in a public group"),
+                   ([("public", [_ix["053P1"]]), ("public", [_ix["053P2"]])], "one public class split over two groups"),
+                   ([("maybe", [_ix["053P1"]])], "an unknown group kind")):
+    _rest = [(False, [i]) for i in range(len(_opar)) if not any(i in g[1] for g in _bad)]
     check(_ovf(_bad + _rest) is not None, f"map_data.verify_ownership: must fail on a merge group with {_why}")
 check(_ovf([(False, [i]) for i in range(len(_opar) - 1)]) is not None and _ovf(_og, None) is not None,
       "map_data.verify_ownership: must fail when a parcel is left out, or with no removal list")
@@ -2201,12 +2224,29 @@ for _f in (_osh, _opt):
         _f.write_text("")
 _shp = [json.loads(x) for x in _osh.read_text(encoding="utf-8").splitlines() if x.strip()]
 _pts = [json.loads(x) for x in _opt.read_text(encoding="utf-8").splitlines() if x.strip()]
-check(len(_shp) == 8 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
+check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
       and len({f["properties"]["o"] for f in _shp}) == len(_shp),
       f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
-check(sorted(f["properties"]["p"] for f in _pts) == ["053F01", "053F01"] and all(set(f["properties"]) == {"p"} for f in _pts)
-      and all(f["geometry"]["type"] == "Point" for f in _pts),
-      f"map_data.ownership: label points only for merged-owner shapes, only a member ID p: {[f['properties'] for f in _pts]}")
+check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
+      and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
+      == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
+      and all(set(f["properties"]) in ({"p"}, {"c", "f"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
+      f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
+      f"(public, PL1): {[f['properties'] for f in _pts]}")
+# PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
+_olb = []
+_saved_run, map_data.run = map_data.run, _box_run
+try:
+    _lt = Path(_tf.mkdtemp())
+    map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt, lbls=_olb)
+    shutil.rmtree(_lt, ignore_errors=True)
+finally:
+    map_data.run = _saved_run
+check(sorted(x[0] for x in _olb) == ["053F01", "053F01"],
+      f"map_data.build_own: only owner-name label points go to the names API shards, never public ones: {len(_olb)}")
+_vt = map_data.verify_shards(map_data.name_shards(_onames, map_data.parcel_boxes(_opf), _olb, "053"), _orows, "JACKSON",
+                             _osupp, "053", map_data.parcel_boxes(_opf), _opar)
+check(_vt["labels"] == 2, f"map_data.verify_shards: the fixture's shards (public groups present) pass, owner points only: {_vt}")
 # mbC2b: a parcel with no ID gets a negative ownership shape number: own-line skips o < 0, so only parcel-line (whose
 # filter keeps pid-less parcels) draws its outline, once; a tap still outlines it through hl-own.
 _nt = Path(_tf.mkdtemp())
@@ -2221,10 +2261,10 @@ _no = [f["properties"]["o"] for f in _nl]
 check(len(_nl) == 3 and _nout == 3 and _nin == 3 and sum(1 for v in _no if v < 0) == 1 and _no[1] < 0 and len(set(map(abs, _no))) == 3,
       f"map_data.ownership: a parcel with no ID gets one negative-numbered shape (own-line skips it, a tap outlines it): {_no}")
 _otxt = _osh.read_text(encoding="utf-8") + _opt.read_text(encoding="utf-8")
-check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|NOT AVAILABLE|053F0[3-7]|DEEDED", _otxt),
+check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|WISCONSIN|CHURCH|NOT AVAILABLE|053F0[3-7]|053P|DEEDED|STATE FOREST", _otxt),
       "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
       "disagreeing parcel ID on a label point")
-check(_oline.startswith("9 parcels -> 8 ownership shapes") and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
+check(_oline.startswith("15 parcels -> 13 ownership shapes") and "5 public parcels merged by land class (2 classes" in _oline and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
       and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
 _lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
 check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
@@ -2241,7 +2281,8 @@ check([k for k, _ in _gl] == [0, 1] and 44.471 < _gl[0][1][1] < 44.473,f"map_dat
 check([k for k, _ in map_data.group_labels([[_thin], [_sliv]])] == [0] and map_data.group_labels([[_sliv]]) == []
       and map_data.label_spot(_thin[:])[1] < map_data.LABEL_MIN_M <= map_data.label_spot(_far)[1],
       "map_data.group_labels: a narrow-but-real only piece is still labelled; a group that is only a sliver gets no label")
-for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape")):
+for _bad, _why in (({"o": 1, "name": "SMITH JOHN"}, "a name on a shape"), ({"o": 1, "p": "053F01"}, "a parcel ID on a shape"),
+                   ({"o": 1, "c": "state"}, "a class on a shape")):
     _f = _otmp / "bad.geojson"
     _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
     try:
@@ -2256,7 +2297,45 @@ try:
     check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
 except map_data.Fail:
     pass
+for _bad, _why in (({"c": "state", "f": "053"}, "a public point without a public group"),
+                   ({"c": "exempt", "f": "053"}, "an exempt point"), ({"c": "state", "f": "081"}, "another county's public point"),
+                   ({"c": "state", "f": "053", "p": "053P1"}, "a parcel ID on a public point"),
+                   ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN"}, "a name on a public point")):
+    _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    try:
+        map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")} if _why != "a public point without a public group" else set())
+        check(False, f"map_data.verify_own_file: must fail on {_why}")
+    except map_data.Fail:
+        pass
+_f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053"}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
 check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
+# PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
+# shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
+def _pub_fail_run(cmd, quiet=False):
+    if "-pub" in cmd[-1]:
+        raise map_data.Fail("ogr2ogr failed (exit 1)")
+    _box_run(cmd)
+
+
+_saved_run, map_data.run = map_data.run, _pub_fail_run
+_pl = io.StringIO()
+try:
+    _lt = Path(_tf.mkdtemp())
+    with contextlib.redirect_stdout(_pl):
+        _pf_sh, _pf_pt, _pf_line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt)
+    _pf_s = [json.loads(x) for x in _pf_sh.read_text(encoding="utf-8").splitlines() if x.strip()]
+    _pf_p = [json.loads(x)["properties"] for x in _pf_pt.read_text(encoding="utf-8").splitlines() if x.strip()]
+    shutil.rmtree(_lt, ignore_errors=True)
+except map_data.Fail as e:
+    _pf_s, _pf_p, _pf_line = [], [], "FAILED: " + str(e)
+finally:
+    map_data.run = _saved_run
+check(len(_pf_s) == 14 and _pf_p == [{"p": "053F01"}, {"p": "053F01"}] and "public land not merged" in _pl.getvalue()
+      and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _pl.getvalue()),
+      f"map_data.ownership: a failed public union leaves only public land unmerged and unlabelled: {len(_pf_s)} {_pf_p} {_pf_line[:120]}")
+check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f",', _mdsrc) is not None,
+      "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f (-y), nothing else")
 # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
 for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False: None, "fail")):
     _dl = io.StringIO()
@@ -2267,7 +2346,7 @@ for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False: None, "fail"))
         finally:
             map_data.run = _saved_run
     check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
-          and (_want == "fail" or "ownership dry run: PASS. 9 parcels -> 8 ownership shapes" in _dl.getvalue()),
+          and (_want == "fail" or "ownership dry run: PASS. 15 parcels -> 13 ownership shapes" in _dl.getvalue()),
           f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
     check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
@@ -2314,7 +2393,7 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b2 = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
-    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='';\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+    _js = ("globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*")) +"\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b2)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -2364,7 +2443,7 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
     # of points that stay in view), an idle with nothing changed does no work, a pan, an own tile of the zoom in use or
     # loadNames rebuilds (cached tiles come back without an event), built from OWNZ - .5, below that or without names
     # the source is emptied once.
-    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',MAN=null,DB=null;const meets=()=>false;\n"
+    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(),MAN=null,DB=null;const meets=()=>false;\n"
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 let view={w:-87.995,s:43.04,e:-87.935,n:43.09},Z=13,SET=null,SETS=0,Q=0;
@@ -2413,6 +2492,39 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page: MB-L4 owner-label performance tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+    # PL1: a merged public shape's label point (only class c + county f) is labelled with publicOwner's wording from the
+    # tiles alone: no names file, no names API lookup (fetch never called), on both names paths; never for exempt, a
+    # county whose names the manifest doesn't list (kill switch), or with the names API off.
+    _js5 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false;\n"
+            "let MAN={counties:[{fips:'053',name:'Jackson',names:'names-053-x.json'},{fips:'081',name:'Monroe',names:null}]};\n"
+            + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// Placeholder STATEIDs")] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let F=0;globalThis.fetch=async()=>{F++;return {ok:false,status:500}};
+const pt=(q,x,y)=>({properties:q,geometry:{type:'Point',coordinates:[x,y]}});
+const PTS=[pt({c:'state',f:'053'},-90.8,44.3),pt({c:'cfl',f:'053'},-90.7,44.3),pt({c:'county',f:'053'},-90.6,44.3),pt({c:'fed',f:'053'},-90.65,44.25),
+  pt({c:'exempt',f:'053'},-90.5,44.3),pt({c:'state',f:'081'},-90.45,44.3),pt({c:'state',f:'053',p:'053000000010'},-90.4,44.3),pt({p:'053000000011'},-90.35,44.3)];
+let SET=null,Z=14;const map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>-91,getSouth:()=>44.2,getEast:()=>-90.3,getNorth:()=>44.4}),querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};
+const txt=()=>SET?SET.features.map(f=>f.properties.t).sort().join('|'):'';
+const want='Jackson County|Jackson County Forest|State of Wisconsin|United States';
+refreshLabels();t('names-file path, no names loaded: public labels from the tiles alone ('+txt()+')',txt()===want);
+t('no lookup for public labels',F===0);
+NAMES.set('053',{'053000000011':['DOE JANE'],'053000000010':['SECRET']});LBLN++;refreshLabels();
+t('with names: owner labels too, a point with p is never worded as public ('+txt()+')',txt()==='DOE JANE|'+want.replace('State of Wisconsin','SECRET|State of Wisconsin'));
+NAMES.clear();NAPI.on=true;NAPI.fips=new Set(['053']);LBLN++;refreshLabels();
+t('names API path, no answers yet: public labels, no lookup ('+txt()+')',txt()===want&&F===0);
+NAPI.off=true;LBLN++;refreshLabels();t('names API off: no labels',txt()==='');
+NAPI.off=false;NAPI.on=false;NAPI.bad=true;LBLN++;refreshLabels();t('bad manifest check: public labels like owner ones (file path)',txt()===want);
+NAPI.bad=false;MAN.counties[0].names=null;LBLN++;refreshLabels();t('county names off (kill switch): no public labels',txt()==='');
+MAN.counties[0].names='n';OWNF=new Set();LBLN++;refreshLabels();t('no own file: no public labels',txt()==='');
+t('one wording with the tap panel',publicOwner('cfl','Jackson')==='Jackson County Forest'&&publicOwner('county','Jackson')==='Jackson County'
+  &&publicOwner('state','Jackson')==='State of Wisconsin'&&publicOwner('exempt','Jackson')===''&&(COUNTY='Monroe',publicOwner('cfl'))==='Monroe County Forest');
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "pl1.js"
+        f.write_text(_js5, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: PL1 public-land label tests failed: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
@@ -5493,7 +5605,7 @@ def _na5_js(src, contract):
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
     return ("const LOCBTN=" + json.dumps(loc) + ";\n"
-            + "globalThis.window=globalThis;\nlet map=null,OWN='',MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
+            + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
             + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
