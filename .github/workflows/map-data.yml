@@ -108,6 +108,24 @@ on:
       names_pointer:
         description: The manifest's names API switch step (NA6) - success, failure, skipped or "".
         value: ${{ jobs.assemble.outputs.names_pointer }}
+      names_api_off:
+        description: NA6 - how many counties with names the pointer found unstaged when it turned the switch off ("" = none).
+        value: ${{ jobs.assemble.outputs.names_api_off }}
+      names_carry:
+        description: NA6 - the S3 publish's carry of the switch - "failed" (live manifest unreadable, published without it) or "".
+        value: ${{ jobs.assemble.outputs.names_carry }}
+      names_carry_off:
+        description: NA6 - how many counties with names the live manifest didn't name, so the publish dropped the switch ("" = none).
+        value: ${{ jobs.assemble.outputs.names_carry_off }}
+      names_api_on:
+        description: NA6 - "1" when the pointer left the switch on for this run ("" otherwise).
+        value: ${{ jobs.assemble.outputs.names_api_on }}
+      names_api_off_control:
+        description: NA6 - "1" when the pointer turned a switch off because names control was off or missing.
+        value: ${{ jobs.assemble.outputs.names_api_off_control }}
+      names_drop:
+        description: NA6 - "failed" when, with NAMES_API_CLIENT unset and no map data, the live switch couldn't be removed.
+        value: ${{ jobs.assemble.outputs.names_drop }}
 
 permissions:
   contents: read
@@ -307,6 +325,12 @@ jobs:
       names_result: ${{ steps.nresult.outputs.names_stage }}
       names_missing: ${{ steps.map.outputs.names_missing }}
       names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
+      names_api_off: ${{ steps.pointer.outputs.api_off }}
+      names_carry: ${{ steps.s3.outputs.api_carry }}
+      names_carry_off: ${{ steps.s3.outputs.api_carry_off }}
+      names_api_on: ${{ steps.pointer.outputs.api_on }}
+      names_api_off_control: ${{ steps.pointer.outputs.api_off_control }}
+      names_drop: ${{ steps.s3.outputs.api_drop }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -478,10 +502,20 @@ jobs:
       # NA6: point the map page at this run's names API (manifest names_api) once it's staged. mapdata_s3.py writes the
       # switch only while NAMES_API_CLIENT is exactly "true" (decided there, not here: GitHub's == ignores case) and names
       # are live, a county keeps names and the staged plan holds every such county; else it removes it. If-Match, only over
-      # this run's manifest. Unset variable: both steps skip (the publish's carry_api already drops any switch), so
-      # nothing is read or written. Before names-publish flips control: the page tolerates the minute or two where the
+      # this run's manifest. Unset variable: these steps skip (the publish's carry_api already drops any switch with no
+      # read; only a run with no map data reads the live manifest once to remove a switch, drop_live_api). Before names-publish flips control: the page tolerates the minute or two where the
       # switch names a run control doesn't serve yet (see point_names_api in mapdata_s3.py). A failure (a failed role
-      # assume included) is reported by map-alert.
+      # assume included) is reported by map-alert. First, still on the names role, read control.json (words only): the
+      # pointer never turns the switch on unless control is live and serves this run or an older one (off / missing ->
+      # off, a newer run -> left, unreadable -> red). A switch turned off because a county with names wasn't staged is
+      # reported by map-alert ("Names API switch turned off").
+      - if: >-
+          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && vars.NAMES_API_CLIENT != ''
+          && steps.s3.outcome == 'success' && steps.nstage.outputs.staged == 'true' }}
+        name: Read names control for the pointer (words only)
+        id: nctl
+        continue-on-error: true
+        run: python3 tools/mapdata_s3.py --names-control
       - if: >-
           ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && vars.NAMES_API_CLIENT != ''
           && steps.s3.outcome == 'success' && steps.nstage.outputs.staged == 'true' }}
@@ -502,6 +536,8 @@ jobs:
           STAGED: ${{ steps.nstage.outputs.staged }}
           API_RUN: ${{ steps.nstage.outputs.run }}
           API_COUNTIES: ${{ steps.nstage.outputs.counties }}
+          CONTROL: ${{ steps.nctl.outputs.control }}
+          CONTROL_RUN: ${{ steps.nctl.outputs.control_run }}
         run: |
           python3 tools/mapdata_s3.py --point-names-api --names-live "${NAMES_LIVE:-false}" \
             --names-api-client "${NAMES_API_CLIENT:-false}"

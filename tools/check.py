@@ -3743,7 +3743,7 @@ def check_mapdata_s3():
               "mapdata_s3: the log never names the bucket, distribution or a file hash")
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
-            ms.publish(str(dd), "error", True, "b", "d", run=fake())
+            ms.publish(str(dd), "error", True, "b", "d", run=fake(), api_client=True)   # unset: check_na6 (switch removed)
         check([c[2] for c in calls] == ["list-objects-v2"], "mapdata_s3: status error + names live -> S3 untouched (last good kept)")
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
@@ -4216,6 +4216,16 @@ def run_blocks(text):
     return out
 
 
+def run_bash(bash, script, env=None):
+    """Run a workflow script the way GitHub does (bash --noprofile --norc -eo pipefail <file>). From a file, not -c:
+    Git for Windows' bash.exe launcher cuts a long -c argument (~8 KB), which broke the map-alert tests locally."""
+    with tempfile.TemporaryDirectory() as td:
+        f = Path(td) / "step.sh"
+        f.write_text(script, encoding="utf-8", newline="\n")
+        return subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", str(f)], env=env, capture_output=True,
+                              text=True)
+
+
 def check_workflow_bash():
     """PR #29 merger review: a quoting slip in map-alert made bash exit 127, so the 'Map data build failing' issue never
     opened. Every workflow run: block must parse (bash -n), and map-alert's script must run for each status with a
@@ -4256,8 +4266,7 @@ def check_workflow_bash():
         for name, env, want in cases:
             log = Path(tmp) / f"{len(name)}-{abs(hash(name))}.log"
             e = {**os.environ, **base, **env, "LOG": str(log)}
-            r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", stub + script], env=e,
-                               capture_output=True, text=True)   # the flags GitHub runs run: steps with
+            r = run_bash(bash, stub + script, e)   # the flags GitHub runs run: steps with
             got = log.read_text(encoding="utf-8") if log.exists() else ""
             if want == "close-or-ok":
                 ok = r.returncode == 0 and "map data: ok" in r.stdout and "issue create" not in got
@@ -4520,8 +4529,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                        "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
                        "S3": "failure", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok",
                        "S3LEFT": nl[-1], "LOG": str(glog)}
-                r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", stub + script], env=env,
-                                   capture_output=True, text=True)
+                r = run_bash(bash, stub + script, env)
                 got = glog.read_text(encoding="utf-8") if glog.exists() else ""
                 check(r.returncode == 0 and "GH issue create" in got and "KILL SWITCH IS INCOMPLETE" in got,
                       f"pages.yml map-alert (#33): a names index left on S3 -> the issue says the kill switch is incomplete: "
@@ -5387,8 +5395,7 @@ def check_na4():
         def sh(script, env):
             with tempfile.TemporaryDirectory() as td:
                 out = Path(td) / "out"
-                r = subprocess.run([bash, "--noprofile", "--norc", "-eo", "pipefail", "-c", script],
-                                   env={**os.environ, "GITHUB_OUTPUT": str(out), **env}, capture_output=True, text=True)
+                r = run_bash(bash, script, {**os.environ, "GITHUB_OUTPUT": str(out), **env})
                 return r.returncode, r.stdout, out.read_text() if out.exists() else ""
         gates = [run_blocks(t[t.index("Names API configured?"):])[0] for t in (no, npj, asm)]
         for gs in gates:
@@ -5910,10 +5917,11 @@ def check_na6_prep():
             ms.publish(str(ROOT / "nonexistent-map-data"), "error", False, "b", "d", run=fake(objs, man, put))
         check(len(put) == 1 and "names_api" not in put[0] and put[0]["counties"][0].get("names") is None,
               f"NA6 prep: the kill-switch publish rewrites the S3 manifest without names_api ({why}): {len(put)} put(s)")
-    # Names live with no map data this run: S3 keeps the last good copy untouched (not this rule's business).
+    # Names live with no map data this run and NAMES_API_CLIENT true: S3 keeps the last good copy untouched (with the
+    # variable unset the switch is removed: check_na6).
     put = []
     with contextlib.redirect_stdout(io.StringIO()):
-        ms.publish(str(ROOT / "nonexistent-map-data"), "error", True, "b", "d",
+        ms.publish(str(ROOT / "nonexistent-map-data"), "error", True, "b", "d", api_client=True,
                    run=fake(["site/map/data/manifest.json"], {"version": 2, "names_api": API, "counties": [], "files": {}}, put))
     check(put == [], "NA6 prep: names live and no map data: the live manifest is left alone")
     # The manifest rewrite fails with names off: the switch left on counts as left (named_left), the publish goes red.
@@ -6079,8 +6087,11 @@ def check_na6():
             if op == "head-object":
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"Metadata": {"run": state["meta"]}}))
             if op == "get-object":
-                if state.get("getfail"):
+                state["gets"] = state.get("gets", 0) + 1
+                if state.get("getfail") or state.get("getfails", 0) >= state["gets"]:
                     return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown)")
+                if key not in state["objs"]:
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (NoSuchKey)")
                 Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_bytes(state["objs"][key])
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                     {"Metadata": {"run": state["meta"]}, "ETag": state["etag"]}))
@@ -6108,15 +6119,33 @@ def check_na6():
     def flag(cmd, f):
         return cmd[cmd.index(f) + 1] if f in cmd else None
 
+    NA6_FNS = ("names_on", "names_api_value", "carry_api", "point_names_api", "set_carry", "read_live_retry", "unstaged",
+               "drop_live_api", "_drop_live_api", "control_gate", "read_names_control", "publish", "emit_out")
+
+    def outs(fn, keep=None):
+        """(fn(), the $GITHUB_OUTPUT lines it wrote as a dict); also put into keep, even when fn raises."""
+        f = Path(_tf.mkdtemp()) / "out"
+        f.write_text("", encoding="utf-8")
+        os.environ["GITHUB_OUTPUT"] = str(f)
+        got = {} if keep is None else keep
+        try:
+            r = fn()
+        finally:
+            os.environ.pop("GITHUB_OUTPUT", None)
+            got.update(l.split("=", 1) for l in f.read_text(encoding="utf-8").splitlines() if "=" in l)
+        return r, got
+
     def points(ns):
         bad = []
         pna = ns["point_names_api"]
 
-        def go(live_m, client=True, live=True, staged=True, tag=TAG, counties=("053",), **kw):
+        def go(live_m, client=True, live=True, staged=True, tag=TAG, counties=("053",), control=("live", OLD["run"]), **kw):
             s = st(live_m, **kw)
+            s["out"] = {}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    r = pna("b", "d", client, live, staged, tag, list(counties), run=fake(s))
+                    r, _ = outs(lambda: pna("b", "d", client, live, staged, tag, list(counties), run=fake(s),
+                                            control=control), s["out"])
             except ms.Fail:
                 r = "fail"
             return r, s
@@ -6159,6 +6188,84 @@ def check_na6():
         r, s = go(man(True, OLD), etag="")
         if not (r == "fail" and not s["puts"]):
             bad.append(f"point: no ETag -> no unconditional write: {r}")
+        # Fix 1: a county with names that isn't staged turns the switch off loudly (api_off), never silently.
+        two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": "names-025-0123456789ab.json"}],
+               "files": {}, "names_api": OLD}
+        r, s = go(two, counties=("053",))
+        if not (r == "off" and s["puts"] and "names_api" not in s["puts"][0][0] and s.get("out", {}).get("api_off") == "1"):
+            bad.append(f"point: 025 has names but isn't staged -> switch off with api_off=1: {r}, {s.get('out')}")
+        r, s = go({k: v for k, v in two.items() if k != "names_api"}, counties=("053",))
+        if not (r == "unchanged" and "api_off" not in s.get("out", {})):
+            bad.append(f"point: unstaged county but no switch before -> nothing turned off, no api_off: {r}")
+        r, s = go(two, counties=("053",), putfail="PreconditionFailed")
+        if not (r == "left" and not s["out"]):
+            bad.append(f"point: unstaged county but a later run's write won -> no api_off (nothing turned off): {r}, {s['out']}")
+        r, s = go(man(True, OLD))
+        if s["out"] != {"api_on": "1"}:
+            bad.append(f"point: switch on for this run -> api_on=1 only: {s['out']}")
+        r, s = go(man(True, {"v": 1, "run": TAG}))
+        if not (r == "unchanged" and s["out"] == {"api_on": "1"}):
+            bad.append(f"point: already on for this run -> api_on=1: {r}, {s['out']}")
+        r, s = go(man(True, OLD), control=("off", OLD["run"]))
+        if s["out"] != {"api_off_control": "1"}:
+            bad.append(f"point: control off removes a live switch -> api_off_control=1: {s['out']}")
+        r, s = go(man(True), control=("missing", ""))
+        if s["out"]:
+            bad.append(f"point: control missing, no switch before -> no alert output: {s['out']}")
+        r, s = go(man(True, OLD), client=False)
+        if "api_off" in s.get("out", {}):
+            bad.append("point: NAMES_API_CLIENT off removes the switch without an unstaged-county alert")
+        # Fix 4: control.json gates turning the switch on.
+        for why, ctl, want, put in (("control live, an older run", ("live", OLD["run"]), "on", "on"),
+                                    ("control live, this run (re-run after flip)", ("live", TAG), "on", "on"),
+                                    ("control off (names-off)", ("off", OLD["run"]), "off", "off"),
+                                    ("control off by a newer run's names-off", ("off", "9000000003-1"), "left", None),
+                                    ("control missing", ("missing", ""), "off", "off"),
+                                    ("control names a newer run", ("live", "9000000003-1"), "left", None),
+                                    ("control names a later attempt", ("live", RID + "-2"), "left", None),
+                                    ("control unreadable", ("unreadable", ""), "fail", None),
+                                    ("no control read (step skipped / crashed)", ("", ""), "fail", None),
+                                    ("control state without a run", ("live", ""), "fail", None)):
+            r, s = go(man(True, OLD), control=ctl)
+            got = None if not s["puts"] else ("on" if s["puts"][0][0].get("names_api") == {"v": 1, "run": TAG} else
+                                              "off" if "names_api" not in s["puts"][0][0] else "other")
+            if r != want or got != put:
+                bad.append(f"point: {why} -> {want} / write {put}, got {r} / {got}")
+        r, s = go(man(True), control=("off", OLD["run"]))
+        if not (r == "unchanged" and not s["puts"]):
+            bad.append(f"point: control off and no switch -> nothing written: {r}")
+        r, s = go(man(True, OLD), live=False, control=("live", OLD["run"]))
+        if not (r == "off" and s["puts"] and "names_api" not in s["puts"][0][0]):
+            bad.append(f"point: NAMES_LIVE off with control still live -> off: {r}")
+        return bad
+
+    def gates(ns):
+        """control_gate() table and read_names_control() on a fake control.json (fix 4)."""
+        bad = []
+        cg = ns["control_gate"]
+        for ctl, tag, want in ((("live", "9000000001-1"), TAG, "ok"), (("live", TAG), TAG, "ok"),
+                               (("live", RID + "-2"), TAG, "newer"), (("live", "9000000003-1"), TAG, "newer"),
+                               (("off", "9000000001-1"), TAG, "off"), (("off", TAG), TAG, "off"),
+                               (("off", "9000000003-1"), TAG, "newer"), (("missing", ""), TAG, "off"),
+                               (("unreadable", ""), TAG, "unknown"), (("", ""), TAG, "unknown"),
+                               (("live", "x"), TAG, "unknown"), (("on", TAG), TAG, "unknown"), (None, TAG, "unknown"),
+                               (("live", "9000000001-1"), "x", "unknown"), (("live", "900000001-1"), TAG, "ok")):
+            if cg(ctl, tag) != want:
+                bad.append(f"control_gate({ctl}, {tag}) = {cg(ctl, tag)}, want {want}")
+        rnc = ns["read_names_control"]
+        for why, body, kw, want in (("live", {"live": True, "run": OLD["run"], "built": "x", "counties": []}, {},
+                                     ("live", OLD["run"])),
+                                    ("off", {"live": False, "run": TAG, "built": "x", "counties": []}, {}, ("off", TAG)),
+                                    ("missing", None, {}, ("missing", "")),
+                                    ("read error", {"live": True, "run": TAG}, {"getfail": True}, ("unreadable", "")),
+                                    ("live not a bool", {"live": "yes", "run": TAG}, {}, ("unreadable", "")),
+                                    ("bad run", {"live": True, "run": "abc"}, {}, ("unreadable", "")),
+                                    ("not an object", ["x"], {}, ("unreadable", ""))):
+            s = dict({"objs": {} if body is None else {"control.json": json.dumps(body).encode()}, "meta": "", "etag": '"c"',
+                      "puts": [], "inval": []}, **kw)
+            got = rnc("nb", run=fake(s))
+            if got != want:
+                bad.append(f"read_names_control ({why}) = {got}, want {want}")
         return bad
 
     saved = {k: os.environ.pop(k, None) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")}
@@ -6186,15 +6293,20 @@ def check_na6():
             (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
             return d
 
-        def pub(d, status, live, client, live_m, **kw):
+        def pubs(ns):
+          bad = []
+
+          def pub(d, status, live, client, live_m, **kw):
             s = st(live_m, meta="9000000001", **kw)
+            s["pauses"], s["out"] = [], {}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
-                    ms.publish(str(d), status, live, "b", "d", run=fake(s), pause=lambda x: None, api_client=client)
+                    outs(lambda: ns["publish"](str(d) if d else None, status, live, "b", "d", run=fake(s),
+                                               pause=s["pauses"].append, api_client=client), s["out"])
             except ms.Fail:
                 return "fail", s
             return "ok", s
-        for why, d, status, live, client, live_m, want in (
+          for why, d, status, live, client, live_m, want in (
                 ("all hold: the live switch carried over", folder(), "ok", True, True, man(True, OLD), OLD),
                 ("NAMES_API_CLIENT off", folder(), "ok", True, False, man(True, OLD), None),
                 ("NAMES_API_CLIENT the string 'true' isn't the parsed flag", folder(), "ok", True, "true", man(True, OLD), None),
@@ -6206,20 +6318,82 @@ def check_na6():
                 ("names off: no switch, the old one gone", folder(names=False), "ok", False, True, man(True, OLD), None)):
             r, s = pub(d, status, live, client, live_m)
             m = s["puts"][-1][0] if s["puts"] else None
-            check(r == "ok" and m is not None and m.get("names_api") == want if want else r == "ok" and m is not None and "names_api" not in m,
-                  f"NA6: publish() ({why}): {r}, switch {m.get('names_api') if m else 'no manifest put'}")
-        r, s = pub(folder(), "ok", True, True, man(True, OLD), getfail=True)
-        check(r == "fail" and not s["puts"],
-              f"NA6: publish() with the live manifest unreadable stops (S3 keeps its copy, switch included): {r}")
-        r, s = pub(folder(), "ok", True, False, man(True, OLD), getfail=True)
-        check(r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0],
-              f"NA6: publish() with NAMES_API_CLIENT off never needs the live manifest: {r}")
-        r, s = pub(folder(OLD, names=False), "ok", False, True, man(True, OLD))
-        check(r == "fail" and all("names_api" not in p[0] for p in s["puts"]),
-              f"NA6: kill switch: a names-off folder with a switch is refused and the S3 manifest is scrubbed: {r}")
-        r, s = pub(None, "error", False, True, man(True, OLD))
-        check(r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0],
-              f"NA6: kill switch with no map data: the S3 manifest rewritten without the switch: {r}")
+            if not (r == "ok" and m is not None and m.get("names_api") == want if want else r == "ok" and m is not None and "names_api" not in m):
+                bad.append(f"publish() ({why}): {r}, switch {m.get('names_api') if m else 'no manifest put'}")
+          # Fix 2: the live manifest is read up to 3 times; then this run publishes without the switch (loud), never stops.
+          r, s = pub(folder(), "ok", True, True, man(True, OLD), getfails=2)
+          if not (r == "ok" and s["puts"] and s["puts"][-1][0].get("names_api") == OLD and s.get("gets", 0) == 3
+                  and s["pauses"] == [2, 4] and "api_carry" not in s["out"]):
+              bad.append(f"publish(): live manifest unreadable twice, read the 3rd time -> carried: {r}, {s.get('gets')} gets, "
+                         f"pauses {s.get('pauses')}")
+          r, s = pub(folder(), "ok", True, True, man(True, OLD), getfail=True)
+          if not (r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0] and s.get("gets", 0) == 3
+                  and s["out"].get("api_carry") == "failed"
+                  and s["objs"][ms.PREFIX + "names-053-0123456789ab.json"] == b"{}"):
+              bad.append(f"publish(): live manifest unreadable 3 times -> published without the switch, api_carry=failed: "
+                         f"{r}, {s.get('gets')} gets, {s.get('out')}")
+          r, s = pub(folder(), "ok", True, True, man(True, OLD), getfail=True, putfail="AccessDenied")
+          if not (r == "fail" and "api_carry" not in s["out"]):
+              bad.append(f"publish(): carry failed but the publish stopped -> no api_carry alert (nothing changed): {s['out']}")
+          r, s = pub(folder(), "ok", True, False, man(True, OLD), getfail=True)
+          if not (r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0] and not s.get("gets")):
+              bad.append(f"publish(): NAMES_API_CLIENT off never reads the live manifest: {r}, {s.get('gets')} gets")
+          # Fix 1 (carry): a county with names here that the live manifest didn't name drops the switch loudly.
+          d2 = folder()
+          m2 = json.loads((d2 / "manifest.json").read_text(encoding="utf-8"))
+          c2 = dict(m2["counties"][0], fips="025", name="Dane", base="base-025.pmtiles", overlays="overlays-025.pmtiles",
+                    names="names-025-0123456789ab.json")
+          m2["counties"].append(c2)
+          for k, v in (("base-025.pmtiles", b"B"), ("overlays-025.pmtiles", b"O"), ("names-025-0123456789ab.json", b"{}")):
+              (d2 / k).write_bytes(v)
+              m2["files"][k] = {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()}
+          (d2 / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")
+          r, s = pub(d2, "ok", True, True, man(True, OLD))
+          if not (r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0] and s["out"].get("api_carry_off") == "1"):
+              bad.append(f"publish(): 025 newly has names -> switch dropped with api_carry_off=1: {r}, {s.get('out')}")
+          r, s = pub(folder(), "ok", True, True, man(True))
+          if "api_carry_off" in s["out"] or "api_carry" in s["out"]:
+              bad.append("publish(): no live switch -> nothing turned off, no alert output")
+          r, s = pub(folder(OLD, names=False), "ok", False, True, man(True, OLD))
+          if not (r == "fail" and all("names_api" not in p[0] for p in s["puts"])):
+              bad.append(f"kill switch: a names-off folder with a switch is refused and the S3 manifest is scrubbed: {r}")
+          r, s = pub(None, "error", False, True, man(True, OLD))
+          if not (r == "ok" and s["puts"] and "names_api" not in s["puts"][-1][0]):
+              bad.append(f"kill switch with no map data: the S3 manifest rewritten without the switch: {r}")
+          # Fix 3: names live, NAMES_API_CLIENT unset, no map data: the live switch is removed (one read, If-Match, run=
+          # kept, manifest invalidated); with the variable true it stays; without a switch nothing is written.
+          for status in ("error", "none", "no-proof"):
+              lm = man(True, OLD)
+              lm["counties"][0]["names_api"] = OLD
+              r, s = pub(None, status, True, False, lm)
+              put = s["puts"][-1] if s["puts"] else None
+              if not (r == "ok" and put and not ms.has_api(put[0]) and put[0]["counties"][0]["names"]
+                      and flag(put[1], "--if-match") == '"abc"' and flag(put[1], "--metadata") == "run=9000000001"
+                      and [ms.URL + "manifest.json"] in s["inval"] and s.get("gets", 0) == 1):
+                  bad.append(f"publish() names live, client unset, status {status}: live switch removed: {r}, "
+                             f"{put[0] if put else 'no put'}")
+          r, s = pub(None, "error", True, True, man(True, OLD))
+          if not (r == "ok" and not s["puts"] and not s.get("gets")):
+              bad.append(f"publish() names live, client on, no map data: the live switch stays, nothing read: {r}")
+          r, s = pub(None, "error", True, False, man(True))
+          if not (r == "ok" and not s["puts"] and s.get("gets", 0) == 1):
+              bad.append(f"publish() client unset, no map data, no switch: one read, nothing written: {r}")
+          r, s = pub(None, "error", True, False, man(True, OLD), putfail="PreconditionFailed")
+          if r != "ok":
+              bad.append(f"publish() client unset, no map data: a later run's write in between wins: {r}")
+          r, s = pub(None, "error", True, False, man(True, OLD), putfail="AccessDenied")
+          if not (r == "ok" and s["out"].get("api_drop") == "failed"):
+              bad.append(f"publish() client unset, no map data: a failed removal is loud, never stops the publish: {r}, {s['out']}")
+          r, s = pub(None, "error", True, False, man(True, OLD), getfail=True)
+          if not (r == "ok" and s["out"].get("api_drop") == "failed" and s.get("gets", 0) == 3 and s["pauses"] == [2, 4]):
+              bad.append(f"publish() client unset, no map data: the live read is retried 3 times, then loud: {r}, {s['out']}, "
+                         f"{s.get('gets')} gets")
+          r, s = pub(None, "error", True, False, man(True, OLD), getfails=2)
+          if not (r == "ok" and s["puts"] and not ms.has_api(s["puts"][-1][0]) and "api_drop" not in s["out"]):
+              bad.append(f"publish() client unset, no map data: read on the 3rd try -> removed: {r}, {s['out']}")
+          return bad
+        for b in pubs(real) + gates(real):
+            check(False, "NA6: " + b)
 
         # guard(): only the exact {v: 1, run} shape.
         for v, ok in ((OLD, True), ({"v": 2, "run": TAG}, False), ({"v": 1, "run": "abc"}, False),
@@ -6247,7 +6421,33 @@ def check_na6():
             ("point_names_api", '"--if-match", etag, ', ""),
             ("point_names_api", 'or str(tag).split("-")[0] != str(rid)', ""),
             ("point_names_api", "if code and code.group(1) in", "if code and code.group(1) not in"),
-            ("point_names_api", "        if not etag:\n            raise Fail", "        if False:\n            raise Fail"))
+            ("point_names_api", "        if not etag:\n            raise Fail", "        if False:\n            raise Fail"),
+            # follow-ups (fixes 1-4)
+            ("point_names_api", '                outs["api_off"] = n', "                pass"),
+            ("point_names_api", 'if gate == "newer":', "if False:"),
+            ("point_names_api", 'if gate == "unknown":', "if False:"),
+            ("point_names_api", 'if gate == "off":', "if False:"),
+            ("control_gate", "if k > mine:", "if False:"),
+            ("control_gate", 'return "ok" if state == "live" else "off"', 'return "ok"'),
+            ("control_gate", 'if state == "missing":\n        return "off"', 'if state == "missing":\n        return "ok"'),
+            ("read_names_control", 'return ("live" if ctl["live"] else "off"), crun', 'return "live", crun'),
+            ("set_carry", "live = read_live_retry(bucket, run, tmp, pause)[0]", "live = read_live(bucket, run, tmp)[0]"),
+            ("set_carry", "            except Fail:\n", "            except ZeroDivisionError:\n"),
+            ("set_carry", 'outs["api_carry"] = "failed"', "pass"),
+            ("set_carry", 'outs["api_carry_off"] = n', "pass"),
+            ("read_live_retry", "pause(2 * (i + 1))", "pass"),
+            ("_drop_live_api", '"--if-match", etag,', ""),
+            ("_drop_live_api", "*run_meta(mrun)", ""),
+            ("_drop_live_api", '                c.pop("names_api", None)', "                pass"),
+            ("_drop_live_api", 'invalidate({"invalidate": [URL + "manifest.json"]}, dist_id, run)', "pass"),
+            ("publish", "and api_client is not True ", ""),
+            ("publish", 'if drop_live_api(bucket, dist_id, run, pause) == "failed":', "if False:"),
+            ("publish", "    emit_out(**outs)\n    return p", "    return p"),
+            ("drop_live_api", '        return "failed"', "        raise"),
+            ("_drop_live_api", "read_live_retry(bucket, run, tmp, pause)", "read_live(bucket, run, tmp)"),
+            ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
+            ("point_names_api", "            if val:\n                emit_out(api_on=1)", "            if val:\n                pass"),
+            ("point_names_api", 'emit_out(**outs, **({"api_on": 1} if val else {}))', "emit_out(**outs)"))
         killed, alive, drift = 0, [], []
         for fn, a, b in mutants:
             src = textwrap_dedent(inspect.getsource(getattr(ms, fn)))
@@ -6255,11 +6455,11 @@ def check_na6():
                 drift.append(f"{fn}: {a!r}")
                 continue
             ns = dict(vars(ms))
-            for g in ("names_on", "names_api_value", "carry_api", "point_names_api"):   # callers see the mutant
+            for g in NA6_FNS:   # callers see the mutant
                 f0 = getattr(ms, g)
                 ns[g] = types.FunctionType(f0.__code__, ns, g, f0.__defaults__, f0.__closure__)
             exec(compile(src.replace(a, b, 1), f"<NA6 mutant {fn}>", "exec"), ns)
-            if tables(ns) + points(ns):
+            if tables(ns) + points(ns) + pubs(ns) + gates(ns):
                 killed += 1
             else:
                 alive.append(f"{fn}: {a!r} -> {b!r}")
@@ -6300,6 +6500,43 @@ def check_na6():
           and asm.index("id: nstage") < asm.index("id: pcreds") < asm.index("id: pointer"),
           "NA6: NAMES_API_CLIENT is a variable read only by map-data.yml's assemble job; the S3 publish carries the switch, "
           "the pointer step (after the names stage, map-data role back, both variables, publish ok, staged) sets it")
+    # Follow-ups: control.json is read (names role, words only) right before the pointer and passed to it; the turned-off
+    # counts and the carry failure reach map-alert, which says so.
+    nct = next((s for s in steps if "id: nctl" in s), "")
+    check("--names-control" in nct and "continue-on-error: true" in nct
+          and all(x in nct for x in ("vars.NAMES_LIVE == 'true'", "vars.NAMES_API_CLIENT != ''", "steps.s3.outcome == 'success'",
+                                     "steps.nstage.outputs.staged == 'true'"))
+          and asm.index("id: nstage") < asm.index("id: nctl") < asm.index("id: pcreds")
+          and "CONTROL: ${{ steps.nctl.outputs.control }}" in ptr and "CONTROL_RUN: ${{ steps.nctl.outputs.control_run }}" in ptr
+          and "names_api_off: ${{ steps.pointer.outputs.api_off }}" in asm
+          and "names_carry: ${{ steps.s3.outputs.api_carry }}" in asm
+          and "names_carry_off: ${{ steps.s3.outputs.api_carry_off }}" in asm
+          and all(f"value: ${{{{ jobs.assemble.outputs.{o} }}}}" in wfs["map-data.yml"]
+                  for o in ("names_api_off", "names_carry", "names_carry_off"))
+          and all(f"{v}: ${{{{ needs.map.outputs.{o} }}}}" in wfs["pages.yml"]
+                  for v, o in (("NAPIOFF", "names_api_off"), ("NCARRY", "names_carry"), ("NCARRYOFF", "names_carry_off"))),
+          "NA6 follow-ups: names control read before the pointer (names role) and passed to it; the switch-off counts and "
+          "the carry failure are outputs map-alert reads")
+    bash = shutil.which("bash")
+    if bash:
+        script = run_blocks(wfs["pages.yml"][wfs["pages.yml"].index("\n  map-alert:"):])[0]
+        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        with tempfile.TemporaryDirectory() as td:
+            for env, want in (({"NAPIOFF": "2"}, "Names API switch turned off: 2 county(ies) not staged"),
+                              ({"NCARRYOFF": "1"}, "Names API switch turned off: 1 county(ies) not staged"),
+                              ({"NCARRY": "failed"}, "published without names_api"),
+                              ({"NAPIOFFCTL": "1"}, "names control.json was off or missing"),
+                              ({"NDROP": "failed"}, "Names API switch not removed"),
+                              ({"NCARRYOFF": "1", "NCARRY": "failed", "NAPION": "1"}, None),
+                              ({"NAPIOFF": "0", "NCARRY": "", "NCARRYOFF": ""}, None)):
+                log = Path(td) / f"gh-{len(env)}-{abs(hash(str(env)))}.log"
+                e = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
+                     "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
+                     "S3": "success", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "LOG": str(log), **env}
+                r = run_bash(bash, stub + script, e)
+                got = log.read_text(encoding="utf-8") if log.exists() else ""
+                ok = r.returncode == 0 and (want in got and "GH issue create" in got if want else "map data: ok" in r.stdout)
+                check(ok, f"NA6 follow-ups: map-alert with {env} -> {want or 'ok'} (exit {r.returncode}) {r.stderr[-200:]}")
 
 
 def textwrap_dedent(s):
