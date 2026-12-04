@@ -235,6 +235,8 @@ def scrub_live(bucket, run, tmp, force, seen=None):
         return set()
     if seen is not None:
         seen |= drop   # what to delete even if the rewrite below fails (kill_fallback)
+        if has_api(old):
+            seen.add(API_LEFT)   # the switch stays on if the rewrite below fails (kill_fallback reports it)
     f.write_text(json.dumps(new, indent=1), encoding="utf-8")
     aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
          "--content-type", "application/json", "--cache-control", "no-store", *run_meta(keep)], run)
@@ -272,11 +274,20 @@ def delete_keys(bucket, names, run, pause=time.sleep):
     return left
 
 
+API_LEFT = "manifest.json:names_api"   # not a file: "the live manifest still has the names API switch" (kill_fallback)
+
+
+def has_api(m):
+    """Does a manifest carry the names API switch (top level or on a county)?"""
+    return isinstance(m, dict) and ("names_api" in m or any(isinstance(c, dict) and "names_api" in c
+                                                            for c in m.get("counties") or []))
+
+
 def sensitive(n, names_live):
     """Would this file, left on S3 after a failed delete, keep owner-derived data public? names-* / own-* always; with
     names off also any ids-* being deleted (a names index lists who's hidden; the plan and the fallback only delete an
     ids file that's no longer listed, or a names index; counting a stale all-parcels one too errs on the loud side)."""
-    return named(n) or (not names_live and n.startswith("ids-"))
+    return n == API_LEFT or named(n) or (not names_live and n.startswith("ids-"))
 
 
 def emit_left(n):
@@ -292,11 +303,12 @@ def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True, emit=True
     lists (no stop on the first error, each delete retried; the caller still fails). Returns the names still not
     deleted and the names it tried (for the invalidation). all_ids=False (the new manifest is already live): an unreadable manifest doesn't delete every ids file,
     since the fresh manifest lists all-parcels ones the map and the removals service read."""
-    gone, seen = {n for n in remote if named(n)}, set()
+    gone, seen, failed = {n for n in remote if named(n)}, set(), False
     try:
         with tempfile.TemporaryDirectory() as tmp:
             scrub_live(bucket, run, tmp, False, seen)
     except Exception:
+        failed = True
         if not seen and not all_ids:
             print("::warning::map data to S3: couldn't read the live manifest; deleting the owner-derived files only")
         elif not seen:   # couldn't even read it: no way to tell names indexes from all-parcels ones, so every ids file goes
@@ -307,6 +319,9 @@ def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True, emit=True
             print("::warning::map data to S3: couldn't rewrite the live manifest; deleting what it lists anyway")
     gone |= {n for n in seen if n in remote and n != "manifest.json"}
     left = delete_keys(bucket, gone, run, pause)
+    if failed and API_LEFT in seen:   # read fine, rewrite failed: clients still see the names API switched on
+        print("::error::map data to S3: the live manifest still switches the names API on (its rewrite failed)")
+        left = sorted(set(left) | {API_LEFT})
     if left:
         print(f"::error::map data to S3: the kill-switch fallback couldn't delete {len(left)} file(s) "
               f"({sum(sensitive(n, False) for n in left)} owner-names / ownership / names indexes)")

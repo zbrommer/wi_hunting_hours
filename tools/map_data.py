@@ -1439,6 +1439,8 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
             (out / name).write_bytes(pull(url, name, meta, fetch))
+    if api_gone:
+        print("map data: the names API switch was dropped from the restored manifest (no county kept names)")
     if drop or api_gone:
         for n in drop:
             m["files"].pop(n)
@@ -1470,11 +1472,13 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     if not c:
         return {"fips": cfg["fips"], "name": cfg["name"], "bbox": list(cfg["bbox"]), "status": "none"}, "none"
     e, st = dict(c), "restored"
+    # A county restored from its last good copy isn't in this run's names API staging (NA4), so it never carries a
+    # names API marker, names kept or not (NA6 prerequisite).
+    e.pop("names_api", None)
     if e.get("names") and (not names_key or e.get("removals") != names_key):
         e["names"], st = None, "restored-no-names"
     if not e.get("names"):
         e.pop("removals", None)
-        e.pop("names_api", None)   # no names API marker on a county without names (NA6 prerequisite)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
     if e.get("ids") and not ids_keep(e):
         e["ids"] = None
@@ -1504,8 +1508,8 @@ def last_ids(url, fips, fetch=None):
 def names_api_strip(m):
     """In place: drop the manifest's names API switch (top-level "names_api", NA6) and any county-level one when no
     county has a names file, and a county's own when it has none. Returns True if it removed anything. Nothing writes
-    names_api yet (NA6/NA7 do); every names-off path calls this first, so a client never sees the API switched on
-    after the kill switch or with names dropped."""
+    names_api yet (NA6/NA7 do). restore() uses it; restore_county() always drops a county's marker, mapdata_s3's
+    scrub_manifest drops every one, and guard() refuses one without names."""
     gone = False
     for c in m.get("counties") or []:
         if isinstance(c, dict) and "names_api" in c and not c.get("names"):

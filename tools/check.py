@@ -5882,8 +5882,12 @@ def check_na6_prep():
 
     # The kill-switch publish (names off, no map data this run): the rewritten S3 manifest has no names_api, also when
     # nothing else owner-derived is live (the switch alone is enough to rewrite it).
-    def fake(objs, man, put):
+    saved = {k: os.environ.pop(k, None) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY", "GITHUB_RUN_ID")}
+
+    def fake(objs, man, put, putfail=False):
         def run(cmd):
+            if putfail and cmd[2] == "put-object":
+                return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown)")
             if cmd[2] == "list-objects-v2":
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                     {"Contents": [{"Key": k, "ETag": '"e"', "Size": 1} for k in objs]}))
@@ -5912,6 +5916,24 @@ def check_na6_prep():
         ms.publish(str(ROOT / "nonexistent-map-data"), "error", True, "b", "d",
                    run=fake(["site/map/data/manifest.json"], {"version": 2, "names_api": API, "counties": [], "files": {}}, put))
     check(put == [], "NA6 prep: names live and no map data: the live manifest is left alone")
+    # The manifest rewrite fails with names off: the switch left on counts as left (named_left), the publish goes red.
+    with _tf.TemporaryDirectory() as gt:
+        os.environ["GITHUB_OUTPUT"] = str(Path(gt) / "out")
+        man = {"version": 2, "names_api": API, "counties": [dict(base, names=None, own=None)],
+               "files": {n: {} for n in ["base-053.pmtiles", "overlays-053.pmtiles", "ids-053.json"]}}
+        red = False
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.publish(str(ROOT / "nonexistent-map-data"), "error", False, "b", "d", pause=lambda x: None,
+                           run=fake(["site/map/data/manifest.json"], man, [], putfail=True))
+        except ms.Fail:
+            red = True
+        out = (Path(gt) / "out").read_text(encoding="utf-8") if (Path(gt) / "out").exists() else ""
+        os.environ.pop("GITHUB_OUTPUT", None)
+    check(red and "named_left=1" in out, f"NA6 prep: a failed manifest rewrite that leaves names_api on is red and counted in named_left: {out!r}")
+    for k, v in saved.items():
+        if v is not None:
+            os.environ[k] = v
 
     # guard() (and so mapdata_s3.check_local): names_api only while names may be published and a county has names.
     def folder(top, county_api=False, names=True):
@@ -5966,7 +5988,8 @@ def check_na6_prep():
     for key, use, want_api, why in (("K1", "", False, "names off"), ("K1", "K2", False, "another list version"),
                                     (None, "K1", False, "the deployed copy has no names"),
                                     ("K1", "K1", True, "names kept for the same list version")):
-        r = _restore(site(key), use)
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = _restore(site(key), use)
         m = json.loads(r[2]) if r[2] else {}
         check(bool(r[2]) and ("names_api" in m) == want_api,
               f"NA6 prep: restore() keeps names_api only next to restored names ({why}): status {r[0]}")
@@ -5978,7 +6001,8 @@ def check_na6_prep():
     e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "", fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and "names_api" not in e, f"NA6 prep: restore_county() drops names_api with the names: {st}")
     e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lambda u: (s5[u], {}))
-    check(st == "restored" and e.get("names_api") == API, f"NA6 prep: restore_county() keeps it with the names: {st}")
+    check(st == "restored" and e.get("names") and "names_api" not in e,
+          f"NA6 prep: restore_county() drops it even with the names kept (a restored county isn't in the API staging): {st}")
 
 
 check_na6_prep()
