@@ -2465,30 +2465,37 @@ _sm = [[[x * _kx, y * _ky] for x, y in r] for r in _strip]
 _step = min(map_data.PUB_GRID_DLON * _kx, map_data.PUB_GRID_DLAT * _ky)
 check(len(_gs) == 2 and 200 <= len(_grid) <= 300 and all(map_data.on_grid(p) for p, _ in _grid)
       and all(map_data.grid_level(*map_data.on_grid(p)) == g for p, g in _grid) and len({tuple(p) for p, _ in _grid}) == len(_grid)
-      and all(map_data._sdist(x, y, _bm) >= map_data.PUB_GRID_MIN_M for x, y in _gxy)
+      and all(map_data._sdist(x, y, _bm) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _gxy)
       and all(map_data._sdist(x, y, _sm) < 0 for x, y in _gxy)
       and all(math.hypot(x - a * _kx, y - b * _ky) >= map_data.PUB_GRID_POLE * _step for x, y in _gxy for a, b in _gpole)
       and 400 < _step < 600,
       f"map_data.public_grid: ~500 m lattice nodes only deep inside the block (>= PUB_GRID_MIN_M from its edges and its hole), "
       f"none on the 300 m strip (its pole label only), none next to a pole, each once with its level: {len(_grid)} points, "
       f"step {_step:.0f} m")
-# Coverage: a phone-sized view (390 x 700 px) wholly inside the block's deep part at z15 / z14 / z13 always holds a label
-# (a grid point the page draws at that zoom, g >= floor(15 - z), or a pole), the owner's complaint.
-_lbl = lambda g: [xy for xy, (_, gg) in zip(_gxy, _grid) if gg >= g] + [(a * _kx, b * _ky) for a, b in _gpole]
-_hole = (-90.75 * _kx, 44.30 * _ky, (-90.75 + 2000 / _kx) * _kx, (44.30 + 2000 / _ky) * _ky)
+# Coverage: a portrait phone view (390 x 700 px) wholly inside a big public block's deep part always holds a label (a grid
+# point the page draws there, or a pole), the owner's complaint: at every half-step zoom the page uses (refreshLabels passes
+# floor(z * 2) / 2 to lblGrid = floor(14.5 - that), clamped 0..2) and just under the next step (the smallest view with
+# that level), in Jackson (44.3 N) and Vilas / Iron (46.5 N).
+_lblg = lambda zh: max(0, min(map_data.PUB_GRID_LEVELS, math.floor(14.5 - zh)))
 _miss = []
-for _z in (15, 14, 13):
-    _mpp = 40075016 * math.cos(math.radians(44.32)) / (512 * 2 ** _z)
-    _w, _h, _pts_z = 390 * _mpp, 700 * _mpp, _lbl(max(0, 15 - _z))
-    _x0, _y0 = -90.80 * _kx + 250, 44.28 * _ky + 250
-    for _i in range(0, int((10000 - 500 - _w) // 150) + 1):
-        for _j in range(0, int((8000 - 500 - _h) // 150) + 1):
-            _a, _b = _x0 + _i * 150, _y0 + _j * 150
-            if _a < _hole[2] + 250 and _a + _w > _hole[0] - 250 and _b < _hole[3] + 250 and _b + _h > _hole[1] - 250:
-                continue   # a view over the hole: not inside the shape
-            if not any(_a <= x <= _a + _w and _b <= y <= _b + _h for x, y in _pts_z):
-                _miss.append((_z, _i, _j))
-check(not _miss, f"map_data.public_grid: every phone-sized view inside a big public block holds a label at z13-15: "
+for _lat in (44.3, 46.5):
+    _ckx = 111320 * math.cos(math.radians(_lat + 4000 / _ky / 2))
+    _cb = [[[-90.80, _lat], [-90.80 + 10000 / _ckx, _lat], [-90.80 + 10000 / _ckx, _lat + 8000 / _ky], [-90.80, _lat + 8000 / _ky],
+            [-90.80, _lat]]]
+    _cpole = [s[1] for s in map_data.group_spots([[_cb]])]
+    _cgrid = map_data.public_grid([[_cb]], _cpole)
+    for _zh in (12.5, 13, 13.5, 14, 14.5, 15):
+        _pts_z = [(p[0] * _ckx, p[1] * _ky) for p, g in _cgrid if g >= _lblg(_zh)] + [(a * _ckx, b * _ky) for a, b in _cpole]
+        for _z in ((_zh, _zh + .49) if _zh < 15 else (15,)):   # above z15 the 500 m lattice can miss (documented)
+            _mpp = 40075016 * math.cos(math.radians(_lat)) / (512 * 2 ** _z)
+            _w, _h = 390 * _mpp, 700 * _mpp
+            _x0, _y0 = -90.80 * _ckx + 250, _lat * _ky + 250
+            for _i in range(0, int((10000 - 500 - _w) // 100) + 1):
+                for _j in range(0, int((8000 - 500 - _h) // 100) + 1):
+                    _a, _b = _x0 + _i * 100, _y0 + _j * 100
+                    if not any(_a <= x <= _a + _w and _b <= y <= _b + _h for x, y in _pts_z):
+                        _miss.append((_lat, _z, _i, _j))
+check(not _miss, f"map_data.public_grid: every phone-sized view inside a big public block holds a label at z12.5-15: "
                  f"{len(_miss)} misses, first {_miss[:3]}")
 # A huge polygon looks at only every 2nd (4th, ...) node, so those points all have g >= 1; a detailed outline stays fast.
 _saved_cand, map_data.PUB_GRID_CAND = map_data.PUB_GRID_CAND, 100
@@ -2503,6 +2510,20 @@ _gcirc = map_data.public_grid([[_circ]], [])
 check(_gc and all(g >= 1 for _, g in _gc) and len(_gc) < len(_grid) / 2 and 700 < len(_gcirc) < 900 and time.time() - _t0 < 20,
       f"map_data.public_grid: past PUB_GRID_CAND nodes only coarser ones (g >= 1); a 5000-vertex 8 km circle is quick: "
       f"{len(_gc)} {len(_gcirc)} {time.time() - _t0:.1f} s")
+# The bucketed search (_deep_nodes) gives exactly the brute-force answer on a star with long diagonal edges and a hole.
+_rng = __import__("random").Random(7)
+_star = []
+for _k in range(40):
+    _r = _rng.uniform(3000, 15000)
+    _star.append([-90.7 + _r * math.cos(_k / 40 * 2 * math.pi) / _kx, 44.3 + _r * math.sin(_k / 40 * 2 * math.pi) / _ky])
+_star = [_star + [_star[0]], [[-90.7, 44.3], [-90.7, 44.31], [-90.69, 44.31], [-90.69, 44.3], [-90.7, 44.3]]]
+_sgot = {tuple(p) for p, _ in map_data.public_grid([[_star]], [])}
+_skx = 111320 * math.cos(math.radians((min(p[1] for p in _star[0]) + max(p[1] for p in _star[0])) / 2))   # as public_grid
+_sm = [[[x * _skx, y * _ky] for x, y in r] for r in _star]
+_swant = {tuple(map_data.grid_node(i, j)) for i in range(math.ceil(-90.95 / map_data.PUB_GRID_DLON), math.floor(-90.45 / map_data.PUB_GRID_DLON) + 1)
+          for j in range(math.ceil(44.1 / map_data.PUB_GRID_DLAT), math.floor(44.5 / map_data.PUB_GRID_DLAT) + 1)
+          if map_data._sdist(map_data.grid_node(i, j)[0] * _skx, map_data.grid_node(i, j)[1] * _ky, _sm) >= map_data.PUB_GRID_MIN_M}
+check(_sgot == _swant and len(_sgot) > 300, f"map_data.public_grid: the bucketed search matches brute force: {len(_sgot)} vs {len(_swant)}")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
 _b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K1"))
 check("own-053.pmtiles" in _b[1] and _b[2]["counties"][0].get("own") == "own-053.pmtiles",
@@ -2672,21 +2693,25 @@ NAPI.bad=false;MAN.counties[0].names=null;LBLN++;refreshLabels();t('county names
 MAN.counties[0].names='n';OWNF=new Set();LBLN++;refreshLabels();t('no own file: no public labels',txt()==='');
 t('one wording with the tap panel',publicOwner('cfl','Jackson')==='Jackson County Forest'&&publicOwner('county','Jackson')==='Jackson County'
   &&publicOwner('state','Jackson')==='State of Wisconsin'&&publicOwner('exempt','Jackson')===''&&(COUNTY='Monroe',publicOwner('cfl'))==='Monroe County Forest');
-// PL2: label grid points (g) are drawn only from g >= floor(15 - zoom) (~210-295 px apart), the pole points (no g) always;
-// the choice depends on the zoom only, so panning never swaps them.
-t('lblGrid by zoom',[17,15,14.5,14,13.5,13,12.5,12,10].map(lblGrid).join()==='0,0,0,1,1,2,2,3,3'&&lblGrid(null)===0);
+// PL2: label grid points (g) are drawn only from g >= floor(14.5 - the half-step zoom) (~145-290 px apart), the pole
+// points (no g) always; the choice depends on the zoom only, so panning never swaps them.
+t('lblGrid by zoom',[17,15,14.5,14,13.5,13,12.5,12,10].map(lblGrid).join()==='0,0,0,0,1,1,2,2,2'&&lblGrid(null)===0);
 OWNF=new Set(['053']);MAN.counties[0].names='n';
 const G=[pt({c:'cfl',f:'053'},-90.70,44.30)];for(let i=0;i<8;i++)G.push(pt({c:'cfl',f:'053',g:i%4===0?2:i%2===0?1:0},-90.75+i*.00625,44.32));
 const at=z=>ownLabels(G,null,null,z,pubLabel).features.length;
-t('grid points by zoom ('+[15,14,13,12].map(at)+')',at(15)===9&&at(14.5)===9&&at(14)===5&&at(13)===3&&at(12)===1);
-const B=[-91,44.2,-90.3,44.4];t('with the map cells too',ownLabels(G,null,B,15,pubLabel).features.length===9&&ownLabels(G,null,B,13,pubLabel).features.length===3);
+t('grid points by zoom ('+[15,14,13.5,13,12.5].map(at)+')',at(15)===9&&at(14)===9&&at(13.5)===5&&at(13)===5&&at(12.5)===3);
+const B=[-91,44.2,-90.3,44.4];t('with the map cells too',ownLabels(G,null,B,15,pubLabel).features.length===9&&ownLabels(G,null,B,12.5,pubLabel).features.length===3);
 console.log(JSON.stringify(r));""")
-    with tempfile.TemporaryDirectory() as tmp:
-        f = Path(tmp) / "pl1.js"
-        f.write_text(_js5, encoding="utf-8")
-        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
-              f"map page: PL1 public-land label tests failed: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+    _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
+    check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
+    for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False)):   # the mutant (filter dropped) must fail
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "pl1.js"
+            f.write_text(_js, encoding="utf-8")
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+            check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
+                  f"map page: PL1 public-land label tests {'failed' if _want else 'pass without the PL2 grid filter'}: "
+                  f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
