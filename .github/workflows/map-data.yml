@@ -36,7 +36,8 @@
 # bucket under names/<run>/ (tools/names_publish.py --stage, role wi-names-publish); job names-publish (concurrency group
 # names-publish) then switches control.json to that run (If-Match, never over a newer run or names-off) and deletes older
 # runs. With NAMES_LIVE not true it runs the kill switch instead (--off), like pages.yml's names-off job. Without the
-# NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets every names API step skips green with a notice.
+# NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets every names API step skips green with a notice. The map page switches to the
+# names API only through the manifest's names_api, written (NA6) only while the variable NAMES_API_CLIENT is "true".
 name: Site check + map data
 
 on:
@@ -104,6 +105,9 @@ on:
       names_switch:
         description: Names API switch (NA4) - misconfigured, skipped, flip-cleanup, or off/flip/nothing-<step outcome>.
         value: ${{ jobs.names-publish.outputs.result }}
+      names_pointer:
+        description: The manifest's names API switch step (NA6) - success, failure, skipped or "".
+        value: ${{ jobs.assemble.outputs.names_pointer }}
 
 permissions:
   contents: read
@@ -302,6 +306,7 @@ jobs:
       names_files: ${{ steps.nstage.outputs.files }}
       names_result: ${{ steps.nresult.outputs.names_stage }}
       names_missing: ${{ steps.map.outputs.names_missing }}
+      names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -310,6 +315,9 @@ jobs:
       NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
       NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
       NAMES_API: ${{ vars.NAMES_API }}
+      # NA6: the map page's names API switch (manifest names_api) is written only when this is exactly "true" (unset =
+      # off until cutover NA7, owner's OK) AND NAMES_LIVE is true. A variable, never a secret.
+      NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}
     steps:
       # First, so the kill-switch publish and the build-prefix sweep below still run when a later step fails.
       - name: Map data host reachable?
@@ -412,7 +420,7 @@ jobs:
         name: Publish map data to S3 + invalidate (counts only)
         env:
           STATUS: ${{ steps.map.outputs.map_status }}
-        run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}"
+        run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}" --names-api-client "${NAMES_API_CLIENT:-false}"
       # Only after a successful publish of a fully built run (map_status ok): until then a re-run of a county job
       # (mbC1b-2) still needs the other counties' fragments. Other runs' fragments go with the next fully built run's
       # sweep (it deletes every run id up to its own) or the bucket's lifecycle rule.
@@ -467,6 +475,36 @@ jobs:
         run: |
           if [ -f "$RUNNER_TEMP/names-api/plan.json" ]; then python3 tools/names_publish.py --stage "$RUNNER_TEMP/names-api"
           else echo "names API: nothing staged this run (the live names stay as they are)"; fi
+      # NA6: point the map page at this run's names API (manifest names_api) once it's staged. mapdata_s3.py writes the
+      # switch only while NAMES_API_CLIENT is exactly "true" (decided there, not here: GitHub's == ignores case) and names
+      # are live, a county keeps names and the staged plan holds every such county; else it removes it. If-Match, only over
+      # this run's manifest. Unset variable: both steps skip (the publish's carry_api already drops any switch), so
+      # nothing is read or written. Before names-publish flips control: the page tolerates the minute or two where the
+      # switch names a run control doesn't serve yet (see point_names_api in mapdata_s3.py). A failure (a failed role
+      # assume included) is reported by map-alert.
+      - if: >-
+          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && vars.NAMES_API_CLIENT != ''
+          && steps.s3.outcome == 'success' && steps.nstage.outputs.staged == 'true' }}
+        id: pcreds
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          unset-current-credentials: true   # drop the names role's keys first
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.pcreds.outcome == 'success' }}
+        name: Point the map at this run's names API (counts only)
+        id: pointer
+        continue-on-error: true
+        env:
+          STAGED: ${{ steps.nstage.outputs.staged }}
+          API_RUN: ${{ steps.nstage.outputs.run }}
+          API_COUNTIES: ${{ steps.nstage.outputs.counties }}
+        run: |
+          python3 tools/mapdata_s3.py --point-names-api --names-live "${NAMES_LIVE:-false}" \
+            --names-api-client "${NAMES_API_CLIENT:-false}"
       - name: Delete the names API folder
         if: always()
         run: rm -rf "$RUNNER_TEMP/names-api"
