@@ -46,9 +46,9 @@ aws codepipeline list-action-executions --pipeline-name $L --max-items 300 $P --
 # D. the change set PlanSite made (what DeploySite will execute)
 aws cloudformation describe-change-set --stack-name wi-site --change-set-name wi-site-pipeline $P --query '{s:Status,t:CreationTime,c:Changes[].ResourceChange.{a:Action,id:LogicalResourceId,type:ResourceType,r:Replacement,scope:Scope,d:Details[].{attr:Target.Attribute,name:Target.Name,rec:Target.RequiresRecreation,src:ChangeSource}}}'
 # D2. the change set's template must be <rev>'s site.yaml (prints SAME)
-diff --strip-trailing-cr <(git -C "$R" show <rev>:site.yaml) <(aws cloudformation get-template --stack-name wi-site --change-set-name wi-site-pipeline $P --query TemplateBody --output text) && echo SAME
+diff -B --strip-trailing-cr <(git -C "$R" show <rev>:site.yaml) <(aws cloudformation get-template --stack-name wi-site --change-set-name wi-site-pipeline $P --query TemplateBody --output text) && echo SAME
 # E. the live site template must equal <dep>'s site.yaml (prints SAME), and the stack status
-diff --strip-trailing-cr <(git -C "$R" show <dep>:site.yaml) <(aws cloudformation get-template --stack-name wi-site --template-stage Original $P --query TemplateBody --output text) && echo SAME
+diff -B --strip-trailing-cr <(git -C "$R" show <dep>:site.yaml) <(aws cloudformation get-template --stack-name wi-site --template-stage Original $P --query TemplateBody --output text) && echo SAME
 aws cloudformation describe-stacks --stack-name wi-site $P --query 'Stacks[0].StackStatus'
 ```
 `<rev>` = B's commit, `<dep>` = the last deployed Site commit from C.
@@ -70,7 +70,14 @@ aws cloudformation describe-stacks --stack-name wi-site $P --query 'Stacks[0].St
 5. **Earlier stages green.** In B's action list, `Build / BuildAndPackage`, `Deploy / DeployStack` and `Site / PlanSite` are `Succeeded` for this execution, and `ApproveSite` is `InProgress`.
 
 **No-op exception (SecOps S29, Dec 3).** A push that didn't touch the site stack still stops at ApproveSite. DeploySite is `CHANGE_SET_EXECUTE` with no template, so approving it executes nothing. You may skip check 2 (and 3–4) and approve when all of these hold:
-- `git -C "$R" diff --name-only <dep> <rev>` lists no `site.yaml`, `pipeline.yaml` or `agents-approver.yaml`;
+- `git -C "$R" diff --name-only <dep> <rev>` lists no `site.yaml` or `agents-approver.yaml`, and if it lists `pipeline.yaml`, the live Site stage prints exactly these three lines (SecOps, Dec 3):
+  ```bash
+  aws codepipeline get-pipeline --name $L --profile wi-agents --region us-east-1 --query 'pipeline.stages[?name==`Site`]|[0].actions[].[name,runOrder,configuration.ActionMode,configuration.StackName,configuration.ChangeSetName,configuration.TemplatePath]' --output text
+  # PlanSite    1  CHANGE_SET_REPLACE  wi-site  wi-site-pipeline  SourceArtifact::site.yaml
+  # ApproveSite 2  None                None     None              None
+  # DeploySite  3  CHANGE_SET_EXECUTE  wi-site  wi-site-pipeline  None
+  ```
+  (read it with `wi-agents`: the approver profile's hook allows only the approval and its checks);
 - check 1 passes;
 - D's status is `FAILED` with a reason containing "didn't contain changes", there are no changes, and D was created after this execution's PlanSite started;
 - `<rev>:site.yaml` equals the live template (`get-template --template-stage Original`, prints SAME);
