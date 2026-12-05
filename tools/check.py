@@ -3497,6 +3497,14 @@ def check_mbc1_counties():
           "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
+    # Interim rule (statewide-fast N1): a county beyond the original six gets owner names only through the names API,
+    # never as a whole names file. Until NA7bc (API only) is on main, `names` stays the original six; once it is (no names
+    # file can be published: guard() refuses one and the page never reads one), more counties may join.
+    _six = {"053", "081", "079", "025", "125", "051"}
+    _api_only = "owner names come only from the names API" in _mdsrc and "const NAMES_FILES=false;" in mp_src
+    check(set(nl) <= _six or _api_only,
+          f"data/map-counties.json: names beyond the original six ({len(set(nl) - _six)}) only after NA7bc (names API "
+          f"only, no names files); until then NAMES_COUNTIES stays Jackson, Monroe, Milwaukee, Dane, Vilas and Iron")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
     # Statewide: GitHub runs ~20 jobs at once (Free plan), so the county jobs go in waves of max-parallel 16-18 (room for
     # the assemble job and other workflows). A county job's timeout starts when it starts, so waves don't eat into it;
