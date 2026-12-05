@@ -120,6 +120,7 @@ LABEL_FLOOR_M = 5
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
 CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
 CLIP_PAD = 0.004
+CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 # Sanity check after tiling (count-only log; QA M2: tippecanoe once kept about one parcel per tile): one dense z15 tile per
 # built county must hold at least this many parcels, else the county's build fails (its last good map data is kept).
 # Jackson's (downtown Black River Falls) holds ~545. The others (mbC1b-2, town centers from the map-data Gate 1 notes) are
@@ -2487,14 +2488,18 @@ def clip_sql(rings, others, table):
     """Pure: the SQLite-dialect query that cuts each feature (gid) to the county. With no neighbor rings: the county grown
     by CLIP_PAD (mb13). With neighbors (shared-arc clipping, mbC1): county + (county grown by CLIP_PAD - every neighbor),
     so the pad only reaches past the outer state edge (lake, rivers, state lines) and two neighbors' pieces meet on the
-    identical shared arc with no gap and no overlap."""
+    identical shared arc with no gap and no overlap. The cut shape comes back as GeoJSON text (CLIP_PREC decimals, '' for
+    no shape), never as a geometry column: OGR's SQLite dialect decides from the FIRST row whether a computed column is a
+    geometry, so when a layer's first feature lay outside the county (NULL) every row came back with no shape and clip()
+    tiled each one whole in every county it touches (card CF-DUP2: Price, Sawyer, Washburn, ... land drawn twice)."""
     me = f"GeomFromText('{county_wkt(rings)}')"
     g = f"ST_Buffer({me}, {CLIP_PAD})"
     for o in others:
         g = f"ST_Difference({g}, GeomFromText('{county_wkt(o)}'))"
     if others:
         g = f"ST_Union({me}, {g})"
-    return f'SELECT ST_Intersection(geometry, SetSRID({g}, ST_SRID(geometry))) AS geometry, gid FROM "{table}"'
+    return (f"SELECT COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID({g}, ST_SRID(geometry))), {CLIP_PREC}), '') AS gj, "
+            f'gid FROM "{table}"')
 
 
 def _in_rings(lng, lat, rings):
@@ -2581,7 +2586,8 @@ def clip(name, src, work, rings, others=()):
     state edge) with ogr2ogr (SQLite dialect + SpatiaLite). Like dissolve(), the properties never go through GDAL (each
     feature gets a number). Points are kept or dropped whole by keep_point (no GDAL). Polygon pieces left with no area are
     dropped, unless a vertex of the original lies inside the county (GEOS gave up on a bad shape). The shapes are
-    repaired first (make_valid, CF-DUP), so that's rare. Such a shape is kept whole in every county it touches: each
+    repaired first (make_valid, CF-DUP) and the cut shapes are read back as GeoJSON text (clip_sql, CF-DUP2), so that's
+    rare. Such a shape is kept whole in every county it touches: each
     county fetches and merges its own pieces, so a neighbor may have clipped a valid copy, and dropping it here could
     lose the land with no alert; a double fill is the lesser fault (the page's mergeMVT keeps identical features once).
     Any GDAL failure keeps the layer unclipped (with a warning). Returns (file to tile, features in, features out)."""
@@ -2602,15 +2608,16 @@ def clip(name, src, work, rings, others=()):
         try:
             fixed = make_valid(name, tmp_in, work)
             run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", clip_sql(rings, others, fixed.stem),
-                 "-lco", "COORDINATE_PRECISION=6", str(tmp_out), str(fixed)])
+                 str(tmp_out), str(fixed)])
             for line in tmp_out.read_text(encoding="utf-8").splitlines():
                 line = line.strip().lstrip("\x1e")
                 if line:
-                    ft = json.loads(line)
-                    gid = (ft.get("properties") or {}).get("gid")
-                    if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut or pts[gid]:
+                    props = json.loads(line).get("properties") or {}
+                    gid, gj = props.get("gid"), props.get("gj")
+                    if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut or pts[gid] \
+                            or not isinstance(gj, (str, dict)):
                         raise Fail(f"clip {name}: unexpected feature in the clipped output")
-                    cut[gid] = polygons(ft.get("geometry"))
+                    cut[gid] = polygons(json.loads(gj) if isinstance(gj, str) and gj else gj or None)
         except Exception as e:
             print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
             return src, len(feats), len(feats)
