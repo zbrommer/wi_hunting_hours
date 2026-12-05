@@ -3694,6 +3694,23 @@ def _n(x):
     return len(x) if isinstance(x, list) else 0
 
 
+LIST_VERSION_RE = re.compile(r"[A-Za-z0-9._+=-]{8,1024}")
+
+
+def list_version_key(bucket, version_id, etag):
+    """S71: the removal list's public version key (the manifest's per-county `removals`; restore() / list_stale compare it
+    for equality only). Before S71 it was sha256(bucket + ETag); with SSE-S3 the ETag is the list's MD5, so a small list
+    could be guessed offline against the public value. Now it also hashes the S3 VersionId of the exact object version
+    read (from get-object's own response; versioning is on), which S3 assigns and isn't derived from the content, so the
+    same bytes uploaded again get a new key and no guess of the content can be checked against it. Stable for one object
+    version. "" (names withheld, fail closed) when any part is missing or the VersionId is S3's "null" (versioning off or
+    suspended: every upload would share it, so a changed list could keep the old key). Never print the inputs or the key."""
+    b, v, e = (str(x or "").strip() for x in (bucket, version_id, etag))
+    if not b or not e or v.lower() in ("null", "none") or not LIST_VERSION_RE.fullmatch(v):
+        return ""
+    return hashlib.sha256(f"wi-removals-list-v2\n{b}\n{v}\n{e}".encode()).hexdigest()[:32]
+
+
 def list_state(a, supp, errs, results):
     """What finish() needs to know about the removal list (no ID, no name): whether it was read, its version key, the
     first problem (unreadable, simulated, or a ListFail), and the counts for the one total line."""
@@ -4267,7 +4284,7 @@ def main():
     ap.add_argument("--cache", default="")         # Actions-cached: basemap + DNR layers only
     ap.add_argument("--work", default="")          # scratch: raw V12 (has names); never cached, deleted after
     ap.add_argument("--suppressions", default="")  # $RUNNER_TEMP/suppressions.json, or missing
-    ap.add_argument("--removals-key", default="")  # version hash of that list ("" if not read)
+    ap.add_argument("--removals-key", default="")  # list_version_key() of that list ("" if not read; S71)
     ap.add_argument("--names-live", default="false")
     ap.add_argument("--protomaps-build", default="")
     ap.add_argument("--last-good", default=LIVE)   # the deployed map data, restored after a source failure
