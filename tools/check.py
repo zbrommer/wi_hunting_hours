@@ -9346,14 +9346,14 @@ def check_nn1():
     removal-list entries match parcel IDs on norm_id (the removals service's NormalizeID: upper case, spaces collapsed;
     RID1), in plan(), verify_names() and hidden_ids(), so a hand-entered ID with collapsed spaces hides its parcel
     instead of failing the names layer in every county. Synthetic IDs and names only."""
-    for v in ("XXX SMITH", "XXX", "XXXX", "xxx jones", "XXXXX  DOE"):
+    for v in ("XXX SMITH", "XXX", "XXXX", "xxx jones", "XXXXX  DOE", "XXX-SMITH", "XXX,JANE", "XXXX/DOE", "XXX.", "XXX1"):
         n = " ".join(v.split())
         check(map_data.owner(v, "") is None and map_data.owner(v, "SMITH JANE") is None and map_data.REDACTED.search(n)
               and map_data.owner("SMITH JANE", v) == ["SMITH JANE"],
               f"NN1: map_data.owner / verify_names: {v!r} is a masked name (Private), dropped as a second name")
     for v in ("XXL FARMS LLC", "XXXL LLC", "MAXXX JOHN", "XX SMITH", "SMITH XXX"):
         check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v),
-              f"NN1: map_data.owner / verify_names: {v!r} stays a name (only a value starting with XXX + space/end)")
+              f"NN1: map_data.owner / verify_names: {v!r} stays a name (only a value starting with XXX not followed by a letter)")
     try:
         map_data.verify_names(map_data.names_bytes({"135Q1": ["XXX SMITH"]}), [("135Q1", ["XXX SMITH"])], "WAUPACA",
                               _s([]))

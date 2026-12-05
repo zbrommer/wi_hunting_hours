@@ -255,9 +255,10 @@ NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDAC
 # ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and values starting with SEE not followed by a letter
 # ("SEE 081-...", "SEE:", "SEE-", "SEE079-...", "SEE_"; not SEELEY). Some of those may be real names ("SEE'S ...");
 # they're hidden on purpose anyway (privacy review, Dec 3 2026; "Private" is the safe error). Same rule in REDACTED.
-# Values starting with XXX (3 or more X, then a space or the end: "XXX SMITH"; card NN1, privacy review Dec 5 2026) are
-# a county masking a name, the shape a shielded person would take: Private. Same rule in REDACTED.
-NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?:\s|$)", re.I)
+# Values starting with XXX not followed by a letter (3 or more X, then a space, punctuation, a digit or the end: "XXX
+# SMITH", "XXX-SMITH"; not "XXL" / "XXXL"; card NN1, privacy review Dec 5 2026) are a county masking a name, the shape
+# a shielded person would take: Private. Same rule in REDACTED.
+NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?![A-Z])", re.I)
 
 
 def no_name(x):
@@ -267,8 +268,8 @@ def no_name(x):
 
 def owner(n1, n2):
     """Owner name(s) to show, or None ("Private"): blank, county-redacted (NOT AVAILABLE in either field), UNKNOWN as a
-    word (or a value starting with it), a value starting with SEE not followed by a letter ("SEE ...", "SEE:", "SEE-") or a whole value
-    in NO_NAME (a second name that is one of those is dropped)."""
+    word (or a value starting with it), a value starting with SEE not followed by a letter ("SEE ...", "SEE:", "SEE-"), a value
+    starting with XXX not followed by a letter ("XXX SMITH", "XXX-SMITH": a masked name, NN1) or a whole value in NO_NAME (a second name that is one of those is dropped)."""
     a, b = " ".join((n1 or "").split()), " ".join((n2 or "").split())
     if no_name(a) or "NOT AVAILABLE" in a.upper() or "NOT AVAILABLE" in b.upper():
         return None
@@ -313,12 +314,14 @@ def norm_id(sid):
     '.,;)' dropped, inner whitespace collapsed to one space. Removal-list entries match parcels on this form (cards
     RID1/NN1), so an ID entered by hand with collapsed spaces ("A B" for the county's "A  B") still hides its parcel
     instead of matching nothing and withholding names statewide. An entry hides every parcel of its form (two IDs that
-    differ only in spacing then both read Private: the safe error)."""
+    differ only in spacing then both read Private: the safe error). Equal to the Go function for ASCII IDs (V12 IDs are
+    ASCII); Python's whitespace and upper case differ from Go's for a few non-ASCII characters."""
     return " ".join(str(sid or "").strip().upper().rstrip(".,;)").split())
 
 
 class IdSet(set):
-    """Removal-list IDs: `x in s` matches on norm_id (the exact IDs are the set, their norm_id forms .forms)."""
+    """Removal-list IDs: `x in s` matches on norm_id (the exact IDs are the set, their norm_id forms .forms). Only `in`
+    matches on norm_id: set operations (&, -, copy) are exact, so callers test membership, never combine sets."""
     def __init__(self, ids=()):
         super().__init__(ids)
         self.forms = {norm_id(x) for x in self}
@@ -386,7 +389,7 @@ def names_bytes(names):
     return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?:\s|$)|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?![A-Z])|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
 
 
 def verify_names(b, rows, county, supp):
