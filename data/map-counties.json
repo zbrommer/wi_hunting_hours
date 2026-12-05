@@ -1,5 +1,5 @@
 {
-  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
+  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given; Door and Marinette give one reaching east to their Green Bay islands, which the ~100 m outline drops). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
   "counties": [
     {"fips": "053", "name": "Jackson", "bbox": [-91.204, 44.0439, -90.2747, 44.624]},
     {"fips": "081", "name": "Monroe"},
@@ -14,8 +14,32 @@
     {"fips": "003", "name": "Ashland"},
     {"fips": "007", "name": "Bayfield"},
     {"fips": "113", "name": "Sawyer"},
-    {"fips": "031", "name": "Douglas"}
+    {"fips": "031", "name": "Douglas"},
+    {"fips": "037", "name": "Florence"},
+    {"fips": "067", "name": "Langlade"},
+    {"fips": "069", "name": "Lincoln"},
+    {"fips": "075", "name": "Marinette", "bbox": [-88.467, 44.94, -87.45, 45.822]},
+    {"fips": "083", "name": "Oconto"},
+    {"fips": "119", "name": "Taylor"},
+    {"fips": "107", "name": "Rusk"},
+    {"fips": "129", "name": "Washburn"},
+    {"fips": "013", "name": "Burnett"},
+    {"fips": "095", "name": "Polk"},
+    {"fips": "005", "name": "Barron"},
+    {"fips": "019", "name": "Clark"},
+    {"fips": "017", "name": "Chippewa"},
+    {"fips": "073", "name": "Marathon"},
+    {"fips": "115", "name": "Shawano"},
+    {"fips": "109", "name": "St. Croix"},
+    {"fips": "093", "name": "Pierce"},
+    {"fips": "033", "name": "Dunn"},
+    {"fips": "035", "name": "Eau Claire"},
+    {"fips": "029", "name": "Door", "bbox": [-87.775, 44.6479, -86.72, 45.448]},
+    {"fips": "141", "name": "Wood"},
+    {"fips": "057", "name": "Juneau"},
+    {"fips": "001", "name": "Adams"}
   ],
-  "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031"],
+  "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031",
+            "037", "067", "069", "075", "083", "119", "107", "129", "013", "095", "005", "019", "017", "073", "115", "109", "093", "033", "035", "029", "141", "057", "001"],
   "names": ["053", "081", "079", "025", "125", "051"]
 }

@@ -161,7 +161,9 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      max-parallel: 14
+      # Waves of 16 (GitHub runs ~20 jobs at once; leaves room for the assemble job and other workflows). A job's
+      # timeout starts when the job starts, so later waves aren't squeezed. check.py: 16-18, at most 5 waves.
+      max-parallel: 16
       matrix:
         include: ${{ fromJSON(needs.counties.outputs.matrix) }}
     permissions:
@@ -311,7 +313,8 @@ jobs:
     needs: [counties, county]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Statewide: every county's fragments, the S3 publish and sweeps (architect plan Dec 5; check.py >= 90).
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read     # list this run attempt's jobs (which county jobs ran again on a re-run)
@@ -399,6 +402,8 @@ jobs:
         id: lifecycle
         continue-on-error: true
         run: python3 tools/mapdata_s3.py --check-lifecycle
+      - name: Free disk space before the fragments
+        run: df -h / "$RUNNER_TEMP"
       - if: steps.gate.outputs.ready == 'true'
         name: Download the county fragments (counts only)
         id: pull
@@ -441,6 +446,11 @@ jobs:
             echo "::error::map data: a names file is in the map data while NAMES_LIVE is not true"
             exit 1
           fi
+      - name: Free disk space after the assemble
+        if: always()
+        run: |
+          df -h / "$RUNNER_TEMP"
+          du -sh "$RUNNER_TEMP/frags" "$RUNNER_TEMP/mapdata" 2>/dev/null || true
       - name: Delete the county fragments
         if: always()
         run: rm -rf "$RUNNER_TEMP/frags"
