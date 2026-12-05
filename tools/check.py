@@ -745,18 +745,20 @@ import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-
 def _rings_cache(real):
     """dx-v: county_rings() parses data/wi-counties.json on every call, and the fake publishes / builds below call it
     thousands of times (~45 s). Same answer for the same file: remember it per (county, file, size, mtime) and hand out
-    fresh lists, so nothing a caller does to them leaks. Errors (an unknown county) still come from the real function."""
+    fresh lists, so nothing a caller does to them leaks. Errors (an unknown county) still come from the real function.
+    With no path it reads map_data.ROOT's file at call time, like the real function, so a test that points map_data.ROOT
+    at a fake repo gets that repo's outlines (keyed by the resolved file), never the cached real ones."""
     memo = {}
 
     def county_rings(name, path=None):
-        p = Path(path or ROOT / "data" / "wi-counties.json")
+        p = Path(path or Path(map_data.ROOT) / "data" / "wi-counties.json")
         try:
             st = p.stat()
             key = (str(name).lower(), str(p.resolve()), st.st_size, st.st_mtime_ns)
-        except (OSError, AttributeError):
+        except (OSError, AttributeError, TypeError):
             return real(name, path)
         if key not in memo:
-            memo[key] = real(name, path)
+            memo[key] = real(name, p)
         return [list(r) for r in memo[key]]
     county_rings.__doc__, county_rings.__wrapped__ = real.__doc__, real
     return county_rings
@@ -4970,8 +4972,12 @@ def check_workflow_bash():
     with tempfile.TemporaryDirectory() as tmp:
         def one(c):
             name, env, _ = c
-            log = Path(tmp) / f"{len(name)}-{abs(hash(name))}.log"
-            e = {**os.environ, **base, **env, "LOG": str(log)}
+            own = Path(tempfile.mkdtemp(dir=tmp))   # each case its own log and step files (never the job's own)
+            log = own / "gh.log"
+            for f in ("out", "sum"):
+                (own / f).write_text("", encoding="utf-8")
+            e = {**os.environ, **base, **env, "LOG": str(log), "GITHUB_OUTPUT": str(own / "out"),
+                 "GITHUB_STEP_SUMMARY": str(own / "sum")}
             r = run_bash(bash, stub + script, e)   # the flags GitHub runs run: steps with
             return r, log.read_text(encoding="utf-8") if log.exists() else ""
         for (name, env, want), (r, got) in zip(cases, par_map(one, cases)):
@@ -5159,9 +5165,12 @@ def check_e48_map_paths():
                     "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success",
                     "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
         def alert_run(env):
-            out = Path(tempfile.mkdtemp(dir=td)) / "alert-out"
-            out.write_text("", encoding="utf-8")
-            r = run_bash(bash, stub_gh + alert, {**clean_env, **base_env, **env, "GITHUB_OUTPUT": str(out)})
+            own = Path(tempfile.mkdtemp(dir=td))
+            out, summ = own / "alert-out", own / "alert-sum"
+            for f in (out, summ):
+                f.write_text("", encoding="utf-8")
+            r = run_bash(bash, stub_gh + alert, {**clean_env, **base_env, **env, "GITHUB_OUTPUT": str(out),
+                                                 "GITHUB_STEP_SUMMARY": str(summ)})
             return r.returncode, "ok=true" in out.read_text(encoding="utf-8")
         acases = (("ok", {}, True), ("manual run, no drill", {"SIMULATED": "none"}, True),
                   ("restored", {"STATUS": "restored"}, False), ("names-withheld", {"STATUS": "names-withheld"}, False),
@@ -6416,7 +6425,7 @@ def node_many(node, scripts, timeout=60):
 
 
 def _na5_js(src, contract):
-    shared =(ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     a = src.index("const REMOVAL_EMAIL=")
     b = src.index("function dnrCard(")
     pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
@@ -6453,7 +6462,7 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   return res};
 const settle=()=>new Promise(k=>setTimeout(k,220)),tick=()=>new Promise(k=>setTimeout(k,5));
 const nl=()=>ASKED.filter(u=>u.startsWith(ROOT+'l/')).length;
-const rel=w=>{const i=HELD.findIndex(h=>h.path[0]===w);if(i<0)throw new Error('nothing held: '+w);HELD.splice(i,1)[0].go()};
+const rel=w=>{const i=HELD.findIndex(h=>h.path[0]===w);if(i<0){r.push('nothing held: '+w);return}HELD.splice(i,1)[0].go()};
 const drain=async()=>{for(let i=0;i<200&&HELD.length;i++){HELD.shift().go();await tick()}await tick()};
 const ctr=(x,y)=>[tLat(y+.5,13),tLon(x+.5,13)];
 const ONE='05399990000001',TWO='05399990000002',THREE='05399990000003',GONE='05399990000099',LIVE125='12599990000007',FIVE='08199990000005';
@@ -6732,7 +6741,7 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // QA NA6 B2: a saved area's row names a nearby town (nearest() takes degrees west).
   t('saved area town',secTown(T0.la,T0.lo)==='Black River Falls');
   console.log(JSON.stringify(r));
-})().catch(e=>console.log(JSON.stringify(['threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
+})().catch(e=>console.log(JSON.stringify([...r,'threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
 
 
 # Each mutant removes one privacy rule from the page; the test above must then fail.
@@ -6785,7 +6794,7 @@ NA5_MUTANTS = [
     ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
     ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
      "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});NAPI.gps=[lng,lat];"),
-    ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "}catch(e){r=null}text=r&&r.ok?await r.text().catch(()=>''):'';"),
+    ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "text=r.ok?await r.text().catch(()=>''):''}catch(e){r=null}"),
     ("recheck picks up added counties", "NAPI.on=on;NAPI.fips=fips;NAPI.box=", "if(lost){NAPI.on=on;NAPI.fips=fips}NAPI.box="),
     ("one refresh run at a time", "return SECRF||(SECRF=", "return (SECRF="),
     ("placeholders never asked (S42)", "&&!/^\\d{3}\\s*[A-Z][A-Z .&\\/'\\u2019-]*$/i.test(pid);", ";"),
@@ -6798,7 +6807,7 @@ NA5_MUTANTS = [
     ("areas expire at open", "||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys", "||Object.keys"),
     ("areas expire in memory", "for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}", ""),
     ("bundle keeps only counties with names", "if(v&&napiAsk(p))names[p]=v}", "if(v)names[p]=v}"),
-    ("areas need a names check within 30 min", "(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(", "(!NAPI.fresh||((("),
+    ("areas need a names check within 30 min", "(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(", "(!NAPI.fresh||(true&&("),
     ("re-check: API off / county off deletes areas", "NAPI.t.clear();NAPI.l.clear();await secSweep()}", "NAPI.t.clear();NAPI.l.clear()}"),
     ("re-check: names file gone drops names", "if(!nn||had)await loadNames(NAPI.db,m,c)}", "}"),
     ("re-check failure is offline, not confirmed", "if(st==='net'){NAPI.fresh=false;return}", "if(st==='net'){NAPI.checkedAt=Date.now();return}"),
@@ -6810,6 +6819,19 @@ NA5_MUTANTS = [
     ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
     ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})", "NAPI.t.set(p,{n:n[p],at:t})"),
 ]
+
+
+def na5_verdict(code, out, err=""):
+    """A mutant run's verdict. killed: Node exited 0 and printed a JSON list of failed test names (no "threw " entry);
+    survived: that list is empty; crashed: anything else (a SyntaxError in the mutated page, a harness throw, no
+    output), which proves nothing about the rule and fails the check like a mutant that didn't apply."""
+    try:
+        got = json.loads(out) if code == 0 else None
+    except ValueError:
+        got = None
+    if not isinstance(got, list) or not all(isinstance(x, str) for x in got) or any(x.startswith("threw ") for x in got):
+        return "crashed"
+    return "killed" if got else "survived"
 
 
 def check_na5():
@@ -6847,6 +6869,10 @@ def check_na5():
     check(mp_src.count("fetch(napiRoot()+path") == 1 and mp_src.count("napiRoot()") == 1
           and "const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;" in mp_src,
           "NA5: one fetch for every names lookup, to /api/names/v1/ on the map data's own host")
+    check([na5_verdict(*c) for c in ((0, '["a test"]'), (0, "[]"), (1, "", "SyntaxError"), (0, '["a", "threw Error: x"]'),
+                                     (0, ""), (0, '{"a": 1}'), (0, "[1]"), (1, '["a test"]'))]
+          == ["killed", "survived", "crashed", "crashed", "crashed", "crashed", "crashed", "crashed"],
+          "NA5: a mutant counts as killed only when Node exits 0 with a list of failed test names and no 'threw' entry")
     if not node:
         return
 
@@ -6875,10 +6901,15 @@ def check_na5():
     drift = [why for why, old, new in NA5_MUTANTS if mp_src.count(old) != 1]
     live = [(why, old, new) for why, old, new in NA5_MUTANTS if mp_src.count(old) == 1]
     res = node_many(node, [_na5_js(mp_src.replace(old, new), contract) for _, old, new in live])
-    alive = [why for (why, _, _), (_, mout, _) in zip(live, res) if mout == "[]"]
+    verdicts = [(why, na5_verdict(*rr)) for (why, _, _), rr in zip(live, res)]
+    alive = [why for why, v in verdicts if v == "survived"]
+    crashed = [why for why, v in verdicts if v == "crashed"]
     check(not drift, f"NA5: {len(drift)} mutant(s) didn't apply (their code changed; update NA5_MUTANTS): {drift}")
     check(not alive, f"NA5: {len(alive)} mutant(s) survived (removing the rule didn't fail the tests): {alive}")
-    print(f"NA5 mutants: {len(NA5_MUTANTS) - len(drift) - len(alive)} killed, {len(alive)} survived, {len(drift)} didn't apply")
+    check(not crashed, f"NA5: {len(crashed)} mutant(s) crashed (a syntax error or the harness threw, so no test failed by "
+                       f"name; fix the replacement or the harness): {crashed}")
+    print(f"NA5 mutants: {sum(v == 'killed' for _, v in verdicts)} killed, {len(alive)} survived, {len(crashed)} crashed, "
+          f"{len(drift)} didn't apply")
 
 
 
@@ -7457,7 +7488,9 @@ def check_na6():
             ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
             ("point_names_api", "            if val:\n                emit_out(api_on=1)", "            if val:\n                pass"),
             ("point_names_api", 'emit_out(**outs, **({"api_on": 1} if val else {}))', "emit_out(**outs)"))
-        killed, alive, drift = 0, [], []
+        # Verdicts as for NA5: killed only when the tests ran to the end and named a failure; a mutant that doesn't
+        # compile or makes a test raise (anything but the Fail the tests expect) proves nothing: crashed, and red.
+        killed, alive, drift, crashed = 0, [], [], []
         for fn, a, b in mutants:
             src = textwrap_dedent(inspect.getsource(getattr(ms, fn)))
             if a not in src:
@@ -7467,13 +7500,19 @@ def check_na6():
             for g in NA6_FNS:   # callers see the mutant
                 f0 = getattr(ms, g)
                 ns[g] = types.FunctionType(f0.__code__, ns, g, f0.__defaults__, f0.__closure__)
-            exec(compile(src.replace(a, b, 1), f"<NA6 mutant {fn}>", "exec"), ns)
-            if tables(ns) + points(ns) + pubs(ns) + gates(ns):
+            try:
+                exec(compile(src.replace(a, b, 1), f"<NA6 mutant {fn}>", "exec"), ns)
+                failed = tables(ns) + points(ns) + pubs(ns) + gates(ns)
+            except Exception as e:   # noqa: BLE001  (a crash is reported, never counted as killed)
+                crashed.append(f"{fn}: {a!r} -> {b!r} ({type(e).__name__})")
+                continue
+            if failed:
                 killed += 1
             else:
                 alive.append(f"{fn}: {a!r} -> {b!r}")
-        check(not alive and not drift, f"NA6 mutants: survived {alive}, didn't apply (code drift) {drift}")
-        print(f"NA6 mutants: {killed} killed, {len(alive)} survived, {len(drift)} didn't apply")
+        check(not alive and not drift and not crashed,
+              f"NA6 mutants: survived {alive}, crashed {crashed}, didn't apply (code drift) {drift}")
+        print(f"NA6 mutants: {killed} killed, {len(alive)} survived, {len(crashed)} crashed, {len(drift)} didn't apply")
     finally:
         os.environ.pop("GITHUB_RUN_ID", None)
         for k, v in saved.items():
