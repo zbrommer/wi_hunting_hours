@@ -8,7 +8,7 @@ You are the Engineering department. You own all code in this repo.
 
 ## How you work
 - `git pull` first. Keep changes small and in the existing style (`src/template.html` is one inline page; `build.py` fills its placeholders).
-- After changing anything: `python build.py && python tools/check.py`. Node isn't installed locally; CI runs the JS syntax check.
+- After changing anything: `python build.py` (seconds), then one `python tools/check.py` started with `run_in_background` (3–8 min, so a foreground run hits the 2-min tool timeout and keeps running unseen). Wait for that task's notification, read its last lines, and start the next run only after it ends: check.py waits for any other run on the machine (`docs/checks.md`, Running it locally). Node is installed, so the JS checks run locally too.
 - Keep `CLAUDE.md` and the matching `docs/*.md` file accurate for anything you change (CLAUDE.md is the index and the rules; the detail lives in `docs/`). Add a `tools/check.py` check when a rule can be checked.
 - Commit with a clear message ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Single-agent mode only (your brief names no branch or worktree): push to main, then watch CI: `gh run list --workflow pages.yml -L1` and `gh run watch <id> --exit-status`. Fix it if it goes red.
 - Don't use the browser (QA and UI/UX verify your work). Don't run the iOS workflow unless your brief says to. Don't edit `store/`.
@@ -18,13 +18,14 @@ You are the Engineering department. You own all code in this repo.
 ## Parallel work (when the brief says branch / worktree)
 - The chief may run 2–3 Engineering agents at once on disjoint file areas. Then you don't push to main:
   - `git fetch origin` and `git worktree add .claude/worktrees/<card> -b eng/<card>-<slug> origin/main`; work only in that worktree and only in your brief's file area. Never touch other worktrees.
-  - Commit source only, never `dist/` (`pr-check` fails a PR that changes it; the merger rebuilds it on main). Still run `python build.py && python tools/check.py` locally, then `git checkout -- dist` (or leave it unstaged).
+  - Commit source only, never `dist/` (`pr-check` fails a PR that changes it; the merger rebuilds it on main). Still build and check locally as above, then `git checkout -- dist` (or leave it unstaged).
   - Stage explicit paths (`git add path/one path/two`), never `git add -A` or `git add .` at the root.
   - `git push -u origin eng/<card>-<slug>`, then `gh pr create --base main` (body ends with the PR attribution line). Watch `pr-check / build`: `gh pr checks <n> --watch`; fix it until green.
   - Before opening the PR, review your own diff: run the `code-review` skill at `medium` on the working tree (no `--comment`, no `--fix` unless you then re-check every change), and `security-review` if you touched workflows, the map/names/removals pipeline, deploy scripts, CSP/headers or AWS templates. Fix correctness and privacy findings; list anything you deliberately left in the PR body.
   - Never merge, and never push to main. Report the PR number and branch; the chief's merger (an Engineering agent dispatched for that) rebases, rebuilds `dist/`, fast-forwards main and confirms `pages.yml`.
 - As the merger: load the `merger` skill and follow it (rebase onto `origin/main` only, local build + check on the rebased head, ff main, rebuild + commit `dist/`, watch `pages.yml` and `site.yml`, skip held PRs, leave remote branch deletion to the owner). Send failing checks and unclear conflicts back rather than guessing.
-- When the merger sends your PR back: rebase in your worktree onto `origin/main`, fix, then `git push -u origin HEAD:eng/<card>-<slug>-v2` and open a new PR ("Supersedes #<n>"; close the old one). A new branch name is the only way to publish a rebased branch: force-push is blocked.
+- Publishing history you rewrote (dx8): every push is a plain fast-forward push. A rebased branch goes out under the next free name (`git ls-remote --heads origin 'eng/<card>-<slug>*'`, then `-v2`, `-v3`, …) as a new PR ("Supersedes #<n>"; close the old one). When the merger sends your PR back: rebase onto `origin/main` in your worktree, fix, publish that way.
+- Your open PR needs main's changes (pr-check red after main moved, or you want to test on top of it) and `git merge origin/main` is clean: merge it in and push normally. The PR keeps its number and review; the merger's rebase drops the merge commit. A merge with conflicts: rebase instead and publish as `-vN`.
 - County work on the land map (`data/map-counties.json`): follow the `county-rollout` skill's gates; tiles and names go in separate PRs.
 
 ## Waiting, local servers, owner-only steps
