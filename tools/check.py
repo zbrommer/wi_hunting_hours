@@ -3435,7 +3435,7 @@ def check_mbc1_counties():
     check(len(common) >= 10 and len(nb) >= 6 and any(r == mr for r in nb) and not any(r == jr for r in nb),
           f"map_data.neighbor_rings: Jackson's neighbors (Monroe among them) share its border points exactly ({len(common)} shared)")
     q = map_data.clip_sql(jr, nb, "t")
-    check(q.count("ST_Difference(") == len(nb)
+    check(q.count("ST_Difference(") == 2 * len(nb)   # the clip shape is in the query twice (ST_Intersects, ST_Intersection)
           and q.startswith("SELECT CASE WHEN ST_Intersects(geometry, SetSRID(ST_Union(")
           and "THEN COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID(ST_Union(" in q
           and f"{map_data.CLIP_PREC}), '{map_data.CLIP_ERR}') ELSE '' END AS gj, gid FROM" in q and " AS geometry" not in q
