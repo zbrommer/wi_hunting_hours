@@ -112,6 +112,18 @@ on:
       names_switch:
         description: Names API switch (NA4) - misconfigured, skipped, flip-cleanup, or off/flip/nothing-<step outcome>.
         value: ${{ jobs.names-publish.outputs.result }}
+      names_served:
+        description: PR 85 fail closed - the names-publish served check (ok, left, skip, withdrawn, failed; "" = not run).
+        value: ${{ jobs.names-publish.outputs.served }}
+      names_served_n:
+        description: PR 85 fail closed - how many marked counties the served check couldn't prove (a count).
+        value: ${{ jobs.names-publish.outputs.served_n }}
+      names_unmarked:
+        description: PR 85 fail closed - how many county markers the pointer removed after a failed names stage ("" = none).
+        value: ${{ jobs.assemble.outputs.names_unmarked }}
+      names_failclosed:
+        description: PR 85 fail closed - "1" when the names API plan couldn't be written and this run's markers were removed.
+        value: ${{ jobs.assemble.outputs.names_failclosed }}
       names_pointer:
         description: The manifest's names API switch step (NA6) - success, failure, skipped or "".
         value: ${{ jobs.assemble.outputs.names_pointer }}
@@ -348,6 +360,9 @@ jobs:
       names_files: ${{ steps.nstage.outputs.files }}
       names_result: ${{ steps.nresult.outputs.names_stage }}
       names_missing: ${{ steps.map.outputs.names_missing }}
+      names_failclosed: ${{ steps.map.outputs.names_failclosed }}
+      names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}
+      names_unmarked: ${{ steps.pointer.outputs.api_failclosed }}
       names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
       names_api_off: ${{ steps.pointer.outputs.api_off }}
       names_carry: ${{ steps.s3.outputs.api_carry }}
@@ -561,9 +576,12 @@ jobs:
         id: nctl
         continue-on-error: true
         run: python3 tools/mapdata_s3.py --names-control
+      # Also after a failed names stage (or names role), whatever NAMES_API_CLIENT is: the pointer then fails closed
+      # (STAGE_FAILED: every marker and the switch removed from this run's manifest; names-publish withdraws the API).
       - if: >-
-          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && vars.NAMES_API_CLIENT != ''
-          && steps.s3.outcome == 'success' && steps.nstage.outputs.staged == 'true' }}
+          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && steps.s3.outcome == 'success'
+          && ((vars.NAMES_API_CLIENT != '' && steps.nstage.outputs.staged == 'true')
+              || steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure') }}
         id: pcreds
         continue-on-error: true
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
@@ -583,6 +601,7 @@ jobs:
           API_COUNTIES: ${{ steps.nstage.outputs.counties }}
           CONTROL: ${{ steps.nctl.outputs.control }}
           CONTROL_RUN: ${{ steps.nctl.outputs.control_run }}
+          STAGE_FAILED: ${{ steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure' }}
         run: |
           python3 tools/mapdata_s3.py --point-names-api --names-live "${NAMES_LIVE:-false}" \
             --names-api-client "${NAMES_API_CLIENT:-false}"
@@ -631,6 +650,8 @@ jobs:
       cancel-in-progress: false
     outputs:
       result: ${{ steps.res.outputs.result }}
+      served: ${{ steps.served.outputs.served }}
+      served_n: ${{ steps.served.outputs.served_n }}
     permissions:
       contents: read
       id-token: write   # OIDC token for the names publish role (no environment: here, see above)
@@ -644,6 +665,9 @@ jobs:
       API_BUILT: ${{ needs.assemble.outputs.names_built }}
       API_COUNTIES: ${{ needs.assemble.outputs.names_counties }}
       API_FILES: ${{ needs.assemble.outputs.names_files }}
+      STAGE_RESULT: ${{ needs.assemble.outputs.names_result }}
+      FAILCLOSED: ${{ needs.assemble.outputs.names_failclosed }}
+      MARKED: ${{ needs.assemble.outputs.names_marked }}
     steps:
       - name: Names API configured?
         id: gate
@@ -678,6 +702,19 @@ jobs:
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         run: python3 tools/names_publish.py "--$MODE"
+      # Fail closed (PR 85 review): with names live, the names API must serve the shards of the run that marked the live
+      # manifest's counties (api_run), built with this week's removal list. A failed stage, a flip that didn't land, or a
+      # marked county control doesn't serve from that run withdraws the names API (names_publish off: control off, names
+      # objects deleted; every parcel reads Private until a run stages and switches names again). A newer run's control is
+      # left alone. Counts only; map-alert reports it (served withdrawn / failed).
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' }}
+        name: Fail closed unless the names API serves this run's removal list (counts only)
+        id: served
+        env:
+          MODE: ${{ steps.mode.outputs.mode }}
+          SW: ${{ steps.sw.outcome }}
+          SWITCHED: ${{ steps.sw.outputs.switched }}
+        run: python3 tools/mapdata_s3.py --check-served --names-live "${NAMES_LIVE:-false}"
       # For pages.yml map-alert (output names_switch): misconfigured, error / off-error (checkout or credentials failed;
       # off-error = with names off, so the kill switch didn't run), skipped, flip-cleanup (control was switched to this
       # run, then re-reading it or deleting older runs failed or timed out), or <off|flip|nothing>-<outcome>.
