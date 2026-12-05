@@ -1341,7 +1341,8 @@ check("card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_R
       and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
       "map page: MFL is labelled 'Likely open MFL land (DNR <year> list)' + 'On foot only: ...', never plain 'Open'")
 check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
-      and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src,
+      and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src
+      and "<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary>" in mp_src,
       "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
 check("names-" not in mp_src and "if(!c.names||!m.files[c.names]){if(db)" in mp_src and "NAME_DAYS=30" in mp_src
       and "if(!(window.crypto&&crypto.subtle))return;" in mp_src,
