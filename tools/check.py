@@ -3435,10 +3435,13 @@ def check_mbc1_counties():
     check(len(common) >= 10 and len(nb) >= 6 and any(r == mr for r in nb) and not any(r == jr for r in nb),
           f"map_data.neighbor_rings: Jackson's neighbors (Monroe among them) share its border points exactly ({len(common)} shared)")
     q = map_data.clip_sql(jr, nb, "t")
-    check(q.count("ST_Difference(") == len(nb) and q.startswith("SELECT ST_Intersection(geometry, SetSRID(ST_Union(")
+    check(q.count("ST_Difference(") == len(nb)
+          and q.startswith("SELECT COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID(ST_Union(")
+          and f"{map_data.CLIP_PREC}), '') AS gj, gid FROM" in q and " AS geometry" not in q
           and f"ST_Buffer(GeomFromText('{map_data.county_wkt(jr)}'), {map_data.CLIP_PAD})" in q and 'FROM "t"' in q
           and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
-          "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county")
+          "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county; "
+          "the cut shape comes back as GeoJSON text, never a geometry column (CF-DUP2)")
     check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl"} and "dmu" not in map_data.CLIP,
           "map_data.py: every land layer is clipped to its county (not the deer units, whose outline is drawn)")
     mw = map_data.county_rings("Milwaukee")
@@ -3455,7 +3458,10 @@ def _check_cf_dup(jr, mr, nbj, nbm):
     """CF-DUP (QA SW-Z): GEOS refused to clip some shapes (OGC-invalid), so clip() tiled them whole and Juneau and Wood
     County Forest drew twice. Now the shapes are repaired (ogr2ogr -makevalid) before the clip, and the repair counts the
     shapes it lost. A shape that still can't be clipped is tiled whole in every county it touches (each county merges its
-    own pieces, so dropping it in one could lose the land with no alert; the page's mergeMVT dedupes identical copies)."""
+    own pieces, so dropping it in one could lose the land with no alert; the page's mergeMVT dedupes identical copies).
+    CF-DUP2 (QA web5, Price / Sawyer / Washburn ...): OGR's SQLite dialect decides from the first row whether a computed
+    column is a geometry, so a layer whose first feature lay outside the county lost every row's shape and each one was
+    tiled whole. The fake ogr2ogr below models that rule; the clip must read its shapes back as GeoJSON text."""
     J, M = [-90.85, 44.3], [-90.62, 43.95]   # inside Jackson / inside Monroe
     mix = lambda nj, nm: {"type": "Polygon", "coordinates": [[[J[0] + i * 1e-3, J[1]] for i in range(nj)]
                                                             + [[M[0] + i * 1e-3, M[1]] for i in range(nm)] + [J]]}
@@ -3465,7 +3471,7 @@ def _check_cf_dup(jr, mr, nbj, nbm):
               ("JMOST", mix(5, 2)), ("MMOST", mix(2, 5)))]
     calls = []
 
-    def fake(valid_ok):
+    def fake(valid_ok, rings):
         def run(cmd, quiet=False, timeout=None):
             src, dst = Path(cmd[-1]), Path(cmd[-2])
             calls.append("makevalid" if "-makevalid" in cmd else "clip")
@@ -3482,23 +3488,31 @@ def _check_cf_dup(jr, mr, nbj, nbm):
                     return
                 dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
                 return
-            check(f'FROM "{src.stem}"' in cmd[cmd.index("-sql") + 1], "map_data.clip: the clip reads the file it's given")
-            out = []
+            sql = cmd[cmd.index("-sql") + 1]
+            check(f'FROM "{src.stem}"' in sql, "map_data.clip: the clip reads the file it's given")
+            rows = []
             for line in src.read_text(encoding="utf-8").splitlines():
                 ft = json.loads(line)
                 check(set(ft["properties"]) == {"gid"}, "map_data.clip / make_valid: GDAL sees only the feature number")
                 # the shapes crossing the line are "invalid": GEOS gives no geometry unless they went through -makevalid
-                # ("still": the repair ran but GEOS still refuses them)
+                # ("still": the repair ran but GEOS still refuses them); a shape outside the county cuts to nothing (NULL)
                 bad = ft["properties"]["gid"] > 0 and (not src.name.startswith("valid-") or valid_ok == "still")
-                out.append(json.dumps({"type": "Feature", "properties": ft["properties"], "geometry": None if bad else ft["geometry"]}))
-            dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
+                keep = not bad and map_data.touches(ft["geometry"], rings)
+                rows.append((ft["properties"]["gid"], ft["geometry"] if keep else None))
+            if "COALESCE(AsGeoJSON(" in sql and "), '') AS gj" in sql:   # a text column that is never NULL: every row read as it is
+                out = [{"type": "Feature", "properties": {"gj": json.dumps(g) if g else "", "gid": gid}, "geometry": None}
+                       for gid, g in rows]
+            else:   # a computed geometry column: OGR keeps it a geometry only if the first row's value is one
+                geo = bool(rows) and rows[0][1] is not None
+                out = [{"type": "Feature", "properties": {"gid": gid}, "geometry": g if geo else None} for gid, g in rows]
+            dst.write_text("".join(json.dumps(x) + "\n" for x in out), encoding="utf-8")
         return run
 
     def clip(rings, others, valid_ok, layer="cfl"):
         tmp = Path(_tf.mkdtemp())
         src = tmp / "cfl.raw"
         src.write_text("".join(json.dumps(f) + "\n" for f in feats), encoding="utf-8")
-        saved, map_data.run = map_data.run, fake(valid_ok)
+        saved, map_data.run = map_data.run, fake(valid_ok, rings)
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
@@ -3513,9 +3527,12 @@ def _check_cf_dup(jr, mr, nbj, nbm):
     check(names == ["IN", "JMOST", "MMOST"] and calls == ["makevalid", "clip"] and "couldn't" not in log
           and left == ["cfl-clipped.geojson", "cfl.raw"],
           f"map_data.clip: shapes are repaired (-makevalid) before the clip, so they clip normally: {names} {calls} {left}")
+    nm, lm, _ = clip(mr, nbm, True)
+    check(nm == ["JMOST", "MMOST"] and "couldn't" not in lm,
+          f"map_data.clip: a layer whose first feature lies outside the county still clips every shape (CF-DUP2): Monroe {nm} {lm!r}")
     nj, lj, _ = clip(jr, nbj, "still")
     nm, lm, _ = clip(mr, nbm, "still")
-    check(nj == nm == ["IN", "JMOST", "MMOST"] and "couldn't repair" not in lj
+    check(nj == ["IN", "JMOST", "MMOST"] and nm == ["JMOST", "MMOST"] and "couldn't repair" not in lj
           and "2 cfl feature(s) couldn't be clipped; tiled whole" in lj and lj == lm and "neighbor" not in lj,
           f"map_data.clip: a repaired shape GEOS still can't clip is tiled whole in every county it touches (CF-DUP): Jackson {nj}, Monroe {nm}")
     nf, lf, _ = clip(jr, nbj, False)
@@ -3531,7 +3548,7 @@ def _check_cf_dup(jr, mr, nbj, nbm):
           and "2 cfl feature(s) couldn't be clipped; tiled whole" in lp,
           f"map_data.make_valid: input shapes missing or with no polygon after the repair are counted (counts only), still tiled whole: {npart}")
     nc, lc, _ = clip(mr, nbm, "still", "closed")
-    check(nc == ["IN", "JMOST", "MMOST"] and "2 closed feature(s) couldn't be clipped; tiled whole" in lc,
+    check(nc == ["JMOST", "MMOST"] and "2 closed feature(s) couldn't be clipped; tiled whole" in lc,
           f"map_data.clip: a closed area GEOS can't clip is kept whole: {nc}")
 
 
