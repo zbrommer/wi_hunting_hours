@@ -1203,6 +1203,31 @@ def check_shards(tiles, names, fips):
     return {k: set(sh["t"]) for k, sh in tiles.items()}
 
 
+def handover(api, r, fips):
+    """finish() (NA7bc): hand a county's checked names + shards to the names API staging (api: {fips: (tiles, names)}).
+    True only when api is a dict (names live, a staging folder) and the county's shards file is this county's, in the
+    contract's form, and passes check_shards against the names that passed verify_names (r["names_b"]). Anything else:
+    False, and the county gets no api marker (its parcels read "Private" on the map this run)."""
+    if not isinstance(api, dict) or r.get("names_b") is None or not r.get("shards") or not Path(r["shards"]).is_file():
+        return False
+    try:
+        sh = json.loads(Path(r["shards"]).read_text(encoding="utf-8"))
+        names = json.loads(r["names_b"].decode("utf-8"))
+        if not (isinstance(sh, dict) and sh.get("v") == 1 and sh.get("fips") == fips and isinstance(sh.get("tiles"), dict)
+                and isinstance(names, dict)):
+            return False
+        check_shards(sh["tiles"], names, fips)
+    except (ValueError, Fail, TypeError, AttributeError, KeyError):
+        return False   # left out of the names API (write_names_api counts it as missing)
+    api[fips] = (sh["tiles"], names)
+    return True
+
+
+def county_api(c):
+    """Is c a county entry with the names API marker exactly as finish() writes it (api: 1, an int, not True)?"""
+    return isinstance(c, dict) and type(c.get("api")) is int and c["api"] == 1
+
+
 def section_counts(per_county):
     """Pure. per_county: [{"x-y": {pid, ...}}] (one per county). Returns sections.json's sec: for n in SECTION_SIZES, the
     named-parcel count of every fixed-grid section (x0, y0 multiples of n) with any, as {"n": {"x0-y0": count}}. Counties'
@@ -1820,23 +1845,50 @@ def pull(url, name, meta, fetch=None):
 
 def restore(url, out, names_key, fetch=None, names_fips=None):
     """Every county failed (or the run stopped before any county was built): put the deployed (last good) map data back
-    into out/. A county's names file is kept only if names_key (the removal list version read this run; passed only while
-    NAMES_LIVE is true and the list parsed) equals the version that names file was built with (county "removals") and,
-    when names_fips is given, the county is in NAMES_COUNTIES; otherwise it's dropped and the manifest rewritten with
-    names null. Returns the status."""
+    into out/. A names file is never kept (NA7bc). A county's names API marker (api: 1) and ownership file are kept only
+    if names_key (the removal list version read this run; passed only while NAMES_LIVE is true and the list parsed)
+    equals the version they were built with (county "removals") and, when names_fips is given, the county is in
+    NAMES_COUNTIES; otherwise they're dropped and the manifest rewritten. Returns the status."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     m, raw = last_good(url, fetch)
-    drop, changed, idx = set(), False, 0
+    drop, changed, idx, lost = set(), False, 0, False
     for c in m["counties"]:
-        if c.get("names") and (not names_key or c.get("removals") != names_key
-                               or (names_fips is not None and c.get("fips") not in names_fips)):
+        had = bool(c.get("names") or "api" in c or c.get("own"))
+        # NA7bc: a names file is never published, so a deployed one (from before NA7bc) is always dropped. The names API
+        # marker (api: 1) is kept only with the same proof a names file had: the county's names were built against the
+        # removal list version read this run (names_key, only while NAMES_LIVE is true and the list parsed) and it's
+        # in NAMES_COUNTIES. Nothing is staged by a whole-set restore, so the live names API run (built with that same
+        # list version) keeps serving it.
+        if c.get("names"):
             drop.add(c["names"])
             c["names"] = None
-            c.pop("removals", None)
-        if c.get("own") and not c.get("names"):   # ownership lines come from names: never without them (mb16)
-            drop.add(c["own"])
-            c["own"] = None
+            changed = True
+        keep = county_api(c) and bool(names_key) and c.get("removals") == names_key \
+            and (names_fips is None or c.get("fips") in names_fips)
+        if not keep:
+            if "api" in c:
+                c.pop("api")
+                changed = True
+            if "removals" in c:
+                c.pop("removals")
+                changed = True
+            if c.get("own"):   # ownership lines come from names: never without the names API marker (mb16, NA7bc)
+                drop.add(c["own"])
+                c["own"] = None
+            lost = lost or had
+    if lost:
+        # A restore that leaves any county without its names stages an empty names API plan (main(): withdraw), so no
+        # county may keep its marker: the manifest and the names API must agree (code review).
+        for c in m["counties"]:
+            if "api" in c or "removals" in c or c.get("own"):
+                c.pop("api", None)
+                c.pop("removals", None)
+                if c.get("own"):
+                    drop.add(c["own"])
+                    c["own"] = None
+                changed = True
+    for c in m["counties"]:
         if not ids_keep(c) and (c.get("ids") or "ids_kind" in c):   # a names index is never kept (NA7a)
             if c.get("ids"):
                 drop.add(c["ids"])
@@ -1856,8 +1908,10 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         for n in drop:
             m["files"].pop(n)
         write_json(out / "manifest.json", m)
-        # Only a dropped names / ownership file is "no names"; a names index alone (after a names-withheld run) isn't.
-        return "restored-no-names" if any(n.startswith(("names-", "own-")) for n in drop) else "restored"
+        # Only a county that lost its names (names API marker, ownership or a names file, without a kept marker) is
+        # "no names"; a names index alone (after a names-withheld run) or a legacy names file dropped next to a kept
+        # marker isn't.
+        return "restored-no-names" if lost else "restored"
     (out / "manifest.json").write_bytes(raw)   # byte-identical to the deployed one
     return "restored"
 
@@ -1889,9 +1943,8 @@ def ids_ok(fips, ids):
 def restore_county(m, url, out, cfg, names_key, fetch=None):
     """One county's build failed while others built (mbC1): put that county's last good files (from the deployed
     manifest m, already checked by last_good; None if there's none) into out and return (manifest entry, status). Its
-    names file (and ownership file) is kept only when names_key is set (passed only while names are live for this county,
-    the list read fine this run) and equals the version it was built with; else restored-no-names. No last good copy
-    of the county -> an entry with status none and no files."""
+    names API marker, ownership file and any (pre-NA7bc) names file are never kept (restored-no-names; names_key is
+    no longer used for it). No last good copy of the county -> an entry with status none and no files."""
     c = next((c for c in (m or {}).get("counties", []) if c.get("fips") == cfg["fips"] and c.get("status") != "none"), None)
     if not c:
         return {"fips": cfg["fips"], "name": cfg["name"], "bbox": list(cfg["bbox"]), "status": "none"}, "none"
@@ -1899,11 +1952,14 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     # A county restored from its last good copy isn't in this run's names API staging (NA4), so it never carries a
     # names API marker, names kept or not (NA6 prerequisite).
     e.pop("names_api", None)
-    if e.get("names") and (not names_key or e.get("removals") != names_key):
-        e["names"], st = None, "restored-no-names"
-    if not e.get("names"):
-        e.pop("removals", None)
-        e["own"] = None   # ownership lines come from names: never without them (mb16)
+    # NA7bc: never a names file, and never the names API marker either: this run stages a new names API plan without
+    # this county (its old shards were built against the list version it was built with, and the publisher can't read
+    # them back), so it reads "Private" until its next build (names_missing warns). Its ownership file goes with them.
+    if e.get("names") or "api" in e or e.get("own"):
+        st = "restored-no-names"
+    e["names"], e["own"] = None, None
+    e.pop("api", None)
+    e.pop("removals", None)
     if not ids_keep(e):   # a names index (or a pre-ids_kind one) is never kept (NA7a)
         ids_dropped_warning(1 if e.get("ids") else 0)
         e["ids"] = None
@@ -1925,27 +1981,32 @@ def names_api_ok(v):
 
 
 def names_api_strip(m):
-    """In place: drop the manifest's names API switch (top-level "names_api", NA6) and any county-level one when no
-    county has a names file, and a county's own when it has none. Returns True if it removed anything. Only
-    mapdata_s3.py writes names_api (NA6: carried over by the S3 publish and set by --point-names-api, both only while the
-    NAMES_API_CLIENT variable is true). restore() uses it; restore_county() always drops a county's marker, mapdata_s3's
-    scrub_manifest drops every one, and guard() refuses one without names."""
+    """In place: drop the manifest's names API switch (top-level "names_api", NA6) when no county has the names API
+    marker (api: 1, NA7bc), every county-level switch (never written), and every county's marker that isn't exactly 1.
+    Returns True if it removed anything. Only mapdata_s3.py writes names_api (NA6: carried over by the S3 publish and set
+    by --point-names-api, both only while the NAMES_API_CLIENT variable is true). restore() uses it; restore_county()
+    always drops a county's marker, mapdata_s3's scrub_manifest drops every one, and guard() refuses one without names."""
     gone = False
     for c in m.get("counties") or []:
-        if isinstance(c, dict) and "names_api" in c and not c.get("names"):
+        if isinstance(c, dict) and "names_api" in c:
             c.pop("names_api")
             gone = True
-    if "names_api" in m and not any(isinstance(c, dict) and c.get("names") for c in m.get("counties") or []):
+        if isinstance(c, dict) and "api" in c and not county_api(c):
+            c.pop("api")
+            gone = True
+    if "names_api" in m and not any(county_api(c) for c in m.get("counties") or []):
         m.pop("names_api")
         gone = True
     return gone
 
 
 def guard(out, names_ok, names_fips=None):
-    """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
-    allowed, and (names_fips given) only for a county in NAMES_COUNTIES. Every ids file is an all-parcels index
-    (ids_kind "all"): a names index ("named", or no kind) is refused for every county, names or not (NA7a / SecOps
-    S46a: next to the public V12 roll it gives the county's removals)."""
+    """Last line of defence: only expected files, every one listed in the manifest; never a names file or a county
+    names entry (NA7bc: names only through the names API); the names API marker (county api, exactly 1) and an ownership
+    file only when names may be published, only for a county in NAMES_COUNTIES (names_fips given), and an ownership
+    file only as its own county's, next to that county's marker. Every ids file is an all-parcels index (ids_kind
+    "all"): a names index ("named", or no kind) is refused for every county, names or not (NA7a / SecOps S46a: next to
+    the public V12 roll it gives the county's removals)."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
@@ -1953,19 +2014,27 @@ def guard(out, names_ok, names_fips=None):
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
             or (not names_ok and named) or (names_fips is not None and any(n.split("-")[1][:3] not in names_fips for n in named)):
         raise Fail("dist/map/data has unexpected files")
+    cs = [c for c in m.get("counties") or [] if isinstance(c, dict)]
+    if any(n.startswith("names-") for n in list(m["files"]) + got) or any(c.get("names") for c in cs) \
+            or m.get("names") or m.get("own"):
+        raise Fail("dist/map/data has a names file (owner names come only from the names API)")
+    if any("api" in c and (not county_api(c) or not names_ok or (names_fips is not None and c.get("fips") not in names_fips))
+           for c in cs):
+        raise Fail("dist/map/data's manifest marks a county for the names API without published names")
+    own = {c["own"] for c in cs if c.get("own")}
+    if any(c.get("own") and (not county_api(c) or c["own"] != f"own-{c.get('fips')}.pmtiles") for c in cs) \
+            or own != {n for n in m["files"] if n.startswith("own-")}:
+        raise Fail("dist/map/data has an ownership file without its county's names API marker")
     if ids_named(m):
         raise Fail("dist/map/data has a names index (every ids file must list every parcel)")
     # Every ids file is its own county's all-parcels index, and every county's ids entry is a listed file (no orphans).
-    ref = [c["ids"] for c in m.get("counties") or [] if isinstance(c, dict) and c.get("ids")]
+    ref = [c["ids"] for c in cs if c.get("ids")]
     if sorted(ref) != sorted(n for n in m["files"] if n.startswith("ids-")) \
-            or any(isinstance(c, dict) and c.get("ids") and c["ids"] != f"ids-{c.get('fips')}.json"
-                   for c in m.get("counties") or []):
+            or any(c.get("ids") and c["ids"] != f"ids-{c.get('fips')}.json" for c in cs):
         raise Fail("dist/map/data has an ids file that isn't its county's all-parcels index")
-    # The names API switch (NA6): only while names may be published and some county has a names file; never on a county
-    # without names.
-    has = [c for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")]
-    if ("names_api" in m and (not names_ok or not has)) \
-            or any(isinstance(c, dict) and "names_api" in c and (not names_ok or not c.get("names")) for c in m.get("counties") or []):
+    # The names API switch (NA6): only while names may be published and some county has the names API marker; never on
+    # a county.
+    if ("names_api" in m and (not names_ok or not any(county_api(c) for c in cs))) or any("names_api" in c for c in cs):
         raise Fail("dist/map/data's manifest switches the names API on without published names")
     if "names_api" in m and not names_api_ok(m["names_api"]):
         raise Fail("dist/map/data's manifest has a malformed names API switch")
@@ -2045,7 +2114,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 print(f"names API shards: {v['tiles']} tiles, {v['parcels']} named parcels, {v['labels']} label points")
         except Exception as e:
             r["shards"] = None
-            say(f"::warning::map data:{label} no names API shards this build ({where(e)}); the names file is unaffected")
+            say(f"::warning::map data:{label} no names API shards this build ({where(e)}); its parcels read Private this run")
     # Every parcel ID (as in the tiles), names county or not (NA7a): says nothing about removals, needs no removal list.
     r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
@@ -2196,7 +2265,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     gerr = lst["err"]
     a.names_list_err = bool(gerr)
     key, m_live, entries = lst["key"] or None, False, []
-    shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
+    shown = {"published": [0, 0], "not staged": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
     for r in results:
         cfg = r["cfg"]
         fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
@@ -2241,24 +2310,23 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
             st = "names-withheld"
         else:
             if pub and r["names_b"] is not None:
-                e["names"] = f"names-{fips}-{hashlib.sha256(r['names_b']).hexdigest()[:12]}.json"
-                (out / e["names"]).write_bytes(r["names_b"])
-                if key:
-                    e["removals"] = key   # the removal-list version these names were built with (restore() matches it)
-                if r["own"] and r["own"].exists():
-                    e["own"] = f"own-{fips}.pmtiles"
-                    shutil.move(str(r["own"]), str(out / e["own"]))
-                if api is not None and r.get("shards") and Path(r["shards"]).is_file():
-                    try:
-                        sh = json.loads(Path(r["shards"]).read_text(encoding="utf-8"))
-                        if isinstance(sh, dict) and sh.get("v") == 1 and sh.get("fips") == fips:
-                            api[fips] = (sh.get("tiles"), json.loads(r["names_b"].decode("utf-8")))
-                    except ValueError:
-                        pass   # left out of the names API (write_names_api counts it as failed)
+                # NA7bc: names are served only by the names API (no names file is ever written to the map data). The
+                # county gets api: 1 (the client's gate, cleared by every names-off path) only when its shards pass
+                # check_shards against the names that passed verify_names, and are handed to the staging (api); its
+                # ownership file only with api.
+                if handover(api, r, fips):
+                    e["api"] = 1
+                    if key:
+                        e["removals"] = key   # the removal-list version these names were built with (restore() matches it)
+                    if r["own"] and r["own"].exists():
+                        e["own"] = f"own-{fips}.pmtiles"
+                        shutil.move(str(r["own"]), str(out / e["own"]))
                 if multi:
-                    shown["published"] = [shown["published"][0] + 1, shown["published"][1] + r["shown"]]
+                    k = "published" if e.get("api") else "not staged"
+                    shown[k] = [shown[k][0] + 1, shown[k][1] + r["shown"]]
                 else:
-                    print(f"names file: published, {r['shown']} parcels")
+                    print(f"names: {'served by the names API' if e.get('api') else 'not staged for the names API'}, "
+                          f"{r['shown']} parcels")
             else:
                 why = "not listed" if names_live else "not live"
                 if multi:
@@ -2275,10 +2343,11 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         # the others get their county count only. Any total over "the counties that built" could be subtracted between
         # two runs (one with a county failed) to give that county's removals.
         if shown["published"][0]:
-            print(f"names files: published for {counties(shown['published'][0])}, {shown['published'][1]} parcels in all")
-        for k, why in (("not listed", "not in NAMES_COUNTIES"), ("not live", "NAMES_LIVE is not true")):
+            print(f"names: for the names API in {counties(shown['published'][0])}, {shown['published'][1]} parcels in all")
+        for k, why in (("not staged", "shards not handed to the names API"), ("not listed", "not in NAMES_COUNTIES"),
+                       ("not live", "NAMES_LIVE is not true")):
             if shown[k][0]:
-                print(f"names files: not published for {counties(shown[k][0])} ({why})")
+                print(f"names: not published for {counties(shown[k][0])} ({why})")
     if multi and not gerr and not lst.get("dry_err"):
         print_lines(results, len(getattr(a, "dry_results", None) or []) == len(results)
                     and all(x == "pass" for x in a.dry_results))
