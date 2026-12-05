@@ -3347,13 +3347,23 @@ def check_mbc1_counties():
               "019": "Clark", "017": "Chippewa", "073": "Marathon", "115": "Shawano", "109": "St. Croix",
               "093": "Pierce", "033": "Dunn", "035": "Eau Claire", "029": "Door", "141": "Wood", "057": "Juneau",
               "001": "Adams"}
-    check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2,
-          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 + North rest with their FIPS codes: {sorted(cos)}")
+    # South (statewide go-ahead Dec 5, Gate 2): the remaining Southern-area counties' tiles (S1-S3 + Waukesha, Outagamie;
+    # Outagamie's own GDB holds only 087 rows, so it's safe before the Fox Cities prefix fix). Tiles only.
+    south = {"011": "Buffalo", "091": "Pepin", "121": "Trempealeau", "063": "La Crosse", "123": "Vernon",
+             "023": "Crawford", "103": "Richland", "043": "Grant", "049": "Iowa", "065": "Lafayette",
+             "097": "Portage", "137": "Waushara", "077": "Marquette", "135": "Waupaca", "047": "Green Lake",
+             "021": "Columbia", "111": "Sauk", "027": "Dodge", "039": "Fond du Lac", "055": "Jefferson",
+             "061": "Kewaunee", "071": "Manitowoc", "117": "Sheboygan", "009": "Brown", "045": "Green", "105": "Rock",
+             "127": "Walworth", "131": "Washington", "089": "Ozaukee", "101": "Racine", "133": "Waukesha",
+             "087": "Outagamie"}
+    check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2 | south,
+          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 + North rest + South with their FIPS codes: "
+          f"{sorted(cos)}")
     check(not {"078", "015", "139"} & set(cos),
           "data/map-counties.json: Menominee, Calumet and Winnebago stay out until map-data's Gate 1 fixes land")
-    check(bl == list(pilot) + list(north1) + list(north2) and nl == ["053", "081", "079", "025", "125", "051"],
+    check(bl == list(pilot) + list(north1) + list(north2) + list(south) and nl == ["053", "081", "079", "025", "125", "051"],
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 + North rest "
-          "(tiles only), "
+          "+ South (tiles only), "
           "one matrix job each; names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
           "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
