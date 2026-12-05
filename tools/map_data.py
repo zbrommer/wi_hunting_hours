@@ -2519,6 +2519,55 @@ def touches(geom, rings):
     return False
 
 
+def owns(geom, rings, others):
+    """Pure (CF-DUP): may this county tile a polygon GEOS couldn't clip, whole? Only the county holding most of its
+    vertices: at least one inside this county and no neighbor holding more (a tie keeps it in both, the safe side for a
+    closed area). Both neighbors read the same shared arcs, so a shape that crosses their line is tiled whole by one of
+    them, never both (QA SW-Z: Juneau and Wood County Forest were in both counties' tiles and drew twice)."""
+    pts = [pt for poly in polygons(geom) for ring in poly for pt in ring]
+    pts = pts[::max(1, len(pts) // OWNS_SAMPLE)]   # a big forest has ~10^5 vertices: an even sample decides as well
+
+    def n_in(rs):
+        x0, y0 = min(x for r in rs for x, _ in r), min(y for r in rs for _, y in r)
+        x1, y1 = max(x for r in rs for x, _ in r), max(y for r in rs for _, y in r)
+        return sum(1 for x, y, *_ in pts if x0 <= x <= x1 and y0 <= y <= y1 and _in_rings(x, y, rs))
+    me = n_in(rings)
+    return me > 0 and all(n_in(o) <= me for o in others)
+
+
+OWNS_SAMPLE = 2000
+
+
+def make_valid(name, src, work):
+    """Repairs the layer's shapes before the clip (CF-DUP): GEOS refuses to intersect an OGC-invalid polygon (rings that
+    touch themselves, as ArcGIS allows, or the self-crossings that rounding to 6 decimals leaves in the dissolve's ~1 m
+    closing curves), and SpatiaLite then returns no geometry, so the feature couldn't be clipped. ogr2ogr -makevalid
+    (GEOS MakeValid) on a gid-only copy, full precision; the polygons of each repaired shape are kept (lines and points a
+    repair leaves are dropped). Returns the file to clip; on any failure the input as it was (with a warning)."""
+    dst = work / f"valid-{name}.geojsonl"
+    try:
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-makevalid", "-lco", "COORDINATE_PRECISION=9", str(dst), str(src)])
+        out, seen = [], set()
+        for line in dst.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if not line:
+                continue
+            ft = json.loads(line)
+            gid = (ft.get("properties") or {}).get("gid")
+            if not isinstance(gid, int) or gid in seen:
+                raise Fail(f"make valid {name}: unexpected feature in the output")
+            seen.add(gid)
+            polys = polygons(ft.get("geometry"))
+            if polys:
+                out.append(json.dumps({"type": "Feature", "properties": {"gid": gid},
+                                       "geometry": {"type": "MultiPolygon", "coordinates": polys}}, separators=(",", ":")))
+        dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
+        return dst
+    except Exception as e:
+        print(f"::warning::map data: couldn't repair the {name} shapes before the clip ({where(e)}); clipping them as they are")
+        return src
+
+
 def keep_point(pt, rings, others):
     """Pure: does a point feature belong to this county (shared-arc clipping for points, e.g. the MFL open-lands points)?
     Inside the county: yes. Inside a neighbor: no (the neighbor's build has it). Outside every county (in a lake or
@@ -2559,8 +2608,9 @@ def clip(name, src, work, rings, others=()):
                     f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": ft.get("geometry")},
                                        separators=(",", ":")) + "\n")
         try:
-            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", clip_sql(rings, others, tmp_in.stem),
-                 "-lco", "COORDINATE_PRECISION=6", str(tmp_out), str(tmp_in)])
+            fixed = make_valid(name, tmp_in, work)
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", clip_sql(rings, others, fixed.stem),
+                 "-lco", "COORDINATE_PRECISION=6", str(tmp_out), str(fixed)])
             for line in tmp_out.read_text(encoding="utf-8").splitlines():
                 line = line.strip().lstrip("\x1e")
                 if line:
@@ -2572,9 +2622,9 @@ def clip(name, src, work, rings, others=()):
         except Exception as e:
             print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
             return src, len(feats), len(feats)
-        tmp_in.unlink()
-        tmp_out.unlink()
-    n_out, kept = 0, 0
+        for t in {tmp_in, fixed, tmp_out}:
+            t.unlink()
+    n_out, kept, left = 0, 0, 0
     with open(dst, "w", encoding="utf-8") as f:
         for gid, ft in enumerate(feats):
             g0 = ft.get("geometry") or {}
@@ -2586,9 +2636,12 @@ def clip(name, src, work, rings, others=()):
                 g = {"type": "Point", "coordinates": coords[0]} if len(coords) == 1 else {"type": "MultiPoint", "coordinates": coords}
             else:
                 polys = cut.get(gid)
-                if not polys and touches(g0, rings):
-                    kept += 1
-                    polys = polygons(g0)
+                if not polys and touches(g0, rings):   # GEOS gave up (a shape with area here can't clip to nothing)
+                    if owns(g0, rings, others):
+                        kept += 1
+                        polys = polygons(g0)
+                    else:
+                        left += 1
                 if not polys:
                     continue
                 g = {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1 else {"type": "Polygon", "coordinates": polys[0]}
@@ -2596,6 +2649,9 @@ def clip(name, src, work, rings, others=()):
             n_out += 1
     if kept:
         print(f"::warning::map data: {kept} {name} feature(s) inside the county couldn't be clipped; tiled whole")
+    if left:
+        print(f"::warning::map data: {left} {name} feature(s) crossing into the county couldn't be clipped; left to the "
+              f"neighbor county holding most of each")
     return dst, len(feats), n_out
 
 

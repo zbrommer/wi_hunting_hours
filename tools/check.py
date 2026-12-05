@@ -3445,6 +3445,72 @@ def check_mbc1_counties():
           and map_data.keep_point((ex[0] + .002, ex[1]), mw, map_data.neighbor_rings("Milwaukee"))
           and not map_data.keep_point((ex[0] + .02, ex[1]), mw, map_data.neighbor_rings("Milwaukee")),
           "map_data.keep_point: a point belongs to the county it's in; past the state edge only within CLIP_PAD")
+    _check_cf_dup(jr, mr, nb, map_data.neighbor_rings("Monroe"))
+
+
+def _check_cf_dup(jr, mr, nbj, nbm):
+    """CF-DUP (QA SW-Z): GEOS refused to clip some shapes (OGC-invalid), and clip() tiled every one with a vertex in the
+    county whole, so Juneau and Wood County Forest were in both counties' tiles and drew twice. Now the shapes are repaired
+    (ogr2ogr -makevalid) before the clip, and a shape that still can't be clipped is tiled whole only by the county
+    holding most of its vertices (owns)."""
+    J, M = [-90.85, 44.3], [-90.62, 43.95]   # inside Jackson / inside Monroe
+    mix = lambda nj, nm: {"type": "Polygon", "coordinates": [[[J[0] + i * 1e-3, J[1]] for i in range(nj)]
+                                                            + [[M[0] + i * 1e-3, M[1]] for i in range(nm)] + [J]]}
+    check(map_data.owns(mix(5, 2), jr, nbj) and not map_data.owns(mix(5, 2), mr, nbm)
+          and map_data.owns(mix(2, 5), mr, nbm) and not map_data.owns(mix(2, 5), jr, nbj)
+          and map_data.owns(mix(3, 4), jr, nbj) and map_data.owns(mix(3, 4), mr, nbm)   # 4 and 4 (the ring closes on J)
+          and not map_data.owns(None, jr, nbj),
+          "map_data.owns: a shape that can't be clipped is tiled whole only by the county holding most of its vertices (a tie: both)")
+    feats = [map_data.feature("cfl", {"name": n}, g) for n, g in
+             (("IN", {"type": "Polygon", "coordinates": [[J, [J[0] + .01, J[1]], [J[0], J[1] + .01], J]]}),
+              ("JMOST", mix(5, 2)), ("MMOST", mix(2, 5)))]
+    calls = []
+
+    def fake(valid_ok):
+        def run(cmd, quiet=False, timeout=None):
+            src, dst = Path(cmd[-1]), Path(cmd[-2])
+            calls.append("makevalid" if "-makevalid" in cmd else "clip")
+            if "-makevalid" in cmd:
+                if not valid_ok:
+                    raise map_data.Fail("ogr2ogr failed (exit 1)")
+                dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
+                return
+            check(f'FROM "{src.stem}"' in cmd[cmd.index("-sql") + 1], "map_data.clip: the clip reads the file it's given")
+            out = []
+            for line in src.read_text(encoding="utf-8").splitlines():
+                ft = json.loads(line)
+                check(set(ft["properties"]) == {"gid"}, "map_data.clip / make_valid: GDAL sees only the feature number")
+                # the shapes crossing the line are "invalid": GEOS gives no geometry unless they went through -makevalid
+                bad = ft["properties"]["gid"] > 0 and not src.name.startswith("valid-")
+                out.append(json.dumps({"type": "Feature", "properties": ft["properties"], "geometry": None if bad else ft["geometry"]}))
+            dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
+        return run
+
+    def clip(rings, others, valid_ok):
+        tmp = Path(_tf.mkdtemp())
+        src = tmp / "cfl.raw"
+        src.write_text("".join(json.dumps(f) + "\n" for f in feats), encoding="utf-8")
+        saved, map_data.run = map_data.run, fake(valid_ok)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                f, n_in, n_out = map_data.clip("cfl", src, tmp, rings, others)
+        finally:
+            map_data.run = saved
+        names = [json.loads(x)["properties"]["name"] for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        return names, buf.getvalue(), sorted(p.name for p in tmp.iterdir())
+
+    calls.clear()
+    names, log, left = clip(jr, nbj, True)
+    check(names == ["IN", "JMOST", "MMOST"] and calls == ["makevalid", "clip"] and "couldn't" not in log
+          and left == ["cfl-clipped.geojson", "cfl.raw"],
+          f"map_data.clip: shapes are repaired (-makevalid) before the clip, so they clip normally: {names} {calls} {left}")
+    nj, lj, _ = clip(jr, nbj, False)
+    nm, lm, _ = clip(mr, nbm, False)
+    check(nj == ["IN", "JMOST"] and nm == ["IN", "MMOST"] and "couldn't repair the cfl shapes" in lj
+          and "1 cfl feature(s) inside the county couldn't be clipped; tiled whole" in lj
+          and "1 cfl feature(s) crossing into the county couldn't be clipped; left to the neighbor" in lj and lj == lm,
+          f"map_data.clip: a shape GEOS can't clip is tiled whole by one county, never both (CF-DUP): Jackson {nj}, Monroe {nm}")
 
 
 def _site2(monroe=True, key="K1", jackson_names=True):
@@ -4730,6 +4796,7 @@ t('parcel merged',JSON.stringify(M.parcel.feats.map(f=>[f.id,f.p]))===JSON.strin
 t('geometry kept',M.parcel.feats.every(f=>f.g===dA.parcel.feats[0].g)&&M.parcel.ext===4096);
 t('single layers byte for byte',M.dnr.raw===dA.dnr.raw&&M.own.raw===dB.own.raw);
 t('keys once',(()=>{const fs=pbFields(pbFields(mergeMVT([A,B])).find(q=>q[0]===3)[2]);return fs.filter(q=>q[0]===3).length===152&&fs.filter(q=>q[0]===4).length===5})());
+t('identical features once (CF-DUP)',dec(mergeMVT([A,A])).parcel.feats.length===2&&dec(mergeMVT([A,B,A])).parcel.feats.length===3&&dec(mergeMVT([A,A])).dnr.feats.length===1);
 // The router: base from the first county file with the tile, overlays merged across the line, ownership lines only for
 // counties with names, nothing from a county whose box misses the tile, range reads only when streaming works.
 const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
