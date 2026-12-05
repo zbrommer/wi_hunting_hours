@@ -6715,14 +6715,21 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   ASKED=[];NAPI.l.clear();namesInView();await settle();t('label 429: labels paused',ASKED.length===0);
   await napiTap(ONE,T0.la,T0.lo);t('label 429 never pauses taps',ASKED.length===1&&ownerOf(ONE)==='TEST OWNER ONE');
   NAPI.busyAt=Date.now()-6e4-1;ASKED=[];napiAge();await settle();t('labels resume after the pause without a map move',nl()>0);
-  // QA 2026-12-05 (NA-lbl): a label 429 shows one quiet line (not again on the next refusal); a label answer clears it.
+  // QA 2026-12-05 (NA-lbl): a label 429 shows one quiet line (not again on the next refusal); a label answer clears it only
+  // a full minute after the last 429 (no flapping); names off and a recheck that ends the API path clear it at once.
   {const NOTE=[];await napiSetup(man(),'db');map=MAP;Z=14;NAPI.note=v=>NOTE.push(v);NAPI.l.clear();LBL429=true;namesInView();await settle();
     t('label 429: paused line shown once',NOTE.join()==='true'&&NAPI.lp);
     NAPI.busyAt=Date.now()-6e4-1;NAPI.l.clear();namesInView();await settle();LBL429=false;t('label 429 again: not repeated',NOTE.join()==='true');
     MODE='busy';await napiTap('05300000000110',T0.la,T0.lo);MODE='';t('a tap answer leaves the line',NOTE.join()==='true');
-    NAPI.busyAt=Date.now()-6e4-1;NAPI.l.clear();namesInView();await settle();t('labels back: line cleared',NOTE.join()==='true,false'&&!NAPI.lp);
+    NAPI.busyAt=Date.now()-6e4-1;NAPI.l.clear();namesInView();await settle();t('a label answer within a minute of a 429 keeps the line',NOTE.join()==='true'&&NAPI.lp);
+    NAPI.lpAt=Date.now()-6e4-1;NAPI.l.clear();namesInView();await settle();t('labels back a minute later: line cleared',NOTE.join()==='true,false'&&!NAPI.lp);
     LBL429=true;NAPI.busyAt=Date.now()-6e4-1;NAPI.l.clear();namesInView();await settle();LBL429=false;await napiOff();
-    t('names off clears the line',NOTE.join()==='true,false,true,false'&&!NAPI.lp);NAPI.note=()=>{}}
+    t('names off clears the line',NOTE.join()==='true,false,true,false'&&!NAPI.lp);
+    MAN=man();await napiSetup(MAN,'db');NOTE.length=0;NAPI.l.clear();LBL429=true;namesInView();await settle();LBL429=false;
+    await namesApply(man({names_api:undefined}));t('a recheck that ends the API path clears the line',NOTE.join()==='true,false'&&!NAPI.lp);
+    MAN=man();await napiSetup(MAN,'db');NOTE.length=0;NAPI.l.clear();LBL429=true;namesInView();await settle();LBL429=false;
+    await namesApply(man({counties:man().counties.map(c=>c.fips==='053'?{...c,names:null}:c)}));t('a recheck that drops a county clears the line',NOTE.join()==='true,false'&&!NAPI.lp);
+    NAPI.note=()=>{}}
   await napiSetup(man(),'db');const R3='05300000000402';SEQ['p/2028/2968/'+R3]=[B429,{status:200,body:{n:null}}];await napiTap(R3,T0.la,T0.lo);
   t('a tap whose retry worked never pauses labels',NAPI.busyAt===0);
   const R4='05300000000403';SEQ['p/2028/2968/'+R4]=[B429,{status:200,body:{n:null}}];ASKED=[];await napiTap(R4,T0.la,T0.lo,false,'',()=>false);
@@ -6796,8 +6803,10 @@ NA5_MUTANTS = [
     ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
     ("every 429 pauses labels (NA6 B1 review)", "NAPI.downAt=Date.now();if(!quiet)napiBusy()}", "NAPI.downAt=Date.now()}"),
     ("a pause schedules the resume (NA6 B1 review)", "const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};", "const napiBusy=()=>{NAPI.busyAt=Date.now()};"),
-    ("label 429 shows the paused line (NA-lbl)", "if(!NAPI.off&&a&&a.status===429)lblPaused(true);", "if(!NAPI.off&&a&&a.status===4290)lblPaused(true);"),
+    ("label 429 shows the paused line (NA-lbl)", "if(NAPI.on&&!NAPI.off&&a&&a.status===429)lblPaused(true);", "if(NAPI.on&&!NAPI.off&&a&&a.status===4290)lblPaused(true);"),
     ("a label answer clears the paused line (NA-lbl)", "else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);", ""),
+    ("the paused line clears only a minute after the last 429 (NA-lbl)", "else if(!force&&now-NAPI.lpAt<6e4)return;", ""),
+    ("a recheck ending the API path clears the paused line (NA-lbl)", "  if(!on||lost||!fips.size)lblPaused(false,1);\n", ""),
     ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet(path,1)}", "if(!NAPI.off)a=await napiGet(path,1)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
@@ -6862,11 +6871,14 @@ def check_na5():
           and "await secDropCounty(c);" in mp_src,
           "NA5: the names API path is wired: taps looked up before the panel, set up (and saved areas swept) before the map is "
           "drawn, no names files on that path, the sections store, the memory TTL timers, county removal deletes its areas")
-    check('<p class="mstat" id="lblnote" role="status" aria-live="polite"></p>' in mp_src
+    check('<div class="mbot"><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p><p class="credits" id="credits">' in mp_src
+          and ".mbot{position:absolute;left:0;right:0;bottom:0;pointer-events:none}.mbot .credits{pointer-events:auto}" in mp_src
+          and re.search(r"\.lblnote\{[^}]*pointer-events:none", mp_src) is not None
           and "const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';" in mp_src
           and "NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src,
           "NA-lbl: label tiles paused by a 429 show the quiet line \"Owner labels paused: tap a property to see its owner.\" "
-          "in its own polite status line (#lblnote), set once and cleared when labels answer again")
+          "in its own polite status line (#lblnote) over the bottom of the map above the credits (absolute, taps pass through, nothing "
+          "below moves), set once and cleared a minute after the last 429")
     check(mp_src.count("fetch(napiRoot()+path") == 1 and mp_src.count("napiRoot()") == 1
           and "const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;" in mp_src,
           "NA5: one fetch for every names lookup, to /api/names/v1/ on the map data's own host")
