@@ -7,8 +7,15 @@
     {"fips": "025", "name": "Dane"},
     {"fips": "059", "name": "Kenosha"},
     {"fips": "125", "name": "Vilas"},
-    {"fips": "051", "name": "Iron"}
+    {"fips": "051", "name": "Iron"},
+    {"fips": "085", "name": "Oneida"},
+    {"fips": "041", "name": "Forest"},
+    {"fips": "099", "name": "Price"},
+    {"fips": "003", "name": "Ashland"},
+    {"fips": "007", "name": "Bayfield"},
+    {"fips": "113", "name": "Sawyer"},
+    {"fips": "031", "name": "Douglas"}
   ],
-  "build": ["053", "081", "079", "025", "059", "125", "051"],
+  "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031"],
   "names": ["053", "081", "079", "025", "125", "051"]
 }
