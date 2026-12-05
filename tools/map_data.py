@@ -2370,8 +2370,11 @@ def v12(county, work, fips, bbox=None):
         raw.unlink()
         own_ids, n_own = {sid for sid, _ in rows if sid}, len(rows)
         for h in CROSS_PREFIX.get(fips, ()):
+            # The whole host file, no SQL filter: v12_rows keeps the rows whose stripped STATEID starts with this
+            # county's FIPS, the same rule the host's own build uses to leave them out (a padded ID can't fall between).
+            before = t["added"]
             try:
-                hraw, hasof = v12_gdb(v12_url(lines, CROSS_NAMES[h]), work, f"v12-{h}", f"STATEID LIKE '{fips}%'")
+                hraw, hasof = v12_gdb(v12_url(lines, CROSS_NAMES[h]), work, f"v12-{h}")
                 v12_rows(hraw, out, fips, rows, classes, True, t)
             except Exception as e:   # named, so map-alert's log shows which file failed (then the county's build fails)
                 print(f"::warning::map data: the {CROSS_NAMES[h].title()} County V12 file (this county's STATEID-prefix "
@@ -2379,10 +2382,13 @@ def v12(county, work, fips, bbox=None):
                 raise
             hraw.unlink()
             asof = min(asof, hasof)
+            if t["added"] == before:   # strict: else ~5,400 parcels would silently vanish from the map (LAST3 review)
+                raise Fail(f"V12 file: the {CROSS_NAMES[h].title()} County file has no rows with this county's STATEID "
+                           "prefix (CROSS_PREFIX expects some); keeping the last good map data")
         t["shared"] = sum(1 for sid, _ in rows[n_own:] if sid in own_ids)
     print(f"V12 parcels: {len(rows)} rows, {t['feats']} with geometry; land classes: "
           + ", ".join(f"{k} {v}" for k, v in sorted(classes.items())))
-    if t["moved"] or t["added"]:
+    if t["moved"] or t["added"] or CROSS_PREFIX.get(fips):
         print(f"V12 cross-county prefixes: {t['added']} rows with this county's STATEID prefix added from the "
               + (" and ".join(CROSS_NAMES[h].title() for h in CROSS_PREFIX.get(fips, ())) or "other counties'")
               + f" V12 files ({t.get('shared', 0)} of them also in this county's own file); {t['moved']} rows of other "

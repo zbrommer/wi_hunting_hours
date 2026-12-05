@@ -5937,6 +5937,7 @@ LAST3_MENOMINEE_IDS = 2227   # distinct STATEIDs in Menominee's V12 file (map-da
 
 
 def check_last3():
+    import contextlib, io
     md = map_data
     cos, bl, nl = md.load_counties()
     cp, cn = md.CROSS_PREFIX, md.CROSS_NAMES
@@ -6016,6 +6017,41 @@ def check_last3():
               and t2["box"] and abs(t2["box"][0] + 88.38) < 1e-9 and cls2 == {"county": 1},
               f"LAST3: v12_rows: Calumet's build leaves the 087 / 139 rows out, Outagamie's takes its 087 rows from the "
               f"Calumet file ({[r[0] for r in rows]} {p1} {t1} | {[r[0] for r in rows2]} {p2} {t2})")
+        # A padded ID in a host file still goes to its prefix county (no SQL filter, LAST3 review), and the host's own
+        # build leaves it out; v12() fails the prefix county when a host file adds no rows.
+        pad = t / "pad.geojsonl"
+        pad.write_text(ft(" 087000300 ") + "\n" + ft("015000009") + "\n", encoding="utf-8")
+        rp, rh = [], []
+        with open(t / "p4.geojson", "w", encoding="utf-8") as o:
+            md.v12_rows(pad, o, "087", rp, {}, True)
+            md.v12_rows(pad, o, "015", rh, {})
+        check([r[0] for r in rp] == ["087000300"] and [r[0] for r in rh] == ["015000009"],
+              f"LAST3: a padded cross-prefix ID lands in its prefix county only ({rp} | {rh})")
+        saved = {k: getattr(md, k) for k in ("get", "v12_url", "v12_gdb")}
+        def fake_run(host_lines):
+            def gdb(url, work, tag, where_sql=None):
+                f = work / f"{tag}.geojsonl"
+                f.write_text("\n".join(host_lines if tag != "v12" else [ft("087000001")]) + "\n", encoding="utf-8")
+                return f, "2026-06-17"
+            md.get, md.v12_url, md.v12_gdb = (lambda *a, **k: (b"", {})), (lambda lines, c: c), gdb
+            w = t / ("w" + str(len(host_lines)))
+            w.mkdir()
+            buf = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(buf):
+                    r = md.v12("OUTAGAMIE", w, "087", cos["087"]["bbox"])
+                return [x[0] for x in r[0]], buf.getvalue()
+            except md.Fail as e:
+                return "Fail", str(e)
+            finally:
+                for k, f in saved.items():
+                    setattr(md, k, f)
+        none_ = fake_run([ft("015000001")])
+        some = fake_run([ft("087000100"), ft("015000001")])
+        check(none_[0] == "Fail" and "no rows with this county's STATEID prefix" in none_[1]
+              and some[0] == ["087000001", "087000100", "087000100"] and "V12 cross-county prefixes: 2 rows" in some[1],
+              f"LAST3: v12 fails the prefix county when a host file adds no rows, else adds them and logs the line "
+              f"({none_} | {some})")
         bad_f = t / "bad.geojsonl"
         bad_f.write_text(ft("015000001") + "\n" + ft("053000777") + "\n", encoding="utf-8")
         try:
@@ -6034,7 +6070,7 @@ def check_last3():
     v = src[src.index("def v12(county, work"):src.index("def basemap(")]
     b = src[src.index("def build_county("):src.index("def build_parts(")]
     check('v12(county, work, fips, cfg["bbox"])' in b and "for h in CROSS_PREFIX.get(fips, ())" in v
-          and "f\"STATEID LIKE '{fips}%'\"" in v and "v12_rows(hraw, out, fips, rows, classes, True, t)" in v
+          and "STATEID LIKE" not in v and 't["added"] == before' in v and "v12_rows(hraw, out, fips, rows, classes, True, t)" in v
           and "v12_rows(raw, out, fips, rows, classes)" in v
           and src.count("entry_county(e") == 2 and 'e["county"].strip().upper()))' not in src
           and "entry_county" not in src[src.index("def verify_names("):src.index("def names_dry_run(")]
