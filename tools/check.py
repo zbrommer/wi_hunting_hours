@@ -5089,8 +5089,11 @@ def check_s46():
     check(0 < i_s3 < i_live < wf.find("        id: ncreds\n") and "run: python3 tools/mapdata_s3.py --check-live-ids" in step
           and "steps.creds.outcome == 'success'" in step and "continue-on-error" not in step and "${{" not in step.split("run:")[1]
           and "ids_gate: ${{ steps.liveids.outputs.ids_gate }}" in wf and "value: ${{ jobs.assemble.outputs.ids_gate }}" in wf
-          and "IDSGATE: ${{ needs.map.outputs.ids_gate }}" in pg and 'case "$IDSGATE" in' in pg,
-          "map-data.yml (S46): the live ids gate runs after the S3 publish, on the map-data role, and map-alert reports it")
+          and "IDSGATE: ${{ needs.map.outputs.ids_gate }}" in pg and 'case "$IDSGATE" in' in pg
+          and "ids_gate_step: ${{ steps.liveids.outcome }}" in wf and "value: ${{ jobs.assemble.outputs.ids_gate_step }}" in wf
+          and "IDSSTEP: ${{ needs.map.outputs.ids_gate_step }}" in pg,
+          "map-data.yml (S46): the live ids gate runs after the S3 publish, on the map-data role, and map-alert reports it "
+          "(S46b: also a step that ran without writing ids_gate)")
 
 
 
@@ -6106,7 +6109,17 @@ def check_workflow_bash():
              ("none, copy unread (MAP-UNBLOCK-2)", {"STATUS": "none", "NONEWHY": "unread"}, "couldn't be read"),
              ("error", {"STATUS": "", "MAPJOB": "failure"}, "crashed"),
              ("S3 failure", {"S3": "failure"}, "Publishing it to S3"),
-             ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule")]
+             ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule"),
+             # S46 / S46b: the live ids gate. A step that ran but wrote no ids_gate (e.g. SITE_BUCKET unset) is a failure;
+             # a skipped or never-reached step (no publish this run; creds failures alert on their own) is not.
+             ("ids gate ok", {"IDSGATE": "ok", "IDSSTEP": "success"}, "close-or-ok"),
+             ("ids gate failed", {"IDSGATE": "failed", "IDSSTEP": "failure"}, "LIVE IDS GATE FAILED"),
+             ("ids gate unread", {"IDSGATE": "unread", "IDSSTEP": "failure"}, "couldn't read the live map manifest"),
+             ("ids gate silent (S46b)", {"IDSGATE": "", "IDSSTEP": "failure"}, "LIVE IDS GATE GAVE NO RESULT"),
+             ("ids gate silent, exit 0 (S46b)", {"IDSGATE": "", "IDSSTEP": "success"}, "LIVE IDS GATE GAVE NO RESULT"),
+             ("ids gate unknown word", {"IDSGATE": "maybe", "IDSSTEP": "success"}, "UNKNOWN RESULT"),
+             ("ids gate skipped", {"IDSGATE": "", "IDSSTEP": "skipped"}, "close-or-ok"),
+             ("ids gate never reached", {"IDSGATE": "", "IDSSTEP": ""}, "close-or-ok")]
     with tempfile.TemporaryDirectory() as tmp:
         def one(c):
             name, env, _ = c
