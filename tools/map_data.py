@@ -381,6 +381,10 @@ PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 200
 PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's PUB_GRID_MIN_M / 4 check
 PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
+# PL2v: placeholder IDs that aren't land (the page's pidKind 'row' / 'water' words); other placeholders such as
+# 053UNIDENTIFIED are normal parcels to the page, so they count as land (full distance).
+OPEN_PID = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b|WATER|HYDRO|LAKE|RIVER|"
+                      r"\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?)\b")
 PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
 PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
@@ -803,19 +807,29 @@ def _deep_nodes(poly, nodes, rad, ring_rad=None):
 
 
 def land_points(parcels, geoms):
-    """Pure (PL2v): an index {cell: [(lon, lat), ...]} of the box centers of every land parcel: any parcel feature whose ID
-    isn't a placeholder (lakes, roads, ...: FIPS + letters), no-ID parcels included. public_grid keeps the full distance
-    from a hole holding one (a private inholding), so only open holes (water, roads) let labels come closer."""
+    """Pure (PL2v): an index {cell: [(lon, lat), ...]} of one point inside every land parcel: any parcel feature but a
+    water / right-of-way placeholder (open_pid), no-ID parcels included. The point is the box center when that's inside
+    the parcel, else its pole of inaccessibility (an L-shaped inholding's box center can lie on the public land around
+    it). public_grid keeps the full distance from a hole holding one (a private inholding), so only open holes (water,
+    roads) let labels come closer."""
     idx = {}
     for (pid, _), g in zip(parcels, geoms):
-        if pid and PLACEHOLDER.fullmatch(pid):
+        if open_pid(pid):
             continue
         for poly in polygons(g)[:1]:
             if poly and len(poly[0]) >= 4:
                 xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
                 x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+                if not (_in_ring(x, y, poly[0]) and not any(_in_ring(x, y, h) for h in poly[1:])):
+                    x, y = label_point(poly)
                 idx.setdefault((math.floor(x / PUB_LAND_CELL), math.floor(y / PUB_LAND_CELL)), []).append((x, y))
     return idx
+
+
+def open_pid(pid):
+    """Pure (PL2v): a placeholder ID (FIPS + letters) for water or a right-of-way, like the page's pidKind."""
+    m = PLACEHOLDER.fullmatch(pid or "")
+    return bool(m) and bool(OPEN_PID.search(pid[3:].strip().upper()))
 
 
 def _in_ring(x, y, ring):
@@ -1516,7 +1530,7 @@ def ids_minimums(path=None, outlines=None):
 try:   # NA7af: replaces the probe-only minimums above (check.py checks both parts and fails on IDS_MIN_ERR)
     IDS_MIN, IDS_MIN_ERR = ids_minimums(), ""
 except Exception as e:   # a malformed county list / outline: never stop an import; main() refuses to build (IDS_MIN_ERR)
-    IDS_MIN_ERR = type(e).__name__
+    IDS_MIN_ERR = str(e) if isinstance(e, Fail) else type(e).__name__   # our own Fail text, else the type only
 
 
 def county_wkt(rings):
