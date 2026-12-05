@@ -128,6 +128,14 @@ PARCEL_PROBES = {
     "059": (15, 42.585, -87.821, 150),     # Kenosha: downtown
     "125": (15, 45.917, -89.244, 80),      # Vilas: Eagle River
     "051": (15, 46.450, -90.186, 60),      # Iron: Hurley
+    # Northern batch 1 (map-data Gate 1, Dec 4: V12 parcels touching the tile in brackets; minimum ~25% of it, 50 at least)
+    "085": (15, 45.637, -89.412, 120),     # Oneida: Rhinelander (~495)
+    "041": (15, 45.572, -88.903, 80),      # Forest: Crandon (~346)
+    "099": (15, 45.692, -90.401, 50),      # Price: Phillips (~187)
+    "003": (15, 46.590, -90.884, 70),      # Ashland: Ashland (~284)
+    "007": (15, 46.673, -90.895, 85),      # Bayfield: Washburn (~349)
+    "113": (15, 46.012, -91.484, 50),      # Sawyer: Hayward (~186)
+    "031": (15, 46.720, -92.104, 125),     # Douglas: Superior (~500)
 }
 PARCEL_PROBE = PARCEL_PROBES["053"]
 # NA7a: a county's all-parcels ids file (the removals Lambda's index) must hold at least this many IDs, else the county
@@ -384,7 +392,8 @@ PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
 # PL2v: placeholder IDs that aren't land (the page's pidKind 'row' / 'water' words); other placeholders such as
 # 053UNIDENTIFIED are normal parcels to the page, so they count as land (full distance).
 OPEN_PID = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b|WATER|HYDRO|LAKE|RIVER|"
-                      r"\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?)\b")
+                      r"\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b")
+PRIVATE_PID = re.compile(r"\bPVT\b|\bPRIVATE\b")   # a private road ("ROW PVT", Langlade) is land, as on the page
 PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
 PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
@@ -829,7 +838,8 @@ def land_points(parcels, geoms):
 def open_pid(pid):
     """Pure (PL2v): a placeholder ID (FIPS + letters) for water or a right-of-way, like the page's pidKind."""
     m = PLACEHOLDER.fullmatch(pid or "")
-    return bool(m) and bool(OPEN_PID.search(pid[3:].strip().upper()))
+    t = pid[3:].strip().upper() if m else ""
+    return bool(m) and not PRIVATE_PID.search(t) and bool(OPEN_PID.search(t))
 
 
 def _in_ring(x, y, ring):

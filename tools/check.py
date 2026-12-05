@@ -3072,10 +3072,13 @@ check(_zi is not None and "background:var(--ink)" in _zi.group(1) and "mask:var(
 def check_mbc1_counties():
     cos, bl, nl = map_data.load_counties()
     pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
-    check({f: c["name"] for f, c in cos.items()} == pilot,
-          f"data/map-counties.json: the phase 1 pilot counties with their FIPS codes: {sorted(cos)}")
-    check(bl == ["053", "081", "079", "025", "059", "125", "051"] and nl == ["053", "081", "079", "025", "125", "051"],
-          "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2, one matrix job each); names for "
+    north1 = {"085": "Oneida", "041": "Forest", "099": "Price", "003": "Ashland", "007": "Bayfield", "113": "Sawyer",
+              "031": "Douglas"}   # Northern batch 1 (county-rollout Gate 2, Dec 4 2026): tiles only
+    check({f: c["name"] for f, c in cos.items()} == pilot | north1,
+          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 with their FIPS codes: {sorted(cos)}")
+    check(bl == list(pilot) + list(north1) and nl == ["053", "081", "079", "025", "125", "051"],
+          "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 (tiles only), "
+          "one matrix job each; names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
           "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
@@ -5203,14 +5206,19 @@ def check_names6():
           "map_data.merge_block: an apostrophe placeholder never merges into an ownership shape")
     mp_src = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
     pk = re.search(r"function pidKind\(pid\)\{.*?\n.*?\n", mp_src)
-    check(pk and "'\\u2019" in pk.group(0) and all(w in pk.group(0) for w in ("CREEK", "SPRING", "FLOWAGE", "POND", "CHANNEL")),
-          "map.html pidKind: the apostrophe and the Vilas water words (CREEK, SPRING, FLOWAGE, POND, CHANNEL)")
+    check(pk and "'\\u2019" in pk.group(0) and all(w in pk.group(0) for w in ("CREEK", "SPRING", "FLOWAGE", "POND", "CHANNEL", "BOG", "PVT")),
+          "map.html pidKind: the apostrophe, the Vilas water words (CREEK, SPRING, FLOWAGE, POND, CHANNEL), Sawyer's BOG, private roads")
+    # Northern batch 1: the build's open_pid (PL2v label grid) follows the page: BOG is water, a private road is land.
+    check(map_data.open_pid("113BOG") and map_data.open_pid("113CEDAR BOGS") and not map_data.open_pid("113BOGUS")
+          and not map_data.open_pid("067ROW PVT") and not map_data.open_pid("067PRIVATE ROAD") and map_data.open_pid("067ROW"),
+          "map_data.open_pid: BOG placeholders are water, private-road placeholders are land (like pidKind)")
     import shutil as _sh
     if pk and _sh.which("node"):
         js = pk.group(0) + r"""
 const T=[["125O'BRIEN LAKE",'water'],["125O\u2019BRIEN LAKE",'water'],['125CRYSTAL CREEK','water'],['125BIG SPRING','water'],
  ['125ROUND FLOWAGE','water'],['125MUD POND','water'],['125NORTH CHANNEL','water'],['125GAP',''],["125O'BRIEN",''],
- ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water'],['125PONDEROSA',''],['081SPRINGVILLE',''],['125TWIN SPRINGS','water']];
+ ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water'],['125PONDEROSA',''],['081SPRINGVILLE',''],['125TWIN SPRINGS','water'],
+ ['113BOG','water'],['113CEDAR BOGS','water'],['113BOGUS',''],['067ROW PVT',''],['067PRIVATE ROAD',''],['067PVT RD',''],['067RROW',''],['067ROW','row']];
 console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
         check(r.returncode == 0 and r.stdout.strip() == "[]", f"map.html pidKind (node): wrong kinds {r.stdout.strip()[:200]} {r.stderr[:200]}")
