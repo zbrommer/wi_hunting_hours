@@ -91,7 +91,7 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 </style></head><body>
 <header class="top"><a href="../">‹ Hours</a><h1>Land map<small id="cov">Wisconsin</small></h1></header>
 <main class="wrap">
-<p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button>
+<p class="mstat" id="mstat" role="status"></p><p class="mstat" id="lblnote" role="status" aria-live="polite"></p><button type="button" class="btn" id="retry" hidden>Try again</button>
 <section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Wisconsin" aria-describedby="maphelp">
   <div id="map"></div>
   <button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button>
@@ -482,7 +482,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,db:null,bt:0,ui:()=>{}};
+const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,db:null,bt:0,ui:()=>{},lp:false,note:()=>{}};
 const SECS=[];
 // A saved area's row names the town nearest its middle (shared.js nearest() takes degrees west, positive; QA NA6 B2).
 const secTown=(la,lo)=>PLACES[nearest(la,-lo)][0];
@@ -501,10 +501,14 @@ async function napiSetup(m,db){const cs=(m&&m.counties)||[];
   NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=NAPI.off&&!(m&&m.fresh);NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
   NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
-  NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;await secSweep()}
+  NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;lblPaused(false);await secSweep()}
 // A 429 / 5xx pauses label lookups for a minute (napiBusy; NAPI.lw makes napiAge ask the view again after it); a tap
 // (quiet) decides that itself, after its one retry.
 const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};
+// A label tile refused with 429 (e.g. this network's daily label limit): one quiet line (#lblnote, NAPI.note) instead of
+// labels silently missing; cleared when a label tile answers again, or names go off (QA 2026-12-05, NA-lbl).
+const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';
+const lblPaused=on=>{if(NAPI.lp!==on){NAPI.lp=on;NAPI.note(on)}};
 async function napiGet(path,quiet){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
   try{const r=await fetch(napiRoot()+path,{cache:'no-store',credentials:'omit',...(ac?{signal:ac.signal}:{})});let b=null;try{b=await r.json()}catch(e){}
     if(b&&b.off===true){await napiOff();return {status:r.status,off:true}}
@@ -523,7 +527,7 @@ const secDead=v=>{if(v===undefined)return deadGet()===true;deadSet(v?true:[]);re
 const secDeadAdd=sec=>{const d=deadGet();if(typeof sec==='string'&&d!==true&&!d.includes(sec))deadSet(d.concat(sec))};
 const secDeadDel=sec=>{const d=deadGet();if(d!==true&&d.includes(sec))deadSet(d.filter(x=>x!==sec))};
 async function secClear(db){for(let i=0;i<2&&db;i++)try{await stx(db,'readwrite',s=>s.clear());return true}catch(e){}return false}
-async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;
+async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;lblPaused(false);
   secDead(!await secClear(NAPI.db));
   LBLN++;refreshLabels();NAPI.ui()}
 function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
@@ -584,6 +588,7 @@ function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NA
     if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}
     NAPI.lf++;
     napiGet('l/'+k).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
+      if(!NAPI.off&&a&&a.status===429)lblPaused(true);else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);
       if(!n||typeof n!=='object'||Array.isArray(n)){if(NAPI.l.get(k)===at)NAPI.l.set(k,at-NAPI_TTL+6e4);return}
       const t=Date.now();for(const p in n){const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})}napiBump()}).finally(()=>{NAPI.lf--;lblPump()})}}
 // ---- Saved map areas (NA5b) ----
@@ -1044,7 +1049,7 @@ async function start(){
   if(!DB)try{DB=await idb()}catch(e){}
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
-  NAPI.ui=drawSave;await napiSetup(MAN,DB);
+  NAPI.note=on=>{$('lblnote').textContent=on?LBL_PAUSED:''};NAPI.ui=drawSave;await napiSetup(MAN,DB);
   // Names API memory rules (once per page): answers expire after an hour (checked every minute), are dropped after 10 min in
   // the background, and names on / off is re-checked when the tab comes back and every 30 min (kill switch in an open tab).
   if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}
