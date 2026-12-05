@@ -420,6 +420,7 @@ jobs:
             partial|restored|restored-no-names|names-withheld)
               for s in $CSTAT; do
                 [ "$s" != "$STATUS" ] || continue
+                [ "$STATUS:$s" != "partial:none" ] || continue   # partial's own text already says it
                 case "$s" in
                   names-withheld) what="$what ALSO names-withheld: a names check failed (the owner-name removal list, or a county's own names check): no names file was published there (those parcels show Private)." ;;
                   restored) what="$what ALSO restored: some counties failed and were republished from their last good copy." ;;

@@ -4494,7 +4494,8 @@ def check_map_unblock_2():
     check(sw(["ok", "names-withheld", "restored", "restored"]) == "restored names-withheld"
           and sw(["names-withheld", "none", "ok"]) == "none names-withheld"
           and sw(["restored-no-names", "names-withheld", "restored", "none"]) == "none restored-no-names restored names-withheld"
-          and sw(["ok", "restored"]) == "" and sw(["ok", "ok"]) == "" and sw(["none", "none"]) == "",
+          and sw(["ok", "restored"]) == "" and sw(["ok", "ok"]) == "" and sw(["none", "none"]) == ""
+          and sw(["names-withheld", "brand-new"]) == "names-withheld brand-new",
           "map_data.statuses_word: distinct non-ok statuses worst first, only with two or more")
     src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
     check('emit_var("status_words", more)' in src and "partial_worst" not in src,
@@ -4527,6 +4528,34 @@ def check_map_unblock_2():
             os.environ["GITHUB_OUTPUT"] = gh
     check(r == "none" and go.read_text().splitlines() == ["none_why=unread"],
           f"map_data.fallback: a failed whole-set restore -> none with none_why=unread: {r} {go.read_text()!r}")
+    go.write_text("")
+    os.environ["GITHUB_OUTPUT"] = str(go)
+    try:
+        e404 = urllib.error.HTTPError(map_data.LIVE + "manifest.json", 404, "x", {}, None)
+        map_data.restore = lambda *a_, **k_: (_ for _ in ()).throw(e404)
+        with contextlib.redirect_stdout(io.StringIO()):
+            r = map_data.fallback(types.SimpleNamespace(last_good=map_data.LIVE), out, "", set(), False, Exception("x"))
+    finally:
+        map_data.restore = oldr
+        if gh is None:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        else:
+            os.environ["GITHUB_OUTPUT"] = gh
+    check(r == "none" and go.read_text() == "",
+          f"map_data.fallback: a 404 on the live manifest is no last good copy (no none_why): {go.read_text()!r}")
+    # A 404 on one file doesn't stop the live host for the run (only a hang / drop does).
+    oldg = map_data.get
+    try:
+        map_data.LIVE_STATE["down"] = False
+        map_data.get = lambda u, *a_, **k_: (_ for _ in ()).throw(urllib.error.HTTPError(u, 404, "x", {}, None))
+        try:
+            map_data.live_get(map_data.LIVE + "x")
+        except urllib.error.HTTPError:
+            pass
+        check(not map_data.LIVE_STATE["down"], "map_data.live_get: a 404 on one file doesn't stop the live host")
+    finally:
+        map_data.get = oldg
+        map_data.LIVE_STATE["down"] = False
 
 
 timed(check_map_unblock)
@@ -5444,6 +5473,7 @@ def check_workflow_bash():
              ("names-withheld", {"STATUS": "names-withheld"}, "fail-closed"), ("no-proof", {"STATUS": "no-proof"}, "re-run"),
              ("partial (MAP-UNBLOCK)", {"STATUS": "partial"}, "every other county was published"),
              ("partial + names withheld", {"STATUS": "partial", "CSTAT": "none names-withheld"}, "ALSO names-withheld"),
+             ("partial: no ALSO none", {"STATUS": "partial", "CSTAT": "none names-withheld"}, "!ALSO none"),
              ("restored + names withheld (MAP-UNBLOCK-2)", {"STATUS": "restored", "CSTAT": "restored names-withheld"},
               "ALSO names-withheld"),
              ("partial + restored-no-names + names withheld",
@@ -5465,7 +5495,9 @@ def check_workflow_bash():
             r = run_bash(bash, stub + script, e)   # the flags GitHub runs run: steps with
             return r, log.read_text(encoding="utf-8") if log.exists() else ""
         for (name, env, want), (r, got) in zip(cases, par_map(one, cases)):
-            if want == "close-or-ok":
+            if want.startswith("!"):
+                ok = r.returncode == 0 and "GH issue create" in got and want[1:].lower() not in got.lower()
+            elif want == "close-or-ok":
                 ok = r.returncode == 0 and "map data: ok" in r.stdout and "issue create" not in got
             else:
                 ok = r.returncode == 0 and "GH issue create" in got and want.lower() in got.lower()

@@ -1757,8 +1757,9 @@ def live_get(url):
         raise Fail("last good map data: the live host failed earlier this run; not asked again")
     try:
         return get(url, LIVE_TRIES, LIVE_TIMEOUT)
-    except Exception:
-        LIVE_STATE["down"] = True
+    except Exception as e:
+        if transient(e):   # the host hung / dropped us; a 404 on one file says nothing about the others
+            LIVE_STATE["down"] = True
         raise
 
 
@@ -2296,7 +2297,7 @@ def statuses_word(statuses):
     """Pure (MAP-UNBLOCK-2): the distinct non-ok county statuses, worst first, space-separated, when there are two or more
     ("" otherwise): the run's map_status is only the worst, so map-alert reads this to also name e.g. names-withheld next
     to a worse restored / partial. Words only: no county names, no counts."""
-    seen = sorted({s for s in statuses if s != "ok"}, key=lambda s: -RANK.get(s, 99))
+    seen = sorted({s for s in statuses if s != "ok"}, key=lambda s: -RANK.get(s, -1))   # an unknown word last
     return " ".join(seen) if len(seen) > 1 else ""
 
 
@@ -3219,7 +3220,11 @@ def fallback(a, out, key, names_fips, names_live, e):
         return status
     except Exception as e2:
         print(f"::warning::map data: couldn't restore the last good map data ({where(e2)}); publishing none")
-        emit_var("none_why", "unread")   # map-alert: "couldn't be read", not "there was no last good copy" (MAP-UNBLOCK-2)
+        # map-alert: "couldn't be read", not "there was no last good copy" (MAP-UNBLOCK-2); a 404 on the live manifest
+        # really is no copy.
+        missing = isinstance(e2, urllib.error.HTTPError) and e2.code == 404 and str(e2.url or "").endswith("manifest.json")
+        if not missing:
+            emit_var("none_why", "unread")
         shutil.rmtree(out, ignore_errors=True)
         return "none"
 
