@@ -979,7 +979,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     out_status = tmp / "status"
     os.environ["GITHUB_OUTPUT"] = str(out_status)
 
-    def v12(county, work):
+    def v12(county, work, *_):
         if v12_fail:
             raise OSError("fake network failure FAKE01")
         (work / "parcel.geojson").write_text("")
@@ -3341,14 +3341,13 @@ def check_mbc1_counties():
     north1 = {"085": "Oneida", "041": "Forest", "099": "Price", "003": "Ashland", "007": "Bayfield", "113": "Sawyer",
               "031": "Douglas"}   # Northern batch 1 (county-rollout Gate 2, Dec 4 2026): tiles only
     # North rest (statewide go-ahead Dec 5): the other 23 Northern-area counties' tiles + Wood, Juneau, Adams.
-    # Menominee, Calumet and Winnebago are held (map-data Gate 1: fix first). Tiles only.
     north2 = {"037": "Florence", "067": "Langlade", "069": "Lincoln", "075": "Marinette", "083": "Oconto",
               "119": "Taylor", "107": "Rusk", "129": "Washburn", "013": "Burnett", "095": "Polk", "005": "Barron",
               "019": "Clark", "017": "Chippewa", "073": "Marathon", "115": "Shawano", "109": "St. Croix",
               "093": "Pierce", "033": "Dunn", "035": "Eau Claire", "029": "Door", "141": "Wood", "057": "Juneau",
               "001": "Adams"}
-    # South (statewide go-ahead Dec 5, Gate 2): the remaining Southern-area counties' tiles (S1-S3 + Waukesha, Outagamie;
-    # Outagamie's own GDB holds only 087 rows, so it's safe before the Fox Cities prefix fix). Tiles only.
+    # South (statewide go-ahead Dec 5, Gate 2): the remaining Southern-area counties' tiles (S1-S3 + Waukesha, Outagamie).
+    # Tiles only.
     south = {"011": "Buffalo", "091": "Pepin", "121": "Trempealeau", "063": "La Crosse", "123": "Vernon",
              "023": "Crawford", "103": "Richland", "043": "Grant", "049": "Iowa", "065": "Lafayette",
              "097": "Portage", "137": "Waushara", "077": "Marquette", "135": "Waupaca", "047": "Green Lake",
@@ -3356,14 +3355,15 @@ def check_mbc1_counties():
              "061": "Kewaunee", "071": "Manitowoc", "117": "Sheboygan", "009": "Brown", "045": "Green", "105": "Rock",
              "127": "Walworth", "131": "Washington", "089": "Ozaukee", "101": "Racine", "133": "Waukesha",
              "087": "Outagamie"}
-    check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2 | south,
-          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 + North rest + South with their FIPS codes: "
-          f"{sorted(cos)}")
-    check(not {"078", "015", "139"} & set(cos),
-          "data/map-counties.json: Menominee, Calumet and Winnebago stay out until map-data's Gate 1 fixes land")
-    check(bl == list(pilot) + list(north1) + list(north2) + list(south) and nl == ["053", "081", "079", "025", "125", "051"],
+    # LAST3 (owner: whole state): Menominee (tribal land, TL1) and Calumet / Winnebago (Fox Cities prefixes, CROSS_PREFIX).
+    last3 = {"078": "Menominee", "015": "Calumet", "139": "Winnebago"}
+    check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2 | south | last3 and len(cos) == 72,
+          f"data/map-counties.json: all 72 counties (7 pilot + Northern batch 1 + North rest + South + LAST3) with their "
+          f"FIPS codes: {sorted(cos)}")
+    check(bl == list(pilot) + list(north1) + list(north2) + list(south) + list(last3)
+          and nl == ["053", "081", "079", "025", "125", "051"],
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 + North rest "
-          "+ South (tiles only), "
+          "+ South + LAST3 (tiles only), "
           "one matrix job each; names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
           "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
@@ -3473,7 +3473,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
     os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
     real = map_data.load_counties()
 
-    def v12(county, work):
+    def v12(county, work, *_):
         if county in fail:
             raise OSError("fake network failure 081A")
         (work / "parcel.geojson").write_text("")
@@ -3613,7 +3613,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
     real = map_data.load_counties()
 
-    def v12(county, work):
+    def v12(county, work, *_):
         if county in fail:
             raise OSError("fake network failure 081A")
         (work / "parcel.geojson").write_text("")
@@ -5756,7 +5756,8 @@ TL1_IN = [(44.396, -90.731, "Ho-Chunk Nation", "t"),          # Jackson, east of
           (46.893, -90.778, "Red Cliff", "r"),                # Bayfield
           (45.491, -88.989, "Sokaogon Chippewa (Mole Lake)", "r"),   # Forest
           (45.456, -88.650, "Forest County Potawatomi", "t"),  # Forest
-          (45.861, -91.338, "Lac Courte Oreilles", "r")]      # Sawyer
+          (45.861, -91.338, "Lac Courte Oreilles", "r"),      # Sawyer
+          (44.875, -88.632, "Menominee", "r")]                # Menominee: Keshena (LAST3)
 TL1_OUT = [(44.2947, -90.8515), (43.0747, -89.3842), (43.9847, -90.5040), (45.9172, -89.2443), (46.5925, -90.8838),
            (43.0389, -87.9065), (46.7867, -92.1005)]   # Black River Falls, Madison, Tomah, Eagle River, Ashland, Milwaukee, Superior
 TL1_NATIONS = {"Bad River", "Forest County Potawatomi", "Ho-Chunk Nation", "Lac Courte Oreilles", "Lac du Flambeau",
@@ -5811,6 +5812,18 @@ def check_tl1():
               f"TL1: parcel_list marks federal / exempt / TRIBAL parcels inside tribal land only ({[c for _, c in pl]}, {tally})")
         check([c for _, c in map_data.parcel_list(pf, None, [])] == [c for _, c, _ in feats],
               "TL1: parcel_list without boundaries keeps the tax-roll classes")
+    with tempfile.TemporaryDirectory() as tmp:   # LAST3: Menominee's TRIBAL placeholder parcels (federal class) at Keshena
+        pf = Path(tmp) / "parcel.geojsonl"
+        mf = [("078TRIBAL", "fed", sq(44.875, -88.632)), ("078TRIBAL", "fed", sq(44.95, -88.70)), ("078TRIBAL", None, sq(44.9, -88.6))]
+        pf.write_text("".join(json.dumps({"type": "Feature", "properties": {"pid": p, "cls": c}, "geometry": g}) + "\n"
+                              for p, c, g in mf), encoding="utf-8")
+        mt = {}
+        ml = map_data.parcel_list(pf, mt)
+        mg, _ = map_data.ownership_groups(ml, {"078TRIBAL": ["UNITED STATES"]}, set(), "078")
+        check([c for _, c in ml] == ["tribal"] * 3 and mt == {"Menominee": 3}
+              and not [m for m, _ in mg if m in (True, "public")] and all(map_data.public_key(*x, "078") is None for x in ml),
+              f"LAST3: Menominee's TRIBAL placeholder parcels are tribal land, in no public or owner merge group "
+              f"(no 'United States' shape or label): {[c for _, c in ml]} {mt}")
     names = {"053000000106": ["DOE JANE"], "053000000101": ["UNITED STATES"], "053000000102": ["HO CHUNK NATION"]}
     groups, st = map_data.ownership_groups(pl, names, set(), "053")
     pubs = [sorted(pl[i][0] for i in ix) for m, ix in groups if m == "public"]
@@ -5876,6 +5889,12 @@ t('federal land layer under the tap (USFS / USFWS): not tribal',!tribalLand(T,'f
 t('state / county / private / MFL inside: not tribal',['state','county','cfl',null,'mfl-open'].every(c=>!tribalLand(T,c,'053000000103',false)));
 t('water / right-of-way placeholder: not tribal',!tribalLand(T,'exempt','053WATER',false)&&!tribalLand(T,'exempt','053DEEDED ROW',false));
 t('outside every area: not tribal',!tribalLand(null,'fed','053000000101',false));
+{const M=tribalAt(44.875,-88.632);t('Menominee: the TRIBAL placeholder (federal or no class) is tribal land',M&&M.n==='Menominee'&&M.k==='r'
+  &&tribalLand(M,'fed','078TRIBAL',false)&&tribalLand(M,null,'078TRIBAL',false)&&tribalLand(M,'exempt','078TRIBAL',false));
+ const mc=tribalCard(M&&M.n).replace(/<[^>]*>/g,' '),mo=ownerHtml('078TRIBAL','fed',true).replace(/<[^>]*>/g,' ');
+ t('Menominee reads "Tribal land: Menominee", owner tribal, never United States / public ('+mc+' | '+mo+')',
+   mc.includes('Tribal land: Menominee')&&mo.includes('Tribal or trust land')&&!/United States|\bpublic\b|\bopen\b/i.test(mc+mo));
+ t('Menominee: no public label on the reservation',pubLabel('fed','053',-88.632,44.875)===null&&pubLabel('exempt','053',-88.632,44.875)===null)}
 t('TRIBALX is not a TRIBAL placeholder',!tribalLand(T,null,'078TRIBALX',false)&&!tribalLand(T,null,'078000TRIBAL',false));
 const strip=h=>h.replace(/<[^>]*>/g,' ');
 const c=tribalCard('Ho-Chunk Nation'),cs=strip(c);
@@ -5905,6 +5924,120 @@ console.log(JSON.stringify(r));""")
 
 
 timed(check_tl1)
+
+
+# Card LAST3 (owner: whole state): Menominee, Calumet and Winnebago join the build (tiles only). Fox Cities: Calumet's V12
+# file holds parcels with Outagamie's (087) and Winnebago's (139) STATEID prefix, Winnebago's some with 087 (map-data Gate 1,
+# Dec 4 2026). The page, the removals Lambda and plan() all treat the prefix as the parcel's county, so map_data builds such
+# rows with their prefix county (CROSS_PREFIX: that job also reads the host files, the host's job leaves them out), and a
+# removal entry naming the host county for one counts for the prefix county (entry_county).
+LAST3_EXTENTS = {"087": [-88.4254, 44.2076, -88.3426, 44.2445],   # 087 rows in the Calumet + Winnebago files (SCO V12 extent)
+                 "139": [-88.4043, 44.2076, -88.3632, 44.2295]}   # 139 rows in the Calumet file
+LAST3_MENOMINEE_IDS = 2227   # distinct STATEIDs in Menominee's V12 file (map-data Gate 1, Dec 4 2026; one TRIBAL placeholder)
+
+
+def check_last3():
+    md = map_data
+    cos, bl, nl = md.load_counties()
+    cp, cn = md.CROSS_PREFIX, md.CROSS_NAMES
+    check(cp == {"087": ("015", "139"), "139": ("015",)} and set(cn) == {"015", "087", "139"}
+          and all(cn[f] == cos[f]["name"].upper() and f in bl for f in cn)
+          and all(p not in hs and p in md.WI_FIPS for p, hs in cp.items()) and md.WI_FIPS == set(cos),
+          "LAST3: CROSS_PREFIX names the Fox Cities prefixes (087 in Calumet / Winnebago, 139 in Calumet), all built, "
+          "with names as in data/map-counties.json")
+    check(not set(nl) & set(cn), "LAST3: tiles only: no Fox Cities county has names yet (names via the names API later)")
+    rh = [("015", "015000100", "here"), ("015", "087000100", "moved"), ("015", "139000100", "moved"),
+          ("015", "", "here"), ("015", "015RD", "here"), ("015", "087ROW", "moved"), ("015", "053000100", "foreign"),
+          ("139", "087000100", "moved"), ("139", "015000100", "foreign"), ("087", "139000100", "foreign"),
+          ("087", "087000100", "here"), ("053", "087000100", "foreign"), ("053", "ABC", "here"), ("053", "998000", "here"), ("015", "078TRIBAL", "foreign")]
+    bad = [(f, s, w, md.row_home(s, f)) for f, s, w in rh if md.row_home(s, f) != w]
+    check(not bad, f"LAST3: row_home keeps a county's own prefix, moves the CROSS_PREFIX rows, fails other prefixes: {bad}")
+    ec = [("087000100", "Calumet", "OUTAGAMIE"), ("087000100", " winnebago ", "OUTAGAMIE"), ("139000100", "Calumet", "WINNEBAGO"),
+          ("087000100", "Outagamie", "OUTAGAMIE"), ("139000100", "Outagamie", "OUTAGAMIE"), ("015000100", "Outagamie", "OUTAGAMIE"),
+          ("015000100", "Calumet", "CALUMET"), ("053000100", "Calumet", "CALUMET"), ("", None, "")]
+    bad = [(i, c, w, md.entry_county(i, c)) for i, c, w in ec if md.entry_county(i, c) != w]
+    check(not bad, f"LAST3: entry_county moves only a cross-prefix parcel named under its host county: {bad}")
+    # plan(): every prefix county's build holds its rows (moved in from the host files).
+    out_rows = [("087000001", ["A"]), ("087000100", ["B"]), ("087000200", ["C"])]   # 087000100 / 200 came from Calumet / Winnebago
+    cal_rows = [("015000001", ["D"]), ("015000002", ["E"])]
+    win_rows = [("139000001", ["F"]), ("139000100", ["G"])]                         # 139000100 came from Calumet
+    def run(rows, county, entries):
+        supp = {"version": 1, "parcels": [{"id": i, "county": c} for i, c in entries], "pending_noise": []}
+        try:
+            names = md.plan(rows, county, supp, True)[0]
+            md.verify_names(md.names_bytes(names), rows, county, supp)
+            return sorted(names), sorted(md.hidden_ids(supp, county))
+        except md.ListFail as e:
+            return "ListFail", str(e)
+        except md.Fail as e:
+            return "Fail", str(e)
+    host_named = [("087000100", "Calumet"), ("087000200", "Winnebago"), ("139000100", "Calumet")]
+    prefix_named = [("087000100", "Outagamie"), ("087000200", "Outagamie"), ("139000100", "Winnebago")]
+    res = {(k, c): run(r, c, e) for k, e in (("host", host_named), ("prefix", prefix_named))
+           for c, r in (("Outagamie", out_rows), ("Calumet", cal_rows), ("Winnebago", win_rows))}
+    want = {"Outagamie": (["087000001"], ["087000100", "087000200"]), "Calumet": (["015000001", "015000002"], []),
+            "Winnebago": (["139000001"], ["139000100"])}
+    bad = {k: v for k, v in res.items() if v != want[k[1]]}
+    check(not bad, f"LAST3: a removal of a Fox Cities cross-prefix parcel, named under its prefix or its host county, hides "
+                   f"it in its prefix county's build and trips no county's plan(): {bad}")
+    lone = run(out_rows, "Outagamie", [("087009999", "Calumet")])
+    wrong = run(cal_rows, "Calumet", [("015000001", "Outagamie")])
+    check(lone[0] == "ListFail" and "matches no parcel" in lone[1] and wrong[0] == "ListFail" and "another county" in wrong[1]
+          and not re.search(r"\d{6}", lone[1] + wrong[1]),
+          f"LAST3: still fail closed: a cross-prefix entry that matches no parcel, a Calumet parcel named under Outagamie "
+          f"({lone[0]}, {wrong[0]})")
+    # v12_rows on fake converted V12 files: the host's own file leaves the moved rows out, the prefix county takes them.
+    def ft(sid, x=-88.38, y=44.22, cls="X3"):
+        return json.dumps({"type": "Feature", "properties": {"STATEID": sid, "OWNERNME1": "OWNER " + sid[-1:], "AUXCLASS": cls},
+                           "geometry": {"type": "Polygon", "coordinates": [[[x, y], [x + .001, y], [x + .001, y + .001], [x, y]]]}})
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        cal = t / "cal.geojsonl"
+        cal.write_text("\x1e" + "\n".join(ft(s) for s in ("015000001", "087000100", "139000100", "", "015RD")) + "\n",
+                       encoding="utf-8")
+        rows, cls = [], {}
+        with open(t / "p1.geojson", "w", encoding="utf-8") as o:
+            t1 = md.v12_rows(cal, o, "015", rows, cls)
+        p1 = [json.loads(x)["properties"].get("pid") for x in (t / "p1.geojson").read_text(encoding="utf-8").splitlines()]
+        rows2, cls2 = [("087000001", ["A"])], {}
+        with open(t / "p2.geojson", "w", encoding="utf-8") as o:
+            t2 = md.v12_rows(cal, o, "087", rows2, cls2, True)
+        p2 = [json.loads(x)["properties"].get("pid") for x in (t / "p2.geojson").read_text(encoding="utf-8").splitlines()]
+        check([r[0] for r in rows] == ["015000001", "", "015RD"] and p1 == ["015000001", None, "015RD"] and t1["moved"] == 2
+              and [r[0] for r in rows2] == ["087000001", "087000100"] and p2 == ["087000100"] and t2["added"] == 1
+              and t2["box"] and abs(t2["box"][0] + 88.38) < 1e-9 and cls2 == {"county": 1},
+              f"LAST3: v12_rows: Calumet's build leaves the 087 / 139 rows out, Outagamie's takes its 087 rows from the "
+              f"Calumet file ({[r[0] for r in rows]} {p1} {t1} | {[r[0] for r in rows2]} {p2} {t2})")
+        bad_f = t / "bad.geojsonl"
+        bad_f.write_text(ft("015000001") + "\n" + ft("053000777") + "\n", encoding="utf-8")
+        try:
+            with open(t / "p3.geojson", "w", encoding="utf-8") as o:
+                md.v12_rows(bad_f, o, "015", [], {})
+            msg = ""
+        except md.Fail as e:
+            msg = str(e)
+        check("another Wisconsin county's STATEID prefix" in msg and "053000777" not in msg and "CROSS_PREFIX" in msg,
+              f"LAST3: another county's prefix that no build picks up fails the county's build, quoting no ID ({msg!r})")
+    # The prefix county's tile box reaches over the parcels it takes from the host files (else the page never asks).
+    bad = [(p, cos[p]["bbox"]) for p, (w, s_, e, n) in LAST3_EXTENTS.items()
+           if not (cos[p]["bbox"][0] <= w and cos[p]["bbox"][1] <= s_ and e <= cos[p]["bbox"][2] and n <= cos[p]["bbox"][3])]
+    check(not bad, f"LAST3: Outagamie's / Winnebago's bbox covers their parcels in the Calumet / Winnebago files: {bad}")
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    v = src[src.index("def v12(county, work"):src.index("def basemap(")]
+    b = src[src.index("def build_county("):src.index("def build_parts(")]
+    check('v12(county, work, fips, cfg["bbox"])' in b and "for h in CROSS_PREFIX.get(fips, ())" in v
+          and "f\"STATEID LIKE '{fips}%'\"" in v and "v12_rows(hraw, out, fips, rows, classes, True, t)" in v
+          and "v12_rows(raw, out, fips, rows, classes)" in v
+          and src.count("entry_county(e") == 3 and 'e["county"].strip().upper()))' not in src,
+          "LAST3: build_county reads the host files for its prefix, and plan() / verify_names / hidden_ids all match "
+          "removal entries through entry_county")
+    # Menominee: its ids file floor (IDS_MIN) is under its distinct STATEIDs (mostly one TRIBAL placeholder).
+    mmin = md.ids_minimums().get("078")   # (check.py empties md.IDS_MIN for its few-parcel fixtures)
+    check(md.PARCEL_PROBES["078"][3] >= 50 and mmin and mmin < LAST3_MENOMINEE_IDS / 2,
+          f"LAST3: Menominee's ids minimum ({mmin}) is well under its ~{LAST3_MENOMINEE_IDS} distinct IDs")
+
+
+timed(check_last3)
 timed(check_workflow_bash)
 timed(check_e48_map_paths)
 

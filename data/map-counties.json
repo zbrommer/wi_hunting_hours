@@ -1,5 +1,5 @@
 {
-  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given; Door and Marinette give one reaching east to their Green Bay islands, which the ~100 m outline drops). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
+  "_doc": "Land map counties (card mbC1). counties: the phase's county list (FIPS, name as in data/wi-counties.json and the V12 links file; bbox = county extent + ~3 km, computed from data/wi-counties.json unless given; Door and Marinette give one reaching east to their Green Bay islands, which the ~100 m outline drops; Outagamie and Winnebago one reaching over their STATEID-prefix parcels in Calumet, which their builds hold, LAST3). build: the counties the live map build makes (one GitHub matrix job each, card mbC1b; S3 + CloudFront hosts their map data). names: NAMES_COUNTIES, the counties whose owner names may be published (NAMES_LIVE stays the global kill switch); a county joins after its names dry run passes and QA spot-checks it. tools/check.py checks this file.",
   "counties": [
     {"fips": "053", "name": "Jackson", "bbox": [-91.204, 44.0439, -90.2747, 44.624]},
     {"fips": "081", "name": "Monroe"},
@@ -69,12 +69,15 @@
     {"fips": "089", "name": "Ozaukee"},
     {"fips": "101", "name": "Racine"},
     {"fips": "133", "name": "Waukesha"},
-    {"fips": "087", "name": "Outagamie"}
+    {"fips": "087", "name": "Outagamie", "bbox": [-88.779, 44.2, -88.151, 44.618]},
+    {"fips": "078", "name": "Menominee"},
+    {"fips": "015", "name": "Calumet"},
+    {"fips": "139", "name": "Winnebago", "bbox": [-88.926, 43.866, -88.355, 44.271]}
   ],
   "build": ["053", "081", "079", "025", "059", "125", "051", "085", "041", "099", "003", "007", "113", "031",
             "037", "067", "069", "075", "083", "119", "107", "129", "013", "095", "005", "019", "017", "073", "115", "109", "093", "033", "035", "029", "141", "057", "001",
             "011", "091", "121", "063", "123", "023", "103", "043", "049", "065", "097", "137", "077", "135",
             "047", "021", "111", "027", "039", "055", "061", "071", "117", "009", "045", "105", "127", "131",
-            "089", "101", "133", "087"],
+            "089", "101", "133", "087", "078", "015", "139"],
   "names": ["053", "081", "079", "025", "125", "051"]
 }

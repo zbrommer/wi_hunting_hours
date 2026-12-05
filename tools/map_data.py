@@ -195,6 +195,9 @@ PARCEL_PROBES = {
     "101": (15, 42.719, -87.797, 215),     # Racine: Racine (~853)
     "133": (15, 43.009, -88.215, 165),     # Waukesha: Waukesha (~663)
     "087": (15, 44.265, -88.412, 230),     # Outagamie: Appleton (~923)
+    "078": (15, 44.875, -88.632, 50),      # Menominee: Keshena (~144; mostly one TRIBAL placeholder parcel)
+    "015": (15, 44.028, -88.16, 130),      # Calumet: Chilton (~528)
+    "139": (15, 44.028, -88.544, 220),     # Winnebago: Oshkosh (~884)
 }
 PARCEL_PROBE = PARCEL_PROBES["053"]
 # NA7a: a county's all-parcels ids file (the removals Lambda's index) must hold at least this many IDs, else the county
@@ -202,8 +205,9 @@ PARCEL_PROBE = PARCEL_PROBES["053"]
 # The check tile's minimum is a floor: the whole county has far more parcels than one town-center tile. NA7af: the minimum
 # also scales with the county: IDS_PER_KM2 IDs per km2 of its outline (ids_minimums(), set below load_counties), so a
 # county without a probe, or a big county whose probe minimum is low (Iron's 60), can't publish a fragment of an index.
-# Wisconsin's sparsest counties have several parcels per km2; check the floor against the V12 count of a county with
-# mostly tribal trust land (Menominee) when it's added.
+# Wisconsin's sparsest counties have several parcels per km2. Checked for Menominee (LAST3, mostly tribal trust land
+# under one TRIBAL placeholder ID): ~2,227 distinct IDs (V12, Dec 4 2026) against a minimum of ~941 (its km2), so it
+# needs no exception.
 IDS_PER_KM2 = 1.0
 IDS_MIN = {f: p[3] for f, p in PARCEL_PROBES.items()}
 
@@ -250,6 +254,39 @@ def owner(n1, n2):
     return [a] + ([b] if not no_name(b) else [])
 
 
+# Fox Cities (card LAST3, map-data Gate 1, Dec 4 2026): Calumet's V12 file holds parcels whose STATEID carries Outagamie's
+# (087: Appleton, Kaukauna) or Winnebago's (139: Menasha) prefix, and Winnebago's holds Appleton's 087 ones; no other
+# county's file has another county's prefix. Everything downstream treats the STATEID prefix as the parcel's county: the
+# page (nameOf, the removal mail's county, ownIn / OWNF), the removals Lambda (ids-<prefix>.json index, names shards by
+# FIPS, its county / prefix match), plan(), public_key, the names API shards. So those rows are built with their prefix
+# county, never the file's: its job also reads the host files (v12, only rows with its prefix), and the host's job leaves
+# them out (row_home). Then every prefix rule holds unchanged. Prefix FIPS -> the hosts whose V12 files hold such rows.
+# A prefix county's bbox (data/map-counties.json) must reach over those parcels (check.py), or the page never asks its
+# tiles there. Any other county's prefix in a file fails that county's build (row_home 'foreign'): handle it here first.
+CROSS_PREFIX = {"087": ("015", "139"), "139": ("015",)}
+CROSS_NAMES = {"015": "CALUMET", "087": "OUTAGAMIE", "139": "WINNEBAGO"}   # county names (upper case) of those FIPS
+WI_FIPS = {f"{i:03d}" for i in range(1, 142, 2)} | {"078"}   # Wisconsin's 72 county FIPS: odd 001-141 + Menominee 078
+
+
+def row_home(sid, fips):
+    """Pure: where a row of county fips's own V12 file is built. 'here' (its prefix, or no county prefix at all),
+    'moved' (another county's prefix that CROSS_PREFIX says that county's build picks up from this file) or 'foreign'
+    (another Wisconsin county's prefix nobody picks up: the county's build fails rather than mis-file it)."""
+    p = (sid or "")[:3]
+    if p == fips or p not in WI_FIPS:
+        return "here"
+    return "moved" if fips in CROSS_PREFIX.get(p, ()) else "foreign"
+
+
+def entry_county(sid, county):
+    """Pure: the county a removal-list entry is matched in (upper case). The entry's own county, except that a
+    cross-prefix parcel (CROSS_PREFIX) named under its host county ("087... in Calumet County", the county it's in on the
+    map) counts for its prefix county, whose build holds it (LAST3), so such an entry neither misses its parcel nor
+    trips "names another county" in every county."""
+    county, p = str(county or "").strip().upper(), str(sid or "").strip()[:3]
+    return CROSS_NAMES[p] if any(CROSS_NAMES.get(h) == county for h in CROSS_PREFIX.get(p, ())) else county
+
+
 def plan(rows, county, supp, names_live):
     """rows: (STATEID, owner list or None) per V12 row of one county. supp: the parsed removal list or None.
     Returns (names {STATEID: owner}, stats). Raises Fail (fail closed). Pure: no I/O, no printing."""
@@ -278,7 +315,7 @@ def plan(rows, county, supp, names_live):
             if not isinstance(e, dict) or not isinstance(e.get("id"), str) or not e["id"].strip() \
                     or not isinstance(e.get("county"), str):
                 raise ListFail("removal list: an entry is malformed")
-            entries.append((e["id"].strip(), e["county"].strip().upper()))
+            entries.append((e["id"].strip(), entry_county(e["id"], e["county"])))
         for p in supp.get("pending_noise", []):
             if not isinstance(p, dict) or not isinstance(p.get("county"), str):
                 raise ListFail("removal list: a pending decoy set is malformed")
@@ -331,7 +368,7 @@ def verify_names(b, rows, county, supp):
         if sid:
             by_id.setdefault(sid, []).append(own)
     hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", [])
-              if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
+              if isinstance(e, dict) and entry_county(e.get("id"), e.get("county")) == county}
     if supp.get("pending_noise"):
         raise Fail("names check: the removal list has pending decoy sets, but decoys are off (mb19)")
     for k, v in o.items():
@@ -539,7 +576,7 @@ def hidden_ids(supp, county):
     """Pure: STATEIDs the removal list hides in this county (removals and decoys alike)."""
     county = county.upper()
     return {str(e.get("id", "")).strip() for e in (supp or {}).get("parcels", [])
-            if isinstance(e, dict) and str(e.get("county", "")).strip().upper() == county}
+            if isinstance(e, dict) and entry_county(e.get("id"), e.get("county")) == county}
 
 
 def public_key(pid, cls, fips):
@@ -2236,16 +2273,16 @@ def v12_url(lines, county):
     return url
 
 
-def v12(county, work):
-    """Downloads the county's V12 parcels (never cached: the raw file has owner names) and returns
-    (rows for plan(), parcel tile file, as-of date). Owner names stay in memory and in the work dir only."""
-    url = v12_url(get(V12_LINKS)[0].decode("utf-8", "replace").splitlines(), county)
+def v12_gdb(url, work, tag, where_sql=None):
+    """Downloads one V12 GDB zip (never cached: the raw file has owner names) and converts it into work/<tag>.geojsonl
+    (only V12_FIELDS; where_sql limits the rows). Returns (that path, its as-of date)."""
     body, headers = get(url)
     lm = headers.get("Last-Modified")
     asof = email.utils.parsedate_to_datetime(lm).date().isoformat() if lm else dt.date.today().isoformat()
-    z = work / "v12.zip"
+    z = work / f"{tag}.zip"
     z.write_bytes(body)
-    gdb_dir = work / "v12"
+    del body
+    gdb_dir = work / tag
     with zipfile.ZipFile(z) as zf:
         for n in zf.namelist():
             if ".." in n or n.startswith("/"):
@@ -2254,12 +2291,22 @@ def v12(county, work):
     gdb = next((p for p in gdb_dir.rglob("*.gdb") if p.is_dir()), None)
     if not gdb:
         raise Fail("V12 zip: no .gdb folder")
-    raw = work / "v12.geojsonl"
+    raw = work / f"{tag}.geojsonl"
     run(["ogr2ogr", "-f", "GeoJSONSeq", "-t_srs", "EPSG:4326", "-lco", "COORDINATE_PRECISION=6", "-nlt", "CONVERT_TO_LINEAR",
-         "-dim", "XY", "-select", ",".join(V12_FIELDS), str(raw), str(gdb)], quiet=True)
-    rows, n, classes = [], 0, {}
-    parcel = work / "parcel.geojson"
-    with open(raw, encoding="utf-8") as src, open(parcel, "w", encoding="utf-8") as out:
+         "-dim", "XY", "-select", ",".join(V12_FIELDS), *(["-where", where_sql] if where_sql else []), str(raw), str(gdb)],
+         quiet=True)
+    return raw, asof
+
+
+def v12_rows(raw, out, fips, rows, classes, host=False, tally=None):
+    """Reads one converted V12 file (GeoJSONSeq lines) into rows (STATEID, owner list or None) for plan() and parcel
+    features into the open file out. Own file (host False): rows whose STATEID prefix another county's build picks up
+    (row_home 'moved', LAST3) are left out, and another county's prefix nobody picks up fails the build. A host file
+    (CROSS_PREFIX): only rows with this county's prefix. tally (a dict) gets the counts: rows, feats, moved (left to
+    their prefix county), added (taken from a host file) and box (the added features' [w, s, e, n]). Returns tally."""
+    t = {"rows": 0, "feats": 0, "moved": 0, "added": 0, "box": None} if tally is None else tally
+    foreign = 0
+    with open(raw, encoding="utf-8") as src:
         for line in src:
             line = line.strip().lstrip("\x1e")
             if not line:
@@ -2267,19 +2314,72 @@ def v12(county, work):
             ft = json.loads(line)
             p = ft.get("properties") or {}
             sid = str(p.get("STATEID") or "").strip()
+            if host:
+                if sid[:3] != fips:
+                    continue
+                t["added"] += 1
+            else:
+                home = row_home(sid, fips)
+                if home == "moved":
+                    t["moved"] += 1
+                    continue
+                if home == "foreign":
+                    foreign += 1
+                    continue
             rows.append((sid, owner(p.get("OWNERNME1"), p.get("OWNERNME2"))))
+            t["rows"] += 1
             if not ft.get("geometry"):
                 continue
+            if host:
+                xs, ys = [], []
+                for poly in polygons(ft["geometry"]):
+                    for ring in poly[:1]:
+                        xs += [q[0] for q in ring]
+                        ys += [q[1] for q in ring]
+                if xs:
+                    b = t["box"] or [min(xs), min(ys), max(xs), max(ys)]
+                    t["box"] = [min(b[0], min(xs)), min(b[1], min(ys)), max(b[2], max(xs)), max(b[3], max(ys))]
             props = {"pid": sid} if sid else {}
             cls = land_class(p.get("AUXCLASS"))
             if cls:
                 props["cls"] = cls
                 classes[cls] = classes.get(cls, 0) + 1
             out.write(json.dumps(feature("parcel", props, ft["geometry"]), separators=(",", ":")) + "\n")
-            n += 1
-    raw.unlink()
-    print(f"V12 parcels: {len(rows)} rows, {n} with geometry; land classes: "
+            t["feats"] += 1
+    if foreign:
+        raise Fail(f"V12 file: {foreign} rows carry another Wisconsin county's STATEID prefix that no build picks up "
+                   "(add the prefix to CROSS_PREFIX in tools/map_data.py first)")
+    return t
+
+
+def v12(county, work, fips=None, bbox=None):
+    """Downloads the county's V12 parcels and returns (rows for plan(), parcel tile file, as-of date). Owner names stay
+    in memory and in the work dir only. With fips, rows of this county's STATEID prefix in other counties' files
+    (CROSS_PREFIX, LAST3) are added from those files, and this file's rows of a prefix another build picks up are left
+    out; a bbox (the county's tile box) is checked to hold the added parcels."""
+    lines = get(V12_LINKS)[0].decode("utf-8", "replace").splitlines()
+    fips = fips or ""
+    raw, asof = v12_gdb(v12_url(lines, county), work, "v12")
+    rows, classes, t = [], {}, None
+    parcel = work / "parcel.geojson"
+    with open(parcel, "w", encoding="utf-8") as out:
+        t = v12_rows(raw, out, fips, rows, classes)
+        raw.unlink()
+        for h in CROSS_PREFIX.get(fips, ()):
+            hraw, hasof = v12_gdb(v12_url(lines, CROSS_NAMES[h]), work, f"v12-{h}", f"STATEID LIKE '{fips}%'")
+            v12_rows(hraw, out, fips, rows, classes, True, t)
+            hraw.unlink()
+            asof = min(asof, hasof)
+    print(f"V12 parcels: {len(rows)} rows, {t['feats']} with geometry; land classes: "
           + ", ".join(f"{k} {v}" for k, v in sorted(classes.items())))
+    if t["moved"] or t["added"]:
+        print(f"V12 cross-county prefixes: {t['added']} rows with this county's STATEID prefix added from the "
+              + (" and ".join(CROSS_NAMES[h].title() for h in CROSS_PREFIX.get(fips, ())) or "other counties'")
+              + f" V12 files; {t['moved']} rows of other counties' prefixes left to their builds")
+    b = t["box"]
+    if b and bbox and not (bbox[0] <= b[0] and bbox[1] <= b[1] and b[2] <= bbox[2] and b[3] <= bbox[3]):
+        print("::warning::map data: parcels added from another county's V12 file reach past this county's bbox "
+              "(data/map-counties.json): the map won't ask for them there; widen the bbox")
     return rows, parcel, asof
 
 
@@ -2545,7 +2645,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     this county (NAMES_LIVE and NAMES_COUNTIES)."""
     county, fips = cfg["name"].upper(), cfg["fips"]
     label = f" ({cfg['name']} County)" if multi else ""
-    rows, parcel, v12_asof = v12(county, work)
+    rows, parcel, v12_asof = v12(county, work, fips, cfg["bbox"])
     # With several counties, lines whose presence depends on the removal list (a county's dry-run PASS and ownership
     # lines) aren't printed here: finish() prints them for every county, or for none when the list had a problem, so no
     # county's log (each has its own in the matrix) stands out (mbC1b).
