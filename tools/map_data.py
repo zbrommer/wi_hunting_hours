@@ -1234,6 +1234,12 @@ def pm_tile(f, head, z, x, y, dirs=None):
 # at every zoom as before.
 LOW_MAX = 9
 LOW_OV_LAYERS = frozenset(x[0] for x in LAYERS)
+# The only tile properties a low-zoom land layer may carry: the ones LAYERS declares (field map + constants), plus the BCPL
+# piece number n (an allowlist, so a new owner-like field can't reach the statewide file unnoticed).
+LOW_KEYS = {}
+for _l in LAYERS:
+    LOW_KEYS.setdefault(_l[0], set()).update(_l[3], _l[4])
+LOW_KEYS["bcpl"].add("n")
 LOW_RE = re.compile(r"low-(base|ov)-[0-9a-f]{12}\.pmtiles")
 LOW_ROOT_MAX = 16384 - 127   # the root directory must sit in the first 16 KB (the PMTiles client's first read)
 
@@ -1316,7 +1322,7 @@ def _layer_name(layer):
 def _merge_layer(name, layers):
     """Pure: one MVT layer from several with the same name (the page's mergeLayer): features appended, their tags
     renumbered into the merged key / value tables; extent / version from the first."""
-    keys, ki, vals, vi, feats, rest = [], {}, [], {}, [], None
+    keys, ki, vals, vi, feats, rest, seen = [], {}, [], {}, [], None, set()
     for x in layers:
         fs, km, vm = _pbf(x), [], []
         for f, w, v in fs:
@@ -1348,7 +1354,10 @@ def _merge_layer(name, layers):
                     o += _pfe(2, 2, b"".join(_venc(n) for n in tags))
                 else:
                     o += _pfe(g, gw, z)
-            feats.append(bytes(o))
+            o = bytes(o)
+            if o not in seen:   # an identical feature from another county (DMU outlines aren't clipped) only once
+                seen.add(o)
+                feats.append(o)
     b = bytearray(_pfe(1, 2, name.encode("utf-8")))
     for ft in feats:
         b += _pfe(2, 2, ft)
@@ -1466,14 +1475,14 @@ def low_tiles(base_files, ov_files, maxz=LOW_MAX):
 
 
 def low_ok(ov):
-    """Pure: may this set of low-zoom land tiles be published? Only LOW_OV_LAYERS layers, no parcel ID / owner keys, no
-    tile above LOW_MAX."""
+    """Pure: may this set of low-zoom land tiles be published? Only LOW_OV_LAYERS layers, each with only the properties
+    LOW_KEYS allows (so never a parcel ID or owner field), no tile above LOW_MAX."""
     end = pm_tileid(LOW_MAX + 1, 0, 0)
     for t, b in ov.items():
         if t >= end:
             return False
         for n, ks in mvt_layer_keys(b).items():
-            if n not in LOW_OV_LAYERS or ks & {"pid", "p", "o", "c", "f", "g", "name1", "owner"}:
+            if n not in LOW_OV_LAYERS or not ks <= LOW_KEYS[n]:
                 return False
     return True
 

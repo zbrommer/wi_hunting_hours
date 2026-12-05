@@ -4837,7 +4837,10 @@ def check_sw_lowzoom():
         check(set(ov) == {z7} and k7 == {"dnr": {"name", "ease"}, "mfl": {"access"}}
               and len([1 for f, w, v in md._pbf(ov[z7]) if f == 3 for g, _, _ in md._pbf(v) if g == 2]) == 3,
               f"map_data.low_tiles: land tiles z7-9 merged across counties (features of both), never a parcel layer or z10+; got {k7}")
-        check(md.low_ok(ov) and not md.low_ok({z7: oA}) and not md.low_ok({T(10, 520, 740): oB})
+        dm = tile(layer("dmu", [(1, [0, 0])], ["unit"], ["70"]))
+        check([len([1 for g, _, _ in md._pbf(v) if g == 2]) for f, w, v in md._pbf(md.merge_mvt([dm, dm, oB])) if f == 3] == [1, 1, 1],
+              "map_data.merge_mvt: an identical feature from several counties (DMU isn't clipped) is kept once")
+        check(md.low_ok(ov) and not md.low_ok({z7: oA}) and not md.low_ok({z7: tile(layer("dnr", [(1, [0, 0])], ["owner_txt"], ["X"]))}) and not md.low_ok({T(10, 520, 740): oB})
               and not md.low_ok({z7: tile(layer("dnr", [(1, [0, 0])], ["pid"], ["053A"]))}),
               "map_data.low_ok: refuses a parcel layer, a parcel ID key or a tile above z9")
         ents = [{"fips": "053", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles", "bbox": bounds},
@@ -4903,8 +4906,8 @@ def check_sw_lowzoom():
     check(m75["after"] * 5 <= m75["before"] and m9["after"] < m9["before"] and m75["after"] <= 12,
           f"SW-Z: the low-zoom archives cut a z7.5 phone view's range reads at least 5x; got {m75} {m9}")
     # The page.
-    check("let LOWBAD=false;" in mp_src and "l.max<PZ" in mp_src and "lo=k!=='own'&&RANGE&&!LOWBAD?lowOf(MAN):null" in mp_src
-          and "if(lo&&z<=lo.max)try{" in mp_src and "LOWBAD=true}" in mp_src,
+    check("let LOWBAD=0,LOW_MS=6000;" in mp_src and "l.max<PZ" in mp_src and "lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null" in mp_src
+          and "if(lo&&z<=lo.max)try{let to;" in mp_src and "PACKS.has(c.base));" in mp_src and "LOWBAD=Date.now()}" in mp_src,
           "map page: base / land tiles up to low.max (< PZ, so never parcels) from the low-zoom archives while streaming; "
           "county files otherwise, and after a failed low read")
     if not node:
@@ -4913,8 +4916,8 @@ def check_sw_lowzoom():
     js = ("let map=null;const PZ=10;const DATA='https://x.test/map/data/';\n" + mp_src[a:b] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const L=n=>new Uint8Array([26,3,10,1,97+n]);   // a tile with one empty layer named a / b / c ...
-let asked=[],fail=false;
-globalThis.pmtiles={PMTiles:class{constructor(u){this.u=u}async getZxy(z){asked.push(this.u.split('?')[0].split('/').pop()+'@'+z);if(fail&&/low-/.test(this.u))throw new Error('net');return {data:(/low-/.test(this.u)?L(0):L(1)).buffer}}}};
+let asked=[],fail=false,hang=false;
+globalThis.pmtiles={PMTiles:class{constructor(u){this.u=u}async getZxy(z){asked.push(this.u.split('?')[0].split('/').pop()+'@'+z);if(fail&&/low-/.test(this.u))throw new Error('net');if(hang&&/low-/.test(this.u))return new Promise(()=>{});return {data:(/low-/.test(this.u)?L(0):L(1)).buffer}}}};
 MAN={fresh:true,low:{base:'low-base-aaaaaaaaaaaa.pmtiles',overlays:'low-ov-bbbbbbbbbbbb.pmtiles',max:9},
   files:{'low-base-aaaaaaaaaaaa.pmtiles':{sha256:'a'.repeat(64)},'low-ov-bbbbbbbbbbbb.pmtiles':{sha256:'b'.repeat(64)},
     b1:{sha256:'c'.repeat(64)},o1:{sha256:'d'.repeat(64)},b2:{sha256:'e'.repeat(64)},o2:{sha256:'f'.repeat(64)}},
@@ -4927,9 +4930,13 @@ const get=async(k,z)=>{const [x,y]=xy(z,44.5,-90.5);return (await wiTile({url:`w
   asked=[];await get('own',8);t('own never from low',!asked.some(a=>/low-/.test(a)));
   const keep=MAN.low;MAN.low={...keep,max:10};asked=[];await get('ov',10);t('low.max >= PZ refused (parcels only from county files)',asked.join()==='o1@10,o2@10');
   MAN.low=keep;RANGE=false;PACKS.set('o1',new pmtiles.PMTiles('o1'));asked=[];await get('ov',8);t('no streaming: saved county files',asked.join()==='o1@8');PACKS.clear();
-  RANGE=true;fail=true;asked=[];const d=await get('ov',8);t('failed low read: county files, then no more low reads',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@8,o1@8,o2@8'&&d.length>0&&LOWBAD);
-  asked=[];await get('base',8);t('LOWBAD sticks',asked.join()==='b1@8');
-  LOWBAD=false;fail=false;MAN.low=null;asked=[];await get('ov',8);t('no low entry: county files',asked.join()==='o1@8,o2@8');
+  RANGE=true;PACKS.set('b2',new pmtiles.PMTiles('b2'));asked=[];await get('base',8);t('a saved county base tile is read from the device',asked.join()==='b2@8');
+  asked=[];await get('ov',8);t('land still from low (a saved county holds only its own land)',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@8');PACKS.clear();
+  hang=true;LOW_MS=30;asked=[];await get('ov',8);t('slow low read: county files after LOW_MS',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@8,o1@8,o2@8'&&LOWBAD>0);hang=false;LOWBAD=0;
+  RANGE=true;fail=true;asked=[];const d=await get('ov',8);t('failed low read: county files, then no more low reads',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@8,o1@8,o2@8'&&d.length>0&&LOWBAD>0);
+  asked=[];await get('base',8);t('LOWBAD holds for a minute',asked.join()==='b1@8');
+  LOWBAD=Date.now()-61e3;asked=[];await get('base',8);t('low tried again after a minute',asked.join()==='low-base-aaaaaaaaaaaa.pmtiles@8,b1@8');
+  LOWBAD=0;fail=false;MAN.low=null;asked=[];await get('ov',8);t('no low entry: county files',asked.join()==='o1@8,o2@8');
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e+' '+e.stack])));""")
     with tempfile.TemporaryDirectory() as tmp:
