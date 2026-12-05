@@ -238,6 +238,61 @@ jobs:
         name: Names API off (counts only)
         run: python3 tools/names_publish.py --off
 
+  # Names served check (PR 85 review: fail closed; S67: reachable on cancel). With names live, after every map build
+  # (always(): also a run cancelled after the S3 publish, or a failed map job), the names API must provably serve the run
+  # that marked each county in the live manifest, built with this run's removal list (S66). It reads control.json (names
+  # role) and only this run's own outputs (names_marked / names_list_stale; never a CDN read: no output = no proof);
+  # anything it can't prove withdraws the names API (names_publish off: control off, names objects deleted except a
+  # newer run's staging, S68). A newer run's control is left alone. No concurrency group (a pending job in a group can
+  # be cancelled by a newer one). Counts only; red on withdrawn / failed; map-alert reports it.
+  names-served:
+    needs: map
+    if: ${{ always() && vars.NAMES_LIVE == 'true' && needs.map.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      served: ${{ steps.served.outputs.served || steps.gate.outputs.served }}
+      served_n: ${{ steps.served.outputs.served_n }}
+    permissions:
+      contents: read
+      id-token: write   # OIDC token for the names publish role (no environment:)
+    env:
+      NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
+      NAMES_API: ${{ vars.NAMES_API }}
+      NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+      STAGE_RESULT: ${{ needs.map.outputs.names_stage }}
+      FAILCLOSED: ${{ needs.map.outputs.names_failclosed }}
+      MARKED: ${{ needs.map.outputs.names_marked }}
+      LIST_STALE: ${{ needs.map.outputs.names_list_stale }}
+      SWITCH: ${{ needs.map.outputs.names_switch }}
+    steps:
+      - name: Names API configured?
+        id: gate
+        run: |
+          if [ -n "$NAMES_ROLE" ] && [ -n "$NAMES_BUCKET" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"
+          elif [ "$NAMES_API" = "configured" ]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "served=misconfigured" >> "$GITHUB_OUTPUT"
+            echo "::error::names API: the repo variable NAMES_API is 'configured' but the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets are empty: the names served check did NOT run"
+            exit 1
+          else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "served=unconfigured" >> "$GITHUB_OUTPUT"; echo "::notice::names API: not set up: no served check"; fi
+      - if: steps.gate.outputs.ready == 'true'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: steps.gate.outputs.ready == 'true'
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - if: steps.gate.outputs.ready == 'true'
+        name: Fail closed unless the names API serves this run's removal list (counts only)
+        id: served
+        run: python3 tools/mapdata_s3.py --check-served --names-live "${NAMES_LIVE:-false}"
+
   # The map data host is S3 + CloudFront (card mbC1b): map-data.yml's assemble job publishes every county there through
   # tools/mapdata_s3.py (continue-on-error, so the rest of the run still reports). This job only reports that publish:
   # it turns the run red if it failed, or if it didn't run although the map data host is set up (then nothing was
@@ -332,7 +387,7 @@ jobs:
   # The concurrency group keeps two runs' alerts from creating the issue twice (never cancel-in-progress).
   # A map build skipped because the push changed no map input (e48) skips this job: the issue is neither opened nor closed.
   map-alert:
-    needs: map
+    needs: [map, names-served]
     if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -363,8 +418,9 @@ jobs:
       NAPION: ${{ needs.map.outputs.names_api_on }}
       NAPIOFFCTL: ${{ needs.map.outputs.names_api_off_control }}
       NDROP: ${{ needs.map.outputs.names_drop }}
-      NSERVED: ${{ needs.map.outputs.names_served }}
-      NSERVEDN: ${{ needs.map.outputs.names_served_n }}
+      NAMESLIVE: ${{ vars.NAMES_LIVE }}
+      NSERVED: ${{ needs.names-served.outputs.served }}
+      NSERVEDN: ${{ needs.names-served.outputs.served_n }}
       NUNMARK: ${{ needs.map.outputs.names_unmarked }}
       NFAILCLOSED: ${{ needs.map.outputs.names_failclosed }}
       IDSGATE: ${{ needs.map.outputs.ids_gate }}
@@ -398,7 +454,12 @@ jobs:
           if [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
           # PR 85 review, fail closed: the names API never keeps serving an older removal list's names.
           case "$NSERVED" in
-            withdrawn) names="$names NAMES API WITHDRAWN (fail closed): the names API couldn't be shown to serve this run's removal list (the names stage or switch failed, or ${NSERVEDN:-0} marked county(ies) aren't served from the run that marked them), so it was switched off and every parcel reads Private. Re-run all jobs; a good run stages and switches names again." ;;
+            withdrawn) names="$names NAMES API WITHDRAWN (fail closed): the names API couldn't be shown to serve this run's removal list (the names stage or switch failed, no proof of the live manifest, a marker from an older removal list, or ${NSERVEDN:-0} county(ies) not served from the run that marked them), so it was switched off and every parcel reads Private. Re-run all jobs; a good run stages and switches names again." ;;
+            misconfigured) names="$names Names served check misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty, so nothing checked what the names API serves." ;;
+            "") # SF M4: names live and the switch ran (not skipped / misconfigured), but no served verdict: a silent failure
+              if [ "$NAMESLIVE" = "true" ] && [ "$NSWITCH" != "skipped" ] && [ "$NSWITCH" != "misconfigured" ]; then
+                names="$names NAMES SERVED CHECK GAVE NO RESULT: with names live, the names-served job didn't say whether the names API serves this run's removal list (failed before its check, or didn't run). Re-run the run now; if it fails again the owner switches names off (NAMES_LIVE false)."
+              fi ;;
             failed) names="$names NAMES API NOT WITHDRAWN: the names API couldn't be shown to serve this run's removal list and switching it off failed, so it may still serve names built with an older removal list. Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md." ;;
           esac
           if [ -n "$NUNMARK" ] && [ "$NUNMARK" != "0" ]; then names="$names Names API stage failed, fail closed: the pointer removed $NUNMARK county marker(s) and the switch from the live map manifest, so those parcels read Private."; fi
