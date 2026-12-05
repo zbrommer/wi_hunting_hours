@@ -350,7 +350,9 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
     must not let an older run flip live over a newer one). The write is conditional on the control it read (a flip in
     between makes it re-read and keep the newer tag); the last try is unconditional, so off always lands.
     keep_newer (the served-check withdraw, S68): objects under a run folder newer than run_tag stay (a newer run may be
-    staging; it isn't served while control is off, and its own flip or served check decides)."""
+    staging; it isn't served while control is off, and its own flip or served check decides), and control naming a newer
+    run is left alone: every write is conditional (no unconditional last try), and a newer control read before or after
+    a conflict returns "left" with nothing written or deleted."""
     def mine(keys):
         return [k for k in keys if not (keep_newer and newer(k, run_tag))]
     with tempfile.TemporaryDirectory() as tmp:
@@ -361,12 +363,15 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
             except Fail as e:
                 ctl = etag = None   # unreadable: still switch off; the tag comes from the newest run folder (below)
                 print(f"::warning::names API: control unreadable before the kill switch ({e}); using the newest run seen")
+            if keep_newer and ctl and RUN_RE.fullmatch(str(ctl.get("run"))) and run_key(ctl["run"]) > run_key(run_tag):
+                print("names API: control names a newer run: left to it (nothing switched off or deleted)")
+                return "left"
             tag = off_tag(bucket, run_tag, ctl, run)
             f = Path(tmp) / "control.json"
             f.write_bytes(control_bytes(False, tag, now_z(), []))
             # Conditional (If-Match the control just read, or If-None-Match when there was none) so a flip landing in
             # between can't be overwritten with an older tag; the last try is unconditional: off always wins.
-            last = attempt == OFF_TRIES - 1
+            last = attempt == OFF_TRIES - 1 and not keep_newer
             cond = [] if last else (["--if-match", etag] if etag else ["--if-none-match", "*"])
             r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
                      "--content-type", "application/json", "--cache-control", "no-store", *cond])
