@@ -5980,6 +5980,14 @@ def check_last3():
     bad = {k: v for k, v in res.items() if v != want[k[1]]}
     check(not bad, f"LAST3: a removal of a Fox Cities cross-prefix parcel, named under its prefix or its host county, hides "
                    f"it in its prefix county's build and trips no county's plan(): {bad}")
+    leak = {i: n for i, n in out_rows}   # a plan() that missed the host-county entries: verify_names must refuse it
+    try:
+        md.verify_names(md.names_bytes(leak), out_rows, "Outagamie",
+                        {"version": 1, "parcels": [{"id": i, "county": c} for i, c in host_named], "pending_noise": []})
+        leak_ok = False
+    except md.Fail:
+        leak_ok = True
+    check(leak_ok, "LAST3: verify_names refuses a names file showing a cross-prefix parcel removed under its host county")
     lone = run(out_rows, "Outagamie", [("087009999", "Calumet")])
     wrong = run(cal_rows, "Calumet", [("015000001", "Outagamie")])
     check(lone[0] == "ListFail" and "matches no parcel" in lone[1] and wrong[0] == "ListFail" and "another county" in wrong[1]
@@ -6028,10 +6036,13 @@ def check_last3():
     check('v12(county, work, fips, cfg["bbox"])' in b and "for h in CROSS_PREFIX.get(fips, ())" in v
           and "f\"STATEID LIKE '{fips}%'\"" in v and "v12_rows(hraw, out, fips, rows, classes, True, t)" in v
           and "v12_rows(raw, out, fips, rows, classes)" in v
-          and src.count("entry_county(e") == 3 and 'e["county"].strip().upper()))' not in src
+          and src.count("entry_county(e") == 2 and 'e["county"].strip().upper()))' not in src
+          and "entry_county" not in src[src.index("def verify_names("):src.index("def names_dry_run(")]
+          and "def v12(county, work, fips, bbox=None):" in src and "z.unlink(missing_ok=True)" in src
           and 'for f in cw.glob("v12*"):' in src and '"v12-{h}"' in v,
           "LAST3: build_county reads the host files for its prefix (deleted with the county's own V12 files), and "
-          "plan() / verify_names / hidden_ids all match removal entries through entry_county")
+          "plan() / hidden_ids match removal entries through entry_county (verify_names hides every listed ID of the "
+          "county by its own rule)")
     # Menominee: its ids file floor (IDS_MIN) is under its distinct STATEIDs (mostly one TRIBAL placeholder).
     mmin = md.ids_minimums().get("078")   # (check.py empties md.IDS_MIN for its few-parcel fixtures)
     check(md.PARCEL_PROBES["078"][3] >= 50 and mmin and mmin < LAST3_MENOMINEE_IDS / 2,

@@ -367,8 +367,10 @@ def verify_names(b, rows, county, supp):
     for sid, own in rows:
         if sid:
             by_id.setdefault(sid, []).append(own)
-    hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", [])
-              if isinstance(e, dict) and entry_county(e.get("id"), e.get("county")) == county}
+    # Every listed ID that is a parcel of this county is hidden here, whatever county the entry names (its own match,
+    # not plan()'s host-county mapping: plan() already refuses an entry naming another county unless it's a LAST3 host
+    # county name, so this is a superset, and a slip in that mapping can't pass both checks the same way).
+    hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", []) if isinstance(e, dict)} & set(by_id)
     if supp.get("pending_noise"):
         raise Fail("names check: the removal list has pending decoy sets, but decoys are off (mb19)")
     for k, v in o.items():
@@ -2295,6 +2297,8 @@ def v12_gdb(url, work, tag, where_sql=None):
     run(["ogr2ogr", "-f", "GeoJSONSeq", "-t_srs", "EPSG:4326", "-lco", "COORDINATE_PRECISION=6", "-nlt", "CONVERT_TO_LINEAR",
          "-dim", "XY", "-select", ",".join(V12_FIELDS), *(["-where", where_sql] if where_sql else []), str(raw), str(gdb)],
          quiet=True)
+    z.unlink(missing_ok=True)   # the raw owner data stays on disk only as long as it's needed
+    shutil.rmtree(gdb_dir, ignore_errors=True)
     return raw, asof
 
 
@@ -2352,30 +2356,37 @@ def v12_rows(raw, out, fips, rows, classes, host=False, tally=None):
     return t
 
 
-def v12(county, work, fips=None, bbox=None):
+def v12(county, work, fips, bbox=None):
     """Downloads the county's V12 parcels and returns (rows for plan(), parcel tile file, as-of date). Owner names stay
     in memory and in the work dir only. With fips, rows of this county's STATEID prefix in other counties' files
     (CROSS_PREFIX, LAST3) are added from those files, and this file's rows of a prefix another build picks up are left
     out; a bbox (the county's tile box) is checked to hold the added parcels."""
     lines = get(V12_LINKS)[0].decode("utf-8", "replace").splitlines()
-    fips = fips or ""
     raw, asof = v12_gdb(v12_url(lines, county), work, "v12")
     rows, classes, t = [], {}, None
     parcel = work / "parcel.geojson"
     with open(parcel, "w", encoding="utf-8") as out:
         t = v12_rows(raw, out, fips, rows, classes)
         raw.unlink()
+        own_ids, n_own = {sid for sid, _ in rows if sid}, len(rows)
         for h in CROSS_PREFIX.get(fips, ()):
-            hraw, hasof = v12_gdb(v12_url(lines, CROSS_NAMES[h]), work, f"v12-{h}", f"STATEID LIKE '{fips}%'")
-            v12_rows(hraw, out, fips, rows, classes, True, t)
+            try:
+                hraw, hasof = v12_gdb(v12_url(lines, CROSS_NAMES[h]), work, f"v12-{h}", f"STATEID LIKE '{fips}%'")
+                v12_rows(hraw, out, fips, rows, classes, True, t)
+            except Exception as e:   # named, so map-alert's log shows which file failed (then the county's build fails)
+                print(f"::warning::map data: the {CROSS_NAMES[h].title()} County V12 file (this county's STATEID-prefix "
+                      f"parcels in it, LAST3) couldn't be read ({where(e)})")
+                raise
             hraw.unlink()
             asof = min(asof, hasof)
+        t["shared"] = sum(1 for sid, _ in rows[n_own:] if sid in own_ids)
     print(f"V12 parcels: {len(rows)} rows, {t['feats']} with geometry; land classes: "
           + ", ".join(f"{k} {v}" for k, v in sorted(classes.items())))
     if t["moved"] or t["added"]:
         print(f"V12 cross-county prefixes: {t['added']} rows with this county's STATEID prefix added from the "
               + (" and ".join(CROSS_NAMES[h].title() for h in CROSS_PREFIX.get(fips, ())) or "other counties'")
-              + f" V12 files; {t['moved']} rows of other counties' prefixes left to their builds")
+              + f" V12 files ({t.get('shared', 0)} of them also in this county's own file); {t['moved']} rows of other "
+              "counties' prefixes left to their builds")
     b = t["box"]
     if b and bbox and not (bbox[0] <= b[0] and bbox[1] <= b[1] and b[2] <= bbox[2] and b[3] <= bbox[3]):
         print("::warning::map data: parcels added from another county's V12 file reach past this county's bbox "
