@@ -15,7 +15,8 @@ Format:
   areas: [nation, kind, [ring, ...]] per TIGER row with land in Wisconsin; nation = the short name in NATIONS, kind = "r"
          (reservation) or "t" (off-reservation trust land); a ring is a flat list of integers in 1e-5 degrees,
          [lon0, lat0, dlon1, dlat1, ...] (first point absolute, then deltas), closed (last point = first). Holes are
-         rings too: point-in-polygon is even-odd over all of an area's rings. Only rings whose inside point is in a
+         rings too: point-in-polygon is even-odd over all of an area's rings (FILL_HOLES reservations: outer rings
+         only). Only rings whose inside point is in a
          Wisconsin county (data/wi-counties.json) are kept, so Minnesota / Michigan parts of a nation's land are left out.
 """
 import hashlib, json, sys, zipfile
@@ -39,6 +40,13 @@ NATIONS = {
     "Lac Vieux Desert": "Lac Vieux Desert", "Fond du Lac": "Fond du Lac Band", "Mille Lacs": "Mille Lacs Band",
 }
 WI_BOX = (-92.95, 42.45, -86.7, 47.15)
+# Reservations whose whole outer boundary is tribal (card TL2, QA 2026-12-05 M2): Menominee County is the Menominee
+# Reservation, but TIGER cuts 335 holes (~10 km2, fee land around Keshena and the lakes) out of it, where a tap on a
+# federal trust parcel read "Federal land (tax roll)" / "United States". For these the holes are dropped (outer rings
+# only), so every spot inside the county-wide boundary is "inside the reservation"; the tax-roll class still decides
+# what is tribal land. Other reservations keep their holes (the page and the build ignore holes only for parcels whose
+# class already says trust land: federal, a TRIBAL placeholder or an ID without a county code).
+FILL_HOLES = {"Menominee"}
 
 
 def wi_counties():
@@ -78,6 +86,12 @@ def in_wi(x, y, counties):
     return any(b[0] <= x <= b[2] and b[1] <= y <= b[3] and in_rings(x, y, R) for R, b in counties)
 
 
+def outer_rings(rings):
+    """Pure: the rings of an area that no other ring of it holds (its outer boundaries: holes and islands in holes go)."""
+    pts = [label_point([q]) for q in rings]
+    return [q for i, q in enumerate(rings) if not any(j != i and in_rings(*pts[i], [r]) for j, r in enumerate(rings))]
+
+
 def encode(ring):
     q = [(round(x * Q), round(y * Q)) for x, y in ring]
     q = [p for k, p in enumerate(q) if k == 0 or p != q[k - 1]]
@@ -111,6 +125,8 @@ def main(zpath):
         nm = r["NAME"].strip()
         assert nm in NATIONS, f"no short name for {nm!r} ({r['NAMELSAD']}): add it to NATIONS"
         assert r["COMPTYP"] in ("R", "T"), f"{r['NAMELSAD']}: unexpected COMPTYP {r['COMPTYP']!r}"
+        if NATIONS[nm] in FILL_HOLES and r["COMPTYP"] == "R":
+            keep = outer_rings(keep)
         enc = []
         for q in keep:
             s = simplify(list(q), TOL)

@@ -305,7 +305,7 @@ def plan(rows, county, supp, names_live):
                 by_id[sid] = None   # rows of one ID disagree: show neither
         else:
             by_id[sid] = own
-    named = {k: v for k, v in by_id.items() if v}
+    named = {k: v for k, v in by_id.items() if v and not no_fips(k)}   # TL2: no name on an ID without a county code
     entries, pending = [], []
     if supp is not None:
         if not isinstance(supp, dict) or supp.get("version") != 1 or not isinstance(supp.get("parcels"), list) \
@@ -384,7 +384,8 @@ def verify_names(b, rows, county, supp):
             raise Fail("names check: a blank, redacted or unnormalized name")
         if any(own != v for own in by_id[k]):
             raise Fail("names check: a name that doesn't match every row of its parcel ID")
-    agree = {k for k, owns in by_id.items() if owns[0] and all(x == owns[0] for x in owns)}
+    # TL2: an ID without a county code (no_fips) is never named: the page shows no owner and offers no removal for it.
+    agree = {k for k, owns in by_id.items() if owns[0] and all(x == owns[0] for x in owns) and not no_fips(k)}
     if set(o) != agree - hidden:
         raise Fail("names check: the named parcels aren't exactly the agreeing named parcels minus removals")
     dups = {k for k, owns in by_id.items() if len(owns) > 1}
@@ -505,6 +506,23 @@ PUB_GRID_ERRORS = (ArithmeticError, LookupError, ValueError, TypeError)   # skip
 PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
 
 
+NO_FIPS = re.compile(r"\d{3}")
+
+
+def no_fips(pid):
+    """Pure (TL2, QA 2026-12-05 M1): an ID whose three-digit start isn't a Wisconsin county FIPS code (Menominee's "999"
+    forest parcel): not a county tax parcel number. Like a FIPS + letters placeholder it never merges by owner or class,
+    never gets a label, a names API entry or an ids index entry, and the page shows no owner and no removal link on it.
+    (Every real STATEID starts with three digits; the page's noFips is the same rule.)"""
+    pid = str(pid or "").strip()
+    return bool(NO_FIPS.match(pid)) and pid[:3] not in WI_FIPS
+
+
+def placeholder_id(pid):
+    """Pure: a placeholder ID: county FIPS + letters only (PLACEHOLDER) or no county FIPS code at all (no_fips)."""
+    return bool(PLACEHOLDER.fullmatch(pid or "")) or no_fips(pid)
+
+
 # Tribal land (card TL1, R&D 2026-12-05): trust land is held by the United States, so on the tax roll it's federal (X1) or
 # exempt (X4), and Menominee's is a TRIBAL placeholder ID. Merged as federal public land it drew and labelled "United States",
 # which reads as public land. parcel_list() gives such a parcel the class "tribal" (in PUBLIC_CLS, not in PUBLIC_MERGE): never
@@ -512,14 +530,22 @@ PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostr
 # federal / exempt class or a TRIBAL placeholder (not a water / right-of-way one), with its inside point (box center, else
 # pole) inside a reservation or off-reservation trust area of data/wi-tribal.json (tools/make_tribal.py). The boundary alone
 # never decides (it's statistical, not a parcel map); the page adds its own check (no federal land layer under the tap).
-TRIBAL_CLS = ("fed", "exempt")
+# TL2 (QA 2026-12-05): exempt (X4) parcels are churches, schools and town parks as often as trust land (Oneida: all 7
+# sampled exempt parcels), so exempt counts only in a wholly tribal reservation (TRIBAL_WHOLE: Menominee County is the
+# Menominee Reservation); elsewhere it stays an exempt parcel with the page's "inside the reservation" note. That applies
+# to Lac du Flambeau's exempt parcels too (R&D's spec doesn't say they're trust land). An ID without a county FIPS code
+# (no_fips: Menominee's "999" forest parcel) counts like a TRIBAL placeholder. Holes in a reservation are ignored for
+# these parcels (tribal_at outer=True): a federal parcel in a TIGER hole is trust land, not "United States" public land.
+TRIBAL_CLS = ("fed",)
+TRIBAL_WHOLE = {"Menominee"}
 TRIBAL_PID = re.compile(r"\d{3}\s*(?:[A-Z .&/'\u2019-]*[ .&/'\u2019-])?TRIBAL(?![A-Z])[A-Z .&/'\u2019-]*", re.I)
 TRIBAL_FILE = ROOT / "data" / "wi-tribal.json"
 _TRIBAL = {}
 
 
 def tribal_areas(path=None):
-    """[(nation, kind, rings [[(lon, lat)]], bbox)] from data/wi-tribal.json (cached). Raises Fail if it can't be read."""
+    """[(nation, kind, rings [[(lon, lat)]], bbox, outer rings)] from data/wi-tribal.json (cached; outer = the rings no
+    other ring of the area holds). Raises Fail if it can't be read."""
     path = Path(path or TRIBAL_FILE)
     if path not in _TRIBAL:
         try:
@@ -533,19 +559,47 @@ def tribal_areas(path=None):
                         r.append((x / 1e5, y / 1e5))
                     rings.append(r)
                 P = [q for r in rings for q in r]
-                out.append((str(n), k, rings, (min(q[0] for q in P), min(q[1] for q in P), max(q[0] for q in P), max(q[1] for q in P))))
+                outer = [r for i, r in enumerate(rings) if outer_ring(i, rings)]
+                out.append((str(n), k, rings, (min(q[0] for q in P), min(q[1] for q in P), max(q[0] for q in P), max(q[1] for q in P)),
+                            outer))
         except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
             raise Fail(f"tribal land boundaries unreadable ({type(e).__name__})")
         _TRIBAL[path] = out
     return _TRIBAL[path]
 
 
-def tribal_at(x, y, areas):
-    """Pure: the nation whose reservation / trust area holds (lon x, lat y) (even-odd over its rings), or ''."""
-    for n, _, rings, b in areas:
-        if b[0] <= x <= b[2] and b[1] <= y <= b[3] and sum(_in_ring(x, y, r) for r in rings) % 2:
-            return n
-    return ""
+def outer_ring(i, rings):
+    """Pure (TL2): is ring i an outer ring of its area (not a hole)? The page's rule exactly: of 3 sample vertices (at 0,
+    1/3 and 2/3 of the ring), fewer than 2 lie inside another ring (a hole touching its outer ring at a vertex still
+    counts as a hole)."""
+    Q = rings[i]
+    inside = 0
+    for t in range(3):
+        q = Q[(t * (len(Q) - 1)) // 3]
+        inside += any(j != i and _in_ring(q[0], q[1], S) for j, S in enumerate(rings))
+    return inside < 2
+
+
+def tribal_hit(x, y, areas):
+    """Pure (TL2): (nation, kind, hole) at (lon x, lat y), ranked like the page's tribalAt: an even-odd hit first (a
+    reservation over trust land), then a spot only inside an area's outer boundary (in a hole: hole True); None outside."""
+    best, rk = None, 0
+    for a in areas:
+        n, k, rings, b = a[0], a[1], a[2], a[3]
+        if not (b[0] <= x <= b[2] and b[1] <= y <= b[3]):
+            continue
+        c = sum(_in_ring(x, y, r) for r in rings) % 2
+        r = (4 if k == "r" else 3) if c else (2 if k == "r" else 1) if any(_in_ring(x, y, q) for q in a[4]) else 0
+        if r > rk:
+            best, rk = (n, k, not c), r
+    return best
+
+
+def tribal_at(x, y, areas, outer=False):
+    """Pure: the nation whose reservation / trust area holds (lon x, lat y) (even-odd over its rings), or ''. outer: inside
+    an area's outer boundary, holes ignored (TL2). Ranked like the page (tribal_hit)."""
+    h = tribal_hit(x, y, areas)
+    return h[0] if h and (outer or not h[2]) else ""
 
 
 def inside_point(geom):
@@ -561,12 +615,19 @@ def inside_point(geom):
 
 
 def tribal_nation(pid, cls, geom, areas):
-    """Pure (TL1): the nation if this parcel feature is tribal land (see TRIBAL_CLS), else ''."""
-    pid = pid or ""
-    if not (cls in TRIBAL_CLS or TRIBAL_PID.fullmatch(pid)) or open_pid(pid):
+    """Pure (TL1 / TL2): the nation if this parcel feature is tribal land, else '': inside an area's outer boundary and
+    federal class, a TRIBAL placeholder or an ID without a county FIPS code (any class), or exempt class in a wholly
+    tribal reservation (TRIBAL_WHOLE, kind r); never a water / right-of-way placeholder."""
+    pid = str(pid or "").strip()
+    if not (cls in TRIBAL_CLS or cls == "exempt" or TRIBAL_PID.fullmatch(pid) or no_fips(pid)) or open_pid(pid):
         return ""
     pt = inside_point(geom)
-    return tribal_at(pt[0], pt[1], areas) if pt else ""
+    h = tribal_hit(pt[0], pt[1], areas) if pt else None
+    if not h:
+        return ""
+    if cls == "exempt" and not (TRIBAL_PID.fullmatch(pid) or no_fips(pid)) and not (h[0] in TRIBAL_WHOLE and h[1] == "r"):
+        return ""   # exempt counts only inside a wholly tribal reservation (not its off-reservation trust land)
+    return h[0]
 
 
 def owner_key(own):
@@ -585,7 +646,7 @@ def public_key(pid, cls, fips):
     """Pure: the public merge key (class, county FIPS) of a parcel of a PUBLIC_MERGE class with a real (non-placeholder)
     ID of the built county fips (its STATEID prefix), else None (also with no fips). Built from the tax-roll class and the
     ID's prefix only (PL1)."""
-    if pid and fips and cls in PUBLIC_MERGE and not PLACEHOLDER.fullmatch(pid) and pid[:3] == fips:
+    if pid and fips and cls in PUBLIC_MERGE and not placeholder_id(pid) and pid[:3] == fips:
         return cls, fips
     return None
 
@@ -596,7 +657,7 @@ def merge_block(pid, cls, names, hidden):
     reveals nothing new). Parcels of a PUBLIC_MERGE class still merge, by class (public_key, PL1)."""
     if not pid or pid in hidden or not names.get(pid):
         return "private"
-    if PLACEHOLDER.fullmatch(pid):
+    if placeholder_id(pid):
         return "placeholder"
     if cls in PUBLIC_CLS:
         return "public"
@@ -667,7 +728,7 @@ def verify_ownership(groups, parcels, rows, county, supp, fips=None):
                 raise Fail("ownership check: a removed (or decoy) parcel is in a merge group")
             if not owns[0] or any(o != owns[0] for o in owns) or any(not x or REDACTED.search(x) for x in owns[0]):
                 raise Fail("ownership check: a parcel without one agreed, unredacted owner name is in a merge group")
-            if cls in PUBLIC_CLS or PLACEHOLDER.fullmatch(pid):
+            if cls in PUBLIC_CLS or placeholder_id(pid):
                 raise Fail("ownership check: a public or placeholder parcel is in a merge group")
             keys.add(owner_key(owns[0]))
         if len(keys) != 1:
@@ -1699,7 +1760,7 @@ def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
     for pid, c in parcels:
         if pid:
             cls.setdefault(pid, set()).add(c)
-    labelable = {k for k in expect if k in cls and not PLACEHOLDER.fullmatch(k) and not (cls[k] & PUBLIC_CLS)}
+    labelable = {k for k in expect if k in cls and not placeholder_id(k) and not (cls[k] & PUBLIC_CLS)}
     pairs, n_l = _shard_form(tiles, fips, expect.get, labelable, boxes)
     want = {(k, tkey(x, y)) for k in expect if k in boxes for x, y in box_tiles(boxes[k])}
     if pairs != want:
@@ -2733,17 +2794,24 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             r["shards"] = None
             say(f"::warning::map data:{label} no names API shards this build ({where(e)}); the names file is unaffected")
     # Every parcel ID (as in the tiles), names county or not (NA7a): says nothing about removals, needs no removal list.
-    r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
+    # An ID without a county FIPS code (TL2: Menominee's "999") isn't a tax parcel number: the page offers no removal
+    # for it, so it isn't in the removals index either.
+    r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid and not no_fips(sid)}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own
     # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
     b = plan(rows, county, None, False)[1]
+    nocode = len({sid for sid, _ in rows if sid and no_fips(sid)})
     del rows, names
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
           + ("" if multi else f", {b['named']} with an owner name"))
+    # TL2: IDs whose 3-digit start isn't a county code are placeholders (no name, no removal); count them so a county
+    # whose real STATEIDs lack the code would show up here (removal-free: from the raw IDs only).
+    print(f"parcel IDs without a county code (placeholders): {nocode}")
     tally = {}   # TL1: tax-roll counts only (no names, no removal list), so every county's log reads alike
     parcel_list(parcel, tally)
-    print(f"tribal land{label}: {sum(tally.values())} federal / exempt parcel features inside reservations or trust land, "
+    print(f"tribal land{label}: {sum(tally.values())} federal (exempt only in Menominee) / TRIBAL or no-county-code "
+          "placeholder parcel features inside reservations or trust land, "
           "never merged or labelled as public land" + (" (" + ", ".join(f"{n} {c}" for n, c in sorted(tally.items())) + ")"
                                                       if tally else ""))
     st = r["st"]

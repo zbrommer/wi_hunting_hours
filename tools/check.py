@@ -1184,9 +1184,11 @@ VENDOR = {
     "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
     "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
     "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
+    "glyphs/noto-medium/512-767.pbf": "985e56060887a8e774fdf62ec4619f26bd44d264fcb837d315023f87d768f8e2",
     "glyphs/noto-medium/8192-8447.pbf": "cc38e4956207f0edba1aaf749b61e8f6f1678ef1ad443d32ee285b21d0eb67aa",
     "glyphs/noto-regular/0-255.pbf": "62c6d49b15fa836eb6aa45e259c7ca6762f44b011b09e47776efbe4a6db1b397",
     "glyphs/noto-regular/256-511.pbf": "2eca7561f9f566bcacfda5dd04fb5880baec1328ec0f5484678289a13994de8a",
+    "glyphs/noto-regular/512-767.pbf": "6abc80badad0e823e228ab739515be257c8b33bc68bb077dd873030e9b2d143a",
     "glyphs/noto-regular/8192-8447.pbf": "8ea977a587352fe31b4159ffdbc9a40be79056f2472017c742ea1e4a931864b9",
     "maplibre-gl.css": "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732",
     "maplibre-gl.js": "a9c9e2aa36d4d5b63b131f27c1272f1a28883eeecc0eddd1e0dbfae4033bc7c9",
@@ -5807,11 +5809,78 @@ def check_tl1():
                               for p, c, g in feats), encoding="utf-8")
         tally = {}
         pl = map_data.parcel_list(pf, tally)
-        check([c for _, c in pl] == ["tribal", "tribal", "state", "tribal", "exempt", "fed", "fed", None, "tribal"]
-              and tally == {"Ho-Chunk Nation": 4},
-              f"TL1: parcel_list marks federal / exempt / TRIBAL parcels inside tribal land only ({[c for _, c in pl]}, {tally})")
+        check([c for _, c in pl] == ["tribal", "exempt", "state", "tribal", "exempt", "fed", "fed", None, "tribal"]
+              and tally == {"Ho-Chunk Nation": 3},
+              f"TL1 / TL2: parcel_list marks federal / TRIBAL parcels inside tribal land only, exempt only in a wholly "
+              f"tribal reservation ({[c for _, c in pl]}, {tally})")
         check([c for _, c in map_data.parcel_list(pf, None, [])] == [c for _, c, _ in feats],
               "TL1: parcel_list without boundaries keeps the tax-roll classes")
+    # TL2 (QA 2026-12-05): Menominee's "999" forest parcel (no county code, no class) and its exempt parcels are tribal
+    # land; the Keshena TIGER hole (M2) is filled, so a federal or exempt parcel there is too; a federal parcel in another
+    # reservation's hole (Lac Courte Oreilles) is tribal land, an exempt one there isn't; a "999" ID outside tribal land is
+    # a placeholder: never merged, no public key, not in the ids index; Oneida's exempt parcels stay exempt.
+    check(map_data.no_fips("999") and map_data.no_fips(" 999 ") and map_data.no_fips("998000") and not map_data.no_fips("078TRIBAL")
+          and not map_data.no_fips("053000000101") and not map_data.no_fips("FAKE01") and not map_data.no_fips("")
+          and map_data.placeholder_id("999") and map_data.placeholder_id("053WATER") and not map_data.placeholder_id("053000000101"),
+          "TL2: no_fips / placeholder_id: an ID whose 3-digit start isn't a Wisconsin county code is a placeholder")
+    TL2_HOLE = (45.86715, -91.40259)   # a hole in the Lac Courte Oreilles reservation (TIGER)
+    check(map_data.tribal_at(TL2_HOLE[1], TL2_HOLE[0], A) == "" and map_data.tribal_at(TL2_HOLE[1], TL2_HOLE[0], A, True) == "Lac Courte Oreilles"
+          and map_data.tribal_at(-88.6337, 44.8683, A) == "Menominee"
+          and [len(a[2]) for a in A if a[0] == "Menominee" and a[1] == "r"] == [1] and "Menominee" in make_tribal.FILL_HOLES,
+          "TL2: Menominee's reservation has no holes (Keshena hole tap is inside); other reservations keep theirs, "
+          "ignored only with outer=True")
+    with tempfile.TemporaryDirectory() as tmp:
+        pf = Path(tmp) / "parcel.geojsonl"
+        hl, ho = TL2_HOLE
+        tf = [("999", None, sq(45.014, -88.631, .01)), ("078000000201", "exempt", sq(44.95, -88.75)),
+              ("078000000202", "fed", sq(44.8683, -88.6337, .0002)), ("078000000203", None, sq(44.95, -88.74)),
+              ("113000000301", "fed", sq(hl, ho, .0002)), ("113000000302", "exempt", sq(hl, ho + .0004, .0001)),
+              ("009000000401", "exempt", sq(44.48943, -88.15115, .0002)), ("009000000402", "fed", sq(44.47869, -88.10153, .0002)),
+              ("999", "county", sq(43.0747, -89.3842)), ("998000", None, sq(43.08, -89.38))]
+        pf.write_text("".join(json.dumps({"type": "Feature", "properties": {"pid": p, "cls": c}, "geometry": g}) + "\n"
+                              for p, c, g in tf), encoding="utf-8")
+        tt = {}
+        tl = map_data.parcel_list(pf, tt)
+        tg, tst = map_data.ownership_groups(tl, {p: ["SOME OWNER"] for p, _, _ in tf}, set(), "078")
+        check([c for _, c in tl] == ["tribal", "tribal", "tribal", None, "tribal", "exempt", "exempt", "tribal", "county", None]
+              and tt == {"Menominee": 3, "Lac Courte Oreilles": 1, "Oneida Nation": 1},
+              f"TL2: '999' / exempt / Keshena-hole parcels in Menominee and a federal parcel in a reservation hole are tribal "
+              f"land; an exempt one in the hole and Oneida's exempt parcels aren't ({[c for _, c in tl]}, {tt})")
+        merged = {i for m, ix in tg if m is not False for i in ix}
+        check(not ({0, 8, 9} & merged) and map_data.public_key("999", "county", "999") is None
+              and map_data.merge_block("999", None, {"999": ["X"]}, set()) == "placeholder"
+              and map_data.merge_block("998000", None, {"998000": ["X"]}, set()) == "placeholder",
+              "TL2: an ID without a county code is never owner-merged or publicly merged")
+        try:
+            map_data.verify_ownership([(True, [8, 9])] + [(False, [i]) for i in range(8)], tl,
+                                      [("999", ["SOME OWNER"]), ("998000", ["SOME OWNER"])], "MENOMINEE", {"parcels": []}, "078")
+            v4 = False
+        except map_data.Fail:
+            v4 = True
+        check(v4, "TL2: verify_ownership refuses an ID without a county code in an owner merge group")
+    # Exempt counts only in Menominee's reservation, not its off-reservation trust land; the build ranks hits like the page.
+    mt_areas = [a for a in A if a[0] == "Menominee" and a[1] == "t"]
+    tp = map_data.inside_point({"type": "Polygon", "coordinates": [mt_areas[0][2][0]]}) if mt_areas else None
+    check(tp and map_data.tribal_hit(tp[0], tp[1], A)[:2] == ("Menominee", "t")
+          and map_data.tribal_nation("078000000999", "exempt", sq(tp[1], tp[0], .00001), A) == ""
+          and map_data.tribal_nation("078000000999", "fed", sq(tp[1], tp[0], .00001), A) == "Menominee",
+          "TL2: an exempt parcel on Menominee's off-reservation trust land isn't tribal land (a federal one is)")
+    # No owner name is ever planned or accepted for an ID without a county code (no removal is offered for it).
+    nrows = [("999", ["SOME OWNER"]), ("078000000201", ["A B"])]
+    nn, _ = map_data.plan(nrows, "Menominee", {"version": 1, "parcels": []}, True)
+    good = map_data.names_bytes(nn)
+    bad = map_data.names_bytes({"999": ["SOME OWNER"], "078000000201": ["A B"]})
+    try:
+        map_data.verify_names(bad, nrows, "Menominee", {"version": 1, "parcels": []})
+        vb = False
+    except map_data.Fail:
+        vb = True
+    check(set(nn) == {"078000000201"} and map_data.verify_names(good, nrows, "Menominee", {"version": 1, "parcels": []})["names"] == 1 and vb,
+          "TL2: plan() never names an ID without a county code and verify_names refuses a names file that does")
+    bsrc = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check('r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid and not no_fips(sid)}), "all"' in bsrc
+          and "labelable = {k for k in expect if k in cls and not placeholder_id(k)" in bsrc,
+          "TL2: the ids index and the names API labels leave out IDs without a county code")
     with tempfile.TemporaryDirectory() as tmp:   # LAST3: Menominee's TRIBAL placeholder parcels (federal class) at Keshena
         pf = Path(tmp) / "parcel.geojsonl"
         mf = [("078TRIBAL", "fed", sq(44.875, -88.632)), ("078TRIBAL", "fed", sq(44.95, -88.70)), ("078TRIBAL", None, sq(44.9, -88.6))]
@@ -5861,7 +5930,8 @@ def check_tl1():
     # Page wiring.
     _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
     check("trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0)" in _lh and "if(trl)L.unshift(tribalCard(ta.n));" in _lh
-          and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r')" in _lh
+          and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r'&&!ta.h)" in _lh
+          and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(!L.length&&parcel&&pk&&!trl&&!(pk==='nocode'&&publicOwner(cls)))" in _lh
           and _lh.index("if(trl)L.unshift") < _lh.index("if(!L.length&&parcel){const tr=")
           and "pub(q.c,q.f,x,y)" in mp_src and "function pubLabel(c,f,x,y){" in mp_src,
           "TL1: the tap panel puts the tribal land card first (no federal layer hit), the tribal owner line, the "
@@ -5883,7 +5953,22 @@ for(const [la,lo,n,k] of IN){const a=tribalAt(la,lo);t('tribalAt '+la+','+lo+' =
 for(const [la,lo] of OUT)t('tribalAt outside '+la+','+lo,tribalAt(la,lo)===null);
 const T={n:'Ho-Chunk Nation',k:'t'};
 t('fed inside, no federal layer: tribal',tribalLand(T,'fed','053000000101',false));
-t('exempt inside: tribal',tribalLand(T,'exempt','053000000102',false));
+t('exempt inside a reservation that is not wholly tribal: not tribal (TL2)',!tribalLand(T,'exempt','053000000102',false)
+  &&!tribalLand({n:'Oneida Nation',k:'r'},'exempt','009000000401',false));
+{const M=tribalAt(44.95,-88.75),K=tribalAt(44.8683,-88.6337),H=tribalAt(45.86715,-91.40259);
+ t('TL2 Menominee exempt and 999 (no class): tribal',M&&M.n==='Menominee'&&tribalLand(M,'exempt','078000000201',false)&&tribalLand(M,null,'999',false)&&tribalLand(M,'county','999',false));
+ t('TL2 Keshena hole filled: inside the reservation ('+JSON.stringify(K)+')',K&&K.n==='Menominee'&&K.k==='r'&&!K.h&&tribalLand(K,'fed','078000000202',false));
+ t('TL2 a hole in another reservation: h, federal tribal, exempt / private not ('+JSON.stringify(H)+')',H&&H.n==='Lac Courte Oreilles'&&H.k==='r'&&H.h===true
+   &&tribalLand(H,'fed','113000000301',false)&&!tribalLand(H,'exempt','113000000302',false)&&!tribalLand(H,null,'113000000303',false));
+ t('TL2 999 with a federal land layer: not tribal',!tribalLand(M,null,'999',true));
+ t('TL2 exempt on Menominee trust land (k t): not tribal',!tribalLand({n:'Menominee',k:'t'},'exempt','078000000201',false)&&tribalLand({n:'Menominee',k:'t'},'fed','078000000201',false));
+ {const hp=ownerHtml('999','county').replace(/<[^>]*>/g,' ');t('TL2 999 with a public class keeps the public owner ('+hp+')',hp.includes(publicOwner('county'))&&!hp.includes('No owner on file')&&!ownerHtml('999','county').includes('class="rm"'))}
+ t('TL2 no pubLabel for federal in a hole',pubLabel('fed','053',-91.40259,45.86715)===null)}
+t('TL2 pidKind nocode',pidKind('999')==='nocode'&&pidKind(' 999 ')==='nocode'&&pidKind('998000123')==='nocode'&&pidKind('078TRIBAL')===''&&pidKind('053000000101')===''&&pidKind('FAKE01')===''&&noFips('999')&&!noFips('078000'));
+{const h=ownerHtml('999',null),hs=h.replace(/<[^>]*>/g,' ');
+ t('TL2 999 outside tribal land: no owner, no removal link ('+hs+')',hs.includes('No owner on file')&&hs.includes('Parcel 999')&&!h.includes('class="rm"')&&!/Private|removal/i.test(hs));
+ const ht=ownerHtml('999',null,true);t('TL2 999 inside: tribal owner',ht.includes('Tribal or trust land')&&!ht.includes('class="rm"'))}
+{const e=resCard('Oneida Nation','exempt').replace(/<[^>]*>/g,' ');t('TL2 exempt reservation note ('+e+')',e.includes('Inside the Oneida Nation reservation')&&e.includes('Tax-exempt land')&&!e.includes('Private land')&&!/\bopen\b|\bpublic\b/i.test(e))}
 t('TRIBAL placeholder inside: tribal',tribalLand(T,null,'078TRIBAL',false)&&tribalLand(T,null,'078 TRIBAL LAND',false));
 t('federal land layer under the tap (USFS / USFWS): not tribal',!tribalLand(T,'fed','053000000101',true));
 t('state / county / private / MFL inside: not tribal',['state','county','cfl',null,'mfl-open'].every(c=>!tribalLand(T,c,'053000000103',false)));
@@ -6143,8 +6228,9 @@ def check_names6():
           "map_data.open_pid: BOG placeholders are water, private-road placeholders are land (like pidKind)")
     import shutil as _sh
     if pk and _sh.which("node"):
-        js = pk.group(0) + r"""
-const T=[["125O'BRIEN LAKE",'water'],["125O\u2019BRIEN LAKE",'water'],['125CRYSTAL CREEK','water'],['125BIG SPRING','water'],
+        js = mp_src[mp_src.index("const WI_FIPS="):mp_src.index("\n", mp_src.index("const noFips=")) + 1] + pk.group(0) + r"""
+const T=[['999','nocode'],['998000123','nocode'],['000123','nocode'],['142000','nocode'],['078000',''],['141000',''],
+ ["125O'BRIEN LAKE",'water'],["125O\u2019BRIEN LAKE",'water'],['125CRYSTAL CREEK','water'],['125BIG SPRING','water'],
  ['125ROUND FLOWAGE','water'],['125MUD POND','water'],['125NORTH CHANNEL','water'],['125GAP',''],["125O'BRIEN",''],
  ['125TOWN ROAD','row'],['125-001-0001',''],['053WATER','water'],['125PONDEROSA',''],['081SPRINGVILLE',''],['125TWIN SPRINGS','water'],
  ['113BOG','water'],['113CEDAR BOGS','water'],['113BOGUS',''],['067ROW PVT',''],['067PRIVATE ROAD',''],['067PVT RD',''],['067RROW',''],['067ROW','row']];
