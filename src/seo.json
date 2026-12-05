@@ -35,6 +35,14 @@
       "a": "Neither rule ends 30 minutes after sunset. Deer, bear, small game and fall turkey hours end 20 minutes after sunset. Waterfowl and spring turkey hours end at sunset. Both open 30 minutes before sunrise."
     },
     {
+      "q": "Where are the DNR shooting hours charts?",
+      "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. This page shows the times from those charts and adds your zone's minutes for you. It isn't an official DNR tool. For the official charts and zone map, see the DNR's hunting regulations."
+    },
+    {
+      "q": "Are shooting hours different for muzzleloader or the December antlerless hunts?",
+      "a": "No. Muzzleloader, the December antlerless-only hunts and archery all use the deer hours: 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
+    },
+    {
       "q": "What are the waterfowl shooting hours in Wisconsin?",
       "a": "30 minutes before sunrise to sunset, the same rule as spring turkey. Waterfowl hours open at the same time as deer hours and close 20 minutes earlier every day. Under \"Hunting for\" above, pick \"Waterfowl\" to see them for your zone."
     },

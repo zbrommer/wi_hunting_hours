@@ -310,8 +310,9 @@ check('class="btn mapzin" id="mapzin" hidden>Zoom in here<' in html and "$('mapz
       and "far=mz<8" in _mj and "mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true)" in _mj,
       "'Zoom in here' must show on line warnings below 8x and jump to 8x on the cross-hair")
 check("const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);" in _mj and "tol=mapTol()" in _mj.split("function mapResult(){")[1][:600]
-      and "kmTxt(zkm)" in _mj and "kmTxt(akm)" in _mj and "zd*78.8<tapKm" in html,
-      "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance")
+      and "miTxt(zkm)" in _mj and "miTxt(akm)" in _mj and "kmTxt" not in html and "You're within ${miTxt(km)}" in html
+      and not any(u in html for u in (" km`", "' km'", "+' m'")) and "zd*78.8<tapKm" in html,
+      "map tolerance must be max(0.3 km, 6 px x km/px / zoom), used by the tap answer and the saved spot, with the real distance in miles (card m30)")
 check(".minimap{" in html and "touch-action:pan-y" in html.split(".minimap{")[1][:400] and ".minimap.zoomed{touch-action:none" in html
       and "const ctrl=e.ctrlKey||e.metaKey,z=mapWheelZ(e.deltaY,e.deltaMode,ctrl,MA.on,mz)" in _mj and "{passive:false}" in _mj and "dblclick" not in _mj
       and "MP.pinch" in _mj and "if(MP.moved&&mz>1.01)" in _mj,
@@ -6248,7 +6249,7 @@ t('exempt inside a reservation that is not wholly tribal: not tribal (TL2)',!tri
 t('TL2 pidKind nocode',pidKind('999')==='nocode'&&pidKind(' 999 ')==='nocode'&&pidKind('998000123')==='nocode'&&pidKind('078TRIBAL')===''&&pidKind('053000000101')===''&&pidKind('FAKE01')===''&&noFips('999')&&!noFips('078000'));
 {const h=ownerHtml('999',null),hs=h.replace(/<[^>]*>/g,' ');
  t('TL2 999 outside tribal land: no owner, no removal link ('+hs+')',hs.includes('No owner on file')&&hs.includes('Parcel 999')&&!h.includes('class="rm"')&&!/Private|removal/i.test(hs));
- const ht=ownerHtml('999',null,true);t('TL2 999 inside: tribal owner',ht.includes('Tribal or trust land')&&!ht.includes('class="rm"'))}
+ const ht=ownerHtml('999',null,true);t('TL2 999 inside: tribal owner, no placeholder parcel line (QA Dec 5)',ht.includes('Tribal or trust land')&&!ht.includes('class="rm"')&&!ht.includes('Parcel 999')&&!ownerHtml('998000123','fed',true).includes('Parcel ')&&ownerHtml('078TRIBAL','fed',true).includes('Parcel 078TRIBAL'))}
 {const e=resCard('Oneida Nation','exempt').replace(/<[^>]*>/g,' ');t('TL2 exempt reservation note ('+e+')',e.includes('Inside the Oneida Nation reservation')&&e.includes('Tax-exempt land')&&!e.includes('Private land')&&!/\bopen\b|\bpublic\b/i.test(e))}
 t('TRIBAL placeholder inside: tribal',tribalLand(T,null,'078TRIBAL',false)&&tribalLand(T,null,'078 TRIBAL LAND',false));
 t('federal land layer under the tap (USFS / USFWS): not tribal',!tribalLand(T,'fed','053000000101',true));
