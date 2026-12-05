@@ -32,6 +32,8 @@ Fail closed, in this order:
    publishes nothing and fails, after the kill-switch deletes while names are off.
 5. The names API switch (manifest names_api, NA6) is written only while NAMES_API_CLIENT and NAMES_LIVE are true: carried
    over from the live manifest by the publish, set to this run by --point-names-api after the names stage (see below).
+   Since NA7bc owner names reach maps only through the names API: no names file is published, and a county's names API
+   marker (api: 1) is the client's per-county gate; every names-off path removes it with the switch.
 Logs: counts by file kind only (never the bucket, distribution, account, a file hash or AWS error text beyond its code).
 """
 import argparse, hashlib, json, os, re, subprocess, sys, tempfile, time
@@ -120,8 +122,8 @@ def wild(names):
 
 
 def scrub_manifest(m):
-    """Pure: (the manifest with every county's names / own set to null, its removals key dropped, the names API switch
-    names_api removed (top level and per county) and every ids file that
+    """Pure: (the manifest with every county's names / own set to null, its removals key and names API marker (api,
+    NA7bc) dropped, the names API switch names_api removed (top level and per county) and every ids file that
     isn't an all-parcels index (ids_kind "all") set to null, those files removed from files; the set of dropped file
     names). Used only while names aren't live. A names index (ids_kind "named", or a manifest from before ids_kind,
     which only ever had names indexes) left public without its names file would list who's hidden (mbC1b-2 review)."""
@@ -133,6 +135,7 @@ def scrub_manifest(m):
                 drop.add(c[k])
                 c[k] = None
         c.pop("removals", None)
+        c.pop("api", None)   # NA7bc: the client's per-county names gate goes with the names
         if c.get("ids") and c.get("ids_kind") != "all":
             drop.add(c["ids"])
             c["ids"] = None
@@ -239,7 +242,7 @@ def scrub_live(bucket, run, tmp, force, seen=None):
         return set()
     if seen is not None:
         seen |= drop   # what to delete even if the rewrite below fails (kill_fallback)
-        if has_api(old):
+        if has_marker(old):
             seen.add(API_LEFT)   # the switch stays on if the rewrite below fails (kill_fallback reports it)
     f.write_text(json.dumps(new, indent=1), encoding="utf-8")
     aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + "manifest.json", "--body", str(f),
@@ -285,6 +288,12 @@ def has_api(m):
     """Does a manifest carry the names API switch (top level or on a county)?"""
     return isinstance(m, dict) and ("names_api" in m or any(isinstance(c, dict) and "names_api" in c
                                                             for c in m.get("counties") or []))
+
+
+def has_marker(m):
+    """Does a manifest carry the switch or any county's names API marker (api, NA7bc)? Either left on S3 after a failed
+    kill-switch rewrite keeps names on for maps (kill_fallback reports it)."""
+    return has_api(m) or (isinstance(m, dict) and any(isinstance(c, dict) and "api" in c for c in m.get("counties") or []))
 
 
 def sensitive(n, names_live):
@@ -415,37 +424,40 @@ def kill_now(remote, data, bucket, dist_id, run, pause):
 
 
 # ---------- The names API switch in the manifest (card NA6) ----------
-# The map page asks the names API (/api/names/v1/) instead of the names files only while the manifest has the top-level
-# switch names_api = {"v": 1, "run": "<run tag>"}. Two writers, both only while the repo variable NAMES_API_CLIENT is
-# exactly "true" (unset = off; the owner sets it at cutover NA7) AND NAMES_LIVE is true AND a county keeps its names file
-# in that manifest AND every such county is served by the names API run it names (else the page would read "Private"
-# for a county whose names file is published, e.g. one restored from its last good copy, which isn't staged):
+# The map page shows owner names (from the names API, /api/names/v1/) only while the manifest has the top-level switch
+# names_api = {"v": 1, "run": "<run tag>"}, and only for counties with the names API marker (api: 1; NA7bc: no names
+# files any more, so without the switch maps show no names at all). Two writers, both only while the repo variable
+# NAMES_API_CLIENT is exactly "true" (unset = off) AND NAMES_LIVE is true AND a county in that manifest has the marker
+# (finish() sets it only for a county whose checked shards it handed to this run's staging):
 #   1. publish() carries the live manifest's switch over, unchanged, into this run's manifest (carry_api). This run's
 #      names aren't staged yet, and control still serves the run the live switch names. Without it every weekly publish
 #      would turn the switch off for the minutes until step 2, and a map opened then deletes its saved areas.
 #   2. point_names_api() (assemble job, after the names stage): sets {"v": 1, "run": <the staged run>} once this run
-#      staged a plan holding every county with names; removes it otherwise; leaves it after no stage.
+#      staged a plan holding a marked county, and drops the marker of every marked county the plan doesn't hold (it then
+#      reads "Private"); removes the switch when the plan holds none; leaves both after no stage.
 # Order: the switch names this run a minute or two BEFORE names-publish flips control to it. The page tolerates that
 # gap: lookups name no run (the Lambda answers from control's run, or off: true), and a saved area refreshed meanwhile
 # carries control's run and counts as confirmed for that open (NAPI.ok). Every names-off path drops the switch
 # (scrub_manifest, restore()'s names_api_strip, restore_county, guard()); with NAMES_LIVE off neither writer writes.
 def named_fips(m):
-    """The counties of manifest m that keep their names file."""
+    """The counties of manifest m with the names API marker (county api: 1, NA7bc; written by map_data.finish() only for a
+    county whose checked shards went to this run's staging). Names files are no longer published."""
     if not isinstance(m, dict):
         return set()
-    return {c.get("fips") for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")}
+    return {c.get("fips") for c in m.get("counties") or [] if map_data.county_api(c)}
 
 
 def names_on(client, names_live, m):
-    """The switch's standing conditions: NAMES_API_CLIENT and NAMES_LIVE true, and a county with its names file in m."""
+    """The switch's standing conditions: NAMES_API_CLIENT and NAMES_LIVE true, and a county with the names API marker."""
     return client is True and names_live is True and isinstance(m, dict) and bool(named_fips(m))
 
 
 def names_api_value(client, names_live, m, stage):
     """Pure: the top-level names_api manifest m should have after this run's names API stage. stage is None when this
     run staged nothing (then a valid switch m already has is kept: control still serves that run), else (run tag,
-    counties) of the staged plan. {"v": 1, "run": run tag} only when names_on() holds and the staged plan has every
-    county that keeps its names file in m; otherwise None (no switch)."""
+    counties) of the staged plan. {"v": 1, "run": run tag} only when names_on() holds and the staged plan has at least
+    one county with the marker in m (NA7bc: per county; a marked county the plan doesn't hold loses its marker in
+    point_names_api(), see strip_unstaged(), instead of turning the switch off for every county); otherwise None."""
     if not names_on(client, names_live, m):
         return None
     if stage is None:
@@ -453,15 +465,33 @@ def names_api_value(client, names_live, m, stage):
         return dict(cur) if map_data.names_api_ok(cur) else None
     tag, counties = stage
     val = {"v": 1, "run": tag}
-    return val if named_fips(m) <= set(counties) and map_data.names_api_ok(val) else None
+    return val if named_fips(m) & set(counties) and map_data.names_api_ok(val) else None
+
+
+def strip_unstaged(m, counties, gone=None):
+    """In place (NA7bc): drop the names API marker (api) of every county of m that the staged plan (counties) doesn't
+    hold; on the API path it would read "Private" anyway once control serves this run, and its marker would be a claim
+    the run doesn't back. Returns how many were dropped."""
+    n, keep = 0, set(counties or ())
+    for c in (m.get("counties") or []) if isinstance(m, dict) else []:
+        if isinstance(c, dict) and "api" in c and c.get("fips") not in keep:
+            c.pop("api")
+            c.pop("removals", None)
+            if c.get("own"):   # ownership lines only next to the marker (guard); point_names_api deletes the object
+                (m.get("files") or {}).pop(c["own"], None)
+                if gone is not None:
+                    gone.append(c["own"])
+                c["own"] = None
+            n += 1
+    return n
 
 
 def carry_api(client, names_live, local_m, live_m):
     """Pure: the switch publish() puts in this run's manifest (step 1 above): the live manifest's, when names_on()
-    holds for this run's manifest and every county with names in it had names in the live one too (the counties the
-    live switch's run serves); else None."""
-    if not names_on(client, names_live, local_m) or not isinstance(live_m, dict) \
-            or not named_fips(local_m) <= named_fips(live_m):
+    holds for this run's manifest; else None. NA7bc: a county newly marked here (not in the run the live switch's control
+    serves) is carried too: until names-publish flips control to this run the names API answers null there ("Private"),
+    which fails closed, while dropping the switch would take every county's names off and delete saved areas."""
+    if not names_on(client, names_live, local_m) or not isinstance(live_m, dict):
         return None
     cur = live_m.get("names_api")
     return dict(cur) if map_data.names_api_ok(cur) else None
@@ -528,7 +558,7 @@ def check_live_ids(bucket, run=_run, pause=time.sleep):
 
 
 def unstaged(m, counties):
-    """How many counties keep their names file in manifest m but aren't in `counties` (a names API run's or the live
+    """How many counties have the names API marker in manifest m but aren't in `counties` (a names API run's or the live
     manifest's named counties). On the API path such a county would read "Private" for parcels that have names."""
     return len(named_fips(m) - set(counties or ()))
 
@@ -537,13 +567,12 @@ def set_carry(data, names_live, api_client, remote, bucket, run, pause=time.slee
     """publish(), names live and map data this run: put carry_api()'s switch into data/manifest.json (or take a restored
     copy's out) before the folder is checked. The live manifest is read up to LIVE_TRIES times; if it still can't be
     read, this run's manifest goes out WITHOUT the switch (api_carry=failed, map-alert says so) instead of stopping
-    the publish (which would hold back removals). Dropping the switch never shows a name that shouldn't be: the page
-    then reads this run's names files, built and checked against this run's removal list like every names file (the
-    switch only chooses where names come from, never which). The cost is that maps delete their saved owner-name areas;
-    the pointer step sets the switch again once this run's names are staged. A switch that can't be carried because a
-    county with names wasn't named in the live manifest (its names aren't in the run control serves, so on the API path
-    it would read "Private") is dropped loudly too (api_carry_off=N). Returns those outputs; publish() writes them only
-    after the manifest is on S3 (a publish that stops changed nothing on the live switch)."""
+    the publish (which would hold back removals). Dropping the switch never shows a name that shouldn't be: maps then
+    show no owner names at all (NA7bc: there are no names files to fall back to) and delete their saved owner-name
+    areas, until the pointer step sets the switch again once this run's names are staged. A county newly marked here
+    (not in the live manifest) is carried too and reads "Private" until names-publish flips control to this run.
+    Returns those outputs; publish() writes them only after the manifest is on S3 (a publish that stops changed nothing
+    on the live switch)."""
     f = Path(data) / "manifest.json"
     m = json.loads(f.read_text(encoding="utf-8"))
     live, outs = None, {}
@@ -553,17 +582,14 @@ def set_carry(data, names_live, api_client, remote, bucket, run, pause=time.slee
                 live = read_live_retry(bucket, run, tmp, pause)[0]
             except Fail:
                 print(f"::warning::names API switch: the live manifest couldn't be read after {LIVE_TRIES} tries, so "
-                      "this run's manifest is published without it (maps use the names files and delete their saved "
+                      "this run's manifest is published without it (maps show no owner names and delete their saved "
                       "owner-name areas; the pointer step sets it again once this run's names are staged)")
                 outs["api_carry"] = "failed"
     val = carry_api(api_client, names_live, m, live)
-    if val is None and live is not None and map_data.names_api_ok(live.get("names_api")) \
-            and names_on(api_client, names_live, m):
+    if val is not None:
         n = unstaged(m, named_fips(live))
-        if n:
-            print(f"::warning::names API switch turned off: {n} county(ies) with names here weren't named in the live "
-                  "manifest (not in the names API run control serves); the pointer step turns it back on once staged")
-            outs["api_carry_off"] = n
+        if n:   # NA7bc: carried anyway (they read "Private" until names-publish flips control to this run)
+            print(f"names API switch: {n} county(ies) newly have names; they read Private until this run's names are live")
     if m.get("names_api") != val:
         m.pop("names_api", None)
         if val:
@@ -579,7 +605,7 @@ def drop_live_api(bucket, dist_id, run, pause=time.sleep):
     the live manifest (up to LIVE_TRIES times; the only read with the variable unset); rewritten without names_api (top
     level and per county, run= kept, If-Match) only if it has one. Never stops the publish: a failure is a warning and
     returns "failed" (output api_drop=failed, a map-alert line). A switch left on with names live exposes nothing the
-    names files don't: the variable only picks where the page asks. Returns "dropped", "none", "left" or "failed"."""
+    names API marker and staging don't already allow. Returns "dropped", "none", "left" or "failed"."""
     try:
         return _drop_live_api(bucket, dist_id, run, pause)
     except Fail as e:
@@ -668,10 +694,10 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
     control_gate()) must be live and serve this run or an older one: off or missing -> the switch goes off; a newer
     run -> left; unreadable -> red, nothing written. NAMES_LIVE (names_live) is re-checked in names_on(); a names-off
     that switched control before the nctl step shows up here as control off (one landing between that read and this
-    write isn't seen: the Lambda then answers off and that names-off run's publish scrubs the switch). A switch removed
-    because a county with names isn't in the staged plan is loud (api_off=N; map-alert "Names API switch turned off"):
-    keeping it on would make that county read "Private" once names-publish flips control to this run; one removed
-    because control is off or missing is reported too (api_off_control=1). Outputs are written only after the manifest
+    write isn't seen: the Lambda then answers off and that names-off run's publish scrubs the switch). NA7bc: a county
+    with the names API marker that isn't in the staged plan loses its marker (api_off=N, loud; it reads "Private" until
+    a run stages it) while the switch stays on for the others; a switch removed because control is off or missing is
+    reported (api_off_control=1). Outputs are written only after the manifest
     write went through; api_on=1 when the switch is on for this run (map-alert then skips the publish's carry lines).
     Returns "on", "off", "unchanged" or "left"."""
     rid = this_run()
@@ -684,6 +710,13 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
             return "left"
         val = names_api_value(client, names_live, m, (str(tag), list(counties)) if staged else None)
         had, outs = map_data.names_api_ok(m.get("names_api")), {}
+        new, gone = json.loads(json.dumps(m)), []
+        if staged:   # NA7bc: per county, a marked county this run didn't stage loses its marker (reads "Private")
+            n = strip_unstaged(new, counties, gone)
+            if n:
+                print(f"::warning::names API: {n} county(ies) marked for the names API weren't staged this run; their "
+                      "marker was removed, so their parcels read Private until a run stages them")
+                outs["api_off"] = n
         if val:
             gate = control_gate(control, str(tag) if staged else f"{rid}-999")
             if gate == "newer":
@@ -696,13 +729,6 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
                 val = None
                 if had:
                     outs["api_off_control"] = 1
-        elif staged and names_on(client, names_live, m) and had:
-            n = unstaged(m, counties)
-            if n:
-                print(f"::warning::names API switch turned off: {n} county(ies) with names weren't staged this run (on "
-                      "the API path they'd read \"Private\"); maps use the names files and delete their saved owner-name areas")
-                outs["api_off"] = n
-        new = json.loads(json.dumps(m))
         new.pop("names_api", None)
         if val:
             new["names_api"] = val
@@ -724,7 +750,12 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
                 return "left"
             raise Fail(f"couldn't write the manifest ({code.group(1) if code else 'no error code'})")
     emit_out(**outs, **({"api_on": 1} if val else {}))
-    invalidate({"invalidate": [URL + "manifest.json"]}, dist_id, run)
+    # NA7bc: an unmarked county's ownership file (owner-derived) never outlives its marker: deleted once the manifest
+    # no longer lists it, and invalidated with it. A failed delete is red (the next publish deletes it too).
+    left = delete_keys(bucket, gone, run) if gone else []
+    invalidate({"invalidate": [URL + "manifest.json"] + [URL + g for g in sorted(set(gone))]}, dist_id, run)
+    if left:
+        raise Fail(f"{len(left)} ownership file(s) of unstaged counties couldn't be deleted")
     print(f"names API switch: {'on, for this run' if val else 'off'} ({len(counties) if staged else 0} counties staged)")
     return "on" if val else "off"
 
