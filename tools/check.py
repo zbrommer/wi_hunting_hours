@@ -3451,16 +3451,23 @@ def check_mbc1_counties():
 def _check_cf_dup(jr, mr, nbj, nbm):
     """CF-DUP (QA SW-Z): GEOS refused to clip some shapes (OGC-invalid), and clip() tiled every one with a vertex in the
     county whole, so Juneau and Wood County Forest were in both counties' tiles and drew twice. Now the shapes are repaired
-    (ogr2ogr -makevalid) before the clip, and a shape that still can't be clipped is tiled whole only by the county
-    holding most of its vertices (owns)."""
+    (ogr2ogr -makevalid) before the clip, and a shape that still can't be clipped after a repair that ran is tiled whole
+    only by the county holding most of its vertices (owns); a failed repair or a closed area keeps it whole as before."""
     J, M = [-90.85, 44.3], [-90.62, 43.95]   # inside Jackson / inside Monroe
     mix = lambda nj, nm: {"type": "Polygon", "coordinates": [[[J[0] + i * 1e-3, J[1]] for i in range(nj)]
                                                             + [[M[0] + i * 1e-3, M[1]] for i in range(nm)] + [J]]}
     check(map_data.owns(mix(5, 2), jr, nbj) and not map_data.owns(mix(5, 2), mr, nbm)
           and map_data.owns(mix(2, 5), mr, nbm) and not map_data.owns(mix(2, 5), jr, nbj)
           and map_data.owns(mix(3, 4), jr, nbj) and map_data.owns(mix(3, 4), mr, nbm)   # 4 and 4 (the ring closes on J)
-          and not map_data.owns(None, jr, nbj),
+          and map_data.owns(None, jr, nbj),
           "map_data.owns: a shape that can't be clipped is tiled whole only by the county holding most of its vertices (a tie: both)")
+    # The even sample misses the one Jackson vertex (index 1, stride 2) of a shape otherwise outside every county: every
+    # vertex is counted, so Jackson keeps it; with no vertex in any county at all it's kept, never dropped everywhere.
+    far = [[-93.5 + i * 1e-5, 42.0] for i in range(2 * map_data.OWNS_SAMPLE + 2)]
+    big = {"type": "Polygon", "coordinates": [[far[0], J] + far[1:] + [far[0]]]}
+    check(map_data.owns(big, jr, nbj) and not map_data.owns(big, mr, nbm)
+          and map_data.owns({"type": "Polygon", "coordinates": [far + [far[0]]]}, jr, nbj),
+          "map_data.owns: a sample that finds no vertex in any county recounts every vertex; none anywhere = kept")
     feats = [map_data.feature("cfl", {"name": n}, g) for n, g in
              (("IN", {"type": "Polygon", "coordinates": [[J, [J[0] + .01, J[1]], [J[0], J[1] + .01], J]]}),
               ("JMOST", mix(5, 2)), ("MMOST", mix(2, 5)))]
@@ -3484,7 +3491,8 @@ def _check_cf_dup(jr, mr, nbj, nbm):
                 ft = json.loads(line)
                 check(set(ft["properties"]) == {"gid"}, "map_data.clip / make_valid: GDAL sees only the feature number")
                 # the shapes crossing the line are "invalid": GEOS gives no geometry unless they went through -makevalid
-                bad = ft["properties"]["gid"] > 0 and not src.name.startswith("valid-")
+                # ("still": the repair ran but GEOS still refuses them)
+                bad = ft["properties"]["gid"] > 0 and (not src.name.startswith("valid-") or valid_ok == "still")
                 out.append(json.dumps({"type": "Feature", "properties": ft["properties"], "geometry": None if bad else ft["geometry"]}))
             dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
         return run
@@ -3508,16 +3516,22 @@ def _check_cf_dup(jr, mr, nbj, nbm):
     check(names == ["IN", "JMOST", "MMOST"] and calls == ["makevalid", "clip"] and "couldn't" not in log
           and left == ["cfl-clipped.geojson", "cfl.raw"],
           f"map_data.clip: shapes are repaired (-makevalid) before the clip, so they clip normally: {names} {calls} {left}")
-    nj, lj, _ = clip(jr, nbj, False)
-    nm, lm, _ = clip(mr, nbm, False)
-    check(nj == ["IN", "JMOST"] and nm == ["IN", "MMOST"] and "couldn't repair the cfl shapes" in lj
+    nj, lj, _ = clip(jr, nbj, "still")
+    nm, lm, _ = clip(mr, nbm, "still")
+    check(nj == ["IN", "JMOST"] and nm == ["IN", "MMOST"] and "couldn't repair" not in lj
           and "1 cfl feature(s) inside the county couldn't be clipped; tiled whole" in lj
           and "1 cfl feature(s) crossing into the county couldn't be clipped; left to the neighbor" in lj and lj == lm,
-          f"map_data.clip: a shape GEOS can't clip is tiled whole by one county, never both (CF-DUP): Jackson {nj}, Monroe {nm}")
+          f"map_data.clip: a repaired shape GEOS still can't clip is tiled whole by one county, never both (CF-DUP): Jackson {nj}, Monroe {nm}")
+    # Jackson's repair fails while Monroe's works (Monroe clips MMOST to its own part): Jackson keeps every shape whole.
+    nf, lf, _ = clip(jr, nbj, False)
+    check(nf == ["IN", "JMOST", "MMOST"] and "couldn't repair the cfl shapes" in lf and "left to the neighbor" not in lf
+          and "2 cfl feature(s) inside the county couldn't be clipped; tiled whole" in lf,
+          f"map_data.clip: when this county's repair failed, a shape it can't clip is kept whole (duplicate beats missing land): {nf}")
     ne, le, fe = clip(jr, nbj, None)
-    check(ne == nj and "no polygons left" in le and "couldn't clip the cfl layer" not in le and fe == ["cfl-clipped.geojson", "cfl.raw"],
-          f"map_data.clip: a repair with no polygons left clips the shapes as they are (no empty file to GDAL, temp files gone): {ne} {fe}")
-    nc, lc, _ = clip(mr, nbm, False, "closed")
+    check(ne == nf and "no polygons left" in le and "shape repair: 3 of 3 cfl feature(s) had no polygon left" in le
+          and "couldn't clip the cfl layer" not in le and fe == ["cfl-clipped.geojson", "cfl.raw"],
+          f"map_data.clip: a repair with no polygons left (counted) clips the shapes as they are, kept whole; temp files gone: {ne} {fe}")
+    nc, lc, _ = clip(mr, nbm, "still", "closed")
     check(nc == ["IN", "JMOST", "MMOST"] and "2 closed feature(s) inside the county couldn't be clipped; tiled whole" in lc,
           f"map_data.clip: a closed area GEOS can't clip is always kept whole (a missing closed area is worse than extra hatch): {nc}")
 
