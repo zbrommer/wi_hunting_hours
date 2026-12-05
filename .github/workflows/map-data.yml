@@ -115,9 +115,6 @@ on:
       names_carry:
         description: NA6 - the S3 publish's carry of the switch - "failed" (live manifest unreadable, published without it) or "".
         value: ${{ jobs.assemble.outputs.names_carry }}
-      names_carry_off:
-        description: NA6 - how many counties with names the live manifest didn't name, so the publish dropped the switch ("" = none).
-        value: ${{ jobs.assemble.outputs.names_carry_off }}
       names_api_on:
         description: NA6 - "1" when the pointer left the switch on for this run ("" otherwise).
         value: ${{ jobs.assemble.outputs.names_api_on }}
@@ -337,7 +334,6 @@ jobs:
       names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
       names_api_off: ${{ steps.pointer.outputs.api_off }}
       names_carry: ${{ steps.s3.outputs.api_carry }}
-      names_carry_off: ${{ steps.s3.outputs.api_carry_off }}
       names_api_on: ${{ steps.pointer.outputs.api_on }}
       names_api_off_control: ${{ steps.pointer.outputs.api_off_control }}
       names_drop: ${{ steps.s3.outputs.api_drop }}

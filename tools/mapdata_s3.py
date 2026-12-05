@@ -466,7 +466,7 @@ def names_api_value(client, names_live, m, stage):
     return val if named_fips(m) & set(counties) and map_data.names_api_ok(val) else None
 
 
-def strip_unstaged(m, counties):
+def strip_unstaged(m, counties, gone=None):
     """In place (NA7bc): drop the names API marker (api) of every county of m that the staged plan (counties) doesn't
     hold; on the API path it would read "Private" anyway once control serves this run, and its marker would be a claim
     the run doesn't back. Returns how many were dropped."""
@@ -475,8 +475,10 @@ def strip_unstaged(m, counties):
         if isinstance(c, dict) and "api" in c and c.get("fips") not in keep:
             c.pop("api")
             c.pop("removals", None)
-            if c.get("own"):   # ownership lines only next to the marker (guard); the next publish deletes the object
+            if c.get("own"):   # ownership lines only next to the marker (guard); point_names_api deletes the object
                 (m.get("files") or {}).pop(c["own"], None)
+                if gone is not None:
+                    gone.append(c["own"])
                 c["own"] = None
             n += 1
     return n
@@ -682,9 +684,9 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
             return "left"
         val = names_api_value(client, names_live, m, (str(tag), list(counties)) if staged else None)
         had, outs = map_data.names_api_ok(m.get("names_api")), {}
-        new = json.loads(json.dumps(m))
+        new, gone = json.loads(json.dumps(m)), []
         if staged:   # NA7bc: per county, a marked county this run didn't stage loses its marker (reads "Private")
-            n = strip_unstaged(new, counties)
+            n = strip_unstaged(new, counties, gone)
             if n:
                 print(f"::warning::names API: {n} county(ies) marked for the names API weren't staged this run; their "
                       "marker was removed, so their parcels read Private until a run stages them")
@@ -722,7 +724,12 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
                 return "left"
             raise Fail(f"couldn't write the manifest ({code.group(1) if code else 'no error code'})")
     emit_out(**outs, **({"api_on": 1} if val else {}))
-    invalidate({"invalidate": [URL + "manifest.json"]}, dist_id, run)
+    # NA7bc: an unmarked county's ownership file (owner-derived) never outlives its marker: deleted once the manifest
+    # no longer lists it, and invalidated with it. A failed delete is red (the next publish deletes it too).
+    left = delete_keys(bucket, gone, run) if gone else []
+    invalidate({"invalidate": [URL + "manifest.json"] + [URL + g for g in sorted(set(gone))]}, dist_id, run)
+    if left:
+        raise Fail(f"{len(left)} ownership file(s) of unstaged counties couldn't be deleted")
     print(f"names API switch: {'on, for this run' if val else 'off'} ({len(counties) if staged else 0} counties staged)")
     return "on" if val else "off"
 

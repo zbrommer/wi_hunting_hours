@@ -655,7 +655,7 @@ async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,
 // (loadNames, which also deletes the saved copy and clears labels). Names API: a county or the whole path switched off
 // drops every answer and deletes the saved areas it covers; a new run needs a fresh refresh.
 // On the names API path no names file stays in IndexedDB (start(), after napiSetup).
-async function namesFilesDrop(){if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^names-/.test(k))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}}
+async function namesFilesDrop(){if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^names-/.test(k))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){napiLog('names-file-delete')}}
 async function recheckNames(){if(!MAN)return;const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
   let m=null,st='net';
   // net: the request or reading its body failed (network, timeout, abort); bad: the server's answer isn't a usable manifest.

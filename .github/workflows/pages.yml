@@ -357,7 +357,6 @@ jobs:
       NPOINT: ${{ needs.map.outputs.names_pointer }}
       NAPIOFF: ${{ needs.map.outputs.names_api_off }}
       NCARRY: ${{ needs.map.outputs.names_carry }}
-      NCARRYOFF: ${{ needs.map.outputs.names_carry_off }}
       NAPION: ${{ needs.map.outputs.names_api_on }}
       NAPIOFFCTL: ${{ needs.map.outputs.names_api_off_control }}
       NDROP: ${{ needs.map.outputs.names_drop }}
@@ -389,7 +388,6 @@ jobs:
           if [ -n "$NAPIOFF" ] && [ "$NAPIOFF" != "0" ]; then names="$names Names API: $NAPIOFF county(ies) marked for the names API weren't staged, so the pointer removed their marker and their parcels read Private (the other counties keep their names). See the map / assemble log for why those counties got no names API shards; the next run that stages them brings their names back."; fi
           if [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
           if [ "$NDROP" = "failed" ]; then names="$names Names API switch not removed: the names API client variable is unset but the live map manifest's names_api couldn't be removed (no map data this run). Maps keep asking the names API; the next run with map data drops it."; fi
-          if [ "$NAPION" != "1" ] && [ -n "$NCARRYOFF" ] && [ "$NCARRYOFF" != "0" ]; then names="$names Names API switch turned off: $NCARRYOFF county(ies) not staged in the run the names API serves (a county newly has names). The map publish dropped the switch; maps opened meanwhile deleted their saved owner-name areas. The pointer step turns it back on once this run's names are staged."; fi
           if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps show no owner names until it's back, and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \

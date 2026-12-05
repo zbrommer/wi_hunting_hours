@@ -2114,7 +2114,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 print(f"names API shards: {v['tiles']} tiles, {v['parcels']} named parcels, {v['labels']} label points")
         except Exception as e:
             r["shards"] = None
-            say(f"::warning::map data:{label} no names API shards this build ({where(e)}); the names file is unaffected")
+            say(f"::warning::map data:{label} no names API shards this build ({where(e)}); its parcels read Private this run")
     # Every parcel ID (as in the tiles), names county or not (NA7a): says nothing about removals, needs no removal list.
     r["ids"], r["ids_kind"] = sorted({sid for sid, _ in rows if sid}), "all"
     # Removal-free counts, printed the same way whatever the removal list says (with the matrix every county has its own

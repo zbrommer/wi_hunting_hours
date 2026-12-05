@@ -912,16 +912,11 @@ _REAL_HANDOVER = map_data.handover
 
 
 def _fake_handover(api, r, fips):
-    """Without a names API staging folder (api None: the tests that don't pass --names-api) every county whose names
-    passed verify_names is handed over; with one (NA4's run_na4) the real handover decides (its shards check)."""
-    if r.get("names_b") is None:
+    """The real handover (no staging folder -> no marker), recording the names each county handed to the staging. The
+    build helpers pass --names-api, as the assemble job always does."""
+    if not _REAL_HANDOVER(api, r, fips):
         return False
-    if isinstance(api, dict):
-        if not _REAL_HANDOVER(api, r, fips):
-            return False
-        _HANDED[fips] = api[fips][1]
-        return True
-    _HANDED[fips] = json.loads(r["names_b"].decode("utf-8"))
+    _HANDED[fips] = api[fips][1]
     return True
 
 
@@ -1050,7 +1045,8 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
                 "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
                 "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false",
-                "--counties", "053"]   # the one-county build (data/map-counties.json builds 7 since mbC1b-2)
+                "--counties", "053",   # the one-county build (data/map-counties.json builds 7 since mbC1b-2)
+                "--names-api", str(tmp / "napi")]   # as the assemble job: handover() needs a staging folder (NA7bc)
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
@@ -1065,7 +1061,8 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     files = sorted(p.name for p in out.iterdir()) if out.exists() else []
     man = json.loads((out / "manifest.json").read_text()) if out.exists() else {}
     check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO", log.getvalue()), "map_data.main: the log must not quote IDs or names")
-    return out_status.read_text().strip(), files, man, out
+    return "\n".join(ln for ln in out_status.read_text().strip().splitlines() if not ln.startswith("names_missing=")), \
+        files, man, out
 
 
 _site = _fake_site("K1")
@@ -1393,7 +1390,7 @@ check("Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}" in mp_src
 check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
       and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src,
       "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
-check("names-" not in mp_src.replace("/^names-/.test(k)", "") and "if(!c.names||!m.files[c.names]){if(db)" in mp_src
+check("names-" not in mp_src.replace("/^names-/.test(k)", "").replace("'names-file-delete'", "") and "if(!c.names||!m.files[c.names]){if(db)" in mp_src
       and "NAME_DAYS=30" in mp_src and "if(!NAMES_FILES||!(window.crypto&&crypto.subtle))return;" in mp_src,
       "map page: the names file is loaded only when the manifest lists one (else any saved copy is deleted), only with a "
       "sha256 check, and names older than 30 days aren't shown")
@@ -3339,7 +3336,8 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
     argv = sys.argv
     sys.argv = ["map_data.py", "--out", str(tmp / "out"), "--cache", str(tmp / "c"), "--work", str(tmp / "w"),
                 "--suppressions", str(sp), "--removals-key", "K1", "--names-live", "true" if live else "false",
-                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false"]
+                "--protomaps-build", "20261201", "--simulate", simulate, "--names-dry-run", "true" if dry else "false",
+                "--names-api", str(tmp / "napi")]
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
@@ -3357,7 +3355,10 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
     check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|081A|MONROE M", lg), "map_data.main (mbC1): the log must not quote IDs or names")
     check(not re.search(r"in this county", lg), "map_data.main (mbC1): with several counties no per-county removal count is printed")
     by = {c["fips"]: c for c in man.get("counties", [])}
-    return (tmp / "status").read_text().strip().splitlines(), files, man, out, by, lg
+    # The names API staging folder is passed only so handover() can mark counties (NA7bc); its names_missing output is
+    # NA4's business (run_na4), not these tests'.
+    return [ln for ln in (tmp / "status").read_text().strip().splitlines() if not ln.startswith("names_missing=")], \
+        files, man, out, by, lg
 
 
 def check_mbc1_pipeline():
@@ -3483,6 +3484,9 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     if supp is not None:
         sp.write_text(json.dumps(supp))
     argv = sys.argv
+    own_api = "--names-api" in args
+    if ("--assemble" in args or one_job) and not own_api:   # as the assemble job (NA7bc: handover needs it)
+        args = [*args, "--names-api", str(tmp / "napi")]
     sys.argv = ["map_data.py", "--cache", str(tmp / "c"), "--work", str(tmp / "w"), "--suppressions", str(sp),
                 "--removals-key", key, "--names-live", "true" if live else "false", "--protomaps-build", "20261201", *args]
     log = io.StringIO()
@@ -3504,7 +3508,8 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     check(one_job or len(build) == 1 or not re.search(r"in this county", lg),   # one county: its count is the total
           "map_data.main (mbC1b): no per-county removal count is printed")
     st = tmp / "status"
-    return (st.read_text().strip().splitlines() if st.exists() else []), lg
+    lines = st.read_text().strip().splitlines() if st.exists() else []
+    return [ln for ln in lines if own_api or not ln.startswith("names_missing=")], lg
 
 
 def _mbc1b(supp, live=True, site=None, names=("053", "081"), fail=(), keys=("K1", "K1"), drop=(), extra=(), dry=False,
@@ -5001,7 +5006,7 @@ def check_h5_cutover():
     """H5 DNS cutover: the privacy page names the real host (CloudFront, request logs off), not GitHub Pages,
     and sw.js drops the copies cached from GitHub Pages (CACHE wi-v5+)."""
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check("GitHub Pages" not in pv and "Amazon CloudFront" in pv and "We don’t turn on request logs" in pv
+    check("GitHub Pages" not in pv and "Amazon CloudFront" in pv and "We don’t turn on request or firewall logs" in pv
           and "send no analytics" in pv and "load no third-party fonts" in pv,
           "privacy.html: hosted by Amazon CloudFront with request logs off (no GitHub Pages wording); apps send no analytics")
     cv = re.search(r"const CACHE = 'wi-v(\d+)'", (ROOT / "src" / "sw.js").read_text(encoding="utf-8"))
@@ -5737,6 +5742,37 @@ def check_na4():
     labels = [(P(1), -90.8695, 44.3355, 40.0), (P(2), edge - 0.0002, 44.3355, 12.0), (P(3), -90.8655, 44.3345, 30.0)]
     tiles = map_data.name_shards(names, boxes, labels, "053")
     allp = {p for t in tiles.values() for p in t["t"]}
+    # NA7bc: handover() hands a county to the names API staging (and so gives it the manifest marker) only with a
+    # staging dict, names that passed verify_names, and this county's shards in the contract's form that pass check_shards.
+    hn = {P(1): ["TEST ONE"]}
+    hb = json.dumps(hn).encode()
+    ht = map_data.name_shards(hn, {P(1): boxes[P(1)]}, [], "053")
+    hd = Path(_tf.mkdtemp())
+
+    def hcase(sh, names_b=hb, api="dict", fips="053"):
+        f = hd / f"s{len(list(hd.iterdir()))}.json"
+        if sh is not None:
+            f.write_text(json.dumps(sh), encoding="utf-8")
+        a = {} if api == "dict" else api
+        ok = map_data.handover(a, {"names_b": names_b, "shards": f if sh is not None else None}, fips)
+        return ok, a
+    bad_t = json.loads(json.dumps(ht))
+    next(iter(bad_t.values()))["t"][P(1)] = ["SOMEONE ELSE"]
+    for why, kw, want in (("all good", dict(sh={"v": 1, "fips": "053", "tiles": ht}), True),
+                          ("no staging folder (api None)", dict(sh={"v": 1, "fips": "053", "tiles": ht}, api=None), False),
+                          ("names withheld (names_b None)", dict(sh={"v": 1, "fips": "053", "tiles": ht}, names_b=None), False),
+                          ("no shards file", dict(sh=None), False),
+                          ("another county's shards", dict(sh={"v": 1, "fips": "081", "tiles": ht}), False),
+                          ("asked for another county", dict(sh={"v": 1, "fips": "053", "tiles": ht}, fips="081"), False),
+                          ("shards v 2", dict(sh={"v": 2, "fips": "053", "tiles": ht}), False),
+                          ("tiles not a dict", dict(sh={"v": 1, "fips": "053", "tiles": [ht]}), False),
+                          ("shards not an object", dict(sh=["x"]), False),
+                          ("a shard name that isn't the checked name (check_shards fails)",
+                           dict(sh={"v": 1, "fips": "053", "tiles": bad_t}), False),
+                          ("names not JSON", dict(sh={"v": 1, "fips": "053", "tiles": ht}, names_b=b"{"), False)):
+        ok, a = hcase(**kw)
+        check(ok is want and (bool(a) == want if isinstance(a, dict) else True),
+              f"NA7bc: handover() {why} -> handed over {want}, got {ok}")
     ok_v = True
     try:
         v = map_data.verify_shards(tiles, rows, "JACKSON", supp, "053", boxes, parcels)
@@ -6744,6 +6780,8 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // The API path deletes saved names files at open (start -> namesFilesDrop).
   STORE.set('names-053-a.json',{file:'names-053-a.json'});STORE.set('b.pmtiles',{file:'b.pmtiles'});MAN=man();DB='db';await napiSetup(MAN,'db');await namesFilesDrop();
   t('api path drops names files',!STORE.has('names-053-a.json')&&STORE.has('b.pmtiles'));
+  STORE.set('names-053-b.json',{file:'names-053-b.json'});const sdel=STORE.delete;STORE.delete=()=>{throw new Error('x')};WARN=[];
+  await namesFilesDrop();STORE.delete=sdel;t('NA7bc names file delete failure logged',WARN.includes('wi-names: names-file-delete'));STORE.delete('names-053-b.json');
   // The real idb() on a fake IndexedDB: a v1 device (files store with saved map files) upgrades to v2 keeping them and
   // gains sections; an upgrade blocked by an old tab rejects (the map opens without saved files) instead of hanging.
   const fakeIDB=(stores,oldv,blocked)=>({open:(name,v)=>{const q={};const d={objectStoreNames:{contains:n=>stores.has(n)},close(){},
@@ -6892,6 +6930,7 @@ NA5_MUTANTS = [
     ("NA7bc: re-check unmarks a county's own lines", "if(apiOn(c)&&!apiOn(n)){delete c.api;OWNF.delete(c.fips);unmark=true}", ""),
     ("NA7bc: nameOf never reads a names file", "if(!NAMES_FILES)return null;", ""),
     ("API path drops names files", "async function namesFilesDrop(){if(DB)try", "async function namesFilesDrop(){if(false)try"),
+    ("NA7bc: a failed names file delete is logged", "catch(e){napiLog('names-file-delete')}", "catch(e){}"),
     ("visibility listener records hidden time", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=0;"),
     ("413 on refresh drops the area", "a.status===410||a.status===413)){await secDrop(s)", "a.status===410)){await secDrop(s)"),
     ("one county off deletes its areas", "SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){", "SECTION_DAYS*864e5){"),
@@ -6964,9 +7003,14 @@ def check_na5():
           and "can’t be turned back into your IP address" in pv and "deleted if they haven’t been updated for 14 days" in pv
           and "answers owner-name lookups (AWS Lambda)" in pv and "one whole file per county" not in pv
           and "never show names more than 30 days old" not in pv and "we send its parcel number and the map square it’s in" in pv
-          and "Saved county maps don’t keep owner names." in pv,
+          and "Saved county maps don’t keep owner names." in pv
+          and "and for a map area you save for offline use (we send that area’s map square)" in pv
+          and "Amazon’s firewall in front of the site also counts requests per IP address over a few minutes so it can "
+              "block floods; we don’t turn on its logs." in pv
+          and "blocks request floods (AWS WAF). We don’t turn on request or firewall logs;" in pv,
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
-          "counts, saved map areas (14 days), saved county maps without names, and the lookup host")
+          "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
+          "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
           and "landAt(lat,lng,why==='your location');" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
@@ -7367,6 +7411,15 @@ def check_na6():
                 and [c.get("api") for c in pm.get("counties", [])] == [1, None] and s.get("out", {}).get("api_off") == "1"):
             bad.append(f"point (NA7bc): 025 marked but not staged -> its marker dropped (api_off=1), the switch on for "
                        f"053: {r}, {s.get('out')}")
+        two_own = json.loads(json.dumps(two))
+        two_own["counties"][1].update(own="own-025.pmtiles", removals="k")
+        two_own["files"] = {"own-025.pmtiles": {}}
+        r, s = go(two_own, counties=("053",), objs={ms.PREFIX + "manifest.json": json.dumps(two_own).encode(),
+                                                    ms.PREFIX + "own-025.pmtiles": b"OWN"})
+        pm = s["puts"][0][0] if s["puts"] else {}
+        if not (r == "on" and ms.PREFIX + "own-025.pmtiles" not in s["objs"] and pm.get("counties", [{}, {}])[1].get("own") is None
+                and "own-025.pmtiles" not in pm.get("files", {}) and any(ms.URL + "own-025.pmtiles" in i for i in s["inval"])):
+            bad.append(f"point (NA7bc): an unstaged county's ownership file is unlisted, deleted and invalidated: {r}, {s['inval']}")
         r, s = go(two, counties=("079",))
         pm = s["puts"][0][0] if s["puts"] else {}
         if not (r == "off" and "names_api" not in pm and not any(c.get("api") for c in pm.get("counties", []))
@@ -7599,7 +7652,9 @@ def check_na6():
             ("named_fips", "map_data.county_api(c)", 'c.get("names") or c.get("api")'),
             ("strip_unstaged", 'c.get("fips") not in keep', "False"),
             ("strip_unstaged", "                c[\"own\"] = None", "                pass"),
-            ("point_names_api", "            n = strip_unstaged(new, counties)", "            n = 0"),
+            ("point_names_api", "            n = strip_unstaged(new, counties, gone)", "            n = 0"),
+            ("point_names_api", "left = delete_keys(bucket, gone, run) if gone else []", "left = []"),
+            ("point_names_api", '[URL + "manifest.json"] + [URL + g for g in sorted(set(gone))]', '[URL + "manifest.json"]'),
             ("names_api_value", "map_data.names_api_ok(val)", "True"),
             ("names_api_value", "return dict(cur) if map_data.names_api_ok(cur) else None", "return dict(cur) if cur else None"),
             ("carry_api", "if not names_on(client, names_live, local_m) or ", "if "),
@@ -7698,11 +7753,11 @@ def check_na6():
           and "CONTROL: ${{ steps.nctl.outputs.control }}" in ptr and "CONTROL_RUN: ${{ steps.nctl.outputs.control_run }}" in ptr
           and "names_api_off: ${{ steps.pointer.outputs.api_off }}" in asm
           and "names_carry: ${{ steps.s3.outputs.api_carry }}" in asm
-          and "names_carry_off: ${{ steps.s3.outputs.api_carry_off }}" in asm
+          and "carry_off" not in wfs["map-data.yml"] and "NCARRYOFF" not in wfs["pages.yml"]   # NA7bc: never set any more
           and all(f"value: ${{{{ jobs.assemble.outputs.{o} }}}}" in wfs["map-data.yml"]
-                  for o in ("names_api_off", "names_carry", "names_carry_off"))
+                  for o in ("names_api_off", "names_carry"))
           and all(f"{v}: ${{{{ needs.map.outputs.{o} }}}}" in wfs["pages.yml"]
-                  for v, o in (("NAPIOFF", "names_api_off"), ("NCARRY", "names_carry"), ("NCARRYOFF", "names_carry_off"))),
+                  for v, o in (("NAPIOFF", "names_api_off"), ("NCARRY", "names_carry"))),
           "NA6 follow-ups: names control read before the pointer (names role) and passed to it; the switch-off counts and "
           "the carry failure are outputs map-alert reads")
     bash = shutil.which("bash")
@@ -7711,12 +7766,11 @@ def check_na6():
         stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
         with tempfile.TemporaryDirectory() as td:
             for env, want in (({"NAPIOFF": "2"}, "Names API: 2 county(ies) marked for the names API weren't staged"),
-                              ({"NCARRYOFF": "1"}, "Names API switch turned off: 1 county(ies) not staged"),
                               ({"NCARRY": "failed"}, "published without names_api"),
                               ({"NAPIOFFCTL": "1"}, "names control.json was off or missing"),
                               ({"NDROP": "failed"}, "Names API switch not removed"),
-                              ({"NCARRYOFF": "1", "NCARRY": "failed", "NAPION": "1"}, None),
-                              ({"NAPIOFF": "0", "NCARRY": "", "NCARRYOFF": ""}, None)):
+                              ({"NCARRY": "failed", "NAPION": "1"}, None),
+                              ({"NAPIOFF": "0", "NCARRY": ""}, None)):
                 log = Path(td) / f"gh-{len(env)}-{abs(hash(str(env)))}.log"
                 e = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
                      "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
