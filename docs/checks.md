@@ -14,7 +14,7 @@ Read this when you add or change a check, when check.py fails and you need to kn
 
 ## Names counties until NA7bc (interim, statewide-fast N1)
 
-`check_mbc1_counties()`: `names` in `data/map-counties.json` stays the original six (Jackson, Monroe, Milwaukee, Dane, Vilas, Iron) unless the code is API only (`map_data.py` refuses any names file and `src/map.html` has `NAMES_FILES=false`, both from NA7bc). So no county beyond the six can ever get a whole names file.
+`check_mbc1_counties()`: `names` in `data/map-counties.json` stays the original six (Jackson, Monroe, Milwaukee, Dane, Vilas, Iron) unless the code is API only (`map_data.py` `guard()` has its "owner names come only from the names API" raise line (matched as code, not a comment) and `src/map.html` has `NAMES_FILES=false`, both from NA7bc). So no county beyond the six can ever get a whole names file.
 
 ## Workflow bash checks
 
