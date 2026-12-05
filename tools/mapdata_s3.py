@@ -692,7 +692,8 @@ def read_names_control(bucket, run=_run):
     return ("live" if ctl["live"] else "off"), crun
 
 
-def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, run=_run, control=None, failed=False):
+def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, run=_run, control=None, failed=False,
+                    list_key=""):
     """Step 2 above, after the names stage: rewrite the live manifest's switch to names_api_value() for this run's stage,
     only while that manifest is this run's (run= metadata) and with If-Match on the ETag read (a later run's or a
     kill-switch rewrite in between wins). Before turning it on, control.json as read just before (control, see
@@ -750,7 +751,7 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
             new["names_api"] = val
         if new == m:
             print(f"names API switch: unchanged ({'on' if val else 'off'})")
-            emit_out(marked=marked_word(new), **({"api_on": 1} if val else {}))
+            emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))
             return "unchanged"
         if not etag:
             raise Fail("the live manifest has no ETag; the switch can't be written conditionally")
@@ -764,7 +765,7 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
                 print("names API switch: the live manifest changed meanwhile (a later run or the kill switch): left to it")
                 return "left"
             raise Fail(f"couldn't write the manifest ({code.group(1) if code else 'no error code'})")
-    emit_out(**outs, marked=marked_word(new), **({"api_on": 1} if val else {}))
+    emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))
     # NA7bc: an unmarked county's ownership file (owner-derived) never outlives its marker: deleted once the manifest
     # no longer lists it, and invalidated with it. A failed delete is red (the next publish deletes it too).
     left = delete_keys(bucket, gone, run) if gone else []
@@ -886,13 +887,17 @@ def check_served(names_bucket, names_live, tag, env, run=_run, off=None):
           f"({n} marked county(ies) not proven); withdrawing it (fail closed: every parcel reads Private)")
     try:
         if off:
-            off(names_bucket, tag, run)
-        else:   # S68: a newer run's staging stays (it isn't served while control is off)
-            names_publish.off(names_bucket, tag, run, keep_newer=True)
+            got = off(names_bucket, tag, run)
+        else:   # S68: a newer run's staging and control stay (a newer flip between the read and the write wins)
+            got = names_publish.off(names_bucket, tag, run, keep_newer=True)
     except Exception as e:
         print(f"::error::names API served check: the withdraw failed ({type(e).__name__})")
         emit_out(served="failed", served_n=n)
         return "failed"
+    if got == "left":
+        print("names API served check: a newer run switched control meanwhile: left to it")
+        emit_out(served="left", served_n=0)
+        return "left"
     emit_out(served="withdrawn", served_n=n)
     return "withdrawn"
 
@@ -1124,6 +1129,15 @@ def check_lifecycle(bucket, run=_run):
     return "ok" if cur and old else "missing"
 
 
+def list_key_env():
+    """S66: this run's removal-list version from the file LIST_KEY_FILE names (map_data.py --list-key-file; never
+    printed); "" when unset or unreadable (unknown: every marker counts as stale)."""
+    try:
+        return Path(os.environ["LIST_KEY_FILE"]).read_text(encoding="utf-8").strip() if os.environ.get("LIST_KEY_FILE") else ""
+    except OSError:
+        return ""
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=str(ROOT / "dist" / "map" / "data"))
@@ -1170,7 +1184,7 @@ def main(argv=None):
             point_names_api(bucket, dist_id, api_client, names_live, os.environ.get("STAGED", "") == "true",
                             os.environ.get("API_RUN", ""), [c for c in os.environ.get("API_COUNTIES", "").split(",") if c],
                             control=(os.environ.get("CONTROL", ""), os.environ.get("CONTROL_RUN", "")),
-                            failed=names_live and os.environ.get("STAGE_FAILED", "") == "true")
+                            failed=names_live and os.environ.get("STAGE_FAILED", "") == "true", list_key=list_key_env())
         except Fail as e:
             print(f"::error::names API switch: {e}")
             return 1
@@ -1230,13 +1244,7 @@ def main(argv=None):
         print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
         return 1
     try:
-        lk = ""   # S66: this run's removal-list version (map_data.py --list-key-file; never printed)
-        if os.environ.get("LIST_KEY_FILE"):
-            try:
-                lk = Path(os.environ["LIST_KEY_FILE"]).read_text(encoding="utf-8").strip()
-            except OSError:
-                lk = ""
-        publish(a.data, a.status.strip(), names_live, bucket, dist_id, api_client=api_client, list_key=lk)
+        publish(a.data, a.status.strip(), names_live, bucket, dist_id, api_client=api_client, list_key=list_key_env())
     except Fail as e:
         print(f"::error::map data to S3 stopped: {e}")
         return 1
