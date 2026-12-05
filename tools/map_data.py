@@ -3711,6 +3711,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     a.names_list_err = bool(gerr)
     LIVE_STATE["down"] = False   # one run's live-host stop (live_get) starts here
     key, m_live, entries = lst["key"] or None, False, []
+    a.list_key = key if names_live and lst["read"] and not gerr else ""   # S66: the S3 publish compares live markers
     unsure = 0   # failed counties whose "none" isn't proven (live manifest unreadable, or the restore itself failed)
     shown = {"published": [0, 0], "not staged": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
     for r in results:
@@ -4252,6 +4253,10 @@ def main():
     # Names API staging (NA4): with names live, the shards + sections.json + plan.json for tools/names_publish.py go here
     # (outside the map data; never served, never an artifact).
     ap.add_argument("--names-api", default="")
+    # S66 (SecOps): the removal-list version this run built (or restored) names against, written to this file for the S3
+    # publish step ("" when names aren't live or the list wasn't usable). The manifest's "removals" keys are this same
+    # value, so the file holds nothing that isn't public; it's never printed or an output.
+    ap.add_argument("--list-key-file", default="")
     a = ap.parse_args()
     cos, build_list, names_list = load_counties()
     if a.matrix:
@@ -4334,7 +4339,8 @@ def main():
             status = "no-proof"
         except Exception as e:
             ok = lst and names_live and lst["read"] and not lst["err"]
-            status = fallback(a, out, lst["key"] if ok else "", names_fips, names_live, e)
+            a.list_key = lst["key"] if ok else ""
+            status = fallback(a, out, a.list_key, names_fips, names_live, e)
     else:
         work = Path(a.work)
         shutil.rmtree(work, ignore_errors=True)
@@ -4345,16 +4351,19 @@ def main():
         except Exception as e:
             shutil.rmtree(work, ignore_errors=True)
             key = a.removals_key if names_live and supp is not None and not a.read_err else ""
+            a.list_key = key
             status = fallback(a, out, key, names_fips, names_live, e)
         shutil.rmtree(work, ignore_errors=True)
     emit(status)
+    if a.list_key_file:   # S66: for the S3 publish step's list check (empty = unknown: it fails closed)
+        Path(a.list_key_file).write_text(getattr(a, "list_key", "") or "", encoding="utf-8")
     # Names API (NA4), names live: the counties whose fresh names file this run publishes (finish()); a county restored
     # from its last good copy inside finish() is left out for that week (its old shards were built against an older
     # removal list, and the publisher can't read them back), the safe direction. A removal-list problem, or a whole-set
     # restore that had to drop the names markers, withdraws every county; anything else that
     # publishes no new map data (a crash, no-proof, a whole-set restore that kept its names, none) leaves the live run's
-    # shards as they are (names-publish's served check withdraws them unless control serves the run that marked
-    # each county, PR 85).
+    # shards as they are, but the names served check (pages.yml names-served) withdraws them unless control serves the
+    # run that marked each county and every marker carries this run's removal-list version (PR 85, S66).
     if getattr(a, "finished", False):
         withdraw = "removal-list problem" if getattr(a, "names_list_err", True) else ""
     elif status == "restored-no-names":
@@ -4371,8 +4380,8 @@ def main():
             # Fail closed (PR 85 review): the live names API run was built with an older removal list, so it must not
             # keep serving. This run's manifest loses every marker (its counties read Private) and names-publish
             # withdraws the names API (control off) on names_failclosed=1.
+            emit_var("names_failclosed", 1)   # first: if the unmark below fails, names-publish still withdraws
             n = unmark_all(out)
-            emit_var("names_failclosed", 1)
             print(f"::warning::names API: nothing staged this run ({where(e)}); fail closed: {n} county marker(s) "
                   f"removed from this run's map data and the names API is withdrawn, so every parcel reads Private "
                   f"until a run stages names again")

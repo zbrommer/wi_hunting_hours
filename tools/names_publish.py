@@ -338,11 +338,21 @@ def off_tag(bucket, run_tag, ctl, run):
     return tag
 
 
-def off(bucket, run_tag, run=_run, pause=time.sleep):
+def newer(key, run_tag):
+    """A names/ key under a run folder newer than run_tag (S68: a served-check withdraw leaves a newer run's staging)."""
+    seg = key[len(NAMES):].split("/", 1)[0] if key.startswith(NAMES) else ""
+    return bool(RUN_RE.fullmatch(seg)) and run_key(seg) > run_key(run_tag)
+
+
+def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
     """The kill switch: control off first (the Lambda answers off within ~30 s), then delete every names/ object. The
     off control carries the newer of this run and control's run, so run order never goes backwards (a late names-off
     must not let an older run flip live over a newer one). The write is conditional on the control it read (a flip in
-    between makes it re-read and keep the newer tag); the last try is unconditional, so off always lands."""
+    between makes it re-read and keep the newer tag); the last try is unconditional, so off always lands.
+    keep_newer (the served-check withdraw, S68): objects under a run folder newer than run_tag stay (a newer run may be
+    staging; it isn't served while control is off, and its own flip or served check decides)."""
+    def mine(keys):
+        return [k for k in keys if not (keep_newer and newer(k, run_tag))]
     with tempfile.TemporaryDirectory() as tmp:
         wrote = None
         for attempt in range(OFF_TRIES):
@@ -372,7 +382,7 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
         gone, left = 0, "unknown"
         try:
             for i in range(OFF_PASSES):
-                keys = list_keys(bucket, NAMES, run)
+                keys = mine(list_keys(bucket, NAMES, run))
                 if not keys:
                     left = 0
                     break
@@ -381,7 +391,7 @@ def off(bucket, run_tag, run=_run, pause=time.sleep):
                 if i < OFF_PASSES - 1:
                     pause(2)
             else:
-                left = len(list_keys(bucket, NAMES, run))
+                left = len(mine(list_keys(bucket, NAMES, run)))
         except Fail as e:
             if wrote is None:
                 raise

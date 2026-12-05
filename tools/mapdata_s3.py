@@ -345,9 +345,10 @@ def kill_fallback(remote, bucket, run, pause=time.sleep, all_ids=True, emit=True
     return left, gone
 
 
-def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=time.sleep):
+def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=time.sleep, landed=None):
     """Carry out a plan: uploads (manifest last, tagged with run id rid) or the manifest scrub, then deletes, then one
-    invalidation. A delete that fails after its retries (mbC2k): with names off the kill-switch fallback runs too; the
+    invalidation. landed(): called right after the manifest upload (PR 85 review SF HIGH 2: the marked output is out
+    before a delete or the invalidation can fail). A delete that fails after its retries (mbC2k): with names off the kill-switch fallback runs too; the
     invalidation still goes out (so what was deleted leaves the edge); then it stops (Fail, the job goes red)."""
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -355,6 +356,8 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
                 ct, cc = rule_for(n)
                 aws(["s3api", "put-object", "--bucket", bucket, "--key", PREFIX + n, "--body", str(Path(data) / n),
                      "--content-type", ct, "--cache-control", cc, *(run_meta(rid) if n == "manifest.json" else [])], run)
+                if n == "manifest.json" and landed:
+                    landed()
             if p["scrub"]:
                 extra = scrub_live(bucket, run, tmp, bool(p["delete"]))
                 if extra:
@@ -704,7 +707,7 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
     failed (PR 85 review, fail closed): this run's names stage failed (or its role couldn't be assumed) while names are
     live, so the names API still serves an older run, built with an older removal list: every county's marker (and own
     file) and the switch are removed from this run's manifest, so its counties read Private (output api_failclosed=N;
-    names-publish then withdraws the names API itself, see served_verdict()). No control gate: turning off needs none.
+    pages.yml names-served then withdraws the names API itself, see served_verdict()). No control gate: turning off needs none.
     Returns "on", "off", "unchanged" or "left"."""
     rid = this_run()
     if failed:
@@ -773,11 +776,13 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
 
 
 # ---------- Fail closed: the names API serves this run's removal list (PR 85 review) ----------
-# names-publish job, after the flip (names role; the live manifest is read from the public site). The names API must
-# never keep serving shards built with an older removal list than the live map data's: if this run's names stage
-# failed, its flip didn't land, or a county marked in the live manifest isn't served from the run that staged it
+# pages.yml names-served, after the map job (always(), names role; the markers come only from this run's own outputs,
+# never the CDN). The names API must never keep serving shards built with an older removal list than this run's: if
+# this run's names stage failed, its flip didn't land, there's no proof of the live manifest, a marker carries another
+# removal-list version (S66), or a county marked in the live manifest isn't served from the run that staged it
 # (api_run != control's run, or not in control's counties), the names API is withdrawn (names_publish.off(): control
-# off, names objects deleted) and every parcel reads Private until a run stages and switches names again.
+# off, names objects deleted except a newer run's staging) and every parcel reads Private until a run stages and
+# switches names again.
 def marked_runs(m):
     """{fips: api_run} of the counties with the names API marker in manifest m ({} for none); None if m isn't a
     manifest (unreadable)."""
@@ -788,7 +793,7 @@ def marked_runs(m):
 
 def marked_word(m):
     """marked_runs(m) as one output word: "fips:run,..." sorted, "none" for no marker ("" if m isn't a manifest). The
-    names-publish job reads it (output names_marked) instead of the public manifest right after a publish."""
+    names-served job reads it (output names_marked) instead of the public manifest."""
     mr = marked_runs(m)
     if mr is None:
         return ""
@@ -796,7 +801,7 @@ def marked_word(m):
 
 
 def parse_marked(word):
-    """marked_word() back to {fips: run}; None for "" or a malformed word (then the live manifest is read instead)."""
+    """marked_word() back to {fips: run}; None for "" or a malformed word (no proof: the served check withdraws)."""
     if word == "none":
         return {}
     out = {}
@@ -808,34 +813,57 @@ def parse_marked(word):
     return out or None
 
 
-def served_verdict(names_live, control, tag, marked, stage="", failclosed="", mode="", flip="", switched=""):
+def list_stale(m, key):
+    """S66: how many marked counties of manifest m carry a removal-list version ("removals") other than this run's
+    (key; "" = unknown, so every marked county counts). None if m isn't a manifest."""
+    if not isinstance(m, dict) or not isinstance(m.get("counties"), list):
+        return None
+    return sum(1 for c in m["counties"] if map_data.county_api(c) and (not key or c.get("removals") != key))
+
+
+def marked_outs(m, key):
+    """The marked / list_stale outputs for manifest m (the one live after this step)."""
+    st = list_stale(m, key)
+    return {"marked": marked_word(m), "list_stale": "" if st is None else st}
+
+
+# The switch job's results (names_switch) where this run's flip didn't land: control isn't this run's.
+FLIP_FAILED = ("flip-failure", "flip-cancelled", "flip-skipped", "error")
+
+
+def served_verdict(names_live, control, tag, marked, stage="", failclosed="", switch="", stale=""):
     """Pure: (verdict, count). control: control.json as read (dict), None = missing, "unreadable"; tag: this run's tag;
-    marked: marked_runs() of the live manifest (None = unreadable); stage: the assemble job's names_stage word;
-    failclosed: map_data's names_failclosed output; mode / flip / switched: the switch step's mode, outcome and
-    switched output. Verdicts: "skip" (names not live), "ok", "left" (a newer run owns control), "withdraw". count: the
-    counties not proven (marked ones), or 0."""
+    marked: marked_runs() of the live manifest from this run's own outputs (None = no proof: no output, a cancelled or
+    crashed step; never a CDN read); stage: the assemble job's names_stage word; failclosed: map_data's names_failclosed;
+    switch: the names-publish result word (names_switch); stale: the S3 step's list_stale (S66: marked counties whose
+    removal-list version isn't this run's; "" = unknown). Verdicts: "skip" (names not live), "ok", "left" (a newer run
+    owns control), "withdraw". count: the counties not proven, or 0."""
     if not names_live:
         return "skip", 0
     if control is None or (isinstance(control, dict) and control.get("live") is False):
         return "ok", 0   # nothing is served
-    n = len(marked) if isinstance(marked, dict) else 0
+    served = set(control.get("counties") or []) if isinstance(control, dict) and isinstance(control.get("counties"), list) else set()
+    n = max(len(marked) if isinstance(marked, dict) else 0, len(served))
     if not isinstance(control, dict) or not isinstance(control.get("run"), str) or tag_key(control["run"]) is None:
         return "withdraw", n   # can't prove what's served
     if tag_key(tag) is not None and tag_key(control["run"]) > tag_key(tag):
         return "left", 0
     if stage == "failure" or str(failclosed) == "1":
         return "withdraw", n
-    if mode == "flip" and flip != "success" and switched != "true":
+    if switch in FLIP_FAILED:
         return "withdraw", n
     if marked is None:
-        return "withdraw", 0
-    served = set(control.get("counties") or []) if isinstance(control.get("counties"), list) else set()
+        return "withdraw", n   # SF HIGH 2: no proof of which manifest is live
+    if str(stale) != "0":
+        return "withdraw", n   # S66: a marked county isn't on this run's removal list (or that's unknown)
     bad = sum(1 for f, r in marked.items() if r != control["run"] or f not in served)
+    if control["run"] != tag:   # served names are an older run's: every served county must be marked by that run
+        bad += len(served - set(marked))
     return ("withdraw", bad) if bad else ("ok", 0)
 
 
-def check_served(names_bucket, names_live, tag, env, run=_run, fetch=None, off=None):
-    """--check-served: read control (names role) and the live manifest (public site), decide (served_verdict()) and,
+def check_served(names_bucket, names_live, tag, env, run=_run, off=None):
+    """--check-served: read control (names role) and this run's marked / list_stale outputs, decide (served_verdict()) and,
     on withdraw, switch the names API off (names_publish.off). Outputs served (ok, left, skip, withdrawn, failed) and
     served_n (a count). Returns the served word."""
     import names_publish   # stdlib only
@@ -847,14 +875,9 @@ def check_served(names_bucket, names_live, tag, env, run=_run, fetch=None, off=N
             control = names_publish.read_control(names_bucket, run, tmp)[0]
         except Exception:
             control = "unreadable"
-    marked = parse_marked(env.get("MARKED", ""))   # this run's own view of the manifest it published (no cache)
-    if marked is None:
-        try:
-            marked = marked_runs(map_data.last_good(map_data.LIVE, fetch)[0])
-        except Exception:
-            marked = None
+    marked = parse_marked(env.get("MARKED", ""))   # this run's own view of the live manifest (never a CDN read)
     v, n = served_verdict(names_live, control, tag, marked, env.get("STAGE_RESULT", ""),
-                          env.get("FAILCLOSED", ""), env.get("MODE", ""), env.get("SW", ""), env.get("SWITCHED", ""))
+                          env.get("FAILCLOSED", ""), env.get("SWITCH", ""), env.get("LIST_STALE", ""))
     if v != "withdraw":
         print(f"names API served check: {v}")
         emit_out(served=v, served_n=0)
@@ -862,7 +885,10 @@ def check_served(names_bucket, names_live, tag, env, run=_run, fetch=None, off=N
     print(f"::warning::names API served check: the names API can't be shown to serve this run's removal list "
           f"({n} marked county(ies) not proven); withdrawing it (fail closed: every parcel reads Private)")
     try:
-        (off or names_publish.off)(names_bucket, tag, run)
+        if off:
+            off(names_bucket, tag, run)
+        else:   # S68: a newer run's staging stays (it isn't served while control is off)
+            names_publish.off(names_bucket, tag, run, keep_newer=True)
     except Exception as e:
         print(f"::error::names API served check: the withdraw failed ({type(e).__name__})")
         emit_out(served="failed", served_n=n)
@@ -871,7 +897,7 @@ def check_served(names_bucket, names_live, tag, env, run=_run, fetch=None, off=N
     return "withdrawn"
 
 
-def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep, api_client=False):
+def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.sleep, api_client=False, list_key=""):
     remote = remote_files(bucket, run)
     have = status in BUILT and bool(data) and (Path(data) / "manifest.json").is_file()
     rid = this_run()
@@ -908,12 +934,23 @@ def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.slee
     if local is None:
         print("no map data this run: S3 keeps the last good copy" + ("" if names_live else
               "; NAMES_LIVE is not true, so every owner-names / ownership file is still removed (kill switch)"))
-    execute(p, data, names_live, remote, bucket, dist_id, run, rid if local else None, pause)
-    if local is not None:
-        try:
-            outs["marked"] = marked_word(json.loads((Path(data) / "manifest.json").read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            pass
+    def landed():   # SF HIGH 2 / S66: this run's manifest is live now
+        if names_live:
+            try:
+                emit_out(**marked_outs(json.loads((Path(data) / "manifest.json").read_text(encoding="utf-8")), list_key))
+            except (OSError, ValueError):
+                pass   # no output: names-served withdraws (no proof)
+    if local is None and names_live:   # nothing new: what stays live is the S3 manifest (read there, never the CDN)
+        if "manifest.json" not in remote:
+            emit_out(marked="none", list_stale=0)
+        else:
+            try:
+                with tempfile.TemporaryDirectory() as tmp:
+                    emit_out(**marked_outs(read_live(bucket, run, tmp)[0], list_key))
+            except Fail:
+                print("::warning::map data to S3: couldn't read the live manifest for the names served check (it "
+                      "withdraws the names API)")
+    execute(p, data, names_live, remote, bucket, dist_id, run, rid if local else None, pause, landed if local else None)
     if local is None and names_live and api_client is not True and "manifest.json" in remote:
         if drop_live_api(bucket, dist_id, run, pause) == "failed":   # names off: the scrub above already dropped it
             outs["api_drop"] = "failed"
@@ -1106,7 +1143,7 @@ def main(argv=None):
     ap.add_argument("--names-control", action="store_true")
     # S46, assemble job after the S3 publish (map-data role): run map_data.ids_gate() on the live manifest.
     ap.add_argument("--check-live-ids", action="store_true")
-    # PR 85 review, names-publish job (names role): fail closed unless the names API serves this run's removal list.
+    # PR 85 review, pages.yml names-served job (names role): fail closed unless the names API serves this run's removal list.
     ap.add_argument("--check-served", action="store_true")
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
@@ -1193,7 +1230,13 @@ def main(argv=None):
         print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
         return 1
     try:
-        publish(a.data, a.status.strip(), names_live, bucket, dist_id, api_client=api_client)
+        lk = ""   # S66: this run's removal-list version (map_data.py --list-key-file; never printed)
+        if os.environ.get("LIST_KEY_FILE"):
+            try:
+                lk = Path(os.environ["LIST_KEY_FILE"]).read_text(encoding="utf-8").strip()
+            except OSError:
+                lk = ""
+        publish(a.data, a.status.strip(), names_live, bucket, dist_id, api_client=api_client, list_key=lk)
     except Fail as e:
         print(f"::error::map data to S3 stopped: {e}")
         return 1

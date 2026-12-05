@@ -732,10 +732,10 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert"}
+check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert", "names-served"}
       and set(mj) == {"counties", "county", "assemble", "names-publish"},
-      f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert (no Pages deploy, card H7; names API kill "
-      f"switch NA4) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
+      f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert/names-served (no Pages deploy, card H7; names API kill "
+      f"switch NA4; names served check, PR 85) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
 # H7: GitHub Pages no longer deploys anything; site.yml + map-data.yml's S3 publish are the deploys.
 _wfs_all = "".join(f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml"))
 check(not re.search(r"deploy-pages|configure-pages|upload-pages-artifact|pages: write|name: github-pages", _wfs_all),
@@ -754,7 +754,7 @@ for name, j in list(pj.items()) + [("map-data " + k, v) for k, v in mj.items()]:
           f"{name}: no environment: outside deploy (the removals role trusts only the plain refs/heads/main OIDC subject)")
     check("permissions:" in j, f"{name}: set permissions per job")
     if "id-token: write" in j:
-        check(name in ("map", "map-data county", "map-data assemble", "names-off", "map-data names-publish"),
+        check(name in ("map", "map-data county", "map-data assemble", "names-off", "names-served", "map-data names-publish"),
               f"{name}: no id-token: write needed here")
 check("id-token: write" in pj["map"] and "id-token: write" in mj["county"] and "id-token: write" in mj["assemble"]
       and "id-token" not in pj["map-alert"] and "id-token" not in pj.get("names-off-alert", "") and "id-token" not in mj["counties"] and "secrets." not in mj["counties"],
@@ -844,7 +844,8 @@ check('rm -rf "$RUNNER_TEMP/suppressions.json" "$RUNNER_TEMP/map-work"' in map_y
 check("secrets.REMOVALS_ROLE_ARN" in map_yml and "secrets.REMOVALS_BUCKET" in map_yml
       and "vars.REMOVALS" not in map_yml + pages_yml and "vars.NAMES_LIVE" in map_yml
       and "mask-aws-account-id: true" in map_yml
-      and all("aws-actions/" not in j for k, j in pj.items() if k != "names-off") and "REMOVALS_" not in pj["map-s3"],
+      and all("aws-actions/" not in j for k, j in pj.items() if k not in ("names-off", "names-served"))
+      and "REMOVALS_" not in pj["map-s3"] + pj["names-served"],
       "removals role ARN and bucket come from Actions secrets (masked), NAMES_LIVE from a variable")
 _rm_assume = re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configure-aws-credentials@.*\n\s+with:\n"
                         r"\s+role-to-assume: \$\{\{ secrets\.REMOVALS_ROLE_ARN \}\}", mj["county"])
@@ -921,14 +922,15 @@ check(_issue_jobs == ["map-alert", "names-off-alert"] and "issues:" not in map_y
       f"pages.yml: only map-alert and names-off-alert have issues: write (and nothing else to write), each in its own "
       f"issue concurrency group (no duplicate issues): {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
-      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"] and re.search(r"^    needs: map$", pj["map-alert"], re.M)
+      and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"]
+      and re.search(r"^    needs: \[map, names-served\]$", pj["map-alert"], re.M)
       and '[ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ]' in pj["map-alert"]
       and "Build fragments not deleted" in pj["map-alert"] and "kill switch" in pj["map-alert"]
       and "steps.sweepnames.outcome == 'failure' && 'failure' || steps.sweep.outcome }}" in mj["assemble"] and "SWEEP: ${{ needs.map.outputs.sweep }}" in pj["map-alert"]
       and '[ -n "$SITE_DISTRIBUTION_ID" ]' in mj["county"]
       and 't="Map data build failing"' in pj["map-alert"] and "gh issue edit" in pj["map-alert"]
       and "gh issue close" in pj["map-alert"],
-      "pages.yml: map-alert needs only map and opens one 'Map data build failing' issue (edit, don't duplicate), closes "
+      "pages.yml: map-alert needs only map (and names-served, PR 85) and opens one 'Map data build failing' issue (edit, don't duplicate), closes "
       "it when the map builds again")
 _mstep = mj["county"].split("name: Map data (counts only)", 1)[-1].split("\n      - ", 1)[0]
 _astep = mj["assemble"].split("- name: Assemble map data (counts only)", 1)[-1].split("\n      - ", 1)[0]
@@ -4029,7 +4031,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
 
 
 def _mbc1b(supp, live=True, site=None, names=("053", "081"), fail=(), keys=("K1", "K1"), drop=(), extra=(), dry=False,
-           simulate="", asm_live=None, build=("053", "081"), attempts=None, asm_attempt="1", ran=None):
+           simulate="", asm_live=None, build=("053", "081"), attempts=None, asm_attempt="1", ran=None, asm_extra=()):
     """The matrix end to end: one county job per county (--fragment), then the assemble job (--assemble). drop: counties
     whose fragment never arrived; extra: counties whose fragment gets an unexpected file. Returns (status lines, files,
     manifest, out, by fips, assemble log, county logs, the fragments folder). asm_live: NAMES_LIVE as the assemble job
@@ -4056,7 +4058,7 @@ def _mbc1b(supp, live=True, site=None, names=("053", "081"), fail=(), keys=("K1"
         (tmp / "ran.txt").write_text("".join(f"map / county {map_data.load_counties()[0][f]['name']}" + chr(10) + "map / assemble" + chr(10)
                                              for f in ran) or "map / assemble" + chr(10))
         rf = ["--ran-file", str(tmp / "ran.txt")]
-    st, lg = _mbc1b_run(["--assemble", str(frags), "--out", str(out), *flags, *rf],
+    st, lg = _mbc1b_run(["--assemble", str(frags), "--out", str(out), *flags, *rf, *asm_extra],
                         site, None, live if asm_live is None else asm_live, names, (), "", build, asm_attempt)
     files = sorted(p.name for p in out.iterdir()) if out.exists() else []
     man = json.loads((out / "manifest.json").read_text()) if (out / "manifest.json").exists() else {}
@@ -4602,7 +4604,7 @@ def check_mbc1b_s3_fragments():
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                     {"Contents": [{"Key": x, "Size": len(v)} for x, v in store.items() if x.startswith(pre)]}))
             elif cmd[2] == "get-object":
-                Path(cmd[-1]).write_bytes(store[k])
+                Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_bytes(store[k])
             elif cmd[2] == "delete-object":
                 store.pop(k)
             return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
@@ -5342,37 +5344,53 @@ def check_na7bc_failclosed():
     md = map_data
     T, OLD, NEW = "500-1", "400-1", "600-1"
     sv = ms.served_verdict
+    Z = {"stale": "0"}   # S66: every marker carries this run's removal-list version
     ctl = lambda run, live=True, cs=("053", "081"): {"live": live, "run": run, "built": "x", "counties": list(cs)}
     for why, args, kw, want in (
             ("names off", (False, ctl(T), T, {"053": T}), {}, ("skip", 0)),
             ("control missing", (True, None, T, {"053": T}), {}, ("ok", 0)),
             ("control off", (True, ctl(T, live=False), T, {"053": T}), {}, ("ok", 0)),
-            ("control unreadable", (True, "unreadable", T, {"053": T}), {}, ("withdraw", 1)),
+            ("control unreadable", (True, "unreadable", T, {"053": T}), Z, ("withdraw", 1)),
             ("a newer run owns control", (True, ctl(NEW), T, {"053": T}), {"stage": "failure"}, ("left", 0)),
-            ("served from the marking run", (True, ctl(T), T, {"053": T, "081": T}), {}, ("ok", 0)),
-            ("no marker at all", (True, ctl(T), T, {}), {}, ("ok", 0)),
-            ("stage failed", (True, ctl(OLD), T, {}), {"stage": "failure"}, ("withdraw", 0)),
-            ("plan not written", (True, ctl(OLD), T, {}), {"failclosed": "1"}, ("withdraw", 0)),
-            ("flip failed before switching", (True, ctl(OLD), T, {"053": T}), {"mode": "flip", "flip": "failure"},
+            ("served from the marking run", (True, ctl(T), T, {"053": T, "081": T}), Z, ("ok", 0)),
+            ("no marker at all", (True, ctl(T), T, {}), Z, ("ok", 0)),
+            ("stage failed", (True, ctl(OLD), T, {}), {"stage": "failure", **Z}, ("withdraw", 2)),
+            ("plan not written", (True, ctl(OLD), T, {}), {"failclosed": "1", **Z}, ("withdraw", 2)),
+            ("flip failed before switching", (True, ctl(OLD), T, {"053": T}), {"switch": "flip-failure", **Z},
+             ("withdraw", 2)),
+            ("flip cancelled", (True, ctl(OLD), T, {"053": OLD, "081": OLD}), {"switch": "flip-cancelled", **Z},
+             ("withdraw", 2)),
+            ("names-publish errored", (True, ctl(OLD), T, {"053": OLD, "081": OLD}), {"switch": "error", **Z},
+             ("withdraw", 2)),
+            ("flip cleanup failed after switching", (True, ctl(T), T, {"053": T}), {"switch": "flip-cleanup", **Z},
+             ("ok", 0)),
+            ("marked by a run control doesn't serve (cancelled before the flip)", (True, ctl(OLD), T, {"053": T}), Z,
+             ("withdraw", 2)),
+            ("restored marker from the served run", (True, ctl(OLD, cs=("053",)), T, {"053": OLD}), Z, ("ok", 0)),
+            ("an older run serves a county the live manifest doesn't mark", (True, ctl(OLD), T, {"053": OLD}), Z,
              ("withdraw", 1)),
-            ("flip cleanup failed after switching", (True, ctl(T), T, {"053": T}),
-             {"mode": "flip", "flip": "failure", "switched": "true"}, ("ok", 0)),
-            ("marked by a run control doesn't serve (cancelled before the flip)", (True, ctl(OLD), T, {"053": T}), {},
+            ("a marked county control doesn't list", (True, ctl(T, cs=("081",)), T, {"053": T, "081": T}), Z,
              ("withdraw", 1)),
-            ("restored marker from the served run", (True, ctl(OLD), T, {"053": OLD}), {}, ("ok", 0)),
-            ("a marked county control doesn't list", (True, ctl(T, cs=("081",)), T, {"053": T, "081": T}), {},
-             ("withdraw", 1)),
-            ("live manifest unreadable", (True, ctl(T), T, None), {}, ("withdraw", 0))):
+            ("no proof of the live manifest (no marked output)", (True, ctl(T), T, None), Z, ("withdraw", 2)),
+            ("S66: a marker from an older removal list, nothing new staged", (True, ctl(OLD, cs=("053",)), T,
+                                                                               {"053": OLD}), {"stale": "1"}, ("withdraw", 1)),
+            ("S66: removal-list version unknown", (True, ctl(OLD, cs=("053",)), T, {"053": OLD}), {}, ("withdraw", 1)),
+            ("S66: unknown list, nothing marked", (True, ctl(OLD, cs=("053",)), T, {}), {"stale": "0"}, ("withdraw", 1))):
         got = sv(*args, **kw)
         check(got == want, f"mapdata_s3.served_verdict (PR 85, fail closed): {why} -> {got}, want {want}")
     check(ms.parse_marked(ms.marked_word({"counties": [{"fips": "081", "api": 1, "api_run": T},
                                                        {"fips": "053", "api": 1, "api_run": OLD}, {"fips": "025"}]}))
           == {"053": OLD, "081": T} and ms.parse_marked("none") == {} and ms.parse_marked("") is None
           and ms.parse_marked("05:1-1") is None and ms.marked_word({"counties": []}) == "none" and ms.marked_word(None) == "",
-          "mapdata_s3.marked_word / parse_marked (PR 85): the names-publish job's view of the published markers")
+          "mapdata_s3.marked_word / parse_marked (PR 85): the names-served job's view of the published markers")
+    check(ms.list_stale({"counties": [{"fips": "053", "api": 1, "removals": "K1"}, {"fips": "081", "api": 1, "removals": "K0"},
+                                      {"fips": "025", "removals": "K0"}]}, "K1") == 1
+          and ms.list_stale({"counties": [{"fips": "053", "api": 1, "removals": "K1"}]}, "") == 1
+          and ms.list_stale({"counties": []}, "") == 0 and ms.list_stale(None, "K1") is None,
+          "mapdata_s3.list_stale (S66): marked counties whose removal-list version isn't this run's (unknown = all)")
 
     # check_served(): withdraws (names_publish.off) only on a withdraw verdict; outputs counts only.
-    def served(env, control, live_m=None):
+    def served(env, control, off_fails=False):
         calls, outf = [], Path(_tf.mkdtemp()) / "out"
         outf.write_text("", encoding="utf-8")
         os.environ["GITHUB_OUTPUT"] = str(outf)
@@ -5383,25 +5401,53 @@ def check_na7bc_failclosed():
                 Path(cmd[-3]).write_bytes(body)
                 return types.SimpleNamespace(returncode=0, stdout='{"ETag": "\\"e\\""}', stderr="")
             return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (NoSuchKey)")
-        fetch = (lambda u: (json.dumps(live_m).encode(), {})) if live_m is not None else (lambda u: (_ for _ in ()).throw(OSError()))
+        def off(b, t, rr):
+            calls.append(t)
+            if off_fails:
+                raise ms.Fail("fake: control write failed")
         try:
             with _cl.redirect_stdout(_io.StringIO()) as log:
-                r = ms.check_served("nb", True, T, env, run=run, fetch=fetch, off=lambda b, t, rr: calls.append(t))
+                r = ms.check_served("nb", True, T, env, run=run, off=off)
         finally:
             os.environ.pop("GITHUB_OUTPUT", None)
         out = dict(l.split("=", 1) for l in outf.read_text(encoding="utf-8").splitlines() if "=" in l)
         return r, calls, out, log.getvalue()
     import types
-    r, calls, out, log = served({"MARKED": f"053:{T}"}, ctl(T))
+    r, calls, out, log = served({"MARKED": f"053:{T}", "LIST_STALE": "0"}, ctl(T))
     check(r == "ok" and not calls and out.get("served") == "ok",
           f"mapdata_s3.check_served (PR 85): control serves the marking run -> ok, nothing withdrawn: {r} {out}")
     r, calls, out, log = served({"MARKED": f"053:{T}", "STAGE_RESULT": "failure"}, ctl(OLD))
-    check(r == "withdrawn" and calls == [T] and out.get("served") == "withdrawn" and out.get("served_n") == "1"
+    check(r == "withdrawn" and calls == [T] and out.get("served") == "withdrawn" and out.get("served_n") == "2"
           and not re.search(r"053|\d{3}-", log),
           f"mapdata_s3.check_served (PR 85): a failed stage withdraws the names API, counts only: {r} {calls} {out}")
-    r, calls, out, log = served({"MARKED": ""}, ctl(OLD), {"counties": [{"fips": "053", "api": 1, "api_run": T}]})
+    r, calls, out, log = served({"MARKED": "", "LIST_STALE": "0"}, ctl(T))
     check(r == "withdrawn" and calls == [T],
-          f"mapdata_s3.check_served (PR 85): no output from the assemble job -> the live manifest is read: {r} {calls}")
+          f"mapdata_s3.check_served (SF HIGH 2): no marked output (cancelled / crashed) -> no proof -> withdrawn, never a "
+          f"CDN read: {r} {calls}")
+    r, calls, out, log = served({"MARKED": f"053:{OLD}", "LIST_STALE": "1"}, ctl(OLD, cs=("053",)))
+    check(r == "withdrawn" and calls == [T],
+          f"mapdata_s3.check_served (S66): nothing new staged and the removal list changed -> withdrawn: {r} {calls}")
+    r, calls, out, log = served({"MARKED": f"053:{T}", "STAGE_RESULT": "failure"}, ctl(OLD), off_fails=True)
+    check(r == "failed" and calls == [T] and out.get("served") == "failed" and "the withdraw failed (Fail)" in log
+          and "fake" not in log,
+          f"mapdata_s3.check_served (PR 85): a withdraw that fails -> served=failed (map-alert: NOT WITHDRAWN): {r} {out}")
+    _ms_src = (ROOT / "tools" / "mapdata_s3.py").read_text(encoding="utf-8")
+    _cm = _ms_src[_ms_src.index("    if a.check_served:"):_ms_src.index("    if a.names_control:")]
+    check('return 1 if got in ("withdrawn", "failed") else 0' in _cm and 'failed) names="$names NAMES API NOT WITHDRAWN' in
+          (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8"),
+          "mapdata_s3 --check-served (PR 85): withdrawn / failed exit 1 (the job goes red); map-alert says NOT WITHDRAWN")
+    # Default withdraw (no off injected): names_publish.off with keep_newer=True (S68).
+    import names_publish as _np
+    _real_off, seen = _np.off, []
+    _np.off = lambda *a_, **k_: seen.append(k_)
+    try:
+        with _cl.redirect_stdout(_io.StringIO()):
+            r = ms.check_served("nb", True, T, {"MARKED": ""}, run=lambda c: types.SimpleNamespace(
+                returncode=254, stdout="", stderr="An error occurred (SlowDown)"))
+    finally:
+        _np.off = _real_off
+    check(r == "withdrawn" and seen == [{"keep_newer": True}],
+          f"mapdata_s3.check_served (S68): the withdraw keeps a newer run's staging (names_publish.off keep_newer): {r} {seen}")
     r, calls, out, log = served({"MARKED": f"053:{T}"}, ctl(NEW))
     check(r == "left" and not calls, f"mapdata_s3.check_served (PR 85): a newer run's control is left alone: {r}")
 
@@ -5431,26 +5477,69 @@ def check_na7bc_failclosed():
           and um["counties"][0] == {"fips": "053", "own": None},
           f"map_data.unmark_all (PR 85): every marker, the switch and own files go: {n} {um}")
     main_src = _mdsrc[_mdsrc.index("def main():"):]
-    check("n = unmark_all(out)" in main_src and 'emit_var("names_failclosed", 1)' in main_src,
-          "map_data.main (PR 85): a names API plan that can't be written fails closed (markers removed, names_failclosed=1)")
-    # Wiring: the pointer also runs after a failed stage (STAGE_FAILED), names-publish runs the served check with the
-    # assemble job's words, and map-alert reports it (counts only).
+    check(0 < main_src.find('emit_var("names_failclosed", 1)') < main_src.find("n = unmark_all(out)"),
+          "map_data.main (PR 85, SF M3): a names API plan that can't be written emits names_failclosed=1 BEFORE removing "
+          "the markers (a failing unmark still withdraws)")
+    # End to end (test-analyzer): the assemble job with write_names_api raising publishes no marker, switch, own file or
+    # list version, says names_failclosed=1 and doesn't crash; the list key file still holds this run's list version.
+    real_w = md.write_names_api
+
+    def boom(*a_, **k_):
+        raise OSError("fake disk full")
+    md.write_names_api = boom
+    try:
+        lkf = Path(_tf.mkdtemp()) / "listkey.txt"
+        st_, files, man, out, by, lg, _, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), asm_extra=["--list-key-file", str(lkf)])
+    finally:
+        md.write_names_api = real_w
+    check("map_status=ok" in st_ and "names_failclosed=1" in st_ and "names_api" not in man
+          and not any(k in c for c in man.get("counties", []) for k in ("api", "api_run", "removals"))
+          and not any(c.get("own") for c in man.get("counties", [])) and not any(f.startswith("own-") for f in files)
+          and lkf.read_text(encoding="utf-8") == "K1" and "fake disk full" not in lg,
+          f"map_data.main (PR 85): write_names_api raising -> no api / api_run / removals / own / names_api, "
+          f"names_failclosed=1, no crash: {st_} {files}")
+    # SF HIGH 1: no names API folder (the names gate isn't ready) -> nothing is marked.
+    st_, files, man, out, by, lg, _, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), asm_extra=["--names-api", ""])
+    check(any(l == "map_status=ok" for l in st_) and not any(c.get("api") for c in man.get("counties", []))
+          and not any(f.startswith("own-") for f in files),
+          f"map_data.main (SF HIGH 1): with no names API folder (names gate not ready) no county is marked: {st_} {files}")
+    # Wiring.
     wf = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
     pg = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-    np_job = wf[wf.index("\n  names-publish:\n"):]
-    check("STAGE_FAILED: ${{ steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure' }}" in wf
-          and "|| steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure') }}" in wf
+    ns_job, mp_job = pj["names-served"], pj["map"]
+    check("--check-served" not in wf
+          and "needs: map\n" in ns_job and "if: ${{ always() && vars.NAMES_LIVE == 'true' && needs.map.result != 'skipped' }}" in ns_job
+          and "cancelled()" not in ns_job and "concurrency:" not in ns_job
+          and "run: python3 tools/mapdata_s3.py --check-served" in ns_job
+          and "role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}" in ns_job and "MAPDATA_ROLE_ARN" not in ns_job
+          and all(f"{k}: ${{{{ needs.map.outputs.{v} }}}}" in ns_job for k, v in (
+              ("STAGE_RESULT", "names_stage"), ("FAILCLOSED", "names_failclosed"), ("MARKED", "names_marked"),
+              ("LIST_STALE", "names_list_stale"), ("SWITCH", "names_switch"))),
+          "pages.yml names-served (PR 85, S67): the served check runs after map with always() (reachable when the run is "
+          "cancelled after the S3 publish), names role only, no concurrency group, on this run's own outputs")
+    check(re.search(r"\n    concurrency:\n      group: pages\n      cancel-in-progress: false\n", mp_job) is not None,
+          "pages.yml map (S68): keeps concurrency group pages (no newer map job stages names while a withdraw runs)")
+    check("value: ${{ jobs.assemble.outputs.names_marked }}" in wf and "value: ${{ jobs.assemble.outputs.names_list_stale }}" in wf
+          and "names_list_stale: ${{ steps.s3.outputs.list_stale }}" in wf
           and "names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}" in wf
           and "names_failclosed: ${{ steps.map.outputs.names_failclosed }}" in wf
-          and "run: python3 tools/mapdata_s3.py --check-served" in np_job
-          and "STAGE_RESULT: ${{ needs.assemble.outputs.names_result }}" in np_job
-          and "MARKED: ${{ needs.assemble.outputs.names_marked }}" in np_job
-          and "served: ${{ steps.served.outputs.served }}" in np_job
-          and "MAPDATA_ROLE_ARN" not in np_job
-          and 'case "$NSERVED" in' in pg and "NAMES API WITHDRAWN (fail closed)" in pg and "NAMES API NOT WITHDRAWN" in pg,
-          "map-data.yml / pages.yml (PR 85): fail-closed pointer after a failed stage, the names-publish served check "
-          "(names role only) and its map-alert lines")
-
+          and 0 < mj["assemble"].index("        id: ngate\n") < mj["assemble"].index("        id: map\n")
+          and "        id: ngate\n        if: ${{ !cancelled() && vars.NAMES_LIVE == 'true' }}\n        continue-on-error: true\n" in wf
+          and "NAPI_READY: ${{ steps.ngate.outputs.ready }}" in wf
+          and 'napi=""; [ "$NAPI_READY" = "true" ] && napi="$RUNNER_TEMP/names-api"' in wf and '--names-api "$napi"' in wf
+          and '--list-key-file "$RUNNER_TEMP/listkey.txt"' in wf and "LIST_KEY_FILE: ${{ runner.temp }}/listkey.txt" in wf
+          and "|| steps.ngate.outcome == 'failure' || steps.ngate.outputs.ready != 'true'\n" in wf
+          and "${{ steps.ngate.outcome == 'failure' || steps.ngate.outputs.ready != 'true'\n" in wf
+          and "|| steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure') }}" in wf,
+          "map-data.yml (PR 85 review): names gate before the build (no folder = no markers, SF HIGH 1), the pointer "
+          "unmarks when it isn't ready or the stage failed, this run's list version reaches the S3 step (S66), and "
+          "marked / list_stale reach names-served")
+    check("needs: [map, names-served]" in pj["map-alert"] and "NSERVED: ${{ needs.names-served.outputs.served }}" in pg
+          and 'case "$NSERVED" in' in pg and "NAMES API WITHDRAWN (fail closed)" in pg and "NAMES API NOT WITHDRAWN" in pg
+          and "NAMES SERVED CHECK GAVE NO RESULT" in pg
+          and '[ "$NAMESLIVE" = "true" ] && [ "$NSWITCH" != "skipped" ] && [ "$NSWITCH" != "misconfigured" ]' in pg,
+          "pages.yml map-alert (PR 85): reports the served check (withdrawn, not withdrawn, and no result while names "
+          "are live, SF M4)")
 
 timed(check_na7bc_failclosed)
 
@@ -5917,7 +6006,7 @@ def check_mapdata_s3():
                 if cmd[2] == "list-objects-v2":
                     return types.SimpleNamespace(returncode=0, stdout=json.dumps(listing), stderr="")
                 if cmd[2] == "get-object":
-                    Path(cmd[-1]).write_text(json.dumps({"counties": [{"names": "names-053-bbbbbbbbbbbb.json"}],
+                    Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps({"counties": [{"names": "names-053-bbbbbbbbbbbb.json"}],
                                                          "files": {"names-053-bbbbbbbbbbbb.json": {}}}), encoding="utf-8")
                 return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
             return run
@@ -5938,7 +6027,9 @@ def check_mapdata_s3():
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
             ms.publish(str(dd), "error", True, "b", "d", run=fake(), api_client=True)   # unset: check_na6 (switch removed)
-        check([c[2] for c in calls] == ["list-objects-v2"], "mapdata_s3: status error + names live -> S3 untouched (last good kept)")
+        check([c[2] for c in calls] == ["list-objects-v2", "get-object"],
+              "mapdata_s3: status error + names live -> S3 untouched (last good kept; one read of the live manifest for "
+              "the names served check)")
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
             ms.publish(str(Path(tmp) / "missing"), "none", False, "b", "d", run=fake())
@@ -6097,7 +6188,7 @@ def check_mapdata_s3():
                     return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                         {"Contents": [{"Key": k, "ETag": '"e"', "Size": 1} for k in objs]}))
                 if cmd[2] == "get-object":
-                    Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                    Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
                     return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
                 return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
             return run
@@ -6161,7 +6252,7 @@ def check_mapdata_s3():
             def run(cmd):
                 r = base(cmd)
                 if cmd[2] == "get-object":
-                    Path(cmd[-1]).write_text("{not json", encoding="utf-8")
+                    Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text("{not json", encoding="utf-8")
                 return r
             return run
         objs = ["site/map/data/manifest.json", "site/map/data/ids-053.json", "site/map/data/names-053-aaaaaaaaaaaa.json"]
@@ -6295,7 +6386,7 @@ def check_site_deploy():
                 if cmd[1:3] == ["s3api", "get-object"]:
                     if state_out is None:
                         return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied) when calling GetObject on wi-site-123456789012")
-                    Path(cmd[-1]).write_text(json.dumps({"version": 1, "files": state_out}), encoding="utf-8")
+                    Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps({"version": 1, "files": state_out}), encoding="utf-8")
                 if err and cmd[2] == err:
                     return types.SimpleNamespace(returncode=254, stdout="", stderr=f"An error occurred (AccessDenied) on wi-site-123456789012 E2SECRETDIST")
                 return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
@@ -7274,7 +7365,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                     return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                         {"Contents": [{"Key": o, "ETag": '"e"', "Size": 1} for o in objs]}))
                 if cmd[2] == "get-object":
-                    Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                    Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
                     return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
                 return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
             return run
@@ -7418,7 +7509,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                     if (cmd[2] == "delete-object" and k in bad) or (put_fail and cmd[2] == "put-object" and k != "manifest.json"):
                         return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied)")
                     if cmd[2] == "get-object":
-                        Path(cmd[-1]).write_text(json.dumps(live_m), encoding="utf-8")
+                        Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps(live_m), encoding="utf-8")
                         return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
                     return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
                 return run
@@ -7854,6 +7945,17 @@ def check_na4():
             with contextlib.redirect_stdout(plog):
                 npub.off("b", "123-2", run=aws_, pause=pauses.append)
             check(json.loads(store["control.json"][0])["run"] == "200-1", "NA4: an older names-off keeps the newer run tag")
+            # S68: the served-check withdraw (keep_newer) leaves a newer run's staging; the plain kill switch never does.
+            store.clear()
+            put("control.json", npub.control_bytes(True, "100-1", "2026-12-07T12:00:00Z", ["053"]))
+            for k in ("names/200-1/053/1-1.json", "names/123-2/053/1-1.json", "names/100-1/053/2-2.json", "names/junk"):
+                put(k, b"{}")
+            with contextlib.redirect_stdout(plog):
+                npub.off("b", "123-2", run=aws_, pause=pauses.append, keep_newer=True)
+            check(sorted(k for k in store if k.startswith("names/")) == ["names/200-1/053/1-1.json"]
+                  and json.loads(store["control.json"][0])["live"] is False,
+                  "S68: names_publish.off(keep_newer=True) switches control off and deletes every names/ object except a "
+                  "newer run's staging")
             # A missing control.json can read as AccessDenied (the role lists names/ only): treated as missing, and the
             # flip then writes with If-None-Match, so an existing control is never overwritten blindly.
             def denied(cmd):   # S3 answers 403 for a MISSING key when the role can't list it
@@ -8239,7 +8341,7 @@ def check_na4():
           and "STAGED: ${{ needs.assemble.outputs.names_staged }}" in npj,
           "NA4: map-data.yml names-publish: concurrency group names-publish, flips a staged run, else the kill switch while names are off")
     asm = mj["assemble"]
-    check('--names-api "$RUNNER_TEMP/names-api"' in asm and 'rm -rf "$RUNNER_TEMP/names-api"' in asm
+    check('napi="$RUNNER_TEMP/names-api"' in asm and '--names-api "$napi"' in asm and 'rm -rf "$RUNNER_TEMP/names-api"' in asm
           and asm.index("name: Delete the full map data") < asm.index("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}")
           < asm.index("names_publish.py --stage") and "steps.s3.outcome == 'success'" in asm.split("Stage the names API")[0].rsplit("- ", 1)[-1] and "unset-current-credentials: true" in asm.split("role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}")[1].split(chr(10) + "      - ")[0]
           and asm.split("- name: Delete the names API folder", 1)[1].lstrip().startswith("if: always()"),
@@ -8248,12 +8350,13 @@ def check_na4():
     _wfs = {f.name: f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml")}
     users = sorted(f"{w} {j}" for w, y in (("pages.yml", pj), ("map-data.yml", mj)) for j, t in y.items()
                    if "role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}" in t)
-    check(users == ["map-data.yml assemble", "map-data.yml names-publish", "pages.yml names-off"]
+    check(users == ["map-data.yml assemble", "map-data.yml names-publish", "pages.yml names-off", "pages.yml names-served"]
           and all("NAMES_PUBLISH_ROLE_ARN" not in y and "NAMES_BUCKET" not in y for w, y in _wfs.items()
                   if w not in ("pages.yml", "map-data.yml")),
-          f"NA4: only map-data assemble / names-publish and pages names-off use the names publish role: {users}")
+          f"NA4: only map-data assemble / names-publish and pages names-off / names-served use the names publish role: {users}")
     # Every names step is behind its secrets gate (names-off, names-publish; assemble's behind ngate).
-    for jn, jt, g in (("names-off", no, "steps.gate.outputs.ready == 'true'"), ("names-publish", npj, "steps.gate.outputs.ready == 'true'")):
+    for jn, jt, g in (("names-off", no, "steps.gate.outputs.ready == 'true'"), ("names-publish", npj, "steps.gate.outputs.ready == 'true'"),
+                      ("names-served", pj["names-served"], "steps.gate.outputs.ready == 'true'")):
         steps_ = re.split(r"\n      - ", jt.split("steps:", 1)[1])[1:]
         check(all(g in st_ for st_ in steps_ if "id: gate" not in st_ and "id: res" not in st_),
               f"NA4: every {jn} step after the gate runs only when the names secrets are set")
@@ -8266,7 +8369,7 @@ def check_na4():
     noa = pj.get("names-off-alert", "")
     _nh = noa.split("steps:", 1)[0]
     check(re.search(r"^    needs: names-off$", _nh, re.M) and "needs.map" not in noa and "if: ${{ always() }}" in _nh
-          and re.search(r"timeout-minutes: [1-5]\n", _nh) and re.search(r"^    needs: map$", pj["map-alert"], re.M)
+          and re.search(r"timeout-minutes: [1-5]\n", _nh) and re.search(r"^    needs: \[map, names-served\]$", pj["map-alert"], re.M)
           and "ran: ${{ steps.gate.outputs.ready }}" in no and "RAN: ${{ needs.names-off.outputs.ran }}" in noa
           and "names-off" not in pj["map-alert"].split("steps:", 1)[0],
           "NA4 v3: names-off-alert needs only names-off and always runs (a kill-switch failure is reported within minutes, "
@@ -9199,6 +9302,8 @@ def check_na6():
                     state["puts"].append((json.loads(body), cmd))
                 return ok
             if op == "delete-object":
+                if state.get("delfail"):
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (AccessDenied)")
                 state["objs"].pop(key, None)
                 return ok
             if op == "create-invalidation":
@@ -9277,6 +9382,29 @@ def check_na6():
                     and s["out"].get("api_failclosed") == "1" and s["out"].get("marked") == "none"):
                 bad.append(f"point (fail closed, client {cl}): a failed stage strips every marker and the switch: {r} "
                            f"{s['out']}")
+        # ... and the county's own file goes with its marker (deleted and invalidated), counts only.
+        om = man(True, OLD)
+        om["counties"][0].update(own="own-053.pmtiles", removals="K1")
+        om["files"] = {"own-053.pmtiles": {}}
+        s = st(om)
+        s["objs"][ms.PREFIX + "own-053.pmtiles"] = b"x"
+        s["out"] = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, _ = outs(lambda: pna("b", "d", True, True, False, "", [], run=fake(s), control=("", ""), failed=True),
+                        s["out"])
+        pm = s["puts"][0][0] if s["puts"] else {}
+        if not (r == "off" and ms.PREFIX + "own-053.pmtiles" not in s["objs"] and pm.get("files") == {}
+                and not pm["counties"][0].get("own") and "removals" not in pm["counties"][0]
+                and any(ms.URL + "own-053.pmtiles" in i for i in s["inval"])):
+            bad.append(f"point (fail closed): the own file goes with the marker (deleted, invalidated): {r} {pm}")
+        # ... but never over a later run's manifest (left: nothing written; that run decides).
+        s = st(man(True, OLD), meta="9000000003")
+        s["out"] = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, _ = outs(lambda: pna("b", "d", True, True, False, "", [], run=fake(s), control=("", ""), failed=True),
+                        s["out"])
+        if not (r == "left" and not s["puts"] and "api_failclosed" not in s["out"]):
+            bad.append(f"point (fail closed): a later run's manifest is left to it: {r} {s['out']}")
         r, s = go(man(True), staged=False)
         if not (r == "unchanged" and not s["puts"]):
             bad.append(f"point: nothing staged, no switch -> none written: {r}")
@@ -9429,13 +9557,13 @@ def check_na6():
         def pubs(ns):
           bad = []
 
-          def pub(d, status, live, client, live_m, **kw):
+          def pub(d, status, live, client, live_m, lk="", **kw):
             s = st(live_m, meta="9000000001", **kw)
             s["pauses"], s["out"] = [], {}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     outs(lambda: ns["publish"](str(d) if d else None, status, live, "b", "d", run=fake(s),
-                                               pause=s["pauses"].append, api_client=client), s["out"])
+                                               pause=s["pauses"].append, api_client=client, list_key=lk), s["out"])
             except ms.Fail:
                 return "fail", s
             return "ok", s
@@ -9503,14 +9631,16 @@ def check_na6():
               put = s["puts"][-1] if s["puts"] else None
               if not (r == "ok" and put and not ms.has_api(put[0]) and put[0]["counties"][0].get("api") == 1
                       and flag(put[1], "--if-match") == '"abc"' and flag(put[1], "--metadata") == "run=9000000001"
-                      and [ms.URL + "manifest.json"] in s["inval"] and s.get("gets", 0) == 1):
+                      and [ms.URL + "manifest.json"] in s["inval"] and s.get("gets", 0) == 2):   # + the served check's read
                   bad.append(f"publish() names live, client unset, status {status}: live switch removed: {r}, "
                              f"{put[0] if put else 'no put'}")
           r, s = pub(None, "error", True, True, man(True, OLD))
-          if not (r == "ok" and not s["puts"] and not s.get("gets")):
-              bad.append(f"publish() names live, client on, no map data: the live switch stays, nothing read: {r}")
+          if not (r == "ok" and not s["puts"] and s.get("gets", 0) == 1 and s["out"].get("marked") == "053:100-1"
+                  and s["out"].get("list_stale") == "1"):
+              bad.append(f"publish() names live, client on, no map data: the live switch stays; one S3 read for the served "
+                         f"check (marked from S3, never the CDN): {r} {s.get('gets')} {s['out']}")
           r, s = pub(None, "error", True, False, man(True))
-          if not (r == "ok" and not s["puts"] and s.get("gets", 0) == 1):
+          if not (r == "ok" and not s["puts"] and s.get("gets", 0) == 2):
               bad.append(f"publish() client unset, no map data, no switch: one read, nothing written: {r}")
           r, s = pub(None, "error", True, False, man(True, OLD), putfail="PreconditionFailed")
           if r != "ok":
@@ -9519,12 +9649,37 @@ def check_na6():
           if not (r == "ok" and s["out"].get("api_drop") == "failed"):
               bad.append(f"publish() client unset, no map data: a failed removal is loud, never stops the publish: {r}, {s['out']}")
           r, s = pub(None, "error", True, False, man(True, OLD), getfail=True)
-          if not (r == "ok" and s["out"].get("api_drop") == "failed" and s.get("gets", 0) == 3 and s["pauses"] == [2, 4]):
+          if not (r == "ok" and s["out"].get("api_drop") == "failed" and s.get("gets", 0) == 4 and s["pauses"] == [2, 4]
+                  and "marked" not in s["out"]):
               bad.append(f"publish() client unset, no map data: the live read is retried 3 times, then loud: {r}, {s['out']}, "
                          f"{s.get('gets')} gets")
           r, s = pub(None, "error", True, False, man(True, OLD), getfails=2)
           if not (r == "ok" and s["puts"] and not ms.has_api(s["puts"][-1][0]) and "api_drop" not in s["out"]):
               bad.append(f"publish() client unset, no map data: read on the 3rd try -> removed: {r}, {s['out']}")
+          # PR 85 review SF HIGH 2 / S66: marked + list_stale go out as soon as the manifest upload lands, so a delete
+          # or invalidation that fails afterwards still leaves the served check its proof.
+          dk = folder()
+          mk = json.loads((dk / "manifest.json").read_text(encoding="utf-8"))
+          mk["counties"][0]["removals"] = "K1"
+          (dk / "manifest.json").write_text(json.dumps(mk), encoding="utf-8")
+          r, s = pub(dk, "ok", True, True, man(True, OLD), lk="K1")
+          if not (r == "ok" and s["out"].get("marked") == "053:100-1" and s["out"].get("list_stale") == "0"):
+              bad.append(f"publish(): marked + list_stale (this run's removal list) after the upload: {r} {s['out']}")
+          r, s = pub(dk, "ok", True, True, man(True, OLD), lk="K2")
+          if s["out"].get("list_stale") != "1":
+              bad.append(f"publish() (S66): a marker from another removal list counts as stale: {s['out']}")
+          r, s = pub(dk, "ok", True, True, man(True, OLD))
+          if s["out"].get("list_stale") != "1":
+              bad.append(f"publish() (S66): an unknown removal list (no list key) counts every marker as stale: {s['out']}")
+          lm = man(True, OLD)
+          s0 = st(lm)
+          r, s = pub(dk, "ok", True, True, lm, lk="K1", delfail=True,
+                     objs={**s0["objs"], ms.PREFIX + "base-099.pmtiles": b"x"})
+          if not (r == "fail" and s["out"].get("marked") == "053:100-1" and s["out"].get("list_stale") == "0"):
+              bad.append(f"publish(): a delete that fails after the manifest upload still leaves marked: {r} {s['out']}")
+          r, s = pub(folder(), "ok", False, True, man(True, OLD))
+          if "marked" in s["out"]:
+              bad.append(f"publish(): names off -> no marked output (the served check skips): {s['out']}")
           return bad
         for b in pubs(real) + gates(real):
             check(False, "NA6: " + b)
@@ -9582,6 +9737,10 @@ def check_na6():
             ("publish", "and api_client is not True ", ""),
             ("publish", 'if drop_live_api(bucket, dist_id, run, pause) == "failed":', "if False:"),
             ("publish", "    emit_out(**outs)\n    return p", "    return p"),
+            # PR 85 review: marked right after the manifest lands; a run with no map data reads S3 for it
+            ("publish", "landed if local else None", "None"),
+            ("publish", "emit_out(**marked_outs(read_live(bucket, run, tmp)[0], list_key))", "pass"),
+            ("publish", ")), list_key))", ")), \"\"))"),
             ("drop_live_api", '        return "failed"', "        raise"),
             ("_drop_live_api", "read_live_retry(bucket, run, tmp, pause)", "read_live(bucket, run, tmp)"),
             ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
