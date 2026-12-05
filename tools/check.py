@@ -3738,10 +3738,15 @@ def check_mbc1b_matrix():
           and re.search(r"^    continue-on-error: true$", jj["county"], re.M) and "needs: counties" in jj["county"]
           and "needs: [counties, county]" in jj["assemble"] and "if: ${{ !cancelled() }}" in jj["assemble"]
           and "python3 tools/map_data.py --matrix" in jj["counties"]
-          and "${{ matrix.fips }}" in jj["county"].split("key: map-base")[1].split("\n")[0]
-          and "${{ matrix.fips }}" in jj["county"].split("key: map-dnr")[1].split("\n")[0]
+          and all("${{ matrix.fips }}" in k and "${{ steps.ckey.outputs.bbox }}" in k and "hashFiles" not in k
+                  for k in (jj["county"].split("key: map-base")[1].split("\n")[0],
+                            jj["county"].split("key: map-dnr")[1].split("\n")[0]))
+          and "${{ env.PROTOMAPS_BUILD }}" in jj["county"].split("key: map-base")[1].split("\n")[0]
+          and "${{ steps.ckey.outputs.dnrv }}" in jj["county"].split("key: map-dnr")[1].split("\n")[0]
+          and 'm.load_counties()[0][sys.argv[1]]["bbox"]' in jj["county"]
           and '[ -e "$RUNNER_TEMP/frag/names.json" ]' in jj["county"] and 'rm -rf "$RUNNER_TEMP/frag"' in jj["county"],
-          "map-data.yml (mbC1b): county matrix from data/map-counties.json, per-county caches, a county job never fails the "
+          "map-data.yml (mbC1b): county matrix from data/map-counties.json, per-county caches keyed on the county's own "
+          "FIPS + bbox (e45: never the whole county list, so a new batch doesn't empty them), a county job never fails the "
           "run, no names file in a fragment while names are off, the assemble job always runs")
 
 

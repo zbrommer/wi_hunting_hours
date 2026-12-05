@@ -132,7 +132,7 @@ permissions:
 
 # One copy for every job (the county jobs extract the basemap; the assemble job writes its date into the manifest).
 env:
-  PROTOMAPS_BUILD: "20261201"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
+  PROTOMAPS_BUILD: "20261203"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
   PMTILES_VERSION: "1.31.2"
   PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 
@@ -201,15 +201,24 @@ jobs:
           echo "tippecanoe $(tippecanoe --version 2>&1 | head -1), $(ogr2ogr --version)"
       - id: month
         run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      # Cache keys follow only this county's own box (+ the DNR layer version), not the whole county list, so adding a
+      # county batch to data/map-counties.json doesn't empty every other county's cache. Stdlib only, nothing secret.
+      - id: ckey
+        run: |
+          # The exact box, hashed (an explicit bbox may have more than 4 decimals). A failure here never stops the
+          # county: it falls back to a FIPS-only key and map_data.py reports any real problem itself.
+          python3 -c 'import hashlib, json, sys; sys.path.insert(0, "tools"); import map_data as m
+          b = m.load_counties()[0][sys.argv[1]]["bbox"]
+          print("bbox=" + hashlib.sha256(json.dumps(list(b)).encode()).hexdigest()[:12]); print(f"dnrv={m.DNR_CACHE_VERSION}")'             "$FIPS" >> "$GITHUB_OUTPUT" || { echo "bbox=unknown" >> "$GITHUB_OUTPUT"; echo "::warning::map data: couldn't read this county's bbox for the cache key"; }
       # Non-name public data only, one cache per county. Never add the V12 parcels, names, ids or the removal list here.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/base
-          key: map-base-v2-${{ env.PROTOMAPS_BUILD }}-${{ matrix.fips }}-${{ hashFiles('data/map-counties.json') }}
+          key: map-base-v3-${{ env.PROTOMAPS_BUILD }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/map-cache/dnr
-          key: map-dnr-v2-${{ steps.month.outputs.m }}-${{ matrix.fips }}-${{ hashFiles('data/map-counties.json') }}
+          key: map-dnr-v3-${{ steps.ckey.outputs.dnrv }}-${{ steps.month.outputs.m }}-${{ matrix.fips }}-${{ steps.ckey.outputs.bbox }}
 
       - if: env.ROLE != '' && steps.host.outputs.ready == 'true'
         # Not fatal here: without the list, map_data.py publishes no names (and withholds the names layer + alerts if NAMES_LIVE is true).
