@@ -43,7 +43,7 @@ jobs:
           raw="https://raw.githubusercontent.com/protomaps/basemaps-assets/$ASSETS_SHA/fonts"
           for pair in "Noto%20Sans%20Regular:noto-regular" "Noto%20Sans%20Medium:noto-medium"; do
             mkdir -p "$out/glyphs/${pair#*:}"
-            for r in 0-255 256-511 8192-8447; do
+            for r in 0-255 256-511 512-767 8192-8447; do
               curl -fsSL --proto '=https' "$raw/${pair%%:*}/$r.pbf" -o "$out/glyphs/${pair#*:}/$r.pbf"
             done
           done
