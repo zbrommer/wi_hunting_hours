@@ -9251,6 +9251,64 @@ def check_dx17():
 timed(check_dx17)
 
 
+def check_nn1():
+    """NN1 (privacy, Dec 5 2026): owner values starting with XXX are a masked name (Private), in owner() and REDACTED;
+    removal-list entries match parcel IDs on norm_id (the removals service's NormalizeID: upper case, spaces collapsed;
+    RID1), in plan(), verify_names() and hidden_ids(), so a hand-entered ID with collapsed spaces hides its parcel
+    instead of failing the names layer in every county. Synthetic IDs and names only."""
+    for v in ("XXX SMITH", "XXX", "XXXX", "xxx jones", "XXXXX  DOE"):
+        n = " ".join(v.split())
+        check(map_data.owner(v, "") is None and map_data.owner(v, "SMITH JANE") is None and map_data.REDACTED.search(n)
+              and map_data.owner("SMITH JANE", v) == ["SMITH JANE"],
+              f"NN1: map_data.owner / verify_names: {v!r} is a masked name (Private), dropped as a second name")
+    for v in ("XXL FARMS LLC", "XXXL LLC", "MAXXX JOHN", "XX SMITH", "SMITH XXX"):
+        check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v),
+              f"NN1: map_data.owner / verify_names: {v!r} stays a name (only a value starting with XXX + space/end)")
+    try:
+        map_data.verify_names(map_data.names_bytes({"135Q1": ["XXX SMITH"]}), [("135Q1", ["XXX SMITH"])], "WAUPACA",
+                              _s([]))
+        check(False, "NN1: map_data.verify_names must refuse an XXX-masked name (independent of owner())")
+    except map_data.Fail as e:
+        check("redacted" in str(e) and "SMITH" not in str(e), "NN1: verify_names refuses XXX values without quoting them")
+
+    check(map_data.norm_id("  135q1  01 02  3. ") == "135Q1 01 02 3" and map_data.norm_id(None) == "",
+          "NN1: map_data.norm_id = the removals service's NormalizeID (trim, upper case, trailing .,;) dropped, spaces collapsed)")
+    raw, other = "135Q1  01 02  3", "135Q2"
+    rows = [(raw, ["ALPHA A"]), (raw, ["ALPHA A"]), (other, ["BRAVO B"])]
+
+    def run(entries, rws=rows, county="WAUPACA"):
+        supp = _s(entries)
+        try:
+            names, st = map_data.plan(rws, county, supp, True)
+            map_data.verify_names(map_data.names_bytes(names), rws, county, supp)
+            return sorted(names), st["matched"]
+        except map_data.Fail as e:
+            check(not re.search(r"135Q|ALPHA|BRAVO", str(e)), "NN1: map_data.Fail messages must not quote IDs or names")
+            return ("ListFail" if isinstance(e, map_data.ListFail) else "Fail"), str(e)
+    for typed in (raw, "135Q1 01 02 3", "135q1 01  02 3"):
+        got = run([(typed, "WAUPACA")])
+        check(got == ([other], 1), f"NN1: plan + verify_names: removal entry {typed!r} hides the parcel {raw!r}: {got}")
+        hid = map_data.hidden_ids(_s([(typed, "WAUPACA")]), "WAUPACA")
+        check(raw in hid and other not in hid and "135Q1 01 02" not in hid,
+              f"NN1: hidden_ids({typed!r}) matches the raw ID on norm_id (ownership / names API checks), nothing else")
+    check(run([("135Q9", "WAUPACA")])[0] == "ListFail", "NN1: an entry matching no parcel (even on norm_id) still fails")
+    check(run([("135Q1 01 02 3", "ADAMS")])[0] == "ListFail",
+          "NN1: a collapsed entry naming another county for a built county's parcel still fails")
+    twin = [("135Q3  1", ["ALPHA A"]), ("135Q3 1", ["CHARLIE C"]), (other, ["BRAVO B"])]
+    check(run([("135Q3 1", "WAUPACA")], twin) == ([other], 2),
+          "NN1: two parcel IDs that differ only in spacing are both hidden by an entry of that form (Private is the safe error)")
+    # verify_names on its own: a names file that still names a parcel listed in collapsed form is refused.
+    try:
+        map_data.verify_names(map_data.names_bytes({raw: ["ALPHA A"], other: ["BRAVO B"]}), rows, "WAUPACA",
+                              _s([("135Q1 01 02 3", "WAUPACA")]))
+        check(False, "NN1: verify_names must refuse a name on a parcel the list holds in collapsed form")
+    except map_data.Fail as e:
+        check("removed" in str(e), f"NN1: verify_names refuses a collapsed-listed parcel's name: {e}")
+
+
+timed(check_nn1)
+
+
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
