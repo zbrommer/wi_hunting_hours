@@ -2,17 +2,21 @@
   "_note": "Search/share copy, filled into src/template.html by build.py. {year} = newest DNR chart year, {next} and {next2} = the two estimated years after it. Plain text only (build.py escapes it). FAQ entries are shown on the page AND sent as FAQPage JSON-LD, so they always match. tools/check.py enforces title <= 60 and description <= 155 characters.",
   "_note_operating_system": "JSON-LD WebApplication operatingSystem. Add \", Android\" only once the Play app is live (company rule: don't advertise the store apps until both are live; tools/check.py rejects Android until then).",
   "operating_system": "Any (web browser), iOS",
-  "title": "Wisconsin Shooting Hours Today: Deer, Duck & Turkey by Zone",
-  "description": "Today's legal shooting hours for your Wisconsin zone, from the DNR charts: deer, bear, small game, turkey and waterfowl. Live countdown and alerts. Free.",
+  "title": "Shooting Time Today: Wisconsin Legal Shooting Hours by Zone",
+  "description": "Shooting time today for your Wisconsin zone: when legal light starts and when hunting closes tonight. Deer, duck and turkey, from the DNR charts. Free.",
   "h1": "Wisconsin shooting hours today",
-  "intro": "Legal shooting light for your exact Wisconsin area and zone, for today or any date, taken from the DNR's published shooting-hours charts.",
+  "intro": "Legal shooting time for your exact Wisconsin area and zone: when it starts this morning and when it ends tonight, for today or any date, from the DNR's published shooting-hours charts.",
   "share_title": "WI Shooting Hours – legal shooting light today",
   "share_description": "Big, easy-to-read Wisconsin shooting hours for your zone, with a live countdown to legal light and close. Free.",
   "image_alt": "WI Shooting Hours logo: an orange sun rising over a dark horizon",
   "faq": [
     {
-      "q": "What are Wisconsin's shooting hours today?",
+      "q": "What time is shooting time today in Wisconsin?",
       "a": "For deer, bear, small game and fall turkey, 30 minutes before sunrise to 20 minutes after sunset. For waterfowl and spring turkey, 30 minutes before sunrise to sunset. The exact minutes depend on your area and zone. Pick your spot above to see today's times and a live countdown."
+    },
+    {
+      "q": "What time does hunting close tonight?",
+      "a": "Deer, bear, small game and fall turkey hours end 20 minutes after sunset. Waterfowl and spring turkey hours end at sunset. The exact minute depends on your area and zone. Pick your spot above: the bar at the top counts down to the end of today's hours, and after they end the times switch to tomorrow."
     },
     {
       "q": "What are the shooting hours tomorrow?",
