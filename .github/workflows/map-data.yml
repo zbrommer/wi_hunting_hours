@@ -362,7 +362,7 @@ jobs:
       names_missing: ${{ steps.map.outputs.names_missing }}
       names_failclosed: ${{ steps.map.outputs.names_failclosed }}
       names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}
-      names_list_stale: ${{ steps.s3.outputs.list_stale }}
+      names_list_stale: ${{ steps.pointer.outputs.list_stale || steps.s3.outputs.list_stale }}
       names_unmarked: ${{ steps.pointer.outputs.api_failclosed }}
       names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
       names_api_off: ${{ steps.pointer.outputs.api_off }}
@@ -614,6 +614,7 @@ jobs:
           API_COUNTIES: ${{ steps.nstage.outputs.counties }}
           CONTROL: ${{ steps.nctl.outputs.control }}
           CONTROL_RUN: ${{ steps.nctl.outputs.control_run }}
+          LIST_KEY_FILE: ${{ runner.temp }}/listkey.txt
           STAGE_FAILED: >-
             ${{ steps.ngate.outcome == 'failure' || steps.ngate.outputs.ready != 'true'
             || steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure' }}
@@ -622,7 +623,7 @@ jobs:
             --names-api-client "${NAMES_API_CLIENT:-false}"
       - name: Delete the names API folder
         if: always()
-        run: rm -rf "$RUNNER_TEMP/names-api"
+        run: rm -rf "$RUNNER_TEMP/names-api" "$RUNNER_TEMP/listkey.txt"
       # The stage's result for pages.yml map-alert (output names_stage). With names live, a failed stage turns the run red
       # (the names API would otherwise keep serving last week's run and go dark 8 days later without anyone noticing).
       - name: Names API stage result

@@ -5431,6 +5431,18 @@ def check_na7bc_failclosed():
     r, calls, out, log = served({"MARKED": f"053:{OLD}", "LIST_STALE": "1"}, ctl(OLD, cs=("053",)))
     check(r == "withdrawn" and calls == [T],
           f"mapdata_s3.check_served (S66): nothing new staged and the removal list changed -> withdrawn: {r} {calls}")
+    calls_l = []
+    with _cl.redirect_stdout(_io.StringIO()):
+        outf_l = Path(_tf.mkdtemp()) / "out"
+        outf_l.write_text("", encoding="utf-8")
+        os.environ["GITHUB_OUTPUT"] = str(outf_l)
+        try:
+            rl = ms.check_served("nb", True, T, {"MARKED": ""}, run=lambda c: types.SimpleNamespace(
+                returncode=254, stdout="", stderr="An error occurred (SlowDown)"), off=lambda b, t, rr: (calls_l.append(t), "left")[1])
+        finally:
+            os.environ.pop("GITHUB_OUTPUT", None)
+    check(rl == "left" and calls_l == [T] and "served=left" in outf_l.read_text(encoding="utf-8"),
+          f"mapdata_s3.check_served (PR 85 review): a newer flip during the withdraw -> served=left (not withdrawn): {rl}")
     r, calls, out, log = served({"MARKED": f"053:{T}", "STAGE_RESULT": "failure"}, ctl(OLD), off_fails=True)
     check(r == "failed" and calls == [T] and out.get("served") == "failed" and "the withdraw failed (Fail)" in log
           and "fake" not in log,
@@ -5524,7 +5536,8 @@ def check_na7bc_failclosed():
     check(re.search(r"\n    concurrency:\n      group: pages\n      cancel-in-progress: false\n", mp_job) is not None,
           "pages.yml map (S68): keeps concurrency group pages (no newer map job stages names while a withdraw runs)")
     check("value: ${{ jobs.assemble.outputs.names_marked }}" in wf and "value: ${{ jobs.assemble.outputs.names_list_stale }}" in wf
-          and "names_list_stale: ${{ steps.s3.outputs.list_stale }}" in wf
+          and "names_list_stale: ${{ steps.pointer.outputs.list_stale || steps.s3.outputs.list_stale }}" in wf
+          and wf.count("LIST_KEY_FILE: ${{ runner.temp }}/listkey.txt") == 2
           and "names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}" in wf
           and "names_failclosed: ${{ steps.map.outputs.names_failclosed }}" in wf
           and 0 < mj["assemble"].index("        id: ngate\n") < mj["assemble"].index("        id: map\n")
@@ -7960,6 +7973,25 @@ def check_na4():
                   and json.loads(store["control.json"][0])["live"] is False,
                   "S68: names_publish.off(keep_newer=True) switches control off and deletes every names/ object except a "
                   "newer run's staging")
+            # ... and a control that names a newer run (a flip that landed first) is left: nothing written or deleted.
+            put("control.json", npub.control_bytes(True, "200-1", "2026-12-07T12:00:00Z", ["053"]))
+            put("names/100-1/053/2-2.json", b"{}")
+            with contextlib.redirect_stdout(plog):
+                got = npub.off("b", "123-2", run=aws_, pause=pauses.append, keep_newer=True)
+            check(got == "left" and json.loads(store["control.json"][0])["live"] is True and "names/100-1/053/2-2.json" in store,
+                  f"PR 85 review: names_publish.off(keep_newer=True) leaves a newer run's live control alone: {got}")
+            # A newer flip between the read and the write: the If-Match fails, the re-read sees it, left.
+            put("control.json", npub.control_bytes(True, "100-1", "2026-12-07T12:00:00Z", ["053"]))
+
+            def flip_first(cmd):
+                if "put-object" in cmd and "control.json" in cmd and "--if-match" in cmd:
+                    put("control.json", npub.control_bytes(True, "200-1", "2026-12-07T12:30:00Z", ["053"]))
+                return aws_(cmd)
+            with contextlib.redirect_stdout(plog):
+                got = npub.off("b", "123-2", run=flip_first, pause=pauses.append, keep_newer=True)
+            check(got == "left" and json.loads(store["control.json"][0])["run"] == "200-1"
+                  and json.loads(store["control.json"][0])["live"] is True,
+                  f"PR 85 review: a newer flip that lands during the served-check withdraw wins (no unconditional write): {got}")
             # A missing control.json can read as AccessDenied (the role lists names/ only): treated as missing, and the
             # flip then writes with If-None-Match, so an existing control is never overwritten blindly.
             def denied(cmd):   # S3 answers 403 for a MISSING key when the role can't list it
@@ -9084,7 +9116,7 @@ def check_na6_prep():
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                     {"Contents": [{"Key": k, "ETag": '"e"', "Size": 1} for k in objs]}))
             if cmd[2] == "get-object":
-                Path(cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
+                Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_text(json.dumps(man), encoding="utf-8")
                 return types.SimpleNamespace(returncode=0, stdout=json.dumps({"Metadata": {"run": "42"}}), stderr="")
             if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith("manifest.json"):
                 put.append(json.loads(Path(cmd[cmd.index("--body") + 1]).read_text(encoding="utf-8")))
@@ -9353,7 +9385,8 @@ def check_na6():
                                             control=control), s["out"])
             except ms.Fail:
                 r = "fail"
-            s["marked"] = s["out"].pop("marked", None)   # PR 85: the published markers for names-publish (tested apart)
+            s["marked"] = s["out"].pop("marked", None)   # PR 85: the published markers for names-served (tested apart)
+            s["list_stale"] = s["out"].pop("list_stale", None)
             return r, s
         r, s = go(man(True, OLD))
         if not (r == "on" and len(s["puts"]) == 1 and s["puts"][0][0].get("names_api") == {"v": 1, "run": TAG}
@@ -9383,7 +9416,8 @@ def check_na6():
             pm = s["puts"][0][0] if s["puts"] else {}
             if not (r == "off" and "names_api" not in pm and not ms.named_fips(pm)
                     and not any("api_run" in c for c in pm.get("counties") or [])
-                    and s["out"].get("api_failclosed") == "1" and s["out"].get("marked") == "none"):
+                    and s["out"].get("api_failclosed") == "1" and s["out"].get("marked") == "none"
+                    and s["out"].get("list_stale") == "0"):
                 bad.append(f"point (fail closed, client {cl}): a failed stage strips every marker and the switch: {r} "
                            f"{s['out']}")
         # ... and the county's own file goes with its marker (deleted and invalidated), counts only.
@@ -9409,6 +9443,16 @@ def check_na6():
                         s["out"])
         if not (r == "left" and not s["puts"] and "api_failclosed" not in s["out"]):
             bad.append(f"point (fail closed): a later run's manifest is left to it: {r} {s['out']}")
+        # PR 85 review: the pointer's list_stale covers the manifest it wrote, with this run's list version.
+        lm2 = man(True, OLD)
+        lm2["counties"][0]["removals"] = "K1"
+        s = st(lm2)
+        s["out"] = {}
+        with contextlib.redirect_stdout(io.StringIO()):
+            r, _ = outs(lambda: pna("b", "d", True, True, True, TAG, ["053"], run=fake(s), control=("live", OLD["run"]),
+                                    list_key="K1"), s["out"])
+        if not (r == "on" and s["out"].get("list_stale") == "0" and s["out"].get("marked") == "053:100-1"):
+            bad.append(f"point: list_stale from the written manifest and this run's list version: {r} {s['out']}")
         r, s = go(man(True), staged=False)
         if not (r == "unchanged" and not s["puts"]):
             bad.append(f"point: nothing staged, no switch -> none written: {r}")
@@ -9748,10 +9792,12 @@ def check_na6():
             ("drop_live_api", '        return "failed"', "        raise"),
             ("_drop_live_api", "read_live_retry(bucket, run, tmp, pause)", "read_live(bucket, run, tmp)"),
             ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
-            ("point_names_api", 'emit_out(marked=marked_word(new), **({"api_on": 1} if val else {}))',
-             "emit_out(marked=marked_word(new))"),
-            ("point_names_api", 'emit_out(**outs, marked=marked_word(new), **({"api_on": 1} if val else {}))',
-             "emit_out(**outs, marked=marked_word(new))"))
+            ("point_names_api", 'emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"',
+             'emit_out(**marked_outs(new, list_key))\n            return "unchanged"'),
+            ("point_names_api", 'emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))',
+             "emit_out(**outs, **marked_outs(new, list_key))"),
+            # PR 85 review: the pointer's list_stale is this run's list version over the manifest it wrote
+            ("point_names_api", 'emit_out(**outs, **marked_outs(new, list_key), **', 'emit_out(**outs, **marked_outs(new, ""), **'))
         # Verdicts as for NA5: killed only when the tests ran to the end and named a failure; a mutant that doesn't
         # compile or makes a test raise (anything but the Fail the tests expect) proves nothing: crashed, and red.
         killed, alive, drift, crashed = 0, [], [], []
