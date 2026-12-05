@@ -2816,8 +2816,10 @@ def build_parts(a, todo, names_fips, out, work, supp, names_live, multi):
             results.append({"cfg": cfg, "failed": True})
             if a.names_dry_run and len(a.dry_results) < len(results):
                 a.dry_results.append("fail")
-        shutil.rmtree(cw / "v12", ignore_errors=True)   # the raw parcels (owner names) go as soon as a county is done
-        (cw / "v12.zip").unlink(missing_ok=True)
+        # The raw parcels (owner names) go as soon as a county is done: its own V12 zip / GDB / converted file and the
+        # host counties' ones (v12-<fips>*, CROSS_PREFIX, LAST3).
+        for f in cw.glob("v12*"):
+            shutil.rmtree(f, ignore_errors=True) if f.is_dir() else f.unlink(missing_ok=True)
     return results, errs, dry_errs
 
 

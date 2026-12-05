@@ -6028,9 +6028,10 @@ def check_last3():
     check('v12(county, work, fips, cfg["bbox"])' in b and "for h in CROSS_PREFIX.get(fips, ())" in v
           and "f\"STATEID LIKE '{fips}%'\"" in v and "v12_rows(hraw, out, fips, rows, classes, True, t)" in v
           and "v12_rows(raw, out, fips, rows, classes)" in v
-          and src.count("entry_county(e") == 3 and 'e["county"].strip().upper()))' not in src,
-          "LAST3: build_county reads the host files for its prefix, and plan() / verify_names / hidden_ids all match "
-          "removal entries through entry_county")
+          and src.count("entry_county(e") == 3 and 'e["county"].strip().upper()))' not in src
+          and 'for f in cw.glob("v12*"):' in src and '"v12-{h}"' in v,
+          "LAST3: build_county reads the host files for its prefix (deleted with the county's own V12 files), and "
+          "plan() / verify_names / hidden_ids all match removal entries through entry_county")
     # Menominee: its ids file floor (IDS_MIN) is under its distinct STATEIDs (mostly one TRIBAL placeholder).
     mmin = md.ids_minimums().get("078")   # (check.py empties md.IDS_MIN for its few-parcel fixtures)
     check(md.PARCEL_PROBES["078"][3] >= 50 and mmin and mmin < LAST3_MENOMINEE_IDS / 2,
