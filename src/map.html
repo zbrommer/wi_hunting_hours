@@ -124,6 +124,7 @@ const PLACES=__PLACES__;
 const AREALINE=__AREALINE__;
 const WIMAP=__OUTLINE__;
 const COUNTIES=__COUNTIES__;
+const TRIBAL=__TRIBAL__;
 let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
 __SHARED__
 const $=id=>document.getElementById(id);
@@ -336,6 +337,19 @@ function countyAt(lat,lng){if(!CO)CO=COUNTIES.c.map(([n,rings])=>{const R=rings.
     for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const [xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
     if(c)return n}
   return ''}
+// Tribal land (card TL1): Wisconsin's reservations ('r') and off-reservation trust land ('t') from data/wi-tribal.json
+// (tools/make_tribal.py, Census TIGER/Line 2024 AIANNH; rings in 1e-5 degrees, first point absolute then deltas; even-odd
+// over an area's rings). The area a spot is in ({n: nation, k}; a reservation wins over trust land), or null. The boundary
+// alone never makes a parcel tribal land (tribalLand also needs its tax-roll class and no federal land layer there).
+let TRB=null;
+function tribalAt(lat,lng){if(!TRB)TRB=TRIBAL.map(([n,k,rings])=>{const R=rings.map(a=>{let x=a[0],y=a[1];const p=[[x/1e5,y/1e5]];
+    for(let i=2;i<a.length;i+=2){x+=a[i];y+=a[i+1];p.push([x/1e5,y/1e5])}return p}),P=R.flat();
+    return [n,k,R,[Math.min(...P.map(q=>q[0])),Math.max(...P.map(q=>q[0])),Math.min(...P.map(q=>q[1])),Math.max(...P.map(q=>q[1]))]]});
+  let hit=null;
+  for(const [n,k,R,b] of TRB){if(lng<b[0]||lng>b[1]||lat<b[2]||lat>b[3]||(hit&&hit.k==='r'))continue;let c=false;
+    for(const P of R)for(let i=0,j=P.length-1;i<P.length;j=i++){const [xi,yi]=P[i],[xj,yj]=P[j];if((yi>lat)!==(yj>lat)&&lng<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}
+    if(c&&(!hit||k==='r'))hit={n,k}}
+  return hit}
 // km from a spot to the nearest border of a covered county (Infinity if none). Below PZ a tap within EDGE_KM of that border
 // gets "Zoom in closer", not "Outside": the ~100 m simplified border can put a spot just inside the county outside (QA MB4).
 const EDGE_KM=.3;
@@ -757,15 +771,27 @@ function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map
     else if(box&&!(x>=box[0]&&x<=box[2]&&y>=box[1]&&y<=box[3]))continue;
     if(q.g!=null&&!(q.g>=lblGrid(z)))continue;
     const s=seen.get(p);if(s&&s.some(q=>Math.abs(q[0]-x)<LBLD&&Math.abs(q[1]-y)<LBLD))continue;
-    const n=q.p?look&&look(p):pub&&pub(q.c,q.f);if(!n)continue;if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
+    const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
     const r=q.p?0:q.g!=null?2:1;if(!c){add(n,x,y,r);continue}
     const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||p<o.p)win.set(k,{p,n,x,y,r})}
   for(const o of win.values())add(o.n,o.x,o.y,o.r);
   out.sort((a,b)=>a.properties.r-b.properties.r);return {type:'FeatureCollection',features:out}}
 // A public shape's label text (PL1), or null: only for a county whose names (and so own file) the manifest lists.
-function pubLabel(c,f){if((NAPI.on&&NAPI.off)||!OWNF.has(f))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&x.names),
+function pubLabel(c,f,x,y){if((NAPI.on&&NAPI.off)||!OWNF.has(f)||(TRIBAL_CLS.includes(c)&&x!=null&&tribalAt(y,x)))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&x.names),
   t=pc&&PUBLIC_LBL.includes(c)?publicOwner(c,pc.name):'';return t?[t]:null}
 const PUBLIC_LBL=['state','county','fed','cfl'];
+// Tribal land (TL1, R&D 2026-12-05): a parcel inside a reservation or trust area (t = tribalAt) whose tax-roll class is
+// federal or exempt (trust land is held by the United States), or whose ID is a TRIBAL placeholder (Menominee), and with no
+// federal land layer (USFS / USFWS: real federal public land) under the tap, is tribal land: its own card, owner "Tribal or
+// trust land", never "United States", no public owner label. Never "open" or "public" wording.
+const TRIBAL_CLS=['fed','exempt'],TRIBAL_PID=/^\d{3}\s*(?:[A-Z .&\/'\u2019-]*[ .&\/'\u2019-])?TRIBAL(?![A-Z])[A-Z .&\/'\u2019-]*$/i;
+function tribalLand(t,cls,pid,fed){const id=String(pid||'').trim();return !!(t&&!fed&&!pidKind(id)&&(TRIBAL_CLS.includes(cls)||TRIBAL_PID.test(id)))}
+function tribalCard(n){return `<div class="lc stop"><p><b>${n?'Tribal land: '+esc(n):'Tribal land'}</b></p>`+
+  `<p class="sub">${warnTxt("Tribal rules apply. Non-members need the tribe's permission to hunt here.")}</p>`+
+  `<p class="sub">Hours shown are the state's; tribal hours may differ.</p>`+
+  `<p class="sub"><a href="https://dnr.wisconsin.gov/topic/Hunt/regulations/OnlineHuntingRegulations/PublicPrivateOtherLands" target="_blank" rel="noopener">Tribal lands (DNR hunting rules)</a></p></div>`}
+// Any other spot inside a reservation (not off-reservation trust land, whose outline is looser than a parcel): a note.
+const resCard=(n,priv)=>card(`Inside the ${esc(n)} reservation`,[priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
@@ -790,7 +816,8 @@ function pidKind(pid){const m=/^\d{3}\s*([A-Z][A-Z .&\/'\u2019-]*)$/i.exec(Strin
   return /\bPVT\b|\bPRIVATE\b/.test(t)?'':/\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b/.test(t)?'row':/WATER|HYDRO|LAKE|RIVER|\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b/.test(t)?'water':''}
 // Owner block. "Request name removal" shows on every parcel that goes through ownerOf (named or "Private" alike, so it reveals
 // nothing about removed names); not on public owners (tax-roll class) or right-of-way / water placeholders (QA MB3).
-function ownerHtml(pid,cls){const pub=publicOwner(cls),pk=pidKind(pid);
+function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
+  if(tribal)return `<h3>Owner</h3><p>Tribal or trust land</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   if(pk)return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
@@ -959,7 +986,7 @@ function landHtml(lat,lng){
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
   {const pc=MAN&&parcel&&MAN.counties.find(x=>x.fips===fipsOf(parcel.pid));if(pc){COUNTY=pc.name;ASOF=asofOf(pc.name)}}
-  const cls=parcel&&parcel.cls,yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
+  const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
   const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
@@ -986,15 +1013,19 @@ function landHtml(lat,lng){
   else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
   const pk=pidKind(parcel&&parcel.pid);
   if(!L.length&&parcel&&pk)L.push(card(pk==='row'?'Road or rail right-of-way':'Water',[pk==='row'?"Not public hunting land. Road shooting rules apply; ask the neighboring owner's permission.":'Not on any public-land layer of this map. Check access before you hunt.']));
+  if(trl)L.unshift(tribalCard(ta.n));
+  let priv=false;
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]))}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
-  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls);
-    tapHL(h,pid,map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
+  if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
+    tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
   else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
   highlight(h);
   // No public layer and no parcel here: never reads as public.
   if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
+  // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private" card's place.
+  if(!trl&&ta&&ta.k==='r'){if(priv)L[L.length-1]=resCard(ta.n,true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>':'';
   return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();

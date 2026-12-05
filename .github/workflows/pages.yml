@@ -40,7 +40,7 @@ jobs:
   # jobs both succeeded (not just this push's before: an earlier push's build may have been cancelled or failed).
   # Anything unclear (a failed lookup, no such run in the last 30, a commit git can't compare) builds, and so does this
   # job failing. Map inputs (MAP_INPUTS, = E48_MAP_INPUTS in check.py): the map / S3 / names API tools, the county list
-  # and outlines, the names contract, these two workflows, and build.py / tools/check.py / requirements.txt (the assemble
+  # and outlines, the tribal land boundaries, the names contract, these two workflows, and build.py / tools/check.py / requirements.txt (the assemble
   # job runs them and a failed check publishes nothing). Not inputs: the pages (src/, deployed by site.yml) and the
   # hours data. names-off and names-off-alert never wait on this job.
   changes:
@@ -150,6 +150,7 @@ jobs:
           requirements.txt
           data/map-counties.json
           data/wi-counties.json
+          data/wi-tribal.json
           data/api-contract-names-v1.json
           MAP_INPUTS
           )

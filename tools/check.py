@@ -1661,7 +1661,7 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
 check("L.push(dnrCard(q,cz))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
-check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls)" in _lh,
+check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
       "map page: land results below z12 add 'Zoom in to check exact boundaries.'; the owner block comes from ownerHtml (QA MB3)")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
@@ -2947,6 +2947,8 @@ console.log(JSON.stringify(r));""")
     # county whose names the manifest doesn't list (kill switch), or with the names API off.
     _js5 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false;\n"
             "let MAN={counties:[{fips:'053',name:'Jackson',names:'names-053-x.json'},{fips:'081',name:'Monroe',names:null}]};\n"
+            + "const TRIBAL=" + json.dumps(json.loads((ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8"))["areas"]) + ";\n"
+            + mp_src[mp_src.index("let TRB=null;"):mp_src.index("return hit}") + len("return hit}")] + "\n"   # TL1 (pubLabel)
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// Placeholder STATEIDs")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let F=0;globalThis.fetch=async()=>{F++;return {ok:false,status:500}};
 const pt=(q,x,y)=>({properties:q,geometry:{type:'Point',coordinates:[x,y]}});
@@ -3003,7 +3005,7 @@ _hlo = re.search(r"\{id:'hl-own',[^\n]*?\}\}", mp_src)
 check(_hlo and "source:'own','source-layer':'own'" in _hlo.group(0) and "filter:hlFilter(HL.own)" in _hlo.group(0)
       and "'line-color':C.hl," in _hlo.group(0) and "dasharray" not in _hlo.group(0)
       and "HL={own:['own','o',null]" in mp_src and mp_src.count("h.parcel=") == 1 and mp_src.count("h.own=") == 1
-      and "tapHL(h,pid,map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])" in mp_src
+      and "tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])" in mp_src
       and "{id:'hl-own',type:'fill'" not in mp_src,
       "map page: the tap highlight is one solid hl-own line from the own source by shape id o, set only through tapHL (mb21)")
 if node:
@@ -5015,7 +5017,8 @@ def check_workflow_bash():
 # and check.py, and a failed check publishes nothing), so a change to any of them must rebuild.
 E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml", "tools/map_data.py",
                   "tools/mapdata_s3.py", "tools/names_publish.py", "tools/check.py", "build.py", "requirements.txt",
-                  "data/map-counties.json", "data/wi-counties.json", "data/api-contract-names-v1.json"}
+                  "data/map-counties.json", "data/wi-counties.json", "data/wi-tribal.json",
+                  "data/api-contract-names-v1.json"}
 
 
 def check_e48_map_paths():
@@ -5236,6 +5239,171 @@ def check_h8_support():
 
 
 timed(check_h8_support)
+
+
+# Card TL1 (R&D 2026-12-05 tribal land): trust land is federal (X1) or exempt (X4) on the tax roll, and merged as federal
+# public land it read "United States". The boundaries (data/wi-tribal.json from tools/make_tribal.py, Census TIGER/Line
+# 2024 AIANNH) plus the tax-roll class make it tribal land: the build keeps it out of public shapes / labels (parcel_list ->
+# class "tribal"), and the page shows the tribal land card, owner "Tribal or trust land", no public label on it.
+# QA repro points (lat, lon, nation, kind): inside points of each live county's areas, and spots outside every area.
+TL1_IN = [(44.396, -90.731, "Ho-Chunk Nation", "t"),          # Jackson, east of Black River Falls
+          (44.043, -90.517, "Ho-Chunk Nation", "t"),          # Monroe
+          (44.036, -90.425, "Ho-Chunk Nation", "r"),          # Monroe (Ho-Chunk "reservation" rows)
+          (45.987, -89.873, "Lac du Flambeau", "r"),          # Vilas
+          (43.042, -87.954, "Forest County Potawatomi", "t"),  # Milwaukee, Menomonee Valley
+          (46.536, -90.676, "Bad River", "r"),                # Ashland
+          (46.893, -90.778, "Red Cliff", "r"),                # Bayfield
+          (45.491, -88.989, "Sokaogon Chippewa (Mole Lake)", "r"),   # Forest
+          (45.456, -88.650, "Forest County Potawatomi", "t"),  # Forest
+          (45.861, -91.338, "Lac Courte Oreilles", "r")]      # Sawyer
+TL1_OUT = [(44.2947, -90.8515), (43.0747, -89.3842), (43.9847, -90.5040), (45.9172, -89.2443), (46.5925, -90.8838),
+           (43.0389, -87.9065), (46.7867, -92.1005)]   # Black River Falls, Madison, Tomah, Eagle River, Ashland, Milwaukee, Superior
+TL1_NATIONS = {"Bad River", "Forest County Potawatomi", "Ho-Chunk Nation", "Lac Courte Oreilles", "Lac du Flambeau",
+               "Menominee", "Oneida Nation", "Red Cliff", "St. Croix Chippewa", "Sokaogon Chippewa (Mole Lake)",
+               "Stockbridge-Munsee", "Lac Vieux Desert", "Fond du Lac Band", "Mille Lacs Band"}
+TL1_CARD = "Tribal rules apply. Non-members need the tribe's permission to hunt here."
+TL1_HOURS = "Hours shown are the state's; tribal hours may differ."
+
+
+def check_tl1():
+    import make_tribal
+    raw = (ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8")
+    d = json.loads(raw)
+    areas = d.get("areas")
+    ok = isinstance(areas, list) and len(areas) >= 10
+    for a in areas or []:
+        ok = ok and isinstance(a, list) and len(a) == 3 and a[0] in TL1_NATIONS and a[1] in ("r", "t") and a[2]
+        for r in (a[2] if ok else []):
+            # integers, first point absolute, deltas summing to zero (closed), at least a triangle
+            ok = ok and all(isinstance(v, int) for v in r) and len(r) >= 8 and len(r) % 2 == 0 \
+                and sum(r[2::2]) == 0 and sum(r[3::2]) == 0 and -9300000 < r[0] < -8600000 and 4240000 < r[1] < 4720000
+    check(ok, "TL1: data/wi-tribal.json is [nation, r|t, closed delta rings] with known nation names, inside Wisconsin")
+    check(make_tribal.SOURCE_SHA256 in d.get("source", "") and make_tribal.SOURCE_URL in d.get("source", "")
+          and re.fullmatch(r"[0-9a-f]{64}", make_tribal.SOURCE_SHA256) and len(raw) < 80_000,
+          "TL1: wi-tribal.json names the pinned TIGER file (URL + sha256) and stays under 80 KB (inlined in the map page)")
+    check("__TRIBAL__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8")
+          and "const TRIBAL=__TRIBAL__;" in mp_src and "__TRIBAL__" not in (ROOT / "dist" / "index.html").read_text(encoding="utf-8"),
+          "TL1: build.py inlines the tribal boundaries into the map page only")
+    A = map_data.tribal_areas()
+    bad = [(la, lo, n) for la, lo, n, _ in TL1_IN if map_data.tribal_at(lo, la, A) != n]
+    bad += [(la, lo) for la, lo in TL1_OUT if map_data.tribal_at(lo, la, A)]
+    check(not bad, f"TL1: tribal_at on the QA points (inside each live county's tribal land, outside elsewhere): {bad}")
+    # Build side: parcel_list gives a federal / exempt parcel (or a TRIBAL placeholder) inside tribal land the class
+    # "tribal": never in a public merge group, never owner-merged, no label point; state land there, federal land outside,
+    # and a water placeholder inside keep their class.
+    def sq(la, lo, h=0.001):
+        return {"type": "Polygon", "coordinates": [[[lo - h, la - h], [lo + h, la - h], [lo + h, la + h], [lo - h, la + h], [lo - h, la - h]]]}
+    la, lo = TL1_IN[0][:2]
+    feats = [("053000000101", "fed", sq(la, lo)), ("053000000102", "exempt", sq(la + .0005, lo)),
+             ("053000000103", "state", sq(la, lo + .0005)), ("053TRIBAL", None, sq(la - .0005, lo)),
+             ("053WATER", "exempt", sq(la, lo - .0005)), ("053000000104", "fed", sq(44.2947, -90.8515)),
+             ("053000000105", "fed", sq(44.2947, -90.8505)), ("053000000106", None, sq(la + .0008, lo + .0008)),
+             ("053000000107", "fed", {"type": "MultiPolygon", "coordinates": [sq(la, lo + .0012)["coordinates"]]})]
+    with tempfile.TemporaryDirectory() as tmp:
+        pf = Path(tmp) / "parcel.geojsonl"
+        pf.write_text("".join(json.dumps({"type": "Feature", "properties": {"pid": p, "cls": c}, "geometry": g}) + "\n"
+                              for p, c, g in feats), encoding="utf-8")
+        tally = {}
+        pl = map_data.parcel_list(pf, tally)
+        check([c for _, c in pl] == ["tribal", "tribal", "state", "tribal", "exempt", "fed", "fed", None, "tribal"]
+              and tally == {"Ho-Chunk Nation": 4},
+              f"TL1: parcel_list marks federal / exempt / TRIBAL parcels inside tribal land only ({[c for _, c in pl]}, {tally})")
+        check([c for _, c in map_data.parcel_list(pf, None, [])] == [c for _, c, _ in feats],
+              "TL1: parcel_list without boundaries keeps the tax-roll classes")
+    names = {"053000000106": ["DOE JANE"], "053000000101": ["UNITED STATES"], "053000000102": ["HO CHUNK NATION"]}
+    groups, st = map_data.ownership_groups(pl, names, set(), "053")
+    pubs = [sorted(pl[i][0] for i in ix) for m, ix in groups if m == "public"]
+    owners = [ix for m, ix in groups if m is True]
+    trib = {i for i, (_, c) in enumerate(pl) if c == "tribal"}
+    check(pubs == [["053000000103"], ["053000000104", "053000000105"]] and all(not (set(ix) & trib) for ix in owners)
+          and all(map_data.public_key(*pl[i], "053") is None for i in trib),
+          f"TL1: tribal parcels are in no public merge group (no 'United States' shape or label) and never owner-merged ({pubs})")
+    rows = [(p, n) for p, n in names.items()]
+    try:
+        map_data.verify_ownership(groups, pl, rows, "JACKSON", {"parcels": []}, "053")
+        v = True
+    except map_data.Fail:
+        v = False
+    bad_groups = [(True, [0, 7])] + [(False, [i]) for i in range(len(pl)) if i not in (0, 7)]
+    try:
+        map_data.verify_ownership(bad_groups, pl, rows + [("053000000106", ["UNITED STATES"])], "JACKSON", {"parcels": []}, "053")
+        v2 = False
+    except map_data.Fail:
+        v2 = True
+    pub_bad = [("public", [0, 5, 6])] + [(False, [i]) for i in range(len(pl)) if i not in (0, 5, 6)]
+    try:
+        map_data.verify_ownership(pub_bad, pl, rows, "JACKSON", {"parcels": []}, "053")
+        v3 = False
+    except map_data.Fail:
+        v3 = True
+    check(v and v2 and v3, "TL1: verify_ownership passes the grouping and refuses a tribal parcel in an owner or public group")
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    b = src[src.index("def build_county("):]
+    check('"tribal" in PUBLIC_CLS' not in src and '"tribal"}' in src[src.index("PUBLIC_CLS = "):src.index("PUBLIC_MERGE = ")]
+          and '"tribal"' not in src[src.index("PUBLIC_MERGE = "):src.index("PUBLIC_MERGE = ") + 60]
+          and "parcel_list(parcel, tally)" in b and 'print(f"tribal land{label}: ' in b
+          and b.index("parcel_list(parcel, tally)") < b.index("dnr_layers(cfg, cache)"),
+          "TL1: 'tribal' is a public class that never merges; every county build logs its tribal parcel count (counts only)")
+    # Page wiring.
+    _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
+    check("trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0)" in _lh and "if(trl)L.unshift(tribalCard(ta.n));" in _lh
+          and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r')" in _lh
+          and _lh.index("if(trl)L.unshift") < _lh.index("if(!L.length&&parcel){const tr=")
+          and "pub(q.c,q.f,x,y)" in mp_src and "function pubLabel(c,f,x,y){" in mp_src,
+          "TL1: the tap panel puts the tribal land card first (no federal layer hit), the tribal owner line, the "
+          "reservation note, and public labels check the boundaries")
+    if not node:
+        return
+    js = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false;\n"
+          "let MAN={counties:[{fips:'053',name:'Jackson',names:'names-053-x.json'}]};\n"
+          + mp_src[mp_src.index("const esc="):mp_src.index("\n", mp_src.index("const esc="))] + "\n"
+          + "const TRIBAL=" + json.dumps(areas, separators=(",", ":")) + ";\n"
+          + mp_src[mp_src.index("let TRB=null;"):mp_src.index("return hit}") + len("return hit}")] + "\n"
+          + mp_src[mp_src.index("const REMOVAL_EMAIL="):mp_src.index("// DNR managed land codes")] + "\n"
+          + mp_src[mp_src.index("const warnTxt="):mp_src.index("\n", mp_src.index("const warnTxt="))] + "\n"
+          + mp_src[mp_src.index("const card="):mp_src.index("\n", mp_src.index("const card="))] + "\n"
+          + "const IN=" + json.dumps(TL1_IN) + ",OUT=" + json.dumps(TL1_OUT) + ",CARD=" + json.dumps(TL1_CARD)
+          + ",HOURS=" + json.dumps(TL1_HOURS) + ";\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};globalThis.fetch=async()=>({ok:false,status:500});
+for(const [la,lo,n,k] of IN){const a=tribalAt(la,lo);t('tribalAt '+la+','+lo+' = '+JSON.stringify(a),a&&a.n===n&&a.k===k)}
+for(const [la,lo] of OUT)t('tribalAt outside '+la+','+lo,tribalAt(la,lo)===null);
+const T={n:'Ho-Chunk Nation',k:'t'};
+t('fed inside, no federal layer: tribal',tribalLand(T,'fed','053000000101',false));
+t('exempt inside: tribal',tribalLand(T,'exempt','053000000102',false));
+t('TRIBAL placeholder inside: tribal',tribalLand(T,null,'078TRIBAL',false)&&tribalLand(T,null,'078 TRIBAL LAND',false));
+t('federal land layer under the tap (USFS / USFWS): not tribal',!tribalLand(T,'fed','053000000101',true));
+t('state / county / private / MFL inside: not tribal',['state','county','cfl',null,'mfl-open'].every(c=>!tribalLand(T,c,'053000000103',false)));
+t('water / right-of-way placeholder: not tribal',!tribalLand(T,'exempt','053WATER',false)&&!tribalLand(T,'exempt','053DEEDED ROW',false));
+t('outside every area: not tribal',!tribalLand(null,'fed','053000000101',false));
+t('TRIBALX is not a TRIBAL placeholder',!tribalLand(T,null,'078TRIBALX',false)&&!tribalLand(T,null,'078000TRIBAL',false));
+const strip=h=>h.replace(/<[^>]*>/g,' ');
+const c=tribalCard('Ho-Chunk Nation'),cs=strip(c);
+t('card wording ('+cs+')',cs.includes('Tribal land: Ho-Chunk Nation')&&cs.includes(CARD)&&cs.includes(HOURS)&&c.includes('class="lc stop"')
+  &&c.includes('href="https://dnr.wisconsin.gov/topic/Hunt/regulations/OnlineHuntingRegulations/PublicPrivateOtherLands"'));
+t('card never says open / public / United States',!/\bopen\b|\bpublic\b|United States/i.test(cs));
+t('card without a name',strip(tribalCard('')).includes('Tribal land ')&&!strip(tribalCard('')).includes('Tribal land:'));
+t('card escapes the name',tribalCard('<b>x</b>').includes('&lt;b&gt;'));
+const o=ownerHtml('053000000101','fed',true),os=strip(o);
+t('owner: tribal or trust land, no United States, no removal link ('+os+')',os.includes('Tribal or trust land')&&!/United States/.test(os)&&!o.includes('class="rm"')&&os.includes('Parcel 053000000101'));
+t('owner without tribal unchanged',strip(ownerHtml('053000000101','fed',false)).includes('United States'));
+const rp=strip(resCard('Bad River',true)),rn=strip(resCard('Bad River',false));
+t('reservation note ('+rp+')',rp.includes('Inside the Bad River reservation')&&rp.includes("Private land: get the landowner's permission.")&&rp.includes("Nearby tribal land needs the tribe's permission.")
+  &&rn.includes("Nearby tribal land needs the tribe's permission.")&&!rn.includes('Private land')&&!/\bopen\b|\bpublic\b/i.test(rp+rn));
+const [la,lo]=IN[0];
+t('no United States label on tribal land',pubLabel('fed','053',lo,la)===null&&pubLabel('exempt','053',lo,la)===null);
+t('state land label inside, federal outside',(pubLabel('state','053',lo,la)||[])[0]==='State of Wisconsin'&&(pubLabel('fed','053',-90.8515,44.2947)||[])[0]==='United States');
+const P=[{properties:{c:'fed',f:'053'},geometry:{type:'Point',coordinates:[lo,la]}},{properties:{c:'fed',f:'053'},geometry:{type:'Point',coordinates:[-90.8515,44.2947]}}];
+t('ownLabels passes the point to pubLabel',ownLabels(P,null,null,14,pubLabel).features.map(f=>f.properties.t).join()==='United States');
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "tl1.js"
+        f.write_text(js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"TL1: tribal land page tests failed: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:400]}")
+
+
+timed(check_tl1)
 timed(check_workflow_bash)
 timed(check_e48_map_paths)
 

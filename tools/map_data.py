@@ -392,7 +392,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
 # nothing about a private or removed parcel can change a public shape, and a public and a private parcel never share one.
 # Their label points carry only the class c and the county f (the page words them with publicOwner, no names lookup).
 # exempt (X4: churches, schools, cemeteries, towns, ...) is owned by many different bodies: never merged, as before.
-PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt"}
+PUBLIC_CLS = {"state", "county", "fed", "cfl", "exempt", "tribal"}
 PUBLIC_MERGE = ("state", "county", "fed", "cfl")
 PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it public land is left unmerged that build
 # Public land label grid (card PL2, QA PL1 O1: a merged county forest got one label at its pole, so at z14-15 inside it no
@@ -423,6 +423,70 @@ PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only e
 PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
 PUB_GRID_ERRORS = (ArithmeticError, LookupError, ValueError, TypeError)   # skip one group's grid, never the layer
 PLACEHOLDER = re.compile(r"\d{3}\s*[A-Z][A-Z .&/'\u2019-]*", re.I)   # an apostrophe too (Vilas: a lake name)
+
+
+# Tribal land (card TL1, R&D 2026-12-05): trust land is held by the United States, so on the tax roll it's federal (X1) or
+# exempt (X4), and Menominee's is a TRIBAL placeholder ID. Merged as federal public land it drew and labelled "United States",
+# which reads as public land. parcel_list() gives such a parcel the class "tribal" (in PUBLIC_CLS, not in PUBLIC_MERGE): never
+# merged by name or by class, no label point, no public label grid, so no "United States" shape or label on it. Tribal =
+# federal / exempt class or a TRIBAL placeholder (not a water / right-of-way one), with its inside point (box center, else
+# pole) inside a reservation or off-reservation trust area of data/wi-tribal.json (tools/make_tribal.py). The boundary alone
+# never decides (it's statistical, not a parcel map); the page adds its own check (no federal land layer under the tap).
+TRIBAL_CLS = ("fed", "exempt")
+TRIBAL_PID = re.compile(r"\d{3}\s*(?:[A-Z .&/'\u2019-]*[ .&/'\u2019-])?TRIBAL(?![A-Z])[A-Z .&/'\u2019-]*", re.I)
+TRIBAL_FILE = ROOT / "data" / "wi-tribal.json"
+_TRIBAL = {}
+
+
+def tribal_areas(path=None):
+    """[(nation, kind, rings [[(lon, lat)]], bbox)] from data/wi-tribal.json (cached). Raises Fail if it can't be read."""
+    path = Path(path or TRIBAL_FILE)
+    if path not in _TRIBAL:
+        try:
+            out = []
+            for n, k, enc in json.loads(path.read_text(encoding="utf-8"))["areas"]:
+                rings = []
+                for a in enc:
+                    x, y, r = a[0], a[1], [(a[0] / 1e5, a[1] / 1e5)]
+                    for i in range(2, len(a), 2):
+                        x, y = x + a[i], y + a[i + 1]
+                        r.append((x / 1e5, y / 1e5))
+                    rings.append(r)
+                P = [q for r in rings for q in r]
+                out.append((str(n), k, rings, (min(q[0] for q in P), min(q[1] for q in P), max(q[0] for q in P), max(q[1] for q in P))))
+        except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+            raise Fail(f"tribal land boundaries unreadable ({type(e).__name__})")
+        _TRIBAL[path] = out
+    return _TRIBAL[path]
+
+
+def tribal_at(x, y, areas):
+    """Pure: the nation whose reservation / trust area holds (lon x, lat y) (even-odd over its rings), or ''."""
+    for n, _, rings, b in areas:
+        if b[0] <= x <= b[2] and b[1] <= y <= b[3] and sum(_in_ring(x, y, r) for r in rings) % 2:
+            return n
+    return ""
+
+
+def inside_point(geom):
+    """Pure: one point inside a parcel's first polygon: its box center if that's inside, else its pole; None if empty."""
+    for poly in polygons(geom)[:1]:
+        if poly and len(poly[0]) >= 4:
+            xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
+            x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            if _in_ring(x, y, poly[0]) and not any(_in_ring(x, y, h) for h in poly[1:]):
+                return x, y
+            return tuple(label_point(poly))
+    return None
+
+
+def tribal_nation(pid, cls, geom, areas):
+    """Pure (TL1): the nation if this parcel feature is tribal land (see TRIBAL_CLS), else ''."""
+    pid = pid or ""
+    if not (cls in TRIBAL_CLS or TRIBAL_PID.fullmatch(pid)) or open_pid(pid):
+        return ""
+    pt = inside_point(geom)
+    return tribal_at(pt[0], pt[1], areas) if pt else ""
 
 
 def owner_key(own):
@@ -534,13 +598,21 @@ def verify_ownership(groups, parcels, rows, county, supp, fips=None):
     return {"parcels": len(parcels), "groups": len(groups)}
 
 
-def parcel_list(path):
-    """(pid, cls) of every feature in the parcel tile file (public fields only; it has no names)."""
-    out = []
+def parcel_list(path, tally=None, areas=None):
+    """(pid, cls) of every feature in the parcel tile file (public fields only; it has no names); cls is "tribal" for
+    tribal land (TL1, tribal_nation; the tiles keep the tax-roll class). tally (a dict) gets nation -> tribal features."""
+    out, areas = [], tribal_areas() if areas is None else areas
     for line in path.read_text(encoding="utf-8").splitlines():
         if line.strip():
-            p = json.loads(line).get("properties") or {}
-            out.append((str(p.get("pid") or ""), p.get("cls")))
+            ft = json.loads(line)
+            p = ft.get("properties") or {}
+            pid, cls = str(p.get("pid") or ""), p.get("cls")
+            n = tribal_nation(pid, cls, ft.get("geometry"), areas) if areas else ""
+            if n:
+                cls = "tribal"
+                if tally is not None:
+                    tally[n] = tally.get(n, 0) + 1
+            out.append((pid, cls))
     return out
 
 
@@ -2079,6 +2151,11 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
           + ("" if multi else f", {b['named']} with an owner name"))
+    tally = {}   # TL1: tax-roll counts only (no names, no removal list), so every county's log reads alike
+    parcel_list(parcel, tally)
+    print(f"tribal land{label}: {sum(tally.values())} federal / exempt parcel features inside reservations or trust land, "
+          "never merged or labelled as public land" + (" (" + ", ".join(f"{n} {c}" for n, c in sorted(tally.items())) + ")"
+                                                      if tally else ""))
     st = r["st"]
     if st:
         if supp is None:   # only reached where this county publishes no names (else plan() fails without the list)
