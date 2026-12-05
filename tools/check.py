@@ -2,8 +2,31 @@
 """Checks the built site before it ships. Run after build.py:  python tools/check.py
 Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
 """
-import calendar, datetime as dt, html as htmllib, json, re, shutil, subprocess, sys, tempfile
+import calendar, datetime as dt, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
+
+T_START = time.perf_counter()
+TIMES = []   # (check name, seconds), printed at the end (dx-v: keep CI well under the 15-min job timeouts)
+
+
+def par_map(fn, items):
+    """fn over items on threads, results in order (dx-v). Only for work that waits on a subprocess (Node, bash, git), whose
+    run releases the GIL; fn must not call check() (collect results, then check them in order)."""
+    import os
+    from concurrent.futures import ThreadPoolExecutor
+    items = list(items)
+    if len(items) < 2:
+        return [fn(x) for x in items]
+    with ThreadPoolExecutor(min(len(items), 16, max(2, (os.cpu_count() or 2) * 2))) as ex:
+        return list(ex.map(fn, items))
+
+
+def timed(fn):
+    t0 = time.perf_counter()
+    try:
+        return fn()
+    finally:
+        TIMES.append((fn.__name__, time.perf_counter() - t0))
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -717,6 +740,29 @@ check("git diff --name-only HEAD^1 HEAD -- dist" in prj["build"] and "fetch-dept
 # Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
 sys.path.insert(0, str(ROOT / "tools"))
 import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
+
+
+def _rings_cache(real):
+    """dx-v: county_rings() parses data/wi-counties.json on every call, and the fake publishes / builds below call it
+    thousands of times (~45 s). Same answer for the same file: remember it per (county, file, size, mtime) and hand out
+    fresh lists, so nothing a caller does to them leaks. Errors (an unknown county) still come from the real function."""
+    memo = {}
+
+    def county_rings(name, path=None):
+        p = Path(path or ROOT / "data" / "wi-counties.json")
+        try:
+            st = p.stat()
+            key = (str(name).lower(), str(p.resolve()), st.st_size, st.st_mtime_ns)
+        except (OSError, AttributeError):
+            return real(name, path)
+        if key not in memo:
+            memo[key] = real(name, path)
+        return [list(r) for r in memo[key]]
+    county_rings.__doc__, county_rings.__wrapped__ = real.__doc__, real
+    return county_rings
+
+
+map_data.county_rings = _rings_cache(map_data.county_rings)
 IDS_MIN_REAL = dict(map_data.IDS_MIN)
 map_data.IDS_MIN = {}   # the fake counties below have a handful of parcels; check_na7a() tests the real minimums
 try:
@@ -4005,8 +4051,8 @@ def check_mbc1b_s3_fragments():
               "mapdata_s3 fragments: the log prints counts only (no bucket, no keys)")
 
 
-check_mbc1b_matrix()
-check_mbc1b_s3_fragments()
+timed(check_mbc1b_matrix)
+timed(check_mbc1b_s3_fragments)
 
 
 def check_mbc1_redaction():
@@ -4115,10 +4161,10 @@ def check_na7a():
               "dist/map/data/manifest.json (NA7a): every county's ids file is an all-parcels index (no names index)")
 
 
-check_mbc1_counties()
-check_mbc1_redaction()
-check_mbc1_pipeline()
-check_na7a()
+timed(check_mbc1_counties)
+timed(check_mbc1_redaction)
+timed(check_mbc1_pipeline)
+timed(check_na7a)
 
 
 def check_mbc1_client():
@@ -4195,7 +4241,7 @@ const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
               f"map page: mbC1 tile router / merge tests failed: {rr.stdout.strip()[:500]} {rr.stderr.strip()[:300]}")
 
 
-check_mbc1_client()
+timed(check_mbc1_client)
 
 
 def check_mapdata_s3():
@@ -4835,8 +4881,8 @@ def check_site_deploy():
           "404.html: in STATIC, brand, link home with absolute paths, noindex, no outside requests, not in the sitemap")
 
 
-check_site_deploy()
-check_mapdata_s3()
+timed(check_site_deploy)
+timed(check_mapdata_s3)
 
 
 def check_h5_cutover():
@@ -4850,7 +4896,7 @@ def check_h5_cutover():
     check(bool(cv) and int(cv.group(1)) >= 5, "sw.js: CACHE bumped to wi-v5+ for the move to CloudFront")
 
 
-check_h5_cutover()
+timed(check_h5_cutover)
 
 
 
@@ -4894,19 +4940,19 @@ def check_workflow_bash():
         print("workflow bash checks skipped (no bash)")
         return
     wf = ROOT / ".github" / "workflows"
-    bad, empty, n = [], [], 0
+    bad, empty, todo = [], [], []
     for f in sorted(wf.glob("*.yml")):
         txt = f.read_text(encoding="utf-8")
         blocks = run_blocks(txt)
         if len(blocks) != len(re.findall(r"^\s*(?:- )?run: ", txt, re.M)):
             empty.append(f"{f.name}: {len(blocks)} blocks read")
         for k, b in enumerate(blocks):
-            n += 1
             if not b.strip():
                 empty.append(f"{f.name} run block {k + 1}")
-            r = subprocess.run([bash, "-n"], input=b, capture_output=True, text=True)
-            if r.returncode:
-                bad.append(f"{f.name} run block {k + 1}")
+            todo.append((f"{f.name} run block {k + 1}", b))
+    n = len(todo)
+    rcs = par_map(lambda t: subprocess.run([bash, "-n"], input=t[1], capture_output=True, text=True).returncode, todo)
+    bad = [w for (w, _), rc in zip(todo, rcs) if rc]
     check(not bad and not empty and n >= 40,
           f"workflows: every run: block is read whole and parses with bash -n ({n} blocks): {bad} {empty}")
     pages = (wf / "pages.yml").read_text(encoding="utf-8")
@@ -4922,11 +4968,13 @@ def check_workflow_bash():
              ("S3 failure", {"S3": "failure"}, "Publishing it to S3"),
              ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule")]
     with tempfile.TemporaryDirectory() as tmp:
-        for name, env, want in cases:
+        def one(c):
+            name, env, _ = c
             log = Path(tmp) / f"{len(name)}-{abs(hash(name))}.log"
             e = {**os.environ, **base, **env, "LOG": str(log)}
             r = run_bash(bash, stub + script, e)   # the flags GitHub runs run: steps with
-            got = log.read_text(encoding="utf-8") if log.exists() else ""
+            return r, log.read_text(encoding="utf-8") if log.exists() else ""
+        for (name, env, want), (r, got) in zip(cases, par_map(one, cases)):
             if want == "close-or-ok":
                 ok = r.returncode == 0 and "map data: ok" in r.stdout and "issue create" not in got
             else:
@@ -5032,7 +5080,8 @@ def check_e48_map_paths():
             return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         def run(event, after, runs, ok="9", issue="0", **env):
-            out, summ = Path(td) / "out", Path(td) / "sum"
+            own = Path(tempfile.mkdtemp(dir=td))   # dx-v: cases run in parallel, each with its own output files
+            out, summ = own / "out", own / "sum"
             for f in (out, summ):
                 f.write_text("", encoding="utf-8")
             if runs != "fail":   # "id sha" lines get a created_at of an hour ago
@@ -5098,8 +5147,7 @@ def check_e48_map_paths():
                                                        MANIFEST='{"version": 1, "base": "b", "names": null, "own": null}'), "false"),
                  ("names off, v1 manifest with names", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false",
                                                             MANIFEST='{"version": 1, "base": "b", "names": "n.json"}'), "true")]
-        for name, kw, want in cases:
-            code, got, log = run(**kw)
+        for (name, kw, want), (code, got, log) in zip(cases, par_map(lambda c: run(**c[1]), cases)):
             check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
         code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
         check(got == ["true"] and re.search(r"git diff exit [1-9]\d*: \S", log),
@@ -5110,15 +5158,17 @@ def check_e48_map_paths():
         base_env = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
                     "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success",
                     "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
-        for name, env, want in (("ok", {}, True), ("manual run, no drill", {"SIMULATED": "none"}, True),
-                                ("restored", {"STATUS": "restored"}, False), ("names-withheld", {"STATUS": "names-withheld"}, False),
-                                ("no-proof", {"STATUS": "no-proof"}, False), ("S3 failed", {"S3": "failure"}, False),
-                                ("drill", {"SIMULATED": "source"}, False)):
-            out = Path(td) / "alert-out"
+        def alert_run(env):
+            out = Path(tempfile.mkdtemp(dir=td)) / "alert-out"
             out.write_text("", encoding="utf-8")
             r = run_bash(bash, stub_gh + alert, {**clean_env, **base_env, **env, "GITHUB_OUTPUT": str(out)})
-            got = "ok=true" in out.read_text(encoding="utf-8")
-            check(r.returncode == 0 and got is want, f"e48: map-alert marks 'map data ok'={want} for {name} (exit {r.returncode})")
+            return r.returncode, "ok=true" in out.read_text(encoding="utf-8")
+        acases = (("ok", {}, True), ("manual run, no drill", {"SIMULATED": "none"}, True),
+                  ("restored", {"STATUS": "restored"}, False), ("names-withheld", {"STATUS": "names-withheld"}, False),
+                  ("no-proof", {"STATUS": "no-proof"}, False), ("S3 failed", {"S3": "failure"}, False),
+                  ("drill", {"SIMULATED": "source"}, False))
+        for (name, env, want), (rc, got) in zip(acases, par_map(lambda c: alert_run(c[1]), acases)):
+            check(rc == 0 and got is want, f"e48: map-alert marks 'map data ok'={want} for {name} (exit {rc})")
     ok_step = pj["map-alert"].split("- name: map data ok", 1)[-1]
     check("- name: map data ok\n        if: steps.alert.outputs.ok == 'true'\n" in pj["map-alert"] and "id: alert" in pj["map-alert"]
           and '.name == "map data ok" and .conclusion == "success"' in ch and '[ "$ok" = "3" ]' in ch
@@ -5153,9 +5203,9 @@ def check_h8_support():
     check("support@" not in pages["map.html"], "map page: removals@ stays its only email address (H8)")
 
 
-check_h8_support()
-check_workflow_bash()
-check_e48_map_paths()
+timed(check_h8_support)
+timed(check_workflow_bash)
+timed(check_e48_map_paths)
 
 
 def check_names6():
@@ -5471,7 +5521,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
           "and never closes the issue while it's non-zero")
 
 
-check_names6()
+timed(check_names6)
 
 
 # Card NA4: the names API writer (map_data shards / sections / staging) and publisher (tools/names_publish.py) against the
@@ -6331,7 +6381,7 @@ def check_na4():
           "NA4: the names API folder never goes under dist/")
 
 
-check_na4()
+timed(check_na4)
 
 
 # NA5 / NA5b (names lookup on the land map, side by side with the names files): the page asks /api/names/v1/ only when
@@ -6340,15 +6390,40 @@ check_na4()
 # contract (data/api-contract-names-v1.json): taps, labels, sections, off answers, 429 / network failures, the memory TTL,
 # the 14-day sections, a removed parcel and a <script> name. Then every privacy rule is removed once (a mutant) and the
 # same test must fail.
+# dx-v: a virtual clock for the Node harnesses. setTimeout callbacks run in due order as soon as nothing else is pending
+# (one setImmediate turn, so every promise chain has settled) and Date.now jumps ahead by the skipped time, so a wait
+# costs no real time but every timer fires in the same order, at the same Date.now, as it would have (before: ~8 s of
+# real waiting per NA5 run, 70 runs). The harness's own Date.now overrides still win; its "real" clock is this one.
+NODE_CLOCK = (
+    "(()=>{const RN=Date.now.bind(Date),Q=new Map();let off=0,seq=0,on=false;const now=()=>RN()+off;Date.now=now;"
+    "const step=()=>{if(!Q.size){on=false;return}let b=null;for(const t of Q.values())if(!b||t.at<b.at||(t.at===b.at&&t.id<b.id))b=t;"
+    "const d=b.at-now();if(d>0)off+=d;Q.delete(b.id);try{b.fn(...b.a)}finally{setImmediate(step)}};"
+    "globalThis.setTimeout=(fn,ms,...a)=>{const id=++seq;Q.set(id,{id,at:now()+Math.max(0,+ms||0),fn,a});"
+    "if(!on){on=true;setImmediate(step)}return {id,ref(){return this},unref(){return this},hasRef(){return true},"
+    "refresh(){return this},[Symbol.toPrimitive](){return id}}};"
+    "globalThis.clearTimeout=h=>{if(h!=null)Q.delete(typeof h==='object'?h.id:+h)};})();\n")
+
+
+def node_many(node, scripts, timeout=60):
+    """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
+    def one(js):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "t.js"
+            f.write_text(js, encoding="utf-8")
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=timeout)
+            return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
+    return par_map(one, scripts)
+
+
 def _na5_js(src, contract):
-    shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    shared =(ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     a = src.index("const REMOVAL_EMAIL=")
     b = src.index("function dnrCard(")
     pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*",
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
-    return ("const LOCBTN=" + json.dumps(loc) + ";\n"
+    return (NODE_CLOCK + "const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db';\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
@@ -6775,13 +6850,14 @@ def check_na5():
     if not node:
         return
 
-    def run(src):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "na5.js"
-            f.write_text(_na5_js(src, contract), encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=60)
-            return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
-    code, out, err = run(mp_src)
+    # The virtual clock itself: due order (not call order), ties in call order, a cleared timer never fires, Date.now
+    # moves by the waits, promise chains settle before the next timer.
+    ck = (NODE_CLOCK + "const o=[],t0=Date.now();setTimeout(()=>o.push('c'),8000);const x=setTimeout(()=>o.push('x'),10);"
+          "setTimeout(()=>{o.push('a');Promise.resolve().then(()=>o.push('a2'))},220);setTimeout(()=>o.push('b'),220);"
+          "clearTimeout(x);setTimeout(()=>{o.push('z');console.log(JSON.stringify([o,Date.now()-t0>=8000]))},8001);")
+    ckr = node_many(node, [ck])[0]
+    check(ckr[1] == '[["a","a2","b","c","z"],true]', f"dx-v: the Node harness's virtual clock: {ckr[1][:200]} {ckr[2][:200]}")
+    code, out, err = node_many(node, [_na5_js(mp_src, contract)])[0]
     check(code == 0 and out == "[]", f"NA5: names API client tests failed: {out[:600]} {err[:300]}")
     # The QA flag: ?names=api turns the path on for the tab (sessionStorage), ?names=file off.
     flag = re.search(r"const NAPI_FLAG=.*?\}\)\(\);", mp_src, re.S).group(0)
@@ -6796,14 +6872,10 @@ def check_na5():
     if code != 0 or out != "[]":
         return
     # A mutant whose code drifted (not in the page exactly once) didn't apply: reported on its own line, never counted as killed.
-    drift, alive = [], []
-    for why, old, new in NA5_MUTANTS:
-        if mp_src.count(old) != 1:
-            drift.append(why)
-            continue
-        mcode, mout, _ = run(mp_src.replace(old, new))
-        if mout == "[]":
-            alive.append(why)
+    drift = [why for why, old, new in NA5_MUTANTS if mp_src.count(old) != 1]
+    live = [(why, old, new) for why, old, new in NA5_MUTANTS if mp_src.count(old) == 1]
+    res = node_many(node, [_na5_js(mp_src.replace(old, new), contract) for _, old, new in live])
+    alive = [why for (why, _, _), (_, mout, _) in zip(live, res) if mout == "[]"]
     check(not drift, f"NA5: {len(drift)} mutant(s) didn't apply (their code changed; update NA5_MUTANTS): {drift}")
     check(not alive, f"NA5: {len(alive)} mutant(s) survived (removing the rule didn't fail the tests): {alive}")
     print(f"NA5 mutants: {len(NA5_MUTANTS) - len(drift) - len(alive)} killed, {len(alive)} survived, {len(drift)} didn't apply")
@@ -6950,7 +7022,7 @@ def check_na6_prep():
           f"NA6 prep: restore_county() drops it even with the names kept (a restored county isn't in the API staging): {st}")
 
 
-check_na6_prep()
+timed(check_na6_prep)
 
 
 def check_na6():
@@ -7483,11 +7555,14 @@ def textwrap_dedent(s):
     return textwrap.dedent(s)
 
 
-check_na6()
+timed(check_na6)
 
-check_na5()
+timed(check_na5)
 
 
+_tot = time.perf_counter() - T_START
+print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
+      + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
 if fails:
     print(f"{len(fails)} problem(s):")
     for f in fails[:50]:
