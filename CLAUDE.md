@@ -39,7 +39,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - Owner names are published only while the repo variable `NAMES_LIVE` is exactly `true`, and only for the counties in `names` (NAMES_COUNTIES) in `data/map-counties.json`; a county joins after its names dry run passes and QA spot-checks it (`county-rollout` skill).
 - Kill switch: the owner sets `NAMES_LIVE` to `false` (`gh variable set NAMES_LIVE --body false`), then `gh workflow run pages.yml`; the next map publish deletes every `names-*` / `own-*` object and the names API is switched off. Detail: `docs/map-data.md` (Kill switch), `docs/names-api.md`.
 - The removal list (`suppressions.json`), names files, names indexes and raw parcels are never committed, printed, cached, uploaded as artifacts or bundled in the iOS app; map data is built in CI only. Logs print counts only: never an ID, a name, or a per-county removal count.
-- Fail closed: any removal-list problem withholds names (never a stale names file). Blank, redacted, removed and decoy parcels all read "Private" through one path. No owner-name search anywhere.
+- Fail closed: any removal-list problem withholds names (never a stale names file, and never a names API run built with an older removal list: `docs/names-api.md`, fail closed). Blank, redacted, removed and decoy parcels all read "Private" through one path. No owner-name search anywhere.
 - The map never blocks the hours deploy: `map_data.py` exits 0 and a failed county restores its last good copy (`docs/map-data.md`).
 - Jobs that read the removal list or assume AWS roles never have `environment:` (the roles trust only `main`).
 
