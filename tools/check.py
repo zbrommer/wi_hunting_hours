@@ -7274,6 +7274,72 @@ timed(check_workflow_bash)
 timed(check_e48_map_paths)
 
 
+def check_s71():
+    """S71 (SecOps 2026-12-05): the public per-county `removals` value must not be computable from the removal list's
+    content or ETag (SSE-S3 ETag = MD5, so a small list could be guessed offline). map_data.list_version_key() hashes the
+    S3 VersionId of the exact version read; equality only, stable per version, "" (names withheld) without a usable
+    VersionId. The county job's read step takes the VersionId from get-object's own response and prints none of it.
+    Runs that step with a fake aws when bash is available."""
+    lk = map_data.list_version_key
+    B, V1, V2 = "wi-removals-data-000000000000", "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY", "Wq1vUjFJ8PzG.7SdR2eQvHn0bXy4MkLc"
+    body = b'{"version":2,"parcels":[{"id":"0000001","county":"X","date":"2026-01-01"}]}'
+    E = '"%s"' % hashlib.md5(body).hexdigest()
+    k1 = lk(B, V1, E)
+    old = [hashlib.sha256((B + E).encode()).hexdigest()[:32], hashlib.sha256((B + E.strip('"')).encode()).hexdigest()[:32],
+           hashlib.sha256(body).hexdigest()[:32], hashlib.md5(body).hexdigest()]
+    check(re.fullmatch(r"[0-9a-f]{32}", k1 or "") and k1 == lk(B, V1, E) and k1 == lk(f" {B} ", f"{V1}\n", E)
+          and lk(B, V2, E) != k1 and lk(B, V1, '"0"') != k1 and lk("other-bucket", V1, E) != k1 and k1 not in old,
+          "S71: list_version_key is 32 hex chars, stable for one object version, changes with the VersionId (same bytes, "
+          "same ETag) and isn't the old sha256(bucket + ETag) or any hash of the content")
+    check(all(lk(*a) == "" for a in ((B, "null", E), (B, "None", E), (B, "NULL", E), (B, "", E), (B, None, E), (B, V1, ""),
+                                       ("", V1, E), (B, "short", E), (B, "bad id/with space", E), (B, "x" * 1025, E))),
+          "S71: no usable VersionId (missing, S3's 'null' when versioning is off, malformed), ETag or bucket -> no key "
+          "(names withheld, fail closed)")
+    yml = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    county = jobs_of(yml)["county"]
+    step = county.split("name: Read removal list (counts only)", 1)[-1].split("\n      - ", 1)[0]
+    echos = [ln for ln in step.splitlines() if re.match(r"\s*(echo|printf)\b", ln.strip()) or "echo " in ln]
+    check("--query VersionId" in step and "map_data as m" in step and "m.list_version_key(" in step
+          and 'k=""' in step and 'rm -f "$f"' in step and "sha256sum" not in step and '"$B$e"' not in step
+          and "::add-mask::" not in step and "set -x" not in step
+          and all(not re.search(r"\$\{?[vek]\b", ln) or ln.strip() == 'echo "key=$k" >> "$GITHUB_OUTPUT"' for ln in echos)
+          and step.count("$GITHUB_OUTPUT") == 1 and "--version-id" not in step
+          and '--removals-key "$KEY"' in county and "KEY: ${{ steps.removals.outputs.key }}" in county,
+          "S71: map-data.yml's removal-list read hashes get-object's own VersionId via map_data.list_version_key (no "
+          "sha256 of bucket + ETag, no --version-id needing a new IAM action), prints neither the VersionId, ETag nor key "
+          "(only the key output), and an empty key drops the list (names withheld)")
+    bash = shutil.which("bash")
+    if not bash:
+        print("S71 removal-list step run skipped (no bash)")
+        return
+    script = run_blocks(step)[0] if run_blocks(step) else ""
+    py = Path(sys.executable).as_posix()
+    with tempfile.TemporaryDirectory() as tmp:
+        def one(ver):
+            own = Path(tempfile.mkdtemp(dir=tmp))
+            (own / "out").write_text("", encoding="utf-8")
+            stub = ('aws() { case "$2" in head-object) echo "$FAKE_ETAG";; get-object) '
+                    'for a in "$@"; do last="$a"; done; echo "{}" > "$last"; echo "$FAKE_VER";; esac; }\n'
+                    f'python3() {{ "{py}" "$@"; }}\ncd "{ROOT.as_posix()}"\n')
+            e = {**os.environ, "ROLE": "arn:fake", "AWS_ACCESS_KEY_ID": "x", "B": B, "FAKE_ETAG": E, "FAKE_VER": ver,
+                 "RUNNER_TEMP": str(own), "GITHUB_OUTPUT": str(own / "out")}
+            r = run_bash(bash, stub + script, e)
+            return r, (own / "out").read_text(encoding="utf-8").strip(), (own / "suppressions.json").exists()
+        runs = par_map(one, [V1, V1, V2, "null", "None"])
+    keys = [o for _, o, _ in runs]
+    logs = "".join(r.stdout + r.stderr for r, _, _ in runs)
+    check(all(r.returncode == 0 for r, _, _ in runs) and keys[0] == keys[1] == f"key={k1}" and keys[2] == f"key={lk(B, V2, E)}"
+          and keys[3] == keys[4] == "key=" and [f for _, _, f in runs] == [True, True, True, False, False]
+          and all(x not in logs for x in (V1, V2, E.strip('"'), k1, lk(B, V2, E)))
+          and logs.count("removal list: read") == 3 and logs.count("removal list: not readable") == 2,
+          f"S71: the removal-list read step (fake aws): same version -> same key, new version -> new key, 'null' "
+          f"VersionId -> no key and the list deleted, nothing but counts-style lines printed "
+          f"(exits {[r.returncode for r, _, _ in runs]}, {logs.count(chr(10))} log lines)")
+
+
+timed(check_s71)
+
+
 def check_names6():
     """Names gate for the six pilot counties (county-rollout Gate 4 prep; map-data Gate 1 notes, Dec 3 2026). Its own
     function (parallel branches). Fake rows and a fake aws CLI only."""

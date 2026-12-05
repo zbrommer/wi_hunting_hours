@@ -266,10 +266,22 @@ jobs:
             echo "::warning::Couldn't assume the removals read role; building without the removal list (no owner names)."
           elif [ -n "$ROLE" ]; then
             e=$(aws s3api head-object --bucket "$B" --key suppressions.json --query ETag --output text 2>/dev/null) || e=""
-            if [ -n "$e" ] && aws s3api get-object --bucket "$B" --key suppressions.json --if-match "$e" "$f" >/dev/null 2>&1; then
-              k=$(printf '%s' "$B$e" | sha256sum | cut -c1-32)
+            # S71: the version key hashes the S3 VersionId of the exact version read (get-object's own response), never
+            # the ETag alone (with SSE-S3 that's the list's MD5, guessable against the public manifest). Neither the
+            # VersionId nor the key is ever printed; a missing or "null" VersionId (versioning off) gives no key, and the
+            # list then counts as not readable (names withheld everywhere, fail closed).
+            v=""
+            if [ -n "$e" ] && v=$(aws s3api get-object --bucket "$B" --key suppressions.json --if-match "$e" \
+                 --query VersionId --output text "$f" 2>/dev/null); then
+              k=$(V="$v" E="$e" python3 -c 'import os, sys; sys.path.insert(0, "tools"); import map_data as m
+          print(m.list_version_key(os.environ["B"], os.environ["V"], os.environ["E"]))' 2>/dev/null | tr -d '\r\n') || k=""
+            fi
+            v=""
+            [ "${#k}" -eq 32 ] && [ -z "$(printf '%s' "$k" | tr -d '0-9a-f')" ] || k=""
+            if [ -n "$k" ]; then
               echo "removal list: read"
             else
+              k=""
               rm -f "$f"
               echo "removal list: not readable"
             fi
