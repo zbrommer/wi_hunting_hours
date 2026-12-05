@@ -945,6 +945,10 @@ check("id: map" in _mstep and "|| {" in _mstep and "--fragment" in _mstep and '-
 check(map_data.LIVE == "https://wishootinghours.com/map/data/" and map_data.SIMULATE == ("", "source", "privacy"),
       "map_data.py: restores from the live site's /map/data/; dry runs are source / privacy")
 import contextlib, hashlib as _hl, io, os, tempfile as _tf  # noqa: E402
+# PR 85: the fake builds stage their names API plan under a run tag like CI's (<run id>-<attempt>); outside Actions
+# map_data.run_tag() is "local-1", which write_names_api refuses, and that now fails closed (markers removed).
+os.environ.setdefault("GITHUB_RUN_ID", "9000000000")
+os.environ.setdefault("GITHUB_RUN_ATTEMPT", "1")
 
 
 # NA7bc: the fake builds have no parcel geometry, so no names API shards: _fake_handover stands in for map_data.handover()
@@ -976,7 +980,7 @@ def _fake_site(names_key=None, corrupt=None, kind="all", legacy=False):
         c["ids_kind"] = kind
     if names_key is not None:
         fl["own-053.pmtiles"] = b"OWN"
-        c.update(api=1, own="own-053.pmtiles")
+        c.update(api=1, api_run="100-1", own="own-053.pmtiles")
     if legacy:
         fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
         c["names"] = "names-053-0123456789ab.json"
@@ -3156,16 +3160,21 @@ except map_data.Fail:
     pass
 # NA7bc guard: own only next to its county's api marker; api only exactly 1, only with names allowed and in NAMES_COUNTIES.
 for _cnt, _fl, _ok, _nf, _why in (
-        ({"fips": "053", "api": 1, "own": "own-053.pmtiles", "ids": "ids-053.json", "ids_kind": "all"},
+        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles", "ids": "ids-053.json", "ids_kind": "all"},
          ["own-053.pmtiles", "ids-053.json"], True, {"053"}, None),   # S46 C2: with its all-parcels index
-        ({"fips": "053", "api": 1, "own": "own-053.pmtiles"}, ["own-053.pmtiles"], True, {"053"},
+        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles"}, ["own-053.pmtiles"], True, {"053"},
          "the marker without an all-parcels index (S46 C2)"),
         ({"fips": "053", "own": "own-053.pmtiles"}, ["own-053.pmtiles"], True, {"053"}, "an ownership file without the marker"),
         ({"fips": "053", "api": 1, "own": "own-081.pmtiles"}, ["own-081.pmtiles"], True, {"053", "081"}, "another county's ownership file"),
         ({"fips": "053", "api": True}, [], True, {"053"}, "api true instead of 1"),
         ({"fips": "053", "api": 2}, [], True, {"053"}, "api 2"),
-        ({"fips": "053", "api": 1}, [], False, {"053"}, "the marker while names aren't allowed"),
-        ({"fips": "053", "api": 1}, [], True, {"081"}, "the marker outside NAMES_COUNTIES"),
+        ({"fips": "053", "api": 1, "api_run": "100-1"}, [], False, {"053"}, "the marker while names aren't allowed"),
+        ({"fips": "053", "api": 1, "api_run": "100-1"}, [], True, {"081"}, "the marker outside NAMES_COUNTIES"),
+        ({"fips": "053", "api": 1, "ids": "ids-053.json", "ids_kind": "all"}, ["ids-053.json"], True, {"053"},
+         "the marker without its api_run (fail closed: names-publish can't check what serves it)"),
+        ({"fips": "053", "api": 1, "api_run": "abc", "ids": "ids-053.json", "ids_kind": "all"}, ["ids-053.json"], True,
+         {"053"}, "a malformed api_run"),
+        ({"fips": "053", "api_run": "100-1"}, [], True, {"053"}, "an api_run without the marker"),
         ({"fips": "053", "names": "names-053-0123456789ab.json"}, ["names-053-0123456789ab.json"], True, {"053"}, "a names file")):
     _d = Path(_tf.mkdtemp())
     for _n in _fl:
@@ -3717,12 +3726,12 @@ def _site2(monroe=True, key="K1", jackson_names=True):
     cs = [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
            "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None}]
     if jackson_names:   # NA7bc: names via the names API (api: 1), no names file
-        cs[0].update(api=1, removals=key)
+        cs[0].update(api=1, api_run="100-1", removals=key)
     if monroe:
         fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["081A","081B"]',
                    "own-081.pmtiles": b"MOWN"})
         cs.append({"fips": "081", "name": "Monroe", "status": "ok", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles",
-                   "ids": "ids-081.json", "ids_kind": "all", "names": None, "api": 1, "own": "own-081.pmtiles",
+                   "ids": "ids-081.json", "ids_kind": "all", "names": None, "api": 1, "api_run": "100-1", "own": "own-081.pmtiles",
                    "removals": key})
     man = {"version": 2, "built": "2026-12-01T00:00:00Z", "base": None, "overlays": None, "own": None, "counties": cs,
            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
@@ -5107,14 +5116,15 @@ def check_s46():
                 return True, ""
             except md.Fail as e:
                 return False, str(e)
-        for cnty, files, ok, want in ((co("081", api=1), ["ids-081.json"], True, ""),
-                                      (co("081", ids=None, kind=None, api=1), [], False, md.IDS_GATE_MSG["cover"].format(n=1)),
-                                      (co("081", api=1, names=nm), ["ids-081.json", nm], False, None)):
+        for cnty, files, ok, want in ((co("081", api=1, api_run="100-1"), ["ids-081.json"], True, ""),
+                                      (co("081", ids=None, kind=None, api=1, api_run="100-1"), [], False,
+                                       md.IDS_GATE_MSG["cover"].format(n=1)),
+                                      (co("081", api=1, api_run="100-1", names=nm), ["ids-081.json", nm], False, None)):
             got, msg = gfold(cnty, files)
             check(got == ok and (want is None or msg == want) and "081" not in msg and "FAKE" not in msg,
                   f"map_data.guard (S46, NA7bc): api {cnty.get('api')} ids {cnty.get('ids')} names {bool(cnty.get('names'))} "
                   f"-> allowed {ok} ({msg})")
-        gfold(co("081", api=1), ["ids-081.json"])
+        gfold(co("081", api=1, api_run="100-1"), ["ids-081.json"])
         try:
             md.guard(d, names_ok=True, names_fips={"081"}, build=["081", "053"])
             msg = ""
@@ -5241,6 +5251,130 @@ timed(check_mbc1_redaction)
 timed(check_mbc1_pipeline)
 timed(check_na7a)
 timed(check_s46)
+
+
+def check_na7bc_failclosed():
+    """PR 85 review (chief, Dec 5): the names API never keeps serving names built with an older removal list.
+    (1) a restored county keeps api: 1 only with its api_run, and names-publish's served check withdraws the names API
+    unless control serves every marked county from the run that marked it; (2) a failed names stage or flip, or a plan
+    that couldn't be written, withdraws it and removes the markers. Synthetic fixtures only (fake IDs, fake runs)."""
+    import contextlib as _cl, io as _io
+    sys.path.insert(0, str(ROOT / "tools"))
+    import mapdata_s3 as ms
+    md = map_data
+    T, OLD, NEW = "500-1", "400-1", "600-1"
+    sv = ms.served_verdict
+    ctl = lambda run, live=True, cs=("053", "081"): {"live": live, "run": run, "built": "x", "counties": list(cs)}
+    for why, args, kw, want in (
+            ("names off", (False, ctl(T), T, {"053": T}), {}, ("skip", 0)),
+            ("control missing", (True, None, T, {"053": T}), {}, ("ok", 0)),
+            ("control off", (True, ctl(T, live=False), T, {"053": T}), {}, ("ok", 0)),
+            ("control unreadable", (True, "unreadable", T, {"053": T}), {}, ("withdraw", 1)),
+            ("a newer run owns control", (True, ctl(NEW), T, {"053": T}), {"stage": "failure"}, ("left", 0)),
+            ("served from the marking run", (True, ctl(T), T, {"053": T, "081": T}), {}, ("ok", 0)),
+            ("no marker at all", (True, ctl(T), T, {}), {}, ("ok", 0)),
+            ("stage failed", (True, ctl(OLD), T, {}), {"stage": "failure"}, ("withdraw", 0)),
+            ("plan not written", (True, ctl(OLD), T, {}), {"failclosed": "1"}, ("withdraw", 0)),
+            ("flip failed before switching", (True, ctl(OLD), T, {"053": T}), {"mode": "flip", "flip": "failure"},
+             ("withdraw", 1)),
+            ("flip cleanup failed after switching", (True, ctl(T), T, {"053": T}),
+             {"mode": "flip", "flip": "failure", "switched": "true"}, ("ok", 0)),
+            ("marked by a run control doesn't serve (cancelled before the flip)", (True, ctl(OLD), T, {"053": T}), {},
+             ("withdraw", 1)),
+            ("restored marker from the served run", (True, ctl(OLD), T, {"053": OLD}), {}, ("ok", 0)),
+            ("a marked county control doesn't list", (True, ctl(T, cs=("081",)), T, {"053": T, "081": T}), {},
+             ("withdraw", 1)),
+            ("live manifest unreadable", (True, ctl(T), T, None), {}, ("withdraw", 0))):
+        got = sv(*args, **kw)
+        check(got == want, f"mapdata_s3.served_verdict (PR 85, fail closed): {why} -> {got}, want {want}")
+    check(ms.parse_marked(ms.marked_word({"counties": [{"fips": "081", "api": 1, "api_run": T},
+                                                       {"fips": "053", "api": 1, "api_run": OLD}, {"fips": "025"}]}))
+          == {"053": OLD, "081": T} and ms.parse_marked("none") == {} and ms.parse_marked("") is None
+          and ms.parse_marked("05:1-1") is None and ms.marked_word({"counties": []}) == "none" and ms.marked_word(None) == "",
+          "mapdata_s3.marked_word / parse_marked (PR 85): the names-publish job's view of the published markers")
+
+    # check_served(): withdraws (names_publish.off) only on a withdraw verdict; outputs counts only.
+    def served(env, control, live_m=None):
+        calls, outf = [], Path(_tf.mkdtemp()) / "out"
+        outf.write_text("", encoding="utf-8")
+        os.environ["GITHUB_OUTPUT"] = str(outf)
+        body = json.dumps(control).encode() if isinstance(control, dict) else None
+
+        def run(cmd):
+            if cmd[2] == "get-object" and body is not None:
+                Path(cmd[-3]).write_bytes(body)
+                return types.SimpleNamespace(returncode=0, stdout='{"ETag": "\\"e\\""}', stderr="")
+            return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (NoSuchKey)")
+        fetch = (lambda u: (json.dumps(live_m).encode(), {})) if live_m is not None else (lambda u: (_ for _ in ()).throw(OSError()))
+        try:
+            with _cl.redirect_stdout(_io.StringIO()) as log:
+                r = ms.check_served("nb", True, T, env, run=run, fetch=fetch, off=lambda b, t, rr: calls.append(t))
+        finally:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        out = dict(l.split("=", 1) for l in outf.read_text(encoding="utf-8").splitlines() if "=" in l)
+        return r, calls, out, log.getvalue()
+    import types
+    r, calls, out, log = served({"MARKED": f"053:{T}"}, ctl(T))
+    check(r == "ok" and not calls and out.get("served") == "ok",
+          f"mapdata_s3.check_served (PR 85): control serves the marking run -> ok, nothing withdrawn: {r} {out}")
+    r, calls, out, log = served({"MARKED": f"053:{T}", "STAGE_RESULT": "failure"}, ctl(OLD))
+    check(r == "withdrawn" and calls == [T] and out.get("served") == "withdrawn" and out.get("served_n") == "1"
+          and not re.search(r"053|\d{3}-", log),
+          f"mapdata_s3.check_served (PR 85): a failed stage withdraws the names API, counts only: {r} {calls} {out}")
+    r, calls, out, log = served({"MARKED": ""}, ctl(OLD), {"counties": [{"fips": "053", "api": 1, "api_run": T}]})
+    check(r == "withdrawn" and calls == [T],
+          f"mapdata_s3.check_served (PR 85): no output from the assemble job -> the live manifest is read: {r} {calls}")
+    r, calls, out, log = served({"MARKED": f"053:{T}"}, ctl(NEW))
+    check(r == "left" and not calls, f"mapdata_s3.check_served (PR 85): a newer run's control is left alone: {r}")
+
+    # (1) restore(): a marker is kept only with a valid api_run (and the same list version, as before).
+    site = _fake_site("K1")
+    m0 = json.loads(site["L/manifest.json"])
+    m0["counties"][0].pop("api_run")
+    site["L/manifest.json"] = json.dumps(m0).encode()
+    r = _restore(site, "K1")
+    c0 = json.loads(r[2])["counties"][0]
+    check(r[0] == "restored-no-names" and "api" not in c0 and "own-053.pmtiles" not in r[1],
+          f"map_data.restore (PR 85): a marker without its api_run is never kept: {r[:2]}")
+    r = _restore(_fake_site("K1"), "K1")
+    check(json.loads(r[2])["counties"][0].get("api_run") == "100-1",
+          "map_data.restore (PR 85): a kept marker keeps its api_run (names-publish checks control serves that run)")
+    check(md.api_run_ok("123-1") and md.api_run_ok("local-1") and not md.api_run_ok("1-1-1") and not md.api_run_ok(1)
+          and not md.api_run_ok(""), "map_data.api_run_ok (PR 85): run tags only")
+    # (2) unmark_all(): a plan that couldn't be written leaves no marker, switch or own file in this run's map data.
+    d = Path(_tf.mkdtemp())
+    (d / "own-053.pmtiles").write_bytes(b"x")
+    (d / "manifest.json").write_text(json.dumps({"names_api": {"v": 1, "run": OLD}, "files": {"own-053.pmtiles": {}},
+                                                 "counties": [{"fips": "053", "api": 1, "api_run": T, "removals": "K",
+                                                               "own": "own-053.pmtiles"}, {"fips": "081"}]}), encoding="utf-8")
+    n = md.unmark_all(d)
+    um = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+    check(n == 1 and "names_api" not in um and um["files"] == {} and not (d / "own-053.pmtiles").exists()
+          and um["counties"][0] == {"fips": "053", "own": None},
+          f"map_data.unmark_all (PR 85): every marker, the switch and own files go: {n} {um}")
+    main_src = _mdsrc[_mdsrc.index("def main():"):]
+    check("n = unmark_all(out)" in main_src and 'emit_var("names_failclosed", 1)' in main_src,
+          "map_data.main (PR 85): a names API plan that can't be written fails closed (markers removed, names_failclosed=1)")
+    # Wiring: the pointer also runs after a failed stage (STAGE_FAILED), names-publish runs the served check with the
+    # assemble job's words, and map-alert reports it (counts only).
+    wf = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    pg = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    np_job = wf[wf.index("\n  names-publish:\n"):]
+    check("STAGE_FAILED: ${{ steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure' }}" in wf
+          and "|| steps.ncreds.outcome == 'failure' || steps.nstage.outcome == 'failure') }}" in wf
+          and "names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}" in wf
+          and "names_failclosed: ${{ steps.map.outputs.names_failclosed }}" in wf
+          and "run: python3 tools/mapdata_s3.py --check-served" in np_job
+          and "STAGE_RESULT: ${{ needs.assemble.outputs.names_result }}" in np_job
+          and "MARKED: ${{ needs.assemble.outputs.names_marked }}" in np_job
+          and "served: ${{ steps.served.outputs.served }}" in np_job
+          and "MAPDATA_ROLE_ARN" not in np_job
+          and 'case "$NSERVED" in' in pg and "NAMES API WITHDRAWN (fail closed)" in pg and "NAMES API NOT WITHDRAWN" in pg,
+          "map-data.yml / pages.yml (PR 85): fail-closed pointer after a failed stage, the names-publish served check "
+          "(names role only) and its map-alert lines")
+
+
+timed(check_na7bc_failclosed)
 
 
 def check_mbc1_client():
@@ -8816,7 +8950,7 @@ def check_na6_prep():
         c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
              "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None, "status": "ok"}   # S46: its all index
         if names:   # NA7bc: names via the names API marker, never a names file
-            c["api"] = 1
+            c["api"], c["api_run"] = 1, "100-1"
         if county_api:
             c["names_api"] = API
         m = {"version": 2, "base": None, "overlays": None, "own": None, "counties": [c],
@@ -8894,7 +9028,7 @@ def check_na6():
     import mapdata_s3 as ms
     RID = "9000000002"
     TAG, OLD = RID + "-1", {"v": 1, "run": "9000000001-1"}
-    named_c = {"fips": "053", "names": None, "api": 1}   # NA7bc: names via the names API marker only
+    named_c = {"fips": "053", "names": None, "api": 1, "api_run": "100-1"}   # NA7bc: names via the names API marker only
     bare_c = {"fips": "053", "names": None}
 
     def man(names=True, api=None):
@@ -8929,7 +9063,7 @@ def check_na6():
         # from its last good copy) would read "Private" on the API path, so no switch then.
         # NA7bc: per county. A marked county the plan doesn't hold loses its marker (point_names_api / strip_unstaged);
         # the switch is on when the plan holds at least one marked county, off when it holds none.
-        two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": None, "api": 1}],
+        two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": None, "api": 1, "api_run": "100-1"}],
                "files": {}, "names_api": OLD}
         for stage, want in (((TAG, ["053"]), {"v": 1, "run": TAG}), ((TAG, ["025", "053"]), {"v": 1, "run": TAG}),
                             ((TAG, ["025", "053", "079"]), {"v": 1, "run": TAG}), ((TAG, ["079"]), None), ((TAG, []), None)):
@@ -9032,6 +9166,7 @@ def check_na6():
                                             control=control), s["out"])
             except ms.Fail:
                 r = "fail"
+            s["marked"] = s["out"].pop("marked", None)   # PR 85: the published markers for names-publish (tested apart)
             return r, s
         r, s = go(man(True, OLD))
         if not (r == "on" and len(s["puts"]) == 1 and s["puts"][0][0].get("names_api") == {"v": 1, "run": TAG}
@@ -9051,6 +9186,19 @@ def check_na6():
         r, s = go(man(True, OLD), staged=False)
         if not (r == "unchanged" and not s["puts"]):
             bad.append(f"point: nothing staged -> the carried switch stays as it is: {r}")
+        # PR 85 review, fail closed: a failed names stage strips every marker and the switch (no control gate needed).
+        for cl in (True, False):
+            s = st(man(True, OLD))
+            s["out"] = {}
+            with contextlib.redirect_stdout(io.StringIO()):
+                r, _ = outs(lambda: pna("b", "d", cl, True, False, "", [], run=fake(s), control=("", ""), failed=True),
+                            s["out"])
+            pm = s["puts"][0][0] if s["puts"] else {}
+            if not (r == "off" and "names_api" not in pm and not ms.named_fips(pm)
+                    and not any("api_run" in c for c in pm.get("counties") or [])
+                    and s["out"].get("api_failclosed") == "1" and s["out"].get("marked") == "none"):
+                bad.append(f"point (fail closed, client {cl}): a failed stage strips every marker and the switch: {r} "
+                           f"{s['out']}")
         r, s = go(man(True), staged=False)
         if not (r == "unchanged" and not s["puts"]):
             bad.append(f"point: nothing staged, no switch -> none written: {r}")
@@ -9075,7 +9223,7 @@ def check_na6():
         # Fix 1: a county with names that isn't staged turns the switch off loudly (api_off), never silently.
         two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": "names-025-0123456789ab.json"}],
                "files": {}, "names_api": OLD}
-        two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": None, "api": 1}],
+        two = {"version": 2, "counties": [dict(named_c), {"fips": "025", "names": None, "api": 1, "api_run": "100-1"}],
                "files": {}, "names_api": OLD}
         r, s = go(two, counties=("053",))
         pm = s["puts"][0][0] if s["puts"] else {}
@@ -9190,7 +9338,7 @@ def check_na6():
             c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
                  "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None, "status": "ok"}   # S46: its all index
             if names:   # NA7bc: the names API marker, never a names file
-                c["api"] = 1
+                c["api"], c["api_run"] = 1, "100-1"
             m = {"version": 2, "base": None, "overlays": None, "own": None, "counties": [c],
                  "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
             if api is not None:
@@ -9249,7 +9397,7 @@ def check_na6():
           d2 = folder()
           m2 = json.loads((d2 / "manifest.json").read_text(encoding="utf-8"))
           c2 = dict(m2["counties"][0], fips="025", name="Dane", base="base-025.pmtiles", overlays="overlays-025.pmtiles",
-                    api=1, ids="ids-025.json")
+                    api=1, api_run="100-1", ids="ids-025.json")
           m2["counties"].append(c2)
           for k, v in (("base-025.pmtiles", b"B"), ("overlays-025.pmtiles", b"O"), ("ids-025.json", b'["025A","025B"]')):
               (d2 / k).write_bytes(v)
@@ -9359,8 +9507,10 @@ def check_na6():
             ("drop_live_api", '        return "failed"', "        raise"),
             ("_drop_live_api", "read_live_retry(bucket, run, tmp, pause)", "read_live(bucket, run, tmp)"),
             ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
-            ("point_names_api", "            if val:\n                emit_out(api_on=1)", "            if val:\n                pass"),
-            ("point_names_api", 'emit_out(**outs, **({"api_on": 1} if val else {}))', "emit_out(**outs)"))
+            ("point_names_api", 'emit_out(marked=marked_word(new), **({"api_on": 1} if val else {}))',
+             "emit_out(marked=marked_word(new))"),
+            ("point_names_api", 'emit_out(**outs, marked=marked_word(new), **({"api_on": 1} if val else {}))',
+             "emit_out(**outs, marked=marked_word(new))"))
         # Verdicts as for NA5: killed only when the tests ran to the end and named a failure; a mutant that doesn't
         # compile or makes a test raise (anything but the Fail the tests expect) proves nothing: crashed, and red.
         killed, alive, drift, crashed = 0, [], [], []
