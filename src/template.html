@@ -743,8 +743,8 @@ function mapBase(){
 const mapKmPx=()=>{const w=$('mapsvg').getBoundingClientRect().width||300;return (92.95-86.75)*0.71*111/w};
 // How far off a tap can be: 6 screen px, at least the 300 m GPS floor (≈ 10 km at 1×, 1.2 km at 8×, 0.6 km at 16×).
 const mapTol=()=>Math.max(0.3,6*mapKmPx()/mz);
-// Distances people read are in miles (card m30): feet under 0.1 mi (nearest 100, at least 100), tenths under 1 mi, then whole miles.
-const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<1?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
+// Distances people read are in miles (card m30): feet under 0.1 mi (nearest 100, at least 100), tenths under 3 mi, then whole miles.
+const miTxt=k=>{const m=k/1.609344;if(m<0.1)return `${Math.max(100,Math.round(m*52.8)*100)} feet`;const v=m<3?Math.round(m*10)/10:Math.round(m);return `${v} mile${v===1?'':'s'}`};
 const mapZr=()=>mz<9.95?Math.round(mz*10)/10:Math.round(mz);
 const mapAround=()=>PLACES[nearest(47.15-mcy/40,92.95-mcx/28.4)][0];
 function mapClamp(){mz=Math.min(MZMAX,Math.max(1,mz));const w=MW/mz/2,h=MH/mz/2;mcx=Math.min(MW-w,Math.max(w,mcx));mcy=Math.min(MH-h,Math.max(h,mcy))}
@@ -971,7 +971,7 @@ function choose(name,county,lat,lon,exact,acc,tapKm){
   $('found').innerHTML=`<b>${name}</b>${NORTH.has(county)===(region==='N')?` (${county} Co.)`:''} → ${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`+
     (edge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(zd*78.8)} from a zone line`:'This is close to a zone line'} (${Math.round(lon)}° W). If you're hunting on the other side of it, pick that zone below.</span>`:
      exact?'':`<span class="warn">Based on the town center. If your stand is across a zone line, open Adjust area or zone below.</span>`)+
-    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=3?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
+    (areaEdge?`<span class="warn">${tapKm?`This map spot is about ${miTxt(km)} from the Northern/Southern Area line (a county line).${tapKm>=4.8?' A tap can be a few miles off: check':' Check'} which county you're in, and if it's on the other side, pick that area below.`:exact?`You're within ${miTxt(km)} of the Northern/Southern Area line (a county line). If you're hunting on the other side of it, pick that area below.`:`This town is near the Northern/Southern Area line (a county line). If you're hunting in the next county, check its area below.`}</span>`:'');
   $('sugg').innerHTML='';renderZones();render();
   // First pick (w1): show the answer. Close the panel (saved by picked) and bring the times card up under the top bar
   // (scroll-padding-top). Not when the result warns about a zone/area line: that has to be read, so the panel stays.
