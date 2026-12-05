@@ -2788,7 +2788,7 @@ for _li in range(40):
         _lland = map_data.land_points([(_pid, None)], [{"type": "Polygon", "coordinates": [_L]}])
         _lpts = map_data.public_grid([[[_lout, list(reversed(_L))]]], [], _lland)
         _lm = [[[x * _lkx, y * _ky] for x, y in _L]]
-        _near = [p for p, _ in _lpts if -map_data._sdist(p[0] * _lkx, p[1] * _ky, _lm) < map_data.PUB_GRID_MIN_M - 1]
+        _near = [p for p, _ in _lpts if -map_data._sdist(p[0] * _lkx, p[1] * _ky, _lm) < map_data.PUB_GRID_LAND_M - 1]
         if _near or map_data._open_hole(list(reversed(_L)), _lland) or map_data._in_ring(*_bc, _L):
             _lbad.append((_li, _pid[3:6], len(_near)))
 check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDED ROW") and not map_data.open_pid("053UNIDENTIFIED")
@@ -2801,7 +2801,7 @@ check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[
 # edge, under the old 200 m rule, or on a lake), and a pole label sat ~135 m into a lake that's inside the state tax
 # parcel (not a hole). Now: PUB_GRID_MIN_M 100 m, PUB_GRID_POLE 0.35 steps, and poles / grid points kept off the basemap's
 # water, read from the county's own Protomaps extract (water_index: a stdlib PMTiles v3 + vector tile reader).
-check(map_data.PUB_GRID_MIN_M <= 100 and map_data.PUB_GRID_POLE <= 0.4
+check(map_data.PUB_GRID_MIN_M <= 100 and map_data.PUB_GRID_POLE <= 0.4 and map_data.PUB_GRID_LAND_M >= 200
       and "spots = dry_spots(polys, spots, water, dry_budget)" in _mdsrc and "ok = grid_ok(polys, cand, water)" in _mdsrc
       and "water = water_index(out / r_base, cfg[\"bbox\"])" in _mdsrc and "pub_cache, water)" in _mdsrc
       and "                                              fips, say, pub_cache, water)" in _mdsrc,
@@ -2933,9 +2933,16 @@ if _W is not None:
           and map_data._sdist(_wdry2[0][1][0] * _wkx, _wdry2[0][1][1] * _ky, [[[x * _wkx, y * _ky] for x, y in _wblk[0]]]) > 0
           and map_data.dry_spots([[_wblk]], _wsp2, None) == _wsp2
           and map_data.dry_spots([[_wblk]], _wsp2, _W, {"left": 0}) == []
-          and map_data.dry_spots([[_wblk]], _wdry, _W, {"left": 0}) == _wdry,
+          and map_data.dry_spots([[_wblk]], _wdry, _W, {"left": 0}) == _wdry
+          and map_data.shore_m(_W, *_wdry2[0][1]) >= map_data.PUB_GRID_HOLE_M,
           f"map_data.dry_spots (PL2w): a pole on a lake inside the tax parcel moves to dry land in its shape (no water "
-          f"index: unchanged; out of time budget: dropped, a dry one kept): {_wdry2}")
+          f"index: unchanged; out of work budget: dropped, a dry one kept): {_wdry2}")
+    # A pole on land but 30 m from the lake's shore moves too (its label would sit across the water), to >= 70 m.
+    _wshore = [(0, [_wpole[0] + 730 / _wkx, _wpole[1]], 900.0)]
+    _wds = map_data.dry_spots([[_wblk]], _wshore, _W)
+    check(not map_data.in_water(_W, *_wshore[0][1]) and 25 < map_data.shore_m(_W, *_wshore[0][1]) < 35
+          and len(_wds) == 1 and map_data.shore_m(_W, *_wds[0][1]) >= map_data.PUB_GRID_HOLE_M,
+          f"map_data.dry_spots (PL2w): a pole 30 m from a shore moves inland: {_wds}")
     # Grid: no node on the lake or within PUB_GRID_HOLE_M of its shore (the island's nodes too), none near a pole;
     # grid_ok drops a wet point it's handed.
     _wg = map_data.public_grid([[_wblk]], [_wdry[0][1]], None, _W)

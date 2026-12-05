@@ -392,6 +392,7 @@ PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
 PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 100       # PL2w (QA, Vilas): 200 m left phone views at z14.5-15 without a label (nodes ~150-170 m in)
 PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's PUB_GRID_MIN_M / 4 check
+PUB_GRID_LAND_M = 200      # from a hole holding a land parcel (a private inholding): PL2v's distance, kept by PL2w
 PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
 # PL2v: placeholder IDs that aren't land (the page's pidKind 'row' / 'water' words); other placeholders such as
 # 053UNIDENTIFIED are normal parcels to the page, so they count as land (full distance).
@@ -612,8 +613,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     if stats is not None:
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
-    land = None   # land_points(), built at the first public group's grid (PL2v)
-    dry_budget = {"left": DRY_SECS}   # PL2w: time for moving public poles off water, per county
+    land, pole_fail = None, []   # land_points(), built at the first public group's grid (PL2v); dry_spots errors (PL2w)
+    dry_budget = {"left": DRY_WORK}   # PL2w: work for moving public poles off water, per county (deterministic)
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
@@ -633,8 +634,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                 if pk and water:   # PL2w: a public pole on a lake inside the tax parcel moves to dry land (or is dropped)
                     try:
                         spots = dry_spots(polys, spots, water, dry_budget)
-                    except PUB_GRID_ERRORS as e:
-                        grid_fail.append(where(e))
+                    except PUB_GRID_ERRORS as e:   # the poles stay where they were; counted on their own
+                        pole_fail.append(where(e))
                 for _, pt, rad in spots:
                     fp.write(json.dumps(feature("ownpt", props, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
@@ -665,8 +666,11 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: public land label grid: {len(grid_fail)} land groups skipped"
             + (f" ({grid_fail[0]})" if grid_fail else "") + f", {n_drop} points dropped by the check this build; "
             "their pole labels still show")
+    if pole_fail:
+        say(f"::warning::ownership: public land labels: {len(pole_fail)} land groups' poles not checked against water "
+            f"({pole_fail[0]}); they stay where they were this build")
     if stats is not None:
-        stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop
+        stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop + len(pole_fail)
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m is True for i in ix},
@@ -898,7 +902,7 @@ WATER_Z = 13
 WATER_CELL = 0.01   # degrees: the water index cell
 WATER_MAX = 200000  # water polygons at most (a county has thousands); past it the index is refused (no water check)
 DRY_STEPS = 1000    # label_point steps when a pole moves off water (each step also measures the nearby water)
-DRY_SECS = 600      # per county: past this much time moving poles off water, any further wet pole is dropped instead
+DRY_WORK = 4 * 10 ** 8   # per county and build: vertex x step work for moving poles off water (dry_spots), then dropped
 
 
 def _uvar(b, i):
@@ -1106,48 +1110,53 @@ def _wdist(x, y, wet):
     return d
 
 
+def shore_m(water, x, y, cap=None):
+    """Pure (PL2w): metres from [x, y] (lon, lat) to the nearest basemap water, capped at cap (PUB_GRID_HOLE_M: nothing
+    nearer), negative on the water. Looks only at water polygons whose box is within cap and segments within the
+    nearest distance so far, so a county's worth of lakes stays fast."""
+    cap = PUB_GRID_HOLE_M if cap is None else cap
+    if in_water(water, x, y):
+        return -1.0
+    kx, ky = 111320 * math.cos(math.radians(y)), 110540
+    d = cap
+    for w in water_near(water, x - cap / kx, y - cap / ky, x + cap / kx, y + cap / ky):
+        for ring in w:
+            for a, b in zip(ring, ring[1:]):
+                dx, dy = d / kx, d / ky
+                if (min(a[0], b[0]) > x + dx or max(a[0], b[0]) < x - dx or min(a[1], b[1]) > y + dy
+                        or max(a[1], b[1]) < y - dy):
+                    continue
+                d = min(d, _seg_d2(x * kx, y * ky, (a[0] * kx, a[1] * ky, b[0] * kx, b[1] * ky)) ** 0.5)
+    return d
+
+
 def dry_spots(shapes, spots, water, budget=None):
-    """PL2w: a public group's pole label spots (group_spots) with any on basemap water moved to the shape's deepest
-    point off the water (label_spot with water), or dropped if no such point has LABEL_FLOOR_M of room (the grid may
-    still label the shape). budget: {"left": seconds} shared across a county's groups (DRY_SECS); once it's used up a wet
-    pole is dropped instead of moved. Returns [(shape index, point, radius)]."""
-    if not water:
+    """Pure (PL2w): a public group's pole label spots (group_spots) with any on basemap water or within PUB_GRID_HOLE_M
+    of it (a shore, a small island) moved to the shape's deepest point off the water (label_spot with water; its radius
+    is the distance to the shape's edge or the water, whichever is nearer). The moved spot keeps group_labels' rule
+    (MB-L1): LABEL_MIN_M of room, or LABEL_FLOOR_M for the group's deepest shape; else it's dropped (the grid may still
+    label the shape). budget: {"left": work} shared by a county's groups (DRY_WORK; a move costs 4 x DRY_STEPS x the
+    shape's vertices, counted before it runs, so the result never depends on the runner's speed); a spot it can't
+    afford is dropped. Returns [(shape index, point, radius)]."""
+    if not water or not spots:
         return spots
+    top = max(spots, key=lambda s: s[2])[0]
     out = []
     for k, pt, r in spots:
-        if in_water(water, *pt):
-            if budget is not None and budget["left"] <= 0:
-                continue
-            t0 = time.monotonic()
-            cand = [label_spot(p, water) for p in shapes[k] if p and len(p[0]) >= 4]
+        if shore_m(water, *pt) < PUB_GRID_HOLE_M:
+            polys = [p for p in shapes[k] if p and len(p[0]) >= 4]
+            work = 4 * DRY_STEPS * sum(len(ring) for p in polys for ring in p)
             if budget is not None:
-                budget["left"] -= time.monotonic() - t0
+                if budget["left"] < work:
+                    continue
+                budget["left"] -= work
+            cand = [label_spot(p, water) for p in polys]
             if not cand:
                 continue
             pt, r = max(cand, key=lambda c: c[1])
-            if r < LABEL_FLOOR_M or in_water(water, *pt):
+            if r < (LABEL_FLOOR_M if k == top else LABEL_MIN_M) or in_water(water, *pt):
                 continue
         out.append((k, pt, r))
-    return out
-
-
-def _dry_nodes(nodes, wet, rad, wet_at):
-    """Pure: the nodes (x, y) not on water (wet_at(x, y), the indexed test) and at least rad from the edges of the water
-    polygons wet (same plane units; edges bucketed in rad cells, so a county's worth of lakes stays fast)."""
-    segs = [(a[0], a[1], b[0], b[1]) for w in wet for ring in w for a, b in zip(ring, ring[1:])]
-    cells = {}
-    for k, (ax, ay, bx, by) in enumerate(segs):
-        for cx in range(math.floor(min(ax, bx) / rad), math.floor(max(ax, bx) / rad) + 1):
-            for cy in range(math.floor(min(ay, by) / rad), math.floor(max(ay, by) / rad) + 1):
-                cells.setdefault((cx, cy), []).append(k)
-    out = []
-    for x, y in nodes:
-        if wet_at(x, y):
-            continue
-        cx, cy = math.floor(x / rad), math.floor(y / rad)
-        ks = {k for gx in (cx - 1, cx, cx + 1) for gy in (cy - 1, cy, cy + 1) for k in cells.get((gx, gy), ())}
-        if all(_seg_d2(x, y, segs[k]) >= rad * rad for k in ks):
-            out.append((x, y))
     return out
 
 
@@ -1192,13 +1201,10 @@ def public_grid(shapes, poles, land=None, water=None):
                     if any((x * kx - a) ** 2 + (y * ky - b) ** 2 < gap * gap for a, b in near):
                         continue
                     idx[(x * kx, y * ky)] = (i, j)
-            radii = [PUB_GRID_MIN_M] + [PUB_GRID_HOLE_M if _open_hole(h, land) else PUB_GRID_MIN_M for h in poly[1:]]
-            deep = _deep_nodes(proj, list(idx), PUB_GRID_MIN_M, radii)
-            wet = [[[[q[0] * kx, q[1] * ky] for q in ring] for ring in w] for w in water_near(
-                water, min(xs) - PUB_GRID_HOLE_M / kx, min(ys) - PUB_GRID_HOLE_M / ky,
-                max(xs) + PUB_GRID_HOLE_M / kx, max(ys) + PUB_GRID_HOLE_M / ky)] if water and deep else []
-            if wet:
-                deep = _dry_nodes(deep, wet, PUB_GRID_HOLE_M, lambda x, y: in_water(water, x / kx, y / ky))
+            radii = [PUB_GRID_MIN_M] + [PUB_GRID_HOLE_M if _open_hole(h, land) else PUB_GRID_LAND_M for h in poly[1:]]
+            deep = _deep_nodes(proj, list(idx), max(radii), radii)
+            if water:   # PL2w: not on basemap water, PUB_GRID_HOLE_M from its shores
+                deep = [nd for nd in deep if shore_m(water, *grid_node(*idx[nd])) >= PUB_GRID_HOLE_M]
             for node in deep:
                 i, j = idx[node]
                 seen.add((i, j))
@@ -2305,13 +2311,13 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     say = lines.append if multi else print
     pub_cache = {}   # PL1f: the dry run's public union is reused by the live ownership build below (one union, not two)
     cache = Path(a.cache)
-    r_base = f"base-{fips}.pmtiles"
-    basemap(cfg, cache, a.protomaps_build, out / r_base)
-    water = None
+    r_base, have_base, water = f"base-{fips}.pmtiles", False, None
     if pub or a.names_dry_run:   # PL2w: public label points stay off the basemap's water (only the ownership layer uses it)
-        try:
+        try:   # a basemap failure here isn't the dry run's: it's retried (and fails the county) where it always was
+            basemap(cfg, cache, a.protomaps_build, out / r_base)
+            have_base = True
             water = water_index(out / r_base, cfg["bbox"])
-        except Exception as e:   # never fails the county: labels are just not water-checked this build
+        except Exception as e:   # never fails the county here: labels are just not water-checked this build
             say(f"::warning::map data:{label} public land labels not checked against water this build ({where(e)})")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
@@ -2382,6 +2388,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     del water
     dnr_asof, layers = dnr_layers(cfg, cache)
     r["base"], r["ov"], r["dnr"] = r_base, f"overlays-{fips}.pmtiles", dnr_asof
+    if not have_base:
+        basemap(cfg, cache, a.protomaps_build, out / r_base)
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
