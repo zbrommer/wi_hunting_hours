@@ -2165,6 +2165,37 @@ def county_api(c):
     return isinstance(c, dict) and type(c.get("api")) is int and c["api"] == 1
 
 
+def unmark_all(out):
+    """Fail closed, in place on out/manifest.json (if any): drop every county's names API marker (api, api_run, removals)
+    and ownership file, and the names API switch. Returns how many counties lost a marker (a count only)."""
+    f = Path(out) / "manifest.json"
+    if not f.is_file():
+        return 0
+    m = json.loads(f.read_text(encoding="utf-8"))
+    n = 0
+    for c in m.get("counties") or []:
+        if not isinstance(c, dict):
+            continue
+        n += "api" in c
+        for k in ("api", "api_run", "removals"):
+            c.pop(k, None)
+        if c.get("own"):
+            (m.get("files") or {}).pop(c["own"], None)
+            (Path(out) / c["own"]).unlink(missing_ok=True)
+            c["own"] = None
+    m.pop("names_api", None)
+    write_json(f, m)
+    return n
+
+
+def api_run_ok(v):
+    """Is v a county's api_run as finish() writes it next to api: 1: the run tag "<run id>-<attempt>" of the names API
+    run that holds the county's shards (names-publish's served check compares it with control.json's run and withdraws
+    the names API when they differ: fail closed). A marker without one (or with a malformed one) is never kept or
+    published. "local-<n>" is a build outside Actions (tests): control never names it, so it never passes that check."""
+    return isinstance(v, str) and bool(re.fullmatch(r"(?:[0-9]{1,20}|local)-[0-9]{1,4}", v))
+
+
 def section_counts(per_county):
     """Pure. per_county: [{"x-y": {pid, ...}}] (one per county). Returns sections.json's sec: for n in SECTION_SIZES, the
     named-parcel count of every fixed-grid section (x0, y0 multiples of n) with any, as {"n": {"x0-y0": count}}. Counties'
@@ -2221,7 +2252,7 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
     emit_var("names_missing", missing)
     if missing:
         print(f"::warning::names API: {counties(missing)} in NAMES_COUNTIES got no names API shards this run, so the "
-              f"names API answers nothing there until a later run (the names files are unaffected)")
+              f"names API answers nothing there until a later run (their parcels read Private)")
     print(f"names API: staged {files} shard files for {counties(len(counties_))} ({parcels} named parcels)"
           + (f"; {counties(left)} left out (shards failed their check)" if left else "")
           + (f"; none ({withdraw}: the publisher lists no county)" if withdraw else ""))
@@ -3134,11 +3165,12 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
             drop.add(c["names"])
             c["names"] = None
             changed = True
-        keep = county_api(c) and not bad and ids_keep(c) and bool(names_key) and c.get("removals") == names_key \
-            and (names_fips is None or c.get("fips") in names_fips)
+        keep = county_api(c) and api_run_ok(c.get("api_run")) and not bad and ids_keep(c) and bool(names_key) \
+            and c.get("removals") == names_key and (names_fips is None or c.get("fips") in names_fips)
         if not keep:
-            if "api" in c:
-                c.pop("api")
+            if "api" in c or "api_run" in c:
+                c.pop("api", None)
+                c.pop("api_run", None)
                 changed = True
             if "removals" in c:
                 c.pop("removals")
@@ -3151,8 +3183,9 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         # A restore that leaves any county without its names stages an empty names API plan (main(): withdraw), so no
         # county may keep its marker: the manifest and the names API must agree (code review).
         for c in m["counties"]:
-            if "api" in c or "removals" in c or c.get("own"):
+            if "api" in c or "api_run" in c or "removals" in c or c.get("own"):
                 c.pop("api", None)
+                c.pop("api_run", None)
                 c.pop("removals", None)
                 if c.get("own"):
                     drop.add(c["own"])
@@ -3243,6 +3276,7 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
         st = "restored-no-names"
     e["names"], e["own"] = None, None
     e.pop("api", None)
+    e.pop("api_run", None)
     e.pop("removals", None)
     if not keep:   # a names index (or a pre-ids_kind one, or one below the minimum) is never kept (NA7a, S46)
         ids_dropped_warning(1 if e.get("ids") else 0)
@@ -3277,6 +3311,7 @@ def names_api_strip(m):
             gone = True
         if isinstance(c, dict) and "api" in c and not county_api(c):
             c.pop("api")
+            c.pop("api_run", None)
             gone = True
     if "names_api" in m and not any(county_api(c) for c in m.get("counties") or []):
         m.pop("names_api")
@@ -3306,7 +3341,9 @@ def guard(out, names_ok, names_fips=None, build=None):
     if any(n.startswith("names-") for n in list(m["files"]) + got) or any(c.get("names") for c in cs) \
             or m.get("names") or m.get("own"):
         raise Fail("dist/map/data has a names file (owner names come only from the names API)")
-    if any("api" in c and (not county_api(c) or not names_ok or (names_fips is not None and c.get("fips") not in names_fips))
+    if any(("api" in c or "api_run" in c)
+           and (not county_api(c) or not api_run_ok(c.get("api_run")) or not names_ok
+                or (names_fips is not None and c.get("fips") not in names_fips))
            for c in cs):
         raise Fail("dist/map/data's manifest marks a county for the names API without published names")
     own = {c["own"] for c in cs if c.get("own")}
@@ -3763,6 +3800,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
                 # ownership file only with api.
                 if handover(api, r, fips):
                     e["api"] = 1
+                    e["api_run"] = run_tag()   # the names API run holding its shards (names-publish checks control serves it)
                     if key:
                         e["removals"] = key   # the removal-list version these names were built with (restore() matches it)
                     if r["own"] and r["own"].exists():
@@ -4343,9 +4381,10 @@ def main():
     # Names API (NA4), names live: the counties whose fresh names file this run publishes (finish()); a county restored
     # from its last good copy inside finish() is left out for that week (its old shards were built against an older
     # removal list, and the publisher can't read them back), the safe direction. A removal-list problem, or a whole-set
-    # restore that had to drop the names files, withdraws every county (the names files go too); anything else that
+    # restore that had to drop the names markers, withdraws every county; anything else that
     # publishes no new map data (a crash, no-proof, a whole-set restore that kept its names, none) leaves the live run's
-    # shards as they are, like the names files on S3.
+    # shards as they are (names-publish's served check withdraws them unless control serves the run that marked
+    # each county, PR 85).
     if getattr(a, "finished", False):
         withdraw = "removal-list problem" if getattr(a, "names_list_err", True) else ""
     elif status == "restored-no-names":
@@ -4359,7 +4398,14 @@ def main():
         except Exception as e:
             shutil.rmtree(a.names_api, ignore_errors=True)
             emit_var("names_missing", sum(c["fips"] in names_fips for c in todo) if not withdraw else 0)
-            print(f"::warning::names API: nothing staged this run ({where(e)}); the live names stay as they are")
+            # Fail closed (PR 85 review): the live names API run was built with an older removal list, so it must not
+            # keep serving. This run's manifest loses every marker (its counties read Private) and names-publish
+            # withdraws the names API (control off) on names_failclosed=1.
+            n = unmark_all(out)
+            emit_var("names_failclosed", 1)
+            print(f"::warning::names API: nothing staged this run ({where(e)}); fail closed: {n} county marker(s) "
+                  f"removed from this run's map data and the names API is withdrawn, so every parcel reads Private "
+                  f"until a run stages names again")
     a.api = None
     if a.names_dry_run:
         if len(a.dry_results) < len(todo):
