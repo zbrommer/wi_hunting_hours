@@ -121,6 +121,7 @@ LABEL_FLOOR_M = 5
 CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
 CLIP_PAD = 0.004
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
+CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
 # Sanity check after tiling (count-only log; QA M2: tippecanoe once kept about one parcel per tile): one dense z15 tile per
 # built county must hold at least this many parcels, else the county's build fails (its last good map data is kept).
 # Jackson's (downtown Black River Falls) holds ~545. The others (mbC1b-2, town centers from the map-data Gate 1 notes) are
@@ -2488,8 +2489,9 @@ def clip_sql(rings, others, table):
     """Pure: the SQLite-dialect query that cuts each feature (gid) to the county. With no neighbor rings: the county grown
     by CLIP_PAD (mb13). With neighbors (shared-arc clipping, mbC1): county + (county grown by CLIP_PAD - every neighbor),
     so the pad only reaches past the outer state edge (lake, rivers, state lines) and two neighbors' pieces meet on the
-    identical shared arc with no gap and no overlap. The cut shape comes back as GeoJSON text (CLIP_PREC decimals, '' for
-    no shape), never as a geometry column: OGR's SQLite dialect decides from the FIRST row whether a computed column is a
+    identical shared arc with no gap and no overlap. The cut shape comes back as GeoJSON text (CLIP_PREC decimals; '' when
+    the shape doesn't meet the county, CLIP_ERR when it does but GEOS gave no cut (SpatiaLite's ST_Intersects returns
+    -1 on an error, which is also true here)), never as a geometry column: OGR's SQLite dialect decides from the FIRST row whether a computed column is a
     geometry, so when a layer's first feature lay outside the county (NULL) every row came back with no shape and clip()
     tiled each one whole in every county it touches (card CF-DUP2: Price, Sawyer, Washburn, ... land drawn twice)."""
     me = f"GeomFromText('{county_wkt(rings)}')"
@@ -2498,7 +2500,9 @@ def clip_sql(rings, others, table):
         g = f"ST_Difference({g}, GeomFromText('{county_wkt(o)}'))"
     if others:
         g = f"ST_Union({me}, {g})"
-    return (f"SELECT COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID({g}, ST_SRID(geometry))), {CLIP_PREC}), '') AS gj, "
+    c = f"SetSRID({g}, ST_SRID(geometry))"
+    return (f"SELECT CASE WHEN ST_Intersects(geometry, {c}) THEN "
+            f"COALESCE(AsGeoJSON(ST_Intersection(geometry, {c}), {CLIP_PREC}), '{CLIP_ERR}') ELSE '' END AS gj, "
             f'gid FROM "{table}"')
 
 
@@ -2617,7 +2621,11 @@ def clip(name, src, work, rings, others=()):
                     if not isinstance(gid, int) or not 0 <= gid < len(feats) or gid in cut or pts[gid] \
                             or not isinstance(gj, (str, dict)):
                         raise Fail(f"clip {name}: unexpected feature in the clipped output")
-                    cut[gid] = polygons(json.loads(gj) if isinstance(gj, str) and gj else gj or None)
+                    cut[gid] = CLIP_ERR if gj == CLIP_ERR else polygons(json.loads(gj)) if gj and isinstance(gj, str)                         else polygons(gj) if gj else None
+            # completeness (CF-DUP2): every shape sent to GDAL comes back exactly once, else the layer goes unclipped
+            sent = {json.loads(x)["properties"]["gid"] for x in fixed.read_text(encoding="utf-8").splitlines() if x.strip()}
+            if set(cut) != sent:
+                raise Fail(f"clip {name}: GDAL didn't return every shape")
         except Exception as e:
             print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
             return src, len(feats), len(feats)
@@ -2636,7 +2644,9 @@ def clip(name, src, work, rings, others=()):
                 g = {"type": "Point", "coordinates": coords[0]} if len(coords) == 1 else {"type": "MultiPoint", "coordinates": coords}
             else:
                 polys = cut.get(gid)
-                if not polys and touches(g0, rings):   # GEOS gave up (a shape with area here can't clip to nothing)
+                # kept whole: GEOS gave no cut (CLIP_ERR), the shape was lost in the repair (no row), or GDAL said it
+                # doesn't meet the county ('') although a vertex lies inside. A cut with no polygon (a shared edge) is dropped.
+                if polys == CLIP_ERR or (polys is None and touches(g0, rings)):
                     kept += 1
                     polys = polygons(g0)
                 if not polys:
