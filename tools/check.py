@@ -9,16 +9,57 @@ T_START = time.perf_counter()
 TIMES = []   # (check name, seconds), printed at the end (dx-v: keep CI well under the 15-min job timeouts)
 
 
+def check_jobs():
+    """Threads for par_map (dx17). CHECK_JOBS=<n> wins; else 16-wide on GitHub runners and 4 locally: each thread starts
+    bash or Node: locally 16 threads peaked at ~0.6 GB / 83 bash.exe, 4 threads at ~0.4 GB in the same ~3 min."""
+    import os
+    v = os.environ.get("CHECK_JOBS", "")
+    if v.isdigit() and int(v) > 0:
+        return int(v)
+    return min(16, max(2, (os.cpu_count() or 2) * 2)) if os.environ.get("GITHUB_ACTIONS") == "true" else 4
+
+
 def par_map(fn, items):
     """fn over items on threads, results in order (dx-v). Only for work that waits on a subprocess (Node, bash, git), whose
     run releases the GIL; fn must not call check() (collect results, then check them in order)."""
-    import os
     from concurrent.futures import ThreadPoolExecutor
     items = list(items)
-    if len(items) < 2:
+    if len(items) < 2 or check_jobs() < 2:
         return [fn(x) for x in items]
-    with ThreadPoolExecutor(min(len(items), 16, max(2, (os.cpu_count() or 2) * 2))) as ex:
+    with ThreadPoolExecutor(min(len(items), check_jobs())) as ex:
         return list(ex.map(fn, items))
+
+
+def one_check_at_a_time():
+    """dx17: one local check.py per machine. On Dec 5 an agent started three overlapping runs in one worktree (a foreground
+    run that hit the 2-min tool timeout kept running in the background) and the PC ran out of page file (bash: MEM_COMMIT
+    failed, Win32 error 1455). The OS drops the lock with the process, so a killed run never leaves a stale lock. Off on
+    GitHub runners (one job per VM) and with CHECK_LOCK=off."""
+    import os
+    if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CHECK_LOCK") == "off":
+        return None
+    f = open(Path(tempfile.gettempdir()) / "wi-check.lock", "a+")
+    t0, said = time.time(), False
+    while True:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if not said:
+                print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
+                said = True
+            if time.time() - t0 > 1800:
+                sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
+            time.sleep(5)
+
+
+CHECK_LOCK = one_check_at_a_time()   # held until this process exits
 
 
 def timed(fn):
@@ -9163,6 +9204,38 @@ def textwrap_dedent(s):
 timed(check_na6)
 
 timed(check_na5)
+
+
+def check_dx17():
+    """dx17: CI keeps its old par_map width (16-wide cap from the CPU count) and never takes the local lock; CHECK_JOBS
+    wins; locally 4 by default."""
+    import os
+    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CHECK_JOBS", "CHECK_LOCK")}
+    try:
+        def env(**kw):
+            for k in saved:
+                os.environ.pop(k, None)
+            os.environ.update(kw)
+        env(GITHUB_ACTIONS="true")
+        check(check_jobs() == min(16, max(2, (os.cpu_count() or 2) * 2)), "dx17: GitHub runners keep the old par_map width")
+        check(one_check_at_a_time() is None, "dx17: GitHub runners never take the local check.py lock")
+        env(GITHUB_ACTIONS="true", CHECK_JOBS="3")
+        check(check_jobs() == 3, "dx17: CHECK_JOBS sets the par_map width")
+        env()
+        check(check_jobs() == 4, "dx17: local default is 4 jobs")
+        env(CHECK_JOBS="1")
+        check(check_jobs() == 1 and par_map(lambda x: x * 2, [1, 2, 3]) == [2, 4, 6], "dx17: CHECK_JOBS=1 runs in order")
+        env(CHECK_LOCK="off")
+        check(one_check_at_a_time() is None, "dx17: CHECK_LOCK=off skips the lock")
+    finally:
+        for k, v in saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+timed(check_dx17)
 
 
 _tot = time.perf_counter() - T_START
