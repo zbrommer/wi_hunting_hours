@@ -226,11 +226,23 @@ async function openPacks(c,onp){const fs=filesOf(c),done={};
 // One tile for MapLibre (protocol wi://base|ov|own/z/x/y): from every county with data whose box meets the tile, a saved
 // file first, else a range read (when streaming works). Base tiles are the same in every county file (one planet build):
 // the first one wins. Overlay / ownership tiles across a county line are merged (mergeMVT).
+// SW-Z: while streaming, base and land tiles up to the manifest's low.max (z9) come from the two statewide low-zoom
+// archives (built from every county file in the assemble job) instead of one range read per county in view; county files
+// from z10 up, without streaming, and for a minute after a low read fails or takes over LOW_MS (LOWBAD = when). A saved
+// county's base tile is read from the device first (base tiles are whole; a saved county's land is only its own part).
+let LOWBAD=0,LOW_MS=6000;
+const lowOf=m=>{const l=m&&m.low;return l&&typeof l==='object'&&Number.isInteger(l.max)&&l.max>=7&&l.max<PZ&&m.files&&m.files[l.base]&&m.files[l.overlays]?l:null};
 const tileUrl=k=>`wi://${k}/{z}/{x}/{y}?g=${GEN}`;
 const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;return [lon(x),lat(y+1),lon(x+1),lat(y)]};
 const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 async function wiTile(p,ac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
-  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[];
+  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
+  const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
+  if(sb)try{const r=await PACKS.get(sb.base).getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e}
+  if(lo&&z<=lo.max)try{let to;
+    const r=await Promise.race([remote(k==='base'?lo.base:lo.overlays).getZxy(z,x,y,ac&&ac.signal),new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
+    return {data:r&&r.data?new Uint8Array(r.data):new Uint8Array(0)}}
+    catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;LOWBAD=Date.now()}
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;
