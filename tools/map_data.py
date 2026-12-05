@@ -109,6 +109,9 @@ SPLIT = ("bcpl", "mfla")   # dissolved into connected pieces, one feature each
 # of points with the same tile properties (same order) within MFL_NEAR_M of each other; the rest get h=1 (the page hides
 # them; the tap card still reads every point).
 MFL_NEAR_M = 600
+# Time limit (s) for the mfla union: a slow merge (a county with many thousand open MFL parcels) is stopped and the parcels
+# are tiled unmerged (dissolve's own fallback), never failing the county.
+MFLA_TIMEOUT = 900
 # Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
 # outline has no slivers inside it. Outer corners are kept.
 DISSOLVE_CLOSE = 1e-5
@@ -2321,12 +2324,13 @@ def polygons(geom):
     return []
 
 
-def dissolve(name, src, work, nbase=0):
+def dissolve(name, src, work, nbase=0, timeout=None):
     """Merges one land layer's pieces by property (see DISSOLVE) with ogr2ogr (SQLite dialect + SpatiaLite ST_Union).
     The properties never go through GDAL: each group gets a number (gid), GDAL unions the geometry by gid, and the
     group's own properties are put back here. A group GDAL can't union keeps its original pieces; any GDAL failure keeps
     the whole layer as it was (with a warning). BCPL piece numbers start after nbase (county FIPS x 10^5 in a build, so
-    they stay unique when neighboring counties' tiles are joined). Returns (file to tile, pieces in, features out)."""
+    they stay unique when neighboring counties' tiles are joined). timeout (s): a slower GDAL run counts as a failure (pieces
+    tiled unmerged). Returns (file to tile, pieces in, features out)."""
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
     groups = dissolve_groups(feats)
     if not groups:
@@ -2341,7 +2345,7 @@ def dissolve(name, src, work, nbase=0):
            f'FROM "{tmp_in.stem}" GROUP BY gid')
     try:
         run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
-             str(tmp_out), str(tmp_in)])
+             str(tmp_out), str(tmp_in)], timeout=timeout)
         merged = {}
         for line in tmp_out.read_text(encoding="utf-8").splitlines():
             line = line.strip().lstrip("\x1e")
@@ -2585,8 +2589,9 @@ def mfl_marks(pts, areas, near_m=MFL_NEAR_M):
 def mark_mfl(src, area_src, work):
     """MFL1: writes the open-lands points with h=1 on every point the map doesn't draw (mfl_marks). Any problem: the
     points as they were (all drawn, with a warning). Returns (file to tile, points, points drawn)."""
-    feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+    feats = []
     try:
+        feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
         areas = [p for line in (area_src.read_text(encoding="utf-8").splitlines() if area_src else []) if line.strip()
                  for p in polygons(json.loads(line).get("geometry"))]
         pts = []
@@ -3474,11 +3479,14 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     layers = dict(layers)
     # MFL1: open MFL parcels merged into one area per tract (mfla), filled by the page instead of per tax parcel.
     mfla_src, n_mfla = mfl_area_src(parcel, work)
+    print(f"MFL open parcels: {n_mfla}")
     if n_mfla:
         layers["mfla"] = mfla_src
+    r["mfla"] = True   # built with the mfla layer (manifest "mfla": 1; the page fills older county files from parcels)
     for name in DISSOLVE:
         if name in layers and layers[name].stat().st_size:
-            layers[name], n_in, n_out = dissolve(name, layers[name], work, int(fips) * 10 ** 5)
+            layers[name], n_in, n_out = dissolve(name, layers[name], work, int(fips) * 10 ** 5,
+                                                 timeout=MFLA_TIMEOUT if name == "mfla" else None)
             print(f"land merge: {name} {n_in} pieces -> {n_out} features")
     # Clip the land layers to the county (CLIP, shared-arc clipping), so neighbors' tiles never hold the same land twice.
     if any(name in layers and layers[name].stat().st_size for name in CLIP):
@@ -3629,6 +3637,8 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         e = {"fips": fips, "name": cfg["name"], "bbox": list(cfg["bbox"]), "base": r["base"], "overlays": r["ov"],
              "ids": None, "names": None, "own": None,
              "asof": {"parcels": r["asof"], "parcels_release": "V12", "dnr": r["dnr"], "basemap": a.protomaps_build}}
+        if r.get("mfla"):   # MFL1: its overlays carry the merged open MFL areas (restores copy the entry with it)
+            e["mfla"] = 1
         err = (gerr or r["err"]) if pub else None   # a county without names has nothing to withhold
         # Only an all-parcels index, names county or not, names withheld or not (NA7a; checked above).
         e["ids"], e["ids_kind"] = f"ids-{fips}.json", "all"
@@ -3869,7 +3879,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
         fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
-                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"))
+                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")))
         if r["ids"] is not None:
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
@@ -3920,6 +3930,7 @@ def _read_one(d, cfg, out):
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
          "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
+         "mfla": fr.get("mfla") is True,
          "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 

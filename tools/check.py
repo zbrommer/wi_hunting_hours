@@ -1614,7 +1614,7 @@ check([(p["ease"], p["tt"], len(g)) for p, g in _dg] == [("1111", 1, 3), ("1122"
 check(set(map_data.DISSOLVE) == {"dnr", "cfl", "bcpl", "fed", "vpa", "mfla"} and "closed" not in map_data.DISSOLVE,
       "map_data.py: DNR, county forest, BCPL, federal, VPA land and open MFL tracts are merged before tiling")
 _bsrc = _mdsrc[_mdsrc.index("def build_county("):]
-check("dissolve(name, layers[name], work, int(fips) * 10 ** 5)" in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
+check("dissolve(name, layers[name], work, int(fips) * 10 ** 5," in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
       "map_data.build: land layers are merged (dissolve) before the land tippecanoe run")
 
 
@@ -1695,6 +1695,41 @@ check("'source-layer':'mfla'" in _mfill and "...noEdge" in _mfill and "{id:'mfl-
       and "{id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:" in mp_src
       and "mflDim=o=>['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
       "map page (MFL1): open MFL filled per tract (mfla), one drawn point per tract (hit layer reads all), faint tax lines inside")
+# MFL1 review: a county file without mfla (built before MFL1, restored, saved offline) keeps its per-parcel MFL fill, a
+# county with it gets only the merged fill (never both); the build marks its entry "mfla": 1 through the fragment.
+check('r["mfla"] = True' in _bc and 'print(f"MFL open parcels: {n_mfla}")' in _bc
+      and 'if r.get("mfla"):   # MFL1' in _mdsrc and 'e["mfla"] = 1' in _mdsrc and 'mfla=bool(r.get("mfla"))' in _mdsrc
+      and '"mfla": fr.get("mfla") is True,' in _mdsrc and 'timeout=MFLA_TIMEOUT if name == "mfla" else None' in _bc
+      and "timeout=timeout)" in _mdsrc[_mdsrc.index("def dissolve("):_mdsrc.index("def mfl_area_src(")],
+      "map_data.py (MFL1): build entry carries mfla: 1 (also through the matrix fragment), the open parcel count is always "
+      "printed, the mfla union has a time limit")
+check("MFLO=new Set(have.filter(c=>!c.mfla).map(c=>c.fips));" in mp_src and "ids:['mfl-fill','mfl-fill-old','mfl-pt']" in mp_src
+      and "...(MFLO.size?[{id:'mfl-fill-old',type:'fill',source:'ov','source-layer':'parcel',filter:mflOld()," in mp_src,
+      "map page (MFL1): the per-parcel MFL fill only for counties without mfla (MFLO), in the MFL toggle")
+if node:
+    _ml1 = re.search(r"\{id:'mfl-fill',[^\n]*", mp_src).group(0).rstrip(",")
+    _ml2 = re.search(r"\{id:'mfl-fill-old',[^\n]*?\}\}(?=\]:\[\])", mp_src).group(0)
+    _js = (re.search(r"const mflOld=[^\n]*", mp_src).group(0) + "\n" + r"""
+let MFLO=new Set(['025']);const C={mfl:'#000'},vis=()=>({}),night=()=>false,noEdge={};
+function ev(e,f){if(!Array.isArray(e))return e;const [op,...a]=e;
+  switch(op){case 'literal':return a[0];case 'get':return f[a[0]]==null?null:f[a[0]];case 'to-string':return String(ev(a[0],f)??'');
+    case 'slice':return ev(a[0],f).slice(ev(a[1],f),ev(a[2],f));case 'in':return ev(a[1],f).includes(ev(a[0],f));
+    case '==':return ev(a[0],f)===ev(a[1],f);case 'all':return a.every(x=>ev(x,f));default:throw new Error('op '+op)}}
+const L=()=>[""" + _ml1 + ",\n" + _ml2 + r"""];
+// fills drawn for a feature of source-layer sl
+const fills=(sl,f)=>L().filter(l=>l['source-layer']===sl&&(l.filter==null||ev(l.filter,f))).map(l=>l.id);
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+t('old county: per-parcel fill',JSON.stringify(fills('parcel',{pid:'025000000001',cls:'mfl-open'}))==='["mfl-fill-old"]');
+t('old county: closed MFL not filled',fills('parcel',{pid:'025000000001',cls:'mfl-closed'}).length===0);
+t('new county: no per-parcel fill (no double fill)',fills('parcel',{pid:'053000000001',cls:'mfl-open'}).length===0);
+t('mfla areas filled once',JSON.stringify(fills('mfla',{}))==='["mfl-fill"]');
+console.log(JSON.stringify(r));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mflo.js"
+        f.write_text(_js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page (MFL1): per-parcel fill only without mfla: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
 _same, _o, _ni, _no = _fake_dissolve("dnr", _fd, fail=True)
 check(_same and _ni == _no == 4, "map_data.dissolve: a GDAL failure tiles the pieces unmerged (never drops land, never fails the build)")
 # mb11: zooms (QA M9/M12), highlight, public owner (M11), night roads / water edges.
