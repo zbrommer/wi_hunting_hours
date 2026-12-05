@@ -35,7 +35,8 @@ Every names file is re-checked by verify_names() before it's published. --names-
 names_dry_run) builds the names file exactly as NAMES_LIVE=true would and runs the same checks, in memory only (never
 published), printing counts, size and sha256; the result goes to $GITHUB_OUTPUT as names_dry_run=pass|fail.
 """
-import argparse, datetime as dt, email.utils, gzip, hashlib, json, math, os, re, shutil, subprocess, sys, time, traceback
+import argparse, datetime as dt, email.utils, gzip, hashlib, json, math, os, re, shutil, struct, subprocess, sys, time
+import traceback
 import urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
@@ -288,7 +289,7 @@ def verify_names(b, rows, county, supp):
 
 
 def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None, lines=None, fips=None,
-                  pub_cache=None):
+                  pub_cache=None, water=None):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
     the output folder, so it can't be published. With the parcel tile file (parcel) and a scratch folder
@@ -298,7 +299,8 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
     failure (ListFail) isn't printed here but added to errs, which build_all prints once after every county. With lines
     (several counties) the PASS results go into lines as numbers ({"k": "dry" / "own-dry", ...}), and finish() prints
     only their totals: a county's own names / Private / ownership counts would place removals in it (mbC1b-2). pub_cache:
-    the public union is kept there for the live build that follows (PL1f, ownership()). Returns pass or fail."""
+    the public union is kept there for the live build that follows (PL1f, ownership()); water: as build_own (PL2w).
+    Returns pass or fail."""
     try:
         if read_err:
             raise Fail(read_err)
@@ -312,7 +314,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
             nums = {}
             try:
                 _, _, line = build_own(parcel, names, rows, county, supp, d, nums=nums, fips=fips,
-                                       say=lines.append if lines is not None else print, pub_cache=pub_cache)
+                                       say=lines.append if lines is not None else print, pub_cache=pub_cache, water=water)
             except Exception as e:
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
@@ -366,26 +368,29 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 # Public land label grid (card PL2, QA PL1 O1: a merged county forest got one label at its pole, so at z14-15 inside it no
 # owner label was in view). Besides its poles, a public merge group gets label points on a lattice fixed to the map: nodes
 # (i x PUB_GRID_DLON, j x PUB_GRID_DLAT) (~500 m apart at 44-47 N; a phone at z15 shows ~660 m across) that lie inside one
-# of its shapes and at least PUB_GRID_MIN_M from its outer edge (deep inside, so they never crowd private owner labels
-# along its border) and PUB_GRID_HOLE_M from its open holes (PL2v, QA O2: in Vilas lake country the lakes are holes in the
+# of its shapes and at least PUB_GRID_MIN_M from its outer edge (inside, so they don't crowd private owner labels along
+# its border; PL2w lowered it from 200 m to 100 m: Vilas phone views at z14.5-15 had their nodes ~150-170 m in, and the
+# page's collision rules already let an owner label win: own-label's sort key puts owner names first) and PUB_GRID_HOLE_M from its open holes (PL2v, QA O2: in Vilas lake country the lakes are holes in the
 # state land, and 200 m from every lake left whole z14-15 views without a label; a point is never in a hole, so never on
 # the water). A hole holding a land parcel (a private inholding: any parcel but a placeholder ID like a lake or a road,
 # by its box center, land_points) keeps PUB_GRID_MIN_M, so a public label never crowds a private owner's parcel.
 # Not within PUB_GRID_POLE of the steps of a pole. Each carries g = how coarse a lattice it's also on
 # (0: 500 m, 1: every 2nd node = 1 km, 2: 2 km); the page shows only g >= floor(14.5 - zoom) (zoom in half steps, from
 # 12.5), so labels stay ~145-290 px apart (a 390 px phone always has a column in view) and the choice never depends on
-# the view (no jumps while panning). Public groups only:
+# the view (no jumps while panning). Poles and grid points also stay off basemap water (PL2w, water_index below: a lake
+# inside a state tax parcel isn't a hole). Public groups only:
 # owner-name groups keep the one-label rule (MB-L1), and grid points never reach the names API shards.
 PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
 PUB_GRID_LEVELS = 2
-PUB_GRID_MIN_M = 200
+PUB_GRID_MIN_M = 100       # PL2w (QA, Vilas): 200 m left phone views at z14.5-15 without a label (nodes ~150-170 m in)
 PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's PUB_GRID_MIN_M / 4 check
 PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
 # PL2v: placeholder IDs that aren't land (the page's pidKind 'row' / 'water' words); other placeholders such as
 # 053UNIDENTIFIED are normal parcels to the page, so they count as land (full distance).
 OPEN_PID = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET|\bRAIL|\bRR\b|WATER|HYDRO|LAKE|RIVER|"
                       r"\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?)\b")
-PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
+PUB_GRID_POLE = 0.35       # x the lattice step: no grid node this close to one of the group's pole labels (PL2w: was 0.6,
+                           # which with lakes and edges around left a Vilas z15 view without either; ~170 m)
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
 PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
 PUB_GRID_ERRORS = (ArithmeticError, LookupError, ValueError, TypeError)   # skip one group's grid, never the layer
@@ -511,7 +516,8 @@ def parcel_list(path):
     return out
 
 
-def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stats=None, say=print, pub_cache=None):
+def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stats=None, say=print, pub_cache=None,
+              water=None):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
     DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is (a
     parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
@@ -598,6 +604,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
     land = None   # land_points(), built at the first public group's grid (PL2v)
+    dry_budget = {"left": DRY_SECS}   # PL2w: time for moving public poles off water, per county
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
@@ -614,6 +621,11 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                 props = {"c": pk[0], "f": pk[1]} if pk else {"p": parcels[ix[0]][0]}
                 polys = [polygons(g) for g in shapes]
                 spots = group_spots(polys)
+                if pk and water:   # PL2w: a public pole on a lake inside the tax parcel moves to dry land (or is dropped)
+                    try:
+                        spots = dry_spots(polys, spots, water, dry_budget)
+                    except PUB_GRID_ERRORS as e:
+                        grid_fail.append(where(e))
                 for _, pt, rad in spots:
                     fp.write(json.dumps(feature("ownpt", props, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
@@ -627,10 +639,10 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     try:
                         if land is None:
                             land = land_points(parcels, geoms)
-                        cand = public_grid(polys, [s[1] for s in spots], land)
+                        cand = public_grid(polys, [s[1] for s in spots], land, water)
                         if len(cand) > PUB_GRID_MAX:
                             raise ValueError("too many grid points")
-                        ok = grid_ok(polys, cand)
+                        ok = grid_ok(polys, cand, water)
                     except PUB_GRID_ERRORS as e:
                         cand, ok = [], []
                         grid_fail.append(where(e))
@@ -667,9 +679,11 @@ def _sdist(x, y, poly):
     return (1 if inside else -1) * d2 ** 0.5
 
 
-def label_point(poly, steps=4000):
+def label_point(poly, steps=4000, dist=None):
     """Pure: the pole of inaccessibility of a polygon (the "polylabel" cell search): the inside point farthest from every
-    edge, so an owner label sits well inside its shape. Precision 1/200 of the shape's size; at most `steps` cells."""
+    edge, so an owner label sits well inside its shape. Precision 1/200 of the shape's size; at most `steps` cells.
+    dist: another 1-Lipschitz signed distance to maximize instead of _sdist (PL2w: also away from basemap water)."""
+    dist = dist or (lambda x, y: _sdist(x, y, poly))
     import heapq
     xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
     x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
@@ -680,13 +694,13 @@ def label_point(poly, steps=4000):
     prec, heap = max(w, h) / 200, []
 
     def push(x, y, hh):
-        d = _sdist(x, y, poly)
+        d = dist(x, y)
         heapq.heappush(heap, (-(d + hh * 2 ** 0.5), d, x, y, hh))
 
     for cx in range(int(w / cell) + 1):
         for cy in range(int(h / cell) + 1):
             push(x0 + (cx + .5) * cell, y0 + (cy + .5) * cell, cell / 2)
-    best = (_sdist(x0 + w / 2, y0 + h / 2, poly), x0 + w / 2, y0 + h / 2)
+    best = (dist(x0 + w / 2, y0 + h / 2), x0 + w / 2, y0 + h / 2)
     n = 0
     while heap and n < steps:
         mx, d, x, y, hh = heapq.heappop(heap)
@@ -702,14 +716,25 @@ def label_point(poly, steps=4000):
     return [round(best[1], 6), round(best[2], 6)]
 
 
-def label_spot(poly):
+def label_spot(poly, water=None):
     """Pure: (label point [lon, lat], inscribed radius in metres) of one polygon. The pole of inaccessibility is searched
-    in local metres (longitude scaled by cos(latitude)), so the label is centered on the ground, not in degree space."""
-    ys = [p[1] for p in poly[0]]
+    in local metres (longitude scaled by cos(latitude)), so the label is centered on the ground, not in degree space.
+    water (PL2w, water_index()): the point is also kept off basemap water (radius = distance to the shape's edges or
+    the water, whichever is nearer)."""
+    xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
     kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
     proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
-    x, y = label_point(proj)
-    return [round(x / kx, 6), round(y / ky, 6)], max(0.0, _sdist(x, y, proj))
+    dist = None
+    if water:
+        wet = []
+        for w in water_near(water, min(xs), min(ys), max(xs), max(ys)):
+            pw = [[[q[0] * kx, q[1] * ky] for q in ring] for ring in w]
+            wx, wy = [q[0] for q in pw[0]], [q[1] for q in pw[0]]
+            wet.append((min(wx), min(wy), max(wx), max(wy), pw))
+        if wet:
+            dist = lambda x, y: min(_sdist(x, y, proj), _wdist(x, y, wet))   # noqa: E731 (both 1-Lipschitz, so is the min)
+    x, y = label_point(proj, steps=DRY_STEPS if dist else 4000, dist=dist)
+    return [round(x / kx, 6), round(y / ky, 6)], max(0.0, (dist or (lambda a, b: _sdist(a, b, proj)))(x, y))
 
 
 def group_labels(shapes):
@@ -854,12 +879,282 @@ def _open_hole(ring, land):
     return True
 
 
-def public_grid(shapes, poles, land=None):
+# PL2w (QA 2026-12-05, Vilas): a lake inside a state tax parcel isn't a hole in the public shape, so a pole label
+# landed ~135 m into one. Public label points (poles and grid) are kept off basemap water: the water polygons of the
+# county's own Protomaps extract (base-<fips>.pmtiles, already built, read here with the stdlib at WATER_Z), indexed by
+# water_index(). Tile-clipped pieces are fine: they cover the same water, and a point outside a piece is never nearer
+# its clip edge than the piece itself. Any read error: no water check that build (a warning), labels as before.
+WATER_Z = 13
+WATER_CELL = 0.01   # degrees: the water index cell
+WATER_MAX = 200000  # water polygons at most (a county has thousands); past it the index is refused (no water check)
+DRY_STEPS = 1000    # label_point steps when a pole moves off water (each step also measures the nearby water)
+DRY_SECS = 600      # per county: past this much time moving poles off water, any further wet pole is dropped instead
+
+
+def _uvar(b, i):
+    r = s = 0
+    while True:
+        c = b[i]
+        i += 1
+        r |= (c & 0x7f) << s
+        s += 7
+        if c < 0x80:
+            return r, i
+
+
+def _pm_dir(b):
+    """Pure: a PMTiles v3 directory -> [(tile id, run length, length, offset)]."""
+    n, i = _uvar(b, 0)
+    cols = []
+    for _ in range(3):
+        col = []
+        for _ in range(n):
+            v, i = _uvar(b, i)
+            col.append(v)
+        cols.append(col)
+    ids, last = [], 0
+    for v in cols[0]:
+        last += v
+        ids.append(last)
+    off = []
+    for k in range(n):
+        v, i = _uvar(b, i)
+        off.append(off[k - 1] + cols[2][k - 1] if v == 0 and k > 0 else v - 1)
+    return list(zip(ids, cols[1], cols[2], off))
+
+
+def pm_tileid(z, x, y):
+    """Pure: the PMTiles v3 tile id (Hilbert order) of z/x/y."""
+    d, s, tx, ty = 0, 2 ** z // 2, x, y
+    while s > 0:
+        rx, ry = 1 if tx & s else 0, 1 if ty & s else 0
+        d += s * s * ((3 * rx) ^ ry)
+        if ry == 0:
+            if rx == 1:
+                tx, ty = s - 1 - tx, s - 1 - ty
+            tx, ty = ty, tx
+        s //= 2
+    return (4 ** z - 1) // 3 + d
+
+
+def pm_tile(f, head, z, x, y):
+    """The (decompressed) bytes of tile z/x/y of an open PMTiles v3 file, or None."""
+    def unz(b, comp):
+        return gzip.decompress(b) if comp == 2 else b
+
+    def read(off, ln):
+        f.seek(off)
+        return f.read(ln)
+    rdo, rdl, _, _, ldo, _, tdo = struct.unpack("<7Q", head[8:64])
+    icomp, tcomp = head[97], head[98]
+    if icomp not in (1, 2) or tcomp not in (1, 2):
+        raise ValueError("unsupported PMTiles compression")
+    tid, d = pm_tileid(z, x, y), _pm_dir(unz(read(rdo, rdl), icomp))
+    for _ in range(4):
+        e = None
+        for ent in d:
+            if ent[0] > tid:
+                break
+            e = ent
+        if e is None:
+            return None
+        if e[1] == 0:
+            d = _pm_dir(unz(read(ldo + e[3], e[2]), icomp))
+            continue
+        return unz(read(tdo + e[3], e[2]), tcomp) if tid < e[0] + e[1] else None
+    return None
+
+
+def _pb(b):
+    i = 0
+    while i < len(b):
+        k, i = _uvar(b, i)
+        t = k & 7
+        if t == 0:
+            v, i = _uvar(b, i)
+        elif t == 2:
+            ln, i = _uvar(b, i)
+            v, i = b[i:i + ln], i + ln
+        elif t in (1, 5):
+            v, i = b[i:i + (8 if t == 1 else 4)], i + (8 if t == 1 else 4)
+        else:
+            raise ValueError("bad protobuf wire type")
+        yield k >> 3, v
+
+
+def mvt_polygons(data, z, x, y, layer):
+    """Pure: the polygons ([lon, lat] rings, exterior first) of one layer of a Mapbox vector tile (v2: exteriors have a
+    positive shoelace area in tile pixels, y down; holes negative)."""
+    out = []
+    for f, lb in _pb(data):
+        if f != 3:
+            continue
+        fields = list(_pb(lb))
+        if not any(g == 1 and v == layer.encode() for g, v in fields):
+            continue
+        ext = next((v for g, v in fields if g == 5), 4096)
+        n = 2 ** z
+        for g, fb in fields:
+            if g != 2:
+                continue
+            gt, cmds = 0, []
+            for h, v in _pb(fb):
+                if h == 3:
+                    gt = v
+                elif h == 4:
+                    i = 0
+                    while i < len(v):
+                        c, i = _uvar(v, i)
+                        cmds.append(c)
+            if gt != 3:
+                continue
+            first = len(out)
+            rings, cur, cx, cy, i = [], [], 0, 0, 0
+            while i < len(cmds):
+                cmd, cnt = cmds[i] & 7, cmds[i] >> 3
+                i += 1
+                if cmd == 7:
+                    if len(cur) >= 3:
+                        rings.append(cur + [cur[0]])
+                    cur = []
+                    continue
+                for _ in range(cnt):
+                    a, b = cmds[i], cmds[i + 1]
+                    i += 2
+                    cx, cy = cx + ((a >> 1) ^ -(a & 1)), cy + ((b >> 1) ^ -(b & 1))
+                    if cmd == 1:
+                        cur = []
+                    cur.append((cx, cy))
+            for r in rings:
+                area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(r, r[1:]))
+                ll = [[round((x + px / ext) / n * 360 - 180, 6),
+                       round(math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (y + py / ext) / n)))), 6)] for px, py in r]
+                if area > 0 or len(out) == first:
+                    out.append([ll])
+                elif area < 0:
+                    out[-1].append(ll)
+    return out
+
+
+def water_index(path, bbox, z=WATER_Z):
+    """The basemap water polygons ([lon, lat]) over bbox [w, s, e, n] from a local Protomaps PMTiles extract, as an index
+    {"cells": {(cx, cy): [k]}, "polys": [(x0, y0, x1, y1, polygon)]} for in_water / water_near. Raises on a bad file."""
+    polys, cells = [], {}
+    with open(path, "rb") as f:
+        head = f.read(127)
+        if head[:7] != b"PMTiles" or head[7] != 3:
+            raise ValueError("not a PMTiles v3 file")
+        x0, y1 = tile_xy(z, bbox[1], bbox[0])
+        x1, y0 = tile_xy(z, bbox[3], bbox[2])
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                t = pm_tile(f, head, z, x, y)
+                if t:
+                    polys += mvt_polygons(t, z, x, y, "water")
+                if len(polys) > WATER_MAX:
+                    raise ValueError("too many water polygons")
+    out = []
+    for poly in polys:
+        xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
+        k = len(out)
+        out.append((min(xs), min(ys), max(xs), max(ys), poly))
+        for cx in range(math.floor(min(xs) / WATER_CELL), math.floor(max(xs) / WATER_CELL) + 1):
+            for cy in range(math.floor(min(ys) / WATER_CELL), math.floor(max(ys) / WATER_CELL) + 1):
+                cells.setdefault((cx, cy), []).append(k)
+    return {"cells": cells, "polys": out}
+
+
+def water_near(water, x0, y0, x1, y1):
+    """Pure: the water polygons whose box meets [x0, x1] x [y0, y1] (degrees)."""
+    if not water:
+        return []
+    ks = set()
+    for cx in range(math.floor(x0 / WATER_CELL), math.floor(x1 / WATER_CELL) + 1):
+        for cy in range(math.floor(y0 / WATER_CELL), math.floor(y1 / WATER_CELL) + 1):
+            ks.update(water["cells"].get((cx, cy), ()))
+    return [water["polys"][k][4] for k in sorted(ks) if water["polys"][k][0] <= x1 and water["polys"][k][2] >= x0
+            and water["polys"][k][1] <= y1 and water["polys"][k][3] >= y0]
+
+
+def in_water(water, x, y):
+    """Pure: is [x, y] on basemap water (inside a water polygon, not on one of its islands)?"""
+    return any(_in_ring(x, y, w[0]) and not any(_in_ring(x, y, h) for h in w[1:]) for w in water_near(water, x, y, x, y))
+
+
+def _wdist(x, y, wet):
+    """Pure: signed distance from (x, y) to the water polygons wet ([(x0, y0, x1, y1, polygon)], plane units): positive on
+    land, negative on water. A polygon whose box is farther than the nearest water so far is skipped (a county's lakes)."""
+    d = float("inf")
+    for x0, y0, x1, y1, w in wet:
+        bx, by = max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1)
+        if bx * bx + by * by >= d * d:
+            continue
+        s = _sdist(x, y, w)
+        if s > 0:
+            return -s
+        d = min(d, -s)
+    return d
+
+
+def dry_spots(shapes, spots, water, budget=None):
+    """PL2w: a public group's pole label spots (group_spots) with any on basemap water moved to the shape's deepest
+    point off the water (label_spot with water), or dropped if no such point has LABEL_FLOOR_M of room (the grid may
+    still label the shape). budget: {"left": seconds} shared across a county's groups (DRY_SECS); once it's used up a wet
+    pole is dropped instead of moved. Returns [(shape index, point, radius)]."""
+    if not water:
+        return spots
+    out = []
+    for k, pt, r in spots:
+        if in_water(water, *pt):
+            if budget is not None and budget["left"] <= 0:
+                continue
+            t0 = time.monotonic()
+            cand = [label_spot(p, water) for p in shapes[k] if p and len(p[0]) >= 4]
+            if budget is not None:
+                budget["left"] -= time.monotonic() - t0
+            if not cand:
+                continue
+            pt, r = max(cand, key=lambda c: c[1])
+            if r < LABEL_FLOOR_M or in_water(water, *pt):
+                continue
+        out.append((k, pt, r))
+    return out
+
+
+def _dry_nodes(nodes, wet, rad, wet_at):
+    """Pure: the nodes (x, y) not on water (wet_at(x, y), the indexed test) and at least rad from the edges of the water
+    polygons wet (same plane units; edges bucketed in rad cells, so a county's worth of lakes stays fast)."""
+    segs = [(a[0], a[1], b[0], b[1]) for w in wet for ring in w for a, b in zip(ring, ring[1:])]
+    cells = {}
+    for k, (ax, ay, bx, by) in enumerate(segs):
+        for cx in range(math.floor(min(ax, bx) / rad), math.floor(max(ax, bx) / rad) + 1):
+            for cy in range(math.floor(min(ay, by) / rad), math.floor(max(ay, by) / rad) + 1):
+                cells.setdefault((cx, cy), []).append(k)
+    out = []
+    for x, y in nodes:
+        if wet_at(x, y):
+            continue
+        cx, cy = math.floor(x / rad), math.floor(y / rad)
+        ks = {k for gx in (cx - 1, cx, cx + 1) for gy in (cy - 1, cy, cy + 1) for k in cells.get((gx, gy), ())}
+        if all(_seg_d2(x, y, segs[k]) >= rad * rad for k in ks):
+            out.append((x, y))
+    return out
+
+
+def _seg_d2(x, y, e):
+    ax, ay, bx, by = e
+    dx, dy = bx - ax, by - ay
+    t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
+    return (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
+
+
+def public_grid(shapes, poles, land=None, water=None):
     """Pure (PL2). shapes: one PUBLIC merge group's shapes (each a list of polygons, [lon, lat] rings); poles: that group's
     label points (group_spots). Returns [(point, g)]: every lattice node (grid_node) inside a shape (never in a hole), at
     least PUB_GRID_MIN_M from its outer edge and from holes holding a land parcel (land: land_points()), PUB_GRID_HOLE_M
-    from other (open: water, road) holes' edges (PL2v), and not within PUB_GRID_POLE lattice steps of a pole, each once, with its grid_level g. Never for
-    owner-name groups (the caller only passes public ones)."""
+    from other (open: water, road) holes' edges (PL2v), and not within PUB_GRID_POLE lattice steps of a pole, each once, with its grid_level g.
+    water (PL2w, water_index()): also never on basemap water and PUB_GRID_HOLE_M from its shores (a lake inside a public
+    tax parcel isn't a hole). Never for owner-name groups (the caller only passes public ones)."""
     seen, out = set(), []
     for polys in shapes:
         for poly in polys:
@@ -888,21 +1183,30 @@ def public_grid(shapes, poles, land=None):
                         continue
                     idx[(x * kx, y * ky)] = (i, j)
             radii = [PUB_GRID_MIN_M] + [PUB_GRID_HOLE_M if _open_hole(h, land) else PUB_GRID_MIN_M for h in poly[1:]]
-            for node in _deep_nodes(proj, list(idx), PUB_GRID_MIN_M, radii):
+            deep = _deep_nodes(proj, list(idx), PUB_GRID_MIN_M, radii)
+            wet = [[[[q[0] * kx, q[1] * ky] for q in ring] for ring in w] for w in water_near(
+                water, min(xs) - PUB_GRID_HOLE_M / kx, min(ys) - PUB_GRID_HOLE_M / ky,
+                max(xs) + PUB_GRID_HOLE_M / kx, max(ys) + PUB_GRID_HOLE_M / ky)] if water and deep else []
+            if wet:
+                deep = _dry_nodes(deep, wet, PUB_GRID_HOLE_M, lambda x, y: in_water(water, x / kx, y / ky))
+            for node in deep:
                 i, j = idx[node]
                 seen.add((i, j))
                 out.append((grid_node(i, j), grid_level(i, j)))
     return out
 
 
-def grid_ok(shapes, cand):
+def grid_ok(shapes, cand, water=None):
     """Pure (PL2): the grid points of one public group that pass the checks verify_own_file applies (exactly on a lattice
     node, g an int of that node's level, each node once) plus: inside one of the group's own shapes and at least
-    PUB_GRID_MIN_M / 4 off its edges (a separate, coarser look than public_grid's). Returns the passing [(point, g)]."""
+    PUB_GRID_MIN_M / 4 off its edges (a separate, coarser look than public_grid's), and not on basemap water (water,
+    PL2w). Returns the passing [(point, g)]."""
     seen, good = set(), []
     for pt, g in cand:
         node = on_grid(pt)
         if node is None or type(g) is not int or not 0 <= g <= PUB_GRID_LEVELS or grid_level(*node) != g or node in seen:
+            continue
+        if water and in_water(water, pt[0], pt[1]):
             continue
         seen.add(node)
         good.append((node, pt, g))
@@ -991,15 +1295,17 @@ def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
     return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail))
 
 
-def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None):
+def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None,
+              water=None):
     """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
     verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) and lbls (label points with their
-    radius, see ownership()) when given; pub_cache: see ownership() (PL1f). Raises on any failure."""
+    radius, see ownership()) when given; pub_cache: see ownership() (PL1f); water: water_index() of the county's basemap
+    (PL2w: public label points stay off water). Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county), fips)
     verify_ownership(groups, parcels, rows, county, supp, fips)
     ost = {}
-    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache)
+    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache, water)
     if nums is not None:
         nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0)))
     return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0))
@@ -1988,9 +2294,18 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     lines = [] if multi else None
     say = lines.append if multi else print
     pub_cache = {}   # PL1f: the dry run's public union is reused by the live ownership build below (one union, not two)
+    cache = Path(a.cache)
+    r_base = f"base-{fips}.pmtiles"
+    basemap(cfg, cache, a.protomaps_build, out / r_base)
+    water = None
+    if pub or a.names_dry_run:   # PL2w: public label points stay off the basemap's water (only the ownership layer uses it)
+        try:
+            water = water_index(out / r_base, cfg["bbox"])
+        except Exception as e:   # never fails the county: labels are just not water-checked this build
+            say(f"::warning::map data:{label} public land labels not checked against water this build ({where(e)})")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
-                                           pub_cache))
+                                           pub_cache, water))
     r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "shards": None, "err": None, "st": None,
          "shown": 0,
          "lines": lines if multi else []}   # the same list say() appends to
@@ -2014,7 +2329,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         try:
             nums = {}
             own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums, lbls,
-                                              fips, say, pub_cache)
+                                              fips, say, pub_cache, water)
             if multi:
                 lines.append({"k": "own", **nums})   # finish() prints only the totals (mbC1b-2)
             else:
@@ -2054,10 +2369,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
                   f"matched {st['matched']} in this county")
 
-    cache = Path(a.cache)
+    del water
     dnr_asof, layers = dnr_layers(cfg, cache)
-    r["base"], r["ov"], r["dnr"] = f"base-{fips}.pmtiles", f"overlays-{fips}.pmtiles", dnr_asof
-    basemap(cfg, cache, a.protomaps_build, out / r["base"])
+    r["base"], r["ov"], r["dnr"] = r_base, f"overlays-{fips}.pmtiles", dnr_asof
     keep = ["--force", "--quiet", "-P", "--no-feature-limit", "--no-tile-size-limit", "--no-tiny-polygon-reduction",
             "--detect-shared-borders", "--no-simplification-of-shared-nodes"]
     land_mb, parcel_mb = work / "land.mbtiles", work / "parcel.mbtiles"
