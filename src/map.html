@@ -399,8 +399,11 @@ let MFLO=new Set();
 const mflOld=()=>['all',['==',['get','cls'],'mfl-open'],['in',['slice',['to-string',['get','pid']],0,3],['literal',[...MFLO]]]];
 // A parcel in a county with ownership lines (its STATEID starts with the county FIPS).
 // MFL1: tax lines of open MFL parcels are drawn at a fifth of their strength, so the lines between the 40s of one tract
-// fade and the tract reads as one area; its edge still shows where a non-MFL neighbor's own line runs.
-const mflDim=o=>['case',['==',['get','cls'],'mfl-open'],o/5,o];
+// fade and the tract reads as one area; its edge still shows where a non-MFL neighbor's own line runs. Only while the
+// "MFL likely open" layer is on (MFL2): with it off there is no fill, so those lines draw at full strength. style() reads
+// the toggle on every restyle; the toggle click resets parcel-line's opacity (parcelOp).
+const mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o];
+const parcelOp=()=>['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 function style(){
   const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
@@ -440,7 +443,7 @@ function style(){
       {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
       // Tax parcels: the property lines in every county without ownership lines (from PZ, full strength); in a county with
       // them (OWNF) only a faint line from TAXZ (no 40-acre grid). Split by the STATEID's FIPS prefix (QA MB-C2).
-      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':parcelOp(),'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
       ...(OWN?[{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}}]:[]),
       ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,filter:['>',['get','o'],0],layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
       // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
@@ -1026,6 +1029,16 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
 // no shape there), the tax parcel as before.
 function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
 function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
+// MFL2 (QA MFL1-D1): the tap's 28 px box holds one DNR open-lands point per 40 of an order, shown and hidden (h) alike,
+// and their raw acres differ slightly, so listing each point repeated the order. One line per order (tax type + access +
+// end year), taken from the point nearest the tap (dist), and never the same text twice.
+function mflLines(pts,dist){const seen=new Set(),out=[];
+  for(const f of pts.map((f,i)=>[f,dist(f),i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]).map(x=>x[0])){
+    const q=f.properties||{},y=String(q.exp||'').match(/\d{4}/),k=JSON.stringify([q.tax||'',q.access||'',y?y[0]:'']),
+      t=[esc(q.tax||'MFL')+(q.access==='B'?' order, only part of it listed as open to the public':' order listed as open to the public'),
+        y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ');
+    if(seen.has(k)||seen.has(t))continue;seen.add(k);seen.add(t);out.push(t)}
+  return out}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
@@ -1061,11 +1074,9 @@ function landHtml(lat,lng){
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
   // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
-  const mp=uniq(pts);
+  const mp=mflLines(pts,f=>{const g=f.geometry;if(!g||g.type!=='Point')return Infinity;try{const q=map.project(g.coordinates),d=(q.x-p.x)**2+(q.y-p.y)**2;return Number.isFinite(d)?d:Infinity}catch(e){return Infinity}});
   if(cls==='mfl-open'||mp.length){
-    L.push(card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,
-      ...mp.map(q=>{const y=String(q.exp||'').match(/\d{4}/);return [esc(q.tax||'MFL')+(q.access==='B'?' order, only part of it listed as open to the public':' order listed as open to the public'),
-        y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ')}),
+    L.push(card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,...mp,
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
   else if(cls==='mfl-closed')L.push(card('MFL land closed to the public',["On the tax roll as closed Managed Forest Law land: you need the owner's permission."]));
   const pk=pidKind(parcel&&parcel.pid);
@@ -1137,6 +1148,7 @@ $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers2',JSON.stringify([...off]))}catch(e){}
   b.setAttribute('aria-pressed',!off.has(k));
   if(map)for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
+  if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());
   zoomHint();
   countEv('map-layer','Map layer: '+l.label)});
 function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}

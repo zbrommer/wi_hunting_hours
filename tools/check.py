@@ -1769,7 +1769,7 @@ check("mfl_area_src(parcel, work)" in _bc and _bc.index("mfl_area_src(") < _bc.i
 _mfill = re.search(r"\{id:'mfl-fill'[^\n]*", mp_src).group(0)
 check("'source-layer':'mfla'" in _mfill and "...noEdge" in _mfill and "{id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']]," in mp_src
       and "{id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:" in mp_src
-      and "mflDim=o=>['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
+      and "mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
       "map page (MFL1): open MFL filled per tract (mfla), one drawn point per tract (hit layer reads all), faint tax lines inside")
 # MFL1 review: a county file without mfla (built before MFL1, restored, saved offline) keeps its per-parcel MFL fill, a
 # county with it gets only the merged fill (never both); the build marks its entry "mfla": 1 through the fragment.
@@ -1806,6 +1806,42 @@ console.log(JSON.stringify(r));""")
         rr = subprocess.run([node, str(f)], capture_output=True, text=True)
         check(rr.returncode == 0 and rr.stdout.strip() == "[]",
               f"map page (MFL1): per-parcel fill only without mfla: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
+# MFL2 (QA MFL1-D1): the MFL card lists one line per order (the point nearest the tap), never the same text twice;
+# the faint MFL parcel lines (mflDim) only while the MFL layer is on, on restyle and on the toggle click.
+if node:
+    _mfj = "\n".join(re.search(p_, mp_src).group(0) for p_ in (
+        r"const esc=[^\n]*", r"const val=[^\n]*", r"const acres=[^\n]*", r"function mflLines\(pts,dist\)\{[\s\S]*?\n  return out\}",
+        r"const mflDim=[^\n]*", r"const parcelOp=[^\n]*")) + "\n" + r"""
+const PZ=10;let off=new Set();
+const P=(x,tax,access,exp,acres,h)=>({geometry:{type:'Point',coordinates:[x,0]},properties:Object.assign({tax,access,exp,acres},h?{h:1}:{})});
+const d=f=>Math.abs(f.geometry.coordinates[0]);
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+// Price z12 repro: the same order twice (one hidden), raw acres 38.929 / 38.998
+let l=mflLines([P(3,'MFL','O','2032',38.929,1),P(1,'MFL','O','2032',38.998)],d);
+t('same order shown once: '+JSON.stringify(l),l.length===1&&l[0]==='MFL order listed as open to the public · order ends 2032 · 39 acres listed open');
+// three points of one order with 40 / 32 / 30 acres: one line, from the nearest point
+l=mflLines([P(5,'MFL','O','2048',40),P(2,'MFL','O','2048',32,1),P(4,'MFL','O','2048',30)],d);
+t('one line per order, nearest point: '+JSON.stringify(l),l.length===1&&/32 acres/.test(l[0]));
+// different orders stay separate, nearest first
+l=mflLines([P(5,'MFL','O','2032',40),P(1,'FCL','B','2040',20),P(2,'MFL','O','2042',10)],d);
+t('different orders kept, nearest first: '+JSON.stringify(l),l.length===3&&/^FCL order, only part/.test(l[0])&&/2042/.test(l[1])&&/2032/.test(l[2]));
+t('no points, no lines',mflLines([],d).length===0);
+t('no geometry still listed',mflLines([{properties:{tax:'MFL',access:'O',exp:'2030'}}],()=>Infinity).length===1);
+// mflDim follows the toggle
+t('layer on: MFL lines faint',JSON.stringify(parcelOp())===JSON.stringify(['interpolate',['linear'],['zoom'],10,['case',['==',['get','cls'],'mfl-open'],.7/5,.7],13,['case',['==',['get','cls'],'mfl-open'],.2,1]]));
+off.add('mfl');
+t('layer off: full lines',JSON.stringify(parcelOp())===JSON.stringify(['interpolate',['linear'],['zoom'],10,.7,13,1]));
+console.log(JSON.stringify(r));"""
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "mfl2.js"
+        f.write_text(_mfj, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page (MFL2): MFL card one line per order, faint MFL lines only with the layer on: {rr.stdout.strip()[:300]} {rr.stderr.strip()[:300]}")
+check("const mp=mflLines(pts," in mp_src and "...mp," in mp_src and "uniq(pts)" not in mp_src
+      and "if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());" in mp_src
+      and "'line-opacity':parcelOp()," in mp_src,
+      "map page (MFL2): the MFL card uses mflLines, the MFL toggle resets parcel-line's opacity, parcel-line uses parcelOp")
 _same, _o, _ni, _no = _fake_dissolve("dnr", _fd, fail=True)
 check(_same and _ni == _no == 4, "map_data.dissolve: a GDAL failure tiles the pieces unmerged (never drops land, never fails the build)")
 # mb11: zooms (QA M9/M12), highlight, public owner (M11), night roads / water edges.
@@ -3491,6 +3527,7 @@ if node and _pl:
     _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']),off=new Set();const C={parcel:'#000'},vis=k=>({visibility:off.has(k)?'none':'visible'});\n"
            + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
            + (re.search(r"const mflDim=[^\n]*", mp_src).group(0) if "const mflDim=" in mp_src else "") + "\n"
+           + (re.search(r"const parcelOp=[^\n]*", mp_src).group(0) if "const parcelOp=" in mp_src else "") + "\n"
            + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
            + mp_src[_d0:_d1] + "\n"
            + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
@@ -3518,6 +3555,7 @@ t('no pid: drawn like a tile-only county',op(none,13)>=.99);
 // MFL1: inside an open MFL tract the tax lines are faint (one area, not 40-acre squares); closed MFL at full strength.
 t('open MFL parcel line faint',op({pid:'025000000002',cls:'mfl-open'},13)>0&&op({pid:'025000000002',cls:'mfl-open'},13)<=.25);
 t('closed MFL parcel line full',op({pid:'025000000003',cls:'mfl-closed'},13)>=.99);
+off=new Set(['mfl']);t('MFL layer off: open MFL parcel line full (MFL2)',op({pid:'025000000002',cls:'mfl-open'},13)>=.99);off=new Set();
 off=new Set(['parcel']);t('Property lines off: none in Jackson at z15 or Dane at z13',op(jack,15)===0&&op(dane,13)===0);off=new Set();
 // The disclaimer's ownership-line sentence only for a tap in a county with ownership lines.
 const MAN={counties:[{fips:'053',name:'Jackson'},{fips:'025',name:'Dane'}]};let COUNTY='Jackson',ASOF={};
