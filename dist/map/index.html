@@ -872,7 +872,7 @@ function pidKind(pid){if(noFips(pid))return 'nocode';const m=/^\d{3}\s*([A-Z][A-
 // Owner block. "Request name removal" shows on every parcel that goes through ownerOf (named or "Private" alike, so it reveals
 // nothing about removed names); not on public owners (tax-roll class) or right-of-way / water placeholders (QA MB3).
 function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
-  if(tribal)return `<h3>Owner</h3><p>Tribal or trust land</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
+  if(tribal)return `<h3>Owner</h3><p>Tribal or trust land</p>`+(pid&&pk!=='nocode'?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   if(pk&&!(pk==='nocode'&&pub))return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':pk==='nocode'?'No owner on file (not a county tax parcel number)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
