@@ -174,10 +174,12 @@ let MAN=null,DB=null,RANGE=false,GEN=0;
 const PACKS=new Map(),REMOTE=new Map();
 // A county has land data when the manifest lists its base and overlays files (v1 manifests have no status).
 const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');
-const filesOf=c=>[c.base,c.overlays,...(c.names&&c.own?[c.own]:[])].filter(f=>f&&MAN.files[f]);
-// A saved county keeps its names file too (when names are on and WebCrypto can check it), so the size shown counts it.
-// Not on the names API path (NAPI.on): names come from lookups and saved map areas there.
-const namesOf=c=>!NAPI.on&&c&&c.names&&MAN.files[c.names]&&window.crypto&&crypto.subtle?c.names:'';
+// NA7bc: a county's owner names come only from the names API, and only while its manifest entry has api: 1 (the field the
+// kill switch, the S3 scrub and every restore clear). Its ownership file (lines + label points) is used only with it.
+const apiOn=c=>!!c&&c.api===1;
+const filesOf=c=>[c.base,c.overlays,...(apiOn(c)&&c.own?[c.own]:[])].filter(f=>f&&MAN.files[f]);
+// No names file is ever downloaded or saved (NA7bc): names come from lookups and saved map areas.
+const namesOf=c=>'';
 const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
 // Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
 const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
@@ -204,7 +206,7 @@ const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 async function wiTile(p,ac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
   const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[];
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
-    const f=k==='base'?c.base:k==='ov'?c.overlays:(c.names&&c.own);if(!f||!MAN.files[f])continue;
+    const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;
     try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
     catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e}}
@@ -447,11 +449,9 @@ function show(lat,lng,why){
   landAt(lat,lng,why==='your location');
 }
 // ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
-// Owner names come only from each county's names file ({STATEID: [name, name2?]}), and only when the manifest lists one
-// for that county (names: null while NAMES_LIVE is off or the county isn't in NAMES_COUNTIES: then its parcels read
-// "Private"). Whole files, so the host only sees which county's names were loaded; loaded when a parcel of that county is
-// tapped or the county is in view at OWNZ (at most 4). Network-first: the manifest is fetched fresh on every open and a
-// changed file is downloaded again; a copy not confirmed by a fresh manifest within NAME_DAYS is not shown.
+// Owner names come only from the names API below (NA7bc: no names files any more), and only for a county whose manifest
+// entry has api: 1 (absent while NAMES_LIVE is off, outside NAMES_COUNTIES, or for a county restored from its last good
+// copy: then its parcels read "Private"). The old names file code below is dead (NAMES_FILES false) until NA7d deletes it.
 // No search by owner name, ever: names are only read one parcel at a time, by nameOf.
 const REMOVAL_EMAIL='removals@wishootinghours.com';
 // mb19 disclosure (owner, Dec 2 2026; same words in privacy.html "For landowners"): removals are batched weekly, and a
@@ -460,11 +460,15 @@ const REMOVAL_NOTE='Removals take effect in our weekly map update, within 10 bus
 const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
 const NAMES=new Map(),NAMEP=new Map();let COUNTY='',ASOF={};
+// NA7bc: names files are off for good (owner names only from the names API; no manifest lists a names file any more).
+// NAMES stays empty; its file code is dead until NA7d deletes it.
+const NAMES_FILES=false;
 const fipsOf=pid=>{const m=/^(\d{3})/.exec(String(pid||''));return m?m[1]:''};
-// ---- Owner names from the names lookup (/api/names/v1/, cards NA5 / NA5b; side by side with the names files until NA7) ----
+// ---- Owner names from the names lookup (/api/names/v1/, cards NA5 / NA5b; the only names path since NA7bc) ----
 // Switch: on only when the manifest has names_api {v: 1, run} or, for QA (NA6), this tab was opened with ?names=api
-// (kept for the tab in sessionStorage wiNamesApi; ?names=file turns it off). A county is looked up only while the manifest
-// lists its names file (c.names: the field the kill switch and the S3 scrub clear), so names off = no lookups at all.
+// (kept for the tab in sessionStorage wiNamesApi; ?names=file clears that flag, the manifest still decides). A county is looked up
+// only while its manifest entry has api: 1 (apiOn: the field the kill switch, the S3 scrub and every restore clear), so
+// names off = no lookups at all.
 // Lookups: a tapped parcel (p/{z13 x}/{z13 y}/{STATEID}, the ID percent-encoded; placeholder IDs like 053DEEDED ROW / 053WATER,
 // FIPS + letters, are never sent: SecOps S42) and owner labels (l/{z}/{x}/{y}, z14-16, the names of the top label points
 // of a tile in view). Answers live in memory only (NAPI.t, pid -> {n, at}), for at most NAPI_TTL (1 h), all dropped when
@@ -500,7 +504,7 @@ function tileXY(lon,lat,z){const n=2**z,x=Math.min(n-1,Math.max(0,Math.floor((lo
 async function napiSetup(m,db){const cs=(m&&m.counties)||[];
   NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=NAPI.off&&!(m&&m.fresh);NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
-  NAPI.fips=new Set(NAPI.on?cs.filter(c=>c.names).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
+  NAPI.fips=new Set(NAPI.on?cs.filter(apiOn).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
   NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;await secSweep()}
 // A 429 / 5xx pauses label lookups for a minute (napiBusy; NAPI.lw makes napiAge ask the view again after it); a tap
 // (quiet) decides that itself, after its one retry.
@@ -651,7 +655,7 @@ async function secDropCounty(c){for(const s of SECS.slice()){const bb=[tLon(s.x,
 // (loadNames, which also deletes the saved copy and clears labels). Names API: a county or the whole path switched off
 // drops every answer and deletes the saved areas it covers; a new run needs a fresh refresh.
 // On the names API path no names file stays in IndexedDB (start(), after napiSetup).
-async function namesFilesDrop(){if(DB&&NAPI.on)for(const c of MAN.counties)if(c.names)await tx(DB,'readwrite',s=>s.delete(c.names)).catch(()=>{})}
+async function namesFilesDrop(){if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^names-/.test(k))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}}
 async function recheckNames(){if(!MAN)return;const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
   let m=null,st='net';
   // net: the request or reading its body failed (network, timeout, abort); bad: the server's answer isn't a usable manifest.
@@ -668,7 +672,12 @@ async function namesApply(m,st){st=m&&m.fresh?'ok':st||'net';
   for(const c of old.counties||[]){const n=(m.counties||[]).find(x=>x.fips===c.fips),nn=n&&n.names&&m.files&&m.files[n.names]?n.names:null;
     if(c.names===nn)continue;const had=NAMES.has(c.fips);c.names=nn;if(nn)old.files[nn]=m.files[nn];NAMEP.delete(c.fips);
     if(!nn||had)await loadNames(NAPI.db,m,c)}
-  const was=NAPI.on,on=NAPI_FLAG||!!(m.names_api&&m.names_api.v===1),fips=new Set(on?(m.counties||[]).filter(c=>c.names).map(c=>c.fips):[]),
+  // NA7bc: a county that lost its names API marker loses its ownership lines and public labels in this tab at once
+  // (apiOn on MAN gates them); one newly marked waits for the next open.
+  let unmark=false;for(const c of old.counties||[]){const n=(m.counties||[]).find(x=>x.fips===c.fips);
+    if(apiOn(c)&&!apiOn(n)){delete c.api;OWNF.delete(c.fips);unmark=true}}
+  if(unmark){OWN=OWNF.size?'own':'';retile()}
+  const was=NAPI.on,on=NAPI_FLAG||!!(m.names_api&&m.names_api.v===1),fips=new Set(on?(m.counties||[]).filter(apiOn).map(c=>c.fips):[]),
     run=on&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'',lost=NAPI.on&&(!on||[...NAPI.fips].some(f=>!fips.has(f)));
   old.names_api=m.names_api;NAPI.fresh=true;NAPI.checkedAt=Date.now();if(on&&fips.size)NAPI.off=false;
   if(run!==NAPI.run)NAPI.ok.clear();NAPI.run=run;
@@ -685,7 +694,7 @@ async function namesFile(db,m,c){
   if(!c.names||!m.files[c.names]){if(db)try{for(const k of await tx(db,'readonly',s=>s.getAllKeys()))
     if(k!=='manifest.json'&&!m.files[k])await tx(db,'readwrite',s=>s.delete(k))}catch(e){}return}
   // Names are shown only from a file whose sha256 was checked against the manifest (getFile skips it without crypto.subtle).
-  if(!(window.crypto&&crypto.subtle))return;
+  if(!NAMES_FILES||!(window.crypto&&crypto.subtle))return;
   // Kept in IndexedDB only while the county is saved (keepNames); a streamed county's names live in memory for this open.
   const kdb=db&&keepNames(c)?db:null;
   try{const info=m.files[c.names],blob=await getFile(kdb,c.names,info,()=>{});
@@ -695,12 +704,12 @@ async function namesFile(db,m,c){
   catch(e){NAMES.delete(c.fips)}
 }
 // Loads a county's names once per open (MAN = this open's manifest).
-function ensureNames(fips){if(NAPI.on)return Promise.resolve();const c=MAN&&MAN.counties.find(x=>x.fips===fips&&x.names);if(!c)return Promise.resolve();
+function ensureNames(fips){if(NAPI.on||!NAMES_FILES)return Promise.resolve();const c=MAN&&MAN.counties.find(x=>x.fips===fips&&x.names);if(!c)return Promise.resolve();
   if(!NAMEP.has(fips))NAMEP.set(fips,loadNames(DB,MAN,c).catch(()=>{}));return NAMEP.get(fips)}
-function namesInView(){if(NAPI.on){napiAge();napiLabels();return}if(!map||!MAN||map.getZoom()<OWNZ-1)return;const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
+function namesInView(){if(NAPI.on){napiAge();napiLabels();return}if(!NAMES_FILES||!map||!MAN||map.getZoom()<OWNZ-1)return;const b=map.getBounds(),v=[b.getWest(),b.getSouth(),b.getEast(),b.getNorth()];
   MAN.counties.filter(c=>c.names&&c.bbox&&meets(c.bbox,v)).slice(0,4).forEach(c=>ensureNames(c.fips))}
 // The one read of a parcel's names: from its own county's file (the STATEID starts with the county FIPS code).
-function nameOf(pid){if(NAPI.on)return napiName(pid);const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototype.hasOwnProperty.call(N,pid)?N[pid]:null;
+function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null;const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototype.hasOwnProperty.call(N,pid)?N[pid]:null;
   return Array.isArray(n)&&n.length?n:null}
 // Owner labels (mb16): one point per ownership shape in the own tiles (layer ownpt, only a member parcel ID p, set only
 // for parcels that may carry a name), the text from the verified names file. No names -> no labels; a parcel absent from
@@ -752,7 +761,7 @@ function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map
   for(const o of win.values())add(o.n,o.x,o.y,o.r);
   out.sort((a,b)=>a.properties.r-b.properties.r);return {type:'FeatureCollection',features:out}}
 // A public shape's label text (PL1), or null: only for a county whose names (and so own file) the manifest lists.
-function pubLabel(c,f){if((NAPI.on&&NAPI.off)||!OWNF.has(f))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&x.names),
+function pubLabel(c,f){if((NAPI.on&&NAPI.off)||!OWNF.has(f))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&apiOn(x)),
   t=pc&&PUBLIC_LBL.includes(c)?publicOwner(c,pc.name):'';return t?[t]:null}
 const PUBLIC_LBL=['state','county','fed','cfl'];
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
@@ -1057,10 +1066,10 @@ async function start(){
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
-  // On the names API path no names file is kept (names come from lookups and saved map areas).
+  // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
-  OWNF=new Set(have.filter(c=>c.names&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
+  OWNF=new Set(have.filter(c=>apiOn(c)&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
   BOUNDS=[w,s,e,n];
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
