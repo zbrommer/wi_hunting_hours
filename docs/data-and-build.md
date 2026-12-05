@@ -1,0 +1,29 @@
+# Data files and the build
+
+Read this when you change `build.py`, the DNR charts or season dates in `data/`, the estimated years, the town list, or the area line / outline / county outline data.
+
+## `data/`: DNR charts and season dates
+
+`data/` — the official DNR 2026 Northern and Southern Area PDFs (source of truth): `{year}-{northern|southern}-shooting-hours.pdf` (deer, bear, small game, fall turkey) and `{year}-{northern|southern}-waterfowl-shooting-hours.pdf` (waterfowl, spring turkey). Also `season-dates.json`: season openers (from R&D, public DNR info) as `{season, area, label, region?, kind: big|bird, open, close, opens_9am?, note, status: published|expected, source_url}`; `label` is the short subtitle the page shows ("" exactly for statewide rows; no "see …"/links, ≤ 42 chars) and `region` (`N`/`S`) is set only when a row clearly applies to just that area (today only grouse Zone B = S); DNR goose/duck/rabbit zones, deer units and metro sub-units don't follow our area line, so those rows show in both areas with their zone name in `label` (QA B22). `build.py` injects `season, area, label, region, kind, open, status, opens_9am` sorted by date as `SEASONS` (`__SEASONS__`).
+
+## `build.py`
+
+`build.py` — parses the PDFs (via `pypdf`) and a Wisconsin town list (from the `zipcodes` pip package) into the template → `dist/index.html`. Needs `pip install pypdf zipcodes`. Page data is `D[year][kind][region][month][day] = [open_min, close_min]`, where kind is `big` or `bird` (see `KINDS` in build.py and the template). Every year with all four PDFs in `data/` is used as-is; the `EXTRA_YEARS` (2) years after the newest chart are computed from NOAA sunrise/sunset at one fitted reference point per area (`SUN_FIT`, fitted to 2026: all times within 1 min, ~97% exact). The page marks those dates "Estimated" (`EST`, `#est` note, "est." in the 14-day table) and the date picker spans all years. Each build prints how far the formula is from the newest chart and warns if it's over 2 min (then refit `SUN_FIT`).
+
+## `data/area-line.json`
+
+`data/area-line.json` — the Northern/Southern Area line (county lines between the 30 Northern counties and the rest), 84 points west→east, traced by `tools/make_area_line.py` (stdlib) from the Census TIGER/Line 2024 county file (`tl_2024_us_county.zip`, 84 MB, not committed; rerun only if `NORTH` changes). `build.py` fills `__AREALINE__` with it.
+
+## `data/wi-outline.json`
+
+`data/wi-outline.json` — Wisconsin shoreline outline (3 rings, ~1 km detail) for the mini map, from the Census cartographic boundary file `cb_2024_us_state_500k.zip` via `tools/make_outline.py`. `build.py` fills `__OUTLINE__`.
+
+## `data/wi-counties.json`
+
+`data/wi-counties.json` — the 72 county outlines for the mini map (m41), from the Census cartographic boundary file `cb_2024_us_county_500k.zip` (https://www2.census.gov/geo/tiger/GENZ2024/shp/, 11 MB, not committed; download it outside the repo and run `python -I tools/make_counties.py <zip>`, stdlib). Shared borders are stored once as arcs (cut wherever the set of counties using an edge changes), simplified to ~100 m (0.001°, ends fixed so neighbors still meet), delta-encoded integers in thousandths of a degree; each county is `[name, rings of arc numbers (~n = backwards), label point]` (label = the point farthest from its border). ~21 KB; `build.py` fills `__COUNTIES__` (`const COUNTIES={a,c}`). Display and county naming only: the area answer still comes from `AREALINE`.
+
+## Data quirks
+
+The deer charts show a junk Feb 29 cell (`#### 12:20`) even though 2026 isn't a leap year; the waterfowl charts leave it blank. The parser handles both and exits if a row has an unexpected cell count. `build.py` sets Feb to 29 automatically for leap years.
+
+The parser sanity-checks that only the two DST days jump more than 3 minutes (it prints those two expected jumps per chart).

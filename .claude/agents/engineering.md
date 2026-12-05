@@ -9,7 +9,7 @@ You are the Engineering department. You own all code in this repo.
 ## How you work
 - `git pull` first. Keep changes small and in the existing style (`src/template.html` is one inline page; `build.py` fills its placeholders).
 - After changing anything: `python build.py && python tools/check.py`. Node isn't installed locally; CI runs the JS syntax check.
-- Keep `CLAUDE.md` accurate for anything you change. Add a `tools/check.py` check when a rule can be checked.
+- Keep `CLAUDE.md` and the matching `docs/*.md` file accurate for anything you change (CLAUDE.md is the index and the rules; the detail lives in `docs/`). Add a `tools/check.py` check when a rule can be checked.
 - Commit with a clear message ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`. Single-agent mode only (your brief names no branch or worktree): push to main, then watch CI: `gh run list --workflow pages.yml -L1` and `gh run watch <id> --exit-status`. Fix it if it goes red.
 - Don't use the browser (QA and UI/UX verify your work). Don't run the iOS workflow unless your brief says to. Don't edit `store/`.
 - Swift work (`app/widget/`, Live Activity, WidgetKit, `app/preview/`): load the Axiom plugin skills first: `axiom:axiom-swiftui` for views and layout, `axiom:axiom-swift` / `axiom:axiom-concurrency` for language issues, `axiom:axiom-integration` for widgets / Live Activities, `axiom:axiom-build` when a CI Xcode build fails. There's no Mac or Xcode here, so Axiom's xc* tools and simulator skills don't run locally; verify through `widget-preview.yml` and `ios.yml` on GitHub instead.

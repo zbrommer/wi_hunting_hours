@@ -26,7 +26,7 @@ Every miss on Dec 3 was something the old host did implicitly: www → `github.i
 | Cache headers (HTML revalidates, `sw.js` no-cache) | `curl -sI` each |
 | Certificate for apex + www, renewals | CAA of every CNAME target (`dns-change` §2) |
 | Mail, Search Console TXT, DKIM untouched | `dns-change` §1 snapshot before = after |
-| Anything that names the host (privacy.html "Hosting", CLAUDE.md, store listing text) | grep for "GitHub Pages" in `src/`, `CLAUDE.md`, `store/` |
+| Anything that names the host (privacy.html "Hosting", CLAUDE.md, `docs/`, store listing text) | grep for "GitHub Pages" in `src/`, `CLAUDE.md`, `docs/`, `store/` |
 | Analytics still counting | GoatCounter shows the visit (QA) |
 
 ## 2. Smoke test on the new host (before DNS)

@@ -20,9 +20,9 @@ The merger is a subagent and can't start other agents, so the chief runs the `pr
 | Agent | When | Blocks the merge |
 |---|---|---|
 | `pr-review-toolkit:code-reviewer` | every PR | any issue at confidence 80 or more |
-| `pr-review-toolkit:silent-failure-hunter` | every PR | CRITICAL or HIGH, unless the fallback is a documented design (CLAUDE.md: the map never blocks the hours deploy, `restore()`, names withheld fail-closed, `configure-aws-credentials` `continue-on-error`). Then note it and move on. |
+| `pr-review-toolkit:silent-failure-hunter` | every PR | CRITICAL or HIGH, unless the fallback is a documented design (CLAUDE.md / `docs/map-data.md`: the map never blocks the hours deploy, `restore()`, names withheld fail-closed, `configure-aws-credentials` `continue-on-error`). Then note it and move on. |
 | `pr-review-toolkit:pr-test-analyzer` | `tools/check.py` changes, or the PR touches `tools/map_data.py`, `tools/mapdata_s3.py`, `tools/site_deploy.py` or names/removals code | a gap rated 8 or more on owner names, removals, shooting times or deploy safety; others become a card |
-| `pr-review-toolkit:comment-analyzer` | `CLAUDE.md` or a skill/agent file changes | never; a wrong CLAUDE.md sentence becomes a card for the same branch |
+| `pr-review-toolkit:comment-analyzer` | `CLAUDE.md`, a `docs/*.md` file or a skill/agent file changes | never; a wrong CLAUDE.md or docs sentence becomes a card for the same branch |
 | `pr-review-toolkit:type-design-analyzer` | new or changed Swift types in `app/widget/` (`HuntAttributes`, `ContentState`, `WidgetModel`) | never; becomes a card |
 
 The verdict goes into the merger brief, one line per PR, naming the head it reviewed: `#<n> <head sha7> review: clear` or `#<n> <head sha7> review: blocked (<agent>: <file:line>, <one line>)`. The merger lands a PR only when `gh pr view <n> --json headRefOid` still starts with that sha and its pr-check is green; a newer head (fixes pushed after the review) needs a fresh verdict. A blocked PR goes back to its branch agent with the finding, and is reviewed again after the fix.
@@ -30,7 +30,7 @@ The verdict goes into the merger brief, one line per PR, naming the head it revi
 ## Per PR (wi_hunting_hours)
 1. `git fetch origin && git switch <branch> && git rebase origin/main` (always `origin/main`, never local `main`).
    - **Rebase only, never `git merge origin/main` into the branch** (dc71456 did, which put a merge commit on main).
-   - Conflicts: resolve only the mechanical ones (both sides appended to `CLAUDE.md`, `tools/check.py` or `src/template.html`: keep both). Anything that changes behaviour goes back to the branch's agent with the file and hunk.
+   - Conflicts: resolve only the mechanical ones (both sides appended to `CLAUDE.md`, a `docs/*.md` file, `tools/check.py` or `src/template.html`: keep both). Anything that changes behaviour goes back to the branch's agent with the file and hunk.
 2. **Check the rebased head locally, then land it.** The branch stays as it was on GitHub: the rebased commits reach GitHub only through main (step 5), so nothing is ever force-pushed.
    - `python build.py && python tools/check.py` on the rebased head (~9 min). This is the same build and check as `pr-check`; `site.yml` and `pages.yml` run it again on main and deploy nothing if it fails.
    - Pass, and the rebase stopped at no conflict or only at step 1's mechanical ones: go to step 3. No new branch, no new PR, no second pr-check wait.
