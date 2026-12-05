@@ -30,14 +30,15 @@ there should be none; one appearing means the removals service changed), or no r
 fresh (the ids file lists every parcel, so it needs no list); status "names-withheld". Never a stale names file after such a failure.
 A source / network / tool failure (V12, DNR, Protomaps, tippecanoe, ...) -> the last good map data is fetched back from
 the live site (LIVE; every file checked against the deployed manifest's sha256) and republished: status "restored", or
-"restored-no-names" when its names file can't be proven to match the current removal list, or "none" with no last good copy.
+"restored-no-names" when its names file can't be proven to match the current removal list, or "none" with no last good copy
+(a run where some counties are "none" and others have data is "partial": the others publish).
 Every names file is re-checked by verify_names() before it's published. --names-dry-run true (pages.yml manual input
 names_dry_run) builds the names file exactly as NAMES_LIVE=true would and runs the same checks, in memory only (never
 published), printing counts, size and sha256; the result goes to $GITHUB_OUTPUT as names_dry_run=pass|fail.
 """
 import argparse, datetime as dt, email.utils, gzip, hashlib, json, math, os, re, shutil, struct, subprocess, sys, time
-import traceback
-import urllib.parse, urllib.request, zipfile
+import random, traceback
+import urllib.error, urllib.parse, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -1706,15 +1707,32 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
 
 # ---------- I/O (CI) ----------
 
-def get(url, tries=4):
+GET_TRIES = 6                 # MAP-UNBLOCK: a county failed on one URLError (Burnett); waits 5, 15, 45, 120, 120 s
+GET_WAIT = (5, 3, 120)        # first wait, factor, cap (seconds), plus up to 20% jitter
+_sleep = time.sleep           # check.py swaps it out
+
+
+def transient(e):
+    """A download error worth retrying: network / DNS / timeout / reset, a cut-off body, or HTTP 408, 429, 5xx. A 4xx
+    (a dead link) fails at once, so a real source failure isn't slowed down."""
+    if isinstance(e, urllib.error.HTTPError):
+        return e.code in (408, 425, 429) or e.code >= 500
+    import http.client
+    return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError))
+
+
+def get(url, tries=None):
+    tries = tries or GET_TRIES
+    first, factor, cap = GET_WAIT
     for i in range(tries):
         try:
             with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r:
                 return r.read(), r.headers
-        except Exception:
-            if i == tries - 1:
+        except Exception as e:
+            if i == tries - 1 or not transient(e):
                 raise
-            time.sleep(5 * (i + 1))
+            wait = min(cap, first * factor ** i)
+            _sleep(wait * (1 + random.random() * 0.2))
 
 
 def run(cmd, quiet=False, timeout=None):
@@ -2138,14 +2156,29 @@ def biggest_tiles(mbtiles, zooms=(10, 11, 12)):
         return {}
 
 
+def county_key(name):
+    """Pure: a county name as the SCO links file spells it: upper case, punctuation to spaces, "SAINT" -> "ST", single
+    spaces ("St. Croix" -> "ST CROIX", "Fond du Lac" -> "FOND DU LAC"). MAP-UNBLOCK: an exact upper-case match missed
+    St. Croix (our "ST. CROIX" vs the file's "ST CROIX")."""
+    words = re.sub(r"[^A-Z0-9]+", " ", str(name).upper()).split()
+    return " ".join("ST" if w == "SAINT" else w for w in words)
+
+
+def v12_url(lines, county):
+    """Pure: the county's V12 GDB zip URL from the links file's lines (first column = county name, matched by
+    county_key), only on V12_HOST; else Fail."""
+    want = county_key(county)
+    row = next((r.split(",") for r in lines if r.strip() and county_key(r.split(",")[0]) == want), None)
+    url = next((c.strip() for c in (row or []) if c.strip().endswith("_GDB.zip")), None)
+    if not want or not url or not url.startswith(V12_HOST):
+        raise Fail("V12 links file: no GDB zip for the county on the expected host")
+    return url
+
+
 def v12(county, work):
     """Downloads the county's V12 parcels (never cached: the raw file has owner names) and returns
     (rows for plan(), parcel tile file, as-of date). Owner names stay in memory and in the work dir only."""
-    links = get(V12_LINKS)[0].decode("utf-8", "replace").splitlines()
-    row = next((r.split(",") for r in links if r.split(",")[0].strip().upper() == county), None)
-    url = next((c.strip() for c in (row or []) if c.strip().endswith("_GDB.zip")), None)
-    if not url or not url.startswith(V12_HOST):
-        raise Fail("V12 links file: no GDB zip for the county on the expected host")
+    url = v12_url(get(V12_LINKS)[0].decode("utf-8", "replace").splitlines(), county)
     body, headers = get(url)
     lm = headers.get("Last-Modified")
     asof = email.utils.parsedate_to_datetime(lm).date().isoformat() if lm else dt.date.today().isoformat()
@@ -2217,6 +2250,17 @@ def where(e):
 FILE_KEYS = ("base", "overlays", "ids", "names", "own")
 # map_status ranks: the overall status of a run is its worst county's (pages.yml's map-alert issue reads it).
 RANK = {"ok": 0, "names-withheld": 1, "restored": 2, "restored-no-names": 3, "none": 4}
+# MAP-UNBLOCK: a county with no data at all (status none: it failed and had no last good copy, e.g. a county added this
+# run) next to counties with data makes the run "partial", not "none": the others still publish (mapdata_s3.BUILT has it),
+# while map-alert keeps the issue open and the sweep waits (both need "ok"). "none" stays the status of a run with no
+# map data at all.
+PARTIAL = "partial"
+
+
+def overall(statuses):
+    """Pure: the run's map_status from its counties' (the worst; "partial" when the worst is none but a county has data)."""
+    worst = max(statuses, key=RANK.get)
+    return PARTIAL if worst == "none" and any(s != "none" for s in statuses) else worst
 
 
 def last_good(url, fetch=None):
@@ -2755,7 +2799,11 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
-    return max((e["status"] for e in entries), key=RANK.get)
+    st = overall([e["status"] for e in entries])
+    if st == PARTIAL:
+        print(f"::warning::map data: {counties(sum(e['status'] == 'none' for e in entries))} failed with no last good "
+              f"copy (status none, no map data there); the other counties publish")
+    return st
 
 
 LINE_KINDS = {"dry", "own-dry", "own"}

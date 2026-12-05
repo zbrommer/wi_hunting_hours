@@ -10,7 +10,7 @@ prefixes, CreateInvalidation):
 Stdlib + the aws CLI. The plan is the pure function plan(); tools/check.py tests it, including the kill switch.
 
 Fail closed, in this order:
-1. Map data built (status ok / names-withheld / restored / restored-no-names and a manifest.json): map_data.guard() is run
+1. Map data built (status ok / names-withheld / restored / restored-no-names / partial and a manifest.json): map_data.guard() is run
    again on the folder (only expected, listed file names; names-* / own-* only while NAMES_LIVE is true and only for
    NAMES_COUNTIES) and every file's size + sha256 must match the manifest. Then:
    - data files whose bytes changed (MD5 vs the S3 ETag, plus size) are uploaded, each with its Content-Type and
@@ -43,7 +43,9 @@ import map_data  # noqa: E402  (guard(), FILE_RE, load_counties(); stdlib only a
 
 PREFIX = "site/map/data/"     # served as /map/data/ (CloudFront OriginPath /site)
 URL = "/map/data/"
-BUILT = ("ok", "names-withheld", "restored", "restored-no-names")   # map_status values that come with map data
+# map_status values that come with map data ("partial", MAP-UNBLOCK: some counties have no data (status none, no last good
+# copy) and the others publish; a county with status none has no files, so nothing of it is uploaded or deleted)
+BUILT = ("ok", "names-withheld", "restored", "restored-no-names", "partial")
 NAMED = ("names-", "own-", "pack-own-")   # owner-derived files: deleted (kill switch) whenever not listed / not live
 HASHED = re.compile(r".+-[0-9a-f]{12}\.(pmtiles|json)")   # content-hashed names (immutable), except NAMED ones
 

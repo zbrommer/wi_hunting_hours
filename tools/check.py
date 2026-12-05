@@ -3542,7 +3542,7 @@ def check_mbc1_pipeline():
     check(by["081"]["status"] == "restored-no-names" and not any(n.startswith(("names-081", "own-081")) for n in files),
           "map_data.main (mbC1): a restored county outside NAMES_COUNTIES gets no names file")
     st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(monroe=False), fail=("MONROE",))
-    check(st == ["map_status=none"] and by["081"] == {"fips": "081", "name": "Monroe", "bbox": by["081"]["bbox"], "status": "none"}
+    check(st == ["map_status=partial"] and by["081"] == {"fips": "081", "name": "Monroe", "bbox": by["081"]["bbox"], "status": "none"}
           and not any("-081" in n for n in files) and by["053"]["status"] == "ok",
           "map_data.main (mbC1): a failed county with no last good copy is listed with status none and no files")
     st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(), fail=("JACKSON", "MONROE"))
@@ -3728,8 +3728,8 @@ def check_mbc1b_matrix():
               and "evil.json" not in files,
               f"map_data (mbC1b): {why} -> that county keeps its last good files, the other publishes fresh")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
-    check(st == ["map_status=none"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
-          "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none")
+    check(st == ["map_status=partial"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
+          "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none (run: partial)")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, drop=("053", "081"))
     check(st == ["map_status=restored-no-names"] and "base-081.pmtiles" in files and not any(n.startswith("names-") for n in files),
           "map_data (mbC1b): no fragment at all restores the whole deployed set (names dropped while names are off)")
@@ -4296,6 +4296,123 @@ def check_mbc1b_s3_fragments():
 
 
 timed(check_mbc1b_matrix)
+
+
+# MAP-UNBLOCK (run 47488756499): St. Croix's V12 link wasn't found ("ST. CROIX" vs the links file's "ST CROIX"), Burnett
+# failed on one URLError, and because neither had a last good copy the whole run was "none" and S3 got nothing.
+SCO_V12_NAMES = ("ADAMS|ASHLAND|BARRON|BAYFIELD|BROWN|BUFFALO|BURNETT|CALUMET|CHIPPEWA|CLARK|COLUMBIA|CRAWFORD|DANE|DODGE|"
+                 "DOOR|DOUGLAS|DUNN|EAU CLAIRE|FLORENCE|FOND DU LAC|FOREST|GRANT|GREEN|GREEN LAKE|IOWA|IRON|JACKSON|"
+                 "JEFFERSON|JUNEAU|KENOSHA|KEWAUNEE|LA CROSSE|LAFAYETTE|LANGLADE|LINCOLN|MANITOWOC|MARATHON|MARINETTE|"
+                 "MARQUETTE|MENOMINEE|MILWAUKEE|MONROE|OCONTO|ONEIDA|OUTAGAMIE|OZAUKEE|PEPIN|PIERCE|POLK|PORTAGE|PRICE|"
+                 "RACINE|RICHLAND|ROCK|RUSK|SAUK|SAWYER|SHAWANO|SHEBOYGAN|ST CROIX|TAYLOR|TREMPEALEAU|VERNON|VILAS|"
+                 "WALWORTH|WASHBURN|WASHINGTON|WAUKESHA|WAUPACA|WAUSHARA|WINNEBAGO|WOOD").split("|")   # links_v1200.csv, Dec 2026
+
+
+def check_map_unblock():
+    import types, urllib.error
+    import map_data
+    import mapdata_s3 as ms
+    host = map_data.V12_HOST + "v12_parcels/county/"
+    lines = [f"{n},V12,GDB,{host}V1200_Wisconsin_Parcels_{n.replace(' ', '_')}_GDB.zip,SHP,"
+             f"{host}V1200_Wisconsin_Parcels_{n.replace(' ', '_')}_SHP.zip" for n in SCO_V12_NAMES]
+    ours = [c[0] for c in json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))["counties"]]
+    bad = []
+    for n in ours + [c["name"] for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))["counties"]]:
+        try:
+            u = map_data.v12_url(lines, n.upper())
+            if not u.endswith(f"_{map_data.county_key(n).replace(' ', '_')}_GDB.zip"):
+                bad.append(n)
+        except map_data.Fail:
+            bad.append(n)
+    check(len(ours) == 72 and len(SCO_V12_NAMES) == 72 and not bad,
+          f"map_data.v12_url: every one of the 72 county names finds its own V12 GDB link (St. Croix, Fond du Lac, "
+          f"Eau Claire, La Crosse, Green Lake...): misses {bad}")
+    check(map_data.county_key("St. Croix") == map_data.county_key("Saint Croix") == "ST CROIX"
+          and map_data.county_key("Green") != map_data.county_key("Green Lake")
+          and map_data.v12_url(lines, "GREEN").endswith("_GREEN_GDB.zip")
+          and map_data.v12_url(lines, "LAFAYETTE").endswith("_LAFAYETTE_GDB.zip"),
+          "map_data.county_key: punctuation / Saint folded, Green != Green Lake, La Crosse != Lafayette")
+    for why, ln in (("not on the expected host", ["ST CROIX,V12,GDB,https://evil.example/x_GDB.zip"]),
+                    ("no row", lines[:5]), ("blank name", lines)):
+        try:
+            map_data.v12_url(ln, "" if why == "blank name" else "ST. CROIX")
+            check(False, f"map_data.v12_url: {why} must fail")
+        except map_data.Fail:
+            pass
+    # get(): transient errors retried with growing waits; a 404 fails at once.
+    waits, calls = [], []
+    old = (map_data._sleep, map_data.urllib.request.urlopen)
+
+    class Resp:
+        headers = {}
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b"ok"
+
+    def opener(errs):
+        def f(req, timeout=None):
+            calls.append(1)
+            if errs:
+                raise errs.pop(0)
+            return Resp()
+        return f
+    try:
+        map_data._sleep = waits.append
+        map_data.urllib.request.urlopen = opener([urllib.error.URLError("x"), TimeoutError(), ConnectionResetError(),
+                                                  urllib.error.HTTPError("u", 503, "x", {}, None)])
+        body = map_data.get("https://example.invalid/a")[0]
+        check(body == b"ok" and len(calls) == 5 and len(waits) == 4 and all(a < b for a, b in zip(waits, waits[1:]))
+              and 5 <= waits[0] <= 6 and max(waits) <= 120 * 1.2,
+              f"map_data.get: URLError / timeout / reset / 503 retried with growing waits: {len(calls)} calls, {waits}")
+        calls.clear(); waits.clear()
+        map_data.urllib.request.urlopen = opener([urllib.error.HTTPError("u", 404, "x", {}, None)])
+        try:
+            map_data.get("https://example.invalid/b")
+            check(False, "map_data.get: a 404 must raise")
+        except urllib.error.HTTPError:
+            check(len(calls) == 1 and not waits, "map_data.get: a 404 (dead link) fails at once, no retry")
+        calls.clear(); waits.clear()
+        map_data.urllib.request.urlopen = opener([urllib.error.URLError("x")] * 10)
+        try:
+            map_data.get("https://example.invalid/c")
+            check(False, "map_data.get: endless URLErrors must raise")
+        except urllib.error.URLError:
+            check(len(calls) == map_data.GET_TRIES and sum(waits) <= 600,
+                  f"map_data.get: gives up after GET_TRIES ({len(calls)} calls, {sum(waits):.0f} s of waits)")
+    finally:
+        map_data._sleep, map_data.urllib.request.urlopen = old
+    # overall(): a county with no data next to counties with data is "partial" (published); all none stays none.
+    ov = map_data.overall
+    check(ov(["ok", "none"]) == "partial" and ov(["restored", "none", "ok"]) == "partial" and ov(["none"]) == "none"
+          and ov(["none", "none"]) == "none" and ov(["ok", "restored"]) == "restored" and ov(["ok"]) == "ok"
+          and ov(["names-withheld", "ok"]) == "names-withheld"
+          and "partial" in ms.BUILT and "none" not in ms.BUILT and "no-proof" not in ms.BUILT and "error" not in ms.BUILT,
+          "map_data.overall: ok + none -> partial (published), only-none -> none, other statuses unchanged")
+    # End to end: a county with no fragment and no last good copy next to a fresh one -> the fresh one is published to S3.
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
+    remote = {"Contents": [{"Key": "site/map/data/" + n, "ETag": '"x"', "Size": 1} for n in ("manifest.json", "base-053.pmtiles")]}
+    s3 = []
+
+    def fake(cmd):
+        s3.append(cmd)
+        return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(remote) if cmd[2] == "list-objects-v2" else "{}")
+    gre = os.environ.pop("GITHUB_RUN_ID", None)
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            ms.publish(str(out), st[0].split("=")[1], False, "b", "d", run=fake)
+    finally:
+        if gre is not None:
+            os.environ["GITHUB_RUN_ID"] = gre
+    puts = [c[c.index("--key") + 1].rsplit("/", 1)[-1] for c in s3 if c[2] == "put-object"]
+    dels = [c for c in s3 if c[2] == "delete-object"]
+    check(st == ["map_status=partial"] and "base-053.pmtiles" in puts and "overlays-053.pmtiles" in puts
+          and puts[-1] == "manifest.json" and not any("-081" in n for n in puts) and not dels
+          and by["081"]["status"] == "none" and "failed with no last good copy" in lg,
+          f"MAP-UNBLOCK: a partial run publishes the counties with data (manifest last) and lists the failed one as none: "
+          f"{st} {puts}")
+
+
+timed(check_map_unblock)
 timed(check_mbc1b_s3_fragments)
 
 
@@ -5208,6 +5325,7 @@ def check_workflow_bash():
             "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
     cases = [("ok", {}, "close-or-ok"), ("restored", {"STATUS": "restored"}, "republished"),
              ("names-withheld", {"STATUS": "names-withheld"}, "fail-closed"), ("no-proof", {"STATUS": "no-proof"}, "re-run"),
+             ("partial (MAP-UNBLOCK)", {"STATUS": "partial"}, "every other county was published"),
              ("error", {"STATUS": "", "MAPJOB": "failure"}, "crashed"),
              ("S3 failure", {"S3": "failure"}, "Publishing it to S3"),
              ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule")]

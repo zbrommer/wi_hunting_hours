@@ -404,6 +404,7 @@ jobs:
             names-withheld) what="The owner-name removal list failed a fail-closed check (or couldn't be read while names are live). No names file was published (every parcel shows Private); the rest of the map data is fresh." ;;
             restored) what="A map source, the network or a map tool failed. The last good map data was republished from the live site (each file checked by sha256)." ;;
             restored-no-names) what="A map source, the network or a map tool failed. The last good map data was republished without its names file (it couldn't be matched to the current removal list)." ;;
+            partial) what="One or more counties failed (a map source, the network or a map tool) and had no last good copy, so they have no map data yet; every other county was published (see the 'counties:' line in the map / assemble log for each county's status)." ;;
             none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
             no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
