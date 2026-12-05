@@ -99,7 +99,16 @@ PARCEL_ZOOMS = (10, 15)
 # EVERY tile property is the same (dnr: name, PROP_CODE, EASE_USE_CODE, TRANS_TYPE_CODE, ADMIN_CODE; fed: unit; vpa:
 # REC_NO; cfl: name), so parcels with different hunting access or ownership are never merged. BCPL has no fields: its
 # merged shape is split into connected pieces, numbered n (the tap highlight's key).
-DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa")
+# mfla (card MFL1, owner Dec 5): the tax roll's open MFL parcels (cls mfl-open, AUXCLASS W5/W7) merged into one shape per
+# connected tract (mfl_area_src; no properties at all, never a parcel ID), split into connected pieces like BCPL but not
+# numbered. The page fills open MFL from it, so a tract made of several 40-acre parcels draws as one area, not squares.
+DISSOLVE = ("dnr", "cfl", "bcpl", "fed", "vpa", "mfla")
+SPLIT = ("bcpl", "mfla")   # dissolved into connected pieces, one feature each
+# Open-lands points (DNR MFL list, one per legal description, so one per 40 of an order) drawn on the map (MFL1): at most
+# one per tract. mfl_marks keeps, per mfla piece, the point nearest its middle and, for points in no piece, one per chain
+# of points with the same tile properties (same order) within MFL_NEAR_M of each other; the rest get h=1 (the page hides
+# them; the tap card still reads every point).
+MFL_NEAR_M = 600
 # Morphological closing radius (degrees, ~1 m): closes sub-2 m gaps between pieces digitized separately, so the merged
 # outline has no slivers inside it. Outer corners are kept.
 DISSOLVE_CLOSE = 1e-5
@@ -118,7 +127,7 @@ LABEL_FLOOR_M = 5
 # (clip_sql): cut to the county outline in data/wi-counties.json (~100 m simplified), plus CLIP_PAD degrees (~300-450 m)
 # only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc. Not dmu:
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
-CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
+CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "mfla")
 CLIP_PAD = 0.004
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
@@ -1235,13 +1244,15 @@ def pm_tile(f, head, z, x, y, dirs=None):
 # from the published county files only. Any failure: no low archives this run (a warning), the page reads county files
 # at every zoom as before.
 LOW_MAX = 9
-LOW_OV_LAYERS = frozenset(x[0] for x in LAYERS)
+LOW_OV_LAYERS = frozenset([x[0] for x in LAYERS] + ["mfla"])
 # The only tile properties a low-zoom land layer may carry: the ones LAYERS declares (field map + constants), plus the BCPL
-# piece number n (an allowlist, so a new owner-like field can't reach the statewide file unnoticed).
+# piece number n and the MFL point flag h (an allowlist, so a new owner-like field can't reach the statewide file unnoticed).
 LOW_KEYS = {}
 for _l in LAYERS:
     LOW_KEYS.setdefault(_l[0], set()).update(_l[3], _l[4])
 LOW_KEYS["bcpl"].add("n")
+LOW_KEYS["mfla"] = set()     # MFL1: the open MFL area layer has no properties
+LOW_KEYS["mfl"].add("h")     # MFL1: hidden open-lands point (one marker per tract)
 LOW_RE = re.compile(r"low-(base|ov)-[0-9a-f]{12}\.pmtiles")
 LOW_ROOT_MAX = 16384 - 127   # the root directory must sit in the first 16 KB (the PMTiles client's first read)
 
@@ -2352,8 +2363,8 @@ def dissolve(name, src, work, nbase=0):
                 polys = [p for g in geoms for p in polygons(g)]
             if not polys:
                 continue
-            if name == "bcpl":   # no fields: one feature per connected piece, numbered for the tap highlight
-                parts = [{**props, "n": nbase + i + 1} for i in range(len(polys))]
+            if name in SPLIT:   # no fields: one feature per connected piece (BCPL's numbered for the tap highlight)
+                parts = [{**props, "n": nbase + i + 1} if name == "bcpl" else dict(props) for i in range(len(polys))]
                 geo = [{"type": "Polygon", "coordinates": p} for p in polys]
             else:
                 parts = [props]
@@ -2504,6 +2515,98 @@ def clip_sql(rings, others, table):
     return (f"SELECT CASE WHEN ST_Intersects(geometry, {c}) THEN "
             f"COALESCE(AsGeoJSON(ST_Intersection(geometry, {c}), {CLIP_PREC}), '{CLIP_ERR}') ELSE '' END AS gj, "
             f'gid FROM "{table}"')
+
+
+def mfl_area_src(parcel, work):
+    """MFL1: the tax roll's open MFL parcels (cls mfl-open) as an mfla layer source for dissolve(): geometry only, no
+    properties (never the parcel ID). Returns (file, parcels written)."""
+    dst, n = work / "mfla-raw.geojsonl", 0
+    with open(parcel, encoding="utf-8") as src, open(dst, "w", encoding="utf-8") as f:
+        for line in src:
+            if "mfl-open" not in line:
+                continue
+            ft = json.loads(line.strip().lstrip("\x1e"))
+            if (ft.get("properties") or {}).get("cls") == "mfl-open" and polygons(ft.get("geometry")):
+                f.write(json.dumps(feature("mfla", {}, ft["geometry"]), separators=(",", ":")) + "\n")
+                n += 1
+    return dst, n
+
+
+def mfl_marks(pts, areas, near_m=MFL_NEAR_M):
+    """Pure (MFL1): which open-lands points the map draws. pts: [(lon, lat, key)] (key: the point's tile properties, the
+    same for the points of one order); areas: [polygon coordinates] (the mfla pieces). Every point inside a piece belongs
+    to that piece's tract; points in no piece are chained with points of the same key within near_m metres. Each tract
+    shows one point, the one nearest its middle (a piece's box centre, a chain's mean). Returns [shown] per point."""
+    cell, idx, mids = 0.02, {}, []
+    for i, poly in enumerate(areas):
+        xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
+        mids.append(((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2))
+        for cx in range(math.floor(min(xs) / cell), math.floor(max(xs) / cell) + 1):
+            for cy in range(math.floor(min(ys) / cell), math.floor(max(ys) / cell) + 1):
+                idx.setdefault((cx, cy), []).append((i, min(xs), min(ys), max(xs), max(ys)))
+    group = [None] * len(pts)
+    for j, (x, y, _) in enumerate(pts):
+        for i, x0, y0, x1, y1 in idx.get((math.floor(x / cell), math.floor(y / cell)), ()):
+            if x0 <= x <= x1 and y0 <= y <= y1 and _in_rings(x, y, areas[i]):
+                group[j] = ("a", i)
+                break
+    # points in no piece: union-find on same key + distance
+    up = list(range(len(pts)))
+
+    def top(i):
+        while up[i] != i:
+            up[i] = up[up[i]]
+            i = up[i]
+        return i
+    g2, grid = near_m / 111320, {}
+    for j, (x, y, k) in enumerate(pts):
+        if group[j] is None:
+            grid.setdefault((math.floor(x / g2), math.floor(y / g2)), []).append(j)
+    for (gx, gy), js in grid.items():
+        for j in js:
+            x, y, k = pts[j]
+            c = math.cos(math.radians(y))
+            for dx in (-2, -1, 0, 1, 2):
+                for dy in (-1, 0, 1):
+                    for o in grid.get((gx + dx, gy + dy), ()):
+                        if o > j and pts[o][2] == k and math.hypot((pts[o][0] - x) * c, pts[o][1] - y) * 111320 <= near_m:
+                            up[top(o)] = top(j)
+    members = {}
+    for j in range(len(pts)):
+        members.setdefault(group[j] or ("o", top(j)), []).append(j)
+    shown = [False] * len(pts)
+    for g, js in members.items():
+        mx, my = mids[g[1]] if g[0] == "a" else (sum(pts[j][0] for j in js) / len(js), sum(pts[j][1] for j in js) / len(js))
+        c = math.cos(math.radians(my))
+        shown[min(js, key=lambda j: (((pts[j][0] - mx) * c) ** 2 + (pts[j][1] - my) ** 2, j))] = True
+    return shown
+
+
+def mark_mfl(src, area_src, work):
+    """MFL1: writes the open-lands points with h=1 on every point the map doesn't draw (mfl_marks). Any problem: the
+    points as they were (all drawn, with a warning). Returns (file to tile, points, points drawn)."""
+    feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+    try:
+        areas = [p for line in (area_src.read_text(encoding="utf-8").splitlines() if area_src else []) if line.strip()
+                 for p in polygons(json.loads(line).get("geometry"))]
+        pts = []
+        for ft in feats:
+            g = ft["geometry"]
+            c = g["coordinates"] if g["type"] == "Point" else g["coordinates"][0]
+            props = {k: v for k, v in (ft.get("properties") or {}).items() if k != "h"}
+            pts.append((float(c[0]), float(c[1]), json.dumps(props, sort_keys=True)))
+        shown = mfl_marks(pts, areas)
+        dst = work / "mfl-marked.geojson"
+        with open(dst, "w", encoding="utf-8") as f:
+            for ft, s in zip(feats, shown):
+                props = {k: v for k, v in (ft.get("properties") or {}).items() if k != "h"}
+                if not s:
+                    props["h"] = 1
+                f.write(json.dumps(feature("mfl", props, ft["geometry"]), separators=(",", ":")) + "\n")
+        return dst, len(feats), sum(shown)
+    except Exception as e:
+        print(f"::warning::map data: couldn't thin the MFL open-lands points ({where(e)}); every point is drawn")
+        return src, len(feats), len(feats)
 
 
 def _in_rings(lng, lat, rings):
@@ -3369,6 +3472,10 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         print("parcel tiles: largest " + ", ".join(f"z{z} {b / 1e6:.2f} MB" for z, b in sorted(big.items())))
     # Merge the 40-acre land pieces by property first (DISSOLVE): one shape per property and access rule, no grid.
     layers = dict(layers)
+    # MFL1: open MFL parcels merged into one area per tract (mfla), filled by the page instead of per tax parcel.
+    mfla_src, n_mfla = mfl_area_src(parcel, work)
+    if n_mfla:
+        layers["mfla"] = mfla_src
     for name in DISSOLVE:
         if name in layers and layers[name].stat().st_size:
             layers[name], n_in, n_out = dissolve(name, layers[name], work, int(fips) * 10 ** 5)
@@ -3380,6 +3487,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             if name in layers and layers[name].stat().st_size:
                 layers[name], n_in, n_out = clip(name, layers[name], work, rings, others)
                 print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
+    if "mfl" in layers and layers["mfl"].stat().st_size:   # MFL1: one drawn open-lands point per tract
+        layers["mfl"], n_pt, n_shown = mark_mfl(layers["mfl"], layers.get("mfla"), work)
+        print(f"MFL open-lands points: {n_shown} of {n_pt} drawn (one per tract)")
     land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
     if land:
         # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).
