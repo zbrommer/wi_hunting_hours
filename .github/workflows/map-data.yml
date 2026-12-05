@@ -31,13 +31,14 @@
 #   and the S3 publish (continue-on-error, reported by pages.yml job map-s3) still runs its kill-switch deletes after a
 #   failed check or the names tripwire.
 #
-# Names API (card NA4, side by side with the names files until NA7): with NAMES_LIVE true the assemble job also writes the
-# owner-name shards + sections.json (map_data.py --names-api, outside the map data) and stages them in the private names
+# Names API (card NA4; since NA7bc the only way owner names are published, no names files): with NAMES_LIVE true the
+# assemble job also writes the owner-name shards + sections.json (map_data.py --names-api, outside the map data) and stages them in the private names
 # bucket under names/<run>/ (tools/names_publish.py --stage, role wi-names-publish); job names-publish (concurrency group
 # names-publish) then switches control.json to that run (If-Match, never over a newer run or names-off) and deletes older
 # runs. With NAMES_LIVE not true it runs the kill switch instead (--off), like pages.yml's names-off job. Without the
 # NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets every names API step skips green with a notice. The map page switches to the
-# names API only through the manifest's names_api, written (NA6) only while the variable NAMES_API_CLIENT is "true".
+# names API only through the manifest's names_api, written (NA6) only while the variable NAMES_API_CLIENT is "true", and
+# looks up a county only while its manifest entry has api: 1 (NA7bc).
 name: Site check + map data
 
 on:
@@ -120,9 +121,6 @@ on:
       names_carry:
         description: NA6 - the S3 publish's carry of the switch - "failed" (live manifest unreadable, published without it) or "".
         value: ${{ jobs.assemble.outputs.names_carry }}
-      names_carry_off:
-        description: NA6 - how many counties with names the live manifest didn't name, so the publish dropped the switch ("" = none).
-        value: ${{ jobs.assemble.outputs.names_carry_off }}
       names_api_on:
         description: NA6 - "1" when the pointer left the switch on for this run ("" otherwise).
         value: ${{ jobs.assemble.outputs.names_api_on }}
@@ -353,7 +351,6 @@ jobs:
       names_pointer: ${{ steps.pcreds.outcome == 'failure' && 'failure' || steps.pointer.outcome }}
       names_api_off: ${{ steps.pointer.outputs.api_off }}
       names_carry: ${{ steps.s3.outputs.api_carry }}
-      names_carry_off: ${{ steps.s3.outputs.api_carry_off }}
       names_api_on: ${{ steps.pointer.outputs.api_on }}
       names_api_off_control: ${{ steps.pointer.outputs.api_off_control }}
       names_drop: ${{ steps.s3.outputs.api_drop }}
@@ -462,6 +459,11 @@ jobs:
             echo "::error::map data: a names file is in the map data while NAMES_LIVE is not true"
             exit 1
           fi
+          # NA7bc: owner names go out only through the names API, so no names-* file is ever published (names live or not).
+          if [ -d "$d" ] && [ -n "$(find "$d" -name 'names-*' -print -quit)" ]; then
+            echo "::error::map data: a names file is in the map data (owner names are served only by the names API)"
+            exit 1
+          fi
       - name: Free disk space after the assemble
         if: always()
         run: |
@@ -534,7 +536,7 @@ jobs:
           mask-aws-account-id: true
           retry-max-attempts: 2
           unset-current-credentials: true   # drop the map-data role's keys first
-      # Only after the map data reached S3, so the names files and the names API come from the same run.
+      # Only after the map data reached S3, so the manifest's names API markers and the names API come from the same run.
       - if: ${{ !cancelled() && steps.ncreds.outcome == 'success' && steps.s3.outcome == 'success' }}
         name: Stage the names API shards (counts only)
         id: nstage
