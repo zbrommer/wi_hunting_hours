@@ -1008,16 +1008,24 @@ function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<di
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
 function dnrCard(q,cz){const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
-const MFL_RULES='on foot for hunting, fishing, hiking, sight-seeing, cross-country skiing';
+const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
 const val=x=>x!=null&&String(x).trim()!==''&&!/^n\/?a$/i.test(String(x).trim());
 const acres=a=>val(a)&&+a>0?`${(+a).toLocaleString('en-US',{maximumFractionDigits:+a<10?1:0})} acres`:'';
 const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')}</div>`;
-const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4);
-  return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Land data as of ${esc(a.parcels_release||'V12')} parcels (${esc(a.parcels||'?')}) and DNR layers (${esc(a.dnr||'?')}). `+
-  `Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
-  `Signs and postings on the ground override this map. Private land needs the owner's permission.`+
-  (OWNF.has(((MAN&&MAN.counties||[]).find(c=>c.name===COUNTY)||{}).fips)?' Property lines join touching tax parcels listed under the same owner name, and touching public land of one kind (state, county, federal or county forest); the thin lines are the tax parcels.':'')+`</p></details>`};
+// The More text (m22 F4): the summary already says "Not a survey" and "signs override", so the body doesn't repeat them;
+// dates read as "June 17, 2026" (a valid ISO date from the manifest; anything else is shown as is). The parcels date is the
+// V12 file's date (map_data.py v12_gdb: Last-Modified), not a tax-roll date. The owner-names sentence shows for a county
+// the manifest lists names for; the property-lines one only with ownership lines (OWNF).
+const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
+  dt=d=>{const m=String(d||'').match(/^(\d{4})-(\d{2})-(\d{2})$/),x=m&&new Date(Date.UTC(+m[1],m[2]-1,+m[3]));
+    return x&&x.getUTCMonth()===m[2]-1&&x.getUTCDate()===+m[3]?x.toLocaleDateString('en-US',{month:'long',day:'numeric',year:'numeric',timeZone:'UTC'}):esc(d||'?')},
+  cc=(MAN&&MAN.counties||[]).find(c=>c.name===COUNTY)||{},own=OWNF.has(cc.fips);
+  return `<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary><p>Lines are approximate and can be off by many feet. `+
+  `Parcels: statewide parcel map ${esc(a.parcels_release||'V12')} (from county tax rolls), file dated ${dt(a.parcels)}; DNR land as of ${dt(a.dnr)}. `+
+  `MFL “likely open” comes from the DNR's ${esc(yr||'current')} open-lands list and can change. `+
+  (cc.names?'Owner names come from county tax rolls and can be wrong or out of date. ':'')+`Private land needs the owner's permission.`+
+  (own?' Property lines join touching tax parcels listed under the same owner name, and touching public land of one kind (state, county, federal or county forest); the thin lines are the tax parcels.':'')+`</p></details>`};
 // The tap highlight (mb21, owner Dec 2: a tap drew the tapped 40-acre tax parcel, so a farm read as separate boxes): with
 // ownership lines, the ownership shape under the tap (one shape number o; every tile piece of it has the same o) is the
 // highlight and the tax parcel gets none (the panel still shows its owner and removal link). Without them (names off, or
@@ -1061,7 +1069,7 @@ function landHtml(lat,lng){
   // MFL: "likely open" when the tax roll says open (AUXCLASS W5/W7) or a DNR open-lands point is at the spot. Never labelled plain open.
   const mp=uniq(pts);
   if(cls==='mfl-open'||mp.length){
-    L.push(card(`Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}`,[
+    L.push(card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`,
       ...mp.map(q=>{const y=String(q.exp||'').match(/\d{4}/);return [esc(q.tax||'MFL')+(q.access==='B'?' order, only part of it listed as open to the public':' order listed as open to the public'),
         y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ')}),
       'Check the DNR list each year: open status can change. <a href="https://dnr.wisconsin.gov/topic/forestlandowners/opentopublicapp" target="_blank" rel="noopener">DNR open MFL lands</a>']))}
@@ -1072,7 +1080,7 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   let priv=false;
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
     tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
@@ -1080,13 +1088,25 @@ function landHtml(lat,lng){
   highlight(h);
   // No public layer and no parcel here: never reads as public.
   if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
-  // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private" card's place.
+  // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>':'';
   return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();
 }
 let landTok=0;
+// Footer as-of line (m22 F1): with 72 counties the per-county list was 1,900 px tall at 390 px. Group equal dates: the
+// most common parcels / DNR date is named once, only the counties that differ are listed. If no two counties share all
+// For a single county it keeps the per-county form (so the county is named).
+const cnames=l=>l.length===1?l[0]+' County':l.slice(0,-1).join(', ')+' and '+l[l.length-1]+' counties';
+function asofLine(have){const A=c=>c.asof||{},pv=c=>[A(c).parcels_release||'',A(c).parcels||'?'],dv=c=>A(c).dnr||'?';
+  if(have.length<2)
+    return 'Land data as of: '+have.map(c=>{const a=A(c);return `${c.name} County parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}`}).join('; ')+'. ';
+  const grp=f=>{const m=new Map();for(const c of have){const k=JSON.stringify(f(c));if(!m.has(k))m.set(k,[]);m.get(k).push(c.name)}
+    return [...m].map(([k,n])=>[JSON.parse(k),n]).sort((x,y)=>y[1].length-x[1].length)};
+  const P=grp(pv),D=grp(dv),[r0,d0]=P[0][0],w=(...x)=>x.filter(Boolean).join(' ');
+  return `Land data as of: ${w('parcels',r0)} (${d0}`+P.slice(1).map(([[r,d],n])=>'; '+w(cnames(n),r===r0?'':r,d)).join('')+`), DNR layers ${D[0][0]}`+
+    (D.length>1?' ('+D.slice(1).map(([d,n])=>`${cnames(n)} ${d}`).join('; ')+')':'')+'. '}
 const asofOf=n=>((MAN&&MAN.counties.find(x=>x.name===n&&hasData(x)))||{}).asof||{};
 // The county FIPS of the parcel under a spot ('' below PZ or with no parcel): its names file is loaded before the panel is drawn.
 const parcelAt=(lat,lng)=>{if(map.getZoom()<PZ)return {};const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});return q.length?q[0].properties||{}:{}};
@@ -1162,7 +1182,7 @@ async function start(){
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
   BOUNDS=[w,s,e,n];
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
-  $('asofd').textContent='Land data as of: '+have.map(c=>{const a=c.asof||{};return `${c.name} County parcels ${a.parcels_release||''} (${a.parcels||'?'}), DNR layers ${a.dnr||'?'}`}).join('; ')+'. ';
+  $('asofd').textContent=asofLine(have);
   drawPicker(have);
   for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
   RANGE=await probeRange();
