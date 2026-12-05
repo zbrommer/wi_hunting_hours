@@ -906,17 +906,18 @@ check(map_data.LIVE == "https://wishootinghours.com/map/data/" and map_data.SIMU
 import contextlib, hashlib as _hl, io, os, tempfile as _tf  # noqa: E402
 
 
-def _fake_site(names_key=None, corrupt=None):
-    """A fake deployed /map/data/: {url: bytes}."""
-    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]'}
+def _fake_site(names_key=None, corrupt=None, kind="all"):
+    """A fake deployed /map/data/: {url: bytes}. kind None: a pre-NA7a names index (no ids_kind)."""
+    # Every parcel ID (mbC1b-2; a names county's too since NA7a): more IDs than names (S46 C4).
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01","FAKE09"]'}
     if names_key is not None:
         fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
     c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
          "ids": "ids-053.json", "names": "names-053-0123456789ab.json" if names_key is not None else None}
+    if kind is not None:
+        c["ids_kind"] = kind
     if names_key:
         c["removals"] = names_key
-    if names_key is None:
-        c["ids_kind"] = "all"   # every parcel ID (mbC1b-2; a names county's too since NA7a)
     man = {"version": 1, "built": "2026-12-01T00:00:00Z", "counties": [c],
            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
     site = {"L/" + k: v for k, v in fl.items()}
@@ -3572,17 +3573,18 @@ def _check_cf_dup(jr, mr, nbj, nbm):
 
 def _site2(monroe=True, key="K1", jackson_names=True):
     """A fake deployed /map/data/ with Jackson and (optionally) Monroe, manifest v2."""
-    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]'}
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01","FAKE09"]'}
     cs = [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
-           "ids": "ids-053.json", "names": None, "own": None}]
+           "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None}]
     if jackson_names:
         fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
         cs[0].update(names="names-053-0123456789ab.json", removals=key)
     if monroe:
-        fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["081A"]',
+        fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["081A","081B"]',
                    "names-081-0123456789ab.json": b'{"081A":["MONROE M"]}', "own-081.pmtiles": b"MOWN"})
         cs.append({"fips": "081", "name": "Monroe", "status": "ok", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles",
-                   "ids": "ids-081.json", "names": "names-081-0123456789ab.json", "own": "own-081.pmtiles", "removals": key})
+                   "ids": "ids-081.json", "ids_kind": "all", "names": "names-081-0123456789ab.json", "own": "own-081.pmtiles",
+                   "removals": key})
     man = {"version": 2, "built": "2026-12-01T00:00:00Z", "base": None, "overlays": None, "own": None, "counties": cs,
            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
     site = {"L/" + k: v for k, v in fl.items()}
@@ -4134,22 +4136,27 @@ def check_mbc1b_matrix():
         check(got == want, f"map_data.guard: ids_kind {kind}, names ok {ok}, NAMES_COUNTIES {nf} -> allowed {want}")
     # restore (NA7a): a names-kind ids file is dropped, with or without its names file (kill switch, changed list, left
     # NAMES_COUNTIES, or names kept): the next build of the county writes an all-parcels one.
-    r = _restore(_fake_site("K1"), "")
+    r = _restore(_fake_site("K1", kind=None), "")
     check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
           f"map_data.restore: a names index is dropped together with its names file: {r[1]}")
-    r = _restore(_fake_site("K1"), "K1")
-    check(r[0] == "restored" and "ids-053.json" not in r[1] and any(n.startswith("names-053") for n in r[1])
+    # S46 C2: names never stay without the county's all-parcels index, so a dropped names index takes its names file
+    # (and status ok) with it, even for the same list version.
+    r = _restore(_fake_site("K1", kind=None), "K1")
+    check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and not any(n.startswith("names-053") for n in r[1])
           and json.loads(r[2])["counties"][0]["ids"] is None and not map_data.ids_named(json.loads(r[2])),
-          f"map_data.restore (NA7a): a names index is dropped even when its names file stays: {r[:2]}")
+          f"map_data.restore (NA7a, S46): a names index is dropped with its names file, even for the same list: {r[:2]}")
+    r = _restore(_fake_site("K1"), "K1")
+    check(r[0] == "restored" and "ids-053.json" in r[1] and any(n.startswith("names-053") for n in r[1]),
+          f"map_data.restore: an all-parcels index and its names file stay for the same list version: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
-    s5 = _fake_site("K1")
+    s5 = _fake_site("K1", kind=None)
     e, st = map_data.restore_county(json.loads(s5["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "",
                                     fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and e["ids"] is None and e["names"] is None,
           f"map_data.restore_county: a names index is dropped with its names file: {e}")
     # Rollout (NA7a): the live manifest at the merge lists names indexes without ids_kind (or "named"). restore() and
     # restore_county() drop them whether the names file stays or not; guard() then passes.
-    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01"]',
+    fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01","FAKE09"]',
           "names-053-0123456789ab.json": b'{"FAKE01":["ALPHA A"]}', "own-053.pmtiles": b"OWN"}
     lc = {"fips": "053", "name": "Jackson", "bbox": [-91.17, 44.07, -90.31, 44.6], "status": "ok",
           "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles", "ids": "ids-053.json",
@@ -4166,20 +4173,22 @@ def check_mbc1b_matrix():
         map_data.guard(r[3], names_ok=True, names_fips={"053"})
     except map_data.Fail:
         gok = False
-    check(r[0] == "restored" and "ids-053.json" not in r[1] and any(n.startswith("names-053") for n in r[1]) and gok,
-          f"map_data.restore (NA7a): a pre-ids_kind names index is dropped, the names file kept (guard passes): {r[:2]}")
+    check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and not any(n.startswith(("names-053", "own-053")) for n in r[1])
+          and json.loads(r[2])["counties"][0]["status"] == "restored" and gok,
+          f"map_data.restore (NA7a, S46): a pre-ids_kind names index is dropped with the names file (guard passes): {r[:2]}")
     r = _restore(lsite, "K2")
     check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
           f"map_data.restore: a pre-ids_kind names index goes with its names file: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": lc["bbox"]}
     e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
-    check(st == "restored" and e["ids"] is None and "ids_kind" not in e and e.get("names"),
-          f"map_data.restore_county (NA7a): a pre-ids_kind names index is dropped, its names file kept: {e.get('ids_kind')}")
+    check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e and not e.get("names") and not e.get("own"),
+          f"map_data.restore_county (NA7a, S46): a pre-ids_kind names index is dropped with its names file: {e.get('ids_kind')}")
     for kind in ("named", "all"):
         lm = json.loads(lsite["L/manifest.json"])
         lm["counties"][0]["ids_kind"] = kind
         e, st = map_data.restore_county(lm, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
-        check(st == "restored" and (e["ids"] == "ids-053.json") == (kind == "all") and e.get("ids_kind") == (kind if kind == "all" else None),
+        check(st == ("restored" if kind == "all" else "restored-no-names") and bool(e.get("names")) == (kind == "all")
+              and (e["ids"] == "ids-053.json") == (kind == "all") and e.get("ids_kind") == (kind if kind == "all" else None),
               f"map_data.restore_county (NA7a): an ids_kind {kind} index is {'kept' if kind == 'all' else 'dropped'}: {e.get('ids')}")
     e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K2", fetch=lf)
     check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e,
@@ -4711,10 +4720,41 @@ def check_na7a():
     """NA7a (SecOps S46a): every published ids file lists every parcel ID of its county (ids_kind "all"). A names index
     (the names file's keys) next to the public V12 roll gives the county's exact removal set, so none is built, kept
     or published: map_data.py never assigns "named", ids_named() spots one (no kind counts as named), guard() refuses
-    one, and a built manifest (dist/map/data, when present) has none."""
+    one (check_s46() covers the rest of the ids gate on fixtures)."""
     src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
     check(not re.search(r'ids_kind[^\n]*=\s*[^=\n]*"named"', src) and "def last_ids(" not in src,
           "map_data.py (NA7a): no ids file is ever marked or published as a names index")
+    # S46 C5: the only string literal ever assigned to ids_kind is "all": an AST walk over map_data.py and mapdata_s3.py
+    # (x["ids_kind"] = ..., tuple assignments, {"ids_kind": ...}, ids_kind=... keywords; "a if c else b" counts both).
+    import ast as _ast
+
+    def _lits(v):
+        if isinstance(v, _ast.Constant):
+            return [v.value]
+        if isinstance(v, _ast.IfExp):
+            return _lits(v.body) + _lits(v.orelse)
+        return []
+
+    def _is_kind(t):
+        return (isinstance(t, _ast.Subscript) and isinstance(t.slice, _ast.Constant) and t.slice.value == "ids_kind") \
+            or (isinstance(t, _ast.Name) and t.id == "ids_kind") or (isinstance(t, _ast.Attribute) and t.attr == "ids_kind")
+    lits = []
+    for f in ("map_data.py", "mapdata_s3.py"):
+        for n in _ast.walk(_ast.parse((ROOT / "tools" / f).read_text(encoding="utf-8"))):
+            if isinstance(n, _ast.Assign):
+                for t in n.targets:
+                    if isinstance(t, _ast.Tuple) and isinstance(n.value, _ast.Tuple) and len(t.elts) == len(n.value.elts):
+                        lits += [x for el, v in zip(t.elts, n.value.elts) if _is_kind(el) for x in _lits(v)]
+                    elif _is_kind(t):
+                        lits += _lits(n.value)
+            elif isinstance(n, _ast.Dict):
+                lits += [x for k, v in zip(n.keys, n.values) if isinstance(k, _ast.Constant) and k.value == "ids_kind"
+                         for x in _lits(v)]
+            elif isinstance(n, _ast.keyword) and n.arg == "ids_kind":
+                lits += _lits(n.value)
+    lits = [x for x in lits if x is not None]
+    check(lits and set(lits) == {"all"} and len(lits) >= 3,
+          f"map_data.py / mapdata_s3.py (S46): ids_kind is only ever \"all\" ({sorted(set(map(str, lits)))}, {len(lits)})")
     for c, want in (({"fips": "053", "ids": "ids-053.json", "ids_kind": "all"}, False),
                     ({"fips": "053", "ids": "ids-053.json", "ids_kind": "named"}, True),
                     ({"fips": "053", "ids": "ids-053.json"}, True),
@@ -4797,16 +4837,228 @@ def check_na7a():
     check(r[0] == "restored" and all("ids_kind" not in c and c["ids"] is None for c in rc) and gok
           and "dropped 1 names index(es)" in log.getvalue() and "053" not in log.getvalue(),
           f"map_data.restore (NA7a): ids_kind dropped unconditionally, counts-only warning, guard passes: {rc}")
-    built = ROOT / "dist" / "map" / "data" / "manifest.json"
-    if built.is_file():
-        check(not map_data.ids_named(json.loads(built.read_text(encoding="utf-8"))),
-              "dist/map/data/manifest.json (NA7a): every county's ids file is an all-parcels index (no names index)")
+    # (S46 G1: the old "built manifest" check read dist/map/data, which never exists where check.py runs; check_s46()
+    # tests the same rule, and more, on fixtures. The live manifest is checked after every publish: --check-live-ids.)
+
+
+def check_s46():
+    """S46 (SecOps 2026-12-05): map_data.ids_gate(), the all-parcels ids gate guard() and the post-publish live check
+    (mapdata_s3.py --check-live-ids) run. Small synthetic fixtures only (fake IDs, never real data): one pass and one
+    fail per condition (C1 kind, C2 coverage, C3 build list, C4 content), messages counts only, wiring in guard(),
+    finish(), mapdata_s3.py and map-data.yml / pages.yml."""
+    md = map_data
+    gate = md.ids_gate
+
+    def co(fips, ids=True, kind="all", **kw):
+        c = {"fips": fips, "name": "Fake", "status": "ok", "ids": f"ids-{fips}.json" if ids is True else ids,
+             "names": None, "own": None}
+        if kind is not None:
+            c["ids_kind"] = kind
+        c.update(kw)
+        return c
+
+    nm = "names-081-0123456789ab.json"
+    good = {"counties": [co("081"), co("053")]}
+    # C1 kind (pass, then "named" / missing / "All" / a misnamed file / a leftover kind without a file).
+    check(gate(good) == [] and gate(good, names_fips={"081"}, build=["081", "053"]) == [],
+          "map_data.ids_gate (S46): a manifest of all-parcels ids files passes")
+    for c in (co("081", kind="named"), co("081", kind=None), co("081", kind="All"), co("081", ids="ids-053.json"),
+              co("081", ids=None, kind="named")):
+        got = gate({"counties": [c, co("053")]})
+        check(len(got) == 1 and got[0] == md.IDS_GATE_MSG["kind"].format(n=1), f"map_data.ids_gate (S46 C1): {c} -> {got}")
+    check(gate({"counties": [co("081", ids=None, kind=None)]}) == [], "map_data.ids_gate (S46 C1): no ids file, no kind passes")
+    # C2 coverage: names / own / api / names_api without an all-parcels ids file; NAMES_COUNTIES with status ok.
+    for extra in ({"names": nm}, {"own": "own-081.pmtiles"}, {"api": 1}, {"names_api": {"v": 1, "run": "1-1"}}):
+        got = gate({"counties": [co("081", ids=None, kind=None, **extra), co("053")]})
+        check(got == [md.IDS_GATE_MSG["cover"].format(n=1)], f"map_data.ids_gate (S46 C2): {extra} with ids null -> {got}")
+        check(gate({"counties": [co("081", **extra), co("053")]}) == [],
+              f"map_data.ids_gate (S46 C2): {extra} with its all-parcels ids file passes")
+    nc = {"counties": [co("081", ids=None, kind=None), co("053", ids=None, kind=None, status="restored")]}
+    check(gate(nc) == [] and gate(nc, names_fips={"053"}) == []
+          and gate(nc, names_fips={"081", "053"}) == [md.IDS_GATE_MSG["cover"].format(n=1)],
+          "map_data.ids_gate (S46 C2): a NAMES_COUNTIES county with status ok needs its ids file (restored / none don't)")
+    check(gate({"names_api": {"v": 1, "run": "1-1"}, "counties": [co("081", ids=None, kind=None)]})
+          == [md.IDS_GATE_MSG["api"]] and gate(dict(good, names_api={"v": 1, "run": "1-1"})) == [],
+          "map_data.ids_gate (S46 C2): the names API switch needs at least one all-parcels ids file")
+    # C3 build list: missing, extra, duplicate.
+    for cs, b, want in (([co("081")], ["081", "053"], (1, 0)), ([co("081"), co("053")], ["081"], (0, 1)),
+                        ([co("081"), co("081")], ["081"], (0, 1)), ([co("081"), "x"], ["081"], (0, 1)),
+                        ([co("081"), co("053", ids=None, kind=None, status="none")], ["081", "053"], None)):
+        got = gate({"counties": cs}, build=b)
+        exp = [] if want is None else [md.IDS_GATE_MSG["build"].format(n=want[0], k=want[1])]
+        check(got == exp, f"map_data.ids_gate (S46 C3): {len(cs)} entries vs build {b} -> {got}")
+    check(gate({"counties": [co("081")]}) == [], "map_data.ids_gate (S46 C3): no build list given, no build check")
+    # C4 content (out given): ids files on disk, names files' keys.
+    saved = md.IDS_MIN
+    d = Path(_tf.mkdtemp())
+    try:
+        md.IDS_MIN = {"081": 3}
+        ids = ["081A", "081B", "081C", "081D"]
+
+        def folder(ids_v, names_v=None, raw=None):
+            for f in d.iterdir():
+                f.unlink()
+            (d / "ids-081.json").write_text(raw if raw is not None else json.dumps(ids_v), encoding="utf-8")
+            c = co("081")
+            if names_v is not None:
+                (d / nm).write_text(json.dumps(names_v), encoding="utf-8")
+                c["names"] = nm
+            return {"counties": [c]}
+
+        named = {k: ["FAKE OWNER"] for k in ids[:2]}
+        for ids_v, names_v, raw, want in (
+                (ids, None, None, []), (ids, named, None, []),
+                (ids[:2], None, None, ["bad"]),                        # below the county minimum
+                (ids + ["081A"], None, None, ["bad"]),                 # duplicate ID
+                (ids[:3] + [""], None, None, ["bad"]), (ids[:3] + [7], None, None, ["bad"]),
+                ({"081A": 1}, None, None, ["bad"]), (None, None, "not json", ["bad"]),
+                (ids, {k: ["FAKE OWNER"] for k in ids}, None, ["subset"]),           # ids = the names keys exactly
+                (ids, dict(named, **{"081Z": ["FAKE OWNER"]}), None, ["subset"]),    # a name outside the index
+                (ids, ["081A"], None, ["subset"])):
+            m = folder(ids_v, names_v, raw)
+            got = gate(m, d)
+            check(got == [md.IDS_GATE_MSG[k].format(n=1) for k in want],
+                  f"map_data.ids_gate (S46 C4): ids {str(ids_v)[:40]} names {str(names_v)[:40]} -> {got}")
+            check(gate(m) == [], "map_data.ids_gate (S46 C4): without out, file contents aren't read")
+        m = folder(ids)
+        (d / "ids-081.json").unlink()
+        check(gate(m, d) == [md.IDS_GATE_MSG["bad"].format(n=1)], "map_data.ids_gate (S46 C4): a listed ids file that's missing fails")
+        m = {"counties": [co("081", ids="../ids-081.json")]}
+        check(md.IDS_GATE_MSG["bad"].format(n=1) in gate(m, d), "map_data.ids_gate (S46 C4): never reads a path outside out")
+        check(gate(None) and gate({"counties": "x"}), "map_data.ids_gate (S46): a manifest without a county list fails")
+        # guard() runs the gate: an ids file that is the names file's keys exactly is refused; the proper one passes.
+        for names_v, ok in ((named, True), ({k: ["FAKE OWNER"] for k in ids}, False)):
+            m = folder(ids, names_v)
+            m["files"] = {n: {} for n in ("ids-081.json", nm)}
+            (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+            try:
+                md.guard(d, names_ok=True, names_fips={"081"}, build=["081"])
+                got, msg = True, ""
+            except md.Fail as e:
+                got, msg = False, str(e)
+            check(got == ok and (ok or msg == md.IDS_GATE_MSG["subset"].format(n=1)) and "081" not in msg
+                  and "FAKE" not in msg, f"map_data.guard (S46): names keys as the ids file -> allowed {ok} ({msg})")
+        try:
+            md.guard(d, names_ok=True, names_fips={"081"}, build=["081", "053"])
+            msg = ""
+        except md.Fail as e:
+            msg = str(e)
+        check(msg == md.IDS_GATE_MSG["build"].format(n=1, k=0), f"map_data.guard (S46): a build list mismatch is refused ({msg})")
+    finally:
+        md.IDS_MIN = saved
+        shutil.rmtree(d, ignore_errors=True)
+    # Messages: counts only (no FIPS, county, ID or per-county number): each is one of the templates with only {n} / {k}.
+    tmpl = [re.escape(t).replace(r"\{n\}", r"\d+").replace(r"\{k\}", r"\d+") for t in md.IDS_GATE_MSG.values()]
+    bad = gate({"names_api": {"v": 1, "run": "1-1"},
+                "counties": [co("081", kind="named", names=nm), co("053", ids=None, kind=None, api=1)]},
+               names_fips={"053"}, build=["081", "125"])
+    check(len(bad) == 4 and all(any(re.fullmatch(t, x) for t in tmpl) for x in bad)
+          and not any(re.search(r"081|053|999|125|Fake|FAKE", x) for x in bad)
+          and not any(re.search(r"\d", t.replace("S46", "")) or re.search(r"\{(?![nk]\})", t) for t in md.IDS_GATE_MSG.values()),
+          f"map_data.ids_gate (S46): messages are counts only: {bad}")
+    # Restore paths keep only what the gate passes (review): an "all" index no bigger than its names file, or below a
+    # raised minimum, goes with the county's names (status ok -> restored), so a fallback never fails guard().
+    def site_with(ids_b):
+        st_ = _fake_site("K1")
+        lm = json.loads(st_["L/manifest.json"])
+        st_["L/ids-053.json"] = ids_b
+        lm["files"]["ids-053.json"] = {"bytes": len(ids_b), "sha256": _hl.sha256(ids_b).hexdigest()}
+        lm["counties"][0]["status"] = "ok"
+        st_["L/manifest.json"] = json.dumps(lm).encode()
+        return st_
+    cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
+    for ids_b, mins, why in ((b'["FAKE01"]', {}, "the names keys exactly"),
+                             (b'["FAKE01","FAKE09"]', {"053": 3}, "below a raised minimum")):
+        saved = md.IDS_MIN
+        md.IDS_MIN = mins
+        try:
+            st_ = site_with(ids_b)
+            r = _restore(st_, "K1")
+            rm_ = json.loads(r[2])["counties"][0]
+            try:
+                md.guard(r[3], names_ok=True, names_fips={"053"})
+                gok_ = True
+            except md.Fail:
+                gok_ = False
+            e, stc = md.restore_county(json.loads(st_["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1",
+                                       fetch=lambda u, s_=st_: (s_[u], {}))
+        finally:
+            md.IDS_MIN = saved
+        check(r[0] == "restored-no-names" and rm_["ids"] is None and rm_["names"] is None and rm_["status"] == "restored"
+              and gok_ and stc == "restored-no-names" and e["ids"] is None and e["names"] is None,
+              f"map_data.restore / restore_county (S46): an all index that's {why} goes with its names: {r[:2]} {stc}")
+    r = _restore(site_with(b'["FAKE01","FAKE09"]'), "K1")
+    check(r[0] == "restored" and json.loads(r[2])["counties"][0]["names"],
+          f"map_data.restore (S46): a passing all index keeps its names for the same list version: {r[:2]}")
+    check(not md.ids_keep({"fips": "053", "ids": None, "ids_kind": "all"}) and md.ids_keep(co("053")),
+          "map_data.ids_keep (S46): an all kind without its own ids file isn't kept")
+    check(md.names_within(["a", "b"], {"a": 1}) and not md.names_within(["a"], {"a": 1})
+          and not md.names_within(["a", "b"], {"c": 1}) and not md.names_within(["a", "b"], ["a"]),
+          "map_data.names_within (S46 C4): names keys a strict subset of the ids")
+    fin_ = _mdsrc[_mdsrc.index("def finish("):_mdsrc.index("LINE_KINDS = ")]
+    check("ids_list_ok(fips, r.get(\"ids\"))" in fin_ and "names_within(r[\"ids\"], _loads(r[\"names_b\"]))" in fin_,
+          "map_data.finish (S46 C4): a county whose index fails the content rules fails on its own (last good copy)")
+    # mapdata_s3.check_live_ids() against a fake aws CLI: ok, failed (counts only in the log), unread.
+    sys.path.insert(0, str(ROOT / "tools"))
+    import contextlib as _cl, io as _io, types as _ty
+    import mapdata_s3 as ms
+    _, bl, nl = md.load_counties()
+
+    def live(m):
+        def run(cmd):
+            if cmd[2] == "get-object" and m is not None:
+                Path(cmd[7]).write_text(json.dumps(m), encoding="utf-8")
+                return _ty.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+            return _ty.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (NoSuchKey)")
+        return run
+    okm = {"counties": [co(f) for f in bl]}
+    badm = {"counties": [co(f, kind="named" if f == bl[0] else "all") for f in bl[1:]] + [co(bl[0], kind="named")]}
+    res = {}
+    for k, m in (("ok", okm), ("failed", badm), ("unread", None)):
+        log = _io.StringIO()
+        with _cl.redirect_stdout(log):
+            res[k] = (ms.check_live_ids("b", run=live(m), pause=lambda s_: None), log.getvalue())
+    check(res["ok"][0] == "ok" and res["failed"][0] == "failed" and res["unread"][0] == "unread"
+          and md.IDS_GATE_MSG["kind"].format(n=1) in res["failed"][1]
+          and not re.search(r"\d{3}", "".join(r_[1] for r_ in res.values()).replace("S46", "")),
+          f"mapdata_s3.check_live_ids (S46): ok / failed / unread on a fake live manifest, counts only: "
+          f"{[(k, v[0]) for k, v in res.items()]}")
+    # Wiring: guard() calls the gate (with the build list from finish()), mapdata_s3 has the live check, the workflow
+    # runs it after the S3 publish on the map-data role and map-alert reports it.
+    g = _mdsrc[_mdsrc.index("def guard("):_mdsrc.index("def ids_named(")]
+    fin = _mdsrc[_mdsrc.index("def finish("):_mdsrc.index("LINE_KINDS = ")]
+    s3src = (ROOT / "tools" / "mapdata_s3.py").read_text(encoding="utf-8")
+    live = s3src[s3src.index("def check_live_ids("):s3src.index("def unstaged(")]
+    check("gate = ids_gate(m, out, names_fips, build)" in g and "raise Fail(gate[0])" in g
+          and 'build=[r["cfg"]["fips"] for r in results]' in fin,
+          "map_data.guard (S46): runs ids_gate() and refuses on its first message; finish() passes this run's counties")
+    check("map_data.ids_gate(m, names_fips=set(names_list), build=list(build_list))" in live
+          and "read_live_retry(" in live and 'emit_out(ids_gate=word)' in live and "--check-live-ids" in s3src,
+          "mapdata_s3.py (S46): --check-live-ids runs ids_gate() on the live manifest (C1-C3) and reports ok / failed / unread")
+    wf = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    pg = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+    i_s3, i_live = wf.find("        id: s3\n"), wf.find("        id: liveids\n")
+    # S46b: the workflow step lands in its own change (pushing workflow files needs the token's workflow scope). Until
+    # then this checks that no half of the wiring is there without the other; once the step exists, all of it.
+    if i_live < 0:
+        check("--check-live-ids" not in wf and "IDSGATE" not in pg and "ids_gate" not in wf,
+              "map-data.yml (S46b): the live ids gate wiring is all there or not at all")
+        return
+    step = wf[wf.rfind("      - if:", 0, i_live):wf.find("      # Only after a successful publish", i_live)]
+    check(0 < i_s3 < i_live < wf.find("        id: ncreds\n") and "run: python3 tools/mapdata_s3.py --check-live-ids" in step
+          and "steps.creds.outcome == 'success'" in step and "continue-on-error" not in step and "${{" not in step.split("run:")[1]
+          and "ids_gate: ${{ steps.liveids.outputs.ids_gate }}" in wf and "value: ${{ jobs.assemble.outputs.ids_gate }}" in wf
+          and "IDSGATE: ${{ needs.map.outputs.ids_gate }}" in pg and 'case "$IDSGATE" in' in pg,
+          "map-data.yml (S46): the live ids gate runs after the S3 publish, on the map-data role, and map-alert reports it")
+
+
 
 
 timed(check_mbc1_counties)
 timed(check_mbc1_redaction)
 timed(check_mbc1_pipeline)
 timed(check_na7a)
+timed(check_s46)
 
 
 def check_mbc1_client():
@@ -5244,7 +5496,7 @@ def check_mapdata_s3():
     with tempfile.TemporaryDirectory() as tmp:
         dd = Path(tmp) / "data"
         dd.mkdir()
-        body = {"base-053.pmtiles": b"base", "overlays-053.pmtiles": b"over", "ids-053.json": b"[]"}
+        body = {"base-053.pmtiles": b"base", "overlays-053.pmtiles": b"over", "ids-053.json": b'["053A"]'}
         for n, b in body.items():
             (dd / n).write_bytes(b)
         man = {"version": 2, "files": {n: {"bytes": len(b), "sha256": _hl.sha256(b).hexdigest()} for n, b in body.items()},
@@ -5545,7 +5797,7 @@ def check_mapdata_s3():
                   and [key(c) for c in calls if c[2] == "delete-object"] == ["names-053-bbbbbbbbbbbb.json", "own-053.pmtiles"]
                   and all("manifest.json" not in c[-1] for c in calls if c[2] == "create-invalidation") and not any(c[2] == "put-object" and key(c) == "manifest.json" and str(dd) in " ".join(c) for c in calls),
                   "mapdata_s3: a failed upload stops before the manifest, reports only the error code, still deletes names / own")
-        (dd / "ids-053.json").write_bytes(b"[1]")
+        (dd / "ids-053.json").write_bytes(b'["053B"]')   # valid (S46 gate) but not the manifest's bytes
         try:
             with contextlib.redirect_stdout(io.StringIO()):
                 ms.publish(str(dd), "ok", True, "b", "d", run=fake())
@@ -6648,9 +6900,11 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
             dd.mkdir()
             m2 = {"version": 2, "built": "x", "base": None, "overlays": None, "own": None,
                   "counties": [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "names": None,
-                                "own": None, "ids": None}],
-                  "files": {"base-053.pmtiles": {"bytes": 4, "sha256": hashlib.sha256(b"base").hexdigest()}}}
+                                "own": None, "ids": "ids-053.json", "ids_kind": "all"}],   # S46: its all-parcels index
+                  "files": {"base-053.pmtiles": {"bytes": 4, "sha256": hashlib.sha256(b"base").hexdigest()},
+                            "ids-053.json": {"bytes": 8, "sha256": hashlib.sha256(b'["053A"]').hexdigest()}}}
             (dd / "base-053.pmtiles").write_bytes(b"base")
+            (dd / "ids-053.json").write_bytes(b'["053A"]')
             (dd / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
@@ -6678,9 +6932,10 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                     ms.publish(str(dd), "ok", False, "b", "d", run=fake_noget, pause=lambda s: None)
             except ms.Fail:
                 pass
-            check(dels("ids-053.json") == 1 and "SlowDown" in log.getvalue(),
-                  f"mapdata_s3 (review): names off, new manifest live, fallback can't read it -> ids files not swept "
-                  f"(only the plan's own delete), error code printed: ids deletes {dels('ids-053.json')}")
+            # (S46: the fresh manifest lists Jackson's all-parcels ids file, so neither the plan nor the fallback deletes it.)
+            check(dels("ids-053.json") == 0 and "SlowDown" in log.getvalue(),
+                  f"mapdata_s3 (review): names off, new manifest live, fallback can't read it -> the listed ids file isn't "
+                  f"swept, error code printed: ids deletes {dels('ids-053.json')}")
             calls.clear(); fails_left.clear()
             old_rid = os.environ.get("GITHUB_RUN_ID")
             os.environ["GITHUB_RUN_ID"] = "10"
@@ -8296,9 +8551,9 @@ def check_na6_prep():
     # guard() (and so mapdata_s3.check_local): names_api only while names may be published and a county has names.
     def folder(top, county_api=False, names=True):
         d = Path(_tf.mkdtemp())
-        fl = {"base-053.pmtiles": b"B", "overlays-053.pmtiles": b"O"}
+        fl = {"base-053.pmtiles": b"B", "overlays-053.pmtiles": b"O", "ids-053.json": b'["053A","053B"]'}
         c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
-             "ids": None, "names": None, "own": None, "status": "ok"}
+             "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None, "status": "ok"}   # S46: its all index
         if names:
             fl["names-053-0123456789ab.json"] = b"{}"
             c["names"] = "names-053-0123456789ab.json"
@@ -8628,9 +8883,9 @@ def check_na6():
         # publish(): the carry-over, through the real folder check (guard) and upload.
         def folder(api=None, names=True):
             d = Path(_tf.mkdtemp())
-            fl = {"base-053.pmtiles": b"B", "overlays-053.pmtiles": b"O"}
+            fl = {"base-053.pmtiles": b"B", "overlays-053.pmtiles": b"O", "ids-053.json": b'["053A","053B"]'}
             c = {"fips": "053", "name": "Jackson", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
-                 "ids": None, "names": None, "own": None, "status": "ok"}
+                 "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None, "status": "ok"}   # S46: its all index
             if names:
                 fl["names-053-0123456789ab.json"] = b"{}"
                 c["names"] = "names-053-0123456789ab.json"
@@ -8692,9 +8947,10 @@ def check_na6():
           d2 = folder()
           m2 = json.loads((d2 / "manifest.json").read_text(encoding="utf-8"))
           c2 = dict(m2["counties"][0], fips="025", name="Dane", base="base-025.pmtiles", overlays="overlays-025.pmtiles",
-                    names="names-025-0123456789ab.json")
+                    names="names-025-0123456789ab.json", ids="ids-025.json")
           m2["counties"].append(c2)
-          for k, v in (("base-025.pmtiles", b"B"), ("overlays-025.pmtiles", b"O"), ("names-025-0123456789ab.json", b"{}")):
+          for k, v in (("base-025.pmtiles", b"B"), ("overlays-025.pmtiles", b"O"), ("names-025-0123456789ab.json", b"{}"),
+                       ("ids-025.json", b'["025A"]')):
               (d2 / k).write_bytes(v)
               m2["files"][k] = {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()}
           (d2 / "manifest.json").write_text(json.dumps(m2), encoding="utf-8")

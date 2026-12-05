@@ -503,6 +503,30 @@ def read_live_retry(bucket, run, tmp, pause, tries=LIVE_TRIES):
             pause(2 * (i + 1))
 
 
+def check_live_ids(bucket, run=_run, pause=time.sleep):
+    """S46 (SecOps 2026-12-05, G4): after the S3 publish, re-read the live manifest (S3, the map-data role) and run
+    map_data.ids_gate() on it (C1 kind, C2 coverage, C3 build list; no file contents). Prints the gate's messages (counts
+    only) and writes ids_gate=ok|failed|unread to $GITHUB_OUTPUT for map-alert. Returns the word; the caller exits 1
+    unless it's ok (a missing or unreadable live manifest is "unread": the map is live, so there must be one)."""
+    _, build_list, names_list = map_data.load_counties()
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            m = read_live_retry(bucket, run, tmp, pause)[0]
+        except Fail:
+            print(f"::error::live ids gate: the live manifest couldn't be read after {LIVE_TRIES} tries")
+            emit_out(ids_gate="unread")
+            return "unread"
+    msgs = map_data.ids_gate(m, names_fips=set(names_list), build=list(build_list))
+    for msg in msgs:
+        print(f"::error::live {msg}")
+    word = "failed" if msgs else "ok"
+    emit_out(ids_gate=word)
+    if not msgs:
+        n = sum(1 for c in m.get("counties") or [] if isinstance(c, dict) and c.get("ids"))
+        print(f"live ids gate: ok ({n} all-parcels ids file(s) listed)")
+    return word
+
+
 def unstaged(m, counties):
     """How many counties keep their names file in manifest m but aren't in `counties` (a names API run's or the live
     manifest's named counties). On the API path such a county would read "Private" for parcels that have names."""
@@ -933,6 +957,8 @@ def main(argv=None):
     ap.add_argument("--point-names-api", action="store_true")
     # NA6, assemble job, names role, right before the pointer: read names control.json -> outputs control / control_run.
     ap.add_argument("--names-control", action="store_true")
+    # S46, assemble job after the S3 publish (map-data role): run map_data.ids_gate() on the live manifest.
+    ap.add_argument("--check-live-ids", action="store_true")
     a = ap.parse_args(argv)
     bucket, dist_id = os.environ.get("SITE_BUCKET", ""), os.environ.get("SITE_DISTRIBUTION_ID", "")
     names_live, api_client = a.names_live.strip().lower() == "true", a.names_api_client == "true"
@@ -954,6 +980,20 @@ def main(argv=None):
             print(f"::error::names API switch: {e}")
             return 1
         return 0
+    if a.check_live_ids:
+        if not bucket:
+            print("::error::SITE_BUCKET must be set")
+            return 1
+        try:
+            return 0 if check_live_ids(bucket) == "ok" else 1
+        except (Fail, map_data.Fail) as e:   # our own texts (an aws error code, a malformed county list)
+            print(f"::error::live ids gate: {e}")
+            emit_out(ids_gate="unread")
+            return 1
+        except Exception as e:   # never the message (it could quote data): the type only
+            print(f"::error::live ids gate: {type(e).__name__}")
+            emit_out(ids_gate="unread")
+            return 1
     if a.check_lifecycle:
         if not bucket:
             print("::error::SITE_BUCKET must be set")

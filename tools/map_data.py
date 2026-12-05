@@ -2934,15 +2934,29 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
     """Every county failed (or the run stopped before any county was built): put the deployed (last good) map data back
     into out/. A county's names file is kept only if names_key (the removal list version read this run; passed only while
     NAMES_LIVE is true and the list parsed) equals the version that names file was built with (county "removals") and,
-    when names_fips is given, the county is in NAMES_COUNTIES; otherwise it's dropped and the manifest rewritten with
-    names null. Returns the status."""
+    when names_fips is given, the county is in NAMES_COUNTIES, and its ids file is an all-parcels index (S46 C2; a
+    county whose index is dropped also loses status ok); otherwise it's dropped and the manifest rewritten with names
+    null. Returns the status."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     LIVE_STATE["down"] = False   # a whole-set restore is one try of the live host (live_get)
     m, raw = last_good(url, fetch)
-    drop, changed, idx = set(), False, 0
+    drop, changed, idx, got = set(), False, 0, {}
+
+    def fetched(name):
+        if name not in got:
+            got[name] = pull(url, name, m["files"][name], fetch)
+        return got[name]
     for c in m["counties"]:
-        if c.get("names") and (not names_key or c.get("removals") != names_key
+        # S46 C2 / C4: names are never served without the county's all-parcels index, and an index is kept only while
+        # it still passes the gate's content rules (the county minimum may have been raised since; more IDs than names).
+        # A county whose index goes (below) loses its names / ownership files too, and its stale "ok" status.
+        noidx = not ids_keep(c) and bool(c.get("ids") or "ids_kind" in c)
+        if not noidx and ids_keep(c):
+            ids_l = _loads(fetched(c["ids"]))
+            noidx = not ids_list_ok(c.get("fips"), ids_l) or bool(
+                c.get("names") and not names_within(ids_l, _loads(fetched(c["names"]))))
+        if c.get("names") and (noidx or not ids_keep(c) or not names_key or c.get("removals") != names_key
                                or (names_fips is not None and c.get("fips") not in names_fips)):
             drop.add(c["names"])
             c["names"] = None
@@ -2950,19 +2964,24 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
         if c.get("own") and not c.get("names"):   # ownership lines come from names: never without them (mb16)
             drop.add(c["own"])
             c["own"] = None
-        if not ids_keep(c) and (c.get("ids") or "ids_kind" in c):   # a names index is never kept (NA7a)
+        if noidx:   # a names index is never kept (NA7a)
             if c.get("ids"):
                 drop.add(c["ids"])
                 idx += 1
             c["ids"] = None
             c.pop("ids_kind", None)
+            if c.get("status") == "ok":
+                c["status"] = "restored"
+            changed = True
+        elif names_fips is not None and c.get("fips") in names_fips and c.get("status") == "ok" and not ids_keep(c):
+            c["status"] = "restored"   # S46 C2: a NAMES_COUNTIES county with status ok has its all-parcels index
             changed = True
     ids_dropped_warning(idx)
     # The names API switch (NA6) never outlives the names: dropped with the last county's names file.
     api_gone = names_api_strip(m)
     for name, meta in sorted(m["files"].items()):
         if name not in drop:
-            (out / name).write_bytes(pull(url, name, meta, fetch))
+            (out / name).write_bytes(got[name] if name in got else pull(url, name, meta, fetch))
     if api_gone:
         print("map data: the names API switch was dropped from the restored manifest (no county kept names)")
     if drop or api_gone or changed:
@@ -2982,7 +3001,7 @@ def ids_keep(c):
     (a restored county has no fresh parcel rows); the next build of the county writes one, and until then the removals
     service has no index for it (it accepts any parcel ID there, and the map build fails closed on an entry that
     matches no parcel)."""
-    return c.get("ids_kind") == "all"
+    return c.get("ids_kind") == "all" and isinstance(c.get("fips"), str) and c.get("ids") == f"ids-{c['fips']}.json"
 
 
 def ids_dropped_warning(n):
@@ -3003,7 +3022,8 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     """One county's build failed while others built (mbC1): put that county's last good files (from the deployed
     manifest m, already checked by last_good; None if there's none) into out and return (manifest entry, status). Its
     names file (and ownership file) is kept only when names_key is set (passed only while names are live for this county,
-    the list read fine this run) and equals the version it was built with; else restored-no-names. No last good copy
+    the list read fine this run) and equals the version it was built with, and its ids file is kept (an all-parcels
+    index, S46 C2); else restored-no-names. No last good copy
     of the county -> an entry with status none and no files."""
     c = next((c for c in (m or {}).get("counties", []) if c.get("fips") == cfg["fips"] and c.get("status") != "none"), None)
     if not c:
@@ -3012,18 +3032,27 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     # A county restored from its last good copy isn't in this run's names API staging (NA4), so it never carries a
     # names API marker, names kept or not (NA6 prerequisite).
     e.pop("names_api", None)
-    if e.get("names") and (not names_key or e.get("removals") != names_key):
+    # The last good ids file must still pass the S46 gate's content rule (C4: e.g. a county minimum raised since), or
+    # the whole run would fail guard(); one that doesn't is dropped like a names index.
+    ids_b = pull(url, e["ids"], m["files"][e["ids"]], fetch) if ids_keep(e) and e.get("ids") else None
+    ids_l = _loads(ids_b) if ids_b is not None else None
+    keep = ids_keep(e) and ids_list_ok(e.get("fips"), ids_l)
+    # S46 C2: names are never served without the county's all-parcels index (dropped below when it isn't one); C4: and
+    # only when that index lists more parcels than the names file (else the index goes too: it may be a names index).
+    if e.get("names") and (not names_key or e.get("removals") != names_key or not keep):
         e["names"], st = None, "restored-no-names"
+    elif e.get("names") and not names_within(ids_l, _loads(pull(url, e["names"], m["files"][e["names"]], fetch))):
+        e["names"], st, keep = None, "restored-no-names", False
     if not e.get("names"):
         e.pop("removals", None)
         e["own"] = None   # ownership lines come from names: never without them (mb16)
-    if not ids_keep(e):   # a names index (or a pre-ids_kind one) is never kept (NA7a)
+    if not keep:   # a names index (or a pre-ids_kind one, or one below the minimum) is never kept (NA7a, S46)
         ids_dropped_warning(1 if e.get("ids") else 0)
-        e["ids"] = None
+        e["ids"], ids_b = None, None
         e.pop("ids_kind", None)
     for k in FILE_KEYS:
         if e.get(k):
-            (out / e[k]).write_bytes(pull(url, e[k], m["files"][e[k]], fetch))
+            (out / e[k]).write_bytes(ids_b if k == "ids" else pull(url, e[k], m["files"][e[k]], fetch))
     e["status"] = st
     return e, st
 
@@ -3054,11 +3083,12 @@ def names_api_strip(m):
     return gone
 
 
-def guard(out, names_ok, names_fips=None):
+def guard(out, names_ok, names_fips=None, build=None):
     """Last line of defence: only expected files, every one listed in the manifest, a names (or ownership) file only when
     allowed, and (names_fips given) only for a county in NAMES_COUNTIES. Every ids file is an all-parcels index
     (ids_kind "all"): a names index ("named", or no kind) is refused for every county, names or not (NA7a / SecOps
-    S46a: next to the public V12 roll it gives the county's removals)."""
+    S46a: next to the public V12 roll it gives the county's removals). Then the S46 ids gate (ids_gate(): kind,
+    coverage, content; the build list too when build, this run's FIPS, is given): its first message is the Fail."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
@@ -3066,8 +3096,6 @@ def guard(out, names_ok, names_fips=None):
     if got != listed or not all(FILE_RE.fullmatch(n) for n in got if n != "manifest.json") \
             or (not names_ok and named) or (names_fips is not None and any(n.split("-")[1][:3] not in names_fips for n in named)):
         raise Fail("dist/map/data has unexpected files")
-    if ids_named(m):
-        raise Fail("dist/map/data has a names index (every ids file must list every parcel)")
     if not low_entry_ok(m):
         raise Fail("dist/map/data's low-zoom archive entry doesn't match its files")
     # Every ids file is its own county's all-parcels index, and every county's ids entry is a listed file (no orphans).
@@ -3076,6 +3104,9 @@ def guard(out, names_ok, names_fips=None):
             or any(isinstance(c, dict) and c.get("ids") and c["ids"] != f"ids-{c.get('fips')}.json"
                    for c in m.get("counties") or []):
         raise Fail("dist/map/data has an ids file that isn't its county's all-parcels index")
+    gate = ids_gate(m, out, names_fips, build)   # S46: also refuses a names index (C1, as ids_named() did here)
+    if gate:
+        raise Fail(gate[0])
     # The names API switch (NA6): only while names may be published and some county has a names file; never on a county
     # without names.
     has = [c for c in m.get("counties") or [] if isinstance(c, dict) and c.get("names")]
@@ -3091,6 +3122,114 @@ def ids_named(m):
     guard() and tools/check.py refuse that (NA7a)."""
     return any(isinstance(c, dict) and (c.get("ids") or "ids_kind" in c) and c.get("ids_kind") != "all"
                for c in (m or {}).get("counties") or [])
+
+
+# S46 (SecOps 2026-12-05, C1-C4): the ids gate's failure messages. Counts only: never a FIPS, a county, an ID or a
+# per-county number (tools/check.py checks that).
+IDS_GATE_MSG = {
+    "kind": 'map data (S46): {n} ids file(s) are not all-parcels indexes (ids_kind must be "all")',
+    "cover": "map data (S46): {n} county(ies) serve owner names without an all-parcels ids file",
+    "api": "map data (S46): the names API switch is on but no county has an all-parcels ids file",
+    "build": "map data (S46): the manifest's counties don't match the build list ({n} missing, {k} extra)",
+    "bad": "map data (S46): {n} ids file(s) are malformed, have duplicates or are below the county minimum",
+    "subset": "map data (S46): {n} ids file(s) don't list more parcels than their county's names (not an all-parcels index)",
+}
+IDS_FILE_RE = re.compile(r"ids-\d{3}\.json")
+NAMES_FILE_RE = re.compile(r"names-\d{3}-[0-9a-f]{12}\.json")
+
+
+def _ids_all(c):
+    """Is county entry c's ids file its own all-parcels index (ids_kind exactly "all", named ids-<its fips>.json)?"""
+    return c.get("ids_kind") == "all" and isinstance(c.get("fips"), str) and c.get("ids") == f"ids-{c['fips']}.json"
+
+
+def _serves_names(c):
+    """Does county entry c serve owner names: a names / ownership file, or a names API marker (api, names_api)?"""
+    return bool(c.get("names") or c.get("own")) or c.get("api") is not None or c.get("names_api") is not None
+
+
+def _read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def _loads(b):
+    try:
+        return json.loads(b.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None
+
+
+def ids_list_ok(fips, ids):
+    """S46 C4: a JSON list of non-empty, unique ID strings that passes ids_ok() (the county minimum)."""
+    return isinstance(ids, list) and all(isinstance(x, str) and x for x in ids) and len(set(ids)) == len(ids)         and ids_ok(fips, ids)
+
+
+def names_within(ids, names):
+    """S46 C4: is the names file (a dict) a strict subset of the ids list by key? An all-parcels index also lists every
+    blank, redacted and removed parcel, so it always has more IDs than the county has names."""
+    if not isinstance(names, dict) or not isinstance(ids, list):
+        return False
+    ids = set(ids)
+    return len(names) < len(ids) and all(k in ids for k in names)
+
+
+def ids_gate(m, out=None, names_fips=None, build=None):
+    """Pure apart from reading out/ (S46, SecOps 2026-12-05): the all-parcels ids gate. Returns a list of failure
+    messages (empty = pass), counts only. m: a manifest (built, or the live one); out: its folder (None = manifest only,
+    as for the live check); names_fips: NAMES_COUNTIES (None = skip that part of C2); build: the build list's FIPS
+    (None = skip C3).
+    C1 kind: every listed ids file (or any ids_kind key) is ids_kind "all" and named ids-<its fips>.json.
+    C2 coverage: every county that serves names, and every NAMES_COUNTIES county with status ok, has its all-parcels
+    ids file; a top-level names_api needs at least one county with one.
+    C3 build list: every build FIPS has exactly one entry, and no entry is outside the build list.
+    C4 content (out given): each listed ids file is a JSON list of non-empty, unique strings that passes ids_ok(); a
+    county's names file keys are a subset of its ids AND fewer (an all-parcels index also lists every blank, redacted
+    and removed parcel), so the names file's keys passed off as an "all" index fail."""
+    if not isinstance(m, dict) or not isinstance(m.get("counties"), list):
+        return [IDS_GATE_MSG["bad"].format(n=1)]
+    cs = [c for c in m["counties"] if isinstance(c, dict)]
+    msgs = []
+    n = sum(1 for c in cs if (c.get("ids") or "ids_kind" in c) and not _ids_all(c))
+    if n:
+        msgs.append(IDS_GATE_MSG["kind"].format(n=n))
+    nf = set(names_fips) if names_fips is not None else set()
+    n = sum(1 for c in cs if (_serves_names(c) or (c.get("fips") in nf and c.get("status") == "ok")) and not _ids_all(c))
+    if n:
+        msgs.append(IDS_GATE_MSG["cover"].format(n=n))
+    if "names_api" in m and not any(_ids_all(c) for c in cs):
+        msgs.append(IDS_GATE_MSG["api"])
+    if build is not None:
+        seen = [c.get("fips") for c in m["counties"] if isinstance(c, dict)]
+        want = set(build)
+        missing = sum(1 for f in want if f not in seen)
+        extra = len(m["counties"]) - len(cs) + sum(1 for f in seen if f not in want) \
+            + sum(seen.count(f) - 1 for f in want if seen.count(f) > 1)
+        if missing or extra:
+            msgs.append(IDS_GATE_MSG["build"].format(n=missing, k=extra))
+    if out is not None:
+        out, bad, small = Path(out), 0, 0
+        for c in cs:
+            name = c.get("ids")
+            if not name:
+                continue
+            ids = _read_json(out / name) if isinstance(name, str) and IDS_FILE_RE.fullmatch(name) else None
+            if not ids_list_ok(c.get("fips"), ids):
+                bad += 1
+                continue
+            nm = c.get("names")
+            if nm:
+                names = _read_json(out / nm) if isinstance(nm, str) and NAMES_FILE_RE.fullmatch(nm) else None
+                if not names_within(ids, names):
+                    small += 1
+            ids = names = None
+        if bad:
+            msgs.append(IDS_GATE_MSG["bad"].format(n=bad))
+        if small:
+            msgs.append(IDS_GATE_MSG["subset"].format(n=small))
+    return msgs
 
 
 def names_live_any(a):
@@ -3347,9 +3486,12 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     for r in results:
         cfg = r["cfg"]
         fips, pub, label = cfg["fips"], names_live and cfg["fips"] in names_fips, f"{cfg['name']} County: " if multi else ""
-        if not r.get("failed") and not (r.get("ids_kind") == "all" and ids_ok(fips, r.get("ids"))):
+        if not r.get("failed") and not (r.get("ids_kind") == "all" and ids_list_ok(fips, r.get("ids"))
+                                        and (not pub or r.get("names_b") is None
+                                             or names_within(r["ids"], _loads(r["names_b"])))):
             # NA7a: no usable all-parcels index (empty, too short, or a fragment from before NA7a): the county failed,
-            # so it keeps its last good copy (status restored / none, which map-alert reports).
+            # so it keeps its last good copy (status restored / none, which map-alert reports). S46 C4: the same for an
+            # index with duplicates or no more IDs than its names file, so one county never fails guard() for all.
             print(f"::warning::map data: {label}no usable all-parcels index this run; keeping its last good map data")
             for k in (r.get("base"), r.get("ov")):
                 if k:
@@ -3452,7 +3594,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     manifest = {"version": 2, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "base": None, "overlays": None, "own": None, "low": low, "counties": entries, "files": files}
     write_json(out / "manifest.json", manifest)
-    guard(out, names_ok=names_live and not gerr, names_fips=names_fips)
+    guard(out, names_ok=names_live and not gerr, names_fips=names_fips, build=[r["cfg"]["fips"] for r in results])
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
