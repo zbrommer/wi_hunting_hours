@@ -2523,16 +2523,24 @@ def owns(geom, rings, others):
     """Pure (CF-DUP): may this county tile a polygon GEOS couldn't clip, whole? Only the county holding most of its
     vertices: at least one inside this county and no neighbor holding more (a tie keeps it in both, the safe side for a
     closed area). Both neighbors read the same shared arcs, so a shape that crosses their line is tiled whole by one of
-    them, never both (QA SW-Z: Juneau and Wood County Forest were in both counties' tiles and drew twice)."""
-    pts = [pt for poly in polygons(geom) for ring in poly for pt in ring]
-    pts = pts[::max(1, len(pts) // OWNS_SAMPLE)]   # a big forest has ~10^5 vertices: an even sample decides as well
+    them, never both (QA SW-Z: Juneau and Wood County Forest were in both counties' tiles and drew twice). If no vertex
+    is in this county or any neighbor (the sample missed them all), every vertex is counted; if still none, it's kept,
+    so a shape is never dropped by every county."""
+    every = [pt for poly in polygons(geom) for ring in poly for pt in ring]
 
-    def n_in(rs):
-        x0, y0 = min(x for r in rs for x, _ in r), min(y for r in rs for _, y in r)
-        x1, y1 = max(x for r in rs for x, _ in r), max(y for r in rs for _, y in r)
-        return sum(1 for x, y, *_ in pts if x0 <= x <= x1 and y0 <= y <= y1 and _in_rings(x, y, rs))
-    me = n_in(rings)
-    return me > 0 and all(n_in(o) <= me for o in others)
+    def counts(pts):
+        def n_in(rs):
+            x0, y0 = min(x for r in rs for x, _ in r), min(y for r in rs for _, y in r)
+            x1, y1 = max(x for r in rs for x, _ in r), max(y for r in rs for _, y in r)
+            return sum(1 for x, y, *_ in pts if x0 <= x <= x1 and y0 <= y <= y1 and _in_rings(x, y, rs))
+        return n_in(rings), [n_in(o) for o in others]
+    # a big forest has ~10^5 vertices: an even sample decides as well
+    me, nb = counts(every[::max(1, len(every) // OWNS_SAMPLE)])
+    if not me and not any(nb) and len(every) > OWNS_SAMPLE:
+        me, nb = counts(every)
+    if not me and not any(nb):
+        return True
+    return me > 0 and all(n <= me for n in nb)
 
 
 OWNS_SAMPLE = 2000
@@ -2543,7 +2551,8 @@ def make_valid(name, src, work):
     touch themselves, as ArcGIS allows, or the self-crossings that rounding to 6 decimals leaves in the dissolve's ~1 m
     closing curves), and SpatiaLite then returns no geometry, so the feature couldn't be clipped. ogr2ogr -makevalid
     (GEOS MakeValid) on a gid-only copy, full precision; the polygons of each repaired shape are kept (lines and points a
-    repair leaves are dropped). Returns the file to clip; on any failure the input as it was (with a warning)."""
+    repair leaves are dropped; the count of shapes with no polygon left is logged, removal-free). Returns the file to
+    clip; on any failure, or no polygon left at all, the input as it was (with a warning)."""
     dst = work / f"valid-{name}.geojsonl"
     try:
         run(["ogr2ogr", "-f", "GeoJSONSeq", "-makevalid", "-lco", "COORDINATE_PRECISION=9", str(dst), str(src)])
@@ -2561,6 +2570,9 @@ def make_valid(name, src, work):
             if polys:
                 out.append(json.dumps({"type": "Feature", "properties": {"gid": gid},
                                        "geometry": {"type": "MultiPolygon", "coordinates": polys}}, separators=(",", ":")))
+        n_in = sum(1 for line in src.read_text(encoding="utf-8").splitlines() if line.strip())
+        if n_in - len(out):
+            print(f"::warning::map data: shape repair: {n_in - len(out)} of {n_in} {name} feature(s) had no polygon left")
         if not out:   # nothing left to clip (an empty GeoJSONSeq file won't open): the shapes as they are
             raise Fail(f"make valid {name}: no polygons left")
         dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
@@ -2596,8 +2608,10 @@ def clip(name, src, work, rings, others=()):
     feature gets a number). Points are kept or dropped whole by keep_point (no GDAL). Polygon pieces left with no area are
     dropped, unless a vertex of the original lies inside the county (GEOS gave up on a bad shape). The shapes are
     repaired first (make_valid, CF-DUP), so that's rare. Such a shape is kept whole: a closed area always (a missing
-    closed area is worse than extra hatch), any other land only by the county holding most of its vertices (owns; else
-    it's left to that neighbor), so a forest crossing the line isn't in both counties' tiles. Each county's build fetches
+    closed area is worse than extra hatch), and any shape when this county's repair failed (the neighbor may have clipped
+    it to its own part); otherwise only by the county holding most of its vertices (owns; else it's left to that
+    neighbor), so a forest crossing the line isn't in both counties' tiles. A shape left to a neighbor whose build ends
+    with status none (no data) is missing on that side until the neighbor's next good build. Each county's build fetches
     and merges its own pieces, so owns can disagree between two builds; with the repair it's the fallback of a fallback.
     Any GDAL failure keeps the layer unclipped (with a warning). Returns (file to tile, features in, features out)."""
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -2645,7 +2659,9 @@ def clip(name, src, work, rings, others=()):
             else:
                 polys = cut.get(gid)
                 if not polys and touches(g0, rings):   # GEOS gave up (a shape with area here can't clip to nothing)
-                    if name == "closed" or owns(g0, rings, others):
+                    # owns() only after a repair that ran here: if this county's repair failed, the neighbor's may
+                    # have worked and clipped the shape to its own part, so keeping it whole beats missing land
+                    if name == "closed" or fixed == tmp_in or owns(g0, rings, others):
                         kept += 1
                         polys = polygons(g0)
                     else:
