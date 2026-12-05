@@ -973,7 +973,7 @@ except map_data.Fail:
 
 def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
     """Runs map_data.main() with the network tools faked. Returns (status, files, manifest)."""
-    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get")}
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "water_index")}
     env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
     tmp = Path(_tf.mkdtemp())
     out_status = tmp / "status"
@@ -992,6 +992,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWOVER")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
     map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
     sp = tmp / "supp.json"
     if supp is not None:
@@ -2536,8 +2537,8 @@ try:
           f"map_data.ownership (PL1f): a public union that failed in the dry run isn't retried by the live build (one "
           f"time limit, not two), which still warns and counts it: {_pc[0]} runs, {_pc[5]}, {_pc[4][:160]}")
     check("pub_cache = {}" in _bsrc
-          and re.search(r"names_dry_run\(rows, county, supp, a\.read_err, parcel, work, label, dry_errs, lines, fips,\s+pub_cache\)", _bsrc)
-          and re.search(r"fips, say, pub_cache\)", _bsrc),
+          and re.search(r"names_dry_run\(rows, county, supp, a\.read_err, parcel, work, label, dry_errs, lines, fips,\s+pub_cache, water\)", _bsrc)
+          and re.search(r"fips, say, pub_cache, water\)", _bsrc),
           "map_data.build_county (PL1f): the dry run and the live ownership build share one pub_cache")
 
     # PL2 review: the label grid is isolated like the public union. A public_grid error (or too many points) skips that
@@ -2589,7 +2590,7 @@ try:
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'))}")
 
 
-    def _grid_bad(shapes, poles, land=None):
+    def _grid_bad(shapes, poles, land=None, water=None):
         good = _real_grid(shapes, poles)
         n = map_data.on_grid(good[0][0])
         return good + [(good[0][0], good[0][1]), (map_data.grid_node(n[0] + 1, n[1]), 9), (map_data.grid_node(-400, -400), 0),
@@ -2701,7 +2702,7 @@ _swant = {tuple(map_data.grid_node(i, j)) for i in range(math.ceil(-90.95 / map_
           and map_data._sdist(map_data.grid_node(i, j)[0] * _skx, map_data.grid_node(i, j)[1] * _ky, _sm[1:]) <= -map_data.PUB_GRID_HOLE_M}
 check(_sgot == _swant and len(_sgot) > 300, f"map_data.public_grid: the bucketed search matches brute force: {len(_sgot)} vs {len(_swant)}")
 # PL2v (QA PL2 O2, Vilas lake country): lakes are holes in the merged state land. A 3 x 3.5 km state block whose every
-# deep lattice node has a 250 m lake 120 m east (or west) of it, plus one lake right on a node: with 200 m from every edge (the old
+# deep lattice node has a 250 m lake 85 m east (or west) of it, plus one lake right on a node: with PUB_GRID_MIN_M from every edge (the old
 # rule) no grid point at all; with PUB_GRID_HOLE_M from holes each of those nodes gets one, none in a lake (on the water),
 # all >= PUB_GRID_HOLE_M from every lake and >= PUB_GRID_MIN_M from the outer edge, and grid_ok keeps every one.
 check(map_data.PUB_GRID_MIN_M / 4 < map_data.PUB_GRID_HOLE_M < map_data.PUB_GRID_MIN_M,
@@ -2724,7 +2725,7 @@ def _lake(cx, cy, w=250):
 _vwet = _vnodes[len(_vnodes) // 2]   # this node is in a lake
 _veast = _vw + 3000 / _vkx   # each lake on the side of its node away from the nearer outer edge (holes stay inside)
 _vholes = [_lake(*map_data.grid_node(*_vwet))] + [
-    _lake(map_data.grid_node(i, j)[0] + (1 if (_veast - map_data.grid_node(i, j)[0]) * _vkx > 450 else -1) * (120 + 125) / _vkx,
+    _lake(map_data.grid_node(i, j)[0] + (1 if (_veast - map_data.grid_node(i, j)[0]) * _vkx > 450 else -1) * (85 + 125) / _vkx,
           map_data.grid_node(i, j)[1]) for i, j in _vnodes if (i, j) != _vwet]
 _vpoly = [_vout] + _vholes
 _vpm = [[[x * _vkx, y * _ky] for x, y in r] for r in _vpoly]
@@ -2796,8 +2797,186 @@ check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDE
       and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
       f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
       f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
-check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land)" in _mdsrc,
+check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water)" in _mdsrc,
       "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
+# PL2w (QA 2026-12-05, Vilas): phone views at z14.5-15 had no public label (lattice nodes ~150-170 m from the shape's
+# edge, under the old 200 m rule, or on a lake), and a pole label sat ~135 m into a lake that's inside the state tax
+# parcel (not a hole). Now: PUB_GRID_MIN_M 100 m, PUB_GRID_POLE 0.35 steps, and poles / grid points kept off the basemap's
+# water, read from the county's own Protomaps extract (water_index: a stdlib PMTiles v3 + vector tile reader).
+check(map_data.PUB_GRID_MIN_M <= 100 and map_data.PUB_GRID_POLE <= 0.4
+      and "spots = dry_spots(polys, spots, water, dry_budget)" in _mdsrc and "ok = grid_ok(polys, cand, water)" in _mdsrc
+      and "water = water_index(out / r_base, cfg[\"bbox\"])" in _mdsrc and "pub_cache, water)" in _mdsrc
+      and "                                              fips, say, pub_cache, water)" in _mdsrc,
+      "map_data (PL2w): 100 m from the edge, 0.35 steps from a pole, the county's basemap water passed to the dry run "
+      "and the live ownership build (poles moved off water, grid points not on it)")
+
+
+def _pl2w_varint(n):
+    b = bytearray()
+    while True:
+        b.append((n & 0x7f) | (0x80 if n > 0x7f else 0))
+        n >>= 7
+        if not n:
+            return bytes(b)
+
+
+def _pl2w_field(f, v):
+    """protobuf: f bytes (length-delimited) or an int (varint)."""
+    if isinstance(v, int):
+        return _pl2w_varint(f << 3) + _pl2w_varint(v)
+    return _pl2w_varint(f << 3 | 2) + _pl2w_varint(len(v)) + v
+
+
+def _pl2w_tile(layers):
+    """A Mapbox vector tile: {layer: [polygon rings in tile px (exterior clockwise on screen, holes counter-clockwise)]}."""
+    out = b""
+    for name, polys in layers.items():
+        lb = _pl2w_field(15, 2) + _pl2w_field(1, name.encode())
+        for rings in polys:
+            cmds, cx, cy = [], 0, 0
+            for ring in rings:
+                pts = ring[:-1]
+                for k, (x, y) in enumerate(pts):
+                    if k < 2:
+                        cmds.append(9 if k == 0 else (2 | (len(pts) - 1) << 3))
+                    cmds += [((x - cx) << 1) ^ ((x - cx) >> 31), ((y - cy) << 1) ^ ((y - cy) >> 31)]
+                    cx, cy = x, y
+                cmds.append(15)
+            lb += _pl2w_field(2, _pl2w_field(3, 3) + _pl2w_field(4, b"".join(_pl2w_varint(c) for c in cmds)))
+        out += _pl2w_field(3, lb + _pl2w_field(5, 4096))
+    return out
+
+
+def _pl2w_pmtiles(tiles, gz=True):
+    """A PMTiles v3 file holding {(z, x, y): tile bytes} (one root directory, tiles gzipped)."""
+    import gzip, struct as _st
+    ents = sorted((map_data.pm_tileid(*k), gzip.compress(v) if gz else v) for k, v in tiles.items())
+    data, offs = b"", []
+    for _, b in ents:
+        offs.append(len(data))
+        data += b
+    d = _pl2w_varint(len(ents))
+    last = 0
+    for t, _ in ents:
+        d += _pl2w_varint(t - last)
+        last = t
+    d += b"".join(_pl2w_varint(1) for _ in ents) + b"".join(_pl2w_varint(len(b)) for _, b in ents)
+    d += b"".join(_pl2w_varint(o + 1) for o in offs)
+    head = b"PMTiles\x03" + _st.pack("<11Q", 127, len(d), 127 + len(d), 0, 127 + len(d), 0, 127 + len(d), len(data),
+                                       len(ents), len(ents), len(ents))
+    head += bytes([0, 1, 2 if gz else 1, 1, 0, 15]) + b"\0" * (127 - len(head) - 6)
+    return head + d + data
+
+
+# A Vilas-like case on the real lattice at 46.0 N: a 4 x 3 km state block (one shape) with a 1.4 km lake inside it that
+# ISN'T a hole (it's in the tax parcel) right on the block's pole, an island in the lake, and a 360 m wide public strip
+# along a lattice column (every node ~180 m from both edges: none under the old 200 m rule).
+_wz = 13
+_wx, _wy = map_data.tile_xy(_wz, 46.0, -89.70)
+_wn = 2 ** _wz
+
+
+def _w_ll(px, py):
+    return [(_wx + px / 4096) / _wn * 360 - 180, math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * (_wy + py / 4096) / _wn))))]
+
+
+def _w_px(lon, lat):
+    return [round(((lon + 180) / 360 * _wn - _wx) * 4096),
+            round(((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * _wn - _wy) * 4096)]
+
+
+_wkx = 111320 * math.cos(math.radians(46.0))
+_wc = _w_ll(2048, 2048)   # the tile's center
+_wblk = [[[_wc[0] - 2000 / _wkx, _wc[1] - 1500 / _ky], [_wc[0] + 2000 / _wkx, _wc[1] - 1500 / _ky],
+          [_wc[0] + 2000 / _wkx, _wc[1] + 1500 / _ky], [_wc[0] - 2000 / _wkx, _wc[1] + 1500 / _ky],
+          [_wc[0] - 2000 / _wkx, _wc[1] - 1500 / _ky]]]
+_wpole = map_data.group_spots([[_wblk]])[0][1]
+
+
+def _w_sq(cx, cy, half_m, cw=True):
+    a_, b_ = half_m / _wkx, half_m / _ky
+    r = [[cx - a_, cy + b_], [cx + a_, cy + b_], [cx + a_, cy - b_], [cx - a_, cy - b_], [cx - a_, cy + b_]]
+    return [_w_px(*q) for q in (r if cw else r[::-1])]   # clockwise on screen (y down) = an exterior ring
+
+
+_wlake = [_w_sq(*_wpole, 700), _w_sq(_wpole[0], _wpole[1], 80, cw=False)]   # the lake + an island in it
+_wpm = Path(_tf.mkdtemp()) / "base-125.pmtiles"
+_wpm.write_bytes(_pl2w_pmtiles({(_wz, _wx, _wy): _pl2w_tile({"water": [_wlake], "roads": [[_w_sq(_wc[0], _wc[1] + 0.01, 50)]]})}))
+_wbbox = [_wc[0] - 0.05, _wc[1] - 0.03, _wc[0] + 0.05, _wc[1] + 0.03]
+try:
+    _W = map_data.water_index(_wpm, _wbbox)
+    _werr = None
+except Exception as _e:   # noqa: BLE001
+    _W, _werr = None, f"{type(_e).__name__}: {_e}"
+check(_W is not None and len(_W["polys"]) == 1 and map_data.in_water(_W, *_wpole) is False   # the island
+      and map_data.in_water(_W, _wpole[0] + 300 / _wkx, _wpole[1]) and not map_data.in_water(_W, _wpole[0] + 900 / _wkx, _wpole[1])
+      and not map_data.in_water(_W, _wc[0], _wc[1] + 0.01),
+      f"map_data.water_index (PL2w): reads the water layer (only) of a PMTiles v3 extract, lake and island right: "
+      f"{_werr or (_W and len(_W['polys']))}")
+_wbad = _wpm.with_name("bad.pmtiles")
+_wbad.write_bytes(b"NEWBASE")
+try:
+    map_data.water_index(_wbad, _wbbox)
+    _wraise = None
+except (OSError, *map_data.PUB_GRID_ERRORS) as _e:
+    _wraise = type(_e).__name__
+check(_wraise == "ValueError", f"map_data.water_index (PL2w): a file that isn't PMTiles raises a ValueError: {_wraise}")
+if _W is not None:
+    # The pole: off the water (on the island it would have 80 m; the shore beats it), still inside the block.
+    _wsp = map_data.group_spots([[_wblk]])
+    _wdry = map_data.dry_spots([[_wblk]], _wsp, _W)
+    _wdx = _wdry[0][1] if _wdry else None
+    check(map_data.in_water(_W, *_wpole) is False and len(_wdry) == 1 and _wdx is not None
+          and not map_data.in_water(_W, *_wdx) and map_data._sdist(_wdx[0] * _wkx, _wdx[1] * _ky, [[[x * _wkx, y * _ky] for x, y in _wblk[0]]]) > 0,
+          f"map_data.dry_spots (PL2w): a dry pole (here on the island) stays dry inside its shape: {_wdry}")
+    _wsp2 = [(0, [_wpole[0] + 300 / _wkx, _wpole[1]], 1500.0)]   # a pole in the lake
+    _wdry2 = map_data.dry_spots([[_wblk]], _wsp2, _W)
+    check(len(_wdry2) == 1 and not map_data.in_water(_W, *_wdry2[0][1]) and _wdry2[0][2] >= map_data.LABEL_MIN_M
+          and map_data._sdist(_wdry2[0][1][0] * _wkx, _wdry2[0][1][1] * _ky, [[[x * _wkx, y * _ky] for x, y in _wblk[0]]]) > 0
+          and map_data.dry_spots([[_wblk]], _wsp2, None) == _wsp2
+          and map_data.dry_spots([[_wblk]], _wsp2, _W, {"left": 0}) == []
+          and map_data.dry_spots([[_wblk]], _wdry, _W, {"left": 0}) == _wdry,
+          f"map_data.dry_spots (PL2w): a pole on a lake inside the tax parcel moves to dry land in its shape (no water "
+          f"index: unchanged; out of time budget: dropped, a dry one kept): {_wdry2}")
+    # Grid: no node on the lake or within PUB_GRID_HOLE_M of its shore (the island's nodes too), none near a pole;
+    # grid_ok drops a wet point it's handed.
+    _wg = map_data.public_grid([[_wblk]], [_wdry[0][1]], None, _W)
+    _wg0 = map_data.public_grid([[_wblk]], [_wdry[0][1]])
+    _wlk = [[[x * _wkx, y * _ky] for x, y in (_w_ll(*q) for q in r)] for r in _wlake]
+    _wwet = [p for p, _ in _wg0 if map_data.in_water(_W, *p)]
+    check(_wg and _wwet and not any(map_data.in_water(_W, *p) for p, _ in _wg)
+          and all(abs(map_data._sdist(p[0] * _wkx, p[1] * _ky, _wlk)) >= map_data.PUB_GRID_HOLE_M - 1 for p, _ in _wg)
+          and len(_wg) < len(_wg0)
+          and len(map_data.grid_ok([[_wblk]], _wg0, _W)) == len(_wg0) - len(_wwet)
+          and len(map_data.grid_ok([[_wblk]], _wg, _W)) == len(_wg),
+          f"map_data.public_grid / grid_ok (PL2w): no grid point on basemap water or within PUB_GRID_HOLE_M of its shore: "
+          f"{len(_wg)} of {len(_wg0)} nodes, {len(_wwet)} wet without the water index")
+# The narrow strip: a 360 m wide public strip centred on a lattice column, 6 km long. Under the old 200 m rule no node;
+# now one every ~500 m, so a portrait phone view (390 x 700 px) at z14.5 and z15 centred anywhere on the strip holds a
+# label (QA's -89.70,46.00 z15 case: the node there was ~170 m from the edge).
+_scol = math.ceil(-89.70 / map_data.PUB_GRID_DLON) * map_data.PUB_GRID_DLON
+_sstrip = [[[_scol - 180 / _wkx, 45.97], [_scol + 180 / _wkx, 45.97], [_scol + 180 / _wkx, 45.97 + 6000 / _ky],
+            [_scol - 180 / _wkx, 45.97 + 6000 / _ky], [_scol - 180 / _wkx, 45.97]]]
+_ssp = [s[1] for s in map_data.group_spots([[_sstrip]])]
+_sg = map_data.public_grid([[_sstrip]], _ssp)
+_saved_min = map_data.PUB_GRID_MIN_M
+map_data.PUB_GRID_MIN_M = 200
+try:
+    _sg_old = map_data.public_grid([[_sstrip]], _ssp)
+finally:
+    map_data.PUB_GRID_MIN_M = _saved_min
+_smiss = []
+for _zh in (14.5, 15):
+    _pts = [p for p, g in _sg if g >= _lblg(_zh)] + _ssp
+    _mpp = 40075016 * math.cos(math.radians(46.0)) / (512 * 2 ** _zh)
+    _hh = 350 * _mpp / _ky
+    for _k in range(0, 50):
+        _cy = 45.97 + 400 / _ky + _k * (5200 / _ky) / 49
+        if not any(abs(p[1] - _cy) <= _hh and abs(p[0] - _scol) * _wkx <= 195 * _mpp for p in _pts):
+            _smiss.append((_zh, round(_cy, 4)))
+check(not _sg_old and len(_sg) >= 9 and not _smiss and len(map_data.grid_ok([[_sstrip]], _sg)) == len(_sg),
+      f"map_data.public_grid (PL2w): a 360 m public strip gets a label in every phone view at z14.5-15 (none with the "
+      f"old 200 m): {len(_sg_old)} old, {len(_sg)} now, misses {_smiss[:3]}")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
 _b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K1"))
 check("own-053.pmtiles" in _b[1] and _b[2]["counties"][0].get("own") == "own-053.pmtiles",
@@ -3241,7 +3420,7 @@ def _site2(monroe=True, key="K1", jackson_names=True):
 
 def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simulate=""):
     """map_data.main() for Jackson + Monroe with the network tools faked (fail: county names whose V12 download fails)."""
-    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "load_counties")}
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "water_index", "load_counties")}
     env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
     tmp = Path(_tf.mkdtemp())
     os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
@@ -3261,6 +3440,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
     map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], ["053", "081"], list(names))
     sp = tmp / "supp.json"
@@ -3380,7 +3560,7 @@ def check_mbc1_pipeline():
 def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1", build=("053", "081"), attempt="1", one_job=False):
     """map_data.main() with extra args (a county job --fragment, or --assemble) and the network tools faked, for Jackson +
     Monroe. Returns (GITHUB_OUTPUT lines, log)."""
-    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "load_counties")}
+    saved = {k: getattr(map_data, k) for k in ("v12", "dnr_layers", "basemap", "run", "get", "water_index", "load_counties")}
     env = {k: os.environ.pop(k) for k in ("GITHUB_OUTPUT", "GITHUB_STEP_SUMMARY") if k in os.environ}
     tmp = Path(_tf.mkdtemp())
     os.environ["GITHUB_OUTPUT"] = str(tmp / "status")
@@ -3400,6 +3580,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
     map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], list(build), list(names))
     env.update({k: os.environ.pop(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT") if k in os.environ})
