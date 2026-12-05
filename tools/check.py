@@ -3435,8 +3435,9 @@ def check_mbc1_counties():
           f"map_data.neighbor_rings: Jackson's neighbors (Monroe among them) share its border points exactly ({len(common)} shared)")
     q = map_data.clip_sql(jr, nb, "t")
     check(q.count("ST_Difference(") == len(nb)
-          and q.startswith("SELECT COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID(ST_Union(")
-          and f"{map_data.CLIP_PREC}), '') AS gj, gid FROM" in q and " AS geometry" not in q
+          and q.startswith("SELECT CASE WHEN ST_Intersects(geometry, SetSRID(ST_Union(")
+          and "THEN COALESCE(AsGeoJSON(ST_Intersection(geometry, SetSRID(ST_Union(" in q
+          and f"{map_data.CLIP_PREC}), '{map_data.CLIP_ERR}') ELSE '' END AS gj, gid FROM" in q and " AS geometry" not in q
           and f"ST_Buffer(GeomFromText('{map_data.county_wkt(jr)}'), {map_data.CLIP_PAD})" in q and 'FROM "t"' in q
           and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
           "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county; "
@@ -3468,9 +3469,9 @@ def _check_cf_dup(jr, mr, nbj, nbm):
     feats = [map_data.feature("cfl", {"name": n}, g) for n, g in
              (("IN", {"type": "Polygon", "coordinates": [[J, [J[0] + .01, J[1]], [J[0], J[1] + .01], J]]}),
               ("JMOST", mix(5, 2)), ("MMOST", mix(2, 5)))]
-    calls = []
+    calls, got = [], []
 
-    def fake(valid_ok, rings):
+    def fake(valid_ok, rings, mode=None):
         def run(cmd, quiet=False, timeout=None):
             src, dst = Path(cmd[-1]), Path(cmd[-2])
             calls.append("makevalid" if "-makevalid" in cmd else "clip")
@@ -3496,29 +3497,36 @@ def _check_cf_dup(jr, mr, nbj, nbm):
                 # the shapes crossing the line are "invalid": GEOS gives no geometry unless they went through -makevalid
                 # ("still": the repair ran but GEOS still refuses them); a shape outside the county cuts to nothing (NULL)
                 bad = ft["properties"]["gid"] > 0 and (not src.name.startswith("valid-") or valid_ok == "still")
-                keep = not bad and map_data.touches(ft["geometry"], rings)
-                rows.append((ft["properties"]["gid"], ft["geometry"] if keep else None))
-            if "COALESCE(AsGeoJSON(" in sql and "), '') AS gj" in sql:   # a text column that is never NULL: every row read as it is
-                out = [{"type": "Feature", "properties": {"gj": json.dumps(g) if g else "", "gid": gid}, "geometry": None}
-                       for gid, g in rows]
+                meets = map_data.touches(ft["geometry"], rings)
+                rows.append((ft["properties"]["gid"], ft["geometry"] if meets and not bad else None, meets))
+            if "CASE WHEN ST_Intersects(" in sql and f"'{map_data.CLIP_ERR}') ELSE '' END AS gj" in sql \
+                    and "COALESCE(AsGeoJSON(ST_Intersection(" in sql:
+                # a text column that is never NULL: every row read as it is ('' = doesn't meet the county, ERR = GEOS gave up)
+                out = [{"type": "Feature", "geometry": None, "properties": {
+                    "gid": gid, "gj": json.dumps(g) if g else map_data.CLIP_ERR if meets else ""}} for gid, g, meets in rows]
+                if mode == "badjson":
+                    out[0]["properties"]["gj"] = "not json"
+                if mode == "drop":
+                    out.pop()
             else:   # a computed geometry column: OGR keeps it a geometry only if the first row's value is one
                 geo = bool(rows) and rows[0][1] is not None
-                out = [{"type": "Feature", "properties": {"gid": gid}, "geometry": g if geo else None} for gid, g in rows]
+                out = [{"type": "Feature", "properties": {"gid": gid}, "geometry": g if geo else None} for gid, g, _ in rows]
             dst.write_text("".join(json.dumps(x) + "\n" for x in out), encoding="utf-8")
         return run
 
-    def clip(rings, others, valid_ok, layer="cfl"):
+    def clip(rings, others, valid_ok, layer="cfl", mode=None, fs=None):
         tmp = Path(_tf.mkdtemp())
         src = tmp / "cfl.raw"
-        src.write_text("".join(json.dumps(f) + "\n" for f in feats), encoding="utf-8")
-        saved, map_data.run = map_data.run, fake(valid_ok, rings)
+        src.write_text("".join(json.dumps(f) + "\n" for f in fs or feats), encoding="utf-8")
+        saved, map_data.run = map_data.run, fake(valid_ok, rings, mode)
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
                 f, n_in, n_out = map_data.clip(layer, src, tmp, rings, others)
         finally:
             map_data.run = saved
-        names = [json.loads(x)["properties"]["name"] for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        got[:] = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        names = [x["properties"]["name"] for x in got]
         return names, buf.getvalue(), sorted(p.name for p in tmp.iterdir())
 
     calls.clear()
@@ -3549,6 +3557,17 @@ def _check_cf_dup(jr, mr, nbj, nbm):
     nc, lc, _ = clip(mr, nbm, "still", "closed")
     check(nc == ["JMOST", "MMOST"] and "2 closed feature(s) couldn't be clipped; tiled whole" in lc,
           f"map_data.clip: a closed area GEOS can't clip is kept whole: {nc}")
+    nb_, lb_, _ = clip(jr, nbj, True, mode="badjson")
+    check(nb_ == ["IN", "JMOST", "MMOST"] and "couldn't clip the cfl layer" in lb_ and "tiling it unclipped" in lb_,
+          f"map_data.clip: a clipped shape that isn't JSON tiles the layer unclipped (land kept, warned) (CF-DUP2): {nb_}")
+    nd_, ld_, _ = clip(jr, nbj, True, mode="drop")
+    check(nd_ == ["IN", "JMOST", "MMOST"] and "didn't return every shape" in ld_ and "tiling it unclipped" in ld_,
+          f"map_data.clip: an output missing a shape tiles the layer unclipped (completeness check, CF-DUP2): {nd_}")
+    sq = lambda x, y, d: [[x, y], [x + d, y], [x + d, y + d], [x, y + d], [x, y]]
+    holed = [[sq(J[0], J[1], .02), sq(J[0] + .005, J[1] + .005, .005)], [sq(J[0] + .03, J[1], .01)]]
+    nh, lh, _ = clip(jr, nbj, True, fs=[map_data.feature("cfl", {"name": "HOLE"}, {"type": "MultiPolygon", "coordinates": holed})])
+    check(nh == ["HOLE"] and "couldn't" not in lh and got[0]["geometry"] == {"type": "MultiPolygon", "coordinates": holed},
+          f"map_data.clip: a MultiPolygon with a hole comes back from the GeoJSON text with its hole (CF-DUP2): {nh}")
 
 
 def _site2(monroe=True, key="K1", jackson_names=True):
