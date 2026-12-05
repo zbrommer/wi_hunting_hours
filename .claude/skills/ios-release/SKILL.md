@@ -30,6 +30,8 @@ The workflow:
 2. Generates the Xcode project (`app/ios_patch.py`, `app/add_sound.rb`, `app/add_widget.rb`).
 3. Signs and uploads the build.
 
+Don't dispatch `widget-preview.yml` while an `ios.yml` run is still pending: they share the `ios-mac` concurrency group, and GitHub keeps only one pending run per group, so the newer one cancels the waiting build.
+
 Apple then takes about 10–30 minutes to process it before it shows in TestFlight.
 
 ## 2. Release notes
