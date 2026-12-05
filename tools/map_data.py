@@ -1707,18 +1707,21 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
 
 # ---------- I/O (CI) ----------
 
-GET_TRIES = 6                 # MAP-UNBLOCK: a county failed on one URLError (Burnett); waits 5, 15, 45, 120, 120 s
+GET_TRIES = 5                 # MAP-UNBLOCK: a county failed on one URLError (Burnett); waits 5, 15, 45, 120 s (~3 min)
 GET_WAIT = (5, 3, 120)        # first wait, factor, cap (seconds), plus up to 20% jitter
 _sleep = time.sleep           # check.py swaps it out
 
 
 def transient(e):
-    """A download error worth retrying: network / DNS / timeout / reset, a cut-off body, or HTTP 408, 429, 5xx. A 4xx
-    (a dead link) fails at once, so a real source failure isn't slowed down."""
+    """A download error worth retrying: network / DNS / timeout / reset, a cut-off body, or HTTP 408, 425, 429, 5xx. A
+    4xx (a dead link) or a bad certificate fails at once, so a real source failure isn't slowed down."""
+    import http.client, socket, ssl
     if isinstance(e, urllib.error.HTTPError):
         return e.code in (408, 425, 429) or e.code >= 500
-    import http.client
-    return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError))
+    if isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None), ssl.SSLCertVerificationError):
+        return False
+    return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, socket.timeout, socket.gaierror,
+                          http.client.HTTPException))
 
 
 def get(url, tries=None):
@@ -2257,10 +2260,12 @@ RANK = {"ok": 0, "names-withheld": 1, "restored": 2, "restored-no-names": 3, "no
 PARTIAL = "partial"
 
 
-def overall(statuses):
-    """Pure: the run's map_status from its counties' (the worst; "partial" when the worst is none but a county has data)."""
+def overall(statuses, sure=True):
+    """Pure: the run's map_status from its counties' (the worst; "partial" when the worst is none but a county has data).
+    sure=False: some county is none only because its last good copy couldn't be read (it may be live): the run stays
+    "none", so nothing is published and S3 keeps that county's live files (a partial publish would delete them)."""
     worst = max(statuses, key=RANK.get)
-    return PARTIAL if worst == "none" and any(s != "none" for s in statuses) else worst
+    return PARTIAL if worst == "none" and sure and any(s != "none" for s in statuses) else worst
 
 
 def last_good(url, fetch=None):
@@ -2699,6 +2704,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     gerr = lst["err"]
     a.names_list_err = bool(gerr)
     key, m_live, entries = lst["key"] or None, False, []
+    unsure = 0   # failed counties whose "none" isn't proven (live manifest unreadable, or the restore itself failed)
     shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
     for r in results:
         cfg = r["cfg"]
@@ -2720,7 +2726,9 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
                     m_live = None
             try:
                 e, st = restore_county(m_live, a.last_good, out, cfg, key if pub and lst["read"] and not gerr else "")
+                unsure += st == "none" and m_live is None
             except Exception as e2:
+                unsure += 1
                 print(f"::warning::map data: {label}couldn't restore its last good map data ({where(e2)}); no map data for it")
                 for k in FILE_KEYS:
                     for p in out.glob(f"{k}-{fips}*"):
@@ -2799,8 +2807,9 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
-    st = overall([e["status"] for e in entries])
+    st = overall([e["status"] for e in entries], sure=not unsure)
     if st == PARTIAL:
+        emit_var("partial_worst", max((e["status"] for e in entries if e["status"] != "none"), key=RANK.get))
         print(f"::warning::map data: {counties(sum(e['status'] == 'none' for e in entries))} failed with no last good "
               f"copy (status none, no map data there); the other counties publish")
     return st
