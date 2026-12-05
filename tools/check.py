@@ -4763,6 +4763,194 @@ const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
 timed(check_mbc1_client)
 
 
+def low_view_reads(cos, lon, lat, zoom, w=390, h=844):
+    """SW-Z read model of one phone view (w x h css px, 512 px vector tiles at floor(zoom), as MapLibre asks): range reads
+    and files with county routing (one header read per county file in view, one tile read per county file meeting each
+    land tile, the first county's base tile) and with the low-zoom archives (2 header reads, one read per tile per kind)."""
+    import math
+    z, ws = math.floor(zoom), 512 * 2 ** zoom
+    cx = (lon + 180) / 360 * ws
+    cy = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * ws
+    sc = 2 ** z / ws
+    tiles = [(x, y) for x in range(math.floor((cx - w / 2) * sc), math.floor((cx + w / 2) * sc) + 1)
+             for y in range(math.floor((cy - h / 2) * sc), math.floor((cy + h / 2) * sc) + 1)]
+    n = 2 ** z
+
+    def box(x, y):
+        la = lambda v: math.degrees(math.atan(math.sinh(math.pi * (1 - 2 * v / n))))
+        return (x / n * 360 - 180, la(y + 1), (x + 1) / n * 360 - 180, la(y))
+    meets = lambda a, b: a[0] <= b[2] and b[0] <= a[2] and a[1] <= b[3] and b[1] <= a[3]
+    files, reads = set(), 0
+    for x, y in tiles:
+        hit = [c for c in cos if meets(c["bbox"], box(x, y))]
+        files |= {"o" + c["fips"] for c in hit}
+        reads += len(hit)
+        if hit:
+            files.add("b" + hit[0]["fips"])
+            reads += 1
+    return {"tiles": len(tiles), "before_files": len(files), "before": len(files) + reads,
+            "after_files": 2, "after": 2 + 2 * len(tiles)}
+
+
+def check_sw_lowzoom():
+    """SW-Z: the statewide low-zoom archives (build_low in the assemble job's finish(), manifest top-level "low") and the
+    page's router using them below z10 while streaming; county files from z10 up, for saved counties and after a failed
+    low read. Python: the PMTiles writer / reader, the merge, the land-only rule, guard / last_good / S3 rules and a read
+    model of the QA phone views. Node (CI): the router."""
+    import contextlib, inspect, io
+    md, pfe = map_data, map_data._pfe
+
+    def layer(name, feats, keys, vals):
+        b = pfe(1, 2, name.encode())
+        for fid, tags in feats:
+            f = pfe(1, 0, fid) + pfe(2, 2, b"".join(map_data._venc(t) for t in tags)) + pfe(3, 0, 3) \
+                + pfe(4, 2, b"".join(map_data._venc(t) for t in (9, 50, 34)))
+            b += pfe(2, 2, f)
+        for k in keys:
+            b += pfe(3, 2, k.encode())
+        for v in vals:
+            b += pfe(4, 2, pfe(1, 2, v.encode()))
+        return b + pfe(5, 0, 4096) + pfe(15, 0, 2)
+    tile = lambda *ls: b"".join(pfe(3, 2, l) for l in ls)
+    T = md.pm_tileid
+    z7 = T(7, 32, 46)
+    bA, bB = tile(layer("earth", [(1, [])], [], [])), tile(layer("earth", [(2, [])], [], []))
+    oA = tile(layer("dnr", [(5, [0, 0])], ["name"], ["Sandhill WA"]), layer("parcel", [(9, [0, 0])], ["pid"], ["053A"]))
+    oB = tile(layer("dnr", [(6, [0, 0, 1, 1])], ["name", "ease"], ["Meadow Valley", "1111"]), layer("mfl", [(7, [0, 0])], ["access"], ["O"]))
+    pz = tile(layer("parcel", [(9, [0, 0])], ["pid"], ["053A"]))
+    bounds = [-91.2, 43.7, -90.2, 44.7]
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td)
+        (out / "base-053.pmtiles").write_bytes(md.pm_bytes({T(0, 0, 0): bA, z7: bA, T(12, 1000, 1500): bA}, 0, 12, bounds, "a"))
+        (out / "base-081.pmtiles").write_bytes(md.pm_bytes({T(0, 0, 0): bB, z7: bB, T(9, 260, 370): bB}, 0, 9, bounds, "b"))
+        (out / "overlays-053.pmtiles").write_bytes(md.pm_bytes({z7: oA, T(10, 520, 740): pz}, 7, 10, bounds, "c"))
+        (out / "overlays-081.pmtiles").write_bytes(md.pm_bytes({z7: oB}, 7, 9, bounds, "d"))
+        with open(out / "base-053.pmtiles", "rb") as f:
+            head = f.read(127)
+            check(md.pm_tile(f, head, 12, 1000, 1500) == bA and md.pm_tile(f, head, 7, 32, 46) == bA
+                  and md.pm_tile(f, head, 5, 0, 0) is None, "map_data.pm_bytes: a file the existing PMTiles reader (pm_tile) reads back")
+        base, ov = md.low_tiles([out / "base-053.pmtiles", out / "base-081.pmtiles"],
+                                [out / "overlays-053.pmtiles", out / "overlays-081.pmtiles"])
+        check(set(base) == {T(0, 0, 0), z7, T(9, 260, 370)} and base[z7] == bA and base[T(9, 260, 370)] == bB,
+              "map_data.low_tiles: base tiles z0-9 only, the first county's tile wins (Protomaps tiles are the same in every extract)")
+        k7 = md.mvt_layer_keys(ov.get(z7, b""))
+        check(set(ov) == {z7} and k7 == {"dnr": {"name", "ease"}, "mfl": {"access"}}
+              and len([1 for f, w, v in md._pbf(ov[z7]) if f == 3 for g, _, _ in md._pbf(v) if g == 2]) == 3,
+              f"map_data.low_tiles: land tiles z7-9 merged across counties (features of both), never a parcel layer or z10+; got {k7}")
+        check(md.low_ok(ov) and not md.low_ok({z7: oA}) and not md.low_ok({T(10, 520, 740): oB})
+              and not md.low_ok({z7: tile(layer("dnr", [(1, [0, 0])], ["pid"], ["053A"]))}),
+              "map_data.low_ok: refuses a parcel layer, a parcel ID key or a tile above z9")
+        ents = [{"fips": "053", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles", "bbox": bounds},
+                {"fips": "081", "status": "restored", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles", "bbox": bounds},
+                {"fips": "025", "status": "none", "bbox": bounds}]
+        with contextlib.redirect_stdout(io.StringIO()) as so:
+            low = md.build_low(out, ents)
+        lows = sorted(p.name for p in out.glob("low-*"))
+        check(low and low["max"] == 9 and lows == sorted([low["base"], low["overlays"]]) and all(md.FILE_RE.fullmatch(n) for n in lows)
+              and "053" not in so.getvalue() and "Jackson" not in so.getvalue(),
+              f"map_data.build_low: low-base / low-ov files named by their sha256, the manifest's low entry, a counts-only log; got {low} {lows}")
+        with open(out / low["overlays"], "rb") as f:
+            head = f.read(127)
+            check(md.pm_tile(f, head, 7, 32, 46) == ov[z7] and head[100:102] == bytes([7, 9]),
+                  "map_data.build_low: the land archive reads back z7-9 with pm_tile")
+        with contextlib.redirect_stdout(io.StringIO()):
+            check(md.build_low(out, ents) == low, "map_data.build_low: deterministic (same tiles, same file names)")
+        ok_m = {"low": low, "files": {low["base"]: {}, low["overlays"]: {}, "base-053.pmtiles": {}}}
+        check(md.low_entry_ok(ok_m) and md.low_entry_ok({"low": None, "files": {}}) and md.low_entry_ok({"files": {}})
+              and not md.low_entry_ok({"low": None, "files": {low["base"]: {}}})
+              and not md.low_entry_ok({"low": {**low, "max": 10}, "files": ok_m["files"]})
+              and not md.low_entry_ok({"low": {**low, "x": 1}, "files": ok_m["files"]})
+              and not md.low_entry_ok({"low": {**low, "base": "names-053-0123456789ab.json"}, "files": ok_m["files"]}),
+              "map_data.low_entry_ok: low is null, or exactly {base, overlays, max <= 9} naming the listed low-* files")
+        # guard(): a listed low entry passes, an unlisted low file or an entry that doesn't match its files is refused.
+        (out / "base-081.pmtiles").unlink()
+        (out / "overlays-081.pmtiles").unlink()
+        fl = {p.name: {"bytes": p.stat().st_size, "sha256": "0" * 64} for p in out.iterdir()}
+        (out / "ids-053.json").write_text('["053A"]')
+        fl["ids-053.json"] = {"bytes": 8, "sha256": "0" * 64}
+        c = {"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
+             "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None, "bbox": bounds}
+        man = {"version": 2, "built": "x", "base": None, "overlays": None, "own": None, "low": low, "counties": [c], "files": fl}
+        md.write_json(out / "manifest.json", man)
+        def guarded(m):
+            md.write_json(out / "manifest.json", m)
+            try:
+                md.guard(out, names_ok=False)
+                return True
+            except md.Fail:
+                return False
+        check(guarded(man) and not guarded({**man, "low": None}) and not guarded({**man, "low": {**low, "max": "9"}}),
+              "map_data.guard: low-zoom files only as the manifest's low entry")
+        raw = json.dumps(man).encode()
+        check(md.last_good("x/", fetch=lambda u: (raw,))[0]["low"] == low
+              and _fails(lambda: md.last_good("x/", fetch=lambda u: (json.dumps({**man, "low": None}).encode(),))),
+              "map_data.last_good: accepts a manifest with low-zoom archives (restore() republishes them), refuses one that disagrees")
+    import mapdata_s3 as ms
+    check("immutable" in ms.rule_for("low-base-0123456789ab.pmtiles")[1] and "immutable" in ms.rule_for("low-ov-0123456789ab.pmtiles")[1]
+          and not ms.named("low-ov-0123456789ab.pmtiles")
+          and ms.scrub_manifest({"low": {"base": "low-base-0123456789ab.pmtiles"}, "counties": [],
+                                 "files": {"low-base-0123456789ab.pmtiles": {}}})[0]["files"] == {"low-base-0123456789ab.pmtiles": {}},
+          "mapdata_s3: low-zoom archives are content-hashed (immutable), not owner data, kept by the names-off scrub")
+    fin = inspect.getsource(md.finish)
+    check("low = build_low(out, entries)" in fin and "no low-zoom archive this run" in fin and '"low": low' in fin
+          and fin.index("build_low(out, entries)") < fin.index("guard(out"),
+          "map_data.finish: builds the low-zoom archives from out's county files before the manifest; a failure is a warning only")
+    # Read model of the QA views (gate3-72: z7.5 at 44.75 N 89.9 W took 198 range reads over 69 county files).
+    cos = [dict(v, fips=k) for k, v in md.load_counties()[0].items()]
+    m75, m9 = low_view_reads(cos, -89.9, 44.75, 7.5), low_view_reads(cos, -89.9, 44.75, 9.0)
+    print(f"SW-Z read model (390x844 phone, all 72 counties): z7.5 {m75['before']} reads / {m75['before_files']} files -> "
+          f"{m75['after']} / 2; z9 {m9['before']} / {m9['before_files']} -> {m9['after']} / 2")
+    check(m75["after"] * 5 <= m75["before"] and m9["after"] < m9["before"] and m75["after"] <= 12,
+          f"SW-Z: the low-zoom archives cut a z7.5 phone view's range reads at least 5x; got {m75} {m9}")
+    # The page.
+    check("let LOWBAD=false;" in mp_src and "l.max<PZ" in mp_src and "lo=k!=='own'&&RANGE&&!LOWBAD?lowOf(MAN):null" in mp_src
+          and "if(lo&&z<=lo.max)try{" in mp_src and "LOWBAD=true}" in mp_src,
+          "map page: base / land tiles up to low.max (< PZ, so never parcels) from the low-zoom archives while streaming; "
+          "county files otherwise, and after a failed low read")
+    if not node:
+        return
+    a, b = mp_src.index("let MAN=null,DB=null"), mp_src.index("function retile(")
+    js = ("let map=null;const PZ=10;const DATA='https://x.test/map/data/';\n" + mp_src[a:b] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const L=n=>new Uint8Array([26,3,10,1,97+n]);   // a tile with one empty layer named a / b / c ...
+let asked=[],fail=false;
+globalThis.pmtiles={PMTiles:class{constructor(u){this.u=u}async getZxy(z){asked.push(this.u.split('?')[0].split('/').pop()+'@'+z);if(fail&&/low-/.test(this.u))throw new Error('net');return {data:(/low-/.test(this.u)?L(0):L(1)).buffer}}}};
+MAN={fresh:true,low:{base:'low-base-aaaaaaaaaaaa.pmtiles',overlays:'low-ov-bbbbbbbbbbbb.pmtiles',max:9},
+  files:{'low-base-aaaaaaaaaaaa.pmtiles':{sha256:'a'.repeat(64)},'low-ov-bbbbbbbbbbbb.pmtiles':{sha256:'b'.repeat(64)},
+    b1:{sha256:'c'.repeat(64)},o1:{sha256:'d'.repeat(64)},b2:{sha256:'e'.repeat(64)},o2:{sha256:'f'.repeat(64)}},
+  counties:[{fips:'053',bbox:[-92,43,-89,46],base:'b1',overlays:'o1'},{fips:'081',bbox:[-92,43,-89,46],base:'b2',overlays:'o2'}]};
+const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
+const get=async(k,z)=>{const [x,y]=xy(z,44.5,-90.5);return (await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=1`})).data};
+(async()=>{RANGE=true;
+  asked=[];await get('ov',7);await get('base',9);t('low below z10: one read each, no county file',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@7,low-base-aaaaaaaaaaaa.pmtiles@9');
+  asked=[];await get('ov',10);t('county files from z10',asked.join()==='o1@10,o2@10');
+  asked=[];await get('own',8);t('own never from low',!asked.some(a=>/low-/.test(a)));
+  const keep=MAN.low;MAN.low={...keep,max:10};asked=[];await get('ov',10);t('low.max >= PZ refused (parcels only from county files)',asked.join()==='o1@10,o2@10');
+  MAN.low=keep;RANGE=false;PACKS.set('o1',new pmtiles.PMTiles('o1'));asked=[];await get('ov',8);t('no streaming: saved county files',asked.join()==='o1@8');PACKS.clear();
+  RANGE=true;fail=true;asked=[];const d=await get('ov',8);t('failed low read: county files, then no more low reads',asked.join()==='low-ov-bbbbbbbbbbbb.pmtiles@8,o1@8,o2@8'&&d.length>0&&LOWBAD);
+  asked=[];await get('base',8);t('LOWBAD sticks',asked.join()==='b1@8');
+  LOWBAD=false;fail=false;MAN.low=null;asked=[];await get('ov',8);t('no low entry: county files',asked.join()==='o1@8,o2@8');
+  console.log(JSON.stringify(r));
+})().catch(e=>console.log(JSON.stringify(['threw '+e+' '+e.stack])));""")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "swz.js"
+        f.write_text(js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
+              f"map page: SW-Z low-zoom router tests failed: {rr.stdout.strip()[:500]} {rr.stderr.strip()[:300]}")
+
+
+def _fails(fn):
+    try:
+        fn()
+        return False
+    except Exception:
+        return True
+
+
+timed(check_sw_lowzoom)
+
+
 def check_mapdata_s3():
     """H4 + mbC1b: map-data.yml's assemble job publishes the full map data (every county) to S3 through
     tools/mapdata_s3.py, and the county jobs move their fragments through the private build/runs/ prefix; pages.yml job

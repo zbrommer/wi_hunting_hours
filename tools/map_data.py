@@ -17,6 +17,8 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
   own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
                              merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
+  low-base-<hash>.pmtiles    statewide low-zoom archives (SW-Z, build_low): base z0-9 + land layers z7-9 joined from
+  low-ov-<hash>.pmtiles      every county file, no parcel / owner layers; manifest "low" (null if they couldn't be built)
   manifest.json              version 2: file names, sizes, sha256, and per county fips, name, bbox, status, files, as-of dates
 Counties (card mbC1): data/map-counties.json lists them; each is built on its own (build_all / build_county) and fails on its
 own (its last good files are kept), and owner names are published only for counties in its "names" list (NAMES_COUNTIES)
@@ -52,7 +54,8 @@ BBOX_PAD = (0.039, 0.027)   # ~3 km in degrees of lon / lat at Wisconsin's latit
 
 # The deployed site: the last good map data is fetched back from here after a source failure (public files anyway).
 LIVE = "https://wishootinghours.com/map/data/"
-FILE_RE = re.compile(r"(base|overlays|own)-\d{3}\.pmtiles|ids-\d{3}\.json|names-\d{3}-[0-9a-f]{12}\.json")
+FILE_RE = re.compile(r"(base|overlays|own)-\d{3}\.pmtiles|ids-\d{3}\.json|names-\d{3}-[0-9a-f]{12}\.json"
+                     r"|low-(base|ov)-[0-9a-f]{12}\.pmtiles")   # low-*: the statewide low-zoom archives (SW-Z, build_low)
 SIMULATE = ("", "source", "privacy")   # workflow_dispatch dry runs (pages.yml input simulate_map_failure)
 
 V12_LINKS = "https://www.sco.wisc.edu/parcels/data-county/links_v1200.csv"   # next release: links_v1300.csv
@@ -1218,6 +1221,311 @@ def pm_tile(f, head, z, x, y, dirs=None):
             continue
         return unz(read(tdo + e[3], e[2]), tcomp) if tid < e[0] + e[1] else None
     return None
+
+
+# Low-zoom statewide archives (card SW-Z, QA Dec 5: a z7.5 phone view took 15.5 s and 198 range reads over 69 county
+# files). The assemble job's finish() joins every county's base tiles z0-LOW_MAX (Protomaps tiles are whole planet tiles,
+# the same in every county's extract: the first county wins, like the page) and land overlay tiles LAND_ZOOMS[0]-LOW_MAX
+# (merged across county lines by merge_mvt, the page's mergeMVT; only the DNR / land layers in LOW_OV_LAYERS, never
+# parcel / own / ownpt, which start at z10 anyway) into low-base-<hash>.pmtiles + low-ov-<hash>.pmtiles, listed as the
+# manifest's top-level "low" {base, overlays, max}. The page reads them below z(max + 1) while range streaming works;
+# county files from z10 up, for saved counties, and whenever a low read fails. No owner data, no removal list: built
+# from the published county files only. Any failure: no low archives this run (a warning), the page reads county files
+# at every zoom as before.
+LOW_MAX = 9
+LOW_OV_LAYERS = frozenset(x[0] for x in LAYERS)
+LOW_RE = re.compile(r"low-(base|ov)-[0-9a-f]{12}\.pmtiles")
+LOW_ROOT_MAX = 16384 - 127   # the root directory must sit in the first 16 KB (the PMTiles client's first read)
+
+
+def pm_tiles_upto(path, tid_end):
+    """{tile id: decompressed tile bytes} of every tile of a PMTiles v3 vector file with tile id < tid_end (all zooms
+    below z when tid_end = pm_tileid(z, 0, 0)). Raises ValueError on anything that isn't PMTiles v3 MVT."""
+    res = {}
+    with open(path, "rb") as f:
+        head = f.read(127)
+        if len(head) < 127 or head[:7] != b"PMTiles" or head[7] != 3 or head[99] != 1:
+            raise ValueError("not a PMTiles v3 vector file")
+        rdo, rdl, _, _, ldo, _, tdo = struct.unpack("<7Q", head[8:64])
+        icomp, tcomp = head[97], head[98]
+        if icomp not in (1, 2) or tcomp not in (1, 2):
+            raise ValueError("unsupported PMTiles compression")
+
+        def read(off, ln, comp):
+            f.seek(off)
+            b = f.read(ln)
+            if len(b) != ln:
+                raise ValueError("truncated PMTiles file")
+            return gzip.decompress(b) if comp == 2 else b
+
+        def walk(off, ln, depth):
+            if depth > 4:
+                raise ValueError("PMTiles directories nested too deep")
+            for tid, rl, length, o in _pm_dir(read(off, ln, icomp)):
+                if tid >= tid_end:
+                    break
+                if rl == 0:
+                    walk(ldo + o, length, depth + 1)
+                    continue
+                data = read(tdo + o, length, tcomp)
+                for t in range(tid, min(tid + rl, tid_end)):
+                    res[t] = data
+        walk(rdo, rdl, 0)
+    return res
+
+
+def _venc(n):
+    out = bytearray()
+    while n > 127:
+        out.append((n & 127) | 128)
+        n >>= 7
+    out.append(n)
+    return bytes(out)
+
+
+def _pbf(b):
+    """Pure: the protobuf fields of b as [(field, wire type, value)]: an int for varints, bytes otherwise."""
+    out, i, n = [], 0, len(b)
+    while i < n:
+        k, i = _uvar(b, i)
+        f, w = k >> 3, k & 7
+        if w == 0:
+            v, i = _uvar(b, i)
+        elif w == 2:
+            ln, i = _uvar(b, i)
+            v, i = bytes(b[i:i + ln]), i + ln
+        elif w in (1, 5):
+            ln = 8 if w == 1 else 4
+            v, i = bytes(b[i:i + ln]), i + ln
+        else:
+            raise ValueError("bad protobuf wire type")
+        if i > n:
+            raise ValueError("truncated protobuf")
+        out.append((f, w, v))
+    return out
+
+
+def _pfe(f, w, v):
+    return _venc(f * 8 + w) + (_venc(v) if w == 0 else (_venc(len(v)) + v if w == 2 else v))
+
+
+def _layer_name(layer):
+    return next((v.decode("utf-8") for f, w, v in _pbf(layer) if f == 1 and w == 2), "")
+
+
+def _merge_layer(name, layers):
+    """Pure: one MVT layer from several with the same name (the page's mergeLayer): features appended, their tags
+    renumbered into the merged key / value tables; extent / version from the first."""
+    keys, ki, vals, vi, feats, rest = [], {}, [], {}, [], None
+    for x in layers:
+        fs, km, vm = _pbf(x), [], []
+        for f, w, v in fs:
+            if f == 3:
+                if v not in ki:
+                    ki[v] = len(keys)
+                    keys.append(v)
+                km.append(ki[v])
+            elif f == 4:
+                if v not in vi:
+                    vi[v] = len(vals)
+                    vals.append(v)
+                vm.append(vi[v])
+        if rest is None:
+            rest = [q for q in fs if q[0] > 4]
+        for f, w, v in fs:
+            if f != 2:
+                continue
+            o = bytearray()
+            for g, gw, z in _pbf(v):
+                if g == 2 and gw == 2:
+                    tags, j, t = [], 0, []
+                    while j < len(z):
+                        n, j = _uvar(z, j)
+                        t.append(n)
+                    for idx, n in enumerate(t):
+                        m_ = vm if idx % 2 else km
+                        tags.append(m_[n] if n < len(m_) else 0)
+                    o += _pfe(2, 2, b"".join(_venc(n) for n in tags))
+                else:
+                    o += _pfe(g, gw, z)
+            feats.append(bytes(o))
+    b = bytearray(_pfe(1, 2, name.encode("utf-8")))
+    for ft in feats:
+        b += _pfe(2, 2, ft)
+    for k in keys:
+        b += _pfe(3, 2, k)
+    for v in vals:
+        b += _pfe(4, 2, v)
+    for f, w, v in rest or []:
+        b += _pfe(f, w, v)
+    return bytes(b)
+
+
+def merge_mvt(tiles, keep=None):
+    """Pure: one vector tile from several (the page's mergeMVT): same-named layers joined, a layer only one tile has
+    copied byte for byte. keep: the only layer names kept (others dropped)."""
+    by = {}
+    for t in tiles:
+        for f, w, v in _pbf(t):
+            if f == 3 and w == 2:
+                n = _layer_name(v)
+                if keep is None or n in keep:
+                    by.setdefault(n, []).append(v)
+    return b"".join(_pfe(3, 2, ls[0] if len(ls) == 1 else _merge_layer(n, ls)) for n, ls in by.items())
+
+
+def mvt_layer_keys(tile):
+    """Pure: {layer name: set of property keys} of a vector tile."""
+    out = {}
+    for f, w, v in _pbf(tile):
+        if f == 3 and w == 2:
+            fs = _pbf(v)
+            n = next((x[2].decode("utf-8") for x in fs if x[0] == 1), "")
+            out.setdefault(n, set()).update(x[2].decode("utf-8") for x in fs if x[0] == 3)
+    return out
+
+
+def pm_zxy(tid):
+    """Pure: z/x/y of a PMTiles v3 tile id (the inverse of pm_tileid)."""
+    z = 0
+    while tid >= (4 ** (z + 1) - 1) // 3:
+        z += 1
+    d, n = tid - (4 ** z - 1) // 3, 2 ** z
+    x = y = 0
+    s = 1
+    while s < n:
+        rx = 1 & (d // 2)
+        ry = 1 & (d ^ rx)
+        if ry == 0:
+            if rx == 1:
+                x, y = s - 1 - x, s - 1 - y
+            x, y = y, x
+        x += s * rx
+        y += s * ry
+        d //= 4
+        s *= 2
+    return z, x, y
+
+
+def pm_bytes(tiles, minz, maxz, bounds, name):
+    """Pure: a PMTiles v3 file (MVT, gzip tiles and directories, one root directory, clustered) of {tile id: raw tile}.
+    Deterministic (gzip mtime 0), so its sha256 names it. Raises ValueError when the root directory doesn't fit in the
+    first 16 KB."""
+    ids = sorted(tiles)
+    if not ids:
+        raise ValueError("no tiles")
+    blobs, ents, off = [], [], 0
+    for t in ids:
+        g = gzip.compress(tiles[t], mtime=0)
+        ents.append((t, len(g), off))
+        blobs.append(g)
+        off += len(g)
+    d, last = bytearray(_venc(len(ents))), 0
+    for t, _, _ in ents:
+        d += _venc(t - last)
+        last = t
+    d += b"".join(_venc(1) for _ in ents)
+    d += b"".join(_venc(ln) for _, ln, _ in ents)
+    for k, (_, ln, o) in enumerate(ents):
+        d += _venc(0 if k and o == ents[k - 1][2] + ents[k - 1][1] else o + 1)
+    root = gzip.compress(bytes(d), mtime=0)
+    if len(root) > LOW_ROOT_MAX:
+        raise ValueError("low-zoom archive: the root directory is too big")
+    meta = gzip.compress(json.dumps({"name": name, "attribution": "Protomaps © OpenStreetMap; Wisconsin DNR"},
+                                    sort_keys=True).encode("utf-8"), mtime=0)
+    rdo = 127
+    mo = rdo + len(root)
+    tdo = mo + len(meta)
+    e7 = [round(v * 1e7) for v in bounds]
+    head = (b"PMTiles\x03" + struct.pack("<8Q", rdo, len(root), mo, len(meta), tdo, 0, tdo, off)
+            + struct.pack("<3Q", len(ids), len(ids), len(ids)) + bytes([1, 2, 2, 1, minz, maxz])
+            + struct.pack("<4i", *e7) + bytes([minz]) + struct.pack("<2i", (e7[0] + e7[2]) // 2, (e7[1] + e7[3]) // 2))
+    assert len(head) == 127
+    return head + root + meta + b"".join(blobs)
+
+
+def low_tiles(base_files, ov_files, maxz=LOW_MAX):
+    """Pure but for reading the given county files: ({tile id: base tile}, {tile id: merged land tile}) for z0-maxz /
+    LAND_ZOOMS[0]-maxz. base: the first file (in the order given) with the tile. Overlays: every file's tile merged,
+    only LOW_OV_LAYERS kept; a tile left with no layer is dropped."""
+    end, start = pm_tileid(maxz + 1, 0, 0), pm_tileid(LAND_ZOOMS[0], 0, 0)
+    base, ov = {}, {}
+    for p in base_files:
+        for t, b in pm_tiles_upto(p, end).items():
+            base.setdefault(t, b)
+    for p in ov_files:
+        for t, b in pm_tiles_upto(p, end).items():
+            if t >= start:
+                ov.setdefault(t, []).append(b)
+    merged = {}
+    for t, ls in ov.items():
+        m = merge_mvt(ls, LOW_OV_LAYERS)
+        if m:
+            merged[t] = m
+    return base, merged
+
+
+def low_ok(ov):
+    """Pure: may this set of low-zoom land tiles be published? Only LOW_OV_LAYERS layers, no parcel ID / owner keys, no
+    tile above LOW_MAX."""
+    end = pm_tileid(LOW_MAX + 1, 0, 0)
+    for t, b in ov.items():
+        if t >= end:
+            return False
+        for n, ks in mvt_layer_keys(b).items():
+            if n not in LOW_OV_LAYERS or ks & {"pid", "p", "o", "c", "f", "g", "name1", "owner"}:
+                return False
+    return True
+
+
+def build_low(out, entries):
+    """Writes low-base-<hash>.pmtiles + low-ov-<hash>.pmtiles into out from the county files the manifest entries list
+    (counties with data) and returns the manifest's "low" entry, or None (no county with data). Raises on any problem
+    (finish() then publishes no low archives)."""
+    cs = sorted((e for e in entries if e.get("status") != "none" and e.get("base") and e.get("overlays")),
+                key=lambda e: e["fips"])
+    if not cs:
+        return None
+    base, ov = low_tiles([out / e["base"] for e in cs], [out / e["overlays"] for e in cs])
+    if not base or not ov or not low_ok(ov):
+        raise ValueError("low-zoom archive: no tiles, or a layer that isn't land data")
+    bb = [e["bbox"] for e in cs]
+    bounds = [min(b[0] for b in bb), min(b[1] for b in bb), max(b[2] for b in bb), max(b[3] for b in bb)]
+    low = {}
+    for k, tiles, minz, nm in (("base", base, 0, "base"), ("overlays", ov, LAND_ZOOMS[0], "ov")):
+        b = pm_bytes(tiles, minz, LOW_MAX, bounds, f"WI Shooting Hours low-zoom {nm}")
+        if pm_tiles_upto_bytes(b) != tiles:
+            raise ValueError("low-zoom archive: read-back differs")
+        low[k] = f"low-{nm}-{hashlib.sha256(b).hexdigest()[:12]}.pmtiles"
+        (out / low[k]).write_bytes(b)
+    low["max"] = LOW_MAX
+    print(f"low-zoom archive: {len(base)} base tiles z0-{LOW_MAX}, {len(ov)} land tiles z{LAND_ZOOMS[0]}-{LOW_MAX} "
+          f"from {counties(len(cs))}")
+    return low
+
+
+def pm_tiles_upto_bytes(b, tid_end=None):
+    """pm_tiles_upto on bytes in memory (build_low's read-back check)."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "x.pmtiles"
+        p.write_bytes(b)
+        return pm_tiles_upto(p, tid_end if tid_end is not None else pm_tileid(LOW_MAX + 1, 0, 0))
+
+
+def low_entry_ok(m):
+    """Pure: is the manifest's top-level "low" absent / null, or exactly {base, overlays, max} naming listed low-zoom
+    files (LOW_RE) with max LAND_ZOOMS[0]..9? And is every low-* file it lists named by it?"""
+    lo, files = m.get("low"), m.get("files") or {}
+    lows = {n for n in files if n.startswith("low-")}
+    if lo is None:
+        return not lows
+    return isinstance(lo, dict) and set(lo) == {"base", "overlays", "max"} and isinstance(lo["max"], int) \
+        and not isinstance(lo["max"], bool) and LAND_ZOOMS[0] <= lo["max"] <= LOW_MAX \
+        and isinstance(lo["base"], str) and isinstance(lo["overlays"], str) \
+        and re.fullmatch(r"low-base-[0-9a-f]{12}\.pmtiles", lo["base"]) is not None \
+        and re.fullmatch(r"low-ov-[0-9a-f]{12}\.pmtiles", lo["overlays"]) is not None \
+        and lows == {lo["base"], lo["overlays"]}
 
 
 def _pb(b):
@@ -2533,6 +2841,10 @@ def last_good(url, fetch=None):
         if not c.get("base") or not c.get("overlays"):
             raise Fail("last good map data: a county has no base or overlays file")
         used |= {c.get(k) for k in FILE_KEYS if c.get(k)}
+    if not low_entry_ok(m):
+        raise Fail("last good map data: a malformed low-zoom archive entry")
+    if m.get("low"):
+        used |= {m["low"]["base"], m["low"]["overlays"]}
     for name, meta in files.items():
         if not FILE_RE.fullmatch(name) or not isinstance(meta, dict) or not isinstance(meta.get("bytes"), int) \
                 or not re.fullmatch(r"[0-9a-f]{64}", str(meta.get("sha256"))):
@@ -2687,6 +2999,8 @@ def guard(out, names_ok, names_fips=None):
         raise Fail("dist/map/data has unexpected files")
     if ids_named(m):
         raise Fail("dist/map/data has a names index (every ids file must list every parcel)")
+    if not low_entry_ok(m):
+        raise Fail("dist/map/data's low-zoom archive entry doesn't match its files")
     # Every ids file is its own county's all-parcels index, and every county's ids entry is a listed file (no orphans).
     ref = [c["ids"] for c in m.get("counties") or [] if isinstance(c, dict) and c.get("ids")]
     if sorted(ref) != sorted(n for n in m["files"] if n.startswith("ids-")) \
@@ -3051,12 +3365,23 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private); the rest of the map data is fresh and the hours site still deploys.")
+    # SW-Z: the statewide low-zoom archives from the county files now in out (fresh and restored alike). Never stops the
+    # run: without them the page reads county files at every zoom, as before.
+    for p in out.glob("low-*"):
+        p.unlink()
+    try:
+        low = build_low(out, entries)
+    except Exception as e:
+        for p in out.glob("low-*"):
+            p.unlink()
+        low = None
+        print(f"::warning::map data: no low-zoom archive this run ({where(e)}); the map reads county files at every zoom")
     files = {}
     for p in sorted(out.iterdir()):
         b = p.read_bytes()
         files[p.name] = {"bytes": len(b), "sha256": hashlib.sha256(b).hexdigest()}
     manifest = {"version": 2, "built": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                "base": None, "overlays": None, "own": None, "counties": entries, "files": files}
+                "base": None, "overlays": None, "own": None, "low": low, "counties": entries, "files": files}
     write_json(out / "manifest.json", manifest)
     guard(out, names_ok=names_live and not gerr, names_fips=names_fips)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
