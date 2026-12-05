@@ -3589,18 +3589,22 @@ def check_mbc1_counties():
              "061": "Kewaunee", "071": "Manitowoc", "117": "Sheboygan", "009": "Brown", "045": "Green", "105": "Rock",
              "127": "Walworth", "131": "Washington", "089": "Ozaukee", "101": "Racine", "133": "Waukesha",
              "087": "Outagamie"}
+    # NM1 (statewide-fast N1): names for the 28 Northern counties + Kenosha, only through the names API (needs NA7bc).
+    NM1 = ["003", "005", "007", "013", "017", "019", "029", "031", "033", "035", "037", "041", "067", "069", "073", "075",
+           "078", "083", "085", "093", "095", "099", "107", "109", "113", "115", "119", "129", "059"]
     # LAST3 (owner: whole state): Menominee (tribal land, TL1) and Calumet / Winnebago (Fox Cities prefixes, CROSS_PREFIX).
     last3 = {"078": "Menominee", "015": "Calumet", "139": "Winnebago"}
     check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2 | south | last3 and len(cos) == 72,
           f"data/map-counties.json: all 72 counties (7 pilot + Northern batch 1 + North rest + South + LAST3) with their "
           f"FIPS codes: {sorted(cos)}")
     check(bl == list(pilot) + list(north1) + list(north2) + list(south) + list(last3)
-          and nl == ["053", "081", "079", "025", "125", "051"],
+          and nl == ["053", "081", "079", "025", "125", "051"] + NM1,
           "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 + North rest "
           "+ South + LAST3 (tiles only), "
           "one matrix job each; names for "
-          "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
-          "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
+          "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026) + names batch NM1 (the 28 "
+          "Northern counties and Kenosha, owner O5; API only, after NA7bc): a county joins names after its names dry run "
+          "(county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
