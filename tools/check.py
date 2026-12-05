@@ -2719,6 +2719,35 @@ check(not _vg_priv and _vg_water == _vgrid and 0 < len(_vg_half) < len(_vgrid)
       and sum(len(v) for v in _vpriv.values()) == len(_vctr) + 1 and not _vwater,
       f"map_data.public_grid (PL2v): holes with a private parcel keep PUB_GRID_MIN_M (no point), lake / road placeholders "
       f"don't count as land: {len(_vg_priv)} {len(_vg_water)} {len(_vg_half)} of {len(_vgrid)}")
+# PR #59 review: an L-shaped private inholding whose box center lies on the public land around it (in the notch) still
+# counts as land (a point inside the parcel: its pole), so no grid point comes within PUB_GRID_MIN_M of it; other
+# placeholders (053UNIDENTIFIED: a normal parcel to the page) count as land too, only water / right-of-way ones don't.
+_lx0, _ly0 = -89.5, 46.0
+_lout = [[_lx0, _ly0], [_lx0 + 0.1, _ly0], [_lx0 + 0.1, _ly0 + 0.07], [_lx0, _ly0 + 0.07], [_lx0, _ly0]]
+_lkx = 111320 * math.cos(math.radians(46.035))
+
+
+def _lshape(ox, oy):
+    cx, cy = _lx0 + 0.05 + ox, _ly0 + 0.035 + oy
+    return [[cx, cy], [cx + 0.012, cy], [cx + 0.012, cy + 0.003], [cx + 0.003, cy + 0.003], [cx + 0.003, cy + 0.009],
+            [cx, cy + 0.009], [cx, cy]]
+
+
+_lbad = []
+for _li in range(40):
+    _L = _lshape(_li * 0.0003, _li * 0.00021)
+    _bc = ((min(q[0] for q in _L) + max(q[0] for q in _L)) / 2, (min(q[1] for q in _L) + max(q[1] for q in _L)) / 2)
+    for _pid in ("053123456789", "053UNIDENTIFIED"):
+        _lland = map_data.land_points([(_pid, None)], [{"type": "Polygon", "coordinates": [_L]}])
+        _lpts = map_data.public_grid([[[_lout, list(reversed(_L))]]], [], _lland)
+        _lm = [[[x * _lkx, y * _ky] for x, y in _L]]
+        _near = [p for p, _ in _lpts if -map_data._sdist(p[0] * _lkx, p[1] * _ky, _lm) < map_data.PUB_GRID_MIN_M - 1]
+        if _near or map_data._open_hole(list(reversed(_L)), _lland) or map_data._in_ring(*_bc, _L):
+            _lbad.append((_li, _pid[3:6], len(_near)))
+check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDED ROW") and not map_data.open_pid("053UNIDENTIFIED")
+      and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
+      f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
+      f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
 check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land)" in _mdsrc,
       "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
