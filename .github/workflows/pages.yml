@@ -68,10 +68,12 @@ jobs:
           build=true
           why=""
           if [ "$GITHUB_EVENT_NAME" != "push" ]; then why="$GITHUB_EVENT_NAME run: always builds"; fi
-          # (1) Owner-name files on S3 that the variables say must go (the public manifest; words only in the log).
-          # Exact-case "true" on purpose: stricter than map-data.yml's checks, so an odd value only builds more.
-          if [ -z "$why" ] && { [ "$NAMES_LIVE" != "true" ] || [ "$NAMES_API_CLIENT" != "true" ]; }; then
-            left=$(curl -fsS --max-time 20 -H "Cache-Control: no-cache" "https://wishootinghours.com/map/data/manifest.json" \
+          # (1) Owner-name files on S3 that the variables say must go, or a names index (an ids file that isn't every
+          # parcel: next to the V12 roll it gives the removals; NA7af, whatever the variables say) (the public manifest;
+          # words only in the log). Exact-case "true" on purpose: stricter than map-data.yml's checks, so an odd value
+          # only builds more.
+          if [ -z "$why" ]; then
+            left=$(curl -fsS --max-time 20 --retry 2 -H "Cache-Control: no-cache" "https://wishootinghours.com/map/data/manifest.json" \
                    | python3 -c '
           import json, os, sys
           m = json.load(sys.stdin)
@@ -80,9 +82,11 @@ jobs:
               sys.exit(1)   # valid JSON but not a map manifest: unreadable, builds
           off, api = os.environ.get("NAMES_LIVE") != "true", os.environ.get("NAMES_API_CLIENT") != "true"
           cs = m.get("counties") or []
-          named = bool(m.get("names") or m.get("own")) or any(
-              c.get("names") or c.get("own") or c.get("ids_kind", "named" if c.get("ids") else "all") != "all" for c in cs)
-          if off and named:
+          index = any(c.get("ids_kind", "named" if c.get("ids") else "all") != "all" for c in [m] + cs)   # v1: top level
+          named = bool(m.get("names") or m.get("own")) or index or any(c.get("names") or c.get("own") for c in cs)
+          if index:
+              print("a names index (not every parcel) still on the live map")
+          elif off and named:
               print("owner-name files still on the live map while NAMES_LIVE is off")
           elif (off or api) and (m.get("names_api") or any(c.get("names_api") for c in cs)):
               print("the names_api switch is still on the live map")

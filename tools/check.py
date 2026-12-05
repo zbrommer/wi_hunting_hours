@@ -2451,6 +2451,47 @@ try:
               f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
         check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
 
+    # PL1f: the names dry run and the live build in one county job union public land once (pub_cache): the live build
+    # reuses the dry run's public shapes (same file, same output), and a failed / timed-out union isn't run again.
+    def _pub_count(fail=None, dry=True):
+        """(public union runs, dry-run result, live shapes, live points, live log, say lines) with a shared cache."""
+        calls = []
+
+        def fake(cmd, quiet=False, timeout=None):
+            if "own-in-pub" in cmd[-1]:
+                calls.append(1)
+                if fail:
+                    raise map_data.Fail(fail)
+            _box_run(cmd)
+        cache, said, out, dres = {}, [], io.StringIO(), None
+        saved, map_data.run = map_data.run, fake
+        lt = Path(_tf.mkdtemp())
+        try:
+            with contextlib.redirect_stdout(out):
+                if dry:
+                    dres = map_data.names_dry_run(list(_orows), "JACKSON", _osupp, None, _opf, _otmp, fips="053",
+                                                  pub_cache=cache)
+                sh, pt, line = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, lt, fips="053", say=said.append,
+                                                  pub_cache=cache)
+            return len(calls), dres, sh.read_text(encoding="utf-8"), pt.read_text(encoding="utf-8"), line, said
+        finally:
+            map_data.run = saved
+            shutil.rmtree(lt, ignore_errors=True)
+    _pref, _pc = _pub_count(dry=False), _pub_count()
+    check(_pref[0] == 1 and _pc[0] == 1 and _pc[1] == "pass" and _pc[2:] == _pref[2:] and not _pc[5]
+          and "public parcels merged by land class" in _pc[4],
+          f"map_data.ownership (PL1f): dry run + live build run the public union once, the live output unchanged: "
+          f"{_pc[0]} runs, {_pc[1]}, {_pc[4][:120]}")
+    _pc = _pub_count("ogr2ogr timed out after 1200 s")
+    check(_pc[0] == 1 and _pc[1] == "pass" and len(_pc[5]) == 1 and "public land not merged" in _pc[5][0]
+          and "timed out" in _pc[5][0] and "5 public parcels left unmerged this build" in _pc[4],
+          f"map_data.ownership (PL1f): a public union that failed in the dry run isn't retried by the live build (one "
+          f"time limit, not two), which still warns and counts it: {_pc[0]} runs, {_pc[5]}, {_pc[4][:160]}")
+    check("pub_cache = {}" in _bsrc
+          and re.search(r"names_dry_run\(rows, county, supp, a\.read_err, parcel, work, label, dry_errs, lines, fips,\s+pub_cache\)", _bsrc)
+          and re.search(r"fips, say, pub_cache\)", _bsrc),
+          "map_data.build_county (PL1f): the dry run and the live ownership build share one pub_cache")
+
     # PL2 review: the label grid is isolated like the public union. A public_grid error (or too many points) skips that
     # group's grid only, with one warning and the removal-free count gridfail; a bad point is dropped by grid_ok (counted);
     # owner shapes, owner labels and pole labels still ship; an unexpected error still fails the layer (tax lines).
@@ -2500,7 +2541,7 @@ try:
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'))}")
 
 
-    def _grid_bad(shapes, poles):
+    def _grid_bad(shapes, poles, land=None):
         good = _real_grid(shapes, poles)
         n = map_data.on_grid(good[0][0])
         return good + [(good[0][0], good[0][1]), (map_data.grid_node(n[0] + 1, n[1]), 9), (map_data.grid_node(-400, -400), 0),
@@ -2549,11 +2590,13 @@ _sm = [[[x * _kx, y * _ky] for x, y in r] for r in _strip]
 _step = min(map_data.PUB_GRID_DLON * _kx, map_data.PUB_GRID_DLAT * _ky)
 check(len(_gs) == 2 and 200 <= len(_grid) <= 300 and all(map_data.on_grid(p) for p, _ in _grid)
       and all(map_data.grid_level(*map_data.on_grid(p)) == g for p, g in _grid) and len({tuple(p) for p, _ in _grid}) == len(_grid)
-      and all(map_data._sdist(x, y, _bm) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _gxy)
+      and all(map_data._sdist(x, y, _bm[:1]) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _gxy)
+      and all(map_data._sdist(x, y, _bm[1:]) <= -(map_data.PUB_GRID_HOLE_M - 1) for x, y in _gxy)
       and all(map_data._sdist(x, y, _sm) < 0 for x, y in _gxy)
       and all(math.hypot(x - a * _kx, y - b * _ky) >= map_data.PUB_GRID_POLE * _step for x, y in _gxy for a, b in _gpole)
       and 400 < _step < 600,
-      f"map_data.public_grid: ~500 m lattice nodes only deep inside the block (>= PUB_GRID_MIN_M from its edges and its hole), "
+      f"map_data.public_grid: ~500 m lattice nodes only deep inside the block (>= PUB_GRID_MIN_M from its outer edge, "
+      f">= PUB_GRID_HOLE_M from its hole, never in it), "
       f"none on the 300 m strip (its pole label only), none next to a pole, each once with its level: {len(_grid)} points, "
       f"step {_step:.0f} m")
 # Coverage: a portrait phone view (390 x 700 px) wholly inside a big public block's deep part always holds a label (a grid
@@ -2606,8 +2649,78 @@ _skx = 111320 * math.cos(math.radians((min(p[1] for p in _star[0]) + max(p[1] fo
 _sm = [[[x * _skx, y * _ky] for x, y in r] for r in _star]
 _swant = {tuple(map_data.grid_node(i, j)) for i in range(math.ceil(-90.95 / map_data.PUB_GRID_DLON), math.floor(-90.45 / map_data.PUB_GRID_DLON) + 1)
           for j in range(math.ceil(44.1 / map_data.PUB_GRID_DLAT), math.floor(44.5 / map_data.PUB_GRID_DLAT) + 1)
-          if map_data._sdist(map_data.grid_node(i, j)[0] * _skx, map_data.grid_node(i, j)[1] * _ky, _sm) >= map_data.PUB_GRID_MIN_M}
+          if map_data._sdist(map_data.grid_node(i, j)[0] * _skx, map_data.grid_node(i, j)[1] * _ky, _sm[:1]) >= map_data.PUB_GRID_MIN_M
+          and map_data._sdist(map_data.grid_node(i, j)[0] * _skx, map_data.grid_node(i, j)[1] * _ky, _sm[1:]) <= -map_data.PUB_GRID_HOLE_M}
 check(_sgot == _swant and len(_sgot) > 300, f"map_data.public_grid: the bucketed search matches brute force: {len(_sgot)} vs {len(_swant)}")
+# PL2v (QA PL2 O2, Vilas lake country): lakes are holes in the merged state land. A 3 x 3.5 km state block whose every
+# deep lattice node has a 250 m lake 120 m east (or west) of it, plus one lake right on a node: with 200 m from every edge (the old
+# rule) no grid point at all; with PUB_GRID_HOLE_M from holes each of those nodes gets one, none in a lake (on the water),
+# all >= PUB_GRID_HOLE_M from every lake and >= PUB_GRID_MIN_M from the outer edge, and grid_ok keeps every one.
+check(map_data.PUB_GRID_MIN_M / 4 < map_data.PUB_GRID_HOLE_M < map_data.PUB_GRID_MIN_M,
+      "map_data.PUB_GRID_HOLE_M (PL2v): between grid_ok's PUB_GRID_MIN_M / 4 check and PUB_GRID_MIN_M")
+_vkx = 111320 * math.cos(math.radians(46.0 + 3500 / _ky / 2))
+_vw, _vs = -89.71, 46.0
+_vout = [[_vw, _vs], [_vw + 3000 / _vkx, _vs], [_vw + 3000 / _vkx, _vs + 3500 / _ky], [_vw, _vs + 3500 / _ky], [_vw, _vs]]
+_vom = [[[x * _vkx, y * _ky] for x, y in _vout]]
+_vnodes = [(i, j) for i in range(math.ceil(_vw / map_data.PUB_GRID_DLON), math.floor((_vw + 3000 / _vkx) / map_data.PUB_GRID_DLON) + 1)
+           for j in range(math.ceil(_vs / map_data.PUB_GRID_DLAT), math.floor((_vs + 3500 / _ky) / map_data.PUB_GRID_DLAT) + 1)
+           if map_data._sdist(map_data.grid_node(i, j)[0] * _vkx, map_data.grid_node(i, j)[1] * _ky, _vom) >= map_data.PUB_GRID_MIN_M + 1]
+
+
+def _lake(cx, cy, w=250):
+    """A w x w m square ring (clockwise, like a hole) with its center cx, cy in lon / lat."""
+    a, b = w / 2 / _vkx, w / 2 / _ky
+    return [[cx - a, cy - b], [cx - a, cy + b], [cx + a, cy + b], [cx + a, cy - b], [cx - a, cy - b]]
+
+
+_vwet = _vnodes[len(_vnodes) // 2]   # this node is in a lake
+_veast = _vw + 3000 / _vkx   # each lake on the side of its node away from the nearer outer edge (holes stay inside)
+_vholes = [_lake(*map_data.grid_node(*_vwet))] + [
+    _lake(map_data.grid_node(i, j)[0] + (1 if (_veast - map_data.grid_node(i, j)[0]) * _vkx > 450 else -1) * (120 + 125) / _vkx,
+          map_data.grid_node(i, j)[1]) for i, j in _vnodes if (i, j) != _vwet]
+_vpoly = [_vout] + _vholes
+_vpm = [[[x * _vkx, y * _ky] for x, y in r] for r in _vpoly]
+_saved_hole = map_data.PUB_GRID_HOLE_M
+map_data.PUB_GRID_HOLE_M = map_data.PUB_GRID_MIN_M
+try:
+    _vold = map_data.public_grid([[_vpoly]], [])
+finally:
+    map_data.PUB_GRID_HOLE_M = _saved_hole
+_vgrid = map_data.public_grid([[_vpoly]], [])
+_vxy = [(p[0] * _vkx, p[1] * _ky) for p, _ in _vgrid]
+check(len(_vnodes) >= 20 and not _vold and len(_vgrid) == len(_vnodes) - 1
+      and tuple(map_data.grid_node(*_vwet)) not in {tuple(p) for p, _ in _vgrid}
+      and all(map_data._sdist(x, y, [h]) <= -(map_data.PUB_GRID_HOLE_M - 1) for x, y in _vxy for h in _vpm[1:])
+      and all(map_data._sdist(x, y, _vpm[:1]) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _vxy)
+      and all(map_data._sdist(x, y, _vpm) > 0 for x, y in _vxy)
+      and len(map_data.grid_ok([[_vpoly]], _vgrid)) == len(_vgrid),
+      f"map_data.public_grid (PL2v): lake holes need only PUB_GRID_HOLE_M, never a point on the water: {len(_vnodes)} deep "
+      f"nodes, old rule {len(_vold)}, now {len(_vgrid)}")
+# A hole holding a land parcel (a private inholding) keeps the full PUB_GRID_MIN_M; a lake or road placeholder parcel
+# (FIPS + letters) doesn't count as land. Land = land_points() of the parcel features, by their box centers.
+
+
+def _vsq(cx, cy, w=60):
+    a_, b_ = w / 2 / _vkx, w / 2 / _ky
+    return {"type": "Polygon", "coordinates": [[[cx - a_, cy - b_], [cx + a_, cy - b_], [cx + a_, cy + b_], [cx - a_, cy + b_],
+                                                [cx - a_, cy - b_]]]}
+
+
+_vctr = [((min(q[0] for q in h) + max(q[0] for q in h)) / 2, (min(q[1] for q in h) + max(q[1] for q in h)) / 2) for h in _vholes]
+_vpriv = map_data.land_points([(f"125P{k}", None) for k in range(len(_vctr))] + [("", None)],
+                              [_vsq(*c) for c in _vctr] + [_vsq(*_vctr[0])])
+_vwater = map_data.land_points([("125LAKE", None), ("125DEEDED ROW", None)] * (len(_vctr) // 2 + 1),
+                               [_vsq(*c) for c in _vctr])
+_vin = map_data.land_points([(f"125P{k}", None) for k in range(len(_vctr) // 2)], [_vsq(*c) for c in _vctr[:len(_vctr) // 2]])
+_vg_priv = map_data.public_grid([[_vpoly]], [], _vpriv)
+_vg_water = map_data.public_grid([[_vpoly]], [], _vwater)
+_vg_half = map_data.public_grid([[_vpoly]], [], _vin)
+check(not _vg_priv and _vg_water == _vgrid and 0 < len(_vg_half) < len(_vgrid)
+      and sum(len(v) for v in _vpriv.values()) == len(_vctr) + 1 and not _vwater,
+      f"map_data.public_grid (PL2v): holes with a private parcel keep PUB_GRID_MIN_M (no point), lake / road placeholders "
+      f"don't count as land: {len(_vg_priv)} {len(_vg_water)} {len(_vg_half)} of {len(_vgrid)}")
+check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land)" in _mdsrc,
+      "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
 # Published only with names: a live build has own-053.pmtiles in the manifest; names off / withheld -> none.
 _b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K1"))
 check("own-053.pmtiles" in _b[1] and _b[2]["counties"][0].get("own") == "own-053.pmtiles",
@@ -3887,14 +4000,28 @@ def check_na7a():
                     ({"fips": "053", "ids": None}, False), ({"fips": "053", "status": "none"}, False)):
         check(map_data.ids_named({"counties": [c]}) is want, f"map_data.ids_named (NA7a): {c} -> {want}")
     # Hardening (PR #54 review): an index below the county's minimum, empty or not a list of IDs is unusable.
-    check(IDS_MIN_REAL == {f: p_[3] for f, p_ in map_data.PARCEL_PROBES.items()} and set(IDS_MIN_REAL) >= {"053", "081"},
-          "map_data.IDS_MIN (NA7a): one minimum per built county, from PARCEL_PROBES")
+    # NA7af: the minimum is county-sized: the larger of the probe minimum and IDS_PER_KM2 x the outline's km2.
+    _cos = map_data.load_counties()[0]
+    _km2 = {f: map_data.county_km2(map_data.county_rings(c["name"])) for f, c in _cos.items()}
+    check(set(IDS_MIN_REAL) == set(_cos) | set(map_data.PARCEL_PROBES) and set(map_data.load_counties()[1]) <= set(IDS_MIN_REAL)
+          and all(IDS_MIN_REAL[f] == max(map_data.PARCEL_PROBES[f][3] if f in map_data.PARCEL_PROBES else 1,
+                                         int(map_data.IDS_PER_KM2 * _km2[f])) for f in _cos)
+          and 'raise Fail(f"the county-sized ids minimums' in _mdsrc
+          and map_data.IDS_PER_KM2 >= 0.5 and 2400 < _km2["053"] < 2750 and 550 < _km2["079"] < 700,
+          f"map_data.IDS_MIN (NA7a/NA7af): one county-sized minimum per listed county (probe minimum or "
+          f"IDS_PER_KM2 x km2, whichever is larger): {IDS_MIN_REAL}")
+    check(all(IDS_MIN_REAL[f] > map_data.PARCEL_PROBES[f][3] for f in ("051", "125", "053")),
+          "map_data.IDS_MIN (NA7af): big counties with a low probe minimum (Iron, Vilas, Jackson) get a county-sized floor")
+    check(map_data.IDS_MIN_ERR == "" and all(IDS_MIN_REAL.get(f, 0) >= p_[3] for f, p_ in map_data.PARCEL_PROBES.items()),
+          f"map_data.IDS_MIN (NA7af): worked out at import (no fallback: {map_data.IDS_MIN_ERR!r}), never below a probe minimum")
+    _jm = IDS_MIN_REAL["053"]
     saved = map_data.IDS_MIN
     map_data.IDS_MIN = IDS_MIN_REAL
     try:
-        for fips, ids, want in (("053", [], False), ("053", None, False), ("053", [f"053{i}" for i in range(199)], False),
-                                ("053", [f"053{i}" for i in range(200)], True), ("053", ["x", 3] * 150, False),
-                                ("053", [""] * 300, False), ("999", ["999A"], True), ("999", [], False)):
+        for fips, ids, want in (("053", [], False), ("053", None, False), ("053", [f"053{i}" for i in range(_jm - 1)], False),
+                                ("053", [f"053{i}" for i in range(250)], False),   # passes the old probe-only minimum (200)
+                                ("053", [f"053{i}" for i in range(_jm)], True), ("053", ["x", 3] * _jm, False),
+                                ("053", [""] * (_jm + 5), False), ("999", ["999A"], True), ("999", [], False)):
             check(map_data.ids_ok(fips, ids) is want, f"map_data.ids_ok (NA7a): {fips} {len(ids or [])} IDs -> {want}")
     finally:
         map_data.IDS_MIN = saved
@@ -4877,7 +5004,7 @@ def check_e48_map_paths():
             if runs != "fail":   # "id sha" lines get a created_at of an hour ago
                 runs = "\n".join(ln if len(ln.split()) > 2 else f"{ln} {ago(1 / 24)}" for ln in runs.splitlines())
             r = run_bash(bash, stub + f'cd "{repo.as_posix()}"\n' + script,
-                         {**clean_env, "NAMES_LIVE": "true", "NAMES_API_CLIENT": "true", "MANIFEST": "",
+                         {**clean_env, "NAMES_LIVE": "true", "NAMES_API_CLIENT": "true", "MANIFEST": clean_m,
                           "GITHUB_EVENT_NAME": event, "GITHUB_SHA": after, "RUNS": runs, "OKRUNS": ok, "ISSUE": issue,
                           "GITHUB_RUN_ID": "100", "GITHUB_REPOSITORY": "o/r",
                           "GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summ), **env})
@@ -4904,12 +5031,23 @@ def check_e48_map_paths():
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=named_m), "true"),
                  ("names off, old-style names index still live",
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=oldids_m), "true"),
-                 ("names off, manifest unreadable", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false"), "true"),
+                 ("names off, manifest unreadable", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=""), "true"),
+                 # NA7af: a names index (ids not of every parcel) builds whatever the variables say; so does an
+                 # unreadable manifest, now read on every push.
+                 ("names live, a names index still live",
+                  dict(event=P, after=c1, runs=f"9 {c0}", MANIFEST=man(ids="i", ids_kind="named", names="n.json", own="o.pmtiles")), "true"),
+                 ("names live, old-style (kind-less) index still live", dict(event=P, after=c1, runs=f"9 {c0}", MANIFEST=oldids_m), "true"),
+                 ("names live, an unknown ids kind", dict(event=P, after=c1, runs=f"9 {c0}", MANIFEST=man(ids="i", ids_kind="some")), "true"),
+                 ("names live, v1 manifest with a kind-less index", dict(event=P, after=c1, runs=f"9 {c0}",
+                                                                       MANIFEST='{"version": 1, "base": "b", "ids": "i"}'), "true"),
+                 ("names live, manifest unreadable", dict(event=P, after=c1, runs=f"9 {c0}", MANIFEST=""), "true"),
+                 ("names live, names files with an all-parcels index", dict(event=P, after=c1, runs=f"9 {c0}",
+                  MANIFEST=man(ids="i", ids_kind="all", names="n.json", own="o.pmtiles")), "false"),
                  ("names off, map clean", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=clean_m), "false"),
                  ("API client off, names_api still live",
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=api_m), "true"),
                  ("API client off, names files allowed",
-                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=named_m), "false"),
+                  dict(event=P, after=c1, runs=f"9 {c0}", NAMES_API_CLIENT="", MANIFEST=man(ids="i", ids_kind="all", names="n.json", own="o.pmtiles")), "false"),
                  # Review fixes (PR #51): a run without "map data ok" (restored, names-withheld, no-proof, a drill) is
                  # never the base; a base older than 6 days builds; JSON that isn't a manifest is unreadable.
                  ("restored / withheld run (no 'map data ok') isn't the base",

@@ -132,7 +132,12 @@ PARCEL_PROBES = {
 PARCEL_PROBE = PARCEL_PROBES["053"]
 # NA7a: a county's all-parcels ids file (the removals Lambda's index) must hold at least this many IDs, else the county
 # counts as failed and keeps its last good copy (an empty or near-empty index makes the Lambda reject real requests).
-# The check tile's minimum is a floor: the whole county has far more parcels than one town-center tile.
+# The check tile's minimum is a floor: the whole county has far more parcels than one town-center tile. NA7af: the minimum
+# also scales with the county: IDS_PER_KM2 IDs per km2 of its outline (ids_minimums(), set below load_counties), so a
+# county without a probe, or a big county whose probe minimum is low (Iron's 60), can't publish a fragment of an index.
+# Wisconsin's sparsest counties have several parcels per km2; check the floor against the V12 count of a county with
+# mostly tribal trust land (Menominee) when it's added.
+IDS_PER_KM2 = 1.0
 IDS_MIN = {f: p[3] for f, p in PARCEL_PROBES.items()}
 
 # AUXCLASS (V12 schema): first match in this order wins when a parcel lists several codes.
@@ -282,7 +287,8 @@ def verify_names(b, rows, county, supp):
             "dup_hidden": len({k for k in dups if k not in agree and any(by_id[k])})}
 
 
-def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None, lines=None, fips=None):
+def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None, lines=None, fips=None,
+                  pub_cache=None):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
     the output folder, so it can't be published. With the parcel tile file (parcel) and a scratch folder
@@ -291,8 +297,8 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
     hit it (the per-county count would tell which county a removal is in; build_all prints the total), and a removal-list
     failure (ListFail) isn't printed here but added to errs, which build_all prints once after every county. With lines
     (several counties) the PASS results go into lines as numbers ({"k": "dry" / "own-dry", ...}), and finish() prints
-    only their totals: a county's own names / Private / ownership counts would place removals in it (mbC1b-2). Returns
-    pass or fail."""
+    only their totals: a county's own names / Private / ownership counts would place removals in it (mbC1b-2). pub_cache:
+    the public union is kept there for the live build that follows (PL1f, ownership()). Returns pass or fail."""
     try:
         if read_err:
             raise Fail(read_err)
@@ -306,7 +312,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
             nums = {}
             try:
                 _, _, line = build_own(parcel, names, rows, county, supp, d, nums=nums, fips=fips,
-                                       say=lines.append if lines is not None else print)
+                                       say=lines.append if lines is not None else print, pub_cache=pub_cache)
             except Exception as e:
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
@@ -360,8 +366,12 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 # Public land label grid (card PL2, QA PL1 O1: a merged county forest got one label at its pole, so at z14-15 inside it no
 # owner label was in view). Besides its poles, a public merge group gets label points on a lattice fixed to the map: nodes
 # (i x PUB_GRID_DLON, j x PUB_GRID_DLAT) (~500 m apart at 44-47 N; a phone at z15 shows ~660 m across) that lie inside one
-# of its shapes and at least PUB_GRID_MIN_M from every edge (deep inside, so they never crowd private owner labels along
-# its border), and not within PUB_GRID_POLE of the steps of a pole. Each carries g = how coarse a lattice it's also on
+# of its shapes and at least PUB_GRID_MIN_M from its outer edge (deep inside, so they never crowd private owner labels
+# along its border) and PUB_GRID_HOLE_M from its open holes (PL2v, QA O2: in Vilas lake country the lakes are holes in the
+# state land, and 200 m from every lake left whole z14-15 views without a label; a point is never in a hole, so never on
+# the water). A hole holding a land parcel (a private inholding: any parcel but a placeholder ID like a lake or a road,
+# by its box center, land_points) keeps PUB_GRID_MIN_M, so a public label never crowds a private owner's parcel.
+# Not within PUB_GRID_POLE of the steps of a pole. Each carries g = how coarse a lattice it's also on
 # (0: 500 m, 1: every 2nd node = 1 km, 2: 2 km); the page shows only g >= floor(14.5 - zoom) (zoom in half steps, from
 # 12.5), so labels stay ~145-290 px apart (a 390 px phone always has a column in view) and the choice never depends on
 # the view (no jumps while panning). Public groups only:
@@ -369,6 +379,8 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
 PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 200
+PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's PUB_GRID_MIN_M / 4 check
+PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
 PUB_GRID_POLE = 0.6        # x the lattice step: no grid node this close to one of the group's pole labels
 PUB_GRID_CAND = 60000      # lattice nodes looked at per polygon; past it only every 2nd (4th, ...) node is (g >= 1, ...)
 PUB_GRID_MAX = 40000       # grid points per public group at most (~10,000 km2, over twice Wisconsin's biggest county)
@@ -495,7 +507,7 @@ def parcel_list(path):
     return out
 
 
-def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stats=None, say=print):
+def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stats=None, say=print, pub_cache=None):
     """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
     DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is (a
     parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
@@ -508,7 +520,9 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
     gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). fips: the built county (public
     groups, PL1); stats (a dict) gets publoose = public parcels left unmerged because their union failed; say: where that
-    warning goes (build_county's, so county logs read alike). Returns
+    warning goes (build_county's, so county logs read alike). pub_cache (a dict, PL1f): the public union's result (or its
+    failure) for this parcel file and public grouping is kept there and reused by a later call with the same ones (the
+    names dry run and the live build in one county job union public land once; it doesn't depend on names). Returns
     (shapes file, points file, parcel features with a shape, ownership shapes, label points)."""
     geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
     if len(geoms) != sum(len(ix) for _, ix in groups):
@@ -552,14 +566,34 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     # a county, the biggest unions) in their own run, so if GDAL can't union them only they stay unmerged and unlabelled.
     union({gid: ix for gid, (m, ix) in enumerate(groups) if m is True and len(ix) > 1}, "")
     pub = {gid: ix for gid, (m, ix) in enumerate(groups) if m == "public" and len(ix) > 1}
+    # PL1f: public groups are keyed by tax-roll class and county only (never names or the removal list), so the same
+    # parcel file gives the same public union; reuse it (gid numbers differ between calls, the member lists don't).
+    st_ = parcel.stat()
+    sig = (str(parcel), st_.st_size, st_.st_mtime_ns, fips, tuple(sorted(tuple(ix) for ix in pub.values())))
+    hit = pub_cache.get(sig) if pub_cache is not None else None
     try:
-        union(pub, "-pub", PUB_UNION_SECS)
+        if hit is None:
+            before = set(merged)
+            union(pub, "-pub", PUB_UNION_SECS)
+            if pub_cache is not None:
+                pub_cache.clear()   # one entry: the dry run's result is only for the live build right after it
+                pub_cache[sig] = ("ok", {tuple(pub[g]): merged[g] for g in set(merged) - before})
+        elif hit[0] == "ok":
+            merged.update({g: hit[1][tuple(ix)] for g, ix in pub.items() if tuple(ix) in hit[1]})
+        else:
+            raise Fail(hit[1])
     except (Fail, OSError, ValueError) as e:   # GDAL failed / timed out, or bad output; anything else fails the layer
         loose = set(pub)
+        for g in pub:
+            merged.pop(g, None)
+        if pub_cache is not None and hit is None and isinstance(e, Fail):   # GDAL's answer (a timeout too) would repeat;
+            pub_cache.clear()                                                 # a disk / temp file error may not
+            pub_cache[sig] = ("fail", where(e))
         say(f"::warning::ownership: public land not merged this build ({where(e)}); its tax parcels are drawn as they are")
     if stats is not None:
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
+    land = None   # land_points(), built at the first public group's grid (PL2v)
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
             # A parcel with no ID (never merged, so alone in its group) gets a negative number: the page's parcel-line
@@ -587,7 +621,9 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     # the pole labels still ship), and every point is checked before it's written (grid_ok); a bad one is
                     # dropped and counted, so a grid bug can't cost the whole ownership layer at verify_own_file.
                     try:
-                        cand = public_grid(polys, [s[1] for s in spots])
+                        if land is None:
+                            land = land_points(parcels, geoms)
+                        cand = public_grid(polys, [s[1] for s in spots], land)
                         if len(cand) > PUB_GRID_MAX:
                             raise ValueError("too many grid points")
                         ok = grid_ok(polys, cand)
@@ -716,18 +752,21 @@ def on_grid(pt):
     return (i, j) if grid_node(i, j) == [pt[0], pt[1]] else None
 
 
-def _deep_nodes(poly, nodes, rad):
-    """Pure: the nodes (x, y) inside poly (even-odd over its rings, same plane units) and at least rad from every edge.
+def _deep_nodes(poly, nodes, rad, ring_rad=None):
+    """Pure: the nodes (x, y) inside poly (even-odd over its rings, same plane units) and at least rad from every edge
+    (ring_rad: one distance per ring, each at most rad, PL2v: an open hole's edges need less).
     Edges are bucketed in rad-sized cells (distance: the cells of points every rad/2 along the edge, so a long diagonal
     edge costs its length, not its box; any edge point within rad of a node is within 1.25 rad of one of them, so 5 x 5
     cells around the node cover it) and rad-high rows (the ray cast), so big merged shapes stay fast."""
     cells, rows = {}, {}
-    edges = []
-    for ring in poly:
+    edges, lim = [], []
+    for n_ring, ring in enumerate(poly):
+        r_e = rad if ring_rad is None else min(rad, ring_rad[n_ring])
         for a, b in zip(ring, ring[1:]):
             e = (a[0], a[1], b[0], b[1])
             k = len(edges)
             edges.append(e)
+            lim.append(r_e * r_e)
             y0, y1 = sorted((e[1], e[3]))
             for cy in range(math.floor(y0 / rad), math.floor(y1 / rad) + 1):
                 rows.setdefault(cy, []).append(k)
@@ -751,7 +790,7 @@ def _deep_nodes(poly, nodes, rad):
                     ax, ay, bx, by = edges[k]
                     dx, dy = bx - ax, by - ay
                     t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy))) if dx or dy else 0.0
-                    if (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 < rad * rad:
+                    if (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2 < lim[k]:
                         near = True
                         break
                 if near:
@@ -763,10 +802,49 @@ def _deep_nodes(poly, nodes, rad):
     return out
 
 
-def public_grid(shapes, poles):
+def land_points(parcels, geoms):
+    """Pure (PL2v): an index {cell: [(lon, lat), ...]} of the box centers of every land parcel: any parcel feature whose ID
+    isn't a placeholder (lakes, roads, ...: FIPS + letters), no-ID parcels included. public_grid keeps the full distance
+    from a hole holding one (a private inholding), so only open holes (water, roads) let labels come closer."""
+    idx = {}
+    for (pid, _), g in zip(parcels, geoms):
+        if pid and PLACEHOLDER.fullmatch(pid):
+            continue
+        for poly in polygons(g)[:1]:
+            if poly and len(poly[0]) >= 4:
+                xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
+                x, y = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+                idx.setdefault((math.floor(x / PUB_LAND_CELL), math.floor(y / PUB_LAND_CELL)), []).append((x, y))
+    return idx
+
+
+def _in_ring(x, y, ring):
+    inside = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+        if (ay > y) != (by > y) and x < (bx - ax) * (y - ay) / (by - ay) + ax:
+            inside = not inside
+    return inside
+
+
+def _open_hole(ring, land):
+    """Pure (PL2v): True if no land point (land_points) is inside this hole ring ([lon, lat])."""
+    if not land:
+        return True
+    xs, ys = [q[0] for q in ring], [q[1] for q in ring]
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    for cx in range(math.floor(x0 / PUB_LAND_CELL), math.floor(x1 / PUB_LAND_CELL) + 1):
+        for cy in range(math.floor(y0 / PUB_LAND_CELL), math.floor(y1 / PUB_LAND_CELL) + 1):
+            for x, y in land.get((cx, cy), ()):
+                if x0 <= x <= x1 and y0 <= y <= y1 and _in_ring(x, y, ring):
+                    return False
+    return True
+
+
+def public_grid(shapes, poles, land=None):
     """Pure (PL2). shapes: one PUBLIC merge group's shapes (each a list of polygons, [lon, lat] rings); poles: that group's
-    label points (group_spots). Returns [(point, g)]: every lattice node (grid_node) inside a shape, at least PUB_GRID_MIN_M
-    from all its edges and not within PUB_GRID_POLE lattice steps of a pole, each once, with its grid_level g. Never for
+    label points (group_spots). Returns [(point, g)]: every lattice node (grid_node) inside a shape (never in a hole), at
+    least PUB_GRID_MIN_M from its outer edge and from holes holding a land parcel (land: land_points()), PUB_GRID_HOLE_M
+    from other (open: water, road) holes' edges (PL2v), and not within PUB_GRID_POLE lattice steps of a pole, each once, with its grid_level g. Never for
     owner-name groups (the caller only passes public ones)."""
     seen, out = set(), []
     for polys in shapes:
@@ -795,7 +873,8 @@ def public_grid(shapes, poles):
                     if any((x * kx - a) ** 2 + (y * ky - b) ** 2 < gap * gap for a, b in near):
                         continue
                     idx[(x * kx, y * ky)] = (i, j)
-            for node in _deep_nodes(proj, list(idx), PUB_GRID_MIN_M):
+            radii = [PUB_GRID_MIN_M] + [PUB_GRID_HOLE_M if _open_hole(h, land) else PUB_GRID_MIN_M for h in poly[1:]]
+            for node in _deep_nodes(proj, list(idx), PUB_GRID_MIN_M, radii):
                 i, j = idx[node]
                 seen.add((i, j))
                 out.append((grid_node(i, j), grid_level(i, j)))
@@ -898,15 +977,15 @@ def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
     return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail))
 
 
-def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print):
+def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None):
     """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
     verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) and lbls (label points with their
-    radius, see ownership()) when given. Raises on any failure."""
+    radius, see ownership()) when given; pub_cache: see ownership() (PL1f). Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county), fips)
     verify_ownership(groups, parcels, rows, county, supp, fips)
     ost = {}
-    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say)
+    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache)
     if nums is not None:
         nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0)))
     return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0))
@@ -1412,6 +1491,34 @@ def load_counties(path=None, outlines=None):
     return cos, list(build), list(names)
 
 
+def county_km2(rings):
+    """Pure: the area in km2 of a county's outline rings (each ring's shoelace area in local metres, summed: islands add;
+    Wisconsin's county outlines have no holes)."""
+    tot = 0.0
+    for r in rings:
+        ys = [y for _, y in r]
+        kx, ky = 111.32 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110.54
+        tot += abs(sum(x0 * kx * y1 * ky - x1 * kx * y0 * ky for (x0, y0), (x1, y1) in zip(r, r[1:]))) / 2
+    return tot
+
+
+def ids_minimums(path=None, outlines=None):
+    """The ids file minimum per county (NA7a / NA7af): the larger of its PARCEL_PROBES check-tile minimum and
+    IDS_PER_KM2 x its outline area for every county in data/map-counties.json; a probe county not listed keeps its probe
+    minimum; any other county 1 (ids_ok's default)."""
+    cos, _, _ = load_counties(path, outlines)
+    out = {f: p[3] for f, p in PARCEL_PROBES.items()}
+    for f, c in cos.items():
+        out[f] = max(out.get(f, 1), int(IDS_PER_KM2 * county_km2(county_rings(c["name"], outlines))))
+    return out
+
+
+try:   # NA7af: replaces the probe-only minimums above (check.py checks both parts and fails on IDS_MIN_ERR)
+    IDS_MIN, IDS_MIN_ERR = ids_minimums(), ""
+except Exception as e:   # a malformed county list / outline: never stop an import; main() refuses to build (IDS_MIN_ERR)
+    IDS_MIN_ERR = type(e).__name__
+
+
 def county_wkt(rings):
     """Pure: the rings as a WKT MULTIPOLYGON, every ring its own polygon (a hole would be filled in: over-inclusive,
     the safe side for clipping)."""
@@ -1749,7 +1856,8 @@ def ids_dropped_warning(n):
 
 
 def ids_ok(fips, ids):
-    """Is this a usable all-parcels index for the county: a non-empty list of ID strings, at least IDS_MIN (NA7a)?"""
+    """Is this a usable all-parcels index for the county: a non-empty list of ID strings, at least IDS_MIN (NA7a; the
+    county-sized minimum, NA7af)?"""
     return isinstance(ids, list) and bool(ids) and all(isinstance(x, str) and x for x in ids) \
         and len(ids) >= IDS_MIN.get(fips, 1)
 
@@ -1865,8 +1973,10 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     # county's log (each has its own in the matrix) stands out (mbC1b).
     lines = [] if multi else None
     say = lines.append if multi else print
+    pub_cache = {}   # PL1f: the dry run's public union is reused by the live ownership build below (one union, not two)
     if a.names_dry_run:
-        a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips))
+        a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
+                                           pub_cache))
     r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "shards": None, "err": None, "st": None,
          "shown": 0,
          "lines": lines if multi else []}   # the same list say() appends to
@@ -1890,7 +2000,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         try:
             nums = {}
             own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums, lbls,
-                                              fips, say)
+                                              fips, say, pub_cache)
             if multi:
                 lines.append({"k": "own", **nums})   # finish() prints only the totals (mbC1b-2)
             else:
@@ -2567,6 +2677,9 @@ def main():
     if a.matrix:
         print("matrix=" + json.dumps([{"fips": f, "name": cos[f]["name"]} for f in build_list], separators=(",", ":")))
         return
+    if IDS_MIN_ERR:   # NA7af: never fall back to a weaker ids minimum silently
+        raise Fail(f"the county-sized ids minimums couldn't be worked out ({IDS_MIN_ERR}): check data/map-counties.json "
+                   f"and data/wi-counties.json")
     a.names_dry_run = a.names_dry_run.strip().lower() == "true"
     a.dry_results = []
     a.simulate = a.simulate.strip().lower()
