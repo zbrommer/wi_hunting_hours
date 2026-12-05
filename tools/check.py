@@ -1684,7 +1684,7 @@ check((_mp, _ms) == (2, 1) and sorted(map(json.dumps, _ml)) == sorted(map(json.d
       f"map_data.mark_mfl: every point kept (the tap card reads them all), all but one per tract get h=1: {_ml}")
 with contextlib.redirect_stdout(io.StringIO()):
     _mf, _mp, _ms = map_data.mark_mfl(_mt / "mfl.geojsonl", _mt / "missing.geojsonl", _mt)
-check(_mf == _mt / "mfl.geojsonl" and _mp == _ms == 2, "map_data.mark_mfl: any problem keeps every point drawn")
+check(_mf == _mt / "mfl.geojsonl" and _mp is None and _ms is None, "map_data.mark_mfl: any problem keeps every point drawn (no counts)")
 _bc = _mdsrc[_mdsrc.index("def build_county("):]
 check("mfl_area_src(parcel, work)" in _bc and _bc.index("mfl_area_src(") < _bc.index("dissolve(name")
       and _bc.index("clip(name, layers[name]") < _bc.index("mark_mfl(") < _bc.index("land = [x for name")
@@ -3566,7 +3566,7 @@ def check_mbc1_counties():
           and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
           "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county; "
           "the cut shape comes back as GeoJSON text, never a geometry column (CF-DUP2)")
-    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "mfla"} and "dmu" not in map_data.CLIP,
+    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl"} and "dmu" not in map_data.CLIP and "mfla" not in map_data.CLIP,
           "map_data.py: every land layer is clipped to its county (not the deer units, whose outline is drawn)")
     mw = map_data.county_rings("Milwaukee")
     ex = max((p for r in mw for p in r), key=lambda p: p[0])

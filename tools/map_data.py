@@ -130,7 +130,9 @@ LABEL_FLOOR_M = 5
 # (clip_sql): cut to the county outline in data/wi-counties.json (~100 m simplified), plus CLIP_PAD degrees (~300-450 m)
 # only where no other county is (lakes, rivers, state lines), so neighbors meet exactly on their shared arc. Not dmu:
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
-CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "mfla")
+# Not mfla (MFL1 review): it comes only from this county's own parcels (CROSS_PREFIX ones included), so a cut on the
+# ~100 m county outline would leave a strip no neighbor draws.
+CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
 CLIP_PAD = 0.004
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
@@ -2588,7 +2590,7 @@ def mfl_marks(pts, areas, near_m=MFL_NEAR_M):
 
 def mark_mfl(src, area_src, work):
     """MFL1: writes the open-lands points with h=1 on every point the map doesn't draw (mfl_marks). Any problem: the
-    points as they were (all drawn, with a warning). Returns (file to tile, points, points drawn)."""
+    points as they were (all drawn, with a warning; counts None). Returns (file to tile, points, points drawn)."""
     feats = []
     try:
         feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
@@ -2611,7 +2613,7 @@ def mark_mfl(src, area_src, work):
         return dst, len(feats), sum(shown)
     except Exception as e:
         print(f"::warning::map data: couldn't thin the MFL open-lands points ({where(e)}); every point is drawn")
-        return src, len(feats), len(feats)
+        return src, None, None
 
 
 def _in_rings(lng, lat, rings):
@@ -3497,7 +3499,8 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
     if "mfl" in layers and layers["mfl"].stat().st_size:   # MFL1: one drawn open-lands point per tract
         layers["mfl"], n_pt, n_shown = mark_mfl(layers["mfl"], layers.get("mfla"), work)
-        print(f"MFL open-lands points: {n_shown} of {n_pt} drawn (one per tract)")
+        if n_pt is not None:
+            print(f"MFL open-lands points: {n_shown} of {n_pt} drawn (one per tract)")
     land = [x for name, f in sorted(layers.items()) if f.stat().st_size for x in ("-L", f"{name}:{f}")]
     if land:
         # -r1: keep every MFL point at every zoom (the default drop rate kept 1 of 321 at z8).
