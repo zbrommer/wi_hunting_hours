@@ -252,6 +252,8 @@ async function wiTile(p,ac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
 // their tags renumbered into the merged key / value tables; a layer only one tile has is copied byte for byte.
+// A feature byte-identical to one already kept (after renumbering) is kept once (CF-DUP, like merge_mvt in map_data.py):
+// a shape in two counties' tiles would otherwise draw twice and double a translucent fill.
 function pbFields(b){const out=[];let i=0;const v=()=>{let r=0,s=1,c;do{c=b[i++];r+=(c&127)*s;s*=128}while(c&128);return r};
   while(i<b.length){const t=v(),f=Math.floor(t/8),w=t%8;
     if(w===0)out.push([f,w,v()]);else if(w===2){const n=v();out.push([f,w,b.subarray(i,i+n)]);i+=n}
@@ -261,12 +263,15 @@ function pbOut(){const a=[],v=n=>{while(n>127){a.push(n%128+128);n=Math.floor(n/
   return {a,v,f(f,w,x){v(f*8+w);if(w===0){v(x);return}if(w===2)v(x.length);for(const y of x)a.push(y)}}}
 const vlist=b=>{const o=[];let i=0;while(i<b.length){let r=0,s=1,c;do{c=b[i++];r+=(c&127)*s;s*=128}while(c&128);o.push(r)}return o};
 const utf=new TextEncoder(),ftu=new TextDecoder();
-function mergeLayer(name,ls){const keys=[],ki=new Map(),vals=[],vi=new Map(),feats=[];let rest=null;
+// Seen features by FNV-1a hash + length, bytes compared on a hit (no big strings on the main thread for dense tiles).
+function dupFeat(seen,a){let h=2166136261;for(let i=0;i<a.length;i++)h=Math.imul(h^a[i],16777619);const k=(h>>>0)+':'+a.length,l=seen.get(k);
+  if(!l){seen.set(k,[a]);return false}if(l.some(b=>b.every((x,i)=>x===a[i])))return true;l.push(a);return false}
+function mergeLayer(name,ls){const keys=[],ki=new Map(),vals=[],vi=new Map(),feats=[],seen=new Map();let rest=null;
   for(const x of ls){const fs=pbFields(x),km=[],vm=[];
     for(const [f,w,y] of fs){if(f===3){const k=ftu.decode(y);if(!ki.has(k)){ki.set(k,keys.length);keys.push(y)}km.push(ki.get(k))}
       else if(f===4){const s=Array.from(y).join(',');if(!vi.has(s)){vi.set(s,vals.length);vals.push(y)}vm.push(vi.get(s))}}
     if(!rest)rest=fs.filter(q=>q[0]>4);
-    for(const [f,,y] of fs)if(f===2){const o=pbOut();for(const [g,w,z] of pbFields(y)){if(g===2&&w===2){const p=pbOut();vlist(z).forEach((n,i)=>p.v((i%2?vm[n]:km[n])||0));o.f(2,2,p.a)}else o.f(g,w,z)}feats.push(o.a)}}
+    for(const [f,,y] of fs)if(f===2){const o=pbOut();for(const [g,w,z] of pbFields(y)){if(g===2&&w===2){const p=pbOut();vlist(z).forEach((n,i)=>p.v((i%2?vm[n]:km[n])||0));o.f(2,2,p.a)}else o.f(g,w,z)}if(!dupFeat(seen,o.a))feats.push(o.a)}}
   const l=pbOut();l.f(1,2,utf.encode(name));for(const ft of feats)l.f(2,2,ft);for(const k of keys)l.f(3,2,k);for(const v of vals)l.f(4,2,v);
   for(const [f,w,y] of rest||[])l.f(f,w,y);return l.a}
 function mergeMVT(tiles){const by=new Map();
