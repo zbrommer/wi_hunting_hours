@@ -1336,10 +1336,10 @@ _fakes = [("BLANK1", map_data.owner("", "")), ("REDACT1", map_data.owner("NOT AV
           ("DECOY1", ["BRAVO OWNER"]), ("SHOWN1", ["DELTA OWNER"])]
 _nm, _ = map_data.plan(_fakes, "JACKSON", {"version": 1, "parcels": [{"id": "SUPP1", "county": "JACKSON"}, {"id": "DECOY1", "county": "JACKSON"}]}, True)
 check(set(_nm) == {"SHOWN1"}, "map_data.plan: blank, redacted, removed and decoy parcels are all simply absent from the names file")
-check("Likely open MFL land (DNR ${esc(yr)} list): ${MFL_RULES}" in mp_src
-      and "const MFL_RULES='on foot for hunting, fishing, hiking, sight-seeing, cross-country skiing';" in mp_src
+check("card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_RULES}.`," in mp_src
+      and "const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';" in mp_src
       and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
-      "map page: MFL is labelled 'Likely open MFL land (DNR <year> list): ...', never plain 'Open'")
+      "map page: MFL is labelled 'Likely open MFL land (DNR <year> list)' + 'On foot only: ...', never plain 'Open'")
 check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
       and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src,
       "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
