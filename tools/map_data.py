@@ -255,7 +255,9 @@ NO_NAME = {"OWNER UNKNOWN", "NO OWNER NAME", "PRIVATE", "PRIVATE OWNERS", "REDAC
 # ("SMITH UNKNOWN HEIRS", "OWNER UNKNOWN", "UNKNOWN-POND") and values starting with SEE not followed by a letter
 # ("SEE 081-...", "SEE:", "SEE-", "SEE079-...", "SEE_"; not SEELEY). Some of those may be real names ("SEE'S ...");
 # they're hidden on purpose anyway (privacy review, Dec 3 2026; "Private" is the safe error). Same rule in REDACTED.
-NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])", re.I)
+# Values starting with XXX (3 or more X, then a space or the end: "XXX SMITH"; card NN1, privacy review Dec 5 2026) are
+# a county masking a name, the shape a shielded person would take: Private. Same rule in REDACTED.
+NO_NAME_TEXT = re.compile(r"^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?:\s|$)", re.I)
 
 
 def no_name(x):
@@ -306,6 +308,25 @@ def entry_county(sid, county):
     return CROSS_NAMES[p] if any(CROSS_NAMES.get(h) == county for h in CROSS_PREFIX.get(p, ())) else county
 
 
+def norm_id(sid):
+    """Pure: a parcel ID as the removals service compares it (its parcel.NormalizeID): trimmed, upper case, trailing
+    '.,;)' dropped, inner whitespace collapsed to one space. Removal-list entries match parcels on this form (cards
+    RID1/NN1), so an ID entered by hand with collapsed spaces ("A B" for the county's "A  B") still hides its parcel
+    instead of matching nothing and withholding names statewide. An entry hides every parcel of its form (two IDs that
+    differ only in spacing then both read Private: the safe error)."""
+    return " ".join(str(sid or "").strip().upper().rstrip(".,;)").split())
+
+
+class IdSet(set):
+    """Removal-list IDs: `x in s` matches on norm_id (the exact IDs are the set, their norm_id forms .forms)."""
+    def __init__(self, ids=()):
+        super().__init__(ids)
+        self.forms = {norm_id(x) for x in self}
+
+    def __contains__(self, x):
+        return set.__contains__(self, x) or norm_id(x) in self.forms
+
+
 def plan(rows, county, supp, names_live):
     """rows: (STATEID, owner list or None) per V12 row of one county. supp: the parsed removal list or None.
     Returns (names {STATEID: owner}, stats). Raises Fail (fail closed). Pure: no I/O, no printing."""
@@ -339,14 +360,17 @@ def plan(rows, county, supp, names_live):
             if not isinstance(p, dict) or not isinstance(p.get("county"), str):
                 raise ListFail("removal list: a pending decoy set is malformed")
             pending.append(p["county"].strip().upper())
-    hidden = set()
+    hidden, forms = set(), {}
+    for k in by_id:
+        forms.setdefault(norm_id(k), []).append(k)
     for sid, c in entries:
+        match = forms.get(norm_id(sid), [])   # every parcel ID with the entry's norm_id form (RID1/NN1)
         if c == county:
-            if sid not in by_id:
+            if not match:
                 raise ListFail("removal list: an entry matches no parcel in the current V-series release "
                            "(fail closed; re-map it by hand, see the removals README)")
-            hidden.add(sid)   # keyed by STATEID, so every row with that ID is hidden
-        elif sid in by_id:
+            hidden.update(match)   # keyed by STATEID, so every row with that ID is hidden
+        elif match:
             raise ListFail("removal list: an entry names another county for a parcel of a built county")
     if pending:   # decoys are off (owner, Dec 2 2026; mb19): any pending set means something changed upstream
         raise ListFail("removal list: has pending decoy sets (pending_noise), but decoys are off and there should be none")
@@ -362,7 +386,7 @@ def names_bytes(names):
     return json.dumps(names, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
+REDACTED = re.compile(r"NOT AVAILABLE|^UNKNOWN|\bUNKNOWN\b|^SEE(?![A-Z])|^X{3,}(?:\s|$)|^(OWNER UNKNOWN|NO OWNER NAME|PRIVATE|PRIVATE OWNERS|REDACTED)$", re.I)
 
 
 def verify_names(b, rows, county, supp):
@@ -389,7 +413,9 @@ def verify_names(b, rows, county, supp):
     # Every listed ID that is a parcel of this county is hidden here, whatever county the entry names (its own match,
     # not plan()'s host-county mapping: plan() already refuses an entry naming another county unless it's a LAST3 host
     # county name, so this is a superset, and a slip in that mapping can't pass both checks the same way).
-    hidden = {str(e.get("id", "")).strip() for e in supp.get("parcels", []) if isinstance(e, dict)} & set(by_id)
+    # Matched on norm_id, like plan() and the removals service (RID1/NN1): an entry with collapsed spaces still hides.
+    listed = {norm_id(e.get("id", "")) for e in supp.get("parcels", []) if isinstance(e, dict)}
+    hidden = {k for k in by_id if norm_id(k) in listed}
     if supp.get("pending_noise"):
         raise Fail("names check: the removal list has pending decoy sets, but decoys are off (mb19)")
     for k, v in o.items():
@@ -655,10 +681,11 @@ def owner_key(own):
 
 
 def hidden_ids(supp, county):
-    """Pure: STATEIDs the removal list hides in this county (removals and decoys alike)."""
+    """Pure: STATEIDs the removal list hides in this county (removals and decoys alike), as an IdSet: `pid in` matches
+    on norm_id, the same way plan() and verify_names() match (RID1/NN1)."""
     county = county.upper()
-    return {str(e.get("id", "")).strip() for e in (supp or {}).get("parcels", [])
-            if isinstance(e, dict) and entry_county(e.get("id"), e.get("county")) == county}
+    return IdSet(str(e.get("id", "")).strip() for e in (supp or {}).get("parcels", [])
+                 if isinstance(e, dict) and entry_county(e.get("id"), e.get("county")) == county)
 
 
 def public_key(pid, cls, fips):
