@@ -3471,6 +3471,9 @@ def _check_cf_dup(jr, mr, nbj, nbm):
             src, dst = Path(cmd[-1]), Path(cmd[-2])
             calls.append("makevalid" if "-makevalid" in cmd else "clip")
             if "-makevalid" in cmd:
+                if valid_ok is None:   # a repair that leaves no polygon at all: the shapes are clipped as they are
+                    dst.write_text("", encoding="utf-8")
+                    return
                 if not valid_ok:
                     raise map_data.Fail("ogr2ogr failed (exit 1)")
                 dst.write_text(src.read_text(encoding="utf-8"), encoding="utf-8")
@@ -3486,7 +3489,7 @@ def _check_cf_dup(jr, mr, nbj, nbm):
             dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
         return run
 
-    def clip(rings, others, valid_ok):
+    def clip(rings, others, valid_ok, layer="cfl"):
         tmp = Path(_tf.mkdtemp())
         src = tmp / "cfl.raw"
         src.write_text("".join(json.dumps(f) + "\n" for f in feats), encoding="utf-8")
@@ -3494,7 +3497,7 @@ def _check_cf_dup(jr, mr, nbj, nbm):
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
-                f, n_in, n_out = map_data.clip("cfl", src, tmp, rings, others)
+                f, n_in, n_out = map_data.clip(layer, src, tmp, rings, others)
         finally:
             map_data.run = saved
         names = [json.loads(x)["properties"]["name"] for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -3511,6 +3514,12 @@ def _check_cf_dup(jr, mr, nbj, nbm):
           and "1 cfl feature(s) inside the county couldn't be clipped; tiled whole" in lj
           and "1 cfl feature(s) crossing into the county couldn't be clipped; left to the neighbor" in lj and lj == lm,
           f"map_data.clip: a shape GEOS can't clip is tiled whole by one county, never both (CF-DUP): Jackson {nj}, Monroe {nm}")
+    ne, le, fe = clip(jr, nbj, None)
+    check(ne == nj and "no polygons left" in le and "couldn't clip the cfl layer" not in le and fe == ["cfl-clipped.geojson", "cfl.raw"],
+          f"map_data.clip: a repair with no polygons left clips the shapes as they are (no empty file to GDAL, temp files gone): {ne} {fe}")
+    nc, lc, _ = clip(mr, nbm, False, "closed")
+    check(nc == ["IN", "JMOST", "MMOST"] and "2 closed feature(s) inside the county couldn't be clipped; tiled whole" in lc,
+          f"map_data.clip: a closed area GEOS can't clip is always kept whole (a missing closed area is worse than extra hatch): {nc}")
 
 
 def _site2(monroe=True, key="K1", jackson_names=True):
