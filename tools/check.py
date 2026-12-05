@@ -3122,19 +3122,39 @@ def check_mbc1_counties():
     pilot = {"053": "Jackson", "081": "Monroe", "079": "Milwaukee", "025": "Dane", "059": "Kenosha", "125": "Vilas", "051": "Iron"}
     north1 = {"085": "Oneida", "041": "Forest", "099": "Price", "003": "Ashland", "007": "Bayfield", "113": "Sawyer",
               "031": "Douglas"}   # Northern batch 1 (county-rollout Gate 2, Dec 4 2026): tiles only
-    check({f: c["name"] for f, c in cos.items()} == pilot | north1,
-          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 with their FIPS codes: {sorted(cos)}")
-    check(bl == list(pilot) + list(north1) and nl == ["053", "081", "079", "025", "125", "051"],
-          "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 (tiles only), "
+    # North rest (statewide go-ahead Dec 5): the other 23 Northern-area counties' tiles + Wood, Juneau, Adams.
+    # Menominee, Calumet and Winnebago are held (map-data Gate 1: fix first). Tiles only.
+    north2 = {"037": "Florence", "067": "Langlade", "069": "Lincoln", "075": "Marinette", "083": "Oconto",
+              "119": "Taylor", "107": "Rusk", "129": "Washburn", "013": "Burnett", "095": "Polk", "005": "Barron",
+              "019": "Clark", "017": "Chippewa", "073": "Marathon", "115": "Shawano", "109": "St. Croix",
+              "093": "Pierce", "033": "Dunn", "035": "Eau Claire", "029": "Door", "141": "Wood", "057": "Juneau",
+              "001": "Adams"}
+    check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2,
+          f"data/map-counties.json: the 7 pilot counties + Northern batch 1 + North rest with their FIPS codes: {sorted(cos)}")
+    check(not {"078", "015", "139"} & set(cos),
+          "data/map-counties.json: Menominee, Calumet and Winnebago stay out until map-data's Gate 1 fixes land")
+    check(bl == list(pilot) + list(north1) + list(north2) and nl == ["053", "081", "079", "025", "125", "051"],
+          "data/map-counties.json: the live build makes the 7 pilot counties (mbC1b-2) + Northern batch 1 + North rest "
+          "(tiles only), "
           "one matrix job each; names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026; Kenosha held): a county "
           "joins names (alone or in a small batch, its own PR) after its names dry run (county-rollout)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     mjc = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
+    # Statewide: GitHub runs ~20 jobs at once (Free plan), so the county jobs go in waves of max-parallel 16-18 (room for
+    # the assemble job and other workflows). A county job's timeout starts when it starts, so waves don't eat into it;
+    # at most 5 waves (72 counties at 16 = 5; warm jobs 2-15 min, cold 10-20) keeps a full run ~1-1.5 h, and the
+    # assemble job (waits for every wave, then handles all counties' files) gets >= 90 min.
     par = re.search(r"max-parallel: (\d+)", mjc)
-    check(par and int(par.group(1)) >= len(bl),
-          f"map-data.yml: max-parallel ({par.group(1) if par else None}) runs every built county at once ({len(bl)})")
+    check(par and 16 <= int(par.group(1)) <= 18 and -(-len(bl) // int(par.group(1))) <= 5,
+          f"map-data.yml: county max-parallel ({par.group(1) if par else None}) is 16-18 (under GitHub's ~20 concurrent "
+          f"jobs) and the {len(bl)} built counties run in at most 5 waves")
+    _atm = re.search(r"^    timeout-minutes: (\d+)\s*$", jobs_of(map_yml)["assemble"], re.M)
+    check(_atm and int(_atm.group(1)) >= 90,
+          "map-data.yml: the assemble job has >= 90 min (all counties' fragments, the S3 publish and sweeps)")
+    check(re.search(r"^\s+df -h ", jobs_of(map_yml)["assemble"], re.M),
+          "map-data.yml: the assemble job logs free disk space (df -h) around the fragment download / assemble")
     check(cos["053"]["bbox"] == (-91.204, 44.0439, -90.2747, 44.624),
           "data/map-counties.json: Jackson keeps its B1 box (the same DNR / basemap extract as before)")
     for f, c in cos.items():
