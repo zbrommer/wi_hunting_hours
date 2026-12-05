@@ -2561,9 +2561,12 @@ def make_valid(name, src, work):
             if polys:
                 out.append(json.dumps({"type": "Feature", "properties": {"gid": gid},
                                        "geometry": {"type": "MultiPolygon", "coordinates": polys}}, separators=(",", ":")))
+        if not out:   # nothing left to clip (an empty GeoJSONSeq file won't open): the shapes as they are
+            raise Fail(f"make valid {name}: no polygons left")
         dst.write_text("".join(x + "\n" for x in out), encoding="utf-8")
         return dst
     except Exception as e:
+        dst.unlink(missing_ok=True)
         print(f"::warning::map data: couldn't repair the {name} shapes before the clip ({where(e)}); clipping them as they are")
         return src
 
@@ -2591,9 +2594,12 @@ def clip(name, src, work, rings, others=()):
     """Clips one layer to the county (clip_sql: shared-arc clipping with the neighbors' rings, CLIP_PAD only past the
     state edge) with ogr2ogr (SQLite dialect + SpatiaLite). Like dissolve(), the properties never go through GDAL (each
     feature gets a number). Points are kept or dropped whole by keep_point (no GDAL). Polygon pieces left with no area are
-    dropped, unless a vertex of the original lies inside the county (GEOS gave up on a bad shape): those are kept whole,
-    since a missing closed area is worse than extra hatch. Any GDAL failure keeps the layer unclipped (with a warning).
-    Returns (file to tile, features in, features out)."""
+    dropped, unless a vertex of the original lies inside the county (GEOS gave up on a bad shape). The shapes are
+    repaired first (make_valid, CF-DUP), so that's rare. Such a shape is kept whole: a closed area always (a missing
+    closed area is worse than extra hatch), any other land only by the county holding most of its vertices (owns; else
+    it's left to that neighbor), so a forest crossing the line isn't in both counties' tiles. Each county's build fetches
+    and merges its own pieces, so owns can disagree between two builds; with the repair it's the fallback of a fallback.
+    Any GDAL failure keeps the layer unclipped (with a warning). Returns (file to tile, features in, features out)."""
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
     if not feats:
         return src, 0, 0
@@ -2607,6 +2613,7 @@ def clip(name, src, work, rings, others=()):
                 if not pts[gid]:
                     f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": ft.get("geometry")},
                                        separators=(",", ":")) + "\n")
+        fixed = tmp_in
         try:
             fixed = make_valid(name, tmp_in, work)
             run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", clip_sql(rings, others, fixed.stem),
@@ -2622,8 +2629,9 @@ def clip(name, src, work, rings, others=()):
         except Exception as e:
             print(f"::warning::map data: couldn't clip the {name} layer to the county ({where(e)}); tiling it unclipped")
             return src, len(feats), len(feats)
-        for t in {tmp_in, fixed, tmp_out}:
-            t.unlink()
+        finally:
+            for t in {tmp_in, fixed, tmp_out}:
+                t.unlink(missing_ok=True)
     n_out, kept, left = 0, 0, 0
     with open(dst, "w", encoding="utf-8") as f:
         for gid, ft in enumerate(feats):
@@ -2637,7 +2645,7 @@ def clip(name, src, work, rings, others=()):
             else:
                 polys = cut.get(gid)
                 if not polys and touches(g0, rings):   # GEOS gave up (a shape with area here can't clip to nothing)
-                    if owns(g0, rings, others):
+                    if name == "closed" or owns(g0, rings, others):
                         kept += 1
                         polys = polygons(g0)
                     else:
