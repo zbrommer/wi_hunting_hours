@@ -362,6 +362,8 @@ jobs:
       NAPION: ${{ needs.map.outputs.names_api_on }}
       NAPIOFFCTL: ${{ needs.map.outputs.names_api_off_control }}
       NDROP: ${{ needs.map.outputs.names_drop }}
+      IDSGATE: ${{ needs.map.outputs.ids_gate }}
+      IDSSTEP: ${{ needs.map.outputs.ids_gate_step }}
     steps:
       - id: alert
         run: |
@@ -393,6 +395,13 @@ jobs:
           if [ "$NAPION" != "1" ] && [ -n "$NCARRYOFF" ] && [ "$NCARRYOFF" != "0" ]; then names="$names Names API switch turned off: $NCARRYOFF county(ies) not staged in the run the names API serves (a county newly has names). The map publish dropped the switch; maps opened meanwhile deleted their saved owner-name areas. The pointer step turns it back on once this run's names are staged."; fi
           if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps use this run's names files and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
+          case "$IDSGATE" in
+            failed) names="$names LIVE IDS GATE FAILED (S46): the live map manifest lists an ids file that isn't an all-parcels index, a county serving owner names without one, or counties that don't match the build list (see the assemble log, step Live manifest ids gate, counts only). The removals service's index may be wrong or missing for some counties: Engineering and SecOps check before the next names change." ;;
+            unread) names="$names Live ids gate couldn't read the live map manifest (S46); see the assemble log." ;;
+            ok) ;;
+            "") if [ -n "$IDSSTEP" ] && [ "$IDSSTEP" != "skipped" ]; then names="$names LIVE IDS GATE GAVE NO RESULT (S46b): the step Live manifest ids gate ran ($IDSSTEP) but stopped before reporting (for example SITE_BUCKET unset), so the live manifest wasn't checked. See the assemble log."; fi ;;
+            *) names="$names LIVE IDS GATE GAVE AN UNKNOWN RESULT (S46b); treat it as failed and see the assemble log." ;;
+          esac
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
              && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ] \
              && [ -z "$names" ]; then

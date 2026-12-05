@@ -132,6 +132,12 @@ on:
       names_drop:
         description: NA6 - "failed" when, with NAMES_API_CLIENT unset and no map data, the live switch couldn't be removed.
         value: ${{ jobs.assemble.outputs.names_drop }}
+      ids_gate:
+        description: S46 - the live manifest's all-parcels ids gate after the publish (ok, failed, unread; "" = not run).
+        value: ${{ jobs.assemble.outputs.ids_gate }}
+      ids_gate_step:
+        description: S46b - that step's outcome (success, failure, skipped; "" = never reached). Ran with no ids_gate = a silent failure.
+        value: ${{ jobs.assemble.outputs.ids_gate_step }}
 
 permissions:
   contents: read
@@ -351,6 +357,8 @@ jobs:
       names_api_on: ${{ steps.pointer.outputs.api_on }}
       names_api_off_control: ${{ steps.pointer.outputs.api_off_control }}
       names_drop: ${{ steps.s3.outputs.api_drop }}
+      ids_gate: ${{ steps.liveids.outputs.ids_gate }}
+      ids_gate_step: ${{ steps.liveids.outcome }}
     env:
       MAPDATA_ROLE: ${{ secrets.MAPDATA_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -472,6 +480,14 @@ jobs:
         env:
           STATUS: ${{ steps.map.outputs.map_status }}
         run: python3 tools/mapdata_s3.py --data "$RUNNER_TEMP/mapdata" --status "$STATUS" --names-live "${NAMES_LIVE:-false}" --names-api-client "${NAMES_API_CLIENT:-false}"
+      # S46 (SecOps G4): the all-parcels ids gate on what is actually live: map_data.ids_gate() on the S3 manifest (C1 kind,
+      # C2 coverage, C3 build list), published this run or not. Any failure turns the job red and map-alert says so; the
+      # steps below still run (always() / !cancelled()). Counts only. If it runs but exits before writing ids_gate (e.g.
+      # SITE_BUCKET unset), map-alert sees ids_gate_step without ids_gate and reports that as a failure too.
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.creds.outcome == 'success' }}
+        name: Live manifest ids gate (counts only)
+        id: liveids
+        run: python3 tools/mapdata_s3.py --check-live-ids
       # Only after a successful publish of a fully built run (map_status ok): until then a re-run of a county job
       # (mbC1b-2) still needs the other counties' fragments. Other runs' fragments go with the next fully built run's
       # sweep (it deletes every run id up to its own) or the bucket's lifecycle rule.
