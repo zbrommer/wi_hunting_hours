@@ -11,10 +11,11 @@ One Engineering agent lands PRs one at a time. Nobody else merges. The GitHub me
 - Your brief lists the PRs in order. `gh pr view <n> --json title,body,headRefName,mergeable,statusCheckRollup` for each.
 - **Skip held PRs.** A title or body saying "DO NOT MERGE", "hold" or "merge at <event>" (e.g. PR #24, "merge only at the DNS switch") is never merged, even if green and listed. Report it as held.
 - **Merge only PRs whose review verdict is `clear`** (see Review gate). Report a PR with no verdict, or a `blocked` one, and don't merge it.
-- Work in a clean clone of main: `git status --short` must be empty apart from `.claude/` and `store/` noise. Never in another agent's worktree.
+- Work in a clean checkout of main: `git status --short` must be empty apart from `.claude/` and `store/` noise. Never in another agent's worktree.
+- **Local main must equal origin/main**: `git fetch origin && git log --oneline origin/main..main` must print nothing. If it lists commits (the chief's agent/skill edits), stop and ask the chief to push them first. A rebase onto local main carries them into your push unreviewed (PR #52 picked up four chief commits this way, Dec 4).
 
 ## Review gate (the chief runs it, before dispatching the merger)
-The merger is a subagent and can't start other agents, so the chief runs the `pr-review-toolkit` agents once a PR's `pr-check / build` is green, in the background and in parallel (Agent tool, `subagent_type` below). Brief each one: "Review PR #<n> only: `gh pr diff <n>` against main, files via `gh pr view <n> --json files`. Guidelines: CLAUDE.md and `.claude/company-rules.md`. Report only: don't edit files, commit, push, or comment on GitHub (public repo)." Don't use the `review-pr` command for this: it reviews the local working tree, not a PR. Never run `code-simplifier` here (it edits code).
+The merger is a subagent and can't start other agents, so the chief runs the `pr-review-toolkit` agents as soon as a PR is opened (pr-check takes ~9 min; the reviews run alongside it), in the background and in parallel (Agent tool, `subagent_type` below). Brief each one: "Review PR #<n> only: `gh pr diff <n>` against main, files via `gh pr view <n> --json files`. Guidelines: CLAUDE.md and `.claude/company-rules.md`. Report only: don't edit files, commit, push, or comment on GitHub (public repo)." Don't use the `review-pr` command for this: it reviews the local working tree, not a PR. Never run `code-simplifier` here (it edits code).
 
 | Agent | When | Blocks the merge |
 |---|---|---|
@@ -24,20 +25,24 @@ The merger is a subagent and can't start other agents, so the chief runs the `pr
 | `pr-review-toolkit:comment-analyzer` | `CLAUDE.md` or a skill/agent file changes | never; a wrong CLAUDE.md sentence becomes a card for the same branch |
 | `pr-review-toolkit:type-design-analyzer` | new or changed Swift types in `app/widget/` (`HuntAttributes`, `ContentState`, `WidgetModel`) | never; becomes a card |
 
-The verdict goes into the merger brief, one line per PR: `#<n> review: clear` or `#<n> review: blocked (<agent>: <file:line>, <one line>)`. A blocked PR goes back to its branch agent with the finding, and is reviewed again after the fix.
+The verdict goes into the merger brief, one line per PR, naming the head it reviewed: `#<n> <head sha7> review: clear` or `#<n> <head sha7> review: blocked (<agent>: <file:line>, <one line>)`. The merger lands a PR only when `gh pr view <n> --json headRefOid` still starts with that sha and its pr-check is green; a newer head (fixes pushed after the review) needs a fresh verdict. A blocked PR goes back to its branch agent with the finding, and is reviewed again after the fix.
 
 ## Per PR (wi_hunting_hours)
-1. `git fetch origin && git switch <branch> && git rebase origin/main`.
+1. `git fetch origin && git switch <branch> && git rebase origin/main` (always `origin/main`, never local `main`).
    - **Rebase only, never `git merge origin/main` into the branch** (dc71456 did, which put a merge commit on main).
    - Conflicts: resolve only the mechanical ones (both sides appended to `CLAUDE.md`, `tools/check.py` or `src/template.html`: keep both). Anything that changes behaviour goes back to the branch's agent with the file and hunk.
-2. **Never force-push** (company rule; auto mode denies it). If the rebase changed the head, push it as a new branch `<branch>-v2` (`git push -u origin HEAD:<branch>-v2`), open a new PR from it (`gh pr create --base main`, body: "Supersedes #<n>") and close the old PR with a comment. Then `gh pr checks <new n> --watch` and wait for `pr-check / build` green **on that head**. Node is now installed locally (Dec 3), so also run `python tools/check.py` locally first, but CI green on the head is still required.
-2b. **Review before merge**: run the `code-review` skill at `medium` on the PR (`code-review medium <pr number>`), never with `--comment` or `--fix` (public repo; findings come back to you, not to GitHub). Also run `security-review` when the PR touches `.github/workflows/`, `tools/map_data.py`, `tools/mapdata_s3.py`, `tools/site_deploy.py`, names/removals handling, CSP/headers or `site.yaml`/IAM. A correctness or privacy finding stops the merge: send it back to the branch's agent with file:line. Nits go in the report only.
-   If your rebase changed more than the mechanical conflicts in step 1, the chief's review verdict is stale: stop and report the PR for re-review.
+2. **Check the rebased head locally, then land it.** The branch stays as it was on GitHub: the rebased commits reach GitHub only through main (step 5), so nothing is ever force-pushed.
+   - `python build.py && python tools/check.py` on the rebased head (~9 min). This is the same build and check as `pr-check`; `site.yml` and `pages.yml` run it again on main and deploy nothing if it fails.
+   - Pass, and the rebase stopped at no conflict or only at step 1's mechanical ones: go to step 3. No new branch, no new PR, no second pr-check wait.
+   - Fail, or a conflict that wasn't mechanical: the chief's review verdict no longer covers what would land. Stop, `git rebase --abort` if needed, and send it back to the branch's agent with the failing check or hunk. That agent rebases in its own worktree and opens `<branch>-v2` + a new PR ("Supersedes #<n>"), which goes through pr-check and the review gate again.
+   - The head the chief reviewed is the one you land: no review of your own here (the branch agent self-reviewed and the chief's gate gave the verdict). Exception: `security-review` when the PR touches `.github/workflows/`, `tools/map_data.py`, `tools/mapdata_s3.py`, `tools/site_deploy.py`, names/removals handling, CSP/headers or `site.yaml`/IAM and the chief's verdict doesn't say it ran.
 3. `git switch main && git merge --ff-only <branch>`. If it isn't a fast-forward, main moved: go back to step 1.
 4. `python build.py && python tools/check.py`. Stage `dist/` and `app/widget/hours.json` only if changed (`git add dist app/widget/hours.json`, never `-A`). Commit `PR <n> merge: rebuild dist for <short title> (<card>)` plus the Co-Authored-By line.
-5. `git push origin main`. GitHub marks the PR merged because its head is on main. Check: `gh pr view <n> --json state` → `MERGED`.
-6. Watch **both** deploys from that push: `gh run list -L4 --json databaseId,workflowName,headSha` and filter to your sha, then `gh run watch <id> --exit-status` for `Map data` (pages.yml: county builds + the S3 map data publish) and `Deploy site to S3` (site.yml). GitHub Pages no longer deploys (card H7).
-7. Next PR. Never start the next rebase before step 6 is green: a red deploy means main is broken and the next PR would build on top of it.
+5. `git push origin main`.
+   - No rebase was needed (the PR head was main's tip): GitHub marks the PR merged. Check `gh pr view <n> --json state` → `MERGED`.
+   - Rebased: GitHub can't see the rewritten commits, so close it yourself: `gh pr close <n> --comment "Landed on main as <dist commit sha>, rebased onto <old main sha>. Build + check passed on the rebased head locally; site.yml / pages.yml re-check main."`
+6. Watch **both** deploys from that push: `gh run list -L4 --json databaseId,workflowName,headSha` and filter to your sha. `gh run watch <site id> --exit-status` for `Deploy site to S3` (site.yml, ~10 min: build + check + hours deploy) in the foreground; `Map data` (pages.yml, ~25–30 min when the map builds, seconds when e48 skips it) with `gh run watch <map id> --exit-status` started with `run_in_background`. GitHub Pages no longer deploys (card H7).
+7. Next PR once **site.yml** is green: it runs the same build + check as the map run's assemble job, ~15 min earlier, so main is known good. A red `Map data` run stops the batch where it is: land nothing more and report it. A map run that GitHub cancels because a newer push queued behind it is fine (the newer run builds the newer main); report it as superseded. Finish (report) only after every map run you started is green or superseded.
 
 ## Branch cleanup
 - **Don't delete remote branches.** `git push origin --delete` is denied in auto mode (agent log, Dec 3), so don't try it and don't reword it.
@@ -53,4 +58,4 @@ The verdict goes into the merger brief, one line per PR: `#<n> review: clear` or
 - You can't watch the pipeline (no AWS reads in your brief unless it says so). Say "pipeline not observed".
 
 ## Report (each PR)
-`#<n> <branch> → main <sha> | pr-check <run id> green on rebased head | pages <run id> ok | site <run id> ok | conflicts: none / <files>`. Then held PRs, branches left for the owner to delete, and `EXCEPTIONS:`.
+`#<n> <branch> → main <sha> | pr-check <run id> green on PR head | local check on rebased head: pass / not needed | pages <run id> ok | site <run id> ok | conflicts: none / <files>`. Then held PRs, branches left for the owner to delete, and `EXCEPTIONS:`.
