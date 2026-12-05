@@ -1611,8 +1611,8 @@ _dg = map_data.dissolve_groups([
     {"properties": {"code": "A", "ease": "1111", "tt": 1, "name": "X", "adm": None}, "geometry": {"type": "Polygon", "coordinates": [[[4, 0], [5, 0], [5, 1], [4, 0]]]}}])
 check([(p["ease"], p["tt"], len(g)) for p, g in _dg] == [("1111", 1, 3), ("1122", 1, 1), ("1111", 2, 1)],
       f"map_data.dissolve_groups: merge only pieces with every property equal (never mixed access codes): {[(p, len(g)) for p, g in _dg]}")
-check(set(map_data.DISSOLVE) == {"dnr", "cfl", "bcpl", "fed", "vpa"} and "closed" not in map_data.DISSOLVE,
-      "map_data.py: DNR, county forest, BCPL, federal and VPA land are merged by property before tiling")
+check(set(map_data.DISSOLVE) == {"dnr", "cfl", "bcpl", "fed", "vpa", "mfla"} and "closed" not in map_data.DISSOLVE,
+      "map_data.py: DNR, county forest, BCPL, federal, VPA land and open MFL tracts are merged before tiling")
 _bsrc = _mdsrc[_mdsrc.index("def build_county("):]
 check("dissolve(name, layers[name], work, int(fips) * 10 ** 5)" in _bsrc and _bsrc.index("dissolve(name") < _bsrc.index("land = [x for name"),
       "map_data.build: land layers are merged (dissolve) before the land tippecanoe run")
@@ -1653,6 +1653,48 @@ check(not _same and _ni == 4 and _no == 3 and sorted((f["properties"]["ease"], f
 _same, _o, _, _ = _fake_dissolve("bcpl", [{"type": "Feature", "properties": {}, "geometry": _sq(i)} for i in range(3)])
 check(not _same and [f["properties"].get("n") for f in _o] == [1, 2, 3] and all(f["geometry"]["type"] == "Polygon" for f in _o),
       "map_data.dissolve: BCPL (no fields) split into numbered pieces (n) for the tap highlight")
+_same, _o, _, _ = _fake_dissolve("mfla", [{"type": "Feature", "properties": {}, "geometry": _sq(i)} for i in range(3)])
+check(not _same and len(_o) == 3 and all(f["properties"] == {} and f["geometry"]["type"] == "Polygon" for f in _o),
+      "map_data.dissolve: open MFL tracts (mfla) split into connected pieces with no properties at all")
+# MFL1 (owner Dec 5): one open MFL tract draws as one shape with at most one marker. The area source carries no
+# property (never a parcel ID); the points: one drawn per tract (piece) or per chain of same-order points, the rest h=1.
+_mt = Path(_tf.mkdtemp())
+(_mt / "parcel.geojsonl").write_text("".join(json.dumps(x) + "\n" for x in [
+    {"type": "Feature", "properties": {"pid": "053A", "cls": "mfl-open"}, "geometry": _sq(0)},
+    {"type": "Feature", "properties": {"pid": "053B", "cls": "mfl-closed"}, "geometry": _sq(1)},
+    {"type": "Feature", "properties": {"pid": "053C"}, "geometry": _sq(2)},
+    {"type": "Feature", "properties": {"pid": "053D", "cls": "mfl-open"}, "geometry": _sq(3)}]), encoding="utf-8")
+_mf, _mn = map_data.mfl_area_src(_mt / "parcel.geojsonl", _mt)
+_ml = [json.loads(x) for x in _mf.read_text(encoding="utf-8").splitlines()]
+check(_mn == 2 and all(f["properties"] == {} for f in _ml) and "053" not in _mf.read_text(encoding="utf-8"),
+      "map_data.mfl_area_src: only open MFL parcels (never closed MFL), geometry only, no parcel ID")
+_msq = lambda x0, y0, w: [[[x0, y0], [x0 + w, y0], [x0 + w, .01 + y0], [x0, .01 + y0], [x0, y0]]]
+_mk = map_data.mfl_marks([(.005, .005, "k"), (.015, .005, "k"), (.0101, .005, "j"), (.5, .5, "k"), (.505, .5, "k"),
+                          (.51, .5, "x"), (.9, .9, "k"), (.95, .9, "k")], [_msq(0, 0, .02)])
+check(_mk == [False, False, True, True, False, True, True, True],
+      f"map_data.mfl_marks: one drawn point per tract (nearest its middle), per same-order chain within 600 m: {_mk}")
+(_mt / "mfl.geojsonl").write_text("".join(json.dumps({"type": "Feature", "properties": {"access": "O", "h": 1},
+    "geometry": {"type": "Point", "coordinates": [x, .005]}}) + "\n" for x in (.005, .015)), encoding="utf-8")
+(_mt / "mfla.geojsonl").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": {"type": "Polygon",
+    "coordinates": _msq(0, 0, .02)}}) + "\n", encoding="utf-8")
+with contextlib.redirect_stdout(io.StringIO()):
+    _mf, _mp, _ms = map_data.mark_mfl(_mt / "mfl.geojsonl", _mt / "mfla.geojsonl", _mt)
+_ml = [json.loads(x)["properties"] for x in _mf.read_text(encoding="utf-8").splitlines()]
+check((_mp, _ms) == (2, 1) and sorted(map(json.dumps, _ml)) == sorted(map(json.dumps, [{"access": "O"}, {"access": "O", "h": 1}])),
+      f"map_data.mark_mfl: every point kept (the tap card reads them all), all but one per tract get h=1: {_ml}")
+with contextlib.redirect_stdout(io.StringIO()):
+    _mf, _mp, _ms = map_data.mark_mfl(_mt / "mfl.geojsonl", _mt / "missing.geojsonl", _mt)
+check(_mf == _mt / "mfl.geojsonl" and _mp == _ms == 2, "map_data.mark_mfl: any problem keeps every point drawn")
+_bc = _mdsrc[_mdsrc.index("def build_county("):]
+check("mfl_area_src(parcel, work)" in _bc and _bc.index("mfl_area_src(") < _bc.index("dissolve(name")
+      and _bc.index("clip(name, layers[name]") < _bc.index("mark_mfl(") < _bc.index("land = [x for name")
+      and map_data.LOW_KEYS["mfla"] == set() and "mfla" in map_data.LOW_OV_LAYERS and "h" in map_data.LOW_KEYS["mfl"],
+      "map_data.build: open MFL areas built from the parcels before the merge, points marked after the clip; low zoom allows mfla")
+_mfill = re.search(r"\{id:'mfl-fill'[^\n]*", mp_src).group(0)
+check("'source-layer':'mfla'" in _mfill and "...noEdge" in _mfill and "{id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']]," in mp_src
+      and "{id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:" in mp_src
+      and "mflDim=o=>['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
+      "map page (MFL1): open MFL filled per tract (mfla), one drawn point per tract (hit layer reads all), faint tax lines inside")
 _same, _o, _ni, _no = _fake_dissolve("dnr", _fd, fail=True)
 check(_same and _ni == _no == 4, "map_data.dissolve: a GDAL failure tiles the pieces unmerged (never drops land, never fails the build)")
 # mb11: zooms (QA M9/M12), highlight, public owner (M11), night roads / water edges.
@@ -3308,6 +3350,7 @@ if node and _pl:
     _d1 = mp_src.index("</details>`};", _d0) + len("</details>`};")
     _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']),off=new Set();const C={parcel:'#000'},vis=k=>({visibility:off.has(k)?'none':'visible'});\n"
            + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
+           + (re.search(r"const mflDim=[^\n]*", mp_src).group(0) if "const mflDim=" in mp_src else "") + "\n"
            + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + mp_src[_d0:_d1] + "\n"
            + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -3318,6 +3361,7 @@ function ev(e,f,z){if(!Array.isArray(e))return e;const [op,...a]=e;
     case 'slice':{const v=ev(a[0],f,z);return v.slice(ev(a[1],f,z),a.length>2?ev(a[2],f,z):undefined)}
     case 'in':{const n=ev(a[0],f,z),h=ev(a[1],f,z);return h.includes(n)}
     case '!':return !ev(a[0],f,z);case '==':return ev(a[0],f,z)===ev(a[1],f,z);
+    case 'case':{for(let i=0;i+1<a.length;i+=2)if(ev(a[i],f,z))return ev(a[i+1],f,z);return ev(a[a.length-1],f,z)}
     case 'interpolate':{const x=ev(a[1],f,z),s=a.slice(2);if(x<=s[0])return ev(s[1],f,z);
       for(let i=2;i<s.length;i+=2)if(x<=s[i]){const x0=s[i-2],y0=ev(s[i-1],f,z),y1=ev(s[i+1],f,z);return y0+(y1-y0)*(x-x0)/(s[i]-x0)}
       return ev(s[s.length-1],f,z)}
@@ -3330,6 +3374,9 @@ t('Dane parcel line from PZ',op(dane,10)>0&&op(dane,9.9)===0);
 t('Jackson tax line hidden at z13 (ownership lines there)',op(jack,13)===0);
 t('Jackson tax line faint from TAXZ',op(jack,15)>0&&op(jack,15)<.6);
 t('no pid: drawn like a tile-only county',op(none,13)>=.99);
+// MFL1: inside an open MFL tract the tax lines are faint (one area, not 40-acre squares); closed MFL at full strength.
+t('open MFL parcel line faint',op({pid:'025000000002',cls:'mfl-open'},13)>0&&op({pid:'025000000002',cls:'mfl-open'},13)<=.25);
+t('closed MFL parcel line full',op({pid:'025000000003',cls:'mfl-closed'},13)>=.99);
 off=new Set(['parcel']);t('Property lines off: none in Jackson at z15 or Dane at z13',op(jack,15)===0&&op(dane,13)===0);off=new Set();
 // The disclaimer's ownership-line sentence only for a tap in a county with ownership lines.
 const MAN={counties:[{fips:'053',name:'Jackson'},{fips:'025',name:'Dane'}]};let COUNTY='Jackson',ASOF={};
@@ -3484,7 +3531,7 @@ def check_mbc1_counties():
           and "ST_Difference" not in map_data.clip_sql(jr, [], "t"),
           "map_data.clip_sql: county + (county grown by CLIP_PAD - every neighbor); no neighbors = the padded county; "
           "the cut shape comes back as GeoJSON text, never a geometry column (CF-DUP2)")
-    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl"} and "dmu" not in map_data.CLIP,
+    check(set(map_data.CLIP) == {"closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "mfla"} and "dmu" not in map_data.CLIP,
           "map_data.py: every land layer is clipped to its county (not the deer units, whose outline is drawn)")
     mw = map_data.county_rings("Milwaukee")
     ex = max((p for r in mw for p in r), key=lambda p: p[0])

@@ -315,7 +315,7 @@ const COLORS={
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
-// W5/W7 (cls mfl-open) plus the DNR's open MFL/FCL points. DNR land includes BCPL (state trust) land.
+// W5/W7 (cls mfl-open), filled from the build's merged mfla areas (one shape per tract, MFL1), plus the DNR's open MFL/FCL points (one drawn per tract, h hides the rest). DNR land includes BCPL (state trust) land.
 // Slot: a future "Satellite" raster layer goes first in this list (key 'sat', off by default) and first in the style,
 // right above the earth fill; R&D is picking the imagery source, so there is no imagery source yet.
 const LAYERS=[
@@ -392,6 +392,9 @@ const GLYPHS=new URL('vendor/glyphs/',location.href).href+'{fontstack}/{range}.p
 // OWN: some county's ownership lines are published (only with its names); OWNF: those counties' FIPS; BOUNDS: the counties with land data.
 let OWN='',OWNF=new Set(),BOUNDS=null;
 // A parcel in a county with ownership lines (its STATEID starts with the county FIPS).
+// MFL1: tax lines of open MFL parcels are drawn at a fifth of their strength, so the lines between the 40s of one tract
+// fade and the tract reads as one area; its edge still shows where a non-MFL neighbor's own line runs.
+const mflDim=o=>['case',['==',['get','cls'],'mfl-open'],o/5,o];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 function style(){
   const C=COLORS[night()?'night':'day'],vis=k=>({visibility:off.has(k)?'none':'visible'}),
@@ -419,7 +422,8 @@ function style(){
       {id:'water-line',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':C.waterEdge,'line-width':['interpolate',['linear'],['zoom'],10,.6,15,2]}},
       ...land('dnr','dnr','dnr',C.dnr),...land('bcpl','bcpl','dnr',C.dnr),...land('cfl','cfl','cfl',C.cfl),
       ...land('fed','fed','fed',C.fed),...land('vpa','vpa','vpa',C.vpa),
-      {id:'mfl-fill',type:'fill',source:'ov','source-layer':'parcel',filter:['==',['get','cls'],'mfl-open'],layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3,...noEdge}},
+      // MFL likely open: one fill per tract from the merged mfla layer (MFL1: a fill per tax parcel read as scattered 40-acre squares).
+      {id:'mfl-fill',type:'fill',source:'ov','source-layer':'mfla',layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3,...noEdge}},
       // Closed / restricted areas: hatched fill, no outline (the outline shows only when tapped, hl-closed).
       {id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',layout:vis('closed'),paint:{'fill-pattern':'hatch-'+(night()?'night':'day'),...noEdge}},
       {id:'roads-case',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.roadCase,'line-width':['interpolate',['linear'],['zoom'],9,2,15,9]}},
@@ -429,7 +433,7 @@ function style(){
       {id:'boundaries',type:'line',source:'base','source-layer':'boundaries',paint:{'line-color':C.boundary,'line-width':1,'line-dasharray':[4,2]}},
       // Tax parcels: the property lines in every county without ownership lines (from PZ, full strength); in a county with
       // them (OWNF) only a faint line from TAXZ (no 40-acre grid). Split by the STATEID's FIPS prefix (QA MB-C2).
-      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
+      {id:'parcel-line',type:'line',source:'ov','source-layer':'parcel',filter:['!',ownIn()],minzoom:PZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}},
       ...(OWN?[{id:'parcel-tax-line',type:'line',source:'ov','source-layer':'parcel',filter:ownIn(),minzoom:TAXZ,layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':.4,'line-width':['interpolate',['linear'],['zoom'],TAXZ,.6,17,1]}}]:[]),
       ...(OWN?[{id:'own-line',type:'line',source:'own','source-layer':'own',minzoom:PZ,filter:['>',['get','o'],0],layout:vis('parcel'),paint:{'line-color':C.parcel,'line-opacity':['interpolate',['linear'],['zoom'],PZ,.7,13,1],'line-width':['interpolate',['linear'],['zoom'],PZ,.6,13,1.1,16,2]}}]:[]),
       // Northern/Southern Area line (solid) and the zone lines at whole degrees west (dashed), like the home mini map (QA M7).
@@ -446,7 +450,7 @@ function style(){
       // Invisible hit layers (opacity 0, never switched off): what a tap reads, see HIT.
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
       {id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:{'circle-radius':14,'circle-opacity':0}},
-      {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
+      {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']],layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
