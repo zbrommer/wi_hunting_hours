@@ -83,9 +83,11 @@ jobs:
           off, api = os.environ.get("NAMES_LIVE") != "true", os.environ.get("NAMES_API_CLIENT") != "true"
           cs = m.get("counties") or []
           index = any(c.get("ids_kind", "named" if c.get("ids") else "all") != "all" for c in [m] + cs)   # v1: top level
-          named = bool(m.get("names") or m.get("own")) or index or any(c.get("names") or c.get("own") for c in cs)
+          named = bool(m.get("names") or m.get("own")) or index or any(c.get("names") or c.get("own") or "api" in c for c in cs)
           if index:
               print("a names index (not every parcel) still on the live map")
+          elif m.get("names") or any(c.get("names") for c in cs):   # NA7bc: names only via the names API, whatever the variables say
+              print("a names file still on the live map")
           elif off and named:
               print("owner-name files still on the live map while NAMES_LIVE is off")
           elif (off or api) and (m.get("names_api") or any(c.get("names_api") for c in cs)):
@@ -383,12 +385,12 @@ jobs:
             flip-cleanup) names="$names Names API switched to this run, but afterwards control.json couldn't be re-read or older runs' names objects couldn't be listed or deleted (they aren't served; the names bucket's 14-day expiry removes them). See the names-publish log." ;;
             *) names="$names Names API switch failed: control.json wasn't switched to this run (or older runs weren't deleted); see the names-publish log." ;;
           esac
-          if [ "$NPOINT" = "failure" ]; then names="$names Names API pointer failed: the map manifest's names_api switch wasn't updated to this run (it still names the run it named before, or none). The names files are unaffected; see the assemble log (step Point the map at this run's names API)."; fi
-          if [ -n "$NAPIOFF" ] && [ "$NAPIOFF" != "0" ]; then names="$names Names API switch turned off: $NAPIOFF county(ies) not staged. Every map went back to the names files and deleted its saved owner-name areas (keeping the switch on would have shown Private for parcels that have names there). See the map / assemble log for why those counties got no names API shards; the next run that stages every county with names turns it back on."; fi
-          if [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so every map went back to the names files and deleted its saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
+          if [ "$NPOINT" = "failure" ]; then names="$names Names API pointer failed: the map manifest's names_api switch wasn't updated to this run (it still names the run it named before, or none; maps keep asking that run, or show no names); see the assemble log (step Point the map at this run's names API)."; fi
+          if [ -n "$NAPIOFF" ] && [ "$NAPIOFF" != "0" ]; then names="$names Names API: $NAPIOFF county(ies) marked for the names API weren't staged, so the pointer removed their marker and their parcels read Private (the other counties keep their names). See the map / assemble log for why those counties got no names API shards; the next run that stages them brings their names back."; fi
+          if [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
           if [ "$NDROP" = "failed" ]; then names="$names Names API switch not removed: the names API client variable is unset but the live map manifest's names_api couldn't be removed (no map data this run). Maps keep asking the names API; the next run with map data drops it."; fi
           if [ "$NAPION" != "1" ] && [ -n "$NCARRYOFF" ] && [ "$NCARRYOFF" != "0" ]; then names="$names Names API switch turned off: $NCARRYOFF county(ies) not staged in the run the names API serves (a county newly has names). The map publish dropped the switch; maps opened meanwhile deleted their saved owner-name areas. The pointer step turns it back on once this run's names are staged."; fi
-          if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps use this run's names files and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
+          if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps show no owner names until it's back, and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           if [ "$STATUS" = "ok" ] && [ "$S3" = "success" ] && [ "$SWEEP" != "failure" ] && [ "$MAPJOB" = "success" ] \
              && [ "$PULL" != "failure" ] && [ "$LIFECYCLE" != "missing" ] && [ "${REFUSED:-0}" = "0" ] && [ "${S3LEFT:-0}" = "0" ] \
@@ -400,9 +402,9 @@ jobs:
             exit 0
           fi
           case "$STATUS" in
-            names-withheld) what="The owner-name removal list failed a fail-closed check (or couldn't be read while names are live). No names file was published (every parcel shows Private); the rest of the map data is fresh." ;;
+            names-withheld) what="The owner-name removal list failed a fail-closed check (or couldn't be read while names are live). No owner names were published (no names API marker; every parcel shows Private); the rest of the map data is fresh." ;;
             restored) what="A map source, the network or a map tool failed. The last good map data was republished from the live site (each file checked by sha256)." ;;
-            restored-no-names) what="A map source, the network or a map tool failed. The last good map data was republished without its names file (it couldn't be matched to the current removal list)." ;;
+            restored-no-names) what="A map source, the network or a map tool failed. The last good map data was republished without owner names (its names API marker was dropped: it couldn't be matched to this run's names API staging or the current removal list)." ;;
             none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
             no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
