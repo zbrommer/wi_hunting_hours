@@ -3607,7 +3607,8 @@ def check_mbc1_counties():
     # never as a whole names file. Until NA7bc (API only) is on main, `names` stays the original six; once it is (no names
     # file can be published: guard() refuses one and the page never reads one), more counties may join.
     _six = {"053", "081", "079", "025", "125", "051"}
-    _api_only = "owner names come only from the names API" in _mdsrc and "const NAMES_FILES=false;" in mp_src
+    _api_only = ('raise Fail("dist/map/data has a names file (owner names come only from the names API)")' in _mdsrc
+                 and "const NAMES_FILES=false;" in mp_src)   # guard()'s raise line, not a comment or docstring
     check(set(nl) <= _six or _api_only,
           f"data/map-counties.json: names beyond the original six ({len(set(nl) - _six)}) only after NA7bc (names API "
           f"only, no names files); until then NAMES_COUNTIES stays Jackson, Monroe, Milwaukee, Dane, Vilas and Iron")
