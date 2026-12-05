@@ -2705,8 +2705,8 @@ check(_sgot == _swant and len(_sgot) > 300, f"map_data.public_grid: the bucketed
 # deep lattice node has a 250 m lake 85 m east (or west) of it, plus one lake right on a node: with PUB_GRID_MIN_M from every edge (the old
 # rule) no grid point at all; with PUB_GRID_HOLE_M from holes each of those nodes gets one, none in a lake (on the water),
 # all >= PUB_GRID_HOLE_M from every lake and >= PUB_GRID_MIN_M from the outer edge, and grid_ok keeps every one.
-check(map_data.PUB_GRID_MIN_M / 4 < map_data.PUB_GRID_HOLE_M < map_data.PUB_GRID_MIN_M,
-      "map_data.PUB_GRID_HOLE_M (PL2v): between grid_ok's PUB_GRID_MIN_M / 4 check and PUB_GRID_MIN_M")
+check(map_data.GRID_OK_M == 50 and map_data.GRID_OK_M < map_data.PUB_GRID_HOLE_M < map_data.PUB_GRID_MIN_M,
+      "map_data.PUB_GRID_HOLE_M (PL2v): between grid_ok's own GRID_OK_M (50 m, PL2w) check and PUB_GRID_MIN_M")
 _vkx = 111320 * math.cos(math.radians(46.0 + 3500 / _ky / 2))
 _vw, _vs = -89.71, 46.0
 _vout = [[_vw, _vs], [_vw + 3000 / _vkx, _vs], [_vw + 3000 / _vkx, _vs + 3500 / _ky], [_vw, _vs + 3500 / _ky], [_vw, _vs]]
@@ -2804,7 +2804,7 @@ check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[
 # parcel (not a hole). Now: PUB_GRID_MIN_M 100 m, PUB_GRID_POLE 0.35 steps, and poles / grid points kept off the basemap's
 # water, read from the county's own Protomaps extract (water_index: a stdlib PMTiles v3 + vector tile reader).
 check(map_data.PUB_GRID_MIN_M <= 100 and map_data.PUB_GRID_POLE <= 0.4 and map_data.PUB_GRID_LAND_M >= 200
-      and "spots = dry_spots(polys, spots, water, dry_budget)" in _mdsrc and "ok = grid_ok(polys, cand, water)" in _mdsrc
+      and "spots = dry_spots(polys, spots, water, dry_budget, pole_cnt)" in _mdsrc and "ok = grid_ok(polys, cand, water)" in _mdsrc
       and "water = water_index(out / r_base, cfg[\"bbox\"])" in _mdsrc and "pub_cache, water)" in _mdsrc
       and "                                              fips, say, pub_cache, water)" in _mdsrc,
       "map_data (PL2w): 100 m from the edge, 0.35 steps from a pole, the county's basemap water passed to the dry run "
@@ -2942,9 +2942,38 @@ if _W is not None:
     # A pole on land but 30 m from the lake's shore moves too (its label would sit across the water), to >= 70 m.
     _wshore = [(0, [_wpole[0] + 730 / _wkx, _wpole[1]], 900.0)]
     _wds = map_data.dry_spots([[_wblk]], _wshore, _W)
+    _wc1, _wc2, _wc3 = {}, {}, {}
+    _wds1 = map_data.dry_spots([[_wblk]], _wshore, _W, {"left": 10 ** 12}, _wc1)
+    _wds0 = map_data.dry_spots([[_wblk]], _wshore + _wsp2, _W, {"left": 0}, _wc2)
+    _wtiny = map_data.dry_spots([[_wblk]], _wsp2, _W, {"left": 4 * map_data.DRY_STEPS * 6}, _wc3)   # shape alone, no water
     check(not map_data.in_water(_W, *_wshore[0][1]) and 25 < map_data.shore_m(_W, *_wshore[0][1]) < 35
-          and len(_wds) == 1 and map_data.shore_m(_W, *_wds[0][1]) >= map_data.PUB_GRID_HOLE_M,
-          f"map_data.dry_spots (PL2w): a pole 30 m from a shore moves inland: {_wds}")
+          and len(_wds) == 1 and map_data.shore_m(_W, *_wds[0][1]) >= map_data.PUB_GRID_HOLE_M
+          and _wds1 == _wds and _wc1 == {"moved": 1}
+          and _wds0 == _wshore and _wc2 == {"nobudget": 2, "dropped": 1}
+          and _wtiny == [] and _wc3 == {"nobudget": 1, "dropped": 1},
+          f"map_data.dry_spots (PL2w): a pole 30 m from a shore moves inland; out of budget a dry one stays put and a wet "
+          f"one is dropped (counted); the budget counts the water in the shape's box too: {_wds} {_wc1} {_wc2} {_wc3}")
+    # Counts reach the log line and the assemble totals (with a warning when poles went unmoved for budget).
+    _wl = map_data.own_line(map_data.own_nums({"multi": 0, "pub": 0, "pubmulti": 0, "private": 0, "public": 0,
+                                               "placeholder": 0}, 1, 1, 1, poles={"polemove": 3, "poledrop": 2,
+                                                                                  "polenobudget": 1}))
+    _wpl = io.StringIO()
+    with contextlib.redirect_stdout(_wpl):
+        map_data.print_lines([{"lines": [{"k": "own", **map_data.own_nums({"multi": 0, "pub": 0, "pubmulti": 0,
+                              "private": 0, "public": 0, "placeholder": 0}, 1, 1, 1, poles={"polenobudget": 2})}]}] * 2)
+    check("3 public poles moved off water" in _wl and "2 public poles dropped" in _wl and "1 public poles near water not moved" in _wl
+          and "::warning::ownership lines: 4 public poles near water not moved" in _wpl.getvalue(),
+          f"map_data.own_line / print_lines (PL2w): pole counts in the log and totalled with a warning: {_wl[-200:]} {_wpl.getvalue()[-200:]}")
+    # pm_tile keeps parsed directories in the dict it's given (water_index reads hundreds of tiles per county).
+    _wdirs = {}
+    with open(_wpm, "rb") as _wf:
+        _whead = _wf.read(127)
+        _wt1 = map_data.pm_tile(_wf, _whead, _wz, _wx, _wy, _wdirs)
+        _wf.seek(0)
+        _wt2 = map_data.pm_tile(_wf, _whead, _wz, _wx, _wy, _wdirs)
+        _wt3 = map_data.pm_tile(_wf, _whead, _wz, _wx + 1, _wy, _wdirs)
+    check(_wt1 and _wt1 == _wt2 and _wt3 is None and len(_wdirs) == 1,
+          f"map_data.pm_tile (PL2w): directories parsed once and reused; a missing tile is None: {len(_wdirs)}")
     # Grid: no node on the lake or within PUB_GRID_HOLE_M of its shore (the island's nodes too), none near a pole;
     # grid_ok drops a wet point it's handed.
     _wg = map_data.public_grid([[_wblk]], [_wdry[0][1]], None, _W)
