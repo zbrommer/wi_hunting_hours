@@ -231,6 +231,9 @@ def build_map(home: str):
                    ("__PLACES__", r"const PLACES=(\[.*?\]);"), ("__AREALINE__", r"const AREALINE=(\[.*?\]);"),
                    ("__OUTLINE__", r"const WIMAP=(\[.*?\]);"), ("__COUNTIES__", r"const COUNTIES=(\{.*?\});")):
         m = m.replace(k, grab(pat))
+    # Reservations and trust land for the tribal land card (card TL1; tools/make_tribal.py, Census TIGER/Line 2024 AIANNH).
+    m = m.replace("__TRIBAL__", json.dumps(json.loads((ROOT / "data" / "wi-tribal.json").read_text(encoding="utf-8"))["areas"],
+                                           separators=(",", ":")))
     out = ROOT / "dist" / "map"
     out.mkdir(parents=True, exist_ok=True)
     (out / "index.html").write_text(m, encoding="utf-8")
