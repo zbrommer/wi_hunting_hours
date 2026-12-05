@@ -18,7 +18,7 @@ Read this when you add or change a check, when check.py fails and you need to kn
 
 ## Masked names and removal ID matching (NN1)
 
-`check_nn1()` (synthetic IDs and names only): owner values starting with `XXX` (+ space or end) read Private in `owner()` and are refused by `verify_names`' `REDACTED`, while "XXL FARMS LLC" / "SMITH XXX" stay names; `norm_id` equals the removals service's `NormalizeID`; a removal entry typed with collapsed spaces or lower case hides the county's double-spaced ID through `plan()`, `verify_names()` and `hidden_ids()`; an entry matching no parcel, or naming another county, still fails (`ListFail`); two IDs differing only in spacing are both hidden; `verify_names` refuses a name on a parcel listed in collapsed form.
+`check_nn1()` (synthetic IDs and names only): owner values starting with `XXX` not followed by a letter read Private in `owner()` and are refused by `verify_names`' `REDACTED`, while "XXL FARMS LLC" / "SMITH XXX" stay names; `norm_id` equals the removals service's `NormalizeID` (for ASCII IDs); a removal entry typed with collapsed spaces or lower case hides the county's double-spaced ID through `plan()`, `verify_names()` and `hidden_ids()`; an entry matching no parcel, or naming another county, still fails (`ListFail`); two IDs differing only in spacing are both hidden; `verify_names` refuses a name on a parcel listed in collapsed form.
 
 ## Ids gate (S46)
 
