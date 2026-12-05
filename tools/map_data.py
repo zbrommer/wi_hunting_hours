@@ -391,7 +391,8 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
 PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 100       # PL2w (QA, Vilas): 200 m left phone views at z14.5-15 without a label (nodes ~150-170 m in)
-PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's PUB_GRID_MIN_M / 4 check
+PUB_GRID_HOLE_M = 70       # from an open hole's edge (no land parcel in it); above grid_ok's GRID_OK_M check
+GRID_OK_M = 50             # grid_ok's own, coarser distance from a shape's edges (independent of PUB_GRID_MIN_M)
 PUB_GRID_LAND_M = 200      # from a hole holding a land parcel (a private inholding): PL2v's distance, kept by PL2w
 PUB_LAND_CELL = 0.01       # degrees: the land_points index cell
 # PL2v: placeholder IDs that aren't land (the page's pidKind 'row' / 'water' words); other placeholders such as
@@ -613,7 +614,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     if stats is not None:
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
-    land, pole_fail = None, []   # land_points(), built at the first public group's grid (PL2v); dry_spots errors (PL2w)
+    land, pole_fail, pole_cnt = None, [], {}   # land_points(), built at the first public group's grid (PL2v); dry_spots errors (PL2w)
     dry_budget = {"left": DRY_WORK}   # PL2w: work for moving public poles off water, per county (deterministic)
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
@@ -633,7 +634,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                 spots = group_spots(polys)
                 if pk and water:   # PL2w: a public pole on a lake inside the tax parcel moves to dry land (or is dropped)
                     try:
-                        spots = dry_spots(polys, spots, water, dry_budget)
+                        spots = dry_spots(polys, spots, water, dry_budget, pole_cnt)
                     except PUB_GRID_ERRORS as e:   # the poles stay where they were; counted on their own
                         pole_fail.append(where(e))
                 for _, pt, rad in spots:
@@ -666,11 +667,16 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: public land label grid: {len(grid_fail)} land groups skipped"
             + (f" ({grid_fail[0]})" if grid_fail else "") + f", {n_drop} points dropped by the check this build; "
             "their pole labels still show")
+    if pole_cnt.get("nobudget"):
+        say(f"::warning::ownership: public land labels: {pole_cnt['nobudget']} poles near water not moved this build "
+            "(over the DRY_WORK budget); those on the water were dropped")
     if pole_fail:
         say(f"::warning::ownership: public land labels: {len(pole_fail)} land groups' poles not checked against water "
             f"({pole_fail[0]}); they stay where they were this build")
     if stats is not None:
         stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop + len(pole_fail)
+        stats.update({"polemove": pole_cnt.get("moved", 0), "poledrop": pole_cnt.get("dropped", 0),
+                      "polenobudget": pole_cnt.get("nobudget", 0)})
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m is True for i in ix},
@@ -951,8 +957,11 @@ def pm_tileid(z, x, y):
     return (4 ** z - 1) // 3 + d
 
 
-def pm_tile(f, head, z, x, y):
-    """The (decompressed) bytes of tile z/x/y of an open PMTiles v3 file, or None."""
+def pm_tile(f, head, z, x, y, dirs=None):
+    """The (decompressed) bytes of tile z/x/y of an open PMTiles v3 file, or None. dirs: a dict that keeps the parsed
+    root / leaf directories between calls on the same file (water_index reads hundreds of tiles)."""
+    import bisect
+    dirs = {} if dirs is None else dirs
     def unz(b, comp):
         return gzip.decompress(b) if comp == 2 else b
 
@@ -963,17 +972,19 @@ def pm_tile(f, head, z, x, y):
     icomp, tcomp = head[97], head[98]
     if icomp not in (1, 2) or tcomp not in (1, 2):
         raise ValueError("unsupported PMTiles compression")
-    tid, d = pm_tileid(z, x, y), _pm_dir(unz(read(rdo, rdl), icomp))
+    def directory(off, ln):
+        if (off, ln) not in dirs:
+            d_ = _pm_dir(unz(read(off, ln), icomp))
+            dirs[(off, ln)] = (d_, [ent[0] for ent in d_])
+        return dirs[(off, ln)]
+    tid, (d, ids) = pm_tileid(z, x, y), directory(rdo, rdl)
     for _ in range(4):
-        e = None
-        for ent in d:
-            if ent[0] > tid:
-                break
-            e = ent
-        if e is None:
+        k = bisect.bisect_right(ids, tid) - 1
+        if k < 0:
             return None
+        e = d[k]
         if e[1] == 0:
-            d = _pm_dir(unz(read(ldo + e[3], e[2]), icomp))
+            d, ids = directory(ldo + e[3], e[2])
             continue
         return unz(read(tdo + e[3], e[2]), tcomp) if tid < e[0] + e[1] else None
     return None
@@ -1053,7 +1064,7 @@ def mvt_polygons(data, z, x, y, layer):
 def water_index(path, bbox, z=WATER_Z):
     """The basemap water polygons ([lon, lat]) over bbox [w, s, e, n] from a local Protomaps PMTiles extract, as an index
     {"cells": {(cx, cy): [k]}, "polys": [(x0, y0, x1, y1, polygon)]} for in_water / water_near. Raises on a bad file."""
-    polys, cells = [], {}
+    polys, cells, dirs = [], {}, {}
     with open(path, "rb") as f:
         head = f.read(127)
         if head[:7] != b"PMTiles" or head[7] != 3:
@@ -1062,7 +1073,7 @@ def water_index(path, bbox, z=WATER_Z):
         x1, y0 = tile_xy(z, bbox[3], bbox[2])
         for x in range(x0, x1 + 1):
             for y in range(y0, y1 + 1):
-                t = pm_tile(f, head, z, x, y)
+                t = pm_tile(f, head, z, x, y, dirs)
                 if t:
                     polys += mvt_polygons(t, z, x, y, "water")
                 if len(polys) > WATER_MAX:
@@ -1130,32 +1141,45 @@ def shore_m(water, x, y, cap=None):
     return d
 
 
-def dry_spots(shapes, spots, water, budget=None):
+def dry_spots(shapes, spots, water, budget=None, cnt=None):
     """Pure (PL2w): a public group's pole label spots (group_spots) with any on basemap water or within PUB_GRID_HOLE_M
     of it (a shore, a small island) moved to the shape's deepest point off the water (label_spot with water; its radius
     is the distance to the shape's edge or the water, whichever is nearer). The moved spot keeps group_labels' rule
     (MB-L1): LABEL_MIN_M of room, or LABEL_FLOOR_M for the group's deepest shape; else it's dropped (the grid may still
-    label the shape). budget: {"left": work} shared by a county's groups (DRY_WORK; a move costs 4 x DRY_STEPS x the
-    shape's vertices, counted before it runs, so the result never depends on the runner's speed); a spot it can't
-    afford is dropped. Returns [(shape index, point, radius)]."""
+    label the shape). budget: {"left": work} shared by a county's groups (DRY_WORK; a move costs 4 x DRY_STEPS x (the
+    shape's vertices + the water vertices in its box), counted before it runs, so the result never depends on the
+    runner's speed). A move it can't afford keeps a dry spot where it is and drops one on the water. cnt: a dict
+    counting "moved", "dropped" (on water without budget, or no room after the move) and "nobudget". Returns
+    [(shape index, point, radius)]."""
     if not water or not spots:
         return spots
+    cnt = {} if cnt is None else cnt
     top = max(spots, key=lambda s: s[2])[0]
     out = []
     for k, pt, r in spots:
         if shore_m(water, *pt) < PUB_GRID_HOLE_M:
             polys = [p for p in shapes[k] if p and len(p[0]) >= 4]
-            work = 4 * DRY_STEPS * sum(len(ring) for p in polys for ring in p)
+            verts = sum(len(ring) for p in polys for ring in p)
+            for p in polys:
+                xs, ys = [q[0] for q in p[0]], [q[1] for q in p[0]]
+                verts += sum(len(ring) for w in water_near(water, min(xs), min(ys), max(xs), max(ys)) for ring in w)
+            work = 4 * DRY_STEPS * verts
             if budget is not None:
                 if budget["left"] < work:
+                    cnt["nobudget"] = cnt.get("nobudget", 0) + 1
+                    if in_water(water, *pt):
+                        cnt["dropped"] = cnt.get("dropped", 0) + 1
+                    else:
+                        out.append((k, pt, r))
                     continue
                 budget["left"] -= work
             cand = [label_spot(p, water) for p in polys]
-            if not cand:
+            best = max(cand, key=lambda c: c[1]) if cand else None
+            if best is None or best[1] < (LABEL_FLOOR_M if k == top else LABEL_MIN_M) or in_water(water, *best[0]):
+                cnt["dropped"] = cnt.get("dropped", 0) + 1
                 continue
-            pt, r = max(cand, key=lambda c: c[1])
-            if r < (LABEL_FLOOR_M if k == top else LABEL_MIN_M) or in_water(water, *pt):
-                continue
+            pt, r = best
+            cnt["moved"] = cnt.get("moved", 0) + 1
         out.append((k, pt, r))
     return out
 
@@ -1215,7 +1239,7 @@ def public_grid(shapes, poles, land=None, water=None):
 def grid_ok(shapes, cand, water=None):
     """Pure (PL2): the grid points of one public group that pass the checks verify_own_file applies (exactly on a lattice
     node, g an int of that node's level, each node once) plus: inside one of the group's own shapes and at least
-    PUB_GRID_MIN_M / 4 off its edges (a separate, coarser look than public_grid's), and not on basemap water (water,
+    GRID_OK_M off its edges (a separate, coarser look than public_grid's), and not on basemap water (water,
     PL2w). Returns the passing [(point, g)]."""
     seen, good = set(), []
     for pt, g in cand:
@@ -1237,7 +1261,7 @@ def grid_ok(shapes, cand, water=None):
                     and min(xs) <= pt[0] <= max(xs) and min(ys) <= pt[1] <= max(ys)}
             if near:
                 proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
-                inside.update(near[q] for q in _deep_nodes(proj, list(near), PUB_GRID_MIN_M / 4))
+                inside.update(near[q] for q in _deep_nodes(proj, list(near), GRID_OK_M))
     return [(pt, g) for node, pt, g in good if node in inside]
 
 
@@ -1286,13 +1310,15 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     return len(os_), n_pt + len(grid)
 
 
-def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
+def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0, poles=None):
     """The ownership layer's counts (summed over counties when several are built: see finish()). All removal-free:
     publoose (public parcels left unmerged when their union failed) and pubgrid (public land label grid points, PL2) come
     from the tax-roll class and the public shapes only, as does gridfail (public groups whose grid was skipped plus grid
-    points dropped by grid_ok)."""
+    points dropped by grid_ok), and poles (PL2w, dry_spots: polemove / poledrop / polenobudget public poles)."""
+    poles = poles or {}
     return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"], "publoose": publoose,
-            "pubgrid": pubgrid, "gridfail": gridfail,
+            "pubgrid": pubgrid, "gridfail": gridfail, "polemove": poles.get("polemove", 0),
+            "poledrop": poles.get("poledrop", 0), "polenobudget": poles.get("polenobudget", 0),
             "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
 
 
@@ -1302,13 +1328,16 @@ def own_line(d):
             f"({d.get('pubmulti', 0)} classes with several)"
             + (f", {d['publoose']} public parcels left unmerged this build" if d.get("publoose") else "")
             + (f", {d['gridfail']} public label grid groups / points skipped this build" if d.get("gridfail") else "")
+            + (f", {d['polemove']} public poles moved off water" if d.get("polemove") else "")
+            + (f", {d['poledrop']} public poles dropped (on water or no room off it)" if d.get("poledrop") else "")
+            + (f", {d['polenobudget']} public poles near water not moved (over budget)" if d.get("polenobudget") else "")
             + f"; never merged or labelled by rule: {d['private']} private "
             f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
-def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0):
+def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0, poles=None):
     """The count-only log line for the ownership layer (live builds and the names dry run)."""
-    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail))
+    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail, poles))
 
 
 def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None,
@@ -1323,8 +1352,9 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
     ost = {}
     f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache, water)
     if nums is not None:
-        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0)))
-    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0))
+        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0), ost))
+    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0),
+                             ost)
 
 
 # ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
@@ -2316,9 +2346,15 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         try:   # a basemap failure here isn't the dry run's: it's retried (and fails the county) where it always was
             basemap(cfg, cache, a.protomaps_build, out / r_base)
             have_base = True
-            water = water_index(out / r_base, cfg["bbox"])
-        except Exception as e:   # never fails the county here: labels are just not water-checked this build
-            say(f"::warning::map data:{label} public land labels not checked against water this build ({where(e)})")
+        except Exception as e:
+            say(f"::warning::map data:{label} basemap fetch failed before the ownership build ({where(e)}); public land "
+                "labels not checked against water, the basemap is tried again below")
+        if have_base:
+            try:
+                water = water_index(out / r_base, cfg["bbox"])
+            except Exception as e:   # never fails the county: labels are just not water-checked this build
+                say(f"::warning::map data:{label} basemap water not read ({where(e)}); public land labels not checked "
+                    "against water this build")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
                                            pub_cache, water))
@@ -2650,6 +2686,9 @@ def print_lines(results, all_pass=False):
         if tot["own"].get("publoose"):
             print(f"::warning::ownership lines: {tot['own']['publoose']} public parcels left unmerged this build "
                   f"(their union failed or timed out); they show as tax parcels until the next build")
+        if tot["own"].get("polenobudget"):
+            print(f"::warning::ownership lines: {tot['own']['polenobudget']} public poles near water not moved this build "
+                  f"(over the DRY_WORK budget); those on the water were dropped")
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
