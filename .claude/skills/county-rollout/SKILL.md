@@ -11,7 +11,7 @@ Design: `store/company/eng/wi-map-statewide.md` §4 (phases: pilot 7, Northern 3
 - Two steps per county, never one: **tiles first** (`build`), **names later** (`names`), in separate commits and separate deploys.
 - Owner names never appear in notes, cards, logs or reports. Use counts and patterns only ("7 rows read 'OWNER UNKNOWN'").
 - A whole phase needs the owner's go-ahead. Single counties inside an approved phase need only these gates.
-- Batch counties per phase (e.g. 5–10 per PR), never all 72 in one jump. A batch that fails a gate drops that county, not the batch.
+- Batch counties per phase: up to ~30 per PR (owner Dec 5: statewide as fast as possible; per-county caches make cold runs cheap; plan in store/company/arch/2026-12-05-statewide-fast.md), never all 72 in one jump. A batch that fails a gate drops that county, not the batch. A whole-phase go-ahead was given Dec 5 for all 72 counties (tiles; names via the names API only).
 
 ## Gate 1: readiness (map-data department)
 For each county, a row in `store/company/mapdata/counties.md`:
