@@ -993,7 +993,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
     map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
-    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    map_data.get = lambda u, *a_, **k_: (site[u.replace(map_data.LIVE, "L/")], {})
     sp = tmp / "supp.json"
     if supp is not None:
         sp.write_text(json.dumps(supp))
@@ -1046,7 +1046,8 @@ _b = _fake_build(_s([("FAKE01", "JACKSON")]), True, _fake_site("K0"), v12_fail=T
 check(_b[0] == "map_status=restored-no-names" and not any(n.startswith("names-") for n in _b[1]),
       "map_data.main: a source failure after the removal list changed restores the map without the old names file")
 _b = _fake_build(_s([]), False, {}, v12_fail=True)
-check(_b[0] == "map_status=none" and _b[1] == [], "map_data.main: no last good copy -> no map data, still no failure")
+check(_b[0].splitlines() == ["none_why=unread", "map_status=none"] and _b[1] == [],
+      "map_data.main: the last good copy can't be read -> no map data (none, none_why=unread), still no failure")
 
 # mb14: verify_names re-checks every names file before it's published (live builds and the names dry run), from the raw
 # rows and the removal list. Fake parcels only.
@@ -3477,7 +3478,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
     map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
-    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    map_data.get = lambda u, *a_, **k_: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], ["053", "081"], list(names))
     sp = tmp / "supp.json"
     if supp is not None:
@@ -3542,7 +3543,7 @@ def check_mbc1_pipeline():
     check(by["081"]["status"] == "restored-no-names" and not any(n.startswith(("names-081", "own-081")) for n in files),
           "map_data.main (mbC1): a restored county outside NAMES_COUNTIES gets no names file")
     st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(monroe=False), fail=("MONROE",))
-    check(st == ["partial_worst=ok", "map_status=partial"] and by["081"] == {"fips": "081", "name": "Monroe", "bbox": by["081"]["bbox"], "status": "none"}
+    check(st == ["map_status=partial"] and by["081"] == {"fips": "081", "name": "Monroe", "bbox": by["081"]["bbox"], "status": "none"}
           and not any("-081" in n for n in files) and by["053"]["status"] == "ok",
           "map_data.main (mbC1): a failed county with no last good copy is listed with status none and no files")
     st, files, man, out, by, lg = _mbc1_build(_s([]), False, _site2(), fail=("JACKSON", "MONROE"))
@@ -3617,7 +3618,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
     map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
-    map_data.get = lambda u, tries=4: (site[u.replace(map_data.LIVE, "L/")], {})
+    map_data.get = lambda u, *a_, **k_: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], list(build), list(names))
     env.update({k: os.environ.pop(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT") if k in os.environ})
     os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"] = "123", attempt
@@ -3728,7 +3729,7 @@ def check_mbc1b_matrix():
               and "evil.json" not in files,
               f"map_data (mbC1b): {why} -> that county keeps its last good files, the other publishes fresh")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
-    check(st == ["partial_worst=ok", "map_status=partial"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
+    check(st == ["map_status=partial"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
           "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none (run: partial)")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, drop=("053", "081"))
     check(st == ["map_status=restored-no-names"] and "base-081.pmtiles" in files and not any(n.startswith("names-") for n in files),
@@ -4424,7 +4425,7 @@ def check_map_unblock():
             os.environ["GITHUB_RUN_ID"] = gre
     puts = [c[c.index("--key") + 1].rsplit("/", 1)[-1] for c in s3 if c[2] == "put-object"]
     dels = [c for c in s3 if c[2] == "delete-object"]
-    check(st == ["partial_worst=ok", "map_status=partial"] and "base-053.pmtiles" in puts and "overlays-053.pmtiles" in puts
+    check(st == ["map_status=partial"] and "base-053.pmtiles" in puts and "overlays-053.pmtiles" in puts
           and puts[-1] == "manifest.json" and not any("-081" in n for n in puts) and not dels
           and by["081"]["status"] == "none" and "failed with no last good copy" in lg,
           f"MAP-UNBLOCK: a partial run publishes the counties with data (manifest last) and lists the failed one as none: "
@@ -4432,8 +4433,100 @@ def check_map_unblock():
     # The live manifest unreadable: a failed county's "none" isn't proven (it may be live), so the run stays none and
     # publishes nothing (a partial publish would delete its live files from S3).
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site={}, drop=("081",))
-    check(st == ["map_status=none"] and "map_status=none" not in ms.BUILT,
-          f"MAP-UNBLOCK: a failed county whose last good copy couldn't be read keeps the run none (no publish): {st}")
+    check(st == ["none_why=unread", "map_status=none"] and "map_status=none" not in ms.BUILT
+          and "last good copy couldn't be read" in lg,
+          f"MAP-UNBLOCK: a failed county whose last good copy couldn't be read keeps the run none (no publish), and says "
+          f"why (none_why=unread, MAP-UNBLOCK-2): {st}")
+    check_map_unblock_2()
+
+
+def check_map_unblock_2():
+    """MAP-UNBLOCK-2 (PR #71 review follow-ups): TLS hiccups retried again, our own host asked briefly and once per run,
+    every distinct non-ok county status reaches map-alert, and an unread last good copy isn't called missing."""
+    import ssl, urllib.error
+    import map_data
+    # 1. transient(): a bare ssl.SSLError (UNEXPECTED_EOF mid-read) is retried; a certificate error never is.
+    tr = map_data.transient
+    eof = ssl.SSLEOFError(8, "EOF occurred in violation of protocol")
+    check(tr(eof) and tr(ssl.SSLError(1, "x")) and tr(urllib.error.URLError(ssl.SSLError(1, "x")))
+          and tr(urllib.error.URLError(eof))
+          and not tr(ssl.SSLCertVerificationError(1, "x")) and not tr(urllib.error.URLError(ssl.SSLCertVerificationError(1, "x")))
+          and not tr(urllib.error.HTTPError("u", 404, "x", {}, None)) and not tr(FileNotFoundError("x")),
+          "map_data.transient: ssl.SSLError / SSLEOFError retried (bare or in URLError), SSLCertVerificationError never")
+    # 2. live_get(): LIVE_TRIES tries with LIVE_TIMEOUT, then the live host isn't asked again this run.
+    calls, waits = [], []
+    old = (map_data.get, map_data._sleep, map_data.urllib.request.urlopen, dict(map_data.LIVE_STATE))
+    try:
+        def hang(req, timeout=None):
+            calls.append(timeout)
+            raise TimeoutError()
+        map_data._sleep = waits.append
+        map_data.urllib.request.urlopen = hang
+        map_data.LIVE_STATE["down"] = False
+        for i in range(4):
+            try:
+                map_data.last_good(map_data.LIVE) if i == 0 else map_data.pull(map_data.LIVE, f"base-0{i}.pmtiles",
+                                                                               {"bytes": 1, "sha256": "0" * 64})
+                check(False, "map_data.live_get: a hanging host must raise")
+            except Exception:
+                pass
+        worst = sum(calls) + sum(waits)
+        check(len(calls) == map_data.LIVE_TRIES <= 3 and all(t == map_data.LIVE_TIMEOUT <= 30 for t in calls)
+              and map_data.LIVE_STATE["down"] and worst <= 180,
+              f"map_data.live_get: a hanging live host costs one get of {map_data.LIVE_TRIES} tries x "
+              f"{map_data.LIVE_TIMEOUT} s, then later last_good / pull calls fail at once ({len(calls)} calls, ~{worst:.0f} s)")
+        calls.clear()
+        map_data.LIVE_STATE["down"] = False
+        map_data.urllib.request.urlopen = old[2]
+        map_data.get = lambda u, tries=None, timeout=120: calls.append((tries, timeout)) or (b"x", {})
+        b = map_data.pull(map_data.LIVE, "x", {"bytes": 1, "sha256": hashlib.sha256(b"x").hexdigest()})
+        check(b == b"x" and calls == [(map_data.LIVE_TRIES, map_data.LIVE_TIMEOUT)] and map_data.GET_TRIES > map_data.LIVE_TRIES,
+              f"map_data.pull: our own host through live_get (fewer tries, shorter timeout than the sources): {calls}")
+        src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+        check(src.count("(fetch or live_get)") == 2 and "(fetch or get)" not in src
+              and src.count('LIVE_STATE["down"] = False') >= 2,
+              "map_data: last_good() and pull() read the live host only through live_get, and the stop resets per run")
+    finally:
+        map_data.get, map_data._sleep, map_data.urllib.request.urlopen = old[:3]
+        map_data.LIVE_STATE.clear(); map_data.LIVE_STATE.update(old[3])
+    # 3. statuses_word(): every distinct non-ok status, worst first, words only, only when there are two or more.
+    sw = map_data.statuses_word
+    check(sw(["ok", "names-withheld", "restored", "restored"]) == "restored names-withheld"
+          and sw(["names-withheld", "none", "ok"]) == "none names-withheld"
+          and sw(["restored-no-names", "names-withheld", "restored", "none"]) == "none restored-no-names restored names-withheld"
+          and sw(["ok", "restored"]) == "" and sw(["ok", "ok"]) == "" and sw(["none", "none"]) == "",
+          "map_data.statuses_word: distinct non-ok statuses worst first, only with two or more")
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check('emit_var("status_words", more)' in src and "partial_worst" not in src,
+          "map_data.finish: emits status_words (partial_worst replaced)")
+    wf = ROOT / ".github" / "workflows"
+    md, pg = (wf / "map-data.yml").read_text(encoding="utf-8"), (wf / "pages.yml").read_text(encoding="utf-8")
+    check("status_words: ${{ steps.map.outputs.status_words }}" in md and "none_why: ${{ steps.map.outputs.none_why }}" in md
+          and "value: ${{ jobs.assemble.outputs.status_words }}" in md and "value: ${{ jobs.assemble.outputs.none_why }}" in md
+          and "CSTAT: ${{ needs.map.outputs.status_words }}" in pg and "NONEWHY: ${{ needs.map.outputs.none_why }}" in pg
+          and "partial_worst" not in md + pg,
+          "map-data.yml / pages.yml: statuses and none_why reach map-alert")
+    # 4. fallback(): a whole-set restore that fails says the copy couldn't be read.
+    import types
+    out = Path(_tf.mkdtemp()) / "out"
+    o = io.StringIO()
+    gh = os.environ.get("GITHUB_OUTPUT")
+    go = Path(_tf.mkdtemp()) / "go"
+    go.write_text("")
+    os.environ["GITHUB_OUTPUT"] = str(go)
+    oldr = map_data.restore
+    try:
+        map_data.restore = lambda *a_, **k_: (_ for _ in ()).throw(TimeoutError())
+        with contextlib.redirect_stdout(o):
+            r = map_data.fallback(types.SimpleNamespace(last_good=map_data.LIVE), out, "", set(), False, Exception("x"))
+    finally:
+        map_data.restore = oldr
+        if gh is None:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        else:
+            os.environ["GITHUB_OUTPUT"] = gh
+    check(r == "none" and go.read_text().splitlines() == ["none_why=unread"],
+          f"map_data.fallback: a failed whole-set restore -> none with none_why=unread: {r} {go.read_text()!r}")
 
 
 timed(check_map_unblock)
@@ -5350,7 +5443,13 @@ def check_workflow_bash():
     cases = [("ok", {}, "close-or-ok"), ("restored", {"STATUS": "restored"}, "republished"),
              ("names-withheld", {"STATUS": "names-withheld"}, "fail-closed"), ("no-proof", {"STATUS": "no-proof"}, "re-run"),
              ("partial (MAP-UNBLOCK)", {"STATUS": "partial"}, "every other county was published"),
-             ("partial + names withheld", {"STATUS": "partial", "PWORST": "names-withheld"}, "fail-closed check"),
+             ("partial + names withheld", {"STATUS": "partial", "CSTAT": "none names-withheld"}, "ALSO names-withheld"),
+             ("restored + names withheld (MAP-UNBLOCK-2)", {"STATUS": "restored", "CSTAT": "restored names-withheld"},
+              "ALSO names-withheld"),
+             ("partial + restored-no-names + names withheld",
+              {"STATUS": "partial", "CSTAT": "none restored-no-names names-withheld"}, "ALSO restored-no-names"),
+             ("none, no copy", {"STATUS": "none"}, "there was no last good copy"),
+             ("none, copy unread (MAP-UNBLOCK-2)", {"STATUS": "none", "NONEWHY": "unread"}, "couldn't be read"),
              ("error", {"STATUS": "", "MAPJOB": "failure"}, "crashed"),
              ("S3 failure", {"S3": "failure"}, "Publishing it to S3"),
              ("refused + lifecycle missing", {"STATUS": "restored", "REFUSED": "2", "LIFECYCLE": "missing"}, "restore the rule")]

@@ -348,7 +348,8 @@ jobs:
       MAPJOB: ${{ needs.map.result }}
       SWEEP: ${{ needs.map.outputs.sweep }}
       REFUSED: ${{ needs.map.outputs.refused }}
-      PWORST: ${{ needs.map.outputs.partial_worst }}
+      CSTAT: ${{ needs.map.outputs.status_words }}
+      NONEWHY: ${{ needs.map.outputs.none_why }}
       PULL: ${{ needs.map.outputs.pull }}
       LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
       NMISS: ${{ needs.map.outputs.names_missing }}
@@ -405,16 +406,27 @@ jobs:
             names-withheld) what="The owner-name removal list failed a fail-closed check (or couldn't be read while names are live). No names file was published (every parcel shows Private); the rest of the map data is fresh." ;;
             restored) what="A map source, the network or a map tool failed. The last good map data was republished from the live site (each file checked by sha256)." ;;
             restored-no-names) what="A map source, the network or a map tool failed. The last good map data was republished without its names file (it couldn't be matched to the current removal list)." ;;
-            partial) what="One or more counties failed (a map source, the network or a map tool) and had no last good copy, so they have no map data yet; every other county was published (see the 'counties:' line in the map / assemble log for each county's status)."
-              case "$PWORST" in
-                names-withheld) what="$what ALSO: the owner-name removal list failed a fail-closed check (or couldn't be read while names are live): no names file was published (every parcel shows Private)." ;;
-                restored) what="$what Some other counties failed too and were republished from their last good copy." ;;
-                restored-no-names) what="$what Some other counties failed too and were republished from their last good copy without their names file." ;;
-              esac ;;
-            none) what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published." ;;
+            partial) what="One or more counties failed (a map source, the network or a map tool) and had no last good copy, so they have no map data yet; every other county was published (see the 'counties:' line in the map / assemble log for each county's status)." ;;
+            none)
+              if [ "$NONEWHY" = "unread" ]; then what="A map source, the network or a map tool failed and the last good copy couldn't be read (the live site didn't answer, or a file didn't match its manifest): no map data was published this run, and S3 keeps its last good copy."
+              else what="A map source, the network or a map tool failed and there was no last good copy to restore: no map data was published."; fi ;;
             no-proof) what="This was a re-run, and an earlier attempt's county fragment couldn't be proven against the current removal list: no new map data was published (S3 keeps its last good copy). Re-run all jobs, or wait for the next run." ;;
             ok) what="The map data built." ;;
             *) what="map_data.py crashed, the map job failed (for example the site check) or reported no status: no new map data was published." ;;
+          esac
+          # MAP-UNBLOCK-2: map_status is only the worst county's; when the counties ended in several non-ok statuses, name
+          # the others too (words only, no counts), so e.g. a names-withheld county isn't hidden by a worse one.
+          case "$STATUS" in
+            partial|restored|restored-no-names|names-withheld)
+              for s in $CSTAT; do
+                [ "$s" != "$STATUS" ] || continue
+                case "$s" in
+                  names-withheld) what="$what ALSO names-withheld: a names check failed (the owner-name removal list, or a county's own names check): no names file was published there (those parcels show Private)." ;;
+                  restored) what="$what ALSO restored: some counties failed and were republished from their last good copy." ;;
+                  restored-no-names) what="$what ALSO restored-no-names: some counties failed and were republished from their last good copy without their names file." ;;
+                  none) what="$what ALSO none: some counties failed with no last good copy and have no map data yet." ;;
+                esac
+              done ;;
           esac
           case "${S3:-skipped}" in
             success) ;;

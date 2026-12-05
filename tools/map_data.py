@@ -1714,28 +1714,52 @@ _sleep = time.sleep           # check.py swaps it out
 
 def transient(e):
     """A download error worth retrying: network / DNS / timeout / reset, a cut-off body, or HTTP 408, 425, 429, 5xx. A
-    4xx (a dead link) or a bad certificate fails at once, so a real source failure isn't slowed down."""
+    4xx (a dead link) or a bad certificate fails at once, so a real source failure isn't slowed down; any other TLS
+    error (e.g. UNEXPECTED_EOF mid-download) is retried."""
     import http.client, socket, ssl
     if isinstance(e, urllib.error.HTTPError):
         return e.code in (408, 425, 429) or e.code >= 500
-    if isinstance(e, ssl.SSLCertVerificationError) or isinstance(getattr(e, "reason", None), ssl.SSLCertVerificationError):
+    reason = getattr(e, "reason", None)
+    if isinstance(e, ssl.SSLCertVerificationError) or isinstance(reason, ssl.SSLCertVerificationError):
         return False
+    # MAP-UNBLOCK-2: any other TLS error (an UNEXPECTED_EOF cut mid-download arrives as a bare ssl.SSLError from read(),
+    # not wrapped in URLError) is a network hiccup, retried as before #71.
     return isinstance(e, (urllib.error.URLError, TimeoutError, ConnectionError, socket.timeout, socket.gaierror,
-                          http.client.HTTPException))
+                          http.client.HTTPException, ssl.SSLError)) or isinstance(reason, ssl.SSLError)
 
 
-def get(url, tries=None):
+def get(url, tries=None, timeout=120):
     tries = tries or GET_TRIES
     first, factor, cap = GET_WAIT
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=120) as r:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=timeout) as r:
                 return r.read(), r.headers
         except Exception as e:
             if i == tries - 1 or not transient(e):
                 raise
             wait = min(cap, first * factor ** i)
             _sleep(wait * (1 + random.random() * 0.2))
+
+
+# MAP-UNBLOCK-2: our own host (LIVE, CloudFront) gets fewer tries and a shorter socket timeout than the outside sources,
+# and after one download from it fails (all tries) the rest of the run doesn't ask it again (LIVE_STATE["down"]): a
+# failed restore makes the run "none" anyway (finish(): sure=False), so with the host hanging the assemble job (90 min)
+# spends about 2 min here (3 tries x 30 s + waits 5, 15 s), not ~14 min per county.
+LIVE_TRIES = 3
+LIVE_TIMEOUT = 30             # seconds per connect / socket read (urlopen), not per file
+LIVE_STATE = {"down": False}
+
+
+def live_get(url):
+    """get() for the deployed map data (last_good() / pull()), with LIVE_TRIES / LIVE_TIMEOUT and the run-wide stop."""
+    if LIVE_STATE["down"]:
+        raise Fail("last good map data: the live host failed earlier this run; not asked again")
+    try:
+        return get(url, LIVE_TRIES, LIVE_TIMEOUT)
+    except Exception:
+        LIVE_STATE["down"] = True
+        raise
 
 
 def run(cmd, quiet=False, timeout=None):
@@ -2268,11 +2292,19 @@ def overall(statuses, sure=True):
     return PARTIAL if worst == "none" and sure and any(s != "none" for s in statuses) else worst
 
 
+def statuses_word(statuses):
+    """Pure (MAP-UNBLOCK-2): the distinct non-ok county statuses, worst first, space-separated, when there are two or more
+    ("" otherwise): the run's map_status is only the worst, so map-alert reads this to also name e.g. names-withheld next
+    to a worse restored / partial. Words only: no county names, no counts."""
+    seen = sorted({s for s in statuses if s != "ok"}, key=lambda s: -RANK.get(s, 99))
+    return " ".join(seen) if len(seen) > 1 else ""
+
+
 def last_good(url, fetch=None):
     """The deployed manifest (dict, raw bytes), checked: version 1 or 2 (mbC1), only expected file names, every file it
     points at listed. A v2 county with status none has no files; v2's statewide archives (base / overlays / own) must be
     null until they exist (S3 phase)."""
-    raw = (fetch or get)(url + "manifest.json")[0]
+    raw = (fetch or live_get)(url + "manifest.json")[0]
     m = json.loads(raw)
     files = m.get("files") if isinstance(m, dict) else None
     if not isinstance(files, dict) or m.get("version") not in (1, 2) or not isinstance(m.get("counties"), list) \
@@ -2299,7 +2331,7 @@ def last_good(url, fetch=None):
 
 
 def pull(url, name, meta, fetch=None):
-    b = (fetch or get)(url + name)[0]
+    b = (fetch or live_get)(url + name)[0]
     if len(b) != meta["bytes"] or hashlib.sha256(b).hexdigest() != meta["sha256"]:
         raise Fail("last good map data: a file doesn't match the deployed manifest")
     return b
@@ -2313,6 +2345,7 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
     names null. Returns the status."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
+    LIVE_STATE["down"] = False   # a whole-set restore is one try of the live host (live_get)
     m, raw = last_good(url, fetch)
     drop, changed, idx = set(), False, 0
     for c in m["counties"]:
@@ -2703,6 +2736,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy sets")
     gerr = lst["err"]
     a.names_list_err = bool(gerr)
+    LIVE_STATE["down"] = False   # one run's live-host stop (live_get) starts here
     key, m_live, entries = lst["key"] or None, False, []
     unsure = 0   # failed counties whose "none" isn't proven (live manifest unreadable, or the restore itself failed)
     shown = {"published": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
@@ -2807,11 +2841,18 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
-    st = overall([e["status"] for e in entries], sure=not unsure)
+    sts = [e["status"] for e in entries]
+    st = overall(sts, sure=not unsure)
+    more = statuses_word(sts)
+    if more:
+        emit_var("status_words", more)
     if st == PARTIAL:
-        emit_var("partial_worst", max((e["status"] for e in entries if e["status"] != "none"), key=RANK.get))
-        print(f"::warning::map data: {counties(sum(e['status'] == 'none' for e in entries))} failed with no last good "
+        print(f"::warning::map data: {counties(sum(s == 'none' for s in sts))} failed with no last good "
               f"copy (status none, no map data there); the other counties publish")
+    elif st == "none" and unsure:
+        emit_var("none_why", "unread")
+        print("::warning::map data: a failed county's last good copy couldn't be read (it may still be live), so no map "
+              "data is published this run; S3 keeps its last good copy")
     return st
 
 
@@ -3178,6 +3219,7 @@ def fallback(a, out, key, names_fips, names_live, e):
         return status
     except Exception as e2:
         print(f"::warning::map data: couldn't restore the last good map data ({where(e2)}); publishing none")
+        emit_var("none_why", "unread")   # map-alert: "couldn't be read", not "there was no last good copy" (MAP-UNBLOCK-2)
         shutil.rmtree(out, ignore_errors=True)
         return "none"
 

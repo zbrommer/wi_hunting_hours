@@ -75,9 +75,12 @@ on:
       names_dry_run:
         description: pass or fail when names_dry_run was asked for ("" otherwise).
         value: ${{ jobs.assemble.outputs.names_dry_run }}
-      partial_worst:
-        description: MAP-UNBLOCK - with map_status partial, the worst status among the counties that have data (ok, names-withheld, restored, restored-no-names).
-        value: ${{ jobs.assemble.outputs.partial_worst }}
+      status_words:
+        description: MAP-UNBLOCK-2 - the distinct non-ok county statuses, worst first, space-separated, when there are two or more (map_status is only the worst); words only.
+        value: ${{ jobs.assemble.outputs.status_words }}
+      none_why:
+        description: MAP-UNBLOCK-2 - "unread" when map_status is none because the last good copy couldn't be read (not because there was none).
+        value: ${{ jobs.assemble.outputs.none_why }}
       s3:
         description: Outcome of the map data publish to S3 (success, failure or skipped).
         value: ${{ jobs.assemble.outputs.s3 }}
@@ -325,7 +328,8 @@ jobs:
     outputs:
       map_status: ${{ steps.map.outputs.map_status }}
       refused: ${{ steps.map.outputs.refused }}
-      partial_worst: ${{ steps.map.outputs.partial_worst }}
+      status_words: ${{ steps.map.outputs.status_words }}
+      none_why: ${{ steps.map.outputs.none_why }}
       pull: ${{ steps.pull.outcome }}
       lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
