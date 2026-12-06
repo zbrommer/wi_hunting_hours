@@ -10398,9 +10398,17 @@ def check_s77():
           and '[ -z "$AWS_ACCESS_KEY_ID" ]' in p and "exit 1" in p,
           "S77: layers.yml publish fails closed: secrets gate red, role assumed with no continue-on-error, no creds = red")
     check("python3 tools/layers_s3.py --off" in p and "python3 tools/layers_s3.py --publish" in p
-          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: layers\n", ly, re.M)
+          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ inputs\.what == 'off' && 'layers-off' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
           and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive", ly),
-          "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group")
+          "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group (off in its own: never replaced)")
+    check(re.search(r"^    needs: build$", p, re.M)
+          and re.findall(r"^    if: (.*)$", p, re.M) == ["${{ !cancelled() && (needs.build.result == 'success' || "
+                                                         "(inputs.what == 'off' && needs.build.result == 'skipped')) }}"]
+          and re.findall(r"^    if: (.*)$", b, re.M) == ["inputs.what != 'off'"],
+          "S77 review: publish needs build and runs after a good build or alone for off (dropping it skips off green)")
+    check(ly.count("uses: actions/checkout@") == 2 and len(re.findall(
+              r"uses: actions/checkout@\S+ # v[\d.]+\n        with:\n          persist-credentials: false\n", ly)) == 2,
+          "S77 review: both layers.yml checkouts set persist-credentials: false")
     for r in run_blocks(ly):
         check(not re.search(r"token", r, re.I) or "::add-mask::" in r or "layers_s3.py" in r,
               "S77: a layers.yml step that handles a token masks it (::add-mask::) first")
@@ -10426,36 +10434,55 @@ def check_s77():
     idt = sec.split("`id-token: write` only in", 1)[-1].split(";", 1)[0] if "`id-token: write` only in" in sec else ""
     check("`layers.yml` `publish`" in idt, "S77: CLAUDE.md's id-token list names layers.yml publish")
 
-    # layers_s3.py on a fake aws CLI (an in-memory bucket).
+    # layers_s3.py on a fake aws CLI (an in-memory bucket) that answers like the wi-site-layers role (S82): it may list
+    # only under site/map/layers/, so head-object / get-object on a missing key answer 403 AccessDenied, never 404.
     class R:
         def __init__(self, rc=0, out="", err=""):
             self.returncode, self.stdout, self.stderr = rc, out, err
 
+    def obj(body, meta=True):
+        return (body, "", "", {"sha256": hashlib.sha256(body).hexdigest()} if meta else {})
+
     class Fake:
-        def __init__(self, objs=None, deny=()):
-            self.objs, self.calls, self.deny = dict(objs or {}), [], set(deny)
+        def __init__(self, objs=None, deny=(), bad_json=(), slow=None):
+            self.objs, self.calls, self.deny, self.bad_json = dict(objs or {}), [], set(deny), set(bad_json)
+            self.slow = dict(slow or {})   # op -> how many SlowDown answers before it works
 
         def __call__(self, cmd, timeout=None):
             self.calls.append(cmd)
             a = cmd[1:]
             arg = lambda k: a[a.index(k) + 1] if k in a else None
-            key = arg("--key")
+            key = arg("--key") or arg("--prefix")
             if key is not None:
                 check(key.startswith(L.PREFIX), f"S77: layers_s3 only touches keys under {L.PREFIX}: {key}")
             op = a[1]
             if op in self.deny:
                 return R(254, err=f"An error occurred (AccessDenied) when calling the {op} operation: Access Denied")
+            if self.slow.get(op, 0) > 0:
+                self.slow[op] -= 1
+                return R(254, err=f"An error occurred (SlowDown) when calling the {op} operation: Please reduce")
+            if op in self.bad_json:
+                return R(out="<html>")
+            if op == "list-objects-v2":
+                return R(out=json.dumps({"Contents": [{"Key": k, "Size": len(v[0])} for k, v in sorted(self.objs.items())
+                                                      if k.startswith(key)]}))
             if op == "head-object":
                 if key not in self.objs:
-                    return R(254, err="An error occurred (404) when calling the HeadObject operation: Not Found")
-                return R(out=json.dumps({"ContentLength": len(self.objs[key][0])}))
+                    return R(254, err="An error occurred (403) when calling the HeadObject operation: Forbidden")
+                return R(out=json.dumps({"ContentLength": len(self.objs[key][0]), "Metadata": self.objs[key][3]}))
             if op == "get-object":
                 if key not in self.objs:
-                    return R(254, err="An error occurred (NoSuchKey) when calling the GetObject operation: none")
+                    return R(254, err="An error occurred (AccessDenied) when calling the GetObject operation: Access Denied")
                 Path(a[-1]).write_bytes(self.objs[key][0])
                 return R(out="{}")
             if op == "put-object":
-                self.objs[key] = (Path(arg("--body")).read_bytes(), arg("--content-type"), arg("--cache-control"))
+                body = Path(arg("--body")).read_bytes()
+                import base64 as _b64
+                if arg("--checksum-sha256") != _b64.b64encode(hashlib.sha256(body).digest()).decode():
+                    return R(254, err="An error occurred (BadDigest) when calling the PutObject operation: x")
+                m = arg("--metadata") or ""
+                self.objs[key] = (body, arg("--content-type"), arg("--cache-control"),
+                                  dict([m.split("=", 1)]) if "=" in m else {})
                 return R(out="{}")
             if op == "delete-object":
                 self.objs.pop(key, None)
@@ -10480,10 +10507,14 @@ def check_s77():
                 return e, buf.getvalue()
 
     B, D = "secret-bucket-name", "EDISTSECRET"
+    IX = L.PREFIX + "index.json"
+    pauses = []
+    _saved_pause, L.PAUSE = L.PAUSE, pauses.append   # retries without sleeping; restored after the fake-aws tests
     with tempfile.TemporaryDirectory() as td:
         td = Path(td)
         lay, _ = quiet(L.build, "dem", "test", td / "dem", env={})
-        arc = td / "dem" / lay["files"][0]["name"]
+        name = lay["files"][0]["name"]
+        arc = td / "dem" / name
         info = L.pmtiles_info(arc.read_bytes())
         data = arc.read_bytes()
         to, tl = info["tile_data"]
@@ -10492,7 +10523,8 @@ def check_s77():
         px = _zl.decompress(idat)[1:4]
         check(info["tile_type"] == 2 and info["entries"] == [(0, 1, 0, tl)] and info["metadata"].get("stub") is True
               and px[0] * 256 + px[1] + px[2] / 256 - 32768 == 0 and lay["stub"] and lay["entry"]["stub"]
-              and lay["entry"]["set"].startswith("dem-stub-") and lay["entry"]["tile"] == 512,
+              and lay["entry"]["set"].startswith("dem-stub-") and lay["entry"]["tile"] == 512
+              and lay["entry"]["credit"] == L.CREDIT["dem"],
               "S77: layers_s3 --build (LY1 stub): a valid one-tile PMTiles v3 archive, Terrarium sea level, marked stub")
         for bad in ("", "A", "../x", "/x", "a b", "a" * 65, "test;rm"):
             check(isinstance(quiet(L.build, "dem", bad, td / "bad", env={})[0], L.Fail), f"S77: build refuses area {bad!r}")
@@ -10501,48 +10533,187 @@ def check_s77():
               and isinstance(quiet(L.build, "dem", "test", td / "dem", env={})[0], L.Fail),
               "S77: build refuses a set pin (real build not here yet), an unknown kind and a non-empty folder")
         nl, _ = quiet(L.build, "naip", "pilot", td / "naip", env={})
+        # pmtiles_info never leaks a raw error (S82 review 5)
+        for junk in (b"PMTiles\x03" + b"\xff" * 200, b"PMTiles\x03" + b"\x00" * 119, data[:127] + b"\xff" * 40, b"x"):
+            try:
+                L.pmtiles_info(junk)
+                ok = False
+            except L.Fail:
+                ok = True
+            except Exception:
+                ok = False
+            check(ok, "S77: pmtiles_info turns any malformed archive into Fail (no raw traceback)")
+
+        # S83: index entries are allowlisted (keys, types, credit from CREDIT)
+        def entry_bad(mut, kind="dem", src=None):
+            e = json.loads(json.dumps((src or lay)["entry"]))
+            mut(e)
+            try:
+                L.check_entry(kind, e)
+                return False
+            except L.Fail:
+                return True
+        check(entry_bad(lambda e: e.update(credit="Imagery: <img src=x>")) and entry_bad(lambda e: e.update(extra=1))
+              and entry_bad(lambda e: e.pop("packs")) and entry_bad(lambda e: e.update(tile="512"))
+              and entry_bad(lambda e: e.update(encoding="mapbox")) and entry_bad(lambda e: e.update(stub="yes"))
+              and entry_bad(lambda e: e.update(max=99)) and entry_bad(lambda e: e.update(size=-1))
+              and entry_bad(lambda e: e["packs"].update({"53": {"file": e["file"], "size": e["size"], "sha256": e["sha256"]}}))
+              and entry_bad(lambda e: e["low"].update(extra=1), "naip", nl)
+              and entry_bad(lambda e: e["chunks"].update({"8/1/2": dict(e["low"])}), "naip", nl)
+              and not entry_bad(lambda e: e["chunks"].update({"9/130/186": dict(e["low"])}), "naip", nl),
+              "S83: index entries: allowlisted keys and types, credit from CREDIT, chunk / pack keys checked")
+        for c, ok in (({"unit": "ft", "thresholds": {"11": [100, 500], "14": [10, 50]}}, True),
+                      ({"unit": "m", "thresholds": {}}, False), ({"unit": "ft", "thresholds": {"11": [500, 100]}}, False),
+                      ({"unit": "ft", "thresholds": {"x": [1, 2]}}, False), ({"unit": "ft", "thresholds": {}, "y": 1}, False)):
+            try:
+                L.check_index({"v": 1, "contours": c})
+                got_ok = True
+            except L.Fail:
+                got_ok = False
+            check(got_ok == ok, f"S77: index contours validated: {c}")
 
         f = Fake()
         got, log = quiet(L.publish, td / "dem", "dem", B, D, f)
         puts = f.puts()
-        idx = json.loads(f.objs.get(L.PREFIX + "index.json", (b"{}",))[0])
-        check(got == "published" and puts[0] == lay["files"][0]["name"] and puts[-1] == "index.json"
+        idx = json.loads(f.objs.get(IX, (b"{}",))[0])
+        check(got == "published" and puts[0] == name and puts[-1] == "index.json"
               and re.fullmatch(r"index-[0-9a-f]{12}\.json", puts[-2]) and f.inval() == [["/map/layers/index.json"]]
-              and f.objs[L.PREFIX + puts[0]][1:] == ("application/octet-stream", L.IMMUTABLE)
-              and f.objs[L.PREFIX + "index.json"][1:] == ("application/json", "no-cache")
-              and f.objs[L.PREFIX + puts[-2]][0] == f.objs[L.PREFIX + "index.json"][0]
+              and f.objs[L.PREFIX + puts[0]][1:3] == ("application/octet-stream", L.IMMUTABLE)
+              and f.objs[L.PREFIX + puts[0]][3] == {"sha256": lay["files"][0]["sha256"]}
+              and f.objs[IX][1:3] == ("application/json", "no-cache")
+              and f.objs[L.PREFIX + puts[-2]][0] == f.objs[IX][0]
               and idx.get("v") == 1 and idx.get("dem") == lay["entry"] and "naip" not in idx,
-              f"S77: publish uploads the archive (immutable), then index-<sha12>.json, then index.json (no-cache) last, "
-              f"and invalidates only /map/layers/index.json: {got} {puts}")
+              f"S77/S82: publish into an empty prefix (missing keys answer 403): archive (immutable, sha256), then "
+              f"index-<sha12>.json, then index.json (no-cache) last, one invalidation: {got} {puts}")
+        check(not any(c[2] == "head-object" for c in f.calls[:3]) and f.calls[0][2] == "list-objects-v2",
+              "S82: existence is decided by list-objects-v2, never by a head / get of a missing key")
         check(B not in log and D not in log, "S77: the publish log never names the bucket or distribution")
         f.calls = []
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
-        idx = json.loads(f.objs[L.PREFIX + "index.json"][0])
+        idx = json.loads(f.objs[IX][0])
         check(got == "published" and idx.get("dem") == lay["entry"] and idx.get("naip") == nl["entry"],
               "S77: publishing one kind keeps the other kind's entry in the live index")
         f.calls = []
         got, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
-        check(got == "published" and lay["files"][0]["name"] not in f.puts() and f.puts()[-1] == "index.json",
-              "S77: an archive already there with the same size is skipped (content-hashed, never re-uploaded)")
-        f2 = Fake({L.PREFIX + lay["files"][0]["name"]: (b"x", "", "")})
+        check(got == "published" and name not in f.puts() and f.puts()[-1] == "index.json",
+              "S77: an archive already there with the same size and sha256 is skipped (never re-uploaded)")
+        # off, then publish again (S82: the index is missing after off; that must not fail)
+        got_off, _ = quiet(L.off, B, D, f)
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        idx = json.loads(f.objs[IX][0])
+        check(got_off == "off" and got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip"},
+              "S82: off, then a publish starts a new index (index.json not listed = missing, not a 403 failure)")
+
+        arc_b = arc.read_bytes()
+        f2 = Fake({L.PREFIX + name: obj(b"x")})
         got, _ = quiet(L.publish, td / "dem", "dem", B, D, f2)
         check(isinstance(got, L.Fail) and f2.puts() == [] and not f2.inval(),
               "S77: an archive key already there with another size stops the publish (never overwritten, no index)")
-        f3 = Fake({L.PREFIX + "index.json": (b'{"v":1,"naip":null}', "", "")}, deny=("get-object",))
+        f2b = Fake({L.PREFIX + name: (arc_b[:-1] + bytes([arc_b[-1] ^ 1]), "", "", {"sha256": "0" * 64})})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f2b)
+        check(isinstance(got, L.Fail) and f2b.puts() == [] and "other content" in str(got),
+              "S77: an archive key there with the same size but another sha256 stops the publish")
+        f2c = Fake({L.PREFIX + name: obj(arc_b)}, bad_json=("head-object",))
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f2c)
+        check(isinstance(got, L.Fail) and f2c.puts() == [] and "unreadable" in str(got),
+              "S77: an unreadable head answer for a listed archive is its own Fail")
+        f2d = Fake({L.PREFIX + name + "x": obj(b"near miss")})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f2d)
+        check(got == "published" and name in f2d.puts(), "S82: only the exact key counts as listed (not a longer one)")
+        f3 = Fake({IX: obj(b'{"v":1,"naip":null}')}, deny=("get-object",))
         got, log = quiet(L.publish, td / "dem", "dem", B, D, f3)
         check(isinstance(got, L.Fail) and "index.json" not in f3.puts() and not f3.inval() and "AccessDenied" in str(got),
-              "S77: a live index it can't read (not missing) stops the publish before any index is written")
-        f4 = Fake({L.PREFIX + "index.json": (b"not json", "", "")})
-        got, log = quiet(L.publish, td / "dem", "dem", B, D, f4)
-        check(got == "published" and "::warning::" in log
-              and set(json.loads(f4.objs[L.PREFIX + "index.json"][0])) == {"v", "built", "dem"},
-              "S77: a live index that isn't a valid v1 index is replaced, with a warning")
-        f5 = Fake(deny=("assume",))
+              "S82: a listed live index it can't read stops the publish before any index is written")
+        f3b = Fake(deny=("list-objects-v2",))
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f3b)
+        check(isinstance(got, L.Fail) and f3b.puts() == [], "S82: a listing that fails stops the publish (never 'missing')")
+        for bad_ix in (b"not json", b'{"v":2}', json.dumps({"v": 1, "naip": dict(nl["entry"], credit="x")}).encode()):
+            f4 = Fake({IX: obj(bad_ix)})
+            got, log = quiet(L.publish, td / "dem", "dem", B, D, f4)
+            check(isinstance(got, L.Fail) and f4.objs[IX][0] == bad_ix and "index.json" not in f4.puts()
+                  and "what=off" in str(got),
+                  "S77 review: a live index that isn't a valid v1 index stops the publish (fail closed, says what=off)")
+        f6 = Fake({IX: obj(json.dumps({"v": 1, "naip": nl["entry"]}).encode())})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f6)
+        check(isinstance(got, L.Fail) and "index.json" not in f6.puts() and "naip" in str(got),
+              "S77 review: a carried entry whose archives aren't there stops the publish")
+        f7 = Fake(deny=("create-invalidation",))
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f7)
+        check(isinstance(got, L.Fail) and IX in f7.objs and "already in S3" in str(got),
+              "S77 review: a failed invalidation after the index write is red and says the index is already in S3")
+        f5 = Fake()
         got, log = quiet(L.publish, td / "dem", "dem", B, D, f5, dry=True)
         check(got == "dry-run" and f5.calls == [], "S77: publish --dry-run makes no AWS call")
+        fx = lambda cmd, timeout=None: (_ for _ in ()).throw(FileNotFoundError("aws"))
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, fx)
+        check(isinstance(got, L.AwsFail) and got.code == "cli", "S77 review: an aws CLI that can't run is a Fail (code cli)")
+
+        # (b) more invalid live indexes: an unknown top-level key; a naip entry with a bad chunk name
+        bad_chunk = json.loads(json.dumps(nl["entry"]))
+        bad_chunk["chunks"] = {"9/1/2": dict(bad_chunk["low"], file=bad_chunk["set"] + "/BAD.pmtiles")}
+        for bad_ix in ({"v": 1, "dem": None, "extra": 1}, {"v": 1, "naip": bad_chunk}):
+            f4 = Fake({IX: obj(json.dumps(bad_ix).encode())})
+            got, _ = quiet(L.publish, td / "dem", "dem", B, D, f4)
+            check(isinstance(got, L.Fail) and "index.json" not in f4.puts() and not f4.inval(),
+                  f"S77 review: an invalid live index stops the publish: {sorted(bad_ix)}")
+        # (e) chunks given as a list: Fail, not a traceback
+        lst = dict(nl["entry"], chunks=[])
+        try:
+            L.check_entry("naip", lst)
+            ok = False
+        except L.Fail:
+            ok = True
+        except Exception:
+            ok = False
+        check(ok, "S77 review: naip chunks given as a list is a Fail, not a traceback")
+        # (c) retries: 2x SlowDown then success publishes; 3 failures -> AwsFail and no index; AccessDenied / NoSuchKey
+        # are not retried
+        del pauses[:]
+        fr = Fake(slow={"put-object": 2})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, fr)
+        check(got == "published" and IX in fr.objs and pauses == [1, 2],
+              f"S77 review: two SlowDown answers then success publish (paused {pauses})")
+        del pauses[:]
+        fr2 = Fake(slow={"put-object": 3})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, fr2)
+        check(isinstance(got, L.AwsFail) and got.code == "SlowDown" and IX not in fr2.objs and not fr2.inval()
+              and len([c for c in fr2.calls if c[2] == "put-object"]) == 3,
+              "S77 review: three failures of one call stop the publish (AwsFail, no index)")
+        for code in ("AccessDenied", "NoSuchKey"):
+            del pauses[:]
+            n = []
+
+            def once(cmd, timeout=None, code=code):
+                n.append(cmd)
+                return R(254, err=f"An error occurred ({code}) when calling the X operation: x")
+            try:
+                L.aws_retry(["s3api", "get-object", "--bucket", B, "--key", IX, "x"], once)
+                ok = False
+            except L.AwsFail as e:
+                ok = e.code == code
+            check(ok and len(n) == 1 and pauses == [], f"S77 review: {code} isn't retried")
+        # (d) a hand-made two-archive build: every archive before index-<sha12>.json, index.json last, then invalidation
+        two = td / "two"
+        import shutil as _sh
+        _sh.copytree(td / "naip", two)
+        j = json.loads((two / "layer.json").read_text(encoding="utf-8"))
+        body = L.pmtiles_one(L.png(4, 4, (1, 2, 3)), 2, {"pack": "053"})
+        h = hashlib.sha256(body).hexdigest()
+        pn = f"{j['entry']['set']}/pack-053-{h[:12]}.pmtiles"
+        (two / pn).write_bytes(body)
+        j["entry"]["packs"] = {"053": {"file": pn, "size": len(body), "sha256": h, "max": 14}}
+        j["files"].append({"name": pn, "size": len(body), "sha256": h})
+        (two / "layer.json").write_text(json.dumps(j), encoding="utf-8")
+        ft = Fake()
+        got, _ = quiet(L.publish, two, "naip", B, D, ft)
+        order = [(c[2], c[c.index("--key") + 1][len(L.PREFIX):] if "--key" in c else "") for c in ft.calls
+                 if c[2] in ("put-object", "create-invalidation")]
+        check(got == "published" and len(order) == 5 and {k for _, k in order[:2]} == {j["files"][0]["name"], pn}
+              and re.fullmatch(r"index-[0-9a-f]{12}\.json", order[2][1]) and order[3] == ("put-object", "index.json")
+              and order[4][0] == "create-invalidation",
+              f"S77 review: two archives first, then index-<sha12>.json, index.json last, then the invalidation: {order}")
 
         # Fail closed on a bad build folder: nothing uploaded.
-        import shutil as _sh
 
         def tampered(fn):
             d = td / "t"
@@ -10552,7 +10723,6 @@ def check_s77():
             fk = Fake()
             got, _ = quiet(L.publish, d, "dem", B, D, fk)
             return isinstance(got, L.Fail) and fk.calls == []
-        name = lay["files"][0]["name"]
 
         def flip(d):
             b_ = bytearray((d / name).read_bytes())
@@ -10574,11 +10744,11 @@ def check_s77():
               "S77: publish refuses an entry file outside its set folder")
         check(tampered(relayer(lambda j: j.update(area="../x"))), "S77: publish refuses a malformed area")
         check(tampered(relayer(lambda j: j["entry"].update(size=1))), "S77: publish refuses an entry size that differs")
+        check(tampered(relayer(lambda j: j.update(files="x"))), "S77: publish refuses malformed layer.json files")
         check(tampered(lambda d: (d / "layer.json").write_text("{", encoding="utf-8")), "S77: publish refuses a bad layer.json")
 
-        def not_pm(d):
+        def not_pm(d, body=b"not a pmtiles archive"):
             j = json.loads((d / "layer.json").read_text(encoding="utf-8"))
-            body = b"not a pmtiles archive"
             h = hashlib.sha256(body).hexdigest()
             n = f"{j['entry']['set']}/dem-{h[:12]}.pmtiles"
             (d / name).unlink()
@@ -10587,16 +10757,22 @@ def check_s77():
             j["files"] = [{"name": n, "size": len(body), "sha256": h}]
             (d / "layer.json").write_text(json.dumps(j), encoding="utf-8")
         check(tampered(not_pm), "S77: publish refuses a file that isn't a PMTiles v3 archive")
+        check(tampered(lambda d: not_pm(d, b"PMTiles\x03" + b"\xff" * 300)),
+              "S77 review: publish refuses a corrupt PMTiles header with a Fail (no traceback)")
 
-        fo = Fake({L.PREFIX + "index.json": (b"{}", "", ""), L.PREFIX + name: (b"a", "", "")})
+        fo = Fake({IX: obj(b"{}"), L.PREFIX + name: obj(b"a")})
         got, log = quiet(L.off, B, D, fo)
-        check(got == "off" and L.PREFIX + "index.json" not in fo.objs and L.PREFIX + name in fo.objs
+        check(got == "off" and IX not in fo.objs and L.PREFIX + name in fo.objs
               and fo.inval() == [["/map/layers/index.json"]] and B not in log and D not in log,
               "S77: off deletes only index.json (archives stay for a rollback) and invalidates it")
         fo2 = Fake()
         check(quiet(L.off, B, D, fo2, dry=True)[0] == "dry-run" and fo2.calls == [], "S77: off --dry-run makes no AWS call")
         check(quiet(L.off, B, D, Fake(deny=("delete-object",)))[0].__class__ is L.AwsFail,
               "S77: off fails (red) when the delete is denied")
+        fo3 = Fake({IX: obj(b"{}")}, deny=("create-invalidation",))
+        got, _ = quiet(L.off, B, D, fo3)
+        check(isinstance(got, L.Fail) and IX not in fo3.objs and "already in S3" in str(got),
+              "S77 review: off with a failed invalidation is red and says the delete is already done")
         buf = _io.StringIO()
         with _cl.redirect_stdout(buf):
             L.mask("sv=2026&sig=abc")
@@ -10604,6 +10780,7 @@ def check_s77():
         with _cl.redirect_stdout(_io.StringIO()):
             check(L.main(["--off"]) == 1 if not (os.environ.get("SITE_BUCKET") and os.environ.get("SITE_DISTRIBUTION_ID"))
                   else True, "S77: layers_s3 --off without SITE_BUCKET / SITE_DISTRIBUTION_ID exits 1")
+    L.PAUSE = _saved_pause
     bash = shutil.which("bash")
     if bash:
         gate = next((r for r in run_blocks(ly) if "Nothing published" in r and "SITE_BUCKET" in r), "")

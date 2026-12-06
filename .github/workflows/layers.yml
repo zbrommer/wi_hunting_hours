@@ -32,8 +32,10 @@ on:
 permissions:
   contents: read
 
+# off (the kill switch) has its own group, so a later dem / naip dispatch can never replace a pending off. Each off run
+# must be confirmed green (gh run watch <id> --exit-status); if a publish finished after it, run off again.
 concurrency:
-  group: layers
+  group: ${{ inputs.what == 'off' && 'layers-off' || 'layers' }}
   cancel-in-progress: false
 
 env:
