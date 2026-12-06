@@ -10647,7 +10647,7 @@ def check_s77():
         check(isinstance(quiet(L.build, "dem", "test", td / "pin", env={"DEM_SET": "x"})[0], L.Fail)
               and isinstance(quiet(L.build, "sat", "test", td / "k", env={})[0], L.Fail)
               and isinstance(quiet(L.build, "dem", "test", td / "dem", env={})[0], L.Fail),
-              "S77: build refuses a set pin (real build not here yet), an unknown kind and a non-empty folder")
+              "S77: build refuses a DEM_SET that isn't the pin's set (LY3), an unknown kind and a non-empty folder")
         nl, _ = quiet(L.build, "naip", "pilot", td / "naip", env={})
         # pmtiles_info never leaks a raw error (S82 review 5)
         for junk in (b"PMTiles\x03" + b"\xff" * 200, b"PMTiles\x03" + b"\x00" * 119, data[:127] + b"\xff" * 40, b"x"):
@@ -10908,6 +10908,134 @@ def check_s77():
 
 
 timed(check_s77)
+
+
+def check_ly3():
+    """LY3: the real DEM build (tools/layers_dem.py, data/layers-dem.json, layers.yml). Pins: DEM_SET = the pin file's
+    set, GDAL image by digest, pmtiles by sha256 before use; build 90 min, publish 30. Pure parts: PMTiles tile ids,
+    nested hole-free rectangles, every county pack inside the statewide rectangle, every source cell pinned or known
+    absent, Terrarium quantizing, the PMTiles writer (leaf directories, dedupe, run lengths, gzip metadata that
+    layers_s3.pmtiles_info reads), holes found, the real-build path in layers_s3 (a fake dem build -> a valid layer.json
+    that check_local accepts, packs and all), refusals (area, recipe, image, set)."""
+    import contextlib as _cl, io as _io, struct
+    import layers_dem as LD, layers_s3 as L, map_data as _md
+    ly = (ROOT / ".github" / "workflows" / "layers.yml").read_text(encoding="utf-8")
+    pin = LD.load_pin()
+    m = re.search(r'^  DEM_SET: "([0-9a-f]{12})"', ly, re.M)
+    check(m and m.group(1) == LD.set_hash(pin) and pin["recipe"] == LD.RECIPE,
+          "LY3: layers.yml DEM_SET is python3 tools/layers_dem.py --set and the pin's recipe is RECIPE (re-pin together)")
+    g = re.search(r'^  GDAL_IMAGE: "([^"]+)"', ly, re.M)
+    check(g and LD.IMAGE_RE.fullmatch(g.group(1)), "LY3: layers.yml pins GDAL_IMAGE by digest (name:tag@sha256:...)")
+    lj = jobs_of(ly)
+    b, p = lj.get("build", ""), lj.get("publish", "")
+    check(re.search(r"^    timeout-minutes: 90\b", b, re.M) and re.search(r"^    timeout-minutes: 30\b", p, re.M),
+          "LY3: layers.yml build has timeout-minutes 90, publish 30")
+    tools = next((r for r in run_blocks(ly) if "go-pmtiles" in r), "")
+    check(tools and tools.index("sha256sum -c") < tools.index("tar -xzf") and 'docker pull -q "$GDAL_IMAGE"' in tools
+          and "compression-level: 0" in b,
+          "LY3: layers.yml checks the pmtiles download's sha256 before unpacking, pulls GDAL by its pinned digest, "
+          "uploads the artifact uncompressed")
+    src = (ROOT / "tools" / "layers_dem.py").read_text(encoding="utf-8")
+    check('"--network", "none"' in src and "secrets" not in src and "boto" not in src
+          and all(t["id"] and LD.url_of(t).startswith("https://prd-tnm.s3.amazonaws.com/") for t in pin["tiles"]),
+          "LY3: layers_dem runs GDAL with --network none and fetches only the public USGS bucket over HTTPS")
+    check([LD.tile_id(*t) for t in [(0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0), (2, 0, 0), (3, 0, 0)]]
+          == [0, 1, 2, 3, 4, 5, 21], "LY3: PMTiles v3 tile ids (Hilbert) match the spec's vectors")
+    cos = _md.load_counties()[0]
+    for area in ("test", "all"):
+        pl = LD.plan(area, cos, pin)
+        r12 = pl["rect12"]
+        nest = all(pl["rects"][z] == tuple(v >> (12 - z) for v in r12) for z in range(LD.ZMIN, LD.ZMAX + 1))
+        inside = all(r12[0] <= pr[0] and r12[1] <= pr[1] and pr[2] <= r12[2] and pr[3] <= r12[3]
+                     and all(pl["rects"][z][0] <= x <= pl["rects"][z][2] and pl["rects"][z][1] <= y <= pl["rects"][z][3]
+                             for z, x, y in LD.pack_tiles(pr))
+                     for pr in pl["packs"].values())
+        check(nest and inside and pl["sources"] and set(pl["counties"]) == (set(cos) if area == "all" else {"091"}),
+              f"LY3: plan({area}): zoom rectangles nest, every pack's tiles z8-12 sit inside the build rectangle")
+    allp = LD.plan("all", cos, pin)
+    w, s, e, n = allp["bounds"]
+    check(w < -92.9 and e > -86.8 and s < 42.49 and n > 47.1 and len(allp["sources"]) + len(allp["absent"]) == len(
+              LD.cells_for(allp["bounds"])),
+          "LY3: the statewide rectangle covers Wisconsin and every 1-degree cell it touches is pinned or known absent")
+    try:
+        LD.plan("pilot", cos, pin)
+        check(False, "LY3: a real dem build refuses areas other than test / all")
+    except LD.Fail:
+        pass
+    try:
+        LD.plan("all", cos, {**pin, "tiles": pin["tiles"][1:]})
+        check(False, "LY3: plan stops when a touched source cell isn't pinned")
+    except LD.Fail:
+        pass
+    q = [LD.unterrarium(LD.terrarium(v, z)) for v, z in ((300.13, 12), (300.13, 11), (300.6, 10), (-0.1, 12))]
+    sup = LD.fill_for(12, int(LD.lat2y(47.0, 12)))   # Apostle Islands latitude: Lake Superior
+    mich = LD.fill_for(12, int(LD.lat2y(44.5, 12)))   # Door County latitude: Lake Michigan
+    check(q == [300.25, 300.25, 301.0, 0.0] and LD.terrarium(None, 12) == LD.terrarium(LD.FILL_M, 12)
+          and LD.unterrarium(LD.terrarium(-99999.0, 5, sup)) == 183.0 and sup == LD.FILL_SUPERIOR
+          and mich == LD.FILL_M == 176.0 and LD.RECIPE["fill_m"]["superior"] == 183.0,
+          "LY3: Terrarium quantizes to 0.25 m at z11-12, 1 m below, and fills no-data with the nearest Great Lake's "
+          "surface (183 m Superior north of SPLIT_LAT, 176 m Michigan)")
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        tiles = {}
+        for z in range(0, 9):
+            for x in range(1 << z):
+                for y in range(1 << z):
+                    tiles[(z, x, y)] = b"same" if (x + y) % 3 == 0 else f"{z}/{x}/{y}".encode()
+        h = LD.write_pmtiles(td / "a.pmtiles", tiles, {"attribution": LD.CREDIT}, (-93, 42, -86, 47))
+        raw = (td / "a.pmtiles").read_bytes()
+        hdr, meta, got = LD.read_pmtiles(td / "a.pmtiles")
+        info = L.pmtiles_info(raw)
+        h2 = LD.write_pmtiles(td / "b.pmtiles", dict(reversed(list(tiles.items()))), {"attribution": LD.CREDIT},
+                              (-93, 42, -86, 47))
+        check(len(got) == len(tiles) and all(got[LD.tile_id(*k)] == v for k, v in tiles.items())
+              and hdr["addressed"] == len(tiles) and hdr["contents"] == len(set(tiles.values()))
+              and hdr["entries"] < len(tiles) and struct.unpack("<Q", raw[48:56])[0] > 0 and hdr["type"] == 4
+              and hdr["clustered"] == 1 and meta == {"attribution": LD.CREDIT} and info["metadata"] == meta
+              and h == hashlib.sha256(raw).hexdigest() and h2 == h,
+              "LY3: the PMTiles writer round-trips (leaf directories, deduped + run-length tiles, gzip metadata that "
+              "layers_s3 reads) and is deterministic")
+        tdir = td / "t"
+        rects = {11: (1, 1, 2, 1), 12: (2, 2, 5, 3)}
+        for z, r in rects.items():
+            for x, y in LD.tiles_in(r):
+                LD.tile_path(tdir, z, x, y).parent.mkdir(parents=True, exist_ok=True)
+                LD.tile_path(tdir, z, x, y).write_bytes(b"w")
+        LD.tile_path(tdir, 12, 3, 3).unlink()
+        check(LD.holes(tdir, rects) == [(12, 3, 3)], "LY3: a missing tile inside the rectangle is found (no holes)")
+
+        # the real-build path in layers_s3 with a fake dem build: layer.json + check_local accept it, packs and all
+        def fake(area, out, env):
+            set_name = "dem-" + env["DEM_SET"]
+            (out / set_name).mkdir(parents=True)
+            files, refs = [], {}
+            for stem in ("dem", "pack-091"):
+                tmp = out / set_name / "x.tmp"
+                hh = LD.write_pmtiles(tmp, {(12, 1, 1): b"a", (12, 1, 2): b"b"}, {"attribution": LD.CREDIT},
+                                      (-92.4, 44.3, -91.5, 44.8))
+                nm = f"{set_name}/{stem}-{hh[:12]}.pmtiles"
+                tmp.rename(out / nm)
+                files.append((nm, (out / nm).stat().st_size, hh))
+                refs[stem] = {"file": nm, "size": files[-1][1], "sha256": hh}
+            return ({"set": set_name, "credit": LD.CREDIT, "encoding": "terrarium", "tile": 512, "min": 5, "max": 12,
+                     **refs["dem"], "packs": {"091": refs["pack-091"]}}, files)
+        with _cl.redirect_stdout(_io.StringIO()):
+            lay = L.build("dem", "test", td / "real", env={"DEM_SET": LD.set_hash(pin)}, dem=fake)
+            ok_local = L.check_local(td / "real", "dem")
+            bad = []
+            for env in ({"DEM_SET": "000000000000"}, {"DEM_SET": LD.set_hash(pin), "GDAL_IMAGE": "osgeo/gdal:latest"}):
+                try:
+                    L.build("dem", "test", td / f"r{len(bad)}", env=env)
+                    bad.append(False)
+                except L.Fail:
+                    bad.append(True)
+        check(lay["stub"] is False and lay["entry"]["stub"] is False and lay["entry"]["area"] == "test"
+              and list(lay["entry"]["packs"]) == ["091"] and len(ok_local[1]) == 2 and bad == [True, True],
+              "LY3: layers_s3 --build with DEM_SET pinned runs the real build (layer.json passes check_local, with the "
+              "pack); a wrong set or an image not pinned by digest stops it")
+
+
+timed(check_ly3)
 
 
 YAML11_BOOLS = {"y", "n", "yes", "no", "on", "off", "true", "false"}
