@@ -2702,6 +2702,8 @@ try:
     check(f"maxZoom:{map_data.ROOM_TOP_Z}" in mp_src and mp_src.count("maxZoom:") == 1
           and re.search(r"\bLBLFIT16=(\d+)\b", mp_src) and int(re.search(r"\bLBLFIT16=(\d+)\b", mp_src).group(1)) == map_data.ROOM_FIT_PX,
           "map_data: ROOM_TOP_Z / ROOM_FIT_PX match the land map's maxZoom and LBLFIT16 (OL1)")
+    check(re.search(r"\bLBLMIN=(\d+)\b", mp_src) and int(re.search(r"\bLBLMIN=(\d+)\b", mp_src).group(1)) == map_data.LABEL_MIN_M,
+          "map page: LBLMIN (floor points placed first from z16, OL1b) is map_data's LABEL_MIN_M")
     check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
           and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
     check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
@@ -3088,9 +3090,13 @@ check(len(_groom) == len(_grid) and sum(a != b for a, b in zip(_groom, _gwant)) 
 # point the page draws there, or a pole), the owner's complaint: at every half-step zoom the page uses (refreshLabels passes
 # floor(z * 2) / 2 to lblGrid = floor(14.5 - that), clamped 0..2) and just under the next step (the smallest view with
 # that level), in Jackson (44.3 N) and Vilas / Iron (46.5 N). OL1: from OWNZ (13, where the layer draws) only points the
-# page's room rule keeps (2 d in px at the half-step zoom >= 64; d from grid_room / the pole's radius, as the build writes).
+# page's room rule keeps (2 d in px at the half-step zoom >= lblFit: 60 px at z13 rising to 64 at z15, OL1b; d from grid_room /
+# the pole's radius, as the build writes).
 _lblg = lambda zh: max(0, min(map_data.PUB_GRID_LEVELS, math.floor(14.5 - zh)))
-_fits = lambda d, y, zh: zh < 13 or 2 * d * 2 ** zh / (78271.517 * math.cos(math.radians(y))) >= (28 if zh >= 16 else 64)
+_lfit = {k: int(re.search(r"\b" + k + r"=(\d+)\b", (ROOT / 'src' / 'map.html').read_text(encoding='utf-8')).group(1))
+         for k in ('LBLFIT', 'LBLFIT13', 'LBLFIT16')}
+_fits = lambda d, y, zh: zh < 13 or 2 * d * 2 ** zh / (78271.517 * math.cos(math.radians(y))) >= (
+    _lfit['LBLFIT16'] if zh >= 16 else min(_lfit['LBLFIT'], _lfit['LBLFIT13'] + (_lfit['LBLFIT'] - _lfit['LBLFIT13']) * max(0, zh - 13) / 2))
 _miss = []
 for _lat in (44.3, 46.5):
     _ckx = 111320 * math.cos(math.radians(_lat + 4000 / _ky / 2))
@@ -3554,7 +3560,7 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
   t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
-  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m'&&[0,1,2].includes(f.properties.r)&&f.properties.k===f.properties.r*1e4+9599&&f.properties.m>0));
+  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m,a'&&[0,1].includes(f.properties.a)&&[0,1,2].includes(f.properties.r)&&f.properties.k===f.properties.r*1e4+9599&&f.properties.m>0));
   t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
   const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
@@ -3673,12 +3679,13 @@ NAMES.set('053',{'053000000011':['DOE JANE']});const O=ownLabels([...G,pt({p:'05
 t('owner names placed first ('+O.map(f=>f.properties.r)+')',O[0].properties.t==='DOE JANE'&&O[0].properties.r===0&&O.every((f,i)=>!i||O[i-1].properties.r<=f.properties.r)
   &&O.filter(f=>f.properties.r===1).length===1&&O.filter(f=>f.properties.r===2).length===8);
 // OL1 (owner Dec 6, onX-like owner labels). Synthetic names only. Room = 2 d in screen px at the zoom and latitude:
-// at 44.86 N z13 is ~6.77 m/px, so 64 px needs d >= ~217 m; from z16 only 28 px (z16: d >= ~12 m).
+// at 44.86 N z13 is ~6.77 m/px, so 60 px (OL1b; 64 from z15) needs d >= ~203 m; from z16 the text's width, at least 28 px
+// (z16: ~0.85 m/px, 28 px = d >= ~12 m).
 const CB=[-90,44.8,-89.8,44.9],cx=-89.931,cy=44.861;
 const own=(p,d,x,y)=>({properties:d==null?{p}:{p,d},geometry:{type:'Point',coordinates:[x,y]}});
 NAMES.set('073',{'073000000001':['ALPHA FARMS'],'073000000002':['BRAVO'],'073000000003':['CHARLIE'],'073000000004':['DELTA'],
   '073000000005':['ECHO ONE','ECHO TWO'],'073000000006':['FOXTROT ALPHA LONGNAME','FOXTROT BRAVO LONGNAME','FOXTROT C'],
-  '073000000007':['G'.repeat(40)]});
+  '073000000007':['G'.repeat(40)],'073000000008':['BO']});
 const n1=(F,z,box)=>ownLabels(F,nameOf,box||null,z,null).features.map(f=>f.properties.t);
 // A point without d (an own file built before OL1) keeps the old rules: always eligible (no room test), sorted after
 // points with d, base size (m 0). A non-numeric d counts as none.
@@ -3686,10 +3693,34 @@ const OLD=ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null)
 t('OL1: a point without d is still labelled, at any zoom',OLD.length===1&&OLD[0].properties.m===0&&OLD[0].properties.k===9999
   &&n1([own('073000000001',null,-89.93,44.86)],15).length===1&&n1([own('073000000001',null,-89.93,44.86)],null).length===1);
 t('OL1: a non-numeric d counts as none',n1([own('073000000001','5',-89.93,44.86)],13).length===1&&n1([own('073000000001',true,-89.93,44.86)],13).length===1);
-t('OL1: 64 px of room at z13',n1([own('073000000001',210,-89.93,44.86)],13).length===0&&n1([own('073000000001',225,-89.93,44.86)],13).length===1);
+t('OL1b: 60 px of room at z13 (d 200 no, 206 yes), 64 px from z15',n1([own('073000000001',200,-89.93,44.86)],13).length===0&&n1([own('073000000001',206,-89.93,44.86)],13).length===1
+  &&n1([own('073000000001',52,-89.93,44.86)],15).length===0&&n1([own('073000000001',56,-89.93,44.86)],15).length===1);
+t('OL1b: lblFit by zoom ('+[12.5,13,13.5,14,14.5,15,15.5,16,17].map(lblFit)+')',[12.5,13,13.5,14,14.5,15,15.5,16,17].map(lblFit).join()==='60,60,61,62,63,64,64,28,28');
 t('OL1: room grows with zoom',n1([own('073000000002',60,-89.93,44.86)],15).length===1&&n1([own('073000000002',60,-89.93,44.86)],14).length===0);
-t('OL1: 28 px from z16',n1([own('073000000003',13,-89.93,44.86)],16).length===1&&n1([own('073000000003',10,-89.93,44.86)],16).length===0
-  &&n1([own('073000000003',13,-89.93,44.86)],15.5).length===0);
+t('OL1: 28 px from z16 (a 2-character name)',n1([own('073000000008',13,-89.93,44.86)],16).length===1&&n1([own('073000000008',10,-89.93,44.86)],16).length===0
+  &&n1([own('073000000008',13,-89.93,44.86)],15.5).length===0);
+// OL1b: from z16 a label needs the room its text takes (0.62 em per character at the zoom's base size, capped at 7 em):
+// CHARLIE at z16 (13 px) ~56 px (d 22 no, 26 yes); a long name the full 7 em, 91 px (d 36 no, 40 yes); not for a floor point.
+const at16=(p,d,b)=>n1([{properties:Object.assign({p,d},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,44.86]}}],16).length;
+t('OL1b: from z16 the text must fit',at16('073000000003',22)===0&&at16('073000000003',26)===1&&at16('073000000006',36)===0&&at16('073000000006',40)===1
+  &&at16('073000000006',10,true)===1&&Math.abs(lblW('CHARLIE',13)-7*.62*13)<1e-9&&lblW('X'.repeat(30),13)===91&&lblPx(16)===13&&lblPx(16.5)===13.5&&lblPx(17,true)===16);
+// OL1b (QA: a 5-10 m strip lot's only label lost the collision at z16 to a roomier neighbour 45-90 px away): from z16 a
+// floor point under LBLMIN (15 m) skips the map cell and sorts first within its r (k = r * 10000 + d); a roomier
+// floor point, and every point below z16, keeps the usual rules.
+const SN=[{properties:{p:'073000000003',d:8,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-5,cy+1e-5),own('073000000001',40,cx+.01,cy)];
+const FP=z=>ownLabels(SN,nameOf,CB,z,null).features;
+t('OL1b: the strip lot places first at z16 and z17, the neighbour stays ('+FP(16).map(f=>f.properties.k)+')',FP(16).map(f=>f.properties.t).join('|')==='CHARLIE|DELTA|ALPHA FARMS'
+  &&FP(16)[0].properties.k===8&&FP(17)[0].properties.t==='CHARLIE'&&FP(15.5).map(f=>f.properties.t).join('|')==='DELTA|ALPHA FARMS');
+const PF=ownLabels([{properties:{c:'state',f:'053',d:9,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}},own('053000000011',100,-90.71,44.3)],nameOf,null,16,pubLabel).features;
+t('OL1b: a public floor point stays after owner labels ('+PF.map(f=>f.properties.k)+')',PF.map(f=>f.properties.r).join()==='0,1'&&PF[1].properties.k===10009);
+const BF=ownLabels([{properties:{p:'073000000003',d:20,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-5,cy+1e-5)],nameOf,CB,16,null).features;
+t('OL1b: a floor point with room competes as usual',BF.length===1&&BF[0].properties.t==='DELTA');
+// OL1b: a label that fits shifted above or below its point, inside the shape's inscribed circle, may move there (a = 1:
+// text-variable-anchor-offset center / top / bottom), so a roomy neighbour still shows next to a strip lot's label.
+const AA=(p,d,z)=>ownLabels([own(p,d,-89.93,44.86)],nameOf,null,z,null).features[0].properties.a;
+t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000004',40,16),AA('073000000003',26,16),AA('073000000006',600,13)]+')',
+  AA('073000000004',300,16)===1&&AA('073000000004',40,16)===1&&AA('073000000003',26,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
+  &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0].properties.a===0);
 // A group's floor point (b = 1, its deepest pole) skips the room test from z16: a 5 m strip lot at 42.5 N (~23 px at
 // z17, under 28) keeps its only label; without b it can't show; below z16 the 64 px rule still holds for it.
 const fl=(b,z)=>n1([{properties:Object.assign({p:'073000000003',d:5},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,42.5]}}],z).length;
@@ -3726,22 +3757,36 @@ const MF=ownLabels([own('073000000004',300,-89.93,44.86)],nameOf,null,15,null).f
 t('OL1: m = the room at z0 (m * 2^z = px)',Math.abs(MF.m*2**15-lblRoom(300,44.86,15))<1e-6);
 console.log(JSON.stringify(r));""")
     _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
-    check("'symbol-sort-key':['get','k']" in _ol and "properties:{t:lblText(n),r,k:r*1e4+9999-Math.min(Math.max(d,0),9999),m:d<0?0:lblRoom(d,y,0)}" in mp_src,
-          "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9999) (owner names before public labels, "
-          "then the most room first; OL1)")
+    check("'symbol-sort-key':['get','k']" in _ol and "k:r*1e4+(f?d:9999-Math.min(Math.max(d,0),9899))" in mp_src
+          and "'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]" in _ol,
+          "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9899) (owner names before public labels, "
+          "then the most room first; OL1), a strip lot's floor point first (r * 10000 + d, OL1b), and moves only a label with room (a = 1)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
-    _fit = "if(d>=0&&z!=null&&!(q.b===1&&z>=16)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"
+    _fit = "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"
+    _txw = "if(d>=0&&z>=16&&!fl&&lblRoom(d,y,z)<lblW(lblText(n),lblPx(z)))continue;"
+    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp);continue}"
+    _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
+    _anc = "a:u*u/4>=lblW(t,s)**2/4+h*h?1:0"
     _win = "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})"
-    check(mp_src.count(_fit) == 1 and mp_src.count(_win) == 1,
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
     for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False),
                        (_js5.replace(_fit, ""), False),
-                       (_js5.replace(_fit, "if(d<0||(z!=null&&!(q.b===1&&z>=16)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"), False),
-                       (_js5.replace(_fit, "if(d>=0&&z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
-                       (_js5.replace(_fit, "if(d>=0&&z!=null&&!(q.b===1)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
+                       (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d<0||(z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z)))continue;"), False),
+                       (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
+                       (_js5.replace(_fit, "fl=q.b===1;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
+                       # OL1b mutants: a flat 64 px below z16; no text-width test; no floor priority (cell + sort);
+                       # floor priority without the cell bypass; any floor point first; labels never / always free to move.
+                       (_js5.replace(_lfz, "const lblFit=z=>z>=16?LBLFIT16:LBLFIT;"), False),
+                       (_js5.replace(_txw, ""), False),
+                       (_js5.replace(_pri, "fp=false;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_anc, "a:0"), False),
+                       (_js5.replace(_anc, "a:1"), False),
                        (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False)):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
@@ -9306,7 +9351,7 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   ASKED=[];namesInView();await settle();
   t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
   t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO +1']));
-  t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m'&&[0,1,2].includes(f.properties.r)));
+  t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m,a'&&[0,1,2].includes(f.properties.r)));
   ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
   ASKED=[];Z=13.2;namesInView();t('label answers reused at 13.2',ASKED.length===0);Z=14;
   // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.
