@@ -410,6 +410,7 @@ jobs:
       PULL: ${{ needs.map.outputs.pull }}
       LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
       NMISS: ${{ needs.map.outputs.names_missing }}
+      NTHIN: ${{ needs.map.outputs.names_thin }}
       NSTAGE: ${{ needs.map.outputs.names_stage }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
       NPOINT: ${{ needs.map.outputs.names_pointer }}
@@ -444,6 +445,8 @@ jobs:
             misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
           esac
           if [ -n "$NMISS" ] && [ "$NMISS" != "0" ]; then names="$names Names API: $NMISS county(ies) in NAMES_COUNTIES got no names API shards this run (shards failed a check, the county was restored from its last good copy, or nothing could be staged), so the names API answers nothing there until a later run. Their parcels read Private (there are no names files any more); see the map / assemble log."; fi
+          # S92c: names health from the raw V12 roll only (no removal list), so it says nothing about removals.
+          if [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; then names="$names Names health: in $NTHIN county(ies) in NAMES_COUNTIES the public V12 roll gives an owner name to no parcel or to under half of the parcel IDs, so most parcels there read Private. The assemble log's names health warning names the county FIPS; check that county's V12 owner fields (a changed or blanked roll) before the next rollout step."; fi
           case "$NSWITCH" in
             flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
             flip-cleanup) names="$names Names API switched to this run, but afterwards control.json couldn't be re-read or older runs' names objects couldn't be listed or deleted (they aren't served; the names bucket's 14-day expiry removes them). See the names-publish log." ;;

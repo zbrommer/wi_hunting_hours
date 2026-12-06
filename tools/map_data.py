@@ -394,6 +394,58 @@ def plan(rows, county, supp, names_live):
     return names, stats
 
 
+# S92c: a removal-free names health signal. The named counts we publish follow the removal list, so no log may show them
+# (S92); a names build that produced too few names would then pass unseen. This flag comes from the raw V12 roll alone
+# (plan(rows, county, None, False): no removal list), so it says nothing about removals: a NAMES_COUNTIES county whose
+# roll names no parcel, or fewer than NAMES_THIN_SHARE of its parcel IDs, is a ::warning:: naming its FIPS (the roll is
+# public) and counts in the names_thin output that map-alert reports. NAMES_THIN_ACK: FIPS codes map-data has looked at
+# and accepted as thin (e.g. a roll that is mostly tribal or exempt parcels): still warned, never counted in names_thin,
+# so a known-thin county doesn't hold the "Map data build failing" issue open (or the e48 diff base back) every week.
+NAMES_THIN_SHARE = 0.5
+NAMES_THIN_ACK = frozenset()
+
+
+def names_thin(b, nocode=0):
+    """S92c: b is plan(rows, county, None, False)'s stats (never a removal-list run). True when the raw roll names no
+    parcel, or fewer than NAMES_THIN_SHARE of the parcel IDs with a county code (nocode: IDs without one, never named)."""
+    return b["named"] == 0 or b["named"] < NAMES_THIN_SHARE * max(0, b["ids"] - nocode)
+
+
+# S92c: with several counties a county's failed names check prints a reason code, never verify_names' own words (one of
+# them says a removed parcel still has a name). A code never points at a removal: the two checks a removal can trip (a
+# removed parcel that kept its name, a named set that isn't "agreeing minus removals") share the code "named-set" with a
+# removal-free one (a names-file key that isn't a parcel of the county), so neither that code nor the plain words (a
+# list-wide problem, or anything unknown) say a removal was involved. check.py: every verify_names message is in exactly
+# one of NAMES_ERR_CODES / NAMES_ERR_GENERIC, and "named-set" keeps a removal-free member.
+NAMES_ERR_CODES = {
+    "names check: a V12 address field is read": "address-field",
+    "names check: not valid JSON": "json",
+    "names check: not a canonical {parcel ID: [name, name2?]} object": "canonical",
+    "names check: an entry isn't a parcel ID of this county": "named-set",
+    "names check: a removed (or decoy) parcel still has a name": "named-set",
+    "names check: the named parcels aren't exactly the agreeing named parcels minus removals": "named-set",
+    "names check: an entry isn't [name] or [name, name2] (no other fields)": "entry-shape",
+    "names check: a blank, redacted or unnormalized name": "unnormalized",
+    "names check: a name that doesn't match every row of its parcel ID": "row-mismatch",
+}
+NAMES_ERR_GENERIC = (
+    "names check: no removal list (names need one, even an empty one)",
+    "names check: the removal list has pending decoy sets, but decoys are off (mb19)",
+)
+
+
+def names_err_said(msg):
+    """S92c: what a several-county log says for a county's failed names check (msg: its Fail message)."""
+    code = NAMES_ERR_CODES.get(str(msg or ""))
+    return f"the names checks failed (reason: {code})" if code else "the names checks failed"
+
+
+def gated(s):
+    """S92c: a county's carried log line whose presence depends on the removal list (it comes from the ownership / names
+    API build, which a removal-list problem skips in just the county the problem is in). print_lines prints it only when
+    the numeric totals print too; a plain string (e.g. a basemap warning) always prints."""
+    return {"k": "gated", "s": str(s)}
+
 
 def names_bytes(names):
     """The names file exactly as published: {STATEID: [name, name2?]}, sorted, compact, UTF-8."""
@@ -479,7 +531,8 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
             nums = {}
             try:
                 _, _, line = build_own(parcel, names, rows, county, supp, d, nums=nums, fips=fips,
-                                       say=lines.append if lines is not None else print, pub_cache=pub_cache, water=water)
+                                       say=(lambda s: lines.append(gated(s))) if lines is not None else print,
+                                       pub_cache=pub_cache, water=water)
             except Exception as e:
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
@@ -505,7 +558,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
         if label and isinstance(e, ListFail) and errs is not None:
             errs.append(str(e))
             return "fail"
-        msg = "the names checks failed" if label else str(e)
+        msg = names_err_said(e) if label else str(e)
         print(f"::error::names dry run{label}: FAILED: {msg}. With NAMES_LIVE=true this build would publish no names file "
               f"(every parcel Private).")
         return "fail"
@@ -4163,7 +4216,10 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     # lines) aren't printed here: finish() prints them for every county, or for none when the list had a problem, so no
     # county's log (each has its own in the matrix) stands out (mbC1b).
     lines = [] if multi else None
-    say = lines.append if multi else print
+    # S92c: lines from before the names / ownership build (basemap) are plain strings, printed by finish() whatever the
+    # removal list says; the ones after it are gated() (a removal-list problem skips that build in one county only).
+    say_free = lines.append if multi else print
+    say = (lambda s: lines.append(gated(s))) if multi else print
     pub_cache = {}   # PL1f: the dry run's public union is reused by the live ownership build below (one union, not two)
     cache = Path(a.cache)
     r_base, have_base, water = f"base-{fips}.pmtiles", False, None
@@ -4172,14 +4228,14 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             basemap(cfg, cache, a.protomaps_build, out / r_base)
             have_base = True
         except Exception as e:
-            say(f"::warning::map data:{label} basemap fetch failed before the ownership build ({where(e)}); public land "
-                "labels not checked against water, the basemap is tried again below")
+            say_free(f"::warning::map data:{label} basemap fetch failed before the ownership build ({where(e)}); public "
+                     "land labels not checked against water, the basemap is tried again below")
         if have_base:
             try:
                 water = water_index(out / r_base, cfg["bbox"])
             except Exception as e:   # never fails the county: labels are just not water-checked this build
-                say(f"::warning::map data:{label} basemap water not read ({where(e)}); public land labels not checked "
-                    "against water this build")
+                say_free(f"::warning::map data:{label} basemap water not read ({where(e)}); public land labels not "
+                         "checked against water this build")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
                                            pub_cache, water))
@@ -4236,6 +4292,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
     b = plan(rows, county, None, False)[1]
     nocode = len({sid for sid, _ in rows if sid and no_fips(sid)})
+    r["thin"] = names_thin(b, nocode)   # S92c: the raw roll only (no removal list); finish() warns for names counties
     del rows, names
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
@@ -4470,9 +4527,10 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         write_json(out / e["ids"], r["ids"])
         if err:
             if r["err"] and not gerr:
-                # A county's own names check failed. With several counties the reason isn't printed next to the county
-                # name (it could say a removed parcel was involved, which would place a removal in that county).
-                print(f"::error::map data: {label}{'the names checks failed' if multi else r['err']}. Names layer withheld"
+                # A county's own names check failed. With several counties its words aren't printed next to the county
+                # name (one could say a removed parcel was involved, which would place a removal in that county): only an
+                # allowlisted, removal-free reason code (S92c, names_err_said), else "the names checks failed".
+                print(f"::error::map data: {label}{names_err_said(r['err']) if multi else r['err']}. Names layer withheld"
                       f"{' for this county' if multi else ''}: no names file (every parcel shows Private).")
             st = "names-withheld"
         else:
@@ -4518,9 +4576,24 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
                        ("not live", "NAMES_LIVE is not true")):
             if shown[k][0]:
                 print(f"names: not published for {counties(shown[k][0])} ({why})")
-    if multi and not gerr and not lst.get("dry_err"):
+    # S92c: the county builds' warnings print whatever the removal list says; only the numeric totals and the gated()
+    # lines (presence follows a removal-list problem in one county) wait for a list without problems.
+    if multi:
         print_lines(results, len(getattr(a, "dry_results", None) or []) == len(results)
-                    and all(x == "pass" for x in a.dry_results))
+                    and all(x == "pass" for x in a.dry_results), totals=not gerr and not lst.get("dry_err"))
+    # S92c: names health from the raw roll (removal-free, see names_thin): a NAMES_COUNTIES county whose public roll
+    # names too few parcels is named by FIPS and counted in names_thin (map-alert) while names are live.
+    thin = [r["cfg"] for r in results if not r.get("failed") and r.get("thin")]
+    a.thin_names = [c["name"] for c in thin]
+    tn = sorted(c["fips"] for c in thin if names_live and c["fips"] in names_fips)
+    if tn:
+        ack = [f for f in tn if f in NAMES_THIN_ACK]
+        print(f"::warning::names health: the public V12 roll names no parcel, or under {NAMES_THIN_SHARE:.0%} of the "
+              f"parcel IDs, in NAMES_COUNTIES county FIPS {', '.join(tn)} (raw roll only, no removal list): check that "
+              f"county's V12 owner fields; its parcels mostly read Private"
+              + (f" (accepted as thin, NAMES_THIN_ACK: {', '.join(ack)})" if ack else ""))
+        if len(tn) > len(ack):
+            emit_var("names_thin", len(tn) - len(ack))
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private); the rest of the map data is fresh and the hours site still deploys.")
@@ -4573,7 +4646,7 @@ def counties(n):
     return f"{n} count{'y' if n == 1 else 'ies'}"
 
 
-def print_lines(results, all_pass=False):
+def print_lines(results, all_pass=False, totals=True):
     """Several counties (finish()): the county builds' warnings as they are; the ownership counts of the counties
     that built ownership lines as totals (removal-free fields only, OWN_LOG_FIELDS: that set of counties changes from run
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
@@ -4584,6 +4657,12 @@ def print_lines(results, all_pass=False):
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
                 print(ln)
+                continue
+            if ln["k"] == "gated":
+                if totals:
+                    print(ln["s"])
+                continue
+            if not totals:
                 continue
             t = tot.setdefault(ln["k"], {"counties": 0})
             t["counties"] += 1
@@ -4621,6 +4700,8 @@ def print_lines(results, all_pass=False):
 
 def line_ok(x):
     """A fragment's carried log item: a warning string, or a counts dict of a known kind with only integer values."""
+    if isinstance(x, dict) and x.get("k") == "gated":   # S92c: a warning string whose presence follows the list
+        return set(x) == {"k", "s"} and isinstance(x["s"], str)
     return isinstance(x, str) or (isinstance(x, dict) and x.get("k") in LINE_KINDS
                                   and all(isinstance(v, int) and not isinstance(v, bool) for k, v in x.items() if k != "k"))
 
@@ -4713,7 +4794,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
         fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
-                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")))
+                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")), thin=bool(r.get("thin")))
         if r["ids"] is not None:
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
@@ -4764,7 +4845,7 @@ def _read_one(d, cfg, out):
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
          "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
-         "mfla": fr.get("mfla") is True,
+         "mfla": fr.get("mfla") is True, "thin": fr.get("thin") is True,
          "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 
@@ -4895,6 +4976,13 @@ def dry_by_county(todo, dry, list_err):
     county it names) fails EVERY county here, so the words never show which county a removal is in."""
     words = ", ".join(f"{c['name']} {'fail' if list_err or d != 'pass' else 'pass'}" for c, d in zip(todo, dry))
     return f"names dry run by county: {words}" + (" (a removal-list problem fails every county)" if list_err else "")
+
+
+def dry_thin_line(names):
+    """S92c: the names dry run's names-health line (Gate 4): the built counties whose public V12 roll names no parcel or
+    under NAMES_THIN_SHARE of its parcel IDs (names_thin: the raw roll only, never the removal list)."""
+    return (f"names dry run: thin raw roll (no owner name, or names on under {NAMES_THIN_SHARE:.0%} of parcel IDs, "
+            f"public roll only): {', '.join(sorted(names)) if names else 'none'}")
 
 
 def emit_dry(result):
@@ -5115,6 +5203,8 @@ def main():
             print("::error::names dry run: FAILED: the map build stopped before the names could be built and checked.")
         elif len(todo) > 1:
             print(dry_by_county(todo, a.dry_results, getattr(a, "dry_list_err", False)))
+        if getattr(a, "finished", False):   # S92c: county-rollout Gate 4 records this with each county's pass / fail
+            print(dry_thin_line(a.thin_names))
         emit_dry("pass" if len(a.dry_results) == len(todo) and all(x == "pass" for x in a.dry_results) else "fail")
 
 
