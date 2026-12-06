@@ -12,10 +12,12 @@ Run with the wi-names-publish role assumed (ListBucket on names/, Put/Delete nam
 else) and NAMES_BUCKET set. Stdlib + the aws CLI. Three steps:
   --stage DIR   map-data.yml assemble job, names live: refuses if control already names a newer run (or this run's
                 names-off); uploads DIR/<run>/ to names/<run>/ (not served yet: the Lambda reads only control's run), checks
-                the object count, and writes run / built / counties / files to $GITHUB_OUTPUT for the flip. Any failure
+                the object count, writes the count only into the bucket (the empty marker names/<run>/_staged-<n>,
+                S92b: never into a step output or env, which public logs show) and run / built / counties to
+                $GITHUB_OUTPUT for the flip. Any failure
                 after the upload (a failed listing included) still deletes every key the upload may have written.
   --flip        map-data.yml names-publish job (concurrency group names-publish): re-reads control, refuses a newer run
-                or a newer names-off, re-checks the object count, writes control {live: true, ...} with If-Match on the
+                or a newer names-off, re-checks the object count against the stage's marker, writes control {live: true, ...} with If-Match on the
                 ETag it read (If-None-Match when there's none), then after FLIP_PAUSE (the Lambda re-reads control every
                 30 s) deletes every OLDER run's objects. A newer run's staging is never touched. Once control is
                 written it outputs switched=true, so a later failure (re-reading control, listing or deleting older
@@ -38,6 +40,10 @@ OFF_PASSES = 3           # names-off: delete + list again this many times before
 RUN_RE = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")
 BUILT_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
 FILE_RE = re.compile(r"\d{3}/(0|[1-9]\d{0,3})-(0|[1-9]\d{0,3})\.json|sections\.json")
+# S92b: the staged object count travels from --stage to --flip only inside the private bucket, as the name of an empty
+# object in the run's folder (the Lambda never reads it: not a FILE_RE name). A count in a step output / env would show in
+# the public Actions log, and the count over this run's counties follows the removal list (subtracting two runs).
+MARK_RE = re.compile(r"_staged-(0|[1-9]\d{0,8})")
 
 
 class Fail(Exception):
@@ -230,6 +236,13 @@ def stage(d, bucket, run=_run):
         pre = f"{NAMES}{p['run']}/"
         r = run(["aws", "s3", "cp", str(Path(d) / p["run"]), f"s3://{bucket}/{pre}", "--recursive", "--only-show-errors",
                  "--no-progress", "--content-type", "application/json", "--cache-control", "no-store"])
+        mark = f"_staged-{len(files)}"   # S92b: the flip's object count, kept in the bucket (see MARK_RE)
+        if r.returncode == 0:
+            mf = Path(tmp) / "mark"
+            mf.write_bytes(b"")
+            r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", pre + mark, "--body", str(mf),
+                     "--cache-control", "no-store"])
+        files = sorted(files + [mark])
         try:
             got = list_keys(bucket, pre, run)
         except Fail as e:   # can't tell what landed: take back every key this upload may have written, then fail
@@ -254,13 +267,14 @@ def stage(d, bucket, run=_run):
         if why:
             left = take_back(bucket, pre, files, run, tmp)
             raise Fail(f"{why}: not staged, this run's uploaded objects removed ({left} left)")
-    emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]), files=p["files"])
+    emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]))   # S92b: never the count
     print(f"names API: staged {len(p['counties'])} counties (not live until the flip)")   # S92: county counts only
     return p
 
 
-def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
-    """Make the staged run the live one, then delete older runs. Raises Refused when a newer run / names-off owns control."""
+def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.sleep):
+    """Make the staged run the live one, then delete older runs. Raises Refused when a newer run / names-off owns control.
+    files: the staged object count; None (main) reads it from the stage's marker object (S92b, MARK_RE)."""
     body = control_bytes(True, run_tag, built, counties)
     pre = f"{NAMES}{run_tag}/"
     with tempfile.TemporaryDirectory() as tmp:
@@ -276,7 +290,13 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
                 raise Fail(f"{why}; {left} of this run's staged objects couldn't be removed")
             raise Refused(f"{why}; this run's staged objects removed")
         got = list_keys(bucket, pre, run)
-        if len(got) != files or pre + "sections.json" not in got:
+        marks = [k for k in got if MARK_RE.fullmatch(k[len(pre):])]
+        if files is None:
+            if len(marks) != 1:
+                raise Fail("the staged objects are missing or incomplete (no single stage marker; a names-off may have "
+                           "deleted them)")
+            files = int(MARK_RE.fullmatch(marks[0][len(pre):]).group(1))
+        if len(got) - len(marks) != files or pre + "sections.json" not in got:
             raise Fail("the staged objects are missing or incomplete (a names-off may have deleted them)")
         f = Path(tmp) / "control.json"
         f.write_bytes(body)
@@ -425,14 +445,11 @@ def main(argv=None, run=_run):
         elif a.stage:
             stage(a.stage, bucket, run=run)
         else:
-            files = os.environ.get("API_FILES", "")
             counties = [c for c in os.environ.get("API_COUNTIES", "").split(",") if c]
-            if not files.isdigit():
-                raise Fail("API_FILES must be the staged object count")
             run_tag = os.environ.get("API_RUN", "")
             if run_key(run_tag) is None or run_tag.split("-")[0] != this_run().split("-")[0]:
                 raise Fail("API_RUN must be this run's staged run")
-            flip(bucket, run_tag, os.environ.get("API_BUILT", ""), counties, int(files), run=run)
+            flip(bucket, run_tag, os.environ.get("API_BUILT", ""), counties, run=run)   # count: the stage marker
     except Refused as e:
         print(f"::warning::names API: not published: {e}")
         return 0

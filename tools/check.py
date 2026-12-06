@@ -4640,6 +4640,19 @@ def check_mbc1b_matrix():
           and _md92.count("write_fragment(a, todo[0], Path(a.fragment), work, supp, names_live, names_fips, True)") == 1
           and _md92.count("        multi, lst = True, None") == 1,
           "map_data (S92): the CI paths (--fragment, --assemble) always log as several counties, even with one built")
+    # S92b: step outputs and env values show in the public Actions log. No removal-dependent count may go there: the
+    # names stage's outputs, names_publish's emit() keys and map_data's emit_var() names are pinned (a new one fails
+    # here until it's classified as removal-free), and the staged object count never leaves the private bucket.
+    _np92 = (ROOT / "tools" / "names_publish.py").read_text(encoding="utf-8")
+    _wf92 = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml")))
+    _emit_np = {k for args in re.findall(r"\bemit\(([^)]*)\)", _np92) for k in re.findall(r"(\w+)=", args)}
+    _emit_md = set(re.findall(r'\bemit_var\("(\w+)"', _md92))
+    _nstage = set(re.findall(r"steps\.nstage\.outputs\.(\w+)", _wf92))
+    check(_emit_np == {"staged", "run", "built", "counties", "switched"} and _nstage <= {"staged", "run", "built", "counties"}
+          and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed"}
+          and not re.search(r"API_FILES|names_files|nstage\.outputs\.files", _wf92 + _np92)
+          and "MARK_RE.fullmatch" in _np92,
+          f"S92b: step outputs / env carry no removal-dependent count (pinned output names): {_emit_np} {_nstage} {_emit_md}")
     # Names published for one county, the other built without names (like Kenosha today): still no per-county count.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
     check(st == ["map_status=ok"] and "names: for the names API in 1 county\n" in lg
@@ -8686,10 +8699,11 @@ def check_na4():
                 npub.stage(str(d), "wi-names-123456789012", run=aws_)
                 outv = dict(ln.split("=", 1) for ln in (Path(tmp) / "out").read_text().splitlines())
                 staged = sorted(k for k in store if k.startswith("names/123-2/"))
-                npub.flip("wi-names-123456789012", outv["run"], outv["built"], outv["counties"].split(","), int(outv["files"]),
-                          run=aws_, pause=pauses.append)
+                npub.flip("wi-names-123456789012", outv["run"], outv["built"], outv["counties"].split(","),
+                          run=aws_, pause=pauses.append)   # S92b: the count comes from the stage's marker object
             cj = json.loads(store["control.json"][0])
-            check(outv["staged"] == "true" and int(outv["files"]) == len(staged) == plan["files"]
+            check(outv["staged"] == "true" and set(outv) == {"staged", "run", "built", "counties"}
+                  and len(staged) == plan["files"] + 1 and f"names/123-2/_staged-{plan['files']}" in staged
                   and cj == {"live": True, "run": "123-2", "built": "2026-12-07T12:00:00Z", "counties": ["053"]}
                   and pauses == [npub.FLIP_PAUSE] and not any(k.startswith("names/100-1/") for k in store)
                   and "names/junk.json" not in store and "names/999-1/053/1-1.json" in store
@@ -8909,9 +8923,14 @@ def check_na4():
                 check(False, "NA4 fix 4: a refused flip whose cleanup leaves objects must fail, not stand down green")
             except npub.Fail:
                 pass
-            # Flip completeness: the staged count off by one, or sections.json missing -> Fail, control unchanged.
+            # Flip completeness: the staged count off by one, or sections.json missing -> Fail, control unchanged. S92b
+            # (files_ None: the count from the stage marker): no marker, two markers, or a marker one object off.
             for files_, keys_, why in ((2, ("names/123-2/sections.json",), "an object short"),
-                                       (1, ("names/123-2/053/1-1.json",), "sections.json missing")):
+                                       (1, ("names/123-2/053/1-1.json",), "sections.json missing"),
+                                       (None, ("names/123-2/sections.json",), "no stage marker"),
+                                       (None, ("names/123-2/sections.json", "names/123-2/_staged-2"), "a marker an object off"),
+                                       (None, ("names/123-2/sections.json", "names/123-2/_staged-1", "names/123-2/_staged-0"),
+                                        "two markers")):
                 store.clear()
                 put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
                 before = store["control.json"]
@@ -9087,20 +9106,21 @@ def check_na4():
             with contextlib.redirect_stdout(plog):
                 npub.flip("b", "123-2", "2026-12-07T12:00:00Z", ["053"], 1, run=aws_, pause=pauses.append)
             check(json.loads(store["control.json"][0])["run"] == "123-2", "NA4: a malformed control is replaced by a flip")
-            # main(): --flip only for this run's staging (API_RUN), with a numeric API_FILES.
+            # main(): --flip only for this run's staging (API_RUN); the object count only from the stage marker (S92b).
             # (another run's complete staging: only the API_RUN check stops it)
             store.clear()
             put("names/999-1/sections.json", b"{}")
-            os.environ.update(NAMES_BUCKET="b", API_RUN="999-1", API_FILES="1", API_COUNTIES="053",
-                              API_BUILT="2026-12-07T12:00:00Z")
+            put("names/999-1/_staged-1", b"")
+            put("names/123-2/sections.json", b"{}")   # this run's staging without its marker
+            os.environ.update(NAMES_BUCKET="b", API_RUN="999-1", API_COUNTIES="053", API_BUILT="2026-12-07T12:00:00Z")
             with contextlib.redirect_stdout(plog):
                 rc_other = npub.main(["--flip"], run=aws_)
-                os.environ["API_RUN"], os.environ["API_FILES"] = "123-2", "x"
+                os.environ["API_RUN"] = "123-2"
                 rc_files = npub.main(["--flip"], run=aws_)
-            check("control.json" not in store, "NA4: --flip with another run's API_RUN writes no control")
-            for k in ("NAMES_BUCKET", "API_RUN", "API_FILES", "API_COUNTIES", "API_BUILT"):
+            check("control.json" not in store, "NA4: --flip with another run's API_RUN (or no stage marker) writes no control")
+            for k in ("NAMES_BUCKET", "API_RUN", "API_COUNTIES", "API_BUILT"):
                 os.environ.pop(k, None)
-            check(rc_other == 1 and rc_files == 1, "NA4: names_publish --flip refuses another run's API_RUN or a bad API_FILES")
+            check(rc_other == 1 and rc_files == 1, "NA4: names_publish --flip refuses another run's API_RUN or a staging without its marker")
         finally:
             for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT"):
                 os.environ.pop(k, None)
