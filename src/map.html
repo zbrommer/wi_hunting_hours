@@ -309,9 +309,9 @@ $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5'},
+  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e'}};
+  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff7a5c'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
@@ -328,7 +328,45 @@ const LAYERS=[
  {key:'vpa',label:'VPA / THAP',ids:['vpa-fill']},
  {key:'mfl',label:'MFL likely open',ids:['mfl-fill','mfl-fill-old','mfl-pt']},
  {key:'dmu',label:'Deer units (DMU)',ids:['dmu-line','dmu-label']},
- {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label']}];
+ {key:'parcel',label:'Property lines',ids:['own-line','parcel-line','parcel-tax-line','own-label']},
+ {key:'cwd',label:'CWD stations',ids:['cwd-pt']}];
+// CWD sampling and carcass-disposal stations (card IN2): the DNR's station list, statewide, in the manifest's "cwd"
+// {v: 1, asof, s: [{t, x, y, n?, c?, h?, don?}]} (tools/map_data.py cwd_layer; privacy review 2026-12-05). Shown only
+// while the list is at most CWD_DAYS old by this device's date (else no layer, never a stale one; the build drops it
+// too). No phone, address or contact is in the data; by-appointment stations have no name or hours. The nearest station
+// to a tapped spot is worked out here on the device; nothing about the spot is sent anywhere.
+// t: k self-service kiosk, s staffed, a by appointment (CWD sampling); d dumpster, l landfill, x transfer station (disposal).
+const CWD_DAYS=7,CWD_T={k:['s','CWD sampling: self-service kiosk'],s:['s','CWD sampling: staffed station'],a:['s','CWD sampling by appointment'],
+  d:['d','Deer carcass disposal: dumpster'],l:['d','Deer carcass disposal: landfill'],x:['d','Deer carcass disposal: transfer station']};
+let CWD=null;
+function cwdOf(m){const e=m&&m.cwd,d=e&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(e.asof||''));if(!d||e.v!==1||!Array.isArray(e.s))return null;
+  const t=new Date(),age=Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+d[1],d[2]-1,+d[3]))/864e5);
+  if(!(age>=-1&&age<=CWD_DAYS))return null;
+  const s=e.s.filter(q=>q&&CWD_T.hasOwnProperty(q.t)&&Number.isFinite(q.x)&&Number.isFinite(q.y)).map(q=>({t:q.t,x:q.x,y:q.y,
+    n:q.t!=='a'&&typeof q.n==='string'?q.n:'',c:typeof q.c==='string'?q.c:'',h:q.t!=='a'&&typeof q.h==='string'?q.h:'',don:q.don===1}));
+  return s.length?{asof:d[0],s}:null}
+const cwdGeo=()=>({type:'FeatureCollection',features:(CWD?CWD.s:[]).map((q,i)=>({type:'Feature',properties:{i,d:CWD_T[q.t][0]==='d'?1:0},geometry:{type:'Point',coordinates:[q.x,q.y]}}))});
+const cwdLabel=q=>q.t==='a'?'by appointment'+(q.c?', '+q.c:''):[q.n,q.c].filter(Boolean).join(', ')||CWD_T[q.t][1];
+function cwdCard(q){const T=CWD_T[q.t][1];
+  if(q.t==='a')return card(esc(T),[(q.c?esc(q.c)+'. ':'')+'Contact details are on the DNR’s station list.']);
+  return card(esc(T),[[q.n,q.c].filter(Boolean).map(esc).join(', '),q.h?'Hours: '+esc(q.h):'',q.don?'Venison donation drop-off':''])}
+const cwdKm=(la1,lo1,la2,lo2)=>{const r=Math.PI/180,a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((lo2-lo1)*r/2)**2;return 12742*Math.asin(Math.sqrt(a))};
+const cwdDir=(la1,lo1,la2,lo2)=>{const b=Math.atan2((lo2-lo1)*Math.cos(la1*Math.PI/180),la2-la1)*180/Math.PI;return ['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((b+360)/45)%8]};
+const cwdAsof=()=>{const d=/^(\d{4})-(\d{2})-(\d{2})$/.exec(CWD.asof);return MONTHS[d[2]-1]+' '+(+d[3])};
+const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
+// The tap panel's CWD section: the stations under the tap (16 px), else the nearest sampling station and the nearest
+// carcass-disposal site, then the as-of line and the DNR links. Only while the layer is switched on.
+function cwdHtml(lat,lng){if(CWD&&!cwdOf(MAN))CWD=null;if(!CWD||off.has('cwd'))return '';
+  const S=CWD.s,p=map?map.project([lng,lat]):null,
+    hit=p?S.map((q,i)=>{const r=map.project([q.x,q.y]);return [i,Math.hypot(r.x-p.x,r.y-p.y)]}).filter(z=>z[1]<=16).sort((a,b)=>a[1]-b[1]).slice(0,3).map(z=>S[z[0]]):[];
+  let body=hit.map(cwdCard).join('');
+  if(!hit.length)body=['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
+    if(b<0)return '';const q=S[b],mi=bd*.621371,far=mi<.1?'here':`about ${mi<10?mi.toFixed(1):Math.round(mi)} mi ${cwdDir(lat,lng,q.y,q.x)}`;
+    return card(k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',[esc(cwdLabel(q))+' · '+far,
+      `<button type="button" class="btn" data-cwd="${b}">Show it on the map</button>`])}).join('');
+  return `<h3>CWD stations</h3>${body}<p class="sub">From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go. `+
+    `<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a> · `+
+    `<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a></p>`}
 // Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z10, PARCEL_ZOOMS in tools/map_data.py).
 // The map opens at PZ-0.95 or closer, so one press of + shows them (QA M9).
 // Ownership lines (mb16, own-<fips>.pmtiles, only while owner names are live): touching tax parcels with the same owner
@@ -418,7 +456,7 @@ function style(){
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:15,...(BOUNDS?{bounds:BOUNDS}:{})});
   return {version:8,glyphs:GLYPHS,
-    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},
+    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
@@ -461,6 +499,9 @@ function style(){
       ...[['parcel','parcel'],['closed','closed'],['dnr','dnr'],['bcpl','bcpl'],['cfl','cfl'],['fed','fed'],['vpa','vpa'],['dmu','dmu']].map(([k,sl])=>({id:'hit-'+k,type:'fill',source:'ov','source-layer':sl,paint:{'fill-opacity':0}})),
       {id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:{'circle-radius':14,'circle-opacity':0}},
       {id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']],layout:vis('mfl'),paint:{'circle-color':C.mfl,'circle-radius':4,'circle-stroke-color':C.halo,'circle-stroke-width':1.5}},
+      // CWD stations (IN2): sampling = a filled dot, carcass disposal = a ring (shape, not color, so night mode tells them apart).
+      ...(CWD?[{id:'cwd-pt',type:'circle',source:'cwd',layout:vis('cwd'),paint:{'circle-radius':['interpolate',['linear'],['zoom'],7,4,13,7],
+        'circle-color':['case',['==',['get','d'],1],C.halo,C.cwd],'circle-stroke-color':['case',['==',['get','d'],1],C.cwd,C.halo],'circle-stroke-width':['case',['==',['get','d'],1],3,2]}}]:[]),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
@@ -496,7 +537,7 @@ function show(lat,lng,why){
     `<p>Today's shooting hours here:</p>${rows}`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`;
+    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`+cwdHtml(lat,lng);
   landAt(lat,lng,why==='your location');
 }
 // ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
@@ -1123,6 +1164,8 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
+  const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
+  if(cq&&map){map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});map.once('moveend',()=>show(cq.y,cq.x,'CWD station'))}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map)map.easeTo({zoom:PZ+1})});
@@ -1143,7 +1186,7 @@ $('loc').addEventListener('click',()=>{if(!navigator.geolocation){$('panel').inn
 
 // Layer toggles and night mode.
 function drawToggles(){const C=COLORS[night()?'night':'day'];
-  $('layers').innerHTML=LAYERS.map(l=>`<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i>${esc(l.label)}</button>`).join('')}
+  $('layers').innerHTML=LAYERS.filter(l=>l.key!=='cwd'||CWD).map(l=>`<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i>${esc(l.label)}</button>`).join('')}
 $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);
   off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers2',JSON.stringify([...off]))}catch(e){}
   b.setAttribute('aria-pressed',!off.has(k));
@@ -1184,6 +1227,7 @@ async function start(){
   // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
+  CWD=cwdOf(MAN);drawToggles();
   OWNF=new Set(have.filter(c=>apiOn(c)&&c.own&&MAN.files[c.own]).map(c=>c.fips));OWN=OWNF.size?'own':'';
   MFLO=new Set(have.filter(c=>!c.mfla).map(c=>c.fips));
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
