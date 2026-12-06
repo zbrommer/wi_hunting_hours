@@ -543,8 +543,9 @@ function show(lat,lng,why){
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`+cwdHtml(lat,lng);
-  // Plain total only (AN2): that a station's card opened, never which station. The spot's own count is map-check-<kind> (landAt).
-  if(cwdHit)countEv('cwd-card','CWD station card');
+  // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
+  // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
+  if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
   landAt(lat,lng,why==='your location');
 }
 // ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
@@ -1151,7 +1152,8 @@ function landHtml(lat,lng){
   return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();
 }
 let landTok=0;
-let LANDK='unknown';
+// null until landHtml reaches the land cards (outside the covered counties or below PZ nothing is counted).
+let LANDK=null;
 // The fixed land kinds a spot's details count under (AN2, map-check-<kind>; tools/check.py matches privacy.html).
 const LAND_KINDS=['public-dnr','county-forest','federal','tribal','private','mfl-open','vpa','unknown'];
 // Footer as-of line (m22 F1): with 72 counties the per-county list was 1,900 px tall at 390 px. Group equal dates: the
@@ -1173,7 +1175,7 @@ const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
   const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];if(NAPI.on&&!mine)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    if(tok===landTok&&$('land')){LANDK='unknown';$('land').innerHTML=landHtml(lat,lng);
+    if(tok===landTok&&$('land')){LANDK=null;$('land').innerHTML=landHtml(lat,lng);
       if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK)}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
@@ -1254,6 +1256,8 @@ async function start(){
   for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
   RANGE=await probeRange();
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
+  // AN2: the opening view's county is never counted on this load (the saved view can be where My location left the map).
+  if(view){const n=countyAt(view[1],view[0]),c=n&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
   // No range requests here (or offline): whole files, like the first land map. The county in view is downloaded if none is saved.
   if(!RANGE&&!PACKS.size){if(!MAN.fresh){say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;return}
     const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
