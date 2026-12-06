@@ -215,16 +215,18 @@ def left_word(left):
 
 def take_back(bucket, pre, files, run, tmp, listed=None):
     """Deletes this run's staged objects: every key the upload was meant to write plus whatever is listed under its
-    prefix. A listing that fails still deletes the expected keys (never skips the cleanup). Returns how many are left
-    (an unverifiable listing counts the expected keys that couldn't be deleted)."""
-    keys = set(listed or ())
+    prefix. A listing that fails still deletes the expected keys (never skips the cleanup). Returns how many are left,
+    or "unknown" when its own listing failed and every expected key was deleted (M4: objects the listing would have
+    shown may remain, so the log says "removal not confirmed", never "all removed")."""
+    keys, unlisted = set(listed or ()), False
     if listed is None:
         try:
             keys |= set(list_keys(bucket, pre, run))
         except Fail:
-            pass
+            unlisted = True
     keys |= {pre + f for f in files}
-    return delete_keys(bucket, sorted(keys), run, tmp)
+    left = delete_keys(bucket, sorted(keys), run, tmp)
+    return "unknown" if unlisted and not left else left
 
 
 def stage(d, bucket, run=_run):
@@ -434,9 +436,6 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
         if wrote is not None:
             raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); names objects: "
                        f"{left_word(left)}")
-        if left == "unknown":   # the listing failed after control was switched off: can't say what is left
-            raise Fail("couldn't confirm the names objects are gone after the kill switch (control is off, so the Lambda "
-                       "serves none of them); re-run, or the owner deletes names/ by hand")
         if left:
             raise Fail("some names objects are still in the bucket after the kill switch (control is off, so the "
                        "Lambda serves none of them); re-run, or the owner deletes names/ by hand")

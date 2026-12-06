@@ -398,32 +398,40 @@ def plan(rows, county, supp, names_live):
 # (S92); a names build that produced too few names would then pass unseen. This flag comes from the raw V12 roll alone
 # (plan(rows, county, None, False): no removal list), so it says nothing about removals: a NAMES_COUNTIES county whose
 # roll names no parcel, or fewer than NAMES_THIN_SHARE of its parcel IDs, is a ::warning:: naming its FIPS (the roll is
-# public) and counts in the names_thin output that map-alert reports. NAMES_THIN_ACK: FIPS codes map-data has looked at
-# and accepted as thin (e.g. a roll that is mostly tribal or exempt parcels): still warned, never counted in names_thin,
-# so a known-thin county doesn't hold the "Map data build failing" issue open (or the e48 diff base back) every week.
+# public) and counts in the names_thin output that map-alert reports. NAMES_THIN_ACK: {FIPS: its own floor} for rolls
+# map-data has looked at and accepted as thin (e.g. mostly tribal or exempt parcels): still warned, but not counted in
+# names_thin while the roll names at least one parcel and stays at or above that floor, so a known-thin county doesn't
+# hold the "Map data build failing" issue open (or the e48 diff base back) every week, yet a roll that drops to no names
+# or below its own floor is counted again (silent-failure M3).
 NAMES_THIN_SHARE = 0.5
-NAMES_THIN_ACK = frozenset()
+NAMES_THIN_ACK = {}
 
 
-def names_thin(b, nocode=0):
+def names_thin(b, nocode=0, share=None):
     """S92c: b is plan(rows, county, None, False)'s stats (never a removal-list run). True when the raw roll names no
-    parcel, or fewer than NAMES_THIN_SHARE of the parcel IDs with a county code (nocode: IDs without one, never named)."""
-    return b["named"] == 0 or b["named"] < NAMES_THIN_SHARE * max(0, b["ids"] - nocode)
+    parcel, or fewer than share (default NAMES_THIN_SHARE) of the parcel IDs with a county code (nocode: IDs without one,
+    never named)."""
+    share = NAMES_THIN_SHARE if share is None else share
+    return b["named"] == 0 or b["named"] < share * max(0, b["ids"] - nocode)
+
+
+def thin_acked(b, nocode, fips):
+    """S92c / M3: a thin roll map-data accepted (NAMES_THIN_ACK) that still names a parcel and is at or above its own
+    floor. False for a roll with no names at all, so an acknowledgement never hides a county gone blank."""
+    return fips in NAMES_THIN_ACK and b["named"] > 0 and not names_thin(b, nocode, NAMES_THIN_ACK[fips])
 
 
 # S92c: with several counties a county's failed names check prints a reason code, never verify_names' own words (one of
-# them says a removed parcel still has a name). A code never points at a removal: the two checks a removal can trip (a
-# removed parcel that kept its name, a named set that isn't "agreeing minus removals") share the code "named-set" with a
-# removal-free one (a names-file key that isn't a parcel of the county), so neither that code nor the plain words (a
-# list-wide problem, or anything unknown) say a removal was involved. check.py: every verify_names message is in exactly
-# one of NAMES_ERR_CODES / NAMES_ERR_GENERIC, and "named-set" keeps a removal-free member.
+# them says a removed parcel still has a name). Only removal-free checks get a code. Every check a removal or the list
+# can trip (a removed parcel that kept its name, a named set that isn't "agreeing minus removals", no list, pending
+# decoys) and anything unknown reads just "the names checks failed" (NAMES_ERR_GENERIC; S95: a shared code was no
+# cover, since in practice only the removal check could fail under it). check.py: every verify_names message is in
+# exactly one of the two, and every message naming removals, decoys or hidden parcels prints the plain words.
 NAMES_ERR_CODES = {
     "names check: a V12 address field is read": "address-field",
     "names check: not valid JSON": "json",
     "names check: not a canonical {parcel ID: [name, name2?]} object": "canonical",
-    "names check: an entry isn't a parcel ID of this county": "named-set",
-    "names check: a removed (or decoy) parcel still has a name": "named-set",
-    "names check: the named parcels aren't exactly the agreeing named parcels minus removals": "named-set",
+    "names check: an entry isn't a parcel ID of this county": "unknown-id",
     "names check: an entry isn't [name] or [name, name2] (no other fields)": "entry-shape",
     "names check: a blank, redacted or unnormalized name": "unnormalized",
     "names check: a name that doesn't match every row of its parcel ID": "row-mismatch",
@@ -431,6 +439,8 @@ NAMES_ERR_CODES = {
 NAMES_ERR_GENERIC = (
     "names check: no removal list (names need one, even an empty one)",
     "names check: the removal list has pending decoy sets, but decoys are off (mb19)",
+    "names check: a removed (or decoy) parcel still has a name",
+    "names check: the named parcels aren't exactly the agreeing named parcels minus removals",
 )
 
 
@@ -4293,6 +4303,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     b = plan(rows, county, None, False)[1]
     nocode = len({sid for sid, _ in rows if sid and no_fips(sid)})
     r["thin"] = names_thin(b, nocode)   # S92c: the raw roll only (no removal list); finish() warns for names counties
+    r["thin_ack"] = r["thin"] and thin_acked(b, nocode, fips)   # M3: accepted and still at or above its own floor
     del rows, names
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
@@ -4584,10 +4595,11 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     # S92c: names health from the raw roll (removal-free, see names_thin): a NAMES_COUNTIES county whose public roll
     # names too few parcels is named by FIPS and counted in names_thin (map-alert) while names are live.
     thin = [r["cfg"] for r in results if not r.get("failed") and r.get("thin")]
+    acked = {r["cfg"]["fips"]: bool(r.get("thin_ack")) for r in results if not r.get("failed") and r.get("thin")}
     a.thin_names = [c["name"] for c in thin]
     tn = sorted(c["fips"] for c in thin if names_live and c["fips"] in names_fips)
     if tn:
-        ack = [f for f in tn if f in NAMES_THIN_ACK]
+        ack = [c["fips"] for c in thin if c["fips"] in tn and acked.get(c["fips"])]
         print(f"::warning::names health: the public V12 roll names no parcel, or under {NAMES_THIN_SHARE:.0%} of the "
               f"parcel IDs, in NAMES_COUNTIES county FIPS {', '.join(tn)} (raw roll only, no removal list): check that "
               f"county's V12 owner fields; its parcels mostly read Private"
@@ -4794,7 +4806,8 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
           "dry": (a.dry_results[-1] if a.dry_results else "fail") if a.names_dry_run else None}
     if not r.get("failed"):
         fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
-                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")), thin=bool(r.get("thin")))
+                  lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")), thin=bool(r.get("thin")),
+                  thin_ack=bool(r.get("thin_ack")))
         if r["ids"] is not None:
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
@@ -4845,7 +4858,8 @@ def _read_one(d, cfg, out):
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
          "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
-         "mfla": fr.get("mfla") is True, "thin": fr.get("thin") is True,
+         "mfla": fr.get("mfla") is True,
+         "thin": fr.get("thin") is True, "thin_ack": fr.get("thin_ack") is True,   # S92c / M3: raw roll only
          "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 
