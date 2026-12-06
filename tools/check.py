@@ -3705,21 +3705,28 @@ const at16=(p,d,b)=>n1([{properties:Object.assign({p,d},b?{b:1}:{}),geometry:{ty
 t('OL1b: from z16 the text must fit',at16('073000000003',22)===0&&at16('073000000003',26)===1&&at16('073000000006',36)===0&&at16('073000000006',40)===1
   &&at16('073000000006',10,true)===1&&Math.abs(lblW('CHARLIE',13)-7*.62*13)<1e-9&&lblW('X'.repeat(30),13)===91&&lblPx(16)===13&&lblPx(16.5)===13.5&&lblPx(17,true)===16);
 // OL1b (QA: a 5-10 m strip lot's only label lost the collision at z16 to a roomier neighbour 45-90 px away): from z16 a
-// floor point under LBLMIN (15 m) skips the map cell and sorts first within its r (k = r * 10000 + d); a roomier
+// floor point under LBLMIN (15 m) wins its map cell over points of its r and sorts first within its r
+// (k = r * 10000 + LBLMIN - 1 - d: the wider strip first); a block of small lots keeps one label per cell; a roomier
 // floor point, and every point below z16, keeps the usual rules.
-const SN=[{properties:{p:'073000000003',d:8,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-5,cy+1e-5),own('073000000001',40,cx+.01,cy)];
+const fpt=(p,d,x)=>({properties:{p,d,b:1},geometry:{type:'Point',coordinates:[x,cy]}});
+const SN=[fpt('073000000003',8,cx),own('073000000004',300,cx+7e-4,cy),own('073000000001',40,cx+.01,cy)];
 const FP=z=>ownLabels(SN,nameOf,CB,z,null).features;
-t('OL1b: the strip lot places first at z16 and z17, the neighbour stays ('+FP(16).map(f=>f.properties.k)+')',FP(16).map(f=>f.properties.t).join('|')==='CHARLIE|DELTA|ALPHA FARMS'
-  &&FP(16)[0].properties.k===8&&FP(17)[0].properties.t==='CHARLIE'&&FP(15.5).map(f=>f.properties.t).join('|')==='DELTA|ALPHA FARMS');
+t('OL1b: the strip lot places first at z16 and z17, the neighbour 65 px away stays ('+FP(16).map(f=>f.properties.k)+')',FP(16).map(f=>f.properties.t).join('|')==='CHARLIE|DELTA|ALPHA FARMS'
+  &&FP(16)[0].properties.k===6&&FP(17)[0].properties.t==='CHARLIE'&&FP(15.5).map(f=>f.properties.t).join('|')==='DELTA|ALPHA FARMS');
+t('OL1b: the strip lot wins a shared cell from z16',n1([fpt('073000000003',8,cx),own('073000000004',300,cx+2e-5,cy)],16,CB).join()==='CHARLIE'
+  &&n1([fpt('073000000003',8,cx),own('073000000004',300,cx+2e-5,cy)],15.5,CB).join()==='DELTA');
+const ST=ownLabels([fpt('073000000002',3,cx+.005),fpt('073000000008',13,cx+.007)],nameOf,CB,16,null).features;
+t('OL1b: the wider strip first ('+ST.map(f=>f.properties.k)+')',ST.map(f=>f.properties.t).join('|')==='BO|BRAVO'&&ST.map(f=>f.properties.k).join()==='1,11');
+t('OL1b: small lots keep one label per cell',n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-5)],16,CB).join()==='BO');
 const PF=ownLabels([{properties:{c:'state',f:'053',d:9,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}},own('053000000011',100,-90.71,44.3)],nameOf,null,16,pubLabel).features;
-t('OL1b: a public floor point stays after owner labels ('+PF.map(f=>f.properties.k)+')',PF.map(f=>f.properties.r).join()==='0,1'&&PF[1].properties.k===10009);
+t('OL1b: a public floor point stays after owner labels ('+PF.map(f=>f.properties.k)+')',PF.map(f=>f.properties.r).join()==='0,1'&&PF[1].properties.k===10005);
 const BF=ownLabels([{properties:{p:'073000000003',d:20,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-5,cy+1e-5)],nameOf,CB,16,null).features;
 t('OL1b: a floor point with room competes as usual',BF.length===1&&BF[0].properties.t==='DELTA');
 // OL1b: a label that fits shifted above or below its point, inside the shape's inscribed circle, may move there (a = 1:
 // text-variable-anchor-offset center / top / bottom), so a roomy neighbour still shows next to a strip lot's label.
 const AA=(p,d,z)=>ownLabels([own(p,d,-89.93,44.86)],nameOf,null,z,null).features[0].properties.a;
-t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000004',40,16),AA('073000000003',26,16),AA('073000000006',600,13)]+')',
-  AA('073000000004',300,16)===1&&AA('073000000004',40,16)===1&&AA('073000000003',26,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
+t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000004',50,16),AA('073000000003',26,16),AA('073000000006',600,13)]+')',
+  AA('073000000004',300,16)===1&&AA('073000000004',50,16)===1&&AA('073000000004',40,16)===0&&AA('073000000003',26,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
   &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0].properties.a===0);
 // A group's floor point (b = 1, its deepest pole) skips the room test from z16: a 5 m strip lot at 42.5 N (~23 px at
 // z17, under 28) keeps its only label; without b it can't show; below z16 the 64 px rule still holds for it.
@@ -3757,19 +3764,20 @@ const MF=ownLabels([own('073000000004',300,-89.93,44.86)],nameOf,null,15,null).f
 t('OL1: m = the room at z0 (m * 2^z = px)',Math.abs(MF.m*2**15-lblRoom(300,44.86,15))<1e-6);
 console.log(JSON.stringify(r));""")
     _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
-    check("'symbol-sort-key':['get','k']" in _ol and "k:r*1e4+(f?d:9999-Math.min(Math.max(d,0),9899))" in mp_src
+    check("'symbol-sort-key':['get','k']" in _ol and "k:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899))" in mp_src
           and "'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]" in _ol,
           "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9899) (owner names before public labels, "
-          "then the most room first; OL1), a strip lot's floor point first (r * 10000 + d, OL1b), and moves only a label with room (a = 1)")
+          "then the most room first; OL1), a strip lot's floor point first (r * 10000 + LBLMIN - 1 - d, OL1b), and moves only a label with room (a = 1)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
     _fit = "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"
     _txw = "if(d>=0&&z>=16&&!fl&&lblRoom(d,y,z)<lblW(lblText(n),lblPx(z)))continue;"
-    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp);continue}"
+    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}"
     _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
     _anc = "a:u*u/4>=lblW(t,s)**2/4+h*h?1:0"
-    _win = "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc)),
+    _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp})"
+    _kf = "k:r*1e4+(f?LBLMIN-1-d:"
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -3779,12 +3787,15 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
                        # OL1b mutants: a flat 64 px below z16; no text-width test; no floor priority (cell + sort);
-                       # floor priority without the cell bypass; any floor point first; labels never / always free to move.
+                       # floor points skipping the cell; any floor point first; the strip not winning its cell; the narrower strip
+                       # first; labels never / always free to move.
                        (_js5.replace(_lfz, "const lblFit=z=>z>=16?LBLFIT16:LBLFIT;"), False),
                        (_js5.replace(_txw, ""), False),
-                       (_js5.replace(_pri, "fp=false;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c){add(n,x,y,r,d,fp);continue}"), False),
+                       (_js5.replace(_win, "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d,fp})"), False),
+                       (_js5.replace(_kf, "k:r*1e4+(f?d:"), False),
                        (_js5.replace(_anc, "a:0"), False),
                        (_js5.replace(_anc, "a:1"), False),
                        (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False)):
