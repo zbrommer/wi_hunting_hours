@@ -7178,7 +7178,11 @@ def check_last3():
           and all(p not in hs and p in md.WI_FIPS for p, hs in cp.items()) and md.WI_FIPS == set(cos),
           "LAST3: CROSS_PREFIX names the Fox Cities prefixes (087 in Calumet / Winnebago, 139 in Calumet), all built, "
           "with names as in data/map-counties.json")
-    check(not set(nl) & set(cn), "LAST3: tiles only: no Fox Cities county has names yet (names via the names API later)")
+    # NM2: the Fox Cities counties get names, but only through the names API (NA7bc: no names file can be published),
+    # whose shards, removals and page all take the STATEID prefix as the parcel's county.
+    check(not set(nl) & set(cn) or ('raise Fail("dist/map/data has a names file (owner names come only from the names '
+                                    'API)")' in _mdsrc and "const NAMES_FILES=false;" in mp_src),
+          "LAST3: Fox Cities counties get names only through the names API (NA7bc), never as a names file")
     rh = [("015", "015000100", "here"), ("015", "087000100", "moved"), ("015", "139000100", "moved"),
           ("015", "", "here"), ("015", "015RD", "here"), ("015", "087ROW", "moved"), ("015", "053000100", "foreign"),
           ("139", "087000100", "moved"), ("139", "015000100", "foreign"), ("087", "139000100", "foreign"),
