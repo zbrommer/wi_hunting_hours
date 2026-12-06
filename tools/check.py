@@ -4651,10 +4651,12 @@ def check_mbc1b_s3_fragments():
         for n, b in (("base-053.pmtiles", b"b"), ("overlays-053.pmtiles", b"o"), ("ids.json", b"[]"), ("names.json", b"{}"),
                      ("fragment.json", b"{}")):
             (fd / n).write_bytes(b)
-        calls, store, errs = [], {}, {}   # errs: key -> how many delete-objects calls report it as an error first
+        calls, store, errs, tmo = [], {}, {}, {}   # errs: key -> how many delete-objects calls report it as an error first
+        flaky = {}   # key -> how many get-object calls fail (SlowDown) first
 
-        def run(cmd):
+        def run(cmd, timeout=None):
             calls.append(cmd)
+            tmo[cmd[2]] = timeout
             k = cmd[cmd.index("--key") + 1] if "--key" in cmd else ""
             if cmd[2] == "put-object":
                 store[k] = Path(cmd[cmd.index("--body") + 1]).read_bytes()
@@ -4663,6 +4665,9 @@ def check_mbc1b_s3_fragments():
                 return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps(
                     {"Contents": [{"Key": x, "Size": len(v)} for x, v in store.items() if x.startswith(pre)]}))
             elif cmd[2] == "get-object":
+                if flaky.get(k, 0) > 0:
+                    flaky[k] -= 1
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (SlowDown) on " + k)
                 Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_bytes(store[k])
             elif cmd[2] == "delete-object":
                 store.pop(k)
@@ -4696,6 +4701,7 @@ def check_mbc1b_s3_fragments():
             ms.push_fragment(str(fd), "053", "123-2", "wi-site-123456789012", run=run)
         puts = [c[c.index("--key") + 1] for c in calls if c[2] == "put-object"]
         check(puts == ["build/runs/123-2/053.n.tar"] and not any(c[2] == "delete-object" for c in calls)
+              and tmo.get("put-object") == ms.PUT_TIMEOUT
               and tar_names(store[puts[0]])[-1] == "fragment.json"
               and sorted(tar_names(store[puts[0]])) == sorted(p.name for p in fd.iterdir()),
               f"mapdata_s3.push_fragment (IN1): one tar of the county's files, fragment.json last, names-marked (.n.tar) "
@@ -4781,27 +4787,69 @@ def check_mbc1b_s3_fragments():
                 fj.size = 2
                 tf.addfile(fj, io.BytesIO(b"{}"))
             return bio.getvalue()
+        def sparse_tar():   # a PAX GNU sparse 0.1 member: type REGTYPE, but sparse
+            bio = io.BytesIO()
+            with tarfile.open(fileobj=bio, mode="w", format=tarfile.PAX_FORMAT) as tf:
+                ti = tarfile.TarInfo("ids.json")
+                ti.size = 2
+                ti.pax_headers = {"GNU.sparse.map": "0,2", "GNU.sparse.size": "10", "GNU.sparse.name": "ids.json"}
+                tf.addfile(ti, io.BytesIO(b"[]"))
+                fj = tarfile.TarInfo("fragment.json")
+                fj.size = 2
+                tf.addfile(fj, io.BytesIO(b"{}"))
+            return bio.getvalue()
+
+        def hard_tar():
+            bio = io.BytesIO()
+            with tarfile.open(fileobj=bio, mode="w") as tf:
+                ti = tarfile.TarInfo("ids.json")
+                ti.type, ti.linkname = tarfile.LNKTYPE, "fragment.json"
+                tf.addfile(ti)
+                fj = tarfile.TarInfo("fragment.json")
+                fj.size = 2
+                tf.addfile(fj, io.BytesIO(b"{}"))
+            return bio.getvalue()
         bads = {"path": ("041.tar", mktar([("../ids.json", b"x"), ("fragment.json", b"{}")])),
                 "link": ("041.tar", link_tar()),
                 "tiles": ("041.tar", mktar([("base-053.pmtiles", b"x"), ("fragment.json", b"{}")])),
                 "dup": ("041.tar", mktar([("ids.json", b"x"), ("ids.json", b"y"), ("fragment.json", b"{}")])),
                 "incomplete": ("041.tar", mktar([("ids.json", b"x")])),
                 "unmarked names": ("041.tar", mktar([("names.json", b"x"), ("fragment.json", b"{}")])),
-                "not a tar": ("041.tar", b"hello")}
+                "not a tar": ("041.tar", b"hello"),
+                "own.pmtiles in a plain tar": ("041.tar", mktar([("own.pmtiles", b"x"), ("fragment.json", b"{}")])),
+                "shards.json in a plain tar": ("041.tar", mktar([("shards.json", b"x"), ("fragment.json", b"{}")])),
+                "sparse member": ("041.tar", sparse_tar()),
+                "hard link": ("041.tar", hard_tar()),
+                "too large": ("041.tar", mktar([("ids.json", b"x" * 64), ("fragment.json", b"{}")])),
+                "plain and names-marked tar in one attempt": ("041.n.tar", mktar([("names.json", b"x"), ("fragment.json", b"{}")]))}
+        store["build/runs/123-1/041.tar"] = mktar([("fragment.json", b"{}")])   # never a fallback for a bad attempt
+        kinds = {"not a tar": "unreadable tar"}
         for why, (name, body) in bads.items():
             store["build/runs/123-2/" + name] = body
+            if name.endswith(".n.tar"):
+                store["build/runs/123-2/041.tar"] = mktar([("fragment.json", b"{}")])
             bd = Path(tmp) / ("bad-" + why.replace(" ", "-"))
             blog = io.StringIO()
+            cap = ms.MAX_FRAG_BYTES
+            if why == "too large":
+                ms.MAX_FRAG_BYTES = 32
             try:
                 with contextlib.redirect_stdout(blog):
-                    ms.pull_fragments(str(bd), {"041", "053"}, "123-2", "b", run=run)
+                    ms.pull_fragments(str(bd), {"041", "053"}, "123-2", "wi-site-123456789012", run=run)
                 check(False, f"mapdata_s3.pull_fragments must fail on a bad tar ({why})")
-            except ms.Fail:
+            except ms.Fail as e:
+                want = f"1 failed: {kinds.get(why, 'rejected tar')} 1"
                 check(not (bd / "041").exists() and (bd / "053" / "fragment.json").exists() and not (bd / ".pull").exists()
-                      and "1 of 2 counties (0 from an earlier run attempt, 1 failed)" in blog.getvalue()
+                      and f"1 of 2 counties (0 from an earlier run attempt; {want})" in blog.getvalue()
+                      and kinds.get(why, "rejected tar") in str(e)
+                      and not re.search(r"build/runs|123456789012|\.tar\b", blog.getvalue() + str(e))
                       and not (Path(tmp) / "ids.json").exists(),
                       f"mapdata_s3.pull_fragments: a bad tar ({why}) gives that county nothing, the others arrive: {blog.getvalue().strip()}")
+            finally:
+                ms.MAX_FRAG_BYTES = cap
             del store["build/runs/123-2/" + name]
+            store.pop("build/runs/123-2/041.tar", None)
+        del store["build/runs/123-1/041.tar"]
         calls.clear()
         slog = io.StringIO()
         with contextlib.redirect_stdout(slog):
@@ -4831,6 +4879,87 @@ def check_mbc1b_s3_fragments():
               and "2100 fragment files deleted, 1 left" in slog.getvalue(),
               f"mapdata_s3.delete_batch: 1,000 keys a call, errored keys tried again (3 passes), the rest counted: "
               f"{n_del} calls, {slog.getvalue().strip()}")
+        errs.clear()
+        # IN1 review: what a plain (unmarked) tar may hold is exactly the tiles, ids.json and fragment.json; a new
+        # fragment file must be classed here (owner-derived ones in NAMES_FRAG) before it can travel.
+        import map_data as _md
+        check(_md.FRAG_RE.pattern == r"(base|overlays)-\d{3}\.pmtiles|ids\.json|names\.json|own\.pmtiles|shards\.json|fragment\.json"
+              and set(ms.NAMES_FRAG) == {"names.json", "own.pmtiles", "shards.json"}
+              and {n for n in ("base-053.pmtiles", "overlays-053.pmtiles", "ids.json", "names.json", "own.pmtiles",
+                               "shards.json", "fragment.json") if _md.FRAG_RE.fullmatch(n) and n not in ms.NAMES_FRAG}
+              == {"base-053.pmtiles", "overlays-053.pmtiles", "ids.json", "fragment.json"},
+              "mapdata_s3 (IN1): FRAG_RE files minus NAMES_FRAG are exactly the tiles, ids.json and fragment.json")
+        # A tar download is retried (SlowDown twice, then ok) with a timeout; one that keeps failing is counted by its code.
+        store.clear()
+        store["build/runs/5-1/053.tar"] = mktar([("fragment.json", b"{}")])
+        store["build/runs/5-1/081.tar"] = mktar([("fragment.json", b"{}")])
+        flaky.update({"build/runs/5-1/053.tar": 2, "build/runs/5-1/081.tar": 9})
+        pauses, rlog = [], io.StringIO()
+        try:
+            with contextlib.redirect_stdout(rlog):
+                ms.pull_fragments(str(Path(tmp) / "retry"), {"053", "081"}, "5-1", "b", run=run, pause=pauses.append)
+            check(False, "mapdata_s3.pull_fragments must fail when a download keeps failing")
+        except ms.Fail as e:
+            check((Path(tmp) / "retry" / "053" / "fragment.json").exists() and not (Path(tmp) / "retry" / "081").exists()
+                  and "1 of 2 counties (0 from an earlier run attempt; 1 failed: download SlowDown 1)" in rlog.getvalue()
+                  and len(pauses) == 2 + 2 and tmo.get("get-object") == ms.GET_TIMEOUT and "SlowDown" in str(e)
+                  and "build/runs" not in rlog.getvalue() + str(e),
+                  f"mapdata_s3.pull_fragments: downloads retried {ms.GET_TRIES} times with a timeout, failures counted by "
+                  f"AWS code only: {rlog.getvalue().strip()} / {pauses}")
+        flaky.clear()
+        # delete_batch: a whole call failing (exit 255, an exception, a non-JSON answer, an error entry without a key)
+        # is retried, then every key is reported left with its codes; never a key in the codes.
+        for how, ans in (("exit 255", lambda: types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) x")),
+                         ("exception", None),
+                         ("non-JSON", lambda: types.SimpleNamespace(returncode=0, stdout="<html>", stderr="")),
+                         ("keyless error", lambda: types.SimpleNamespace(returncode=0, stderr="",
+                                                                         stdout=json.dumps({"Errors": [{"Code": "InternalError"}]})))):
+            n_calls = []
+
+            def bad_run(cmd, ans=ans):
+                n_calls.append(cmd[2])
+                if ans is None:
+                    raise OSError("boom build/runs/1-1/x")
+                return ans()
+            left, codes = ms.delete_batch("b", ["build/runs/1-1/053.n.tar", "build/runs/1-1/081.tar"], bad_run, pause=lambda s: None)
+            want = {"exit 255": ["AccessDenied"], "exception": ["OSError"], "non-JSON": ["unreadable answer"],
+                    "keyless error": ["InternalError"]}[how]
+            check(left == ["build/runs/1-1/053.n.tar", "build/runs/1-1/081.tar"] and codes == want
+                  and n_calls == ["delete-objects"] * ms.DELETE_TRIES,
+                  f"mapdata_s3.delete_batch: {how} -> retried {ms.DELETE_TRIES} passes, every key left, codes {codes}")
+        # sweep_names: a .n.tar failing every pass -> Fail with the left count; the owner-derived batch still runs after
+        # a failed fragment.json batch; counts only in the log.
+        store.clear()
+        for k in ("build/runs/8-1/053/fragment.json", "build/runs/8-1/053/names.json", "build/runs/8-1/081.n.tar",
+                  "build/runs/8-1/055.tar"):
+            store[k] = b"x"
+        errs.update({"build/runs/8-1/053/fragment.json": 9, "build/runs/8-1/081.n.tar": 9})
+        nlog = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(nlog):
+                ms.sweep_names("wi-site-123456789012", "8-1", run=run, pause=lambda s: None)
+            check(False, "mapdata_s3.sweep_names must fail while an owner-derived file is left")
+        except ms.Fail as e:
+            check(sorted(store) == ["build/runs/8-1/053/fragment.json", "build/runs/8-1/055.tar", "build/runs/8-1/081.n.tar"]
+                  and "1 owner-derived fragment files deleted, 2 left" in nlog.getvalue()
+                  and "2 owner-derived" in str(e) and "InternalError" in str(e)
+                  and not re.search(r"build/runs|123456789012|\.tar\b", nlog.getvalue() + str(e)),
+                  f"mapdata_s3.sweep_names: failures counted (codes, no keys), names.json still deleted after the "
+                  f"fragment.json batch failed: {nlog.getvalue().strip()} / {e} / {sorted(store)}")
+        errs.clear()
+        # push_fragment: a failed clear of this attempt's earlier copy stops the upload (no put).
+        store.clear()
+        store["build/runs/9-1/053.n.tar"] = b"old"
+        errs["build/runs/9-1/053.n.tar"] = 9
+        calls.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                ms.push_fragment(str(lean), "053", "9-1", "b", run=run)
+            check(False, "mapdata_s3.push_fragment must stop when the earlier copy can't be cleared")
+        except ms.Fail as e:
+            check(not any(c[2] == "put-object" for c in calls) and store == {"build/runs/9-1/053.n.tar": b"old"}
+                  and "InternalError" in str(e) and "build/runs" not in str(e),
+                  f"mapdata_s3.push_fragment: a failed pre-clear raises before any put: {[c[2] for c in calls]}")
         errs.clear()
         check("123456789012" not in log.getvalue() and "build/runs" not in log.getvalue()
               and "build/runs" not in slog.getvalue(),
@@ -6072,6 +6201,10 @@ def check_mapdata_s3():
           and asm.index("id: s3") < asm.index("id: sweepnames") < asm.index("--sweep-build"),
           "map-data.yml (mbC1b-2 review): owner-names fragment files are deleted whenever the full sweep won't run or "
           "names are off (no-proof included), after the publish")
+    sn2 = asm.split("id: sweepnames2", 1)[0].rsplit("\n      - ", 1)[-1] + asm.split("id: sweepnames2", 1)[-1].split("\n      - ", 1)[0]
+    check("--sweep-names" in sn2 and "always() && steps.gate.outputs.ready == 'true' && steps.sweep.outcome == 'failure'" in sn2 and "continue-on-error: true" in sn2
+          and asm.index("--sweep-build") < asm.index("id: sweepnames2"),
+          "map-data.yml (IN1 review): a failed full sweep is followed by the names sweep (no .n.tar left behind)")
     for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
         y = wf.read_text(encoding="utf-8")
         if wf.name == "pages.yml":
