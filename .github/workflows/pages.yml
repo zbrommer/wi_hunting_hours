@@ -40,9 +40,10 @@ jobs:
   # jobs both succeeded (not just this push's before: an earlier push's build may have been cancelled or failed).
   # Anything unclear (a failed lookup, no such run in the last 30, a commit git can't compare) builds, and so does this
   # job failing. Map inputs (MAP_INPUTS, = E48_MAP_INPUTS in check.py): the map / S3 / names API tools, the county list
-  # and outlines, the tribal land boundaries, the names contract, these two workflows, and build.py / tools/check.py / requirements.txt (the assemble
-  # job runs them and a failed check publishes nothing). Not inputs: the pages (src/, deployed by site.yml) and the
-  # hours data. names-off and names-off-alert never wait on this job.
+  # and outlines, the tribal land boundaries, the names contract and these two workflows. Not inputs: the pages (src/,
+  # deployed by site.yml), the hours data, and (NA12) build.py / tools/check.py / requirements.txt: the assemble job
+  # runs them only as the site check pr-check already ran, and they change no map byte (E48_SITE_ONLY in check.py); an
+  # open alert issue still builds. names-off and names-off-alert never wait on this job.
   changes:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -147,9 +148,6 @@ jobs:
           tools/map_data.py
           tools/mapdata_s3.py
           tools/names_publish.py
-          tools/check.py
-          build.py
-          requirements.txt
           data/map-counties.json
           data/wi-counties.json
           data/wi-tribal.json

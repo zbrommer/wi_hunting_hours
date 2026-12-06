@@ -4640,9 +4640,10 @@ def check_mbc1b_matrix():
 
 
 def check_mbc1b_s3_fragments():
-    """mbC1b: tools/mapdata_s3.py moves the county fragments through the private build/runs/<run id>/ prefix on a fake
-    aws CLI: expected file names only, fragment.json last, only complete fragments of built counties pulled, swept."""
-    import contextlib, io, types
+    """mbC1b / IN1: tools/mapdata_s3.py moves the county fragments through the private build/runs/<run id>/ prefix on a
+    fake aws CLI: one tar per county (names-marked .n.tar when it holds owner-derived files), expected file names only,
+    only complete fragments of built counties pulled (new tars and old-layout folders), batched sweeps."""
+    import contextlib, io, tarfile, types
     import mapdata_s3 as ms
     with tempfile.TemporaryDirectory() as tmp:
         fd = Path(tmp) / "frag"
@@ -4650,7 +4651,7 @@ def check_mbc1b_s3_fragments():
         for n, b in (("base-053.pmtiles", b"b"), ("overlays-053.pmtiles", b"o"), ("ids.json", b"[]"), ("names.json", b"{}"),
                      ("fragment.json", b"{}")):
             (fd / n).write_bytes(b)
-        calls, store = [], {}
+        calls, store, errs = [], {}, {}   # errs: key -> how many delete-objects calls report it as an error first
 
         def run(cmd):
             calls.append(cmd)
@@ -4665,17 +4666,43 @@ def check_mbc1b_s3_fragments():
                 Path(cmd[-3] if cmd[-2] == "--output" else cmd[-1]).write_bytes(store[k])
             elif cmd[2] == "delete-object":
                 store.pop(k)
+            elif cmd[2] == "delete-objects":
+                body = json.loads(Path(cmd[cmd.index("--delete") + 1][len("file://"):]).read_text(encoding="utf-8"))
+                assert body["Quiet"] is True and len(body["Objects"]) <= 1000
+                bad = []
+                for o in body["Objects"]:
+                    if errs.get(o["Key"], 0) > 0:
+                        errs[o["Key"]] -= 1
+                        bad.append({"Key": o["Key"], "Code": "InternalError"})
+                    else:
+                        store.pop(o["Key"], None)
+                return types.SimpleNamespace(returncode=0, stderr="", stdout=json.dumps({"Errors": bad} if bad else {}))
             return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+
+        def tar_names(b):
+            with tarfile.open(fileobj=io.BytesIO(b), mode="r:") as tf:
+                return [m.name for m in tf]
+
+        def mktar(members):
+            bio = io.BytesIO()
+            with tarfile.open(fileobj=bio, mode="w") as tf:
+                for n, b in members:
+                    ti = tarfile.TarInfo(n)
+                    ti.size = len(b)
+                    tf.addfile(ti, io.BytesIO(b))
+            return bio.getvalue()
         log = io.StringIO()
         with contextlib.redirect_stdout(log):
             ms.push_fragment(str(fd), "053", "123-2", "wi-site-123456789012", run=run)
-        keys = [c[c.index("--key") + 1] for c in calls if c[2] == "put-object"]
-        check(keys[-1] == "build/runs/123-2/053/fragment.json" and len(keys) == 5
-              and all(k.startswith("build/runs/123-2/053/") for k in keys),
-              f"mapdata_s3.push_fragment: every file under build/runs/<run>/<fips>/, fragment.json last: {keys}")
-        # Review 8: stale objects (an earlier attempt's own / names / fragment.json, or leftovers in this attempt's own
-        # folder) can never be published: the county's folder is cleared before any put, and a pull of this attempt
-        # never sees an earlier attempt's folder.
+        puts = [c[c.index("--key") + 1] for c in calls if c[2] == "put-object"]
+        check(puts == ["build/runs/123-2/053.n.tar"] and not any(c[2] == "delete-object" for c in calls)
+              and tar_names(store[puts[0]])[-1] == "fragment.json"
+              and sorted(tar_names(store[puts[0]])) == sorted(p.name for p in fd.iterdir()),
+              f"mapdata_s3.push_fragment (IN1): one tar of the county's files, fragment.json last, names-marked (.n.tar) "
+              f"when it holds names: {puts}")
+        # Review 8: stale objects (an earlier attempt's own / names / fragment.json, or a leftover of this attempt in
+        # either layout) can never be published: this attempt's keys for the county go (in one batch) before the put,
+        # and a pull of this attempt never sees an earlier attempt's.
         lean = Path(tmp) / "lean"
         lean.mkdir()
         for n in ("base-053.pmtiles", "overlays-053.pmtiles", "ids.json", "fragment.json"):
@@ -4683,24 +4710,24 @@ def check_mbc1b_s3_fragments():
         saved_store = dict(store)
         store.clear()
         for k in ("build/runs/123-1/053/own.pmtiles", "build/runs/123-1/053/names.json", "build/runs/123-1/053/fragment.json",
-                  "build/runs/123-2/053/own.pmtiles", "build/runs/123-2/053/names.json"):
+                  "build/runs/123-2/053/own.pmtiles", "build/runs/123-2/053/names.json", "build/runs/123-2/053.n.tar",
+                  "build/runs/123-2/081.tar"):
             store[k] = b"stale"
         calls.clear()
         with contextlib.redirect_stdout(log):
             ms.push_fragment(str(lean), "053", "123-2", "b", run=run)
-        ops = [(c[2], c[c.index("--key") + 1] if "--key" in c else "") for c in calls]
-        first_put = next(i for i, (op, _) in enumerate(ops) if op == "put-object")
-        check({k for op, k in ops[:first_put] if op == "delete-object"} == {"build/runs/123-2/053/own.pmtiles",
-                                                                          "build/runs/123-2/053/names.json"}
-              and not any(op == "delete-object" for op, _ in ops[first_put:])
-              and sorted(k for k in store if k.startswith("build/runs/123-2/")) == sorted(
-                  "build/runs/123-2/053/" + n for n in ("base-053.pmtiles", "overlays-053.pmtiles", "ids.json", "fragment.json")),
-              f"mapdata_s3.push_fragment: the county's folder is emptied before any put (no stale own / names): {ops}")
+        ops = [c[2] for c in calls]
+        check(ops == ["list-objects-v2", "delete-objects", "put-object"]
+              and sorted(k for k in store if k.startswith("build/runs/123-2/")) == ["build/runs/123-2/053.tar",
+                                                                                   "build/runs/123-2/081.tar"]
+              and len([k for k in store if k.startswith("build/runs/123-1/")]) == 3,
+              f"mapdata_s3.push_fragment: this attempt's earlier copies of the county (both layouts) go before the put, "
+              f"nothing else: {ops} {sorted(store)}")
         sd = Path(tmp) / "stale-pull"
         with contextlib.redirect_stdout(log):
             ms.pull_fragments(str(sd), {"053"}, "123-2", "b", run=run)
         check(sorted(p.name for p in (sd / "053").iterdir()) == ["base-053.pmtiles", "fragment.json", "ids.json", "overlays-053.pmtiles"]
-              and all((sd / "053" / n).read_bytes() == b"new" for n in ("fragment.json", "ids.json")),
+              and all((sd / "053" / n).read_bytes() == b"new" for n in ("fragment.json", "ids.json")) and not (sd / ".pull").exists(),
               "mapdata_s3.pull_fragments: only this attempt's new files, never an earlier attempt's own / names")
         store.clear()
         store.update(saved_store)
@@ -4718,39 +4745,96 @@ def check_mbc1b_s3_fragments():
                 check(False, "mapdata_s3.run_prefix must refuse anything but <run id>-<attempt> digits")
             except ms.Fail:
                 pass
-        # A half-uploaded fragment (no fragment.json) and a county outside the build list are never pulled; a county
-        # whose job wasn't re-run gets its newest complete earlier attempt (mbC1b-2), never files mixed from two
-        # attempts, never a later attempt's or another run's.
+        # A half-uploaded old-layout fragment (no fragment.json) and a county outside the build list are never pulled; a
+        # county whose job wasn't re-run gets its newest complete earlier attempt (mbC1b-2; tar or old-layout folder),
+        # never files mixed from two attempts, never a later attempt's or another run's.
         store["build/runs/123-2/081/base-081.pmtiles"] = b"half"
-        store["build/runs/123-2/025/fragment.json"] = b"{}"
+        store["build/runs/123-2/025.tar"] = mktar([("fragment.json", b"{}")])
         store["build/runs/123-1/081/fragment.json"] = b"{}"
         store["build/runs/123-1/081/ids.json"] = b"[1]"
-        store["build/runs/123-3/079/fragment.json"] = b"{}"
-        store["build/runs/1234-1/079/fragment.json"] = b"{}"
+        store["build/runs/123-1/055.tar"] = mktar([("ids.json", b"[5]"), ("fragment.json", b"{}")])
+        store["build/runs/123-3/079.tar"] = mktar([("fragment.json", b"{}")])
+        store["build/runs/1234-1/079.tar"] = mktar([("fragment.json", b"{}")])
         store["build/runs/999-1/053/fragment.json"] = b"{}"
         dest = Path(tmp) / "frags"
         plog = io.StringIO()
         with contextlib.redirect_stdout(plog):
-            got = ms.pull_fragments(str(dest), {"053", "081", "079"}, "123-2", "b", run=run)
+            got = ms.pull_fragments(str(dest), {"053", "081", "079", "055"}, "123-2", "b", run=run, workers=4)
         log.write(plog.getvalue())
-        check(got == 2 and sorted(p.name for p in (dest / "053").iterdir()) == sorted(p.name for p in fd.iterdir())
+        check(got == 3 and sorted(p.name for p in (dest / "053").iterdir()) == sorted(p.name for p in fd.iterdir())
+              and (dest / "053" / "names.json").read_bytes() == b"{}"
               and sorted(p.name for p in (dest / "081").iterdir()) == ["fragment.json", "ids.json"]
+              and (dest / "055" / "ids.json").read_bytes() == b"[5]"
               and not (dest / "025").exists() and not (dest / "079").exists()
-              and "2 of 3 counties (1 from an earlier run attempt)" in plog.getvalue(),
-              f"mapdata_s3.pull_fragments: complete fragments of built counties, this attempt first, else the newest "
-              f"earlier attempt of this run (one attempt's files only): {plog.getvalue().strip()}")
+              and "3 of 4 counties (2 from an earlier run attempt)" in plog.getvalue(),
+              f"mapdata_s3.pull_fragments: complete fragments of built counties (tars and old-layout folders), this "
+              f"attempt first, else the newest earlier attempt of this run (one attempt's files only): {plog.getvalue().strip()}")
+        # Fail closed on a bad tar: a path, a link, another county's tiles, a duplicate, no fragment.json, or names in an
+        # unmarked tar; that county gets nothing (no half folder), the others still arrive, and the step goes red.
+        def link_tar():
+            bio = io.BytesIO()
+            with tarfile.open(fileobj=bio, mode="w") as tf:
+                ti = tarfile.TarInfo("ids.json")
+                ti.type, ti.linkname = tarfile.SYMTYPE, "/etc/passwd"
+                tf.addfile(ti)
+                fj = tarfile.TarInfo("fragment.json")
+                fj.size = 2
+                tf.addfile(fj, io.BytesIO(b"{}"))
+            return bio.getvalue()
+        bads = {"path": ("041.tar", mktar([("../ids.json", b"x"), ("fragment.json", b"{}")])),
+                "link": ("041.tar", link_tar()),
+                "tiles": ("041.tar", mktar([("base-053.pmtiles", b"x"), ("fragment.json", b"{}")])),
+                "dup": ("041.tar", mktar([("ids.json", b"x"), ("ids.json", b"y"), ("fragment.json", b"{}")])),
+                "incomplete": ("041.tar", mktar([("ids.json", b"x")])),
+                "unmarked names": ("041.tar", mktar([("names.json", b"x"), ("fragment.json", b"{}")])),
+                "not a tar": ("041.tar", b"hello")}
+        for why, (name, body) in bads.items():
+            store["build/runs/123-2/" + name] = body
+            bd = Path(tmp) / ("bad-" + why.replace(" ", "-"))
+            blog = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(blog):
+                    ms.pull_fragments(str(bd), {"041", "053"}, "123-2", "b", run=run)
+                check(False, f"mapdata_s3.pull_fragments must fail on a bad tar ({why})")
+            except ms.Fail:
+                check(not (bd / "041").exists() and (bd / "053" / "fragment.json").exists() and not (bd / ".pull").exists()
+                      and "1 of 2 counties (0 from an earlier run attempt, 1 failed)" in blog.getvalue()
+                      and not (Path(tmp) / "ids.json").exists(),
+                      f"mapdata_s3.pull_fragments: a bad tar ({why}) gives that county nothing, the others arrive: {blog.getvalue().strip()}")
+            del store["build/runs/123-2/" + name]
+        calls.clear()
         slog = io.StringIO()
         with contextlib.redirect_stdout(slog):
             ms.sweep_build("b", "123-2", run=run)
-        check("10 fragment files deleted, 0 left; 2 of later runs not touched" in slog.getvalue(),
-              f"mapdata_s3.sweep_build: prints counts (deleted / left / later runs): {slog.getvalue().strip()}")
+        check("7 fragment files deleted, 0 left; 2 of later runs not touched" in slog.getvalue()
+              and [c[2] for c in calls] == ["list-objects-v2", "delete-objects"],
+              f"mapdata_s3.sweep_build: one listing, one batch, prints counts (deleted / left / later runs): {slog.getvalue().strip()}")
         log.write(slog.getvalue())
-        check(sorted(store) == ["build/runs/1234-1/079/fragment.json", "build/runs/999-1/053/fragment.json"],
-              f"mapdata_s3.sweep_build: deletes this run's and older runs' fragment files (names files included), never a "
-              f"later run's: {sorted(store)}")
-        check("123456789012" not in log.getvalue() and "build/runs" not in log.getvalue(),
+        check(sorted(store) == ["build/runs/1234-1/079.tar", "build/runs/999-1/053/fragment.json"],
+              f"mapdata_s3.sweep_build: deletes this run's and older runs' fragments (both layouts, names included), never "
+              f"a later run's: {sorted(store)}")
+        # Batches of 1,000 keys, errors retried, a key that keeps failing reported (and the step red).
+        store.clear()
+        for i in range(2101):
+            store[f"build/runs/7-1/{i:03d}/ids.json" if i < 1000 else f"build/runs/7-1/x{i}.tar"] = b"x"
+        errs.update({"build/runs/7-1/005/ids.json": 1, "build/runs/7-1/x2000.tar": 9})
+        calls.clear()
+        slog = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(slog):
+                ms.sweep_build("b", "7-1", run=run, pause=lambda s: None)
+            check(False, "mapdata_s3.sweep_build must fail while a key is left")
+        except ms.Fail:
+            pass
+        n_del = sum(c[2] == "delete-objects" for c in calls)
+        check(sorted(store) == ["build/runs/7-1/x2000.tar"] and n_del == 3 + 2 * 1
+              and "2100 fragment files deleted, 1 left" in slog.getvalue(),
+              f"mapdata_s3.delete_batch: 1,000 keys a call, errored keys tried again (3 passes), the rest counted: "
+              f"{n_del} calls, {slog.getvalue().strip()}")
+        errs.clear()
+        check("123456789012" not in log.getvalue() and "build/runs" not in log.getvalue()
+              and "build/runs" not in slog.getvalue(),
               "mapdata_s3 fragments: the log prints counts only (no bucket, no keys)")
-
 
 timed(check_mbc1b_matrix)
 
@@ -6290,20 +6374,31 @@ def check_mapdata_s3():
         except ms.Fail:
             check(("delete-object", "ids-053.json") in [(c[2], key(c)) for c in calls],
                   "mapdata_s3: a failed upload with names off still deletes the live names index")
-        # Names sweep: owner-derived fragment files of this run's attempts and older runs (fragment.json first, so the
-        # fragment is never reused half); names-free fragments and later runs untouched.
+        # Names sweep: owner-derived fragment files of this run's attempts and older runs (old layout: fragment.json
+        # first, in a batch of its own, so the fragment is never reused half; IN1 layout: a names-marked .n.tar whole);
+        # names-free fragments and later runs untouched.
         R = "build/runs/"
         objs = [R + "500-1/053/fragment.json", R + "500-1/053/names.json", R + "500-1/053/own.pmtiles",
                 R + "500-1/053/base-053.pmtiles", R + "500-1/053/ids.json", R + "500-1/081/fragment.json",
                 R + "500-1/081/base-081.pmtiles", R + "500-1/081/ids.json",
-                R + "499-2/053/names.json", R + "600-1/053/fragment.json", R + "600-1/053/names.json"]
+                R + "499-2/053/names.json", R + "600-1/053/fragment.json", R + "600-1/053/names.json",
+                R + "500-2/055.n.tar", R + "500-2/057.tar", R + "498-1/059.n.tar", R + "600-1/055.n.tar"]
+        batches = []
+        inner = fake_s3(objs, {})
+
+        def sweep_run(cmd):
+            if cmd[2] == "delete-objects":
+                batches.append([o["Key"] for o in json.loads(Path(cmd[cmd.index("--delete") + 1][len("file://"):])
+                                                             .read_text(encoding="utf-8"))["Objects"]])
+            return inner(cmd)
         calls.clear()
         with contextlib.redirect_stdout(io.StringIO()):
-            ms.sweep_names("b", "500-2", run=fake_s3(objs, {}))
-        dels = [c[c.index("--key") + 1] for c in calls if c[2] == "delete-object"]
-        check(dels == [R + "499-2/053/names.json", R + "500-1/053/fragment.json", R + "500-1/053/names.json",
-                       R + "500-1/053/own.pmtiles", R + "500-1/053/ids.json"],
-              f"mapdata_s3.sweep_names: only owner-derived fragment files (and their fragment.json first), this run and "
+            ms.sweep_names("b", "500-2", run=sweep_run)
+        dels = batches
+        check(not any(c[2] == "delete-object" for c in calls)
+              and dels == [[R + "500-1/053/fragment.json"],
+                           [R + "498-1/059.n.tar", R + "500-2/055.n.tar", R + "499-2/053/names.json",
+                            R + "500-1/053/names.json", R + "500-1/053/own.pmtiles", R + "500-1/053/ids.json"]],
               f"older, never a later run's: {dels}")
         # Code review: manifest unreadable during the names-off fallback -> every ids file goes too.
         calls.clear()
@@ -6658,12 +6753,15 @@ def check_workflow_bash():
             check(ok, f"pages.yml map-alert runs for status case '{name}' (exit {r.returncode}): {r.stderr[-200:]}")
 
 
-# Card e48: what makes a push rebuild the map data. Every file the map build reads or runs (the assemble job runs build.py
-# and check.py, and a failed check publishes nothing), so a change to any of them must rebuild.
+# Card e48: what makes a push rebuild the map data. Every file the map build reads or runs to make map data, so a change
+# to any of them must rebuild.
 E48_MAP_INPUTS = {".github/workflows/pages.yml", ".github/workflows/map-data.yml", "tools/map_data.py",
-                  "tools/mapdata_s3.py", "tools/names_publish.py", "tools/check.py", "build.py", "requirements.txt",
+                  "tools/mapdata_s3.py", "tools/names_publish.py",
                   "data/map-counties.json", "data/wi-counties.json", "data/wi-tribal.json",
                   "data/api-contract-names-v1.json"}
+# NA12: the assemble job runs these only as the repo-wide site check (pr-check already ran it on the PR); they change no
+# map byte, so a push touching only them skips the map build (an open "Map data build failing" issue still builds).
+E48_SITE_ONLY = {"tools/check.py", "build.py", "requirements.txt"}
 
 
 def check_e48_map_paths():
@@ -6680,6 +6778,9 @@ def check_e48_map_paths():
     check(listed == E48_MAP_INPUTS,
           f"e48: pages.yml changes job lists exactly the map inputs (missing {sorted(E48_MAP_INPUTS - listed)}, "
           f"extra {sorted(listed - E48_MAP_INPUTS)})")
+    check(not (listed & E48_SITE_ONLY) and not (E48_MAP_INPUTS & E48_SITE_ONLY)
+          and all(f in (ROOT / ".github/workflows/map-data.yml").read_text(encoding="utf-8") for f in ("build.py", "tools/check.py")),
+          "NA12: build.py / tools/check.py / requirements.txt aren't map inputs (the assemble job still runs them as the site check)")
     check(re.findall(r"^      ([a-z-]+): (\w+)", head, re.M) == [("contents", "read"), ("actions", "read"), ("issues", "read")]
           and "secrets." not in ch and "needs:" not in head and "id-token" not in ch and "persist-credentials: false" in ch
           and "if: github.event_name == 'push'" in ch and "GH_TOKEN: ${{ github.token }}" in ch
@@ -6730,6 +6831,8 @@ def check_e48_map_paths():
         c3 = commit("src/map.html", "data/season-dates.json")                      # hours-only again
         c4 = commit(rm=("data/wi-counties.json",))                                 # a map input deleted
         c5 = commit("build.py")
+        c6 = commit("tools/check.py", "requirements.txt")                         # NA12: site check only
+        c7 = commit("tools/check.py", "tools/mapdata_s3.py")                      # site check + a map input
         # Fake gh / curl, and python3 = this interpreter (Windows' python3 can be a store stub).
         stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
                 'curl() { [ -n "$MANIFEST" ] || return 22; printf "%s" "$MANIFEST"; }\n'
@@ -6777,7 +6880,11 @@ def check_e48_map_paths():
                  ("two commits, one map input", dict(event=P, after=c2, runs=f"9 {c0}"), "true"),
                  ("later hours-only push", dict(event=P, after=c3, runs=f"9 {c2}"), "false"),
                  ("map input deleted", dict(event=P, after=c4, runs=f"9 {c3}"), "true"),
-                 ("build.py", dict(event=P, after=c5, runs=f"9 {c4}"), "true"),
+                 ("NA12: build.py only", dict(event=P, after=c5, runs=f"9 {c4}"), "false"),
+                 ("NA12: check.py + requirements.txt only", dict(event=P, after=c6, runs=f"9 {c5}"), "false"),
+                 ("NA12: check.py + a map input", dict(event=P, after=c7, runs=f"9 {c6}"), "true"),
+                 ("NA12: check.py only, alert issue open: retry", dict(event=P, after=c6, runs=f"9 {c5}", issue="1"), "true"),
+                 ("NA12: check.py only, manual run", dict(event="workflow_dispatch", after=c6, runs="fail"), "true"),
                  ("newer map build cancelled / failed: diff from the last one that published",
                   dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="10"), "true"),
                  ("the newest run that published is the base", dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="11 10"), "false"),
