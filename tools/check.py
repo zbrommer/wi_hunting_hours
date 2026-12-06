@@ -1464,6 +1464,10 @@ def check_an2():
         check(_w in _pv, f"AN2: privacy.html must list the {_p} count ({_w!r})")
     check("never the parcel" in _pv and "We never send a parcel or its owner, an exact spot on a map, your location, a town you searched for, or anything you typed." in _pv,
           "AN2: privacy.html says what the counts never carry")
+    check("browser, operating system and screen size, the hour, and an approximate location" in _pv
+          and "it keeps a scrambled code made from your connection and browser in its memory for up to 8 hours; this is never saved, and we never see it." in _pv
+          and "(no cookies; location only to country and US state; never the parcel, your location or where you tapped)" in mp_src,
+          "AN2: privacy.html names what GoatCounter records (OS, hour, the 8-hour visit code); the map footer says location only to country and US state")
     # No-build usage route (owner, Dec 5): county use comes only from map-county-<fips>; CloudFront reports are not read.
     check("we don’t copy or use Amazon’s built-in traffic reports" in _pv and "We don’t keep or read those requests." in _pv
           and not re.search(r"private summary|Popular objects|daily totals of how many times", _pv),
