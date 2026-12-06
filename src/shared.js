@@ -23,3 +23,19 @@ const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREAL
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
 // Inside the Wisconsin outline (even-odd over its rings), for map taps.
 const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+// Visit counts (AN2), website only: the apps send no analytics (wiApp, decided in the page head). A path is one of EV_GAP's
+// fixed names or one of EV_FAM's families, whose variable part comes from a fixed list: map-layer-<layer key>,
+// map-check-<land kind>, map-county-<3-digit FIPS> (the county the land map shows, once per county per page load),
+// help-<HELP key>. tools/check.py (check_an2) matches them all to the tap list in privacy.html. Never a spot, town,
+// parcel or anything typed. Each path counts at most once per its gap (ms), so a hunter tapping again and again isn't
+// counted again and again. Events sent before count.js loads wait in wiGcQ.
+const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'area-pick':1e4,'zone-pick':1e4,
+  'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
+  'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,
+  'map-open':0,'map-locate':1e4,'map-crosshair':1e4,'map-zoomhint':1e4,'map-picker':1e4,'map-night':1e4,'map-save':1e4,'map-save-area':1e4,
+  'map-unsave':1e4,'cwd-card':3e4,'cwd-show':1e4,'name-removal-click':0};
+const EV_FAM=[[/^map-layer-[a-z]+$/,3e3],[/^map-check-[a-z-]+$/,3e4],[/^map-county-\d{3}$/,0],[/^help-[a-zA-Z]+$/,1e4]];
+function countEv(path,title){if(wiApp)return;const f=EV_FAM.find(x=>x[0].test(path)),g=f?f[1]:EV_GAP.hasOwnProperty(path)?EV_GAP[path]:undefined;if(g===undefined)return;
+  const L=countEv.L||(countEv.L={}),n=Date.now();if(n-(L[path]||-Infinity)<g)return;L[path]=n;
+  const go=()=>{try{window.goatcounter.count({path,title,event:true})}catch(e){}};
+  if(window.goatcounter&&window.goatcounter.count)go();else if(window.wiGcQ!==null)(window.wiGcQ=window.wiGcQ||[]).push(go)}

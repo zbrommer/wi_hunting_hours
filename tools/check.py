@@ -323,8 +323,8 @@ check('class="btn mapuse" id="mapuse"' in html and re.search(r"\.btn\{min-height
       "'Use this spot' must be a .btn (at least 44px tall)")
 check(".minimap .probe{fill:none;stroke:var(--ink)" in html, "the map cross-hair must use --ink (contrast-checked in night mode)")
 ct = re.search(r"function countTap\(\)\{[^\n]*", html)
-check(bool(ct) and ct.group(0).startswith("function countTap(){if(wiApp||") and "path:'map-tap'" in ct.group(0)
-      and not re.search(r"lat|lon|probe", ct.group(0)), "map-tap must be an anonymous GoatCounter event, website only (if wiApp return)")
+check(bool(ct) and ct.group(0) == "function countTap(){countEv('map-tap','Map tap')}" and "function countEv(path,title){if(wiApp)return;" in html,
+      "map-tap must be an anonymous GoatCounter event, website only (countEv returns in the apps)")
 check("+miniMap(" not in html, "the map lives in #mapsvg, not inside the #found result")
 # QA B25: the first-pick "Today: opens/closes" line is refreshed by render (hunt-type change), not written once.
 check("tick();natSync();liveSync();fTimes();" in html and "function fTimes(){" in html and html.count('class="ftimes">Today') == 0,
@@ -1346,8 +1346,8 @@ check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(n
       and "fetch(DATA+name,{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
-check("function countEv(path,title){if(wiApp)return;" in mp_src and "countEv('map-open'" in mp_src and "countEv('map-layer'" in mp_src
-      and not re.search(r"countEv\([^)]*(lat|lng|lon|center)", mp_src), "map page: map-open / map-layer are anonymous, website-only events")
+check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-open'" in mp_src and "countEv('map-layer-'+l.key," in mp_src
+      and not re.search(r"countEv\([^)]*(lat|lng|lon|center|pid)", mp_src), "map page: map-open / map-layer-<key> are anonymous, website-only events")
 # Attribution always visible: the credits line (design section 6) as plain text over the map; MapLibre's collapsible one is off.
 _cr = re.search(r'<p class="credits" id="credits">(.*?)</p>', mp_src)
 check(bool(_cr) and re.sub(r"<[^>]+>", "", _cr.group(1)) == "Parcels: Wisconsin Statewide Parcel Map Initiative V12 · Land: Wisconsin DNR, USFS/USGS · Map: Protomaps © OpenStreetMap"
@@ -1395,6 +1395,91 @@ check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _s
       "sw.js: cache the map page and its vendor files (CACHE bumped to wi-v4+), and only the root index.html is the home page")
 _pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
 check("The land map" in _pv and "our own domain" in _pv and "opening the land map" in _pv, "privacy.html: the land map loads only from our own domain (and its counts)")
+
+# AN2 (website counts): every countEv path is a fixed name from EV_GAP (shared.js) or one family with its variable part
+# from a fixed list, and each is listed in privacy.html's tap list (AN_EVENTS / AN_FAMILIES below are that list: add an
+# event here, to EV_GAP and to privacy.html together). Only countEv calls GoatCounter, it returns in the apps (wiApp), and
+# no countEv sits in app-only (NATIVE) code. The counter script carries no settings that change what it records.
+def check_an2():
+    AN_EVENTS = {
+        "app-store-click": "tapping the App Store link", "town-search": "searching for a town (not what you typed or which town)",
+        "use-location": "tapping “Use my location” (not where you are)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
+        "mode-bird": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
+        "mode-big": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
+        "spot-open": "opening the spot panel or the alerts panel", "alerts-open": "opening the spot panel or the alerts panel",
+        "notify-on": "turning on alerts", "notify-lead": "setting the early warning", "day-change": "looking at another day",
+        "share": "sharing a spot (not which one)", "night-mode": "turning on night mode or keep-screen-on", "screen-on": "turning on night mode or keep-screen-on",
+        "install-prompt": "installing the website from our install prompt", "add-home": "tapping the Add to Home Screen button",
+        "promo-close": "closing the install banner", "map-tap": "tapping, zooming or using a spot on the small map (not where)",
+        "map-zoom": "tapping, zooming or using a spot on the small map (not where)", "map-use": "tapping, zooming or using a spot on the small map (not where)",
+        "map-open": "opening the land map", "map-locate": "“My location” (not where you are)", "map-crosshair": "tapping “Check a spot,”",
+        "map-picker": "the county list", "map-zoomhint": "the zoom hint", "map-night": "turning on night mode; saving a county",
+        "map-save": "saving a county or an area’s owner names for offline use", "map-save-area": "saving a county or an area’s owner names for offline use",
+        "map-unsave": "removing a saved copy (not which one)", "cwd-card": "opening a CWD station’s card",
+        "cwd-show": "showing a station on the map (not which station)", "name-removal-click": "tapping “Request name removal.”"}
+    # family prefix -> (the one allowed path expression, its title expression, privacy.html wording)
+    AN_FAMILIES = {
+        "map-layer-": ("'map-layer-'+l.key", "'Map layer: '+l.label", "switching each of its layers (which layer"),
+        "map-check-": ("'map-check-'+LANDK", "'Map spot details: '+LANDK", "the kind of land tapped, never the parcel"),
+        "map-county-": ("'map-county-'+c.fips", "'Map county '+c.fips", "which county the land map is showing, as a county total"),
+        "help-": ("'help-'+k", "'Help: '+k", "opening a help box (which one)")}
+    _tp_src = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    _eg = re.search(r"const EV_GAP=\{(.*?)\};", shared, re.S)
+    _ef = re.search(r"const EV_FAM=\[(.*?)\];\n", shared, re.S)
+    check(bool(_eg) and set(re.findall(r"'([a-z-]+)':", _eg.group(1))) == set(AN_EVENTS),
+          "AN2: EV_GAP in shared.js must hold exactly the allowlisted events (AN_EVENTS)")
+    check(bool(_ef) and re.findall(r"\[/\^([a-z-]+)", _ef.group(1)) == list(AN_FAMILIES),
+          "AN2: EV_FAM in shared.js must be exactly the allowlisted path families, in order")
+    check(shared.count("function countEv(path,title){if(wiApp)return;") == 1 and "if(g===undefined)return;" in shared
+          and shared.count("goatcounter.count(") == 1 and shared.count("countEv(") == 1 and "goatcounter.count(" not in _tp_src and "goatcounter.count(" not in mp_src
+          and "function countEv(" not in _tp_src + mp_src,
+          "AN2: countEv (shared.js) is the only GoatCounter event call; it returns in the apps (wiApp) and on unknown paths")
+    _used, _calls = set(), []
+    for _nm, _s in (("src/template.html", _tp_src), ("src/map.html", mp_src)):
+        for m in re.finditer(r"countEv\(([^,()]*(?:\([^()]*\))?[^,()]*),([^()]*?)\)", _s):
+            _calls.append((_nm, m.group(1), m.group(2)))
+        check(len(re.findall(r"countEv\(", _s)) == sum(1 for c in _calls if c[0] == _nm),
+              f"AN2: {_nm}: every countEv call must be countEv(<path>,<title>) with a plain path")
+    for _nm, a, t in _calls:
+        lit = re.fullmatch(r"'([a-z-]+)'", a)
+        if lit:
+            _used.add(lit.group(1))
+            check(lit.group(1) in AN_EVENTS and re.fullmatch(r"'[A-Za-z ,:]+'", t) is not None,
+                  f"AN2: {_nm}: countEv path {a} is not allowlisted, or its title isn't a fixed string")
+        else:
+            fam = [k for k, v in AN_FAMILIES.items() if v[0] == a]
+            check(bool(fam) and AN_FAMILIES[fam[0]][1] == t, f"AN2: {_nm}: countEv path {a} is built from something other than a fixed list")
+            _used.update(fam)
+    check(_used == set(AN_EVENTS) | set(AN_FAMILIES), f"AN2: allowlisted events never counted: {sorted(set(AN_EVENTS) | set(AN_FAMILIES) - _used)}")
+    # The variable parts come from fixed lists only.
+    check("const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);if(!l)return;" in mp_src
+          and "const LAND_KINDS=['public-dnr','county-forest','federal','tribal','private','mfl-open','vpa','unknown'];" in mp_src
+          and "if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK," in mp_src
+          and "c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;" in mp_src
+          and "{const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}" in mp_src
+          and "function help(k){const [title,steps,nt]=HELP[k],d=$('help');countEv('help-'+k," in _tp_src,
+          "AN2: layer keys from LAYERS, land kinds from LAND_KINDS (not for My location), county FIPS from the manifest once per "
+          "load (never My location's county), help keys from HELP")
+    for _p, _w in list(AN_EVENTS.items()) + [(k, v[2]) for k, v in AN_FAMILIES.items()]:
+        check(_w in _pv, f"AN2: privacy.html must list the {_p} count ({_w!r})")
+    check("never the parcel" in _pv and "We never send a parcel or its owner, an exact spot on a map, your location, a town you searched for, or anything you typed." in _pv,
+          "AN2: privacy.html says what the counts never carry")
+    # No countEv in app-only code: functions that start with if(!NATIVE)return, and if(NATIVE) lines.
+    for m in re.finditer(r"function \w+\([^)]*\)\{\s*if\(!NATIVE\)return;", _tp_src):
+        _end = _tp_src.find("\n}", m.end())
+        check("countEv(" not in _tp_src[m.end():_end], f"AN2: countEv inside app-only code ({m.group(0)[:40]})")
+    check(not any("countEv(" in l and re.search(r"if\(NATIVE\)", l) for l in _tp_src.splitlines()), "AN2: countEv on an if(NATIVE) line")
+    _appsrc = "".join(p.read_text(encoding="utf-8", errors="ignore") for p in (ROOT / "app").rglob("*") if p.is_file() and p.suffix in (".swift", ".js", ".ts", ".json"))
+    check("countEv" not in _appsrc and "goatcounter" not in _appsrc.lower(), "AN2: no counts in the app/ sources")
+    # (d) GoatCounter keeps its defaults (time and device are recorded by GoatCounter itself): no settings attribute or option.
+    check(not re.search(r"goatcounter-settings|goatcounter_settings|no_onload|no_events|allow_local", _tp_src + mp_src, re.I)
+          and _tp_src.count("gc.dataset.goatcounter='https://wishootinghours.goatcounter.com/count'") == 1
+          and mp_src.count("gc.dataset.goatcounter='https://wishootinghours.goatcounter.com/count'") == 1
+          and "gc.onload=function(){var q=window.wiGcQ||[];window.wiGcQ=null;q.forEach(function(f){f()})}" in _tp_src,
+          "AN2: the counter script keeps GoatCounter's defaults and both pages send queued events once it loads")
+
+
+check_an2()
 
 # JavaScript must at least parse (needs Node; GitHub runners have it).
 node = shutil.which("node")
@@ -8935,6 +9020,7 @@ def _na5_js(src, contract):
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
     return (NODE_CLOCK + "const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
+            + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
             + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
@@ -9391,7 +9477,7 @@ def check_na5():
           and "and for a map area you save for offline use (we send that area’s map square)" in pv
           and "Amazon’s firewall in front of the site also counts requests per IP address over a few minutes so it can "
               "block floods; we don’t turn on its logs." in pv
-          and "blocks request floods (AWS WAF). We don’t turn on request or firewall logs;" in pv,
+          and "blocks request floods (AWS WAF). We don’t turn on request or firewall logs, so we never see IP addresses." in pv,
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
