@@ -3630,11 +3630,11 @@ def check_mbc1_counties():
     # NM1 (statewide-fast N1): names for the 28 Northern counties + Kenosha, only through the names API (needs NA7bc).
     NM1 = ["003", "005", "007", "013", "017", "019", "029", "031", "033", "035", "037", "041", "067", "069", "073", "075",
            "078", "083", "085", "093", "095", "099", "107", "109", "113", "115", "119", "129", "059"]
-    # NM2 (names batch 2): 33 more privacy-cleared counties, API only. Portage 097, Walworth 127, Waukesha 133 and
-    # Waupaca 135 stay out until privacy confirms their holds can lift.
+    # NM2 (names batch 2): the other 37 counties, privacy-cleared (Portage, Walworth, Waukesha, Waupaca holds lifted),
+    # API only. With it every one of the 72 counties has names.
     NM2 = ["001", "009", "011", "015", "021", "023", "027", "039", "043", "045", "047", "049", "055", "057", "061", "063",
            "065", "071", "077", "087", "089", "091", "101", "103", "105", "111", "117", "121", "123", "131", "137", "139",
-           "141"]
+           "141", "097", "127", "133", "135"]
     # LAST3 (owner: whole state): Menominee (tribal land, TL1) and Calumet / Winnebago (Fox Cities prefixes, CROSS_PREFIX).
     last3 = {"078": "Menominee", "015": "Calumet", "139": "Winnebago"}
     check({f: c["name"] for f, c in cos.items()} == pilot | north1 | north2 | south | last3 and len(cos) == 72,
@@ -3646,9 +3646,10 @@ def check_mbc1_counties():
           "+ South + LAST3 (tiles only), "
           "one matrix job each; names for "
           "Jackson, Monroe, Milwaukee, Dane, Vilas and Iron (NAMES_COUNTIES, Gate 4 Dec 3 2026) + names batch NM1 (the 28 "
-          "Northern counties and Kenosha, owner O5; API only, after NA7bc) + names batch NM2 (33 privacy-cleared "
-          "counties; Portage, Walworth, Waukesha and Waupaca held): a county joins names after its names dry run "
+          "Northern counties and Kenosha, owner O5; API only, after NA7bc) + names batch NM2 (the other 37 "
+          "privacy-cleared counties: all 72): a county joins names after its names dry run "
           "(county-rollout)")
+    check(len(nl) == len(set(nl)) == 72, "data/map-counties.json: names for all 72 counties, each once (NM2)")
     check(len(bl) == len(set(bl)) and set(bl) <= set(cos) and set(nl) <= set(bl),
           "data/map-counties.json: build lists each county once, only listed counties; names only for built counties")
     # Interim rule (statewide-fast N1): a county beyond the original six gets owner names only through the names API,
