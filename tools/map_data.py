@@ -2472,10 +2472,15 @@ _CWD_PERSON_OK = frozenset("""ahead first before after for the an us our ourselv
     arrival arriving any anytime between upon prior advance county village city town daily weekdays weekday weekends weekend
     week day days morning mornings evening evenings noon am pm mon tue tues wed thu thur thurs fri sat sun monday tuesday
     wednesday thursday friday saturday sunday you your we they them owner owners manager management site kiosk location
-    directions access times availability questions more further assistance help ahead for""".split())
-# The word is read in a lookahead, so "Text/call Jim" checks both "call" (after Text) and "Jim" (after call).
-_CWD_PERSON = re.compile(r"\b(?:text|txt|call|phone|contact|reach|ask\s+for)\b"
-                         r"(?=(?:\(contact: see DNR list\)|[\W\d_])*([^\W\d_](?:[^\W\d_]|['’.])*))", re.I)
+    directions access times availability questions more further assistance help ahead for sign website map below above
+    attached hunters hunter deer carcass carcasses""".split())
+# The words are read in a lookahead, so "Text/call Jim" checks both "call" (after Text) and "Jim" (after call); an
+# initial ("Call J. Smith") is checked with the word after it.
+_CWD_W = r"[^\W\d_](?:[^\W\d_]|['’.])*"
+_CWD_PERSON = re.compile(r"\b(?:text|txt|call|phone|contact|reach|ask(?:\s+for)?|see|talk\s+to|speak\s+(?:to|with))\b"
+                         rf"(?=(?:\(contact: see DNR list\)|[\W\d_])*({_CWD_W})(?:[\W\d_]+({_CWD_W}))?)", re.I)
+# A name right before a scrubbed number ("Jim 715-555-0142" -> "Jim (contact: see DNR list)").
+_CWD_BEFORE = re.compile(rf"({_CWD_W})[\s:,\-]*\(contact: see DNR list\)", re.I)
 
 
 def cwd_person(s):
@@ -2483,8 +2488,13 @@ def cwd_person(s):
     715-555-0142 (Jim)")? Any call / text / phone / contact / reach / ask for followed (past any non-letters) by a word of
     2+ letters outside _CWD_PERSON_OK counts (fail closed). Run on the raw text as well as the scrubbed one."""
     t = cwd_norm(s)
-    return any(len(w) > 1 and w not in _CWD_PERSON_OK
-               for w in (m.group(1).lower().rstrip(".'’") for m in _CWD_PERSON.finditer(t)))
+    bad = lambda w: bool(w) and len(w) > 1 and w not in _CWD_PERSON_OK
+    norm = lambda w: (w or "").lower().rstrip(".'\u2019")
+    for m in _CWD_PERSON.finditer(t):
+        w = norm(m.group(1))
+        if bad(w) or (len(w) == 1 and bad(norm(m.group(2)))):
+            return True
+    return any(bad(norm(m.group(1))) for m in _CWD_BEFORE.finditer(cwd_text(t)))
 
 
 def cwd_city(s):

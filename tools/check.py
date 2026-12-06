@@ -11299,13 +11299,15 @@ def check_in2():
     # ordinary "call ahead" hours stay; the guard refuses a list that still has one.
     for t in ("Text/call Jim", "Text / Call JIM", "contact Sue", "Contact: Sue Smith", "ask for Bob", "Ask for Bob at the desk",
               "Open 24/7. Call Jim's cell", "CALL JIM FOR HOURS", "reach Tom", "Phone Al after 5", "Call 715-555-0142 (Jim)",
-              "Text 715.555.0142 - Jim", "Call (Jim)", 'Call "Jim"', "call; Jim", "Call \u00c9mile", "Call (Jim) 715-555-0142"):
+              "Text 715.555.0142 - Jim", "Call (Jim)", 'Call "Jim"', "call; Jim", "Call \u00c9mile", "Call (Jim) 715-555-0142",
+              "Call J. Smith 608-555-0142", "Contact J Smith", "Ask Jim", "see Jim", "talk to Jim", "Jim 715-555-0142"):
         sta = map_data.cwd_station(P(HOURS_DESC=t), pt(), frozenset(), {})
         check(map_data.cwd_person(t) and (sta or {}).get("h") == map_data.CWD_WITHHELD,
               f"IN2c: {t!r} names a contact person and is withheld: {(sta or {}).get('h')!r}")
     for t in ("Call ahead", "Mon-Fri 8-5, call ahead", "Call (contact: see DNR list) for hours.", "Contact the station first",
               "Text or call (contact: see DNR list)", "Recall: open daily", "24/7", "Call Mon-Fri 8-4", "Call M-F",
-              "Call between 8 and 5", "Call upon arrival", "Contact county office", "Call 608-555-0142 for hours"):
+              "Call between 8 and 5", "Call upon arrival", "Contact county office", "Call 608-555-0142 for hours",
+              "Questions? 608-555-0142", "See sign at gate", "Call: 608-555-0142"):
         check(not map_data.cwd_person(t), f"IN2c: {t!r} is not a contact person")
     check(map_data.cwd_bad({"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "Text/call Jim"}]})
           == "a contact person is named in a station's hours", "IN2c: cwd_bad refuses hours that name a contact person")
