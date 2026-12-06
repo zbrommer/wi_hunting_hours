@@ -128,9 +128,10 @@ LABEL_FLOOR_M = 5
 # OL1 (owner Dec 6: owner labels should scale like onX; UI/UX 2026-12-06): every label point carries d, its shape's
 # inscribed radius at the point in whole metres (room_m, at most ROOM_MAX_M), so the page shows a label only where it
 # has room on screen and lets the roomiest shape win. A size of the published shape: no name, no ID, not in the names API.
-# Public label grid points (PL2) get a lower bound: the largest GRID_ROOM_M step they sit inside their shape (grid_room).
+# Public label grid points (PL2) get a lower bound: the largest GRID_ROOM_M step they sit inside their shape and off
+# basemap water (grid_room; steps ~1.4x apart, so a bound is at most ~30 % under the true room).
 ROOM_MAX_M = 2000
-GRID_ROOM_M = (50, 100, 200, 400, 800, 1600)
+GRID_ROOM_M = (50, 70, 100, 140, 200, 280, 400, 560, 800, 1130, 1600, 2000)
 # Layers clipped to the built county before tiling (QA mb13; every land layer since mbC1): the closed-area hatch drew
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
 # the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
@@ -941,10 +942,13 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                         if len(cand) > PUB_GRID_MAX:
                             raise ValueError("too many grid points")
                         ok = grid_ok(polys, cand, water)
-                        room = grid_room(polys, [pt for pt, _ in ok])
                     except PUB_GRID_ERRORS as e:
-                        cand, ok, room = [], [], []
+                        cand, ok = [], []
                         grid_fail.append(where(e))
+                    try:   # OL1: a room failure keeps the checked points with grid_ok's guaranteed GRID_OK_M
+                        room = grid_room(polys, [pt for pt, _ in ok], water)
+                    except PUB_GRID_ERRORS:
+                        room = [GRID_OK_M] * len(ok)
                     n_drop += len(cand) - len(ok)
                     for (pt, g), d in zip(ok, room):
                         fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
@@ -1071,20 +1075,22 @@ def room_m(r):
     return int(max(0, min(round(r), ROOM_MAX_M)))
 
 
-def grid_room(shapes, pts):
+def grid_room(shapes, pts, water=None):
     """Pure (OL1): each public label grid point's d, a lower bound of its room: the largest GRID_ROOM_M step (metres) it
-    lies inside one of the group's polygons, that far from every edge (holes included), else 0. [d] in the order of pts.
-    Uses the bucketed _deep_nodes, so big merged forests stay fast."""
+    lies inside one of the group's polygons, that far from every edge (holes included), else 0; with water (PL2w,
+    water_index()) also no farther than its distance to basemap water (a lake inside a public tax parcel isn't a hole).
+    [d] in the order of pts. Uses the bucketed _deep_nodes, so big merged forests stay fast."""
     room = [0] * len(pts)
     for polys in shapes:
         for poly in polys:
             if not poly or len(poly[0]) < 4:
                 continue
             xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
-            kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+            x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+            kx, ky = 111320 * math.cos(math.radians((y0 + y1) / 2)), 110540
             idx = {}
             for n, pt in enumerate(pts):
-                if min(xs) <= pt[0] <= max(xs) and min(ys) <= pt[1] <= max(ys):
+                if x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1:
                     idx.setdefault((pt[0] * kx, pt[1] * ky), []).append(n)
             if not idx:
                 continue
@@ -1097,6 +1103,11 @@ def grid_room(shapes, pts):
                         room[n] = max(room[n], min(rad, ROOM_MAX_M))
                 if not left:
                     break
+    if water:
+        for n, pt in enumerate(pts):
+            if room[n]:
+                wet = shore_m(water, pt[0], pt[1], room[n])
+                room[n] = max([t for t in GRID_ROOM_M if t <= wet] or [0])
     return room
 
 
@@ -1894,9 +1905,10 @@ def grid_ok(shapes, cand, water=None):
             if not poly or len(poly[0]) < 4:
                 continue
             xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
-            kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+            x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+            kx, ky = 111320 * math.cos(math.radians((y0 + y1) / 2)), 110540
             near = {(pt[0] * kx, pt[1] * ky): node for node, pt, _ in good if node not in inside
-                    and min(xs) <= pt[0] <= max(xs) and min(ys) <= pt[1] <= max(ys)}
+                    and x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1}
             if near:
                 proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
                 inside.update(near[q] for q in _deep_nodes(proj, list(near), GRID_OK_M))
