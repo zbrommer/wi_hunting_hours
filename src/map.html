@@ -112,7 +112,7 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
 <div class="sw"><span>Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightbtn" role="switch" aria-checked="false">Off</button></div>
 <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> Opening the map, switching layers and tapping “Request name removal” are counted as plain totals with GoatCounter (no cookies, no location).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
@@ -130,10 +130,6 @@ __SHARED__
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 const KINDS={big:'Deer, bear, small game & fall turkey',bird:'Waterfowl & spring turkey'};
-// Visit counts, website only (the apps send no analytics): anonymous events, never a spot or a layer's position.
-function countEv(path,title){if(wiApp)return;if(path==='map-layer'&&Date.now()-(countEv.t||0)<3e3)return;countEv.t=Date.now();
-  const go=()=>{try{window.goatcounter.count({path,title,event:true})}catch(e){}};
-  if(window.goatcounter&&window.goatcounter.count)go();else if(window.wiGcQ!==null)(window.wiGcQ=window.wiGcQ||[]).push(go)}
 
 // ---- Map data (card mbC1) ----
 // manifest.json (v1 or v2) is read fresh (no-store) on each open, the stored copy offline; it lists the counties with land
@@ -292,7 +288,7 @@ function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet();
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
 // Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
 let SECN=4;const secKm=(n,lat)=>Math.round(n*40075*Math.cos(lat*Math.PI/180)/8192);
-$('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCenter(),n=SECN;
+$('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCenter(),n=SECN;countEv('map-save-area','Map area names saved');
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
   say('Saving owner names for this area…');const r=await secSave(n,c.lat,c.lng);
   if(r==='big'&&n>2){SECN=n-1;say('Too many properties in this area to save its owner names. Try the smaller area.')}
@@ -301,9 +297,9 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
     off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
-$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c)saveCounty(c,false)});
-$('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c)removeCounty(c);
-  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
+$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c){countEv('map-save','Map county saved');saveCounty(c,false)}});
+$('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c){countEv('map-unsave','Map saved copy removed');removeCounty(c)}
+  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)countEv('map-unsave','Map saved copy removed');if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
     'Couldn’t remove the saved owner names for that area from this device. They won’t be shown, and the map tries again when it next opens.'))});
 
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
@@ -338,7 +334,8 @@ const LAYERS=[
 // t: k self-service kiosk, s staffed, a by appointment (CWD sampling); d dumpster, l landfill, x transfer station (disposal).
 const CWD_DAYS=7,CWD_T={k:['s','CWD sampling: self-service kiosk'],s:['s','CWD sampling: staffed station'],a:['s','CWD sampling by appointment'],
   d:['d','Deer carcass disposal: dumpster'],l:['d','Deer carcass disposal: landfill'],x:['d','Deer carcass disposal: transfer station']};
-let CWD=null;
+// cwdHit: the last cwdHtml() drew a station's own card (a tap on a station), read by show() for the cwd-card count.
+let CWD=null,cwdHit=false;
 function cwdOf(m){const e=m&&m.cwd,d=e&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(e.asof||''));if(!d||e.v!==1||!Array.isArray(e.s))return null;
   const t=new Date(),age=Math.round((Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())-Date.UTC(+d[1],d[2]-1,+d[3]))/864e5);
   if(!(age>=-1&&age<=CWD_DAYS))return null;
@@ -364,10 +361,10 @@ function cwdCheck(){if(!CWD||cwdOf(MAN))return;CWD=null;
     catch(e){console.warn('CWD stations: could not remove the expired layer',e);try{map.setLayoutProperty('cwd-pt','visibility','none')}catch(e2){}}
   drawToggles()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)cwdCheck()});window.addEventListener('focus',()=>cwdCheck());
-function cwdHtml(lat,lng){cwdCheck();if(!CWD||off.has('cwd'))return '';
+function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return '';
   const S=CWD.s,p=map?map.project([lng,lat]):null,
     hit=p?S.map((q,i)=>{const r=map.project([q.x,q.y]);return [i,Math.hypot(r.x-p.x,r.y-p.y)]}).filter(z=>z[1]<=16).sort((a,b)=>a[1]-b[1]).slice(0,3).map(z=>S[z[0]]):[];
-  let body=hit.map(cwdCard).join('');
+  let body=hit.map(cwdCard).join('');cwdHit=hit.length>0;
   if(!hit.length)body=['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
     if(b<0)return '';const q=S[b],mi=bd*.621371,far=mi<.1?'here':`about ${mi<10?mi.toFixed(1):Math.round(mi)} mi ${cwdDir(lat,lng,q.y,q.x)}`;
     return card(k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',[esc(cwdLabel(q))+' · '+far,
@@ -546,6 +543,8 @@ function show(lat,lng,why){
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`+cwdHtml(lat,lng);
+  // Plain total only (AN2): that a station's card opened, never which station. The spot's own count is map-check-<kind> (landAt).
+  if(cwdHit)countEv('cwd-card','CWD station card');
   landAt(lat,lng,why==='your location');
 }
 // ---- Land at a tapped spot (card B5; design sections 1, 4-6) ----
@@ -1140,6 +1139,9 @@ function landHtml(lat,lng){
     tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
   else own=`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`;
   highlight(h);
+  // The kind of land, for the map-check-<kind> count (AN2): one of LAND_KINDS only, never the parcel or its owner.
+  LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'
+    :by('fed').length||cls==='fed'?'federal':cls==='mfl-open'||mp.length?'mfl-open':by('vpa').length?'vpa':priv||cls==='mfl-closed'?'private':'unknown';
   // No public layer and no parcel here: never reads as public.
   if(!L.length)L.push(card('No public land here',["Not on any public-land layer of this map. Treat it as private: ask the owner's permission before you hunt."]));
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
@@ -1149,6 +1151,9 @@ function landHtml(lat,lng){
   return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();
 }
 let landTok=0;
+let LANDK='unknown';
+// The fixed land kinds a spot's details count under (AN2, map-check-<kind>; tools/check.py matches privacy.html).
+const LAND_KINDS=['public-dnr','county-forest','federal','tribal','private','mfl-open','vpa','unknown'];
 // Footer as-of line (m22 F1): with 72 counties the per-county list was 1,900 px tall at 390 px. Group equal dates: the
 // most common parcels / DNR date is named once, only the counties that differ are listed. If no two counties share all
 // For a single county it keeps the per-county form (so the county is named).
@@ -1168,24 +1173,27 @@ const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
   const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];if(NAPI.on&&!mine)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    if(tok===landTok&&$('land'))$('land').innerHTML=landHtml(lat,lng)};
+    if(tok===landTok&&$('land')){LANDK='unknown';$('land').innerHTML=landHtml(lat,lng);
+      if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK)}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
-  if(cq&&map){map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});map.once('moveend',()=>show(cq.y,cq.x,'CWD station'))}
+  if(cq&&map){countEv('cwd-show','CWD show on map');map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});map.once('moveend',()=>show(cq.y,cq.x,'CWD station'))}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
-$('zoomhint').addEventListener('click',()=>{if(map)map.easeTo({zoom:PZ+1})});
+$('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML='<p>Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.</p>'}}
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
-$('check').addEventListener('click',()=>setChecking(!checking));
+$('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','Map check a spot');setChecking(!checking)});
 $('checkgo').addEventListener('click',checkCenter);
 $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){setChecking(false);$('check').focus()}});
-$('loc').addEventListener('click',()=>{if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
+$('loc').addEventListener('click',()=>{countEv('map-locate','Map my location');if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
   $('panel').innerHTML='<p>Finding your location…</p>';
   navigator.geolocation.getCurrentPosition(g=>{const {latitude:lat,longitude:lng}=g.coords;
+    // AN2: the county you're in is never counted (marked as already counted before the map moves there).
+    {const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
     // Recorded before the map moves: it can settle (idle -> owner-label requests) before show() gets here, and the label
     // tile holding the user's own position is never asked, not even the first time.
     NAPI.gps=[lng,lat];
@@ -1195,15 +1203,15 @@ $('loc').addEventListener('click',()=>{if(!navigator.geolocation){$('panel').inn
 // Layer toggles and night mode.
 function drawToggles(){const C=COLORS[night()?'night':'day'];
   $('layers').innerHTML=LAYERS.filter(l=>l.key!=='cwd'||CWD).map(l=>`<button type="button" data-k="${l.key}" aria-pressed="${!off.has(l.key)}"><i style="--c:${C[l.key]}"></i>${esc(l.label)}</button>`).join('')}
-$('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);
+$('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);if(!l)return;
   off.has(k)?off.delete(k):off.add(k);try{localStorage.setItem('wiMapLayers2',JSON.stringify([...off]))}catch(e){}
   b.setAttribute('aria-pressed',!off.has(k));
   if(map)for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
   if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());
   zoomHint();
-  countEv('map-layer','Map layer: '+l.label)});
+  countEv('map-layer-'+l.key,'Map layer: '+l.label)});
 function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}
-$('nightbtn').addEventListener('click',()=>{const n=!night();document.documentElement.classList.toggle('night',n);
+$('nightbtn').addEventListener('click',()=>{const n=!night();if(n)countEv('map-night','Map night mode on');document.documentElement.classList.toggle('night',n);
   try{localStorage.setItem('wiNight',n?'1':'0')}catch(e){}drawNight();drawToggles();if(map)map.setStyle(style())});
 drawToggles();drawNight();
 
@@ -1212,7 +1220,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
     o=(n,d)=>`<option value="${esc(n)}"${d?' disabled':''}>${esc(n)}${d?' (no land data yet)':''}</option>`;
   $('county').innerHTML='<option value="">Go to a county…</option><optgroup label="Land data">'+all.filter(n=>on.has(n)).map(n=>o(n,false)).join('')+
     '</optgroup><optgroup label="No land data yet">'+all.filter(n=>!on.has(n)).map(n=>o(n,true)).join('')+'</optgroup>'}
-$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countyAt(0,0);const c=CO.find(x=>x[0]===n);
+$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 async function start(){
   $('retry').hidden=true;say('Opening the land map…');
@@ -1266,12 +1274,19 @@ async function start(){
   map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
   // The last view stays on this device only (localStorage wiMapView), so the map opens where it was left.
-  map.on('moveend',()=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave()});
+  map.on('moveend',()=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave();countCounty()});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
   drawSave();secRefreshAll().catch(()=>{});
   $('iosnote').hidden=!(/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone);
   countEv('map-open','Map opened');
 }
+// AN2: which county the map is showing, as a county total: once per county per page load, only after the map is moved
+// and settles at zoom 10+ on a county with land data (not the opening view, which can be where "My location" left it, and
+// never the county of "My location"). The path holds only that county's 3-digit FIPS code from the manifest's county list.
+const CSEEN=new Set();
+function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
+  c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;
+  CSEEN.add(c.fips);countEv('map-county-'+c.fips,'Map county '+c.fips)}
 $('retry').addEventListener('click',start);
 if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('../sw.js').catch(()=>{});
