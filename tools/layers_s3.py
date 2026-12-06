@@ -9,32 +9,43 @@ Run by .github/workflows/layers.yml (workflow_dispatch only):
 Stdlib + the aws CLI. These layers are public-domain USDA / USGS data: no owner data, no removal list, nothing under
 site/map/data/ (the layers role can't reach it, and this script only ever names keys under PREFIX).
 
+The wi-site-layers role may list only under site/map/layers/, so S3 answers HeadObject / GetObject on a missing key with
+403 AccessDenied, not 404 (PR 101 review, S82). So whether a key exists (and its size) is decided only by
+list-objects-v2 with the exact key as prefix; a key is read (head / get) only once it is listed, and any failure then is
+fatal. AccessDenied never means "missing".
+
 --build (LY1): until the real recipes land (DEM in LY3, NAIP in LY5) every build is a stub: one tiny, valid PMTiles v3
   archive (one z0 PNG tile: Terrarium sea level for dem, flat gray for naip) plus layer.json, the build's own manifest
   (kind, set, area, the index entry, every file's name / size / sha256). A set pin (DEM_SET / NAIP_SET in layers.yml's
   env:) that isn't empty means a real build was asked for, which LY1 can't do: it stops.
---publish: fail closed, in this order: layer.json must parse, name only content-hashed files under its set's folder,
-  match the folder exactly (no extra or missing file), every file's size + sha256 must match and every archive must be a
-  PMTiles v3 file. Then each archive is uploaded (immutable; a key that already exists with the same size is skipped,
-  one with another size stops the run: names are content hashes, so it's never overwritten); the live index.json is
-  read (missing = a new index; unreadable for another reason = stop, so the other kind's entry is never dropped; not
-  valid JSON / not v1 = a warning and a new index), this kind's entry replaced, and the new index written twice:
-  index-<sha12>.json (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of
-  /map/layers/index.json.
+--publish: fail closed, in this order: layer.json must parse, its entry must pass the index schema (allowlisted keys and
+  types, the credit from CREDIT), name only content-hashed files under its set's folder, match the folder exactly (no
+  extra or missing file), every file's size + sha256 must match and every archive must be a PMTiles v3 file. Then each
+  archive is uploaded (immutable, with a SHA256 checksum S3 verifies and its sha256 as metadata). A key already there is
+  skipped only if its size and sha256 metadata match; otherwise the run stops (names are content hashes: never
+  overwritten). The live index.json is read if listed (not listed = a new index; listed but unreadable or not a valid v1
+  index = stop: fix it or run what=off, so the other kind's entry is never dropped); every carried entry's files must
+  still be listed; this kind's entry is replaced and the index written as index-<sha12>.json (immutable, kept for
+  rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
 --off: deletes index.json (the page then shows only "Map"; archives and index-<sha12>.json copies stay for a rollback)
   and invalidates it. Deleting a missing key succeeds, so off can be run any time.
+A failed invalidation after the index changed stops red and says the change is already in S3 (the edge may serve the
+old index until it expires; re-run to invalidate).
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
 """
-import argparse, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, zlib
+import argparse, base64, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, zlib
 from pathlib import Path
 
 PREFIX = "site/map/layers/"   # served as /map/layers/ (CloudFront OriginPath /site)
 URL = "/map/layers/"
 KINDS = ("dem", "naip")
 PIN = {"dem": "DEM_SET", "naip": "NAIP_SET"}   # layers.yml env pins; empty = not pinned yet (stub build)
+CREDIT = {"dem": "Elevation: USGS 3DEP", "naip": "Imagery: USDA NAIP 2024"}   # the only credits an index may carry
 AREA_RE = re.compile(r"[a-z0-9][a-z0-9,/-]{0,63}")
 SET_RE = {k: re.compile(k + r"(?:\d{4})?-(?:stub-)?[0-9a-f]{12}") for k in KINDS}
 FILE_RE = re.compile(r"(?P<set>[a-z]+(?:\d{4})?-(?:stub-)?[0-9a-f]{12})/[a-z0-9]+(?:-[a-z0-9]+)*-(?P<h>[0-9a-f]{12})\.pmtiles")
+SHA_RE = re.compile(r"[0-9a-f]{64}")
+BUILT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 INDEX_KEYS = {"v", "built", "dem", "naip", "contours"}
 IMMUTABLE = "public, max-age=31536000, immutable"
 INDEX_CC = "no-cache"
@@ -61,21 +72,38 @@ def aws(args, run, timeout=300):
         r = run(["aws", *args], timeout=timeout)
     except subprocess.TimeoutExpired:
         raise AwsFail(f"aws {args[0]} {args[1]} timed out", "timeout") from None
+    except OSError as e:   # the CLI itself couldn't run (missing binary, exec error)
+        raise AwsFail(f"aws {args[0]} {args[1]} couldn't run ({type(e).__name__})", "cli") from None
     if r.returncode != 0:
-        code = re.search(r"\(([A-Za-z0-9]+)\)", r.stderr or "")   # head-object's not-found code is "404"
+        code = re.search(r"\(([A-Za-z0-9]+)\)", r.stderr or "")
         code = code.group(1) if code else "no error code"
         raise AwsFail(f"aws {args[0]} {args[1]} failed (exit {r.returncode}, {code})", code)
     return r
 
 
-def aws_retry(args, run, pause=time.sleep):
+PAUSE = time.sleep   # between retries (check.py swaps in a no-op)
+
+
+def aws_retry(args, run, pause=None):
+    pause = pause or PAUSE
     for i in range(TRIES):
         try:
             return aws(args, run)
         except AwsFail as e:
-            if i == TRIES - 1 or e.code in ("AccessDenied", "NoSuchKey", "404", "NotFound", "PreconditionFailed"):
+            if i == TRIES - 1 or e.code in ("AccessDenied", "403", "NoSuchKey", "404", "PreconditionFailed", "cli"):
                 raise
             pause(2 ** i)
+
+
+def aws_json(args, run):
+    r = aws_retry(args, run)
+    try:
+        out = json.loads(r.stdout or "{}")
+    except ValueError:
+        raise Fail(f"aws {args[0]} {args[1]}: unreadable answer") from None
+    if not isinstance(out, dict):
+        raise Fail(f"aws {args[0]} {args[1]}: unreadable answer")
+    return out
 
 
 def mask(value):
@@ -93,7 +121,7 @@ def sha256(path):
 
 
 def valid_area(area):
-    if not AREA_RE.fullmatch(area or ""):
+    if not isinstance(area, str) or not AREA_RE.fullmatch(area):
         raise Fail("area must be 1-64 characters of a-z, 0-9, ',', '/', '-' (e.g. test, pilot, north, all)")
     return area
 
@@ -122,8 +150,8 @@ def _varint(n):
 def _read_varint(b, i):
     n = s = 0
     while True:
-        if i >= len(b):
-            raise Fail("not a PMTiles v3 archive (truncated directory)")
+        if i >= len(b) or s > 63:
+            raise Fail("not a PMTiles v3 archive (bad directory)")
         c = b[i]
         n |= (c & 0x7F) << s
         i += 1
@@ -147,7 +175,16 @@ def pmtiles_one(tile, tile_type, meta, bounds=(-92.9, 42.4, -86.7, 47.1)):
 
 
 def pmtiles_info(data):
-    """Header fields + root directory entries of a PMTiles v3 archive (bytes); Fail if it isn't one."""
+    """Header fields + root directory entries of a PMTiles v3 archive (bytes); Fail (never a raw error) if it isn't one."""
+    try:
+        return _pmtiles_info(data)
+    except Fail:
+        raise
+    except (zlib.error, struct.error, ValueError, IndexError, TypeError, UnicodeDecodeError, OverflowError):
+        raise Fail("not a PMTiles v3 archive (unreadable header or directory)") from None
+
+
+def _pmtiles_info(data):
     if len(data) < 127 or data[:7] != b"PMTiles" or data[7] != 3:
         raise Fail("not a PMTiles v3 archive")
     (ro, rl, mo, ml, lo, ll, to, tl, na, ne, nc) = struct.unpack("<QQQQQQQQQQQ", data[8:96])
@@ -160,6 +197,8 @@ def pmtiles_info(data):
     elif icomp != 1:
         raise Fail("PMTiles directory compression not supported here")
     n, i = _read_varint(d, 0)
+    if n > len(d):
+        raise Fail("not a PMTiles v3 archive (bad directory)")
     cols = []
     for _ in range(4):
         col = []
@@ -178,12 +217,97 @@ def pmtiles_info(data):
             "tile_data": (to, tl), "metadata": json.loads(data[mo:mo + ml] or b"{}"), "addressed": na}
 
 
+# ---------- index schema (S83: allowlisted keys and types) ----------
+
+def _int(v, lo, hi):
+    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
+
+
+def _file_ref(v, set_name, extra=()):
+    """{file, size, sha256} (+ extra keys) pointing at a content-hashed archive in its own set folder."""
+    if not isinstance(v, dict) or set(v) != {"file", "size", "sha256", *extra}:
+        raise Fail("index entry: a file reference has missing or unknown keys")
+    m = FILE_RE.fullmatch(v["file"]) if isinstance(v["file"], str) else None
+    if not m or m.group("set") != set_name:
+        raise Fail("index entry: an archive name isn't <set>/<name>-<sha12>.pmtiles in its own set")
+    if not _int(v["size"], 0, 1 << 40) or not isinstance(v["sha256"], str) or not SHA_RE.fullmatch(v["sha256"]) \
+            or v["sha256"][:12] != m.group("h"):
+        raise Fail("index entry: a file's size / sha256 is malformed or doesn't match its name")
+    if "max" in extra and not _int(v["max"], 0, 22):
+        raise Fail("index entry: a file's max zoom is malformed")
+    return v["file"]
+
+
+ENTRY_KEYS = {
+    "dem": {"set", "credit", "encoding", "tile", "min", "max", "file", "size", "sha256", "packs", "area", "stub"},
+    "naip": {"set", "credit", "min", "max", "low", "chunk_z", "chunks", "packs", "area", "stub"},
+}
+
+
+def check_entry(kind, entry):
+    """Validates one index entry; returns every archive name it points at."""
+    if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS[kind]:
+        raise Fail(f"index entry {kind}: missing or unknown keys")
+    s = entry["set"]
+    if not isinstance(s, str) or not SET_RE[kind].fullmatch(s):
+        raise Fail(f"index entry {kind}: malformed set")
+    if entry["credit"] != CREDIT[kind]:
+        raise Fail(f"index entry {kind}: credit isn't {CREDIT[kind]!r}")
+    if not _int(entry["min"], 0, 22) or not _int(entry["max"], entry["min"] if _int(entry["min"], 0, 22) else 0, 22):
+        raise Fail(f"index entry {kind}: min / max zoom malformed")
+    valid_area(entry["area"])
+    if not isinstance(entry["stub"], bool):
+        raise Fail(f"index entry {kind}: stub must be true or false")
+    files = []
+    if kind == "dem":
+        if entry["encoding"] != "terrarium" or entry["tile"] not in (256, 512):
+            raise Fail("index entry dem: encoding must be terrarium and tile 256 or 512")
+        files.append(_file_ref({k: entry[k] for k in ("file", "size", "sha256")}, s))
+    else:
+        files.append(_file_ref(entry["low"], s, ("max",)))
+        if not _int(entry["chunk_z"], 0, 22) or not isinstance(entry["chunks"], dict):
+            raise Fail("index entry naip: chunk_z / chunks malformed")
+        for k, v in entry["chunks"].items():
+            if not re.fullmatch(r"\d{1,2}/\d{1,7}/\d{1,7}", k) or int(k.split("/")[0]) != entry["chunk_z"]:
+                raise Fail("index entry naip: a chunk key isn't <chunk_z>/<x>/<y>")
+            files.append(_file_ref(v, s, ("max",)))
+    if not isinstance(entry["packs"], dict):
+        raise Fail(f"index entry {kind}: packs malformed")
+    for k, v in entry["packs"].items():
+        if not re.fullmatch(r"\d{3}", k):
+            raise Fail(f"index entry {kind}: a pack key isn't a 3-digit county FIPS")
+        files.append(_file_ref(v, s, ("max",) if kind == "naip" else ()))
+    return files
+
+
+def check_contours(c):
+    if not isinstance(c, dict) or set(c) != {"unit", "thresholds"} or c["unit"] != "ft" or not isinstance(c["thresholds"], dict):
+        raise Fail("index: contours must be {unit: ft, thresholds: {zoom: [minor, major]}}")
+    for z, t in c["thresholds"].items():
+        if not re.fullmatch(r"\d{1,2}", z) or not isinstance(t, list) or len(t) != 2 \
+                or not all(_int(x, 1, 10000) for x in t) or t[0] >= t[1]:
+            raise Fail("index: contours thresholds must be {zoom: [minor, major]} in whole feet")
+
+
+def check_index(idx):
+    if not isinstance(idx, dict) or idx.get("v") != 1 or not set(idx) <= INDEX_KEYS:
+        raise Fail("index: not a v1 layers index")
+    if "built" in idx and not (isinstance(idx["built"], str) and BUILT_RE.fullmatch(idx["built"])):
+        raise Fail("index: built isn't a UTC timestamp")
+    for k in KINDS:
+        if idx.get(k) is not None:
+            check_entry(k, idx[k])
+    if idx.get("contours") is not None:
+        check_contours(idx["contours"])
+    return idx
+
+
 # ---------- build ----------
 
 STUB = {
     # Terrarium: elevation = R*256 + G + B/256 - 32768, so (128, 0, 0) is 0 m; 512 px tiles as the real DEM will be.
-    "dem": {"px": 512, "rgb": (128, 0, 0), "credit": "Elevation: USGS 3DEP"},
-    "naip": {"px": 256, "rgb": (128, 128, 128), "credit": "Imagery: USDA NAIP 2024"},
+    "dem": {"px": 512, "rgb": (128, 0, 0)},
+    "naip": {"px": 256, "rgb": (128, 128, 128)},
 }
 
 
@@ -201,7 +325,7 @@ def build(kind, area, out, env=os.environ, now=None):
     st = STUB[kind]
     set_name = f"{kind}-stub-" + hashlib.sha256(f"stub:{kind}:{area}".encode()).hexdigest()[:12]
     tile = png(st["px"], st["px"], st["rgb"])
-    meta = {"name": f"{kind} stub ({area})", "attribution": st["credit"], "stub": True,
+    meta = {"name": f"{kind} stub ({area})", "attribution": CREDIT[kind], "stub": True,
             "description": "LY1 test archive: one z0 tile, not real data"}
     arc = pmtiles_one(tile, 2, meta)
     h = hashlib.sha256(arc).hexdigest()
@@ -210,12 +334,13 @@ def build(kind, area, out, env=os.environ, now=None):
     (out / name).write_bytes(arc)
     f = {"file": name, "size": len(arc), "sha256": h}
     if kind == "dem":
-        entry = {"set": set_name, "credit": st["credit"], "encoding": "terrarium", "tile": st["px"], "min": 0, "max": 0,
+        entry = {"set": set_name, "credit": CREDIT[kind], "encoding": "terrarium", "tile": st["px"], "min": 0, "max": 0,
                  **f, "packs": {}}
     else:
-        entry = {"set": set_name, "credit": st["credit"], "min": 0, "max": 0, "low": {**f, "max": 0}, "chunk_z": 9,
+        entry = {"set": set_name, "credit": CREDIT[kind], "min": 0, "max": 0, "low": {**f, "max": 0}, "chunk_z": 9,
                  "chunks": {}, "packs": {}}
     entry.update(area=area, stub=True)
+    check_entry(kind, entry)
     layer = {"v": 1, "kind": kind, "area": area, "stub": True,
              "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
              "entry": entry, "files": [{"name": name, "size": len(arc), "sha256": h}]}
@@ -226,39 +351,10 @@ def build(kind, area, out, env=os.environ, now=None):
 
 # ---------- publish ----------
 
-def entry_files(kind, entry):
-    """Every archive name an index entry points at."""
-    out = []
-    if kind == "dem" and entry.get("file"):
-        out.append(entry["file"])
-    if kind == "naip" and isinstance(entry.get("low"), dict):
-        out.append(entry["low"].get("file"))
-    for group in ("chunks", "packs"):
-        for v in (entry.get(group) or {}).values():
-            out.append(v.get("file") if isinstance(v, dict) else None)
-    return out
-
-
-def check_entry(kind, entry):
-    if not isinstance(entry, dict) or not SET_RE[kind].fullmatch(str(entry.get("set", ""))):
-        raise Fail(f"index entry {kind}: missing or malformed set")
-    files = entry_files(kind, entry)
-    if not files:
-        raise Fail(f"index entry {kind}: names no archive")
-    for n in files:
-        m = FILE_RE.fullmatch(str(n or ""))
-        if not m or m.group("set") != entry["set"]:
-            raise Fail(f"index entry {kind}: an archive name isn't <set>/<name>-<sha12>.pmtiles in its own set")
-    return files
-
-
-def check_index(idx):
-    if not isinstance(idx, dict) or idx.get("v") != 1 or not set(idx) <= INDEX_KEYS:
-        raise Fail("index: not a v1 layers index")
-    for k in KINDS:
-        if idx.get(k) is not None:
-            check_entry(k, idx[k])
-    return idx
+def entry_refs(kind, entry):
+    """Every {file, size, sha256} dict in an (already checked) entry."""
+    refs = [entry] if kind == "dem" else [entry["low"], *entry["chunks"].values()]
+    return refs + list(entry["packs"].values())
 
 
 def check_local(d, kind):
@@ -273,11 +369,14 @@ def check_local(d, kind):
     valid_area(layer.get("area"))
     entry = layer.get("entry")
     named = check_entry(kind, entry)
-    if entry.get("area") != layer["area"] or bool(entry.get("stub")) != bool(layer.get("stub")):
+    if entry["area"] != layer["area"] or entry["stub"] != bool(layer.get("stub")):
         raise Fail("layer.json: entry area / stub don't match the build")
-    listed = {f.get("name"): f for f in layer.get("files") or [] if isinstance(f, dict)}
+    files = layer.get("files")
+    if not isinstance(files, list) or not all(isinstance(f, dict) for f in files):
+        raise Fail("layer.json: files malformed")
+    listed = {f.get("name"): f for f in files}
     on_disk = {p.relative_to(d).as_posix() for p in d.rglob("*") if p.is_file()} - {"layer.json"}
-    if set(named) != set(listed) or set(listed) != on_disk or len(listed) != len(layer.get("files") or []):
+    if set(named) != set(listed) or set(listed) != on_disk or len(listed) != len(files):
         raise Fail(f"layer.json lists {len(listed)} file(s), the index entry {len(set(named))}, the folder has "
                    f"{len(on_disk)}: they must be the same files")
     out = []
@@ -294,58 +393,84 @@ def check_local(d, kind):
             raise Fail(f"{URL}{n}: not a PMTiles v3 archive")
         out.append((n, size, h))
     # every size / sha256 the entry carries must agree too (the page checks Save downloads against them)
-    for v in [entry] + [entry.get("low")] + list((entry.get("chunks") or {}).values()) + list((entry.get("packs") or {}).values()):
-        if isinstance(v, dict) and v.get("file"):
-            f = listed[v["file"]]
-            if v.get("size") != f["size"] or v.get("sha256") != f["sha256"]:
-                raise Fail(f"{URL}{v['file']}: the index entry's size / sha256 differ from layer.json")
+    for v in entry_refs(kind, entry):
+        f = listed.get(v["file"])
+        if f is None or v["size"] != f["size"] or v["sha256"] != f["sha256"]:
+            raise Fail(f"{URL}{v['file']}: the index entry's size / sha256 differ from layer.json")
     return layer, out
 
 
-def head_size(bucket, key, run):
-    """Size of an existing object, or None if it isn't there."""
-    try:
-        r = aws_retry(["s3api", "head-object", "--bucket", bucket, "--key", key, "--output", "json"], run)
-    except AwsFail as e:
-        if e.code in ("404", "NoSuchKey", "NotFound"):
-            return None
-        raise
-    return int(json.loads(r.stdout or "{}").get("ContentLength", -1))
+def listed_size(bucket, key, run):
+    """Size of the object at exactly this key, or None if it isn't listed. Existence is decided only here (the role
+    lists site/map/layers/; head / get on a missing key answer 403, which must never read as missing)."""
+    out = aws_json(["s3api", "list-objects-v2", "--bucket", bucket, "--prefix", key, "--output", "json"], run)
+    for o in out.get("Contents") or []:
+        if isinstance(o, dict) and o.get("Key") == key:
+            size = o.get("Size")
+            if not _int(size, 0, 1 << 42):
+                raise Fail(f"{URL}{key[len(PREFIX):]}: unreadable listing")
+            return size
+    return None
+
+
+def head_sha256(bucket, key, run):
+    """The sha256 metadata of a listed object (any read failure is fatal: the key is there)."""
+    out = aws_json(["s3api", "head-object", "--bucket", bucket, "--key", key, "--output", "json"], run)
+    return str((out.get("Metadata") or {}).get("sha256", ""))
 
 
 def read_live_index(bucket, run, tmp):
-    """The live index (dict) or {} when there's none / it isn't a valid v1 index (warning). Other read errors: Fail."""
+    """The live index (dict), or {} when none is listed. Listed but unreadable / not a valid v1 index: Fail (never start
+    empty and drop the other kind)."""
+    key = PREFIX + "index.json"
+    if listed_size(bucket, key, run) is None:
+        print("no live index yet: starting a new one")
+        return {}
     dest = Path(tmp) / "live-index.json"
     try:
-        aws_retry(["s3api", "get-object", "--bucket", bucket, "--key", PREFIX + "index.json", str(dest)], run)
+        aws_retry(["s3api", "get-object", "--bucket", bucket, "--key", key, str(dest)], run)
     except AwsFail as e:
-        if e.code == "NoSuchKey":
-            print("no live index yet: starting a new one")
-            return {}
         raise Fail(f"couldn't read the live index ({e.code}); nothing published over it") from None
     try:
         return check_index(json.loads(dest.read_text(encoding="utf-8")))
-    except (ValueError, Fail):
-        print("::warning::the live layers index isn't a valid v1 index: starting a new one")
-        return {}
+    except (ValueError, OSError, Fail):
+        raise Fail("the live layers index isn't a valid v1 index; fix it or run what=off, then publish again") from None
 
 
-def invalidate(paths, dist_id, run):
+def invalidate(paths, dist_id, run, done):
     ref = "layers-{}-{}-{}".format(os.environ.get("GITHUB_RUN_ID", "local"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
                                    hashlib.sha256(json.dumps(paths).encode()).hexdigest()[:12])
     batch = json.dumps({"Paths": {"Quantity": len(paths), "Items": paths}, "CallerReference": ref})
-    aws_retry(["cloudfront", "create-invalidation", "--distribution-id", dist_id, "--invalidation-batch", batch], run)
+    try:
+        aws_retry(["cloudfront", "create-invalidation", "--distribution-id", dist_id, "--invalidation-batch", batch], run)
+    except AwsFail as e:
+        raise Fail(f"{done} is already in S3, but the CloudFront invalidation failed ({e.code}): the edge can serve the "
+                   f"old {URL}index.json until it expires; re-run to invalidate") from None
     print(f"invalidated {len(paths)} path(s): {', '.join(paths)}")
 
 
-def put(bucket, key, path, ctype, cc, run):
+def put(bucket, key, path, ctype, cc, run, h=None):
+    h = h or sha256(path)
     aws_retry(["s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(path), "--content-type", ctype,
-               "--cache-control", cc], run)
+               "--cache-control", cc,   # S3 checks the bytes against this SHA256 on upload
+               "--checksum-sha256", base64.b64encode(bytes.fromhex(h)).decode(), "--metadata", f"sha256={h}"], run)
+
+
+def put_once(bucket, key, path, size, h, ctype, cc, run):
+    """Upload an immutable, content-named object unless the same bytes are already there. True if uploaded."""
+    have = listed_size(bucket, key, run)
+    if have is None:
+        put(bucket, key, path, ctype, cc, run, h)
+        return True
+    if have != size or head_sha256(bucket, key, run) != h:
+        raise Fail(f"{URL}{key[len(PREFIX):]} is already there with other content (size / sha256); content-hashed "
+                   f"files are never overwritten")
+    return False
 
 
 def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None):
     layer, files = check_local(d, kind)
-    print(f"{kind} build for area {layer['area']}{' (stub)' if layer.get('stub') else ''}: {len(files)} archive(s), "
+    print(f"{kind} build for area {layer['area']}{' (stub)' if layer['stub'] else ''}: {len(files)} archive(s), "
           f"{sum(s for _, s, _ in files)} bytes")
     if dry:
         for n, s, _ in files:
@@ -354,32 +479,33 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None):
               f"{URL}index.json")
         return "dry-run"
     up = skip = 0
-    for n, s, _ in files:
-        have = head_size(bucket, PREFIX + n, run)
-        if have is None:
-            put(bucket, PREFIX + n, Path(d) / n, "application/octet-stream", IMMUTABLE, run)
+    for n, s, h in files:
+        if put_once(bucket, PREFIX + n, Path(d) / n, s, h, "application/octet-stream", IMMUTABLE, run):
             up += 1
-        elif have == s:
-            skip += 1
         else:
-            raise Fail(f"{URL}{n} is already there with another size; content-hashed files are never overwritten")
+            skip += 1
     print(f"archives: {up} uploaded, {skip} already there")
     with tempfile.TemporaryDirectory() as tmp:
-        idx = read_live_index(bucket, run, tmp)
-        idx = {"v": 1, **{k: v for k, v in idx.items() if k in INDEX_KEYS and k != "v"}}
+        idx = dict(read_live_index(bucket, run, tmp))
+        idx["v"] = 1
         idx[kind] = layer["entry"]
         idx["built"] = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
         check_index(idx)
+        for k in KINDS:   # carried entries: every file they name must still be there
+            if k != kind and idx.get(k) is not None:
+                gone = [r["file"] for r in entry_refs(k, idx[k]) if listed_size(bucket, PREFIX + r["file"], run) is None]
+                if gone:
+                    raise Fail(f"the live index's {k} entry names {len(gone)} archive(s) that aren't there; "
+                               f"fix it or run what=off, then publish again")
         body = json.dumps(idx, sort_keys=True, separators=(",", ":")).encode()
-        h12 = hashlib.sha256(body).hexdigest()[:12]
+        h = hashlib.sha256(body).hexdigest()
         p = Path(tmp) / "index.json"
         p.write_bytes(body)
-        if head_size(bucket, PREFIX + f"index-{h12}.json", run) is None:
-            put(bucket, PREFIX + f"index-{h12}.json", p, "application/json", IMMUTABLE, run)
-        put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)   # last: archives first
+        put_once(bucket, PREFIX + f"index-{h[:12]}.json", p, len(body), h, "application/json", IMMUTABLE, run)
+        put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run, h)   # last: archives first
     print(f"index: {URL}index.json now lists {', '.join(k for k in KINDS if idx.get(k)) or 'nothing'} "
-          f"(rollback copy {URL}index-{h12}.json)")
-    invalidate([URL + "index.json"], dist_id, run)
+          f"(rollback copy {URL}index-{h[:12]}.json)")
+    invalidate([URL + "index.json"], dist_id, run, f"the new {URL}index.json")
     return "published"
 
 
@@ -389,7 +515,7 @@ def off(bucket, dist_id, run=_run, dry=False):
         return "dry-run"
     aws_retry(["s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + "index.json"], run)
     print(f"deleted {URL}index.json: the map shows only the Map style (archives and rollback copies stay)")
-    invalidate([URL + "index.json"], dist_id, run)
+    invalidate([URL + "index.json"], dist_id, run, f"the delete of {URL}index.json")
     return "off"
 
 
@@ -425,6 +551,9 @@ def main(argv=None):
         return 0
     except Fail as e:
         print(f"::error::map layers: {e}")
+        return 1
+    except OSError as e:   # a local file problem: its type only (no raw traceback)
+        print(f"::error::map layers: local file error ({type(e).__name__})")
         return 1
 
 
