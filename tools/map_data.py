@@ -2462,6 +2462,46 @@ def cwd_left(s):
     return any(sum(d[i:i + 20]) >= 7 for i in range(max(1, len(d) - 19)))
 
 
+# IN2c: an hours text that names a contact person ("Text/call Jim", "contact Sue", "ask for Bob") is withheld like a
+# phone number (hours: CWD_WITHHELD). Fail closed: call / text / phone / contact / reach / ask for, then (past any
+# non-letters: punctuation, digits, a scrubbed "(contact: see DNR list)") any word of 2+ letters that isn't on this list
+# of ordinary words flags the text (case-insensitive, so "CALL JIM" too; any script, so "Call Émile" too).
+_CWD_PERSON_OK = frozenset("""ahead first before after for the an us our ourselves station office store shop desk staff
+    attendant attendants dnr see to if with when or and on at in during hours hour number phone text texts call calls contact
+    info information details appointment appointments appt list please ext extension only by from this that it here
+    arrival arriving any anytime between upon prior advance county village city town daily weekdays weekday weekends weekend
+    week day days morning mornings evening evenings noon am pm mon tue tues wed thu thur thurs fri sat sun monday tuesday
+    wednesday thursday friday saturday sunday you your we they them owner owners manager management site kiosk location
+    directions access times availability questions more further assistance help ahead for""".split())
+# The word is read in a lookahead, so "Text/call Jim" checks both "call" (after Text) and "Jim" (after call).
+_CWD_PERSON = re.compile(r"\b(?:text|txt|call|phone|contact|reach|ask\s+for)\b"
+                         r"(?=(?:\(contact: see DNR list\)|[\W\d_])*([^\W\d_](?:[^\W\d_]|['’.])*))", re.I)
+
+
+def cwd_person(s):
+    """Pure: does an hours text name someone to contact ("Text/call Jim", "contact Sue", "ask for Bob", "Call
+    715-555-0142 (Jim)")? Any call / text / phone / contact / reach / ask for followed (past any non-letters) by a word of
+    2+ letters outside _CWD_PERSON_OK counts (fail closed). Run on the raw text as well as the scrubbed one."""
+    t = cwd_norm(s)
+    return any(len(w) > 1 and w not in _CWD_PERSON_OK
+               for w in (m.group(1).lower().rstrip(".'’") for m in _CWD_PERSON.finditer(t)))
+
+
+def cwd_city(s):
+    """Pure: a station city in title case when the DNR gives it all in capitals or all in lower case ("ST. CROIX
+    FALLS" -> "St. Croix Falls", "MCFARLAND" -> "McFarland", "LAC DU FLAMBEAU" -> "Lac du Flambeau", "LAND O'LAKES" ->
+    "Land O'Lakes", "ST.CROIX FALLS" -> "St.Croix Falls"); mixed case kept."""
+    if not s or not (s.isupper() or s.islower()):
+        return s
+    def word(w, i):
+        lw = w.lower()
+        if i and lw in ("du", "de", "la", "of"):
+            return "du" if lw == "du" else (lw if lw == "of" else lw.capitalize())
+        w = re.sub(r"(^|[-'’.])([^\W\d_])", lambda m: m.group(1) + m.group(2).upper(), lw)
+        return "Mc" + w[2:3].upper() + w[3:] if lw.startswith("mc") and len(lw) > 2 else w
+    return " ".join(word(w, i) for i, w in enumerate(s.split(" ")))
+
+
 def cwd_text(s):
     """Pure: a station text field for publishing (cwd_norm), emails and phone numbers replaced by CWD_CONTACT (once in a
     row), dates and times kept, cut at CWD_MAX_TEXT. '' for none."""
@@ -2512,9 +2552,11 @@ def cwd_station(props, geom, hide=frozenset(), why=None):
         if t == "a" and k != "c":
             continue
         v = cwd_text(p.get(f))
+        if k == "c":
+            v = cwd_city(v)
         if CWD_CONTACT in v:
             bump("scrubbed")
-        if v and cwd_left(v):
+        if v and (cwd_left(v) or (k == "h" and (cwd_person(v) or cwd_person(p.get(f))))):
             bump("withheld")
             v = CWD_WITHHELD if k == "h" else ""
         if v:
@@ -2565,6 +2607,8 @@ def cwd_bad(e):
             return "a station has a malformed text field"
         if any(cwd_left(s[k]) for k in ("n", "c", "h") if k in s):
             return "a phone number or email is left in a station's text"
+        if "h" in s and cwd_person(s["h"]):
+            return "a contact person is named in a station's hours"
         if s["t"] == "a" and ("n" in s or "h" in s):
             return "a by-appointment station has a name or hours"
         if s["t"] == "a" and any(round(s[k], CWD_APPT_DP) != s[k] for k in ("x", "y")):
@@ -2575,15 +2619,22 @@ def cwd_bad(e):
 
 
 def cwd_today():
-    return dt.date.today()
+    """The run's date in Wisconsin (America/Chicago), not the runner's UTC date (IN2c: a run after 6 PM CST would
+    otherwise stamp tomorrow's as-of date). Without tz data: UTC-6 (CST), at most an hour off in summer."""
+    try:
+        from zoneinfo import ZoneInfo
+        return dt.datetime.now(ZoneInfo("America/Chicago")).date()
+    except Exception:
+        return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).date()
 
 
 def cwd_fresh(e, today):
-    """Pure: a usable, at most CWD_MAX_AGE_DAYS old "cwd" entry (as-of not in the future)?"""
+    """Pure: a usable, at most CWD_MAX_AGE_DAYS old "cwd" entry (as-of at most a day in the future: lists stamped with
+    the runner's UTC date before IN2c can be a day ahead of Chicago; the page allows -1 too)?"""
     if cwd_bad(e):
         return False
     age = (today - dt.date.fromisoformat(e["asof"])).days
-    return 0 <= age <= CWD_MAX_AGE_DAYS
+    return -1 <= age <= CWD_MAX_AGE_DAYS
 
 
 # S79 (SecOps 2026-12-05): the CWD read has its own bounded fetch path (never get()'s 5 tries x 120 s): CWD_TRIES tries

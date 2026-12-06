@@ -1457,9 +1457,10 @@ def check_an2():
           and "if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK," in mp_src
           and "c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;" in mp_src
           and "{const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}" in mp_src
+          and "else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}" in mp_src
           and "function help(k){const [title,steps,nt]=HELP[k],d=$('help');countEv('help-'+k," in _tp_src,
           "AN2: layer keys from LAYERS, land kinds from LAND_KINDS (not for My location), county FIPS from the manifest once per "
-          "load (never My location's county), help keys from HELP")
+          "load (never My location's county, never the county the map opens on, saved view or first visit; QA AN2), help keys from HELP")
     for _p, _w in list(AN_EVENTS.items()) + [(k, v[2]) for k, v in AN_FAMILIES.items()]:
         check(_w in _pv, f"AN2: privacy.html must list the {_p} count ({_w!r})")
     check("never the parcel" in _pv and "We never send a parcel or its owner, an exact spot on a map, your location, a town you searched for, or anything you typed." in _pv,
@@ -11294,6 +11295,32 @@ def check_in2():
         sta = map_data.cwd_station(P(HOURS_DESC=t), pt(), frozenset(), {})
         check(map_data.cwd_left(t) and (sta or {}).get("h") in (map_data.CWD_WITHHELD, map_data.CWD_CONTACT),
               f"IN2: {t!r} is withheld (fail closed): {(sta or {}).get('h')!r}")
+    # IN2c: hours that name a contact person are withheld (fail closed, the same path as a phone number or email);
+    # ordinary "call ahead" hours stay; the guard refuses a list that still has one.
+    for t in ("Text/call Jim", "Text / Call JIM", "contact Sue", "Contact: Sue Smith", "ask for Bob", "Ask for Bob at the desk",
+              "Open 24/7. Call Jim's cell", "CALL JIM FOR HOURS", "reach Tom", "Phone Al after 5", "Call 715-555-0142 (Jim)",
+              "Text 715.555.0142 - Jim", "Call (Jim)", 'Call "Jim"', "call; Jim", "Call \u00c9mile", "Call (Jim) 715-555-0142"):
+        sta = map_data.cwd_station(P(HOURS_DESC=t), pt(), frozenset(), {})
+        check(map_data.cwd_person(t) and (sta or {}).get("h") == map_data.CWD_WITHHELD,
+              f"IN2c: {t!r} names a contact person and is withheld: {(sta or {}).get('h')!r}")
+    for t in ("Call ahead", "Mon-Fri 8-5, call ahead", "Call (contact: see DNR list) for hours.", "Contact the station first",
+              "Text or call (contact: see DNR list)", "Recall: open daily", "24/7", "Call Mon-Fri 8-4", "Call M-F",
+              "Call between 8 and 5", "Call upon arrival", "Contact county office", "Call 608-555-0142 for hours"):
+        check(not map_data.cwd_person(t), f"IN2c: {t!r} is not a contact person")
+    check(map_data.cwd_bad({"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "Text/call Jim"}]})
+          == "a contact person is named in a station's hours", "IN2c: cwd_bad refuses hours that name a contact person")
+    # IN2c: city names in title case when the DNR sends them all in capitals; the as-of date is Wisconsin's.
+    for raw, want in (("ST. CROIX FALLS", "St. Croix Falls"), ("MCFARLAND", "McFarland"), ("LAC DU FLAMBEAU", "Lac du Flambeau"),
+                      ("FOND DU LAC", "Fond du Lac"), ("eau claire", "Eau Claire"), ("De Pere", "De Pere"),
+                      ("LAND O'LAKES", "Land O'Lakes"), ("ST.CROIX FALLS", "St.Croix Falls")):
+        sta = map_data.cwd_station(P(STATION_CITY=raw), pt(), frozenset(), {})
+        check((sta or {}).get("c") == want, f"IN2c: city {raw!r} reads {want!r}: {(sta or {}).get('c')!r}")
+    check(map_data.cwd_fresh(old((dt.date.today() + dt.timedelta(days=1)).isoformat()), dt.date.today())
+          and not map_data.cwd_fresh(old((dt.date.today() + dt.timedelta(days=2)).isoformat()), dt.date.today()),
+          "IN2c: a kept list stamped a day ahead (the old UTC as-of) is still fresh; two days ahead is not")
+    _ct = inspect.getsource(map_data.cwd_today)
+    check('ZoneInfo("America/Chicago")' in _ct and "date.today()" not in _ct,
+          "IN2c: the CWD as-of date is the run's date in America/Chicago, not the runner's UTC date")
     # (c) behavioural: guard() on a manifest with a clean / a leaking list.
     def man_dir(cwd):
         d = Path(_tf.mkdtemp())
@@ -11388,6 +11415,19 @@ def check_in2():
           and "LAYERS.filter(l=>l.key!=='cwd'||CWD)" in mp_src,
           "IN2: the CWD card's as-of line and DNR links, no 'official' / 'open now', nothing sent from the CWD code; "
           "the toggle only with a list")
+    # IN2c: "Show it on the map" attaches its moveend handler before easeTo (Reduce Motion jumps and fires moveend inside
+    # easeTo); the CWD toggle redraws an open panel's CWD section; at night the sampling dots read apart from MFL dots.
+    _sh = re.search(r"if\(cq&&map\)\{(.*?)\}\n", mp_src, re.S)
+    check(bool(_sh) and "countEv('cwd-show'" in _sh.group(1) and "if(map.isMoving())map.once('moveend',go);else go()" in _sh.group(1)
+          and _sh.group(1).index("map.easeTo(") < _sh.group(1).index("map.isMoving()")
+          and '<div id="cwdbox">`+cwdHtml(lat,lng)+\'</div>\'' in mp_src
+          and "if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);" in mp_src,
+          "IN2c: Show it on the map shows at once when easeTo jumped (Reduce Motion), else on its own moveend; the CWD toggle redraws an open panel")
+    if _co:
+        _nc = dict(re.findall(r"(\w+):'(#[0-9a-fA-F]{6})'", _co.group(2)))
+        _d = lambda a, b: sum(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (1, 3, 5))
+        check("cwd" in _nc and "mfl" in _nc and _d(_nc["cwd"], _nc["mfl"]) >= 150,
+              f"IN2c: at night the CWD dot color ({_nc.get('cwd')}) is clearly apart from the MFL dots ({_nc.get('mfl')})")
     if not node:
         return
     js = ("const off=new Set();let map=null,MAN=null,toggles=0;const drawToggles=()=>{toggles++};const ev={};"

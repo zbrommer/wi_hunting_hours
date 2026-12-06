@@ -307,9 +307,10 @@ const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
   text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff7a5c'}};
+  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
+// Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
@@ -542,7 +543,7 @@ function show(lat,lng,why){
     `<p>Today's shooting hours here:</p>${rows}`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div>`+cwdHtml(lat,lng);
+    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
@@ -1181,7 +1182,10 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
-  if(cq&&map){countEv('cwd-show','CWD show on map');map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});map.once('moveend',()=>show(cq.y,cq.x,'CWD station'))}
+  // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
+  // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
+  if(cq&&map){countEv('cwd-show','CWD show on map');const go=()=>show(cq.y,cq.x,'CWD station');map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+    if(map.isMoving())map.once('moveend',go);else go()}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
@@ -1210,6 +1214,8 @@ $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   b.setAttribute('aria-pressed',!off.has(k));
   if(map)for(const id of l.ids)if(map.getLayer(id))map.setLayoutProperty(id,'visibility',off.has(k)?'none':'visible');
   if(map&&k==='mfl'&&map.getLayer('parcel-line'))map.setPaintProperty('parcel-line','line-opacity',parcelOp());
+  // IN2c: the CWD toggle redraws an open panel's CWD section (no count: cwdHtml itself sends nothing).
+  if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);
   zoomHint();
   countEv('map-layer-'+l.key,'Map layer: '+l.label)});
 function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}
@@ -1258,6 +1264,9 @@ async function start(){
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
   // AN2: the opening view's county is never counted on this load (the saved view can be where My location left the map).
   if(view){const n=countyAt(view[1],view[0]),c=n&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
+  // QA AN2 (2026-12-06): with no saved view the map opens on the first county's outline; that county (and the county at
+  // its outline's center) is never counted either, so zooming in place on a first visit sends nothing.
+  else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}
   // No range requests here (or offline): whole files, like the first land map. The county in view is downloaded if none is saved.
   if(!RANGE&&!PACKS.size){if(!MAN.fresh){say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;return}
     const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
