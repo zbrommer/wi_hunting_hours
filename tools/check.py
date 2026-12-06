@@ -3022,17 +3022,22 @@ check(len(_groom) == len(_grid) and sum(a != b for a, b in zip(_groom, _gwant)) 
 # Coverage: a portrait phone view (390 x 700 px) wholly inside a big public block's deep part always holds a label (a grid
 # point the page draws there, or a pole), the owner's complaint: at every half-step zoom the page uses (refreshLabels passes
 # floor(z * 2) / 2 to lblGrid = floor(14.5 - that), clamped 0..2) and just under the next step (the smallest view with
-# that level), in Jackson (44.3 N) and Vilas / Iron (46.5 N).
+# that level), in Jackson (44.3 N) and Vilas / Iron (46.5 N). OL1: from OWNZ (13, where the layer draws) only points the
+# page's room rule keeps (2 d in px at the half-step zoom >= 64; d from grid_room / the pole's radius, as the build writes).
 _lblg = lambda zh: max(0, min(map_data.PUB_GRID_LEVELS, math.floor(14.5 - zh)))
+_fits = lambda d, y, zh: zh < 13 or 2 * d * 2 ** zh / (78271.517 * math.cos(math.radians(y))) >= (28 if zh >= 16 else 64)
 _miss = []
 for _lat in (44.3, 46.5):
     _ckx = 111320 * math.cos(math.radians(_lat + 4000 / _ky / 2))
     _cb = [[[-90.80, _lat], [-90.80 + 10000 / _ckx, _lat], [-90.80 + 10000 / _ckx, _lat + 8000 / _ky], [-90.80, _lat + 8000 / _ky],
             [-90.80, _lat]]]
-    _cpole = [s[1] for s in map_data.group_spots([[_cb]])]
+    _cspots = map_data.group_spots([[_cb]])
+    _cpole = [s[1] for s in _cspots]
     _cgrid = map_data.public_grid([[_cb]], _cpole)
+    _croom = map_data.grid_room([[_cb]], [p for p, _ in _cgrid])
     for _zh in (12.5, 13, 13.5, 14, 14.5, 15):
-        _pts_z = [(p[0] * _ckx, p[1] * _ky) for p, g in _cgrid if g >= _lblg(_zh)] + [(a * _ckx, b * _ky) for a, b in _cpole]
+        _pts_z = ([(p[0] * _ckx, p[1] * _ky) for (p, g), d in zip(_cgrid, _croom) if g >= _lblg(_zh) and _fits(d, p[1], _zh)]
+                  + [(a * _ckx, b * _ky) for _, (a, b), r in _cspots if _fits(map_data.room_m(r), b, _zh)])
         for _z in ((_zh, _zh + .49) if _zh < 15 else (15,)):   # above z15 the 500 m lattice can miss (documented)
             _mpp = 40075016 * math.cos(math.radians(_lat)) / (512 * 2 ** _z)
             _w, _h = 390 * _mpp, 700 * _mpp
@@ -3293,6 +3298,11 @@ except (OSError, *map_data.PUB_GRID_ERRORS) as _e:
     _wraise = type(_e).__name__
 check(_wraise == "ValueError", f"map_data.water_index (PL2w): a file that isn't PMTiles raises a ValueError: {_wraise}")
 if _W is not None:
+    # OL1: a grid point's room is also capped by basemap water (a lake inside the tax parcel isn't a hole): 1000 m east
+    # of the lake's center is ~1000 m from the block's edge but ~300 m from the shore; on the lake it's 0.
+    _wr = [[_wpole[0] + 1000 / _wkx, _wpole[1]], [_wpole[0] + 300 / _wkx, _wpole[1]]]
+    _wrr, _wrd = map_data.grid_room([[_wblk]], _wr), map_data.grid_room([[_wblk]], _wr, _W)
+    check(_wrr[0] >= 800 and _wrd == [280, 0], f"map_data.grid_room: room capped by basemap water (OL1): {_wrr} {_wrd}")
     # The pole: off the water (on the island it would have 80 m; the shore beats it), still inside the block.
     _wsp = map_data.group_spots([[_wblk]])
     _wdry = map_data.dry_spots([[_wblk]], _wsp, _W)
