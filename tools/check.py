@@ -1409,7 +1409,7 @@ def check_an2():
         "spot-open": "opening the spot panel or the alerts panel", "alerts-open": "opening the spot panel or the alerts panel",
         "notify-on": "turning on alerts", "notify-lead": "setting the early warning", "day-change": "looking at another day",
         "share": "sharing a spot (not which one)", "night-mode": "turning on night mode or keep-screen-on", "screen-on": "turning on night mode or keep-screen-on",
-        "install-prompt": "installing the website from our install prompt", "add-home": "tapping the Add to Home Screen button",
+        "install-prompt": "installing the website from our install prompt", "add-home": "tapping the Add to Home Screen button or the install banner’s button",
         "promo-close": "closing the install banner", "map-tap": "tapping, zooming or using a spot on the small map (not where)",
         "map-zoom": "tapping, zooming or using a spot on the small map (not where)", "map-use": "tapping, zooming or using a spot on the small map (not where)",
         "map-open": "opening the land map", "map-locate": "“My location” (not where you are)", "map-crosshair": "tapping “Check a spot,”",
@@ -1464,11 +1464,21 @@ def check_an2():
         check(_w in _pv, f"AN2: privacy.html must list the {_p} count ({_w!r})")
     check("never the parcel" in _pv and "We never send a parcel or its owner, an exact spot on a map, your location, a town you searched for, or anything you typed." in _pv,
           "AN2: privacy.html says what the counts never carry")
+    # No-build usage route (owner, Dec 5): county use comes only from map-county-<fips>; CloudFront reports are not read.
+    check("we don’t copy or use Amazon’s built-in traffic reports" in _pv and "We don’t keep or read those requests." in _pv
+          and not re.search(r"private summary|Popular objects|daily totals of how many times", _pv),
+          "AN2: privacy.html says Amazon's traffic reports are not copied or used (county use only from the GoatCounter count)")
     # No countEv in app-only code: functions that start with if(!NATIVE)return, and if(NATIVE) lines.
     for m in re.finditer(r"function \w+\([^)]*\)\{\s*if\(!NATIVE\)return;", _tp_src):
         _end = _tp_src.find("\n}", m.end())
         check("countEv(" not in _tp_src[m.end():_end], f"AN2: countEv inside app-only code ({m.group(0)[:40]})")
     check(not any("countEv(" in l and re.search(r"if\(NATIVE\)", l) for l in _tp_src.splitlines()), "AN2: countEv on an if(NATIVE) line")
+    for m in re.finditer(r"if\(NATIVE\)\{", _tp_src):  # and none inside an if(NATIVE){...} block (to its matching brace)
+        d, j = 1, m.end()
+        while d and j < len(_tp_src):
+            d += {"{": 1, "}": -1}.get(_tp_src[j], 0)
+            j += 1
+        check("countEv(" not in _tp_src[m.end():j], f"AN2: countEv inside an if(NATIVE){{...}} block at {_tp_src[:m.start()].count(chr(10)) + 1}")
     _appsrc = "".join(p.read_text(encoding="utf-8", errors="ignore") for p in (ROOT / "app").rglob("*") if p.is_file() and p.suffix in (".swift", ".js", ".ts", ".json"))
     check("countEv" not in _appsrc and "goatcounter" not in _appsrc.lower(), "AN2: no counts in the app/ sources")
     # (d) GoatCounter keeps its defaults (time and device are recorded by GoatCounter itself): no settings attribute or option.
@@ -9477,7 +9487,7 @@ def check_na5():
           and "and for a map area you save for offline use (we send that area’s map square)" in pv
           and "Amazon’s firewall in front of the site also counts requests per IP address over a few minutes so it can "
               "block floods; we don’t turn on its logs." in pv
-          and "blocks request floods (AWS WAF). We don’t turn on request or firewall logs, so we never see IP addresses." in pv,
+          and "blocks request floods (AWS WAF). We don’t turn on request or firewall logs, so we never see IP addresses, and we don’t copy or use Amazon’s built-in traffic reports." in pv,
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
