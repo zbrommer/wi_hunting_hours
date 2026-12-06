@@ -20,13 +20,13 @@ on:
       what:
         description: "dem | naip = build + publish that layer; off = delete index.json (the map shows only Map)"
         type: choice
-        options: [dem, naip, off]
-        default: dem
+        options: ["dem", "naip", "off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
+        default: "dem"
         required: true
       area:
         description: "test, pilot, north, all, or a list (a-z, 0-9, ',', '/', '-'; max 64)"
         type: string
-        default: test
+        default: "test"
         required: true
 
 permissions:

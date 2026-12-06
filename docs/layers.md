@@ -10,7 +10,7 @@ LY1 is the skeleton: the workflow, the publish / off tool, the index contract an
 
 ## Workflow `layers.yml` ("Map layers")
 
-- Trigger: `workflow_dispatch` only (no push, schedule or call). Inputs `what` (`dem` | `naip` | `off`) and `area` (`test`, `pilot`, `north`, `all` or a list; `a-z 0-9 , / -`, max 64; checked by `layers_s3.py`). Inputs reach scripts only through `env:` (`WHAT`, `AREA`).
+- Trigger: `workflow_dispatch` only (no push, schedule or call). Inputs `what` (`dem` | `naip` | `off`, written quoted: a bare `off` is the YAML 1.1 boolean false, and GitHub then refused `-f what=off` with HTTP 422; `check_dispatch_quotes`) and `area` (`test`, `pilot`, `north`, `all` or a list; `a-z 0-9 , / -`, max 64; checked by `layers_s3.py`). Inputs reach scripts only through `env:` (`WHAT`, `AREA`).
 - Pins in the workflow `env:`: `DEM_SET` (LY3: 3DEP product ids + publication dates), `NAIP_SET` (LY5: sha256 of the sorted STAC item ids), `GDAL_IMAGE` (LY3: by digest), `PMTILES_VERSION` / `PMTILES_SHA256` (same as map-data). An empty set pin means "not pinned yet" and the build makes a stub; a non-empty one makes the LY1 build stop (the real build isn't there yet).
 - Concurrency: group `layers` for `dem` / `naip` (never shared with `pages.yml` or `site.yml`; nothing else waits for this workflow), and `layers-off` for `what=off`, so a later dem / naip dispatch can never replace a pending off (GitHub keeps one pending run per group). **Confirm every off run**: `gh run watch <id> --exit-status` must be green; if a publish finished after it (they can overlap), run off again.
 - Job `build` (`if: what != off`, 15 min, `contents: read`, no secrets, no AWS): `layers_s3.py --build` into `$RUNNER_TEMP/layer`, uploaded as artifact `layer` (public data, 1 day).

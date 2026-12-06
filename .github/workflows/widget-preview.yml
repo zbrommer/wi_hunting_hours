@@ -12,11 +12,11 @@ on:
       runner:
         description: Mac runner (Intel fallback when Apple-silicon Macs aren't picked up; macos-26 arm64 never got one)
         type: choice
-        default: macos-latest
+        default: "macos-latest"
         options:
-          - macos-latest
-          - macos-26-intel
-          - macos-15-intel
+          - "macos-latest"
+          - "macos-26-intel"
+          - "macos-15-intel"
 
 permissions:
   contents: read
