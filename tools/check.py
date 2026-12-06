@@ -11503,6 +11503,9 @@ def check_w1w2():
           and "countEv('here-row','Here row')" in tp,
           "W2/W1/W5: the Here / land map strip (returning visitors, panel closed), one locate() with a 60 s fix, the panel "
           "opening only near a line, the zone-line warning at max(4.7 km, accuracy), and the here-row / map-link-row counts")
+    _pvw = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
+          "W1/W2: privacy.html says Here / Use my location are never sent or saved and how the # link to the land map works (privacy review 2026-12-06, exact wording)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;" in _st and "\nlet HASHV;\n" in mp_src
