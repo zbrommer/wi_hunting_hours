@@ -515,10 +515,12 @@ function style(){
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
       // off), below the town names. Text only through a text field (no HTML). OL1 (owner Dec 6, onX-like): one readable size
       // by zoom, a step bigger with room (lblSize), wrapped narrow (7 em, <= 3 lines with lblText), more padding zoomed out;
-      // placed by k (owner names, then public poles, then grid points; biggest room first within each, ownLabels).
+      // placed by k (owner names, then public poles, then grid points; biggest room first within each, a strip lot's floor
+      // point first from z16, ownLabels); a label with room to spare (a = 1) may move above or below its point (OL1b).
       ...(OWN?[{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':7,'text-line-height':1.1,
-        'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,17,4],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-halo-width':2}}]:[]),
+        'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,17,4],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
+        'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
 }
@@ -845,18 +847,29 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // OL1 (owner Dec 6: labels should scale like onX; UI/UX 2026-12-06): every ownpt point carries d, the shape's inscribed
 // radius at the point in metres (the build's label_spot; a lower bound on the public label grid). A label shows only
 // where it has room on screen: 2 d in screen px (lblRoom, at the half-step zoom refreshLabels passes and the point's
-// latitude) >= LBLFIT (64 px; from z16 LBLFIT16, 28 px), so labels don't sit across property lines and zoomed out only
+// latitude) >= lblFit(z) (60 px at z13 to 64 at z15; from z16 the text width, OL1b), so labels don't sit across property lines and zoomed out only
 // the big blocks carry a name. A group's floor point (b = 1, its deepest pole, which MB-L1 always labels) skips the room
 // test from z16, so an owner whose only shape is a 5 m strip still gets its one label (still sorted by d). A point without a numeric d (an own file built before OL1: the deploy before the next Map
 // data run, a restored last-good county, an offline save) keeps the pre-OL1 rules: always eligible, after every point
 // with d in its cell and in the sort, at the base size (m 0). d is no privacy gate (names are gated by nameOf / pubLabel).
-const LBLM=.25,LBLC=[48,20],LBLFIT=64,LBLFIT16=28,LBLBIG=140;
+// OL1b (QA 2026-12-06): z13 showed 1 owner label on a phone, so the room needed rises from LBLFIT13 (60 px) at z13 to
+// LBLFIT (64 px) at z15 (lblFit). Not lower: at 44.86 N a 40-acre lot is ~59 px across at z13 and most names need ~80 px,
+// so 48 px let in every 40 (16 labels, 10 wider than their lot, measured on the live data). From z16 a label needs the
+// room its text takes (lblW: LBLEM em per character at the zoom's base size, capped at the 7 em wrap; at least
+// LBLFIT16), so a long name doesn't spill out of a small lot; a floor point (b = 1) still skips the room test there.
+const LBLM=.25,LBLC=[48,20],LBLFIT=64,LBLFIT13=60,LBLFIT16=28,LBLBIG=140,LBLMIN=15,LBLEM=.62;
+const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);
 // Room in screen px of a point with inscribed radius d metres at latitude y and zoom z (512 px tiles, like MapLibre's).
 const lblRoom=(d,y,z)=>2*d*2**z/(78271.517*Math.cos(y*Math.PI/180));
 // OL1 label size: 11.5 / 12.5 / 14 px at z13 / 15 / 17, one step bigger where the shape has >= LBLBIG px of room at that
 // zoom (m = the room at z0, so m * 2^z is the room at z), never over 16 px. Data-driven inside the zoom interpolate.
 const LBLSZ=[[13,11.5,12.5],[14,12,13],[15,12.5,13.5],[16,13,15],[17,14,16]];
 const lblSize=()=>['interpolate',['linear'],['zoom'],...LBLSZ.flatMap(([z,a,b])=>[z,['case',['>=',['get','m'],LBLBIG/2**z],b,a]])];
+// The size lblSize gives at zoom z (big: the room step), linear between the stops like the style.
+const lblPx=(z,big)=>{const S=LBLSZ,i=big?2:1;if(z<=S[0][0])return S[0][i];for(let j=1;j<S.length;j++)if(z<=S[j][0]){const a=S[j-1],b=S[j];
+  return a[i]+(b[i]-a[i])*(z-a[0])/(b[0]-a[0])}return S[S.length-1][i]};
+// Estimated label width in px (t: the label text, s: its size): LBLEM em per character, capped at the 7 em wrap.
+const lblW=(t,s)=>Math.min(t.length*LBLEM,7)*s;
 // OL1 label text, at most ~3 lines: several owners joined past 26 characters read as the first owner + " +N"; one name
 // is cut at 32 characters with an ellipsis. Only the map label: the tap panel keeps the full text (ownerOf).
 const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice(0,31)+'…':s}),j=a.join(' & ');
@@ -874,9 +887,11 @@ function ownTile(e){const z=map.getZoom(),t=e&&e.sourceId==='own'&&e.tile&&e.til
 // box: [w, s, e, n]; z: the grid's zoom. With z, one label per lblCell, only from cells wholly inside box; without, every point.
 const LBLD=2e-4;
 // Placement order (PL2 review): r = 0 owner names, 1 public pole labels, 2 public grid labels; own-label's symbol-sort-key
-// k = r * 10000 + 9999 - min(d, 9999) places lower r first and, within one r, the most room first (OL1: a 160-acre farm
+// k = r * 10000 + 9999 - min(d, 9899) places lower r first and, within one r, the most room first (OL1: a 160-acre farm
 // beats the 1-acre homestead next door); the features are sorted the same way, so a public label never hides the owner
-// label next door.
+// label next door. OL1b: from z16 a floor point under LBLMIN m (a strip lot's only label) skips the map cell and gets
+// k = r * 10000 + d, first within its r (symbol-sort-key can't vary with zoom; k is rebuilt per half-step zoom). a = 1:
+// the label fits shifted above or below its point inside the inscribed circle, so own-label may move it there.
 // Public land label grid (PL2): besides its pole label a big public shape has points on a lattice fixed to the map
 // (~500 m; g = 0..2: also on the 1 / 2 km lattice, public_grid in map_data.py). Only g >= lblGrid(z) are drawn (z = the
 // half-step zoom refreshLabels passes), so they stay ~145-290 px apart from z12.5 up (a 390 px wide phone always has a
@@ -884,17 +899,20 @@ const LBLD=2e-4;
 // jump while panning. Without a zoom, all.
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
 function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map();if(!look&&!pub)return {type:'FeatureCollection',features:out};
-  const add=(n,x,y,r,d)=>out.push({type:'Feature',properties:{t:lblText(n),r,k:r*1e4+9999-Math.min(Math.max(d,0),9999),m:d<0?0:lblRoom(d,y,0)},geometry:{type:'Point',coordinates:[x,y]}});
+  const add=(n,x,y,r,d,f)=>{const t=lblText(n),u=d<0||z==null?0:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=Math.min(3,Math.ceil(t.length*LBLEM/7))*1.1*s;
+    out.push({type:'Feature',properties:{t,r,k:r*1e4+(f?d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:u*u/4>=lblW(t,s)**2/4+h*h?1:0},geometry:{type:'Point',coordinates:[x,y]}})};
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
     let c=null;if(g0){c=lblCell(x,y,z);if(c[0]<=g0[0]||c[0]>=g1[0]||c[1]<=g0[1]||c[1]>=g1[1])continue}
     else if(box&&!(x>=box[0]&&x<=box[2]&&y>=box[1]&&y<=box[3]))continue;
     if(q.g!=null&&!(q.g>=lblGrid(z)))continue;
-    const d=typeof q.d==='number'&&q.d>=0&&q.d<=1e4?Math.round(q.d):-1;if(d>=0&&z!=null&&!(q.b===1&&z>=16)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;
+    const d=typeof q.d==='number'&&q.d>=0&&q.d<=1e4?Math.round(q.d):-1,fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;
     const s=seen.get(p);if(s&&s.some(q=>Math.abs(q[0]-x)<LBLD&&Math.abs(q[1]-y)<LBLD))continue;
-    const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
-    const r=q.p?0:q.g!=null?2:1;if(!c){add(n,x,y,r,d);continue}
+    const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;
+    if(d>=0&&z>=16&&!fl&&lblRoom(d,y,z)<lblW(lblText(n),lblPx(z)))continue;
+    if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
+    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp);continue}
     const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})}
   for(const o of win.values())add(o.n,o.x,o.y,o.r,o.d);
   out.sort((a,b)=>a.properties.k-b.properties.k);return {type:'FeatureCollection',features:out}}
