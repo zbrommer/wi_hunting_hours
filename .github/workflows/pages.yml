@@ -472,8 +472,17 @@ jobs:
           # IN2: the CWD station layer never blocks the map; a list that couldn't be refreshed (and no copy <= 7 days old),
           # or an unexpected error in its build, keeps this issue open.
           case "$CWD" in
-            none-failed) names="$names CWD stations: the DNR station list couldn't be read or failed its privacy checks, and there was no list from the last 7 days, so the land map has no CWD station layer (see the assemble log, counts only)." ;;
-            none-error|kept-error) names="$names CWD stations: unexpected error building the station list (see the assemble log); the land map $([ "$CWD" = kept-error ] && echo 'keeps the last good list (7 days at most)' || echo 'has no CWD station layer')." ;;
+            fresh|kept|none-offseason|skipped) ;;
+            kept-stale) names="$names CWD stations: the DNR station list couldn't be read, and the list the map keeps is 5+ days old: it disappears from the map at 7 days unless a run reads the DNR again (re-run, see the assemble log)." ;;
+            fresh-drops) names="$names CWD stations: over 10% of the DNR's stations had an unknown type or registration code and were left off the map (the DNR may have changed its codes; Engineering updates CWD_TYPES / CWD_REG)." ;;
+            none-failed) names="$names CWD stations: the DNR station list couldn't be read (or the hide list is set and only a fresh read may be published), and there was no usable list from the last 7 days, so the land map has no CWD station layer (see the assemble log, counts only)." ;;
+            none-error) names="$names CWD stations: error building the station list (a time / size bound, our privacy rules refusing it, or a bug; see the assemble log); the land map has no CWD station layer." ;;
+            kept-error) names="$names CWD stations: error building the station list (a time / size bound, our privacy rules refusing it, or a bug; see the assemble log); the land map keeps the last good list (7 days at most)." ;;
+            "") case "$STATUS" in
+                  error|none|"") ;;   # map_data.py crashed or published nothing: no CWD status is expected
+                  *) names="$names CWD stations: no cwd_status from the assemble step although map data was built; the CWD layer's state is unknown (see the assemble log)." ;;
+                esac ;;
+            *) names="$names CWD stations: unknown cwd_status '$CWD' (treat as failed; see the assemble log)." ;;
           esac
           case "$IDSGATE" in
             failed) names="$names LIVE IDS GATE FAILED (S46): the live map manifest lists an ids file that isn't an all-parcels index, a county serving owner names without one, or counties that don't match the build list (see the assemble log, step Live manifest ids gate, counts only). The removals service's index may be wrong or missing for some counties: Engineering and SecOps check before the next names change." ;;
