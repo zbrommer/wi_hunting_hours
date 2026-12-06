@@ -9423,13 +9423,24 @@ def check_s92c():
         st6, lg6, _ = thin_run(_s([]), names=("053",))
         if any(x.startswith("names_thin=") for x in st6) or "::warning::names health" in lg6:
             bad.append("names health counted a county outside NAMES_COUNTIES")
-        map_data.NAMES_THIN_ACK = frozenset({"081"})   # accepted as thin by map-data: warned, not counted
+        # M3: accepted as thin with its own floor: warned, not counted while at or above it; counted below it.
+        for floor, counted in ((0.4, False), (0.6, True)):
+            map_data.NAMES_THIN_ACK = {"081": floor}
+            try:
+                st7, lg7, _ = thin_run(_s([]))
+            finally:
+                map_data.NAMES_THIN_ACK = {}
+            if ("names_thin=1" in st7) != counted or "::warning::names health" not in lg7 \
+                    or ("(accepted as thin, NAMES_THIN_ACK: 081)" in lg7) == counted:
+                bad.append(f"NAMES_THIN_ACK floor {floor}: counted should be {counted}: {st7}")
+        # M3: an acknowledgement never hides a roll with no names, whatever its floor.
+        map_data.NAMES_THIN_ACK = {"081": 0.0}
         try:
-            st7, lg7, _ = thin_run(_s([]))
+            if map_data.thin_acked({"named": 0, "ids": 9}, 0, "081") or not map_data.thin_acked({"named": 1, "ids": 9}, 0, "081") \
+                    or map_data.thin_acked({"named": 1, "ids": 9}, 0, "053"):
+                bad.append("thin_acked hides a roll with no names, or acks a county outside NAMES_THIN_ACK")
         finally:
-            map_data.NAMES_THIN_ACK = frozenset()
-        if any(x.startswith("names_thin=") for x in st7) or "(accepted as thin, NAMES_THIN_ACK: 081)" not in lg7:
-            bad.append("an acknowledged thin county still counts in names_thin, or isn't warned")
+            map_data.NAMES_THIN_ACK = {}
         st5, lg5, _ = thin_run(_s([]), dry=True)
         if "names dry run: thin raw roll (no owner name, or names on under 55% of parcel IDs, public roll only): Monroe" not in lg5:
             bad.append("the names dry run doesn't print the thin-roll line (county-rollout Gate 4)")
@@ -9437,6 +9448,16 @@ def check_s92c():
 
     _tb = thin_bad()
     check(not _tb, f"S92c: names health (removal-free, raw roll): {_tb}")
+    _ta = inspect.getsource(map_data.thin_acked)
+    _saved_ta = map_data.thin_acked
+    _ta_ret = 'return fips in NAMES_THIN_ACK and b["named"] > 0 and not names_thin(b, nocode, NAMES_THIN_ACK[fips])'
+    exec(_ta.replace(_ta_ret, "return fips in NAMES_THIN_ACK"), vars(map_data))   # an ack hides anything
+    try:
+        _mv = thin_bad()
+    finally:
+        map_data.thin_acked = _saved_ta
+    check(_ta.count(_ta_ret) == 1 and bool(_mv),
+          f"S92c M3: the mutant whose acknowledgement hides a roll with no names must fail the tests: {_mv}")
     _fin = inspect.getsource(map_data.finish)
 
     def fin_mutant(old, new, run):
@@ -9449,9 +9470,10 @@ def check_s92c():
         finally:
             map_data.finish = saved
     for old, new, why in (('            emit_var("names_thin", len(tn) - len(ack))', "            pass", "no names_thin output"),
-                          ("ack = [f for f in tn if f in NAMES_THIN_ACK]", "ack = list(tn)", "every thin county acknowledged"),
+                          ('acked.get(c["fips"])]', 'c["fips"] in NAMES_THIN_ACK]', "acked by FIPS, whatever the floor"),
                           ("if names_live and c[\"fips\"] in names_fips", "if names_live", "every built county counted"),
-                          ("if not r.get(\"failed\") and r.get(\"thin\")", "if r.get(\"thin\") or r[\"cfg\"][\"fips\"] == \"053\"",
+                          ('thin = [r["cfg"] for r in results if not r.get("failed") and r.get("thin")]',
+                           'thin = [r["cfg"] for r in results if r.get("thin") or r["cfg"]["fips"] == "053"]',
                            "a county flagged regardless of its roll")):
         _mv = fin_mutant(old, new, thin_bad)
         check(_mv != "drift" and bool(_mv), f"S92c: the names health mutant ({why}) must fail the tests: {_mv}")
@@ -9524,24 +9546,38 @@ def check_s92c():
     _vn = re.findall(r'raise Fail\("(names check: [^"]+)"\)', inspect.getsource(map_data.verify_names))
     _codes, _gen = map_data.NAMES_ERR_CODES, set(map_data.NAMES_ERR_GENERIC)
     check(len(_vn) >= 11 and all((m in _codes) != (m in _gen) for m in _vn) and set(_codes) | _gen == set(_vn)
-          and set(_codes.values()) == {"address-field", "json", "canonical", "named-set", "entry-shape", "unnormalized",
+          and set(_codes.values()) == {"address-field", "json", "canonical", "unknown-id", "entry-shape", "unnormalized",
                                        "row-mismatch"}
-          # A code never points at a removal: every message a removal can trip shares "named-set", which also holds a
-          # removal-free one, and every other code's messages don't involve the list.
-          and all(c == "named-set" for m, c in _codes.items() if re.search(r"remov|decoy|list|hidden", m))
-          and any(c == "named-set" and not re.search(r"remov|decoy|list|hidden", m) for m, c in _codes.items())
-          and all(not re.search(r"remov|decoy|hidden", m) for m in _gen if "removal list" not in m)
           and all(map_data.names_err_said(m) == f"the names checks failed (reason: {c})" for m, c in _codes.items())
           and all(map_data.names_err_said(m) == "the names checks failed" for m in [*_gen, "ownership lines: x", None, "", "new"]),
           f"S92c: names-check reason codes: every verify_names message is coded (removal-free) or generic: {_vn}")
 
+    def s95_bad():
+        """S95: every verify_names message that names removals, decoys or hidden parcels prints only the plain words (a
+        code of its own, or one shared with a check that can't fail in practice, would place a removal in the county)."""
+        src = inspect.getsource(map_data.verify_names)
+        msgs = re.findall(r'raise Fail\("(names check: [^"]+)"\)', src)
+        return [m for m in msgs if re.search(r"remov|decoy|hidden", m, re.I)
+                and map_data.names_err_said(m) != "the names checks failed"]
+    _s95 = s95_bad()
+    check(not _s95 and len([m for m in _vn if re.search(r"remov|decoy|hidden", m, re.I)]) >= 4,
+          f"S95: names-check messages about removals / decoys / hidden parcels print only the plain words: {_s95}")
+    _saved_codes = dict(map_data.NAMES_ERR_CODES)
+    map_data.NAMES_ERR_CODES["names check: a removed (or decoy) parcel still has a name"] = "unknown-id"
+    try:
+        _mv = s95_bad()
+    finally:
+        map_data.NAMES_ERR_CODES.clear()
+        map_data.NAMES_ERR_CODES.update(_saved_codes)
+    check(bool(_mv), "S95: the mutant that gives the removed-parcel check a shared code must fail the rule")
+
     def code_bad():
         """verify_names failing in the county jobs: a coded message prints its code next to the county (a removal one
-        only the shared "named-set"), an uncoded one only the plain words; never verify_names' own words."""
+        never: S95), an uncoded one only the plain words; never verify_names' own words."""
         bad, saved = [], map_data.verify_names
         for msg, want in (("names check: not valid JSON", "Jackson County: the names checks failed (reason: json)."),
                           ("names check: a removed (or decoy) parcel still has a name",
-                           "Jackson County: the names checks failed (reason: named-set)."),
+                           "Jackson County: the names checks failed."),
                           ("names check: the removal list has pending decoy sets, but decoys are off (mb19)",
                            "Jackson County: the names checks failed.")):
             def vn(b, rows, county, supp, _m=msg):
@@ -9651,6 +9687,31 @@ def check_s92c():
           and npub.left_word("unknown") == "removal not confirmed (how many are left is unknown)"
           and not re.search(r"\{left\}|\{left[^_\w]", _np),
           f"S93: names_publish's take_back / flip / off failure messages say none / some left, never a count: {_s93}")
+    def m4_bad():
+        """M4: take_back whose own listing fails but deletes every expected key returns "unknown" (objects the listing
+        would have shown may remain), so the stage says "removal not confirmed", never "all removed"."""
+        def aws_(cmd):
+            op = cmd[2]
+            if op == "list-objects-v2":
+                return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (AccessDenied) when")
+            return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
+        with tempfile.TemporaryDirectory() as tmp:
+            got = npub.take_back("wi-names-123456789012", "names/300-1/", ["a.json"], aws_, tmp)
+            ok_list = npub.take_back("wi-names-123456789012", "names/300-1/", ["a.json"], aws_, tmp, ["names/300-1/a.json"])
+        return [] if got == "unknown" and ok_list == 0 and npub.left_word(got).startswith("removal not confirmed") \
+            else [f"take_back after a failed listing: {got!r}, with a listing: {ok_list!r}"]
+    _m4 = m4_bad()
+    check(not _m4, f"M4: take_back with its own listing failed reads 'removal not confirmed': {_m4}")
+    _tbs = inspect.getsource(npub.take_back)
+    _saved_tb = npub.take_back
+    exec(_tbs.replace('return "unknown" if unlisted and not left else left', "return left"), vars(npub))
+    try:
+        _mv = m4_bad()
+    finally:
+        npub.take_back = _saved_tb
+    check('return "unknown" if unlisted and not left else left' in _tbs and bool(_mv),
+          f"M4: the mutant whose take_back reports 0 after a failed listing must fail: {_mv}")
+    check('left == "unknown"' not in _np, "M4: off() has no unreachable left == 'unknown' branch")
     _mv = s93_bad(lambda left: f"{left} left")
     check(bool(_mv), f"S93: the mutant that prints the left count again must fail the tests: {_mv}")
 
@@ -9661,6 +9722,30 @@ def check_s92c():
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
                "matrix"}
+    def s96_bad(md, wf):
+        """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
+        only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""
+        import ast as _ast
+        bad = []
+        if md.count("open(os.environ[") != 3 or md.count('open(os.environ["GITHUB_OUTPUT"]') != 1:
+            bad.append("map_data.py GITHUB_OUTPUT writers aren't exactly emit_var, emit and emit_dry")
+        if set(re.findall(r'\("GITHUB_OUTPUT", f?"(\w+)=', md)) != {"map_status", "names_dry_run"}:
+            bad.append("emit / emit_dry write an unpinned output")
+        for node in _ast.walk(_ast.parse(md)):
+            if isinstance(node, _ast.Call) and getattr(node.func, "id", "") == "emit_var" \
+                    and not (node.args and isinstance(node.args[0], _ast.Constant) and isinstance(node.args[0].value, str)):
+                bad.append("an emit_var key isn't a string literal")
+        if re.search(r"GITHUB_ENV", wf):
+            bad.append("a workflow writes $GITHUB_ENV")
+        return bad
+    _md96 = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    _s96 = s96_bad(_md96, _wf)
+    check(not _s96, f"S96: map_data.py's output writers and emit_var keys are pinned, no workflow writes $GITHUB_ENV: {_s96}")
+    for what, md, wf in (("fourth writer", _md96 + '\nf = open(os.environ["X"], "a")\n', _wf),
+                         ("computed emit_var key", _md96 + "\nemit_var(name, 1)\n", _wf),
+                         ("f-string emit_var key", _md96 + '\nemit_var(f"n_{k}", 1)\n', _wf),
+                         ("GITHUB_ENV write", _md96, _wf + '\n          echo "N=$n" >> "$GITHUB_ENV"\n')):
+        check(bool(s96_bad(md, wf)), f"S96: the mutant that adds a {what} must fail the pin")
     k3, kw, writers, odd = _s94_keys(_md3, _wf)
     check(k3 == _S94_MD3 and kw == _S94_WF and writers == 3 and not odd,
           f"S94: step-output names are pinned (a new one fails until it's classified removal-free): mapdata_s3 "
