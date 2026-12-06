@@ -2653,6 +2653,32 @@ try:
     check(all(type(f["properties"]["d"]) is int for f in _pts + _gpts) and all(f["properties"]["d"] == map_data.ROOM_MAX_M for f in _pts)
           and all(f["properties"]["d"] in map_data.GRID_ROOM_M for f in _gpts),
           f"map_data.ownership: label points carry their room d (OL1): {sorted({f['properties']['d'] for f in _pts + _gpts})}")
+    # OL1 floor mark: exactly one pole per group (its deepest, MB-L1's always-labelled one) carries b = 1; grid points never.
+    _tops = [(f["properties"].get("p"), f["properties"].get("c")) for f in _pts if f["properties"].get("b") == 1]
+    check(sorted(_tops, key=str) == sorted([("053F01", None), (None, "county"), (None, "state")], key=str)
+          and not any("b" in f["properties"] for f in _gpts),
+          f"map_data.ownership: one floor point (b = 1) per merge group, none on the grid (OL1): {_tops}")
+    # OL1 sanity counts: a grid_room failure is counted and warned (grid points keep GRID_OK_M); label points that can
+    # never show (can_show false) are counted, with a warning past half of a county's points. Counts only.
+    _saved_gr, _saved_cs = map_data.grid_room, map_data.can_show
+    _ow = io.StringIO()
+    try:
+        map_data.grid_room = lambda *a, **k: 1 / 0
+        map_data.can_show = lambda d, lat, top=False: False
+        with contextlib.redirect_stdout(_ow):
+            (_rsh, _rpt, _rline), _, _ = _own_build()
+    finally:
+        map_data.grid_room, map_data.can_show = _saved_gr, _saved_cs
+    _rg = [json.loads(x)["properties"] for x in _rpt.read_text(encoding="utf-8").splitlines() if x.strip()]
+    check("::warning::ownership: public land label grid: 2 land groups' label room not measured (ZeroDivisionError" in _ow.getvalue()
+          and "::warning::ownership: 50 of 50 label points have too little room to ever show" in _ow.getvalue()
+          and "2 public label grid groups without measured room" in _rline and "50 label points too small to ever show" in _rline
+          and sum(q.get("d") == map_data.GRID_OK_M for q in _rg if "g" in q) == 44
+          and not re.search(r"F0\d|SMITH|BROWN", _ow.getvalue() + _rline),
+          f"map_data.ownership: grid room failures and points that can't show are counted and warned (OL1): {_ow.getvalue()[-400:]} {_rline[-200:]}")
+    check(map_data.can_show(5, 42.5, top=True) and not map_data.can_show(5, 42.5) and map_data.can_show(7, 42.5)
+          and not map_data.can_show(6, 42.5) and map_data.can_show(50, 46.9),
+          "map_data.can_show: 28 px at z17 by latitude, a floor point always (OL1)")
     check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
           and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
     check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
@@ -2661,7 +2687,7 @@ try:
     check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
           and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
           == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
-          and all(set(f["properties"]) in ({"p", "d"}, {"c", "f", "d"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
+          and all(set(f["properties"]) - {"b"} in ({"p", "d"}, {"c", "f", "d"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
           f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
           f"(public, PL1): {[f['properties'] for f in _pts]}")
     # PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
@@ -2740,8 +2766,9 @@ try:
             pass
     _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": 20}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
-    # OL1: every label point carries its room d, an int 0..ROOM_MAX_M; without it (or a bool, float, negative or too big
-    # value) the ownership layer fails its check (the page also gives a point without d no label: fail closed).
+    # OL1: every label point the build writes carries its room d, an int 0..ROOM_MAX_M; without it (or a bool, float,
+    # negative or too big value) the ownership layer fails its check. (The page itself still labels a point without d, from
+    # an older own file, by the pre-OL1 rules; d is no privacy gate.)
     for _bad, _why in (({"p": "053F01"}, "an owner point without d"), ({"c": "state", "f": "053"}, "a public point without d"),
                        ({"p": "053F01", "d": True}, "a boolean d"), ({"p": "053F01", "d": 20.5}, "a fractional d"),
                        ({"p": "053F01", "d": -1}, "a negative d"), ({"p": "053F01", "d": map_data.ROOM_MAX_M + 1}, "d over ROOM_MAX_M"),
@@ -2755,6 +2782,19 @@ try:
     _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F01", "d": 0}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
                   + json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": map_data.ROOM_MAX_M}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
     check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: d 0 and ROOM_MAX_M pass (OL1)")
+    # OL1 floor mark b: only the int 1, only on a pole (never a grid point), at most once per group.
+    _bp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
+    _f.write_text(_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9, "b": 1}, [.5, 3.5]))
+    check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: one floor mark per group passes (OL1)")
+    for _bad, _why in ((_bp({"p": "053F01", "d": 5, "b": True}, [.5, .5]), "a boolean b"), (_bp({"p": "053F01", "d": 5, "b": 2}, [.5, .5]), "b = 2"),
+                       (_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) * 2, "two floor marks in one group"),
+                       (_bp({"c": "state", "f": "053", "g": 0, "d": 100, "b": 1}, map_data.grid_node(1, 13)), "a floor mark on a grid point")):
+        _f.write_text(_bad)
+        try:
+            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            check(False, f"map_data.verify_own_file: must fail on {_why} (OL1)")
+        except map_data.Fail:
+            pass
     # PL2: label grid points: only {c, f, g} of a public group, exactly on a lattice node with its own level, each node once
     # per group (they're not bounded by the shape count: one big forest has many).
     _gp = lambda q, xy: json.dumps({"type": "Feature", "properties": {"d": 100, **q}, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
@@ -2818,7 +2858,7 @@ try:
         _PUBT.clear()
         _r = _pub_fail(_exc)
         _ok = not isinstance(_r, Exception)
-        check(_ok and len(_r[0]) == 14 and [{k: v for k, v in q.items() if k != "d"} for q in _r[1]] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
+        check(_ok and len(_r[0]) == 14 and [{k: v for k, v in q.items() if k not in ("d", "b")} for q in _r[1]] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
               and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
               and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
               and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
@@ -2847,7 +2887,7 @@ try:
     check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
           and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
           "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
-    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d",\n\s+f"-Z', _mdsrc) is not None,
+    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d", "-y", "b",\n\s+f"-Z', _mdsrc) is not None,
           "map_data: the ownership tippecanoe run keeps o, p, the public points' c / f / g and the label room d (-y), nothing else")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
     for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
@@ -3625,6 +3665,11 @@ t('OL1: 64 px of room at z13',n1([own('073000000001',210,-89.93,44.86)],13).leng
 t('OL1: room grows with zoom',n1([own('073000000002',60,-89.93,44.86)],15).length===1&&n1([own('073000000002',60,-89.93,44.86)],14).length===0);
 t('OL1: 28 px from z16',n1([own('073000000003',13,-89.93,44.86)],16).length===1&&n1([own('073000000003',10,-89.93,44.86)],16).length===0
   &&n1([own('073000000003',13,-89.93,44.86)],15.5).length===0);
+// A group's floor point (b = 1, its deepest pole) skips the room test from z16: a 5 m strip lot at 42.5 N (~23 px at
+// z17, under 28) keeps its only label; without b it can't show; below z16 the 64 px rule still holds for it.
+const fl=(b,z)=>n1([{properties:Object.assign({p:'073000000003',d:5},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,42.5]}}],z).length;
+t('OL1: a d = 5 floor point at 42.5 N is labelled at z17 and z16 (not without b, not at z15)',fl(true,17)===1&&fl(true,16)===1&&fl(false,17)===0&&fl(true,15)===0
+  &&lblRoom(5,42.5,17)<LBLFIT16);
 t('OL1: room by latitude (same d, farther north = more px)',lblRoom(100,46.5,14)>lblRoom(100,43,14)&&Math.abs(lblRoom(100,0,0)*78271.517/2-100)<1e-9);
 // The roomiest point wins a map cell (not the lowest parcel ID); an owner still beats a roomier public pole in its cell.
 // A mixed file (old points without d next to new ones): a new point wins a shared cell, a lone old point keeps its
@@ -3661,7 +3706,7 @@ console.log(JSON.stringify(r));""")
           "then the most room first; OL1)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
-    _fit = "if(d>=0&&z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"
+    _fit = "if(d>=0&&z!=null&&!(q.b===1&&z>=16)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"
     _win = "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})"
     check(mp_src.count(_fit) == 1 and mp_src.count(_win) == 1,
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
@@ -3669,7 +3714,9 @@ console.log(JSON.stringify(r));""")
     # labelled; the lowest parcel ID winning a cell again.
     for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False),
                        (_js5.replace(_fit, ""), False),
-                       (_js5.replace(_fit, "if(d<0||(z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"), False),
+                       (_js5.replace(_fit, "if(d<0||(z!=null&&!(q.b===1&&z>=16)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"), False),
+                       (_js5.replace(_fit, "if(d>=0&&z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
+                       (_js5.replace(_fit, "if(d>=0&&z!=null&&!(q.b===1)&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
                        (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False)):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
