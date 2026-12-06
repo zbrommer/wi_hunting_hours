@@ -3,10 +3,11 @@
 # deployed by site.yml; GitHub Pages no longer deploys anything (card H7).
 #
 # The map is a matrix (card mbC1b): job counties lists data/map-counties.json "build"; job county builds each county on its
-# own runner (map_data.py --fragment) and uploads its "fragment" to the private S3 prefix
-# build/runs/<run id>-<attempt>/<fips>/ (never served); job assemble pulls the fragments back, decides the names layer and
-# writes the manifest (map_data.py --assemble: the same finish() as the one-job build), publishes the full set through
-# tools/mapdata_s3.py and, only after a successful publish, deletes this run's (and older runs') fragments.
+# own runner (map_data.py --fragment) and uploads its "fragment" as one tar to the private S3 prefix
+# build/runs/<run id>-<attempt>/<fips>[.n].tar (IN1; never served); job assemble pulls the fragments back (in parallel),
+# decides the names layer and writes the manifest (map_data.py --assemble: the same finish() as the one-job build),
+# publishes the full set through tools/mapdata_s3.py and, only after a successful publish, deletes this run's (and older
+# runs') fragments in delete-objects batches.
 #
 # Re-runs (mbC1b-2): re-running one county's job also re-runs the assemble job, which takes that county's new fragment
 # and the other counties' fragments from the earlier attempt, but only those built under the same removal-list version
