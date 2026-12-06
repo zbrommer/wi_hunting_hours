@@ -2411,7 +2411,8 @@ CWD_MAX_AGE_DAYS = 7     # older than this, the layer is dropped (fail closed to
 CWD_MAX_TEXT = 240       # text longer than this is cut at a word
 CWD_MAX_N = 3000
 # cwd_status (step output; pages.yml map-alert opens the issue on none-failed / none-error / kept-error):
-CWD_STATUSES = ("fresh", "kept", "kept-error", "none-offseason", "none-failed", "none-error")
+CWD_STATUSES = ("fresh", "fresh-drops", "kept", "kept-stale", "kept-error", "none-offseason", "none-failed", "none-error",
+                "skipped")
 _CWD_DASH = re.compile("[\u00ad\u2010-\u2015\u2212\ufe58\ufe63\uff0d]")   # Unicode dashes / minus -> "-"
 _CWD_SEP = r"[\s./_,()\-]"
 _CWD_MON = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
@@ -2426,13 +2427,16 @@ _CWD_KEEP_RE = re.compile(_CWD_KEEP, re.I)
 _CWD_DIGITS = re.compile(rf"(?:\+\s?|\()?(?<!\d)\d+(?:{_CWD_SEP}{{1,3}}\d{{2,}}){{0,5}}(?:\s*(?:x|ext\.?)\s*\d{{1,5}}(?!\d))?",
                          re.I)
 _CWD_EMAIL = [re.compile(r"\S*@\S*"), re.compile(r"\S*\s*[\[({]\s*at\s*[\])}]\s*\S*(?:\s*(?:\[?dot\]?|\.)\s*\w+)*", re.I),
-              re.compile(r"\b[\w.+-]+\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+\b", re.I)]
+              re.compile(r"\b[\w.+-]+\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+\b", re.I),
+              re.compile(_CWD_AT_DOMAIN := r"\b[\w.+-]+\s+at\s+[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.I)]
 
 
 def cwd_norm(s):
     """NFKC (fullwidth digits / @ to ASCII), Unicode dashes to "-", control characters and runs of spaces collapsed."""
     import unicodedata
-    s = _CWD_DASH.sub("-", unicodedata.normalize("NFKC", str(s or "")))
+    s = unicodedata.normalize("NFKC", str(s or ""))
+    # H1: format / combining characters (zero-width spaces and joiners, soft hyphens, marks) can't split a number.
+    s = _CWD_DASH.sub("-", "".join(c for c in s if unicodedata.category(c) not in ("Cf", "Mn", "Me")))
     return re.sub(r"[\x00-\x1f\x7f\s]+", " ", s).strip()
 
 
@@ -2441,10 +2445,12 @@ def cwd_left(s):
     withhold step), independent of the scrub's own pattern: "@" (any width), "[at]" / "at .. dot", 7 digits in a row,
     a 3-3-4 shape with any separators, or 7+ digits within any 20 characters once date / time shapes are masked."""
     t = cwd_norm(s)
-    if "@" in t or "\uff20" in str(s) or re.search(r"[\[({]\s*at\s*[\])}]|\bat\s+\S+\s+dot\b", t, re.I) or re.search(r"\d{7}", t):
+    if "@" in t or "\uff20" in str(s) or re.search(r"[\[({]\s*at\s*[\])}]|\bat\s+\S+\s+dot\b", t, re.I) \
+            or re.search(_CWD_AT_DOMAIN, t, re.I) or re.search(r"\d{7}", t):
         return True
     m = _CWD_KEEP_RE.sub(" ~ ", t)
-    if re.search(r"\d{3}\D{1,3}\d{3}\D{1,3}\d{4}", m):
+    # H1: digits split by any punctuation or spaces ("6 - 0 - 8 ...", "6 / 0 / 8 ...") once date / time shapes are out.
+    if re.search(r"\d{3}\D{1,3}\d{3}\D{1,3}\d{4}", m) or re.search(r"\d{7}", re.sub(r"[^0-9A-Za-z~]", "", m)):
         return True
     d = [c.isdigit() for c in m]
     return any(sum(d[i:i + 20]) >= 7 for i in range(max(1, len(d) - 19)))
@@ -2574,59 +2580,150 @@ def cwd_fresh(e, today):
     return 0 <= age <= CWD_MAX_AGE_DAYS
 
 
-def cwd_total():
-    """How many stations the DNR layer has at all (any status): one count-only query."""
-    q = {"where": "1=1", "returnCountOnly": "true", "f": "json"}
-    d = json.loads(get(CWD_URL + "/query?" + urllib.parse.urlencode(q))[0])
-    n = d.get("count") if isinstance(d, dict) else None
+# S79 (SecOps 2026-12-05): the CWD read has its own bounded fetch path (never get()'s 5 tries x 120 s): CWD_TRIES tries
+# of CWD_TIMEOUT s each, CWD_BUDGET s for the whole read (then the last good list, status kept-error), at most
+# ceil(CWD_MAX_N / page) + 1 pages, CWD_MAX_BYTES per response.
+CWD_TRIES = 2
+CWD_TIMEOUT = 30
+CWD_BUDGET = 180
+CWD_MAX_BYTES = 8_000_000
+_cwd_clock = time.monotonic
+
+
+class CwdSource(Fail):
+    """The DNR service or the network failed (status kept / none-failed)."""
+
+
+class CwdError(Fail):
+    """A bound was hit (S79) or the list broke our own rules (status kept-error / none-error)."""
+
+
+def cwd_get(url, deadline):
+    """One DNR read: CWD_TRIES tries, each at most CWD_TIMEOUT s (and never past deadline), body at most
+    CWD_MAX_BYTES. Raises CwdSource (network / HTTP) or CwdError (a bound)."""
+    for i in range(CWD_TRIES):
+        left = deadline - _cwd_clock()
+        if left <= 1:
+            raise CwdError(f"CWD stations: the DNR read took over {CWD_BUDGET} s")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=min(CWD_TIMEOUT, left)) as r:
+                b = r.read(CWD_MAX_BYTES + 1)
+            if len(b) > CWD_MAX_BYTES:
+                raise CwdError("CWD stations: a DNR response was over the size limit")
+            return b
+        except CwdError:
+            raise
+        except Exception as e:
+            if i == CWD_TRIES - 1 or not transient(e):
+                raise CwdSource(f"CWD stations: the DNR service didn't answer ({type(e).__name__})") from None
+            _sleep(min(5, max(0, deadline - _cwd_clock() - 1)))
+    raise CwdSource("CWD stations: the DNR service didn't answer")
+
+
+def _cwd_json(b):
+    try:
+        d = json.loads(b)
+    except ValueError:
+        raise CwdSource("CWD stations: the DNR service sent something that isn't JSON") from None
+    if not isinstance(d, dict) or "error" in d:
+        raise CwdSource("CWD stations: DNR service error")
+    return d
+
+
+def cwd_fetch(deadline):
+    """The PUBLIC stations (GeoJSON features, allowlisted fields only), paged within the S79 bounds."""
+    meta = _cwd_json(cwd_get(CWD_URL + "?f=json", deadline))
+    oid = meta.get("objectIdField") or "OBJECTID"
+    try:
+        page = max(1, min(int(meta.get("maxRecordCount") or 1000), 1000))
+    except (TypeError, ValueError):
+        page = 1000
+    out, off = [], 0
+    for _ in range(math.ceil(CWD_MAX_N / page) + 1):
+        q = {"where": CWD_WHERE, "geometry": ",".join(map(str, CWD_BBOX)), "geometryType": "esriGeometryEnvelope",
+             "inSR": 4326, "spatialRel": "esriSpatialRelIntersects", "outFields": ",".join(CWD_FIELDS), "outSR": 4326,
+             "geometryPrecision": 6, "orderByFields": oid, "resultOffset": off, "resultRecordCount": page, "f": "geojson"}
+        d = _cwd_json(cwd_get(CWD_URL + "/query?" + urllib.parse.urlencode(q), deadline))
+        feats = d.get("features") or []
+        if not isinstance(feats, list):
+            raise CwdSource("CWD stations: DNR service error")
+        out += feats
+        more = d.get("exceededTransferLimit") or (d.get("properties") or {}).get("exceededTransferLimit")
+        if not feats or (len(feats) < page and not more):
+            return out
+        off += len(feats)
+    raise CwdError(f"CWD stations: over {CWD_MAX_N} stations (page limit)")
+
+
+def cwd_public_count(deadline):
+    """How many PUBLIC stations the DNR layer has (one count-only query); CwdSource if no count comes back."""
+    q = {"where": CWD_WHERE, "returnCountOnly": "true", "f": "json"}
+    n = _cwd_json(cwd_get(CWD_URL + "/query?" + urllib.parse.urlencode(q), deadline)).get("count")
     if not isinstance(n, int) or isinstance(n, bool):
-        raise Fail("CWD stations: the DNR count query gave no count")
+        raise CwdSource("CWD stations: the DNR count query gave no count")
     return n
 
 
 def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
-    """The manifest's "cwd" entry for this run, or None (no layer). Fresh from the DNR; on any failure the last good
-    entry (live: a callable returning the deployed manifest) if it's at most CWD_MAX_AGE_DAYS old. An empty PUBLIC list
-    is off season only if the layer has no rows at all (one count-only query), else a failure. Never raises. st (a
-    dict) gets "status" (CWD_STATUSES): a source / network / rules failure is kept / none-failed, any other exception
-    kept-error / none-error. Counts only in the log."""
+    """The manifest's "cwd" entry for this run, or None (no layer). Never raises. Counts only in the log.
+    Fresh from the DNR (fetch(deadline) -> features; cwd_fetch within the S79 bounds). An empty PUBLIC list is off
+    season (none-offseason) when the PUBLIC count (total(deadline)) is 0; a count that's missing or > 0 is a failure.
+    On a failure the last good entry (live: a callable returning the deployed manifest) if it's at most
+    CWD_MAX_AGE_DAYS old, except while CWD_HIDE is set (S80: a hide applies only to a fresh read, so then no layer).
+    st (a dict) gets "status" (CWD_STATUSES): kept / none-failed for a DNR or network failure (CwdSource, OSError, HTTP),
+    kept-error / none-error for anything else (a bound, our rules refusing the list, a bug); kept-stale when the kept
+    list is CWD_STALE_DAYS+ old; fresh-drops when over CWD_DROP_SHARE of the stations had an unknown type / code."""
+    import http.client
     st = {} if st is None else st
     today = today or cwd_today()
+    hide = cwd_hide(env)
+    deadline = _cwd_clock() + CWD_BUDGET
     kind = "failed"
     try:
-        feats = (fetch or (lambda: arcgis(CWD_URL, CWD_WHERE, list(CWD_FIELDS), CWD_BBOX)))()
+        feats = (fetch or cwd_fetch)(deadline)
         if not feats:
-            n = (total or cwd_total)()
+            n = (total or cwd_public_count)(deadline)
             if n:
-                raise Fail(f"CWD stations: no PUBLIC station returned, but the DNR layer has {n}")
-            print("CWD stations: none on the DNR's list (off season); no CWD station layer this run")
+                raise CwdSource(f"CWD stations: no station returned, but the DNR counts {n} PUBLIC")
+            print("CWD stations: no PUBLIC station on the DNR's list (off season); no CWD station layer this run")
             st["status"] = "none-offseason"
             return None
         why = {}
-        e = cwd_build(feats, today, cwd_hide(env), why)
+        try:
+            e = cwd_build(feats, today, hide, why)
+        except Fail as ex:
+            raise CwdError(str(ex)) from None
         n = {k: sum(s["t"] in k for s in e["s"]) for k in ("ksa", "dlx")}
         print(f"CWD stations: {len(e['s'])} published ({n['ksa']} sampling, {n['dlx']} carcass disposal), as of "
               f"{e['asof']}; {why.get('scrubbed', 0)} texts had a phone number or email removed, "
-              f"{why.get('withheld', 0)} withheld, {why.get('hidden', 0)} hidden on request")
+              f"{why.get('withheld', 0) + why.get('hidden', 0)} withheld")   # S81: hides counted with withheld texts
         drop = {k: why.get(k, 0) for k in ("status", "type", "reg", "point") if why.get(k)}
         if drop:
             print("::warning::map data: CWD stations dropped: " + ", ".join(
                 f"{v} {dict(status='not PUBLIC', type='unknown type', reg='unknown registration type', point='no point in Wisconsin')[k]}"
                 for k, v in drop.items()))
-        st["status"] = "fresh"
+        unknown = why.get("type", 0) + why.get("reg", 0)
+        st["status"] = "fresh-drops" if unknown > CWD_DROP_SHARE * len(feats) else "fresh"
+        if st["status"] == "fresh-drops":
+            print(f"::warning::map data: CWD stations: {unknown} of {len(feats)} have an unknown type or registration "
+                  f"code (the DNR may have changed its codes); they're left off the map")
         return e
     except Exception as ex:
-        import http.client, socket, ssl
-        src = isinstance(ex, (Fail, urllib.error.URLError, OSError, http.client.HTTPException, socket.timeout,
-                              ssl.SSLError, ValueError))   # ValueError: unreadable JSON from the service
+        src = isinstance(ex, CwdSource) or (isinstance(ex, (OSError, http.client.HTTPException))
+                                            and not isinstance(ex, Fail))
         kind = "failed" if src else "error"
-        print(f"::warning::map data: CWD stations not refreshed ({'source' if src else 'unexpected error'}: {where(ex)})")
+        print(f"::warning::map data: CWD stations not refreshed ({'source' if src else 'error'}: {where(ex)})")
+    if hide:
+        print("::warning::map data: no CWD station layer this run (the hide list applies only to a fresh DNR read)")
+        st["status"] = "none-" + kind
+        return None
     try:
         old = live() if live else None
         e = old.get("cwd") if isinstance(old, dict) else None
         if e is not None and cwd_fresh(e, today):
-            print(f"CWD stations: kept the last good list (as of {e['asof']})")
-            st["status"] = "kept" if kind == "failed" else "kept-error"
+            age = (today - dt.date.fromisoformat(e["asof"])).days
+            print(f"CWD stations: kept the last good list (as of {e['asof']}, {age} days old)")
+            st["status"] = "kept-error" if kind == "error" else "kept-stale" if age >= CWD_STALE_DAYS else "kept"
             return e
     except Exception as ex:
         print(f"::warning::map data: CWD stations: couldn't read the last good list ({where(ex)})")
@@ -2635,6 +2732,8 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
     return None
 
 
+CWD_STALE_DAYS = 5       # M1: a kept list this old expires within ~2 days: map-alert keeps the issue open
+CWD_DROP_SHARE = 0.10    # M3: more than this share of stations with an unknown type / code -> fresh-drops (alert)
 _CWD_RUN = {}
 
 
@@ -2647,6 +2746,14 @@ def cwd_once(live):
         _CWD_RUN["status"] = st.get("status", "none-error")
         emit_var("cwd_status", _CWD_RUN["status"])
     return _CWD_RUN["e"]
+
+
+def cwd_mark_skipped():
+    """A run that never reached the CWD step (no finish(), no whole restore): cwd_status skipped, so map-alert can tell
+    it from a missing status."""
+    if "status" not in _CWD_RUN:
+        _CWD_RUN["status"] = "skipped"
+        emit_var("cwd_status", "skipped")
 
 
 def feature(layer, props, geom):
@@ -4686,6 +4793,7 @@ def main():
             status = fallback(a, out, key, names_fips, names_live, e)
         shutil.rmtree(work, ignore_errors=True)
     emit(status)
+    cwd_mark_skipped()   # IN2: cwd_status is never empty when map_data.py ran to the end
     if a.list_key_file:   # S66: for the S3 publish step's list check (empty = unknown: it fails closed)
         Path(a.list_key_file).write_text(getattr(a, "list_key", "") or "", encoding="utf-8")
     # Names API (NA4), names live: the counties whose fresh names file this run publishes (finish()); a county restored

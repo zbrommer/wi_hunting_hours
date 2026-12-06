@@ -360,7 +360,8 @@ const MONTHS=['January','February','March','April','May','June','July','August',
 // A list that has gone past CWD_DAYS in an open tab: its layer, source and toggle go (checked on taps, focus and when
 // the tab comes back to the front).
 function cwdCheck(){if(!CWD||cwdOf(MAN))return;CWD=null;
-  if(map)try{if(map.getLayer('cwd-pt'))map.removeLayer('cwd-pt');if(map.getSource('cwd'))map.removeSource('cwd')}catch(e){}
+  if(map)try{if(map.getLayer('cwd-pt'))map.removeLayer('cwd-pt');if(map.getSource('cwd'))map.removeSource('cwd')}
+    catch(e){console.warn('CWD stations: could not remove the expired layer',e);try{map.setLayoutProperty('cwd-pt','visibility','none')}catch(e2){}}
   drawToggles()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)cwdCheck()});window.addEventListener('focus',()=>cwdCheck());
 function cwdHtml(lat,lng){cwdCheck();if(!CWD||off.has('cwd'))return '';

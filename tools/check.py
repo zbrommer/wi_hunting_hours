@@ -785,7 +785,7 @@ import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-
 # IN2: the CWD station list (finish() / restore() through cwd_once) never reaches the network in the checks; check_in2
 # tests the real cwd_layer / cwd_once (_CWD_LAYER, _CWD_ONCE) with the network faked.
 _CWD_LAYER, _CWD_ONCE = map_data.cwd_layer, map_data.cwd_once
-map_data.cwd_once = lambda live: None
+map_data.cwd_once, map_data.cwd_mark_skipped = (lambda live: None), (lambda: None)
 
 
 def _rings_cache(real):
@@ -6844,7 +6844,7 @@ def check_workflow_bash():
     stub = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n')
     base = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
             "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success",
-            "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
+            "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh"}
     cases = [("ok", {}, "close-or-ok"), ("restored", {"STATUS": "restored"}, "republished"),
              ("names-withheld", {"STATUS": "names-withheld"}, "fail-closed"), ("no-proof", {"STATUS": "no-proof"}, "re-run"),
              ("partial (MAP-UNBLOCK)", {"STATUS": "partial"}, "every other county was published"),
@@ -6868,7 +6868,17 @@ def check_workflow_bash():
              ("ids gate silent, exit 0 (S46b)", {"IDSGATE": "", "IDSSTEP": "success"}, "LIVE IDS GATE GAVE NO RESULT"),
              ("ids gate unknown word", {"IDSGATE": "maybe", "IDSSTEP": "success"}, "UNKNOWN RESULT"),
              ("ids gate skipped", {"IDSGATE": "", "IDSSTEP": "skipped"}, "close-or-ok"),
-             ("ids gate never reached", {"IDSGATE": "", "IDSSTEP": ""}, "close-or-ok")]
+             ("ids gate never reached", {"IDSGATE": "", "IDSSTEP": ""}, "close-or-ok"),
+             # IN2: the CWD station layer's status (never blocks the map; some states keep the issue open).
+             ("cwd fresh", {"CWD": "fresh"}, "close-or-ok"), ("cwd kept", {"CWD": "kept"}, "close-or-ok"),
+             ("cwd off season", {"CWD": "none-offseason"}, "close-or-ok"), ("cwd skipped", {"CWD": "skipped"}, "close-or-ok"),
+             ("cwd kept 5+ days", {"CWD": "kept-stale"}, "5+ days old"), ("cwd drops", {"CWD": "fresh-drops"}, "unknown type"),
+             ("cwd none-failed", {"CWD": "none-failed"}, "no CWD station layer"), ("cwd none-error", {"CWD": "none-error"}, "error building"),
+             ("cwd kept-error", {"CWD": "kept-error"}, "keeps the last good list"),
+             ("cwd missing with data", {"CWD": "", "STATUS": "ok"}, "no cwd_status"),
+             ("cwd missing after a crash", {"CWD": "", "STATUS": "", "MAPJOB": "failure"}, "!no cwd_status"),
+             ("cwd missing, status none", {"CWD": "", "STATUS": "none"}, "!no cwd_status"),
+             ("cwd unknown word", {"CWD": "maybe"}, "unknown cwd_status")]
     with tempfile.TemporaryDirectory() as tmp:
         def one(c):
             name, env, _ = c
@@ -7083,7 +7093,7 @@ def check_e48_map_paths():
         stub_gh = 'gh() { if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
         base_env = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
                     "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success",
-                    "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok"}
+                    "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh"}
         def alert_run(env):
             own = Path(tempfile.mkdtemp(dir=td))
             out, summ = own / "alert-out", own / "alert-sum"
@@ -10816,13 +10826,13 @@ def check_in2():
           and not re.search(r"""["']outFields["']\s*:\s*["']\*""", md),
           "IN2: map_data.py requests only the allowlisted CWD fields (never contact, phone, street, ZIP or outFields=*), PUBLIC only")
     # The real query string, with the network faked.
-    urls, saved = [], map_data.get
+    urls, saved = [], map_data.cwd_get
 
-    def fake_get(u, *a_, **k_):
+    def fake_get(u, deadline):
         urls.append(u)
         if u.endswith("?f=json"):
-            return b'{"objectIdField":"OBJECTID","maxRecordCount":1000}', {}
-        return json.dumps({"type": "FeatureCollection", "features": feats}).encode(), {}
+            return b'{"objectIdField":"OBJECTID","maxRecordCount":1000}'
+        return json.dumps({"type": "FeatureCollection", "features": feats}).encode()
     P = lambda **k: dict({"STATION_STATUS_CODE": "PUBLIC", "CWD_REG_TYPE_CODE": "CWD_TEST_ONLY",
                           "STATION_TYPE_CODE": "SELF_SERVICE", "REGISTRATION_STATION_NO": "ST9001"}, **k)
     pt = lambda x=-89.5, y=44.5: {"type": "Point", "coordinates": [x, y]}
@@ -10849,11 +10859,11 @@ def check_in2():
     log = io.StringIO()
     st0 = {}
     try:
-        map_data.get = fake_get
+        map_data.cwd_get = fake_get
         with contextlib.redirect_stdout(log):
             e = _CWD_LAYER(live=lambda: None, today=today, env={"CWD_HIDE": "ST9009, 9010 ST0000"}, st=st0)
     finally:
-        map_data.get = saved
+        map_data.cwd_get = saved
     qs = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query) for u in urls if "/query?" in u]
     check(len(qs) == 1 and qs[0].get("outFields") == [",".join(map_data.CWD_FIELDS)]
           and qs[0].get("where") == ["STATION_STATUS_CODE='PUBLIC'"] and all(u.startswith(map_data.CWD_URL) for u in urls)
@@ -10862,7 +10872,7 @@ def check_in2():
     sts = (e or {}).get("s") or []
     blob = json.dumps(e)
     check(e is not None and e["asof"] == "2026-12-05" and len(sts) == 4 and set(e) == {"v", "asof", "s"}
-          and all(set(x) <= map_data.CWD_KEYS for x in sts) and st0.get("status") == "fresh",
+          and all(set(x) <= map_data.CWD_KEYS for x in sts) and st0.get("status") == "fresh-drops",   # 2 of 11 unknown codes
           f"IN2: cwd_build keeps PUBLIC stations of known types in Wisconsin, off the hide list, with only t/x/y/n/c/h/don: {e}")
     check(not re.search(r"\d{7}|@|555|ST90|9010|Victor|Uniform|Tango|Sierra|Romeo|Papa|Quebec|Yankee|PRIVATE|BY_APPT|SELF_SERVICE", blob)
           and "(contact: see DNR list)" in blob,
@@ -10876,7 +10886,7 @@ def check_in2():
     check(any(x.get("h") == "Nov 21-29, 8:00am-4:30pm" for x in sts) and any(x.get("h", "").startswith("24/7.") for x in sts),
           "IN2: hours text without phone numbers stays as it is (dates and times aren't scrubbed)")
     out = log.getvalue()
-    check("CWD stations: 4 published (3 sampling, 1 carcass disposal)" in out and "2 hidden on request" in out
+    check("CWD stations: 4 published (3 sampling, 1 carcass disposal)" in out and "2 withheld" in out and "hidden" not in out
           and "::warning::map data: CWD stations dropped: 1 not PUBLIC, 1 unknown type, 1 unknown registration type, "
               "2 no point in Wisconsin" in out
           and not re.search(r"ST90|ST0000|9010|Zulu|Yankee|Xray|Whiskey|Romeo|Papa|Alphaville|Bravotown|555", out),
@@ -10925,16 +10935,18 @@ def check_in2():
           "IN2: cwd_bad passes a rounded by-appointment point; refuses extra top-level keys, an empty list, a bad as-of date")
     # Fail closed: a scrub miss is withheld (the guard is independent of the scrub); the last good list is kept only
     # while it's at most 7 days old; the status word tells a source failure from an unexpected error; never raises.
-    def lay(fetch, live_e, day=today, total=None, live=None):
+    def lay(fetch, live_e, day=today, total=None, live=None, env=None):
         s_ = {}
         with contextlib.redirect_stdout(io.StringIO()):
-            r_ = _CWD_LAYER(live=live or (lambda: {"cwd": live_e} if live_e else None), fetch=fetch, today=day, env={},
-                            total=total, st=s_)
+            r_ = _CWD_LAYER(live=live or (lambda: {"cwd": live_e} if live_e else None), fetch=lambda d: fetch(),
+                            today=day, env=env or {}, total=total and (lambda d: total()), st=s_)
         return r_, s_.get("status")
     boom = lambda: (_ for _ in ()).throw(OSError("down"))
     bug = lambda: (_ for _ in ()).throw(KeyError("x"))
     old = lambda d: dict(ok, asof=d)
-    check(lay(boom, old("2026-11-28")) == (old("2026-11-28"), "kept") and lay(boom, old("2026-11-27")) == (None, "none-failed")
+    check(lay(boom, old("2026-12-04")) == (old("2026-12-04"), "kept")
+          and lay(boom, old("2026-11-30")) == (old("2026-11-30"), "kept-stale")
+          and lay(boom, old("2026-11-28")) == (old("2026-11-28"), "kept-stale") and lay(boom, old("2026-11-27")) == (None, "none-failed")
           and lay(boom, old("2026-12-07"))[0] is None and lay(boom, None) == (None, "none-failed")
           and lay(boom, dict(old("2026-12-04"), s=[{"t": "k", "x": -89.5, "y": 44.5, "h": "5550142xx 1234567"}]))[0] is None
           and lay(bug, old("2026-12-04")) == (old("2026-12-04"), "kept-error") and lay(bug, None) == (None, "none-error"),
@@ -10960,7 +10972,73 @@ def check_in2():
     check(lay(lambda: [], old("2026-12-04"), total=lambda: 0) == (None, "none-offseason")
           and lay(lambda: [], old("2026-12-04"), total=lambda: 12) == (old("2026-12-04"), "kept")
           and lay(lambda: [], None, total=lambda: 12) == (None, "none-failed"),
-          "IN2: an empty PUBLIC list is off season (no layer) only when the DNR layer is empty; otherwise a failure")
+          "IN2: an empty PUBLIC list is off season (no layer) only when the DNR's PUBLIC count is 0; otherwise a failure")
+    # Round 3: S80 hide list + failure -> no layer; M3 our rules refusing the list / a code ValueError / a bound -> -error;
+    # over 10% unknown codes -> fresh-drops; H1 zero-width / spaced digits and "name at domain" emails.
+    good = lambda n: [{"properties": P(STATION_NAME=f"S{i}"), "geometry": pt(-89.5, 44 + i / 1000)} for i in range(n)]
+    check(lay(boom, old("2026-12-04"), env={"CWD_HIDE": "1"}) == (None, "none-failed")
+          and lay(bug, old("2026-12-04"), env={"CWD_HIDE": "1"}) == (None, "none-error"),
+          "IN2 S80: while CWD_HIDE is set, a failed DNR read drops the layer (a hide applies only to a fresh read)")
+    check(lay(lambda: good(map_data.CWD_MAX_N + 1), old("2026-12-04")) == (old("2026-12-04"), "kept-error")
+          and lay(lambda: (_ for _ in ()).throw(ValueError("x")), None) == (None, "none-error")
+          and lay(lambda: (_ for _ in ()).throw(map_data.CwdError("bound")), old("2026-12-04")) == (old("2026-12-04"), "kept-error")
+          and lay(lambda: (_ for _ in ()).throw(map_data.CwdSource("down")), None) == (None, "none-failed"),
+          "IN2 M3: our rules refusing the whole list, a ValueError in our code and a hit bound count as -error, "
+          "a DNR / network failure as -failed")
+    unk = good(8) + [{"properties": P(STATION_TYPE_CODE="NEWCODE"), "geometry": pt()}] * 2
+    check(lay(lambda: unk, None)[1] == "fresh-drops" and lay(lambda: good(9) + unk[-1:], None)[1] == "fresh",
+          "IN2 M3: more than 10% of stations with an unknown type -> status fresh-drops (published, alert)")
+    zw = "\u200b\u200b\u200b"
+    for t in (zw.join("6085551234"), "608\u00ad555\u20601234", "6 - 0 - 8 - 5 - 5 - 5 - 1 - 2 - 3 - 4",
+              "6 / 0 / 8 / 5 / 5 / 5 / 1 / 2 / 3 / 4", "6 . 0 . 8 . 5 . 5 . 5 . 1 . 2 . 3 . 4", "email bob at gmail.com",
+              "jsmith at wi.rr.com", "jsmith at charter.net"):
+        sta = map_data.cwd_station(P(HOURS_DESC="Call " + t), pt(), frozenset(), {})
+        h = (sta or {}).get("h", "")
+        check(not re.search(r"\d|gmail|rr\.com|charter|jsmith|bob", h) and map_data.cwd_bad({"v": 1, "asof": "2026-12-05", "s": [sta]}) == ""
+              and map_data.cwd_left(t), f"IN2 H1: {ascii(t)} is scrubbed or withheld, and the guard flags it raw: {ascii(h)}")
+    # S79: the CWD read is bounded (tries, per-try timeout, total budget, pages, bytes).
+    import urllib.error
+    calls, so = [], (map_data.cwd_get, map_data._cwd_clock, map_data.urllib.request.urlopen, map_data._sleep)
+
+    class _R:
+        def __init__(self, n): self.n = n
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self, k): return b"x" * min(k, self.n)
+    try:
+        map_data._sleep = lambda s_: None
+        full = json.dumps({"features": [{"properties": {}}] * 1000, "exceededTransferLimit": True}).encode()
+        map_data.cwd_get = lambda u, d: calls.append(u) or (b'{"maxRecordCount":1000}' if u.endswith("?f=json") else full)
+        try:
+            map_data.cwd_fetch(1e18)
+            pg = "no stop"
+        except map_data.CwdError:
+            pg = len(calls)
+        map_data.cwd_get = so[0]
+        tos = []
+        map_data.urllib.request.urlopen = lambda req, timeout=None: tos.append(timeout) or (_ for _ in ()).throw(urllib.error.URLError("down"))
+        map_data._cwd_clock = lambda: 0.0
+        try:
+            map_data.cwd_get("https://x.test/q", 1000.0)
+            tr = "no fail"
+        except map_data.CwdSource:
+            tr = tos
+        try:
+            map_data.cwd_get("https://x.test/q", 0.5)
+            late = "read"
+        except map_data.CwdError:
+            late = "budget"
+        map_data.urllib.request.urlopen = lambda req, timeout=None: _R(map_data.CWD_MAX_BYTES + 10)
+        try:
+            map_data.cwd_get("https://x.test/q", 1000.0)
+            big = "read"
+        except map_data.CwdError:
+            big = "cap"
+    finally:
+        map_data.cwd_get, map_data._cwd_clock, map_data.urllib.request.urlopen, map_data._sleep = so
+    check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "budget" and big == "cap"
+          and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,
+          f"IN2 S79: the CWD read stops at the page cap ({pg}), 2 tries of 30 s ({tr}), the time budget ({late}), the byte cap ({big})")
     # (c) behavioural: guard() on a manifest with a clean / a leaking list.
     def man_dir(cwd):
         d = Path(_tf.mkdtemp())
@@ -11006,11 +11084,11 @@ def check_in2():
     # (c) restore(): a fresh DNR read fails; the deployed list stays at 3 days old, goes at 8 (today controlled).
     site = _fake_site()
     lm = json.loads(site["L/manifest.json"])
-    saved_s = (map_data.cwd_once, map_data.get, map_data.cwd_today, os.environ.pop("GITHUB_OUTPUT", None))
+    saved_s = (map_data.cwd_once, map_data.cwd_get, map_data.cwd_today, os.environ.pop("GITHUB_OUTPUT", None))
     res = {}
     try:
         map_data.cwd_once = _CWD_ONCE
-        map_data.get = lambda u, *a_, **k_: (_ for _ in ()).throw(OSError("no network in checks"))
+        map_data.cwd_get = lambda u, d: (_ for _ in ()).throw(map_data.CwdSource("no network in checks"))
         map_data.cwd_today = lambda: today
         for age, asof in (("3", "2026-12-02"), ("8", "2026-11-27")):
             map_data._CWD_RUN.clear()
@@ -11021,7 +11099,7 @@ def check_in2():
                 map_data.restore("L/", d, "", fetch=lambda u, s2=s2: (s2[u], {}))
             res[age] = json.loads((d / "manifest.json").read_text(encoding="utf-8")).get("cwd")
     finally:
-        map_data.cwd_once, map_data.get, map_data.cwd_today = saved_s[:3]
+        map_data.cwd_once, map_data.cwd_get, map_data.cwd_today = saved_s[:3]
         if saved_s[3] is not None:
             os.environ["GITHUB_OUTPUT"] = saved_s[3]
         map_data._CWD_RUN.clear()
