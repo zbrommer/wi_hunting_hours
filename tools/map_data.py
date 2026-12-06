@@ -131,6 +131,9 @@ LABEL_FLOOR_M = 5
 # Public label grid points (PL2) get a lower bound: the largest GRID_ROOM_M step they sit inside their shape and off
 # basemap water (grid_room; steps ~1.4x apart, so a bound is at most ~30 % under the true room).
 ROOM_MAX_M = 2000
+# The page's smallest room (LBLFIT16, px from z16) at the map's top zoom: a point under it can never show, unless it's its
+# group's floor point (b = 1: the deepest pole MB-L1 always labels; the page skips the room test for it from z16).
+ROOM_FIT_PX, ROOM_TOP_Z = 28, 17
 GRID_ROOM_M = (50, 70, 100, 140, 200, 280, 400, 560, 800, 1130, 1600, 2000)
 # Layers clipped to the built county before tiling (QA mb13; every land layer since mbC1): the closed-area hatch drew
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
@@ -903,6 +906,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
     land, pole_fail, pole_cnt = None, [], {}   # land_points(), built at the first public group's grid (PL2v); dry_spots errors (PL2w)
+    room_fail, nofit = [], 0   # OL1: grid_room errors; label points that can never show (can_show)
     dry_budget = {"left": DRY_WORK}   # PL2w: work for moving public poles off water, per county (deterministic)
     with open(dst, "w", encoding="utf-8") as f, open(pts, "w", encoding="utf-8") as fp:
         for gid, (m, ix) in enumerate(groups):
@@ -925,8 +929,13 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                         spots = dry_spots(polys, spots, water, dry_budget, pole_cnt)
                     except PUB_GRID_ERRORS as e:   # the poles stay where they were; counted on their own
                         pole_fail.append(where(e))
-                for _, pt, rad in spots:
-                    fp.write(json.dumps(feature("ownpt", dict(props, d=room_m(rad)), {"type": "Point", "coordinates": pt}),
+                top = max(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1
+                for i, (_, pt, rad) in enumerate(spots):
+                    # OL1: the group's deepest pole (the one MB-L1 always labels) carries b = 1, so the page labels it
+                    # from z16 even with less room than LBLFIT16 (a 5 m strip lot's only label).
+                    q = dict(props, d=room_m(rad), **({"b": 1} if i == top else {}))
+                    nofit += not can_show(q["d"], pt[1], i == top)
+                    fp.write(json.dumps(feature("ownpt", q, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
                     if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
@@ -947,10 +956,12 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                         grid_fail.append(where(e))
                     try:   # OL1: a room failure keeps the checked points with grid_ok's guaranteed GRID_OK_M
                         room = grid_room(polys, [pt for pt, _ in ok], water)
-                    except PUB_GRID_ERRORS:
+                    except PUB_GRID_ERRORS as e:
                         room = [GRID_OK_M] * len(ok)
+                        room_fail.append(where(e))
                     n_drop += len(cand) - len(ok)
                     for (pt, g), d in zip(ok, room):
+                        nofit += not can_show(d, pt[1])
                         fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
                                             separators=(",", ":")) + "\n")
                         n_pt += 1
@@ -965,7 +976,14 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     if pole_fail:
         say(f"::warning::ownership: public land labels: {len(pole_fail)} land groups' poles not checked against water "
             f"({pole_fail[0]}); they stay where they were this build")
+    if room_fail:
+        say(f"::warning::ownership: public land label grid: {len(room_fail)} land groups' label room not measured "
+            f"({room_fail[0]}); their grid points get {GRID_OK_M} m this build")
+    if n_pt and nofit * 2 > n_pt:
+        say(f"::warning::ownership: {nofit} of {n_pt} label points have too little room to ever show on the map (OL1 d "
+            "values look wrong)")
     if stats is not None:
+        stats["roomfail"], stats["nofit"] = len(room_fail), nofit
         stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop + len(pole_fail)
         stats.update({"polemove": pole_cnt.get("moved", 0), "poledrop": pole_cnt.get("dropped", 0),
                       "polenobudget": pole_cnt.get("nobudget", 0)})
@@ -1068,6 +1086,12 @@ def group_spots(shapes):
         return []
     top = max(spots, key=lambda s: s[2])
     return [(k, pt, r) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
+
+
+def can_show(d, lat, top=False):
+    """Pure (OL1): whether a label point of room d (metres) at latitude lat can ever pass the page's room rule
+    (ROOM_FIT_PX at ROOM_TOP_Z); a group's floor point (top) always can."""
+    return top or 2 * d * 2 ** ROOM_TOP_Z / (78271.517 * math.cos(math.radians(lat))) >= ROOM_FIT_PX
 
 
 def room_m(r):
@@ -1921,7 +1945,8 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
     per shape; plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
     grid_level is g, each node once per group. Every point also carries d (OL1): its room, an int 0..ROOM_MAX_M (not a
-    bool); a point without it fails. Raises Fail. Returns (shapes, points)."""
+    bool); a point without it fails. A pole (not a grid point) may carry b = 1 (the int, OL1: its group's floor point),
+    at most once per group. Raises Fail. Returns (shapes, points)."""
     public = set(public)
     os_ = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -1932,7 +1957,7 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             os_.append(p["o"])
     if len(set(os_)) != len(os_) or len(os_) > n_parcels:
         raise Fail("ownership check: shape numbers repeat, or more shapes than parcels")
-    n_pt, grid, per = 0, set(), {}
+    n_pt, grid, per, tops = 0, set(), {}, set()
     for line in pts.read_text(encoding="utf-8").splitlines():
         if line.strip():
             ft = json.loads(line)
@@ -1940,6 +1965,12 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             if not isinstance(p, dict) or type(p.get("d")) is not int or not 0 <= p["d"] <= ROOM_MAX_M:
                 raise Fail("ownership check: a label point has no room d (an int 0..ROOM_MAX_M)")
             p = {k: v for k, v in p.items() if k != "d"}
+            if "b" in p:   # OL1: a group's floor point; never on a grid point (g), once per group
+                key = (p.get("p"), p.get("c"), p.get("f"))
+                if type(p["b"]) is not int or p["b"] != 1 or "g" in p or key in tops:
+                    raise Fail("ownership check: a floor mark b that isn't 1 on one pole per group")
+                tops.add(key)
+                p = {k: v for k, v in p.items() if k != "b"}
             if (isinstance(p, dict) and set(p) == {"c", "f", "g"} and isinstance(p["c"], str) and isinstance(p["f"], str)
                     and (p["c"], p["f"]) in public and geo.get("type") == "Point"):
                 node = on_grid(geo.get("coordinates") or [])
@@ -1968,10 +1999,12 @@ def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0, poles=Non
     """The ownership layer's counts (summed over counties when several are built: see finish()). All removal-free:
     publoose (public parcels left unmerged when their union failed) and pubgrid (public land label grid points, PL2) come
     from the tax-roll class and the public shapes only, as does gridfail (public groups whose grid was skipped plus grid
-    points dropped by grid_ok), and poles (PL2w, dry_spots: polemove / poledrop / polenobudget public poles)."""
+    points dropped by grid_ok), and poles (PL2w, dry_spots: polemove / poledrop / polenobudget public poles; OL1:
+    roomfail = public groups whose grid room wasn't measured, nofit = label points that can never show, can_show)."""
     poles = poles or {}
     return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"], "publoose": publoose,
             "pubgrid": pubgrid, "gridfail": gridfail, "polemove": poles.get("polemove", 0),
+            "roomfail": poles.get("roomfail", 0), "nofit": poles.get("nofit", 0),
             "poledrop": poles.get("poledrop", 0), "polenobudget": poles.get("polenobudget", 0),
             "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
 
@@ -1985,6 +2018,8 @@ def own_line(d):
             + (f", {d['polemove']} public poles moved off water" if d.get("polemove") else "")
             + (f", {d['poledrop']} public poles dropped (on water or no room off it)" if d.get("poledrop") else "")
             + (f", {d['polenobudget']} public poles near water not moved (over budget)" if d.get("polenobudget") else "")
+            + (f", {d['roomfail']} public label grid groups without measured room" if d.get("roomfail") else "")
+            + (f", {d['nofit']} label points too small to ever show" if d.get("nofit") else "")
             + f"; never merged or labelled by rule: {d['private']} private "
             f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
@@ -4260,7 +4295,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     if own_src:
         own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d",
+            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d", "-y", "b",
                  f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
                  "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
