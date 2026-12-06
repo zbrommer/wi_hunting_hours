@@ -2671,14 +2671,37 @@ try:
         map_data.grid_room, map_data.can_show = _saved_gr, _saved_cs
     _rg = [json.loads(x)["properties"] for x in _rpt.read_text(encoding="utf-8").splitlines() if x.strip()]
     check("::warning::ownership: public land label grid: 2 land groups' label room not measured (ZeroDivisionError" in _ow.getvalue()
-          and "::warning::ownership: 50 of 50 label points have too little room to ever show" in _ow.getvalue()
-          and "2 public label grid groups without measured room" in _rline and "50 label points too small to ever show" in _rline
+          and "::warning::ownership: 48 of 48 public land label points have too little room to ever show" in _ow.getvalue()
+          and "2 public label grid groups without measured room" in _rline and "48 public land label points too small to ever show" in _rline
           and sum(q.get("d") == map_data.GRID_OK_M for q in _rg if "g" in q) == 44
           and not re.search(r"F0\d|SMITH|BROWN", _ow.getvalue() + _rline),
           f"map_data.ownership: grid room failures and points that can't show are counted and warned (OL1): {_ow.getvalue()[-400:]} {_rline[-200:]}")
+    # mbC1b-2: these warnings never carry an owner-derived count: removing the fixture's owner group (its points drop)
+    # leaves every OL1 warning line the same.
+    _saved_on, _saved_su = _onames, _osupp
+    _ow2 = io.StringIO()
+    try:
+        _osupp = _s([("053F03", "JACKSON"), ("053P5", "JACKSON"), ("053F01", "JACKSON"), ("053F02", "JACKSON"), ("053F08", "JACKSON")])
+        _onames = map_data.plan(_orows, "JACKSON", _osupp, True)[0]
+        map_data.grid_room = lambda *a, **k: 1 / 0
+        map_data.can_show = lambda d, lat, top=False: False
+        with contextlib.redirect_stdout(_ow2):
+            (_, _rpt2, _), _, _ = _own_build()
+    finally:
+        _onames, _osupp = _saved_on, _saved_su
+        map_data.grid_room, map_data.can_show = _saved_gr, _saved_cs
+    _owl = lambda t: [re.sub(r"check\.py:\d+", "check.py:N", x) for x in t.splitlines() if "label room not measured" in x or "too little room" in x]
+    _rp2 = [json.loads(x)["properties"] for x in _rpt2.read_text(encoding="utf-8").splitlines() if x.strip()]
+    check(not any("p" in q for q in _rp2) and len(_owl(_ow.getvalue())) == 2 and _owl(_ow.getvalue()) == _owl(_ow2.getvalue()),
+          f"map_data.ownership: the OL1 warnings count public land only, the same with or without owner points (mbC1b-2): "
+          f"{_owl(_ow.getvalue())} {_owl(_ow2.getvalue())}")
     check(map_data.can_show(5, 42.5, top=True) and not map_data.can_show(5, 42.5) and map_data.can_show(7, 42.5)
           and not map_data.can_show(6, 42.5) and map_data.can_show(50, 46.9),
           "map_data.can_show: 28 px at z17 by latitude, a floor point always (OL1)")
+    # The build's can_show mirrors the page: ROOM_TOP_Z is the map's maxZoom, ROOM_FIT_PX its LBLFIT16.
+    check(f"maxZoom:{map_data.ROOM_TOP_Z}" in mp_src and mp_src.count("maxZoom:") == 1
+          and re.search(r"\bLBLFIT16=(\d+)\b", mp_src) and int(re.search(r"\bLBLFIT16=(\d+)\b", mp_src).group(1)) == map_data.ROOM_FIT_PX,
+          "map_data: ROOM_TOP_Z / ROOM_FIT_PX match the land map's maxZoom and LBLFIT16 (OL1)")
     check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
           and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
     check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
@@ -2764,7 +2787,7 @@ try:
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
-    _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": 20}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": 20, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
     # OL1: every label point the build writes carries its room d, an int 0..ROOM_MAX_M; without it (or a bool, float,
     # negative or too big value) the ownership layer fails its check. (The page itself still labels a point without d, from
@@ -2779,8 +2802,8 @@ try:
             check(False, f"map_data.verify_own_file: must fail on {_why} (OL1)")
         except map_data.Fail as _e:
             check("room d" in str(_e), f"map_data.verify_own_file: fails on {_why} for the room rule (OL1): {_e}")
-    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F01", "d": 0}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
-                  + json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": map_data.ROOM_MAX_M}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F01", "d": 0, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
+                  + json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": map_data.ROOM_MAX_M, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
     check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: d 0 and ROOM_MAX_M pass (OL1)")
     # OL1 floor mark b: only the int 1, only on a pole (never a grid point), at most once per group.
     _bp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
@@ -2788,6 +2811,8 @@ try:
     check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: one floor mark per group passes (OL1)")
     for _bad, _why in ((_bp({"p": "053F01", "d": 5, "b": True}, [.5, .5]), "a boolean b"), (_bp({"p": "053F01", "d": 5, "b": 2}, [.5, .5]), "b = 2"),
                        (_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) * 2, "two floor marks in one group"),
+                       (_bp({"p": "053F01", "d": 50}, [.5, .5]), "an owner group without its floor mark"),
+                       (_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9}, [.5, 3.5]), "a public group without its floor mark"),
                        (_bp({"c": "state", "f": "053", "g": 0, "d": 100, "b": 1}, map_data.grid_node(1, 13)), "a floor mark on a grid point")):
         _f.write_text(_bad)
         try:
