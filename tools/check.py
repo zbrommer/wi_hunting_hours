@@ -674,8 +674,8 @@ ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     runs = re.findall(r"runs-on: (.+)", y)
     check(runs and all(r.strip() == "${{ inputs.runner || 'macos-latest' }}" for r in runs)
-          and re.search(r"runner:\n(?:        .*\n)*?        default: macos-latest\n", y)
-          and "- macos-26-intel" in y and "- macos-26\n" not in y
+          and re.search(r'runner:\n(?:        .*\n)*?        default: "macos-latest"\n', y)
+          and '- "macos-26-intel"' in y and '- "macos-26"\n' not in y and "- macos-26\n" not in y
           and re.search(r'XCODE: "\d+\.\d+"', y) and 'X="/Applications/Xcode_${XCODE}.app"' in y
           and 'sudo xcode-select -s "$X"' in y and "ls -d /Applications/Xcode*; exit 1" in y,
           f"{name}: runs-on the runner input (default macos-latest, Intel fallback macos-26-intel; macos-26 arm64 never got a runner) "
@@ -10806,6 +10806,128 @@ def check_s77():
 
 
 timed(check_s77)
+
+
+YAML11_BOOLS = {"y", "n", "yes", "no", "on", "off", "true", "false"}
+
+
+def wf_scalar_issues(text):
+    """Problems with YAML 1.1 booleans in one workflow's text (LY1 follow-up: a bare `off` in layers.yml's choice options
+    became false, so `gh workflow run layers.yml -f what=off` got HTTP 422). Returns a list of short messages:
+    - workflow_dispatch inputs: every choice option and default is a quoted string, and the default is one of the
+      options; a boolean input's default is a bare true / false; any other input's bare default is no bool word;
+    - anywhere outside block scalars (run: | ...): no bare y / n / yes / no / on / off value (any case), as `key: off`,
+      `- off` or in a flow list `[a, off]` (true / false stay allowed: `required: true`, `cancel-in-progress: false`)."""
+    out = []
+    unq = lambda s: s[1:-1] if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'" else None
+    def split_q(s, sep):
+        """Split s on sep outside single / double quotes (sep "#" = cut the comment: return [before])."""
+        parts, cur, q = [], "", None
+        for i, ch in enumerate(s):
+            if q:
+                q = None if ch == q else q
+            elif ch in "\"'":
+                q = ch
+            elif ch == sep and (sep != "#" or i == 0 or s[i - 1] in " \t"):
+                parts.append(cur)
+                cur = ""
+                if sep == "#":
+                    return parts
+                continue
+            cur += ch
+        return parts + [cur]
+
+    strip_c = lambda s: split_q(s, "#")[0].strip()
+    lines = text.split("\n")
+    # 1. Bare yes/no/on/off values anywhere but inside block scalars.
+    skip = None
+    for ln in lines:
+        ind = len(ln) - len(ln.lstrip(" "))
+        if skip is not None:
+            if not ln.strip() or ind > skip:
+                continue
+            skip = None
+        body = strip_c(ln)
+        if re.search(r"(?:^|:|-)\s*[|>](?:[+-]?\d?|\d[+-])$", body) and not body.lstrip().startswith("#"):
+            skip = ind + len(re.match(r"(?:-\s+)*", ln.lstrip(" ")).group(0))  # the key's column ("- run: |")
+        m = re.match(r"^\s*(?:-\s+)?(?:[\w.-]+:\s+)?(.+)$", body)
+        if not m or body.lstrip().startswith("#"):
+            continue
+        val = m.group(1)
+        vals = [v.strip() for v in split_q(val[1:-1], ",")] if val.startswith("[") and val.endswith("]") else [val]
+        for v in vals:
+            if v.lower() in YAML11_BOOLS - {"true", "false"}:
+                out.append(f"bare YAML 1.1 boolean {v!r} (quote it): {body.strip()}")
+    # 2. workflow_dispatch inputs.
+    wd = re.search(r"^  workflow_dispatch:[ \t]*(?:#.*)?\n(?:\s*\n)*    inputs:[ \t]*(?:#.*)?\n((?:(?:      .*)?\n)*)",
+                   text + "\n", re.M)
+    if not wd:
+        return out
+    for name, blk in re.findall(r"^      ([\w-]+):[ \t]*(?:#.*)?\n((?:(?:        .*)?\n)*)", wd.group(1), re.M):
+        typ = re.search(r"^        type: (.*)$", blk, re.M)
+        typ = strip_c(typ.group(1)) if typ else "string"
+        typ = unq(typ) if unq(typ) is not None else typ
+        dm = re.search(r"^        default: (.*)$", blk, re.M)
+        dflt = strip_c(dm.group(1)) if dm else None
+        if typ == "choice":
+            fl = re.search(r"^        options: \[(.*)\]$", "\n".join("        " + strip_c(x) if x.startswith("        options:") else x
+                                                              for x in blk.split("\n")), re.M)
+            opts = ([o.strip() for o in split_q(fl.group(1), ",")] if fl
+                    else [strip_c(o) for o in re.findall(r"^          - (.*)$", blk, re.M)])
+            if not opts:
+                out.append(f"input {name}: choice with no options")
+            for o in opts:
+                if unq(o) is None or not unq(o):
+                    out.append(f"input {name}: choice option {o} is not a quoted string")
+            if dflt is not None:
+                if unq(dflt) is None:
+                    out.append(f"input {name}: choice default {dflt} is not a quoted string")
+                elif unq(dflt) not in [unq(o) for o in opts]:
+                    out.append(f"input {name}: choice default {dflt} is not one of the options")
+        elif typ == "boolean":
+            if dflt is not None and dflt not in ("true", "false"):
+                out.append(f"input {name}: boolean default {dflt} should be bare true / false")
+        elif dflt is not None and dflt.lower() in YAML11_BOOLS:
+            out.append(f"input {name}: default {dflt} is a YAML 1.1 boolean (quote it)")
+    return out
+
+
+def check_dispatch_quotes():
+    """LY1 follow-up: workflow_dispatch choice options / defaults are quoted strings, and no workflow has a bare YAML 1.1
+    boolean word as a value (wf_scalar_issues). Fixtures first (the old layers.yml line must fail), then every workflow."""
+    bad = ('on:\n  workflow_dispatch:\n    inputs:\n      what:\n        type: choice\n        options: [dem, naip, off]\n'
+           '        default: dem\n      x:\n        type: string\n        default: off\n      b:\n        type: boolean\n'
+           '        default: "false"\n      r:\n        type: choice\n        default: "c"\n        options:\n'
+           '          - "a"\n          - On\njobs:\n  j:\n    steps:\n      - run: |\n          echo off\n          x=no\n'
+           '        if: yes\n')
+    got = wf_scalar_issues(bad)
+    want = ["option dem is not", "option off is not", "default dem is not", "input x: default off",
+            "boolean default \"false\"", "option On is not", "default \"c\" is not one", "'off' (quote it): options",
+            "'On' (quote it)", "'yes' (quote it): if: yes"]
+    check(all(any(w in g for g in got) for w in want) and not any("echo off" in g or "x=no" in g for g in got),
+          f"LY1: wf_scalar_issues catches bare/unquoted choice options, defaults and bool words (run: blocks skipped), got {got}")
+    good = ('on:\n  workflow_dispatch:\n    inputs:\n      what:\n        type: choice\n'
+            '        options: ["dem", "naip", "off"]   # note: off\n        default: "dem"\n      b:\n        type: boolean\n'
+            '        default: false\n      r:\n        type: choice\n        default: \'a\'\n        options:\n'
+            '          - \'a\'\n          - "on"\njobs:\n  j:\n    steps:\n      - run: >-\n          echo off\n'
+            '      - with:\n          persist-credentials: false\n      - run: |2-\n          no\n')
+    check(wf_scalar_issues(good) == [], f"LY1: wf_scalar_issues passes quoted options, got {wf_scalar_issues(good)}")
+    # Layout variants: a comment after workflow_dispatch:, a quoted type, a comment with ] after a flow list, quoted
+    # options with a comma or " #" inside.
+    odd = ('on:\n  workflow_dispatch:   # manual\n    inputs:\n      a:\n        type: "choice"\n        options: [x, "y"]\n'
+           '      b:\n        type: choice\n        options: ["p,q", "r #1"]  # see [docs]\n        default: "r #1"\n')
+    got = wf_scalar_issues(odd)
+    check(len(got) == 1 and "input a: choice option x is not" in got[0],
+          f"LY1: wf_scalar_issues reads comments, a quoted type and quoted commas / hashes right, got {got}")
+    ly = (ROOT / ".github" / "workflows" / "layers.yml").read_text(encoding="utf-8")
+    check(re.search(r'^        options: \["dem", "naip", "off"\]', ly, re.M),
+          "LY1: layers.yml offers what=off as the string \"off\" (a bare off is false: gh workflow run -f what=off got 422)")
+    for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        iss = wf_scalar_issues(f.read_text(encoding="utf-8"))
+        check(not iss, f"{f.name}: quote workflow_dispatch choice options / defaults and YAML 1.1 bool words: {iss}")
+
+
+timed(check_dispatch_quotes)
 
 
 def check_in2():

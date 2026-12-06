@@ -15,8 +15,8 @@ on:
       simulate_map_failure:
         description: "Dry run: pretend the map data build failed (S3 keeps / restores the last good map data)"
         type: choice
-        options: [none, source, privacy]
-        default: none
+        options: ["none", "source", "privacy"]
+        default: "none"
       names_dry_run:
         description: "Names dry run: build and privacy-check the owner-names file as NAMES_LIVE=true would; publish none of it"
         type: boolean
