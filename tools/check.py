@@ -782,6 +782,10 @@ check("git diff --name-only HEAD^1 HEAD -- dist" in prj["build"] and "fetch-dept
 # Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
 sys.path.insert(0, str(ROOT / "tools"))
 import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
+# IN2: the CWD station fetch (finish() / restore()) never reaches the network in the checks; check_in2 tests the real
+# cwd_layer (_CWD_LAYER) with the network faked.
+_CWD_LAYER, map_data.cwd_layer = map_data.cwd_layer, (lambda *a_, **k_: None)
+map_data._CWD_RUN.clear()
 
 
 def _rings_cache(real):
@@ -1356,7 +1360,7 @@ _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
 check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:44px;height:44px}" in mp_src
       and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
 _keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
-check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
+check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
       f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
@@ -1377,7 +1381,7 @@ if _co and nm:
         for k in ("text", "mute"):
             for bg in ("halo", "earth"):
                 check(ratio(c[k], c[bg]) >= 4.5, f"map {mode}: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 4.5")
-        for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel"):
+        for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"):
             check(ratio(c[k], c["earth"]) >= 3, f"map {mode}: {k} lines on land are {ratio(c[k], c['earth']):.2f}:1, under 3")
         if mode == "night":
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
@@ -10120,6 +10124,165 @@ def check_nn1():
 
 
 timed(check_nn1)
+
+
+def check_in2():
+    """IN2 (card; privacy review 2026-12-05, binding): the CWD sampling / carcass-disposal station layer. Only the
+    allowlisted DNR fields are requested (never outFields=*, never contact, phone, street or ZIP), PUBLIC only; phone
+    numbers and emails are scrubbed from the text and a 7+ digit run or "@" left anywhere fails the layer; by-appointment
+    stations have no name or hours; the DNR station number never reaches the output or the log; the layer is at most 7
+    days old (build and page) and never stops the run. Synthetic stations only."""
+    import inspect, urllib.parse
+    allow = {"REGISTRATION_STATION_NO", "STATION_NAME", "STATION_CITY", "HOURS_DESC", "STATION_TYPE_CODE",
+             "CWD_REG_TYPE_CODE", "STATION_STATUS_CODE", "DEER_DONATE_FLAG", "LAST_UPDATE_DATE"}
+    md = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(set(map_data.CWD_FIELDS) <= allow and not re.search(r"CONTACT|PHONE|STREET|ZIP", " ".join(map_data.CWD_FIELDS))
+          and map_data.CWD_WHERE == "STATION_STATUS_CODE='PUBLIC'" and "outFields=*" not in md
+          and not re.search(r"""["']outFields["']\s*:\s*["']\*""", md),
+          "IN2: map_data.py requests only the allowlisted CWD fields (never contact, phone, street, ZIP or outFields=*), PUBLIC only")
+    # The real query string, with the network faked.
+    urls, saved = [], map_data.get
+
+    def fake_get(u, *a_, **k_):
+        urls.append(u)
+        if u.endswith("?f=json"):
+            return b'{"objectIdField":"OBJECTID","maxRecordCount":1000}', {}
+        return json.dumps({"type": "FeatureCollection", "features": feats}).encode(), {}
+    P = lambda **k: dict({"STATION_STATUS_CODE": "PUBLIC", "CWD_REG_TYPE_CODE": "CWD_TEST_ONLY",
+                          "STATION_TYPE_CODE": "SELF_SERVICE", "REGISTRATION_STATION_NO": "ST9001"}, **k)
+    pt = lambda x=-89.5, y=44.5: {"type": "Point", "coordinates": [x, y]}
+    feats = [
+        {"properties": P(STATION_NAME="Zulu Kiosk", STATION_CITY="Alphaville",
+                         HOURS_DESC="24/7. Questions: call (715) 555-0142 or 715.555.0143, 1-800-555-0199, 5550144, "
+                                    "zulu.q@example.com"), "geometry": pt()},
+        {"properties": P(STATION_TYPE_CODE="BY_APPT", STATION_NAME="Yankee Taxidermy", HOURS_DESC="Call Yankee 555 0145",
+                         REGISTRATION_STATION_NO="ST9002", STATION_CITY="Bravotown"), "geometry": pt(-90, 45)},
+        {"properties": P(STATION_TYPE_CODE="DUMPSTER", CWD_REG_TYPE_CODE="NON_DEER", STATION_NAME="Xray Dumpster",
+                         HOURS_DESC="Nov 21-29, 8:00am-4:30pm", DEER_DONATE_FLAG="N", REGISTRATION_STATION_NO="ST9003"),
+         "geometry": pt(-88, 43)},
+        {"properties": P(STATION_TYPE_CODE="STAFFED", DEER_DONATE_FLAG="Y", REGISTRATION_STATION_NO="ST9004",
+                         STATION_NAME="Whiskey Meats"), "geometry": pt(-91, 46)},
+        {"properties": P(STATION_STATUS_CODE="PRIVATE", STATION_NAME="Victor Hidden"), "geometry": pt()},
+        {"properties": P(STATION_TYPE_CODE="HOME", STATION_NAME="Uniform Unknown"), "geometry": pt()},
+        {"properties": P(CWD_REG_TYPE_CODE="OTHER", STATION_NAME="Tango Unknown"), "geometry": pt()},
+        {"properties": P(STATION_NAME="Sierra Outside"), "geometry": pt(-80, 40)},
+        {"properties": P(STATION_NAME="Romeo Hidden", REGISTRATION_STATION_NO="ST9009"), "geometry": pt()},
+        {"properties": P(STATION_NAME="Quebec NoPoint"), "geometry": None},
+    ]
+    today = dt.date(2026, 12, 5)
+    log = io.StringIO()
+    try:
+        map_data.get = fake_get
+        with contextlib.redirect_stdout(log):
+            e = _CWD_LAYER(live=lambda: None, today=today, env={"CWD_HIDE": "ST9009, ST0000"})
+    finally:
+        map_data.get = saved
+    qs = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query) for u in urls if "/query?" in u]
+    check(len(qs) == 1 and qs[0].get("outFields") == [",".join(map_data.CWD_FIELDS)]
+          and qs[0].get("where") == ["STATION_STATUS_CODE='PUBLIC'"] and all(u.startswith(map_data.CWD_URL) for u in urls)
+          and not re.search(r"CONTACT|PHONE|STREET|ZIP|outFields=%2A|outFields=\*", " ".join(urls)),
+          f"IN2: the CWD query asks only for the allowlisted fields, PUBLIC only: {[u[-200:] for u in urls]}")
+    st = (e or {}).get("s") or []
+    blob = json.dumps(e)
+    check(e is not None and e["asof"] == "2026-12-05" and len(st) == 4 and set(e) == {"v", "asof", "s"}
+          and all(set(x) <= map_data.CWD_KEYS for x in st),
+          f"IN2: cwd_build keeps PUBLIC stations of known types in Wisconsin, off the hide list, with only t/x/y/n/c/h/don: {e}")
+    check(not re.search(r"\d{7}|@|555|ST900|Victor|Uniform|Tango|Sierra|Romeo|Quebec|Yankee|PRIVATE|BY_APPT|SELF_SERVICE", blob)
+          and "(contact: see DNR list)" in blob,
+          f"IN2: no phone, email, station number, hidden / refused station or raw code in the published list: {blob[:400]}")
+    ap = [x for x in st if x["t"] == "a"]
+    check(len(ap) == 1 and "n" not in ap[0] and "h" not in ap[0] and ap[0].get("c") == "Bravotown",
+          "IN2: a by-appointment station has no name and no hours (city only)")
+    check([x.get("don") for x in st] == [1 if x["t"] == "s" else None for x in st],
+          "IN2: venison donation only as don: 1 (Y), never a 'no'")
+    check(any(x.get("h") == "Nov 21-29, 8:00am-4:30pm" for x in st) and any(x.get("h", "").startswith("24/7.") for x in st),
+          "IN2: hours text without phone numbers stays as it is (dates and times aren't scrubbed)")
+    out = log.getvalue()
+    check("CWD stations: 4 published (3 sampling, 1 carcass disposal)" in out
+          and not re.search(r"ST900|ST0000|Zulu|Yankee|Xray|Whiskey|Romeo|Alphaville|Bravotown|555", out),
+          f"IN2: the CWD log prints counts only (no station number, name, place or phone): {out[:300]}")
+    # The scrub on its own, and the final guard on anything it might miss.
+    for t in ("715-555-0142", "(715)555-0142", "715 555 0142", "+1 715 555 0142", "555-0142", "7155550142", "715.555.0142 x12",
+              "a@b.co", "Email: Some.One@Example.org.", "x @ y"):
+        r = map_data.cwd_text("Call " + t + " please")
+        check(not re.search(r"\d{7}|@", r) and "(contact: see DNR list)" in r, f"IN2: cwd_text scrubs {t!r}: {r!r}")
+    check(map_data.cwd_text("Call 715-555-0142 for hours.") == "Call (contact: see DNR list) for hours.",
+          "IN2: cwd_text keeps the sentence around a scrubbed number")
+    check(len(map_data.cwd_text("word " * 200)) <= map_data.CWD_MAX_TEXT + 1, "IN2: long hours text is cut")
+    ok = {"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "n": "A", "c": "B", "h": "8-5"}]}
+    check(map_data.cwd_bad(ok) == "", "IN2: cwd_bad passes a clean list")
+    for why, s in (("7 digits", {"h": "call 7155550142"}), ("@", {"n": "a@b"}), ("extra field", {"phone": "x"}),
+                   ("address", {"addr": "1 Main"}), ("appt name", {"t": "a"}), ("bad type", {"t": "z"}),
+                   ("outside", {"x": -70.0}), ("don no", {"don": 0}), ("empty text", {"c": ""})):
+        bad = json.loads(json.dumps(ok))
+        bad["s"][0].update(s)
+        check(map_data.cwd_bad(bad) != "", f"IN2: cwd_bad refuses a station with {why}")
+    check(map_data.cwd_bad(dict(ok, extra=1)) and map_data.cwd_bad(dict(ok, s=[])) and map_data.cwd_bad(dict(ok, asof="x")),
+          "IN2: cwd_bad refuses extra top-level keys, an empty list and a bad as-of date")
+    # Fail closed: a scrub miss fails the fresh list; the last good one is kept only while it's at most 7 days old.
+    def lay(fetch, live_e, day=today):
+        with contextlib.redirect_stdout(io.StringIO()):
+            return _CWD_LAYER(live=lambda: {"cwd": live_e} if live_e else None, fetch=fetch, today=day, env={})
+    boom = lambda: (_ for _ in ()).throw(OSError("down"))
+    old = lambda d: dict(ok, asof=d)
+    check(lay(boom, old("2026-11-28")) == old("2026-11-28") and lay(boom, old("2026-11-27")) is None
+          and lay(boom, old("2026-12-07")) is None and lay(boom, None) is None
+          and lay(boom, dict(old("2026-12-04"), s=[{"t": "k", "x": -89.5, "y": 44.5, "h": "5550142xx 1234567"}])) is None,
+          "IN2: a failed refresh keeps the last good list only while it's at most 7 days old (and passes the rules), else no layer")
+    leak = [{"properties": {"STATION_STATUS_CODE": "PUBLIC", "CWD_REG_TYPE_CODE": "CWD_TEST_ONLY",
+                            "STATION_TYPE_CODE": "SELF_SERVICE", "STATION_NAME": "Shop"}, "geometry": pt()}]
+    sv = map_data._CWD_DIGITS
+    try:
+        map_data._CWD_DIGITS = re.compile(r"(?!x)x")   # a scrub that misses everything
+        leak[0]["properties"]["HOURS_DESC"] = "call 7155550142"
+        got = lay(lambda: leak, old("2026-12-01"))
+    finally:
+        map_data._CWD_DIGITS = sv
+    check(got == old("2026-12-01"), "IN2: a 7+ digit run left after the scrub fails the fresh list (last good kept)")
+    check(lay(lambda: [], old("2026-12-04")) is None, "IN2: an empty DNR list (off season) publishes no layer")
+    for t in ("Nov 21-29 2026, 8am-4pm", "0800-1700 daily", "Dec 1 - Jan 31, 2027", "24/7"):
+        check(map_data.cwd_text(t) == t, f"IN2: cwd_text leaves dates and times alone: {t!r} -> {map_data.cwd_text(t)!r}")
+    # guard() and restore() apply the same rules to whatever is published.
+    g, r = inspect.getsource(map_data.guard), inspect.getsource(map_data.restore)
+    check('"cwd" in m and cwd_bad(m["cwd"])' in g and "cwd_once(lambda: m)" in r and "cwd_once(" in inspect.getsource(map_data.finish)
+          and 'manifest["cwd"] = cwd' in inspect.getsource(map_data.finish),
+          "IN2: finish() publishes the list in the manifest, guard() refuses one the rules don't pass, a whole restore "
+          "keeps the deployed one only while fresh")
+    # The page: wording, links, the 7-day limit, no 'official' / 'open now', nearest worked out on the device.
+    end = "CWD sampling info</a></p>`}"
+    a, b = mp_src.index("const CWD_DAYS=7"), mp_src.index(end)
+    blk = mp_src[a:b + len(end)]
+    check("From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go." in blk
+          and '<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a>' in blk
+          and '<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a>' in blk
+          and not re.search(r"official|open now|fetch\(|countEv|sendBeacon|XMLHttpRequest", blk, re.I)
+          and "Contact details are on the DNR’s station list." in blk and "CWD=cwdOf(MAN)" in mp_src,
+          "IN2: the CWD card's as-of line and DNR links, no 'official' / 'open now', nothing sent from the CWD code")
+    if not node:
+        return
+    js = ("const off=new Set();let map=null,MAN=null;const esc=s=>String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'})[c]);\n"
+          "const card=(t,l)=>`<div class=\"lc\"><p><b>${t}</b></p>${l.filter(Boolean).map(x=>`<p class=\"sub\">${x}</p>`).join('')}</div>`;\n"
+          + blk + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const iso=d=>{const x=new Date();x.setDate(x.getDate()-d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const S=[{t:'k',x:-89.5,y:44.5,n:'<b>Kiosk</b>',c:'Town',h:'8-5'},{t:'a',x:-89.4,y:44.5,n:'Leak',h:'Leak',c:'Appt'},{t:'d',x:-89.0,y:44.0,n:'Dump'},{t:'q',x:-89,y:44}];
+t('7 days ok',cwdOf({cwd:{v:1,asof:iso(7),s:S}}));t('8 days no',cwdOf({cwd:{v:1,asof:iso(8),s:S}})===null);
+t('future no',cwdOf({cwd:{v:1,asof:iso(-3),s:S}})===null);t('bad',cwdOf({cwd:{v:2,asof:iso(0),s:S}})===null&&cwdOf({})===null&&cwdOf(null)===null);
+MAN={cwd:{v:1,asof:iso(0),s:S}};CWD=cwdOf(MAN);
+t('unknown type dropped, appt has no name or hours',CWD.s.length===3&&CWD.s[1].n===''&&CWD.s[1].h==='');
+const h=cwdHtml(44.6,-89.5);
+t('nearest sampling + disposal',h.includes('Nearest CWD sampling station')&&h.includes('Nearest deer carcass disposal')&&h.includes('data-cwd="0"')&&h.includes('data-cwd="2"'));
+t('escaped',!h.includes('<b>Kiosk</b>')&&h.includes('&lt;b&gt;Kiosk&lt;/b&gt;, Town'));
+t('distance and direction',/about 6\.9 mi south/.test(h));
+t('appt label',cwdLabel(CWD.s[1])==='by appointment, Appt'&&!cwdCard(CWD.s[1]).includes('Leak')&&cwdCard(CWD.s[1]).includes('Contact details'));
+t('kiosk card',cwdCard(CWD.s[0]).includes('CWD sampling: self-service kiosk')&&cwdCard(CWD.s[0]).includes('Hours: 8-5'));
+off.add('cwd');t('off: nothing',cwdHtml(44.6,-89.5)==='');off.delete('cwd');MAN={cwd:{v:1,asof:iso(9),s:S}};t('stale in an open tab: nothing',cwdHtml(44.6,-89.5)===''&&CWD===null);
+console.log(JSON.stringify(r));""")
+    (rc, so, se), = node_many(node, [js])
+    check(rc == 0 and so == "[]", f"IN2: map page CWD tests failed: {so[:500]} {se[:300]}")
+
+
+timed(check_in2)
 
 
 _tot = time.perf_counter() - T_START
