@@ -2527,7 +2527,7 @@ _og, _ost = map_data.ownership_groups(_opar, _onames, map_data.hidden_ids(_osupp
 _merge = {tuple(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m is True}
 _pubg = {m + ":" + ",".join(sorted({_opar[i][0] for i in ix})) for m, ix in _og if m == "public"}
 check(_merge == {("053F01", "053F02", "053F08")} and _ost["private"] == 4 and _ost["public"] == 1 and _ost["placeholder"] == 2
-      and _ost["pub"] == 5 and _ost["pubmulti"] == 2,
+      and _ost["pub"] == 5 and _ost["pubmulti"] == 2 and _ost["exempt"] == 1 and _ost["phid"] == 2,
       f"map_data.ownership_groups: only named, unremoved, private-class parcels with the same normalized owner merge: {_merge} {_ost}")
 check(_pubg == {"public:053F05,053P3", "public:053P1,053P2,053P5"}
       and sorted(map_data.public_key(_opar[ix[0]][0], _opar[ix[0]][1], "053") for m, ix in _og if m == "public") == [("county", "053"), ("state", "053")],
@@ -2695,6 +2695,111 @@ try:
     check(not any("p" in q for q in _rp2) and len(_owl(_ow.getvalue())) == 2 and _owl(_ow.getvalue()) == _owl(_ow2.getvalue()),
           f"map_data.ownership: the OL1 warnings count public land only, the same with or without owner points (mbC1b-2): "
           f"{_owl(_ow.getvalue())} {_owl(_ow2.getvalue())}")
+    # S92 (privacy, mbC1b-2): the ownership log line and the assemble job's totals never change with the removal list.
+    # Totals are summed over whichever counties built ownership in a run, so a removal-dependent field would give one
+    # county's removal count by subtracting two runs. The fixture plus a one-parcel owner (WHITE) and three in a row
+    # (GRAY) is built twice; the second list also removes WHITE (its shape stays, its pole drops), GRAY's middle parcel
+    # (one shape becomes three), SMITH's far parcel (its pole drops) and the exempt church (exempt -> Private).
+    # Synthetic IDs and names only.
+    import inspect
+    _OWN_LOG_FIELDS_PIN = ("parcels", "pubpoints", "pubgrid", "pub", "pubmulti", "publoose", "gridfail", "polemove",
+                           "poledrop", "polenobudget", "roomfail", "nofit", "exempt", "placeholder")
+    _s92_fx = _ofx + [("053F10", None, ["WHITE W"], (4, 0)), ("053F11", None, ["GRAY G"], (6, 0)),
+                      ("053F12", None, ["GRAY G"], (7, 0)), ("053F13", None, ["GRAY G"], (8, 0))]
+    _s92_rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _s92_fx]
+    _s92_base = [("053F03", "JACKSON"), ("053P5", "JACKSON")]
+    _s92_more = _s92_base + [("053F10", "JACKSON"), ("053F12", "JACKSON"), ("053F08", "JACKSON"), ("053P4", "JACKSON")]
+
+    def _s92_build(lst):
+        """build_own on the S92 fixture with this removal list: (nums, log line, build warnings, shapes, owner points, Private)."""
+        tmp, supp = Path(_tf.mkdtemp()), _s(lst)
+        names = map_data.plan(_s92_rows, "JACKSON", supp, True)[0]
+        pf = tmp / "parcel.geojson"
+        pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _osq(*xy))) + "\n"
+                              for p, c, _, xy in _s92_fx), encoding="utf-8")
+        nums, log, saved = {}, io.StringIO(), map_data.run
+        map_data.run = _box_run
+        try:
+            with contextlib.redirect_stdout(log):
+                sh, pt, line = map_data.build_own(pf, names, _s92_rows, "JACKSON", supp, tmp, nums=nums, fips="053")
+            shapes = sum(1 for x in sh.read_text(encoding="utf-8").splitlines() if x.strip())
+            owner_pts = sum('"p":' in x for x in pt.read_text(encoding="utf-8").splitlines())
+        finally:
+            map_data.run = saved
+            shutil.rmtree(tmp, ignore_errors=True)
+        private = map_data.ownership_groups([(p, c) for p, c, _, _ in _s92_fx], names, map_data.hidden_ids(supp, "JACKSON"), "053")[1]["private"]
+        return nums, line, log.getvalue(), shapes, owner_pts, private
+
+    def _s92_totals(*nums):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            map_data.print_lines([{"lines": [{"k": "own", **n}]} for n in nums])
+        return out.getvalue()
+
+    def _s92_bad():
+        """The S92 invariance tests; returns the names of those that failed (none with the real code)."""
+        a, b = _s92_build(_s92_base), _s92_build(_s92_more)
+        bad = []
+        if not (a[3] != b[3] and a[4] != b[4] and a[5] != b[5]):
+            bad.append("fixture: the extra removals don't change the shapes, owner points and Private")
+        if a[1] != b[1] or map_data.own_line(a[0]) != map_data.own_line(b[0]):
+            bad.append("own_line changes with the removal list")
+        if re.sub(r"check\.py:\d+", "", a[2]) != re.sub(r"check\.py:\d+", "", b[2]):
+            bad.append("build warnings change with the removal list")
+        if _s92_totals(a[0]) != _s92_totals(b[0]):
+            bad.append("print_lines (one county) changes with the removal list")
+        # Counties {X, Y} vs {X}: the totals with Y don't depend on Y's removals, so {X, Y} minus {X} can't give them.
+        x = _s92_build([])[0]
+        if _s92_totals(x, a[0]) != _s92_totals(x, b[0]):
+            bad.append("print_lines totals over {X, Y} change with Y's removals")
+        if tuple(map_data.OWN_LOG_FIELDS) != _OWN_LOG_FIELDS_PIN or set(a[0]) != set(_OWN_LOG_FIELDS_PIN):
+            bad.append("own_nums keys aren't exactly the pinned OWN_LOG_FIELDS")
+        # Allowlist: own_line prints only OWN_LOG_FIELDS values, never a removal-dependent key it's handed.
+        sent = dict({k: 7000 + i for i, k in enumerate(_OWN_LOG_FIELDS_PIN)},
+                    pub=9000, private=99001, shapes=99002, multi=99003, points=99004, public=99005, phid=99006, named=99007)
+        ok = {str(sent[k]) for k in _OWN_LOG_FIELDS_PIN} | {str(sent["pub"] - sent["publoose"])}
+        printed = set(re.findall(r"\d+", map_data.own_line(sent))) | set(re.findall(r"\d+", _s92_totals(sent).split("totals)", 1)[-1]))
+        okt = ok | {str(2 * int(v)) for v in ok}
+        if not printed <= okt:
+            bad.append("own_line prints a field outside OWN_LOG_FIELDS")
+        return bad
+
+    _s92_real = _s92_bad()
+    check(not _s92_real, f"map_data (S92): the ownership log line and totals are removal-free (OWN_LOG_FIELDS only): {_s92_real}")
+    # Mutants (each must fail the tests above): Private, all label points or the owner shapes back in the log line.
+    _s92_src = {f: inspect.getsource(getattr(map_data, f)) for f in ("own_nums", "own_line", "build_own")}
+    _s92_feed = [("build_own", "f, fp, n_in, _, _ = ownership(", 'f, fp, n_in, ost["shapes"], ost["points"] = ownership('),
+                 ("build_own", "    d = own_nums(st, n_in, ost)", '    ost["private"] = st["private"]\n    d = own_nums(st, n_in, ost)')]
+
+    def _s92_mutant(edits, fns=_s92_src, run=_s92_bad):
+        """Runs run() with map_data's functions edited (old -> new, each exactly once); "drift" if an edit didn't apply."""
+        src, saved = dict(fns), {f: getattr(map_data, f) for f in fns}
+        for fn, old, new in edits:
+            if src[fn].count(old) != 1:
+                return "drift"
+            src[fn] = src[fn].replace(old, new)
+        try:
+            for fn in src:
+                exec(src[fn], vars(map_data))
+            return run()
+        finally:
+            for f, v in saved.items():
+                setattr(map_data, f, v)
+
+    for _x in ("private", "points", "shapes"):
+        _mv = _s92_mutant(_s92_feed + [
+            ("own_nums", "for k in OWN_LOG_FIELDS if k not in d", f"for k in OWN_LOG_FIELDS + ({_x!r},) if k not in d"),
+            ("own_line", "d = {k: d.get(k, 0) for k in OWN_LOG_FIELDS}", f"d = {{k: d.get(k, 0) for k in OWN_LOG_FIELDS + ({_x!r},)}}"),
+            ("own_line", "{d['placeholder']} placeholder IDs\")", f"{{d['placeholder']}} placeholder IDs, {{d[{_x!r}]}} {_x}\")")])
+        check(_mv != "drift" and bool(_mv), f"map_data (S92): the mutant that logs {_x} again must fail the tests: {_mv}")
+    # Mutants that keep own_nums' keys (so only the two-list comparison can catch them): Private folded into the
+    # placeholder count, all label points as the public ones, the shape count as the grid count.
+    for _x, _ed in (("private", ("own_nums", '"placeholder": st["phid"]}', '"placeholder": st["phid"] + st["private"]}')),
+                    ("points", ("build_own", "f, fp, n_in, _, _ = ownership(", 'f, fp, n_in, _, ost["pubpoints"] = ownership(')),
+                    ("shapes", ("build_own", "f, fp, n_in, _, _ = ownership(", 'f, fp, n_in, ost["pubgrid"], _ = ownership('))):
+        _mv = _s92_mutant([_ed])
+        check(_mv != "drift" and "own_line changes with the removal list" in _mv,
+              f"map_data (S92): the key-keeping mutant that counts {_x} must fail the removal-invariance test: {_mv}")
     check(map_data.can_show(5, 42.5, top=True) and not map_data.can_show(5, 42.5) and map_data.can_show(7, 42.5)
           and not map_data.can_show(6, 42.5) and map_data.can_show(50, 46.9),
           "map_data.can_show: 28 px at z17 by latitude, a floor point always (OL1)")
@@ -2744,7 +2849,8 @@ try:
     check(not re.search(r"SMITH|Smith|BROWN|GREEN|JACKSON COUNTY|WISCONSIN|CHURCH|NOT AVAILABLE|053F0[3-7]|053P|DEEDED|STATE FOREST", _otxt),
           "map_data.ownership: no names in the ownership tile inputs, and no removed / redacted / public / placeholder / "
           "disagreeing parcel ID on a label point")
-    check(_oline.startswith("15 parcels -> 13 ownership shapes") and "5 public parcels merged by land class (2 classes" in _oline and re.fullmatch(r"\d+ parcels -> \d+ ownership shapes .*placeholder IDs", _oline)
+    check(_oline.startswith("15 parcels; 48 public label points (44 on") and "5 public parcels merged by land class (2 classes" in _oline
+          and _oline.endswith("; never merged by rule: 1 public not merged (exempt), 2 placeholder IDs")
           and not re.search(r"F0\d|SMITH|BROWN", _oline), f"map_data.build_own: a count-only log line: {_oline}")
     _lp = map_data.label_point([[[0, 0], [4, 0], [4, 1], [1, 1], [1, 4], [0, 4], [0, 0]]])
     check(0 < _lp[0] < 1 and 0 < _lp[1] < 1, f"map_data.label_point: the label sits inside an L-shaped property: {_lp}")
@@ -2924,7 +3030,7 @@ try:
             finally:
                 map_data.run = _saved_run
         check(_dres == _want and "ownership" in _dl.getvalue() and not re.search(r"F0\d|SMITH|BROWN|GREEN|DEEDED", _dl.getvalue())
-              and (_want == "fail" or "ownership dry run: PASS. 15 parcels -> 13 ownership shapes" in _dl.getvalue()),
+              and (_want == "fail" or "ownership dry run: PASS. 15 parcels; 48 public label points" in _dl.getvalue()),
               f"map_data.names_dry_run: ownership layer built and checked ({_want}), counts only: {_dl.getvalue()[:400]}")
         check(not (_otmp / "own-dry-run").exists(), "map_data.names_dry_run: the ownership dry run leaves nothing behind")
 
@@ -3400,13 +3506,12 @@ if _W is not None:
           f"map_data.dry_spots (PL2w): a pole 30 m from a shore moves inland; out of budget a dry one stays put and a wet "
           f"one is dropped (counted); the budget counts the water in the shape's box too: {_wds} {_wc1} {_wc2} {_wc3}")
     # Counts reach the log line and the assemble totals (with a warning when poles went unmoved for budget).
-    _wl = map_data.own_line(map_data.own_nums({"multi": 0, "pub": 0, "pubmulti": 0, "private": 0, "public": 0,
-                                               "placeholder": 0}, 1, 1, 1, poles={"polemove": 3, "poledrop": 2,
-                                                                                  "polenobudget": 1}))
+    _wl = map_data.own_line(map_data.own_nums({"pub": 0, "pubmulti": 0, "exempt": 0, "phid": 0}, 1,
+                                              {"polemove": 3, "poledrop": 2, "polenobudget": 1}))
     _wpl = io.StringIO()
     with contextlib.redirect_stdout(_wpl):
-        map_data.print_lines([{"lines": [{"k": "own", **map_data.own_nums({"multi": 0, "pub": 0, "pubmulti": 0,
-                              "private": 0, "public": 0, "placeholder": 0}, 1, 1, 1, poles={"polenobudget": 2})}]}] * 2)
+        map_data.print_lines([{"lines": [{"k": "own", **map_data.own_nums({"pub": 0, "pubmulti": 0, "exempt": 0, "phid": 0},
+                                                                          1, {"polenobudget": 2})}]}] * 2)
     check("3 public poles moved off water" in _wl and "2 public poles dropped" in _wl and "1 public poles near water not moved" in _wl
           and "::warning::ownership lines: 4 public poles near water not moved" in _wpl.getvalue(),
           f"map_data.own_line / print_lines (PL2w): pole counts in the log and totalled with a warning: {_wl[-200:]} {_wpl.getvalue()[-200:]}")
@@ -4442,6 +4547,35 @@ def check_mbc1b_matrix():
               and "own-081.pmtiles" not in files and by["053"]["api"] == 1 and "evil.json" not in files,
               f"map_data (mbC1b): {why} -> that county keeps its last good files (never its names API marker, NA7bc), "
               f"the other publishes fresh")
+
+    # S92: with one names county restored (its build failed), the names lines give the county count only: a parcel or
+    # shard total over the counties published this run, subtracted from another run's, would give that county's named
+    # count (and so its removals). Mutants that print the totals again must fail.
+    def names_totals():
+        st_, _, _, _, by_, lg_, cl_, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), fail=("MONROE",))
+        lines = [ln for ln in "\n".join([lg_, *cl_.values()]).splitlines() if re.match(r"(::\w+::)?names( API)?:", ln)]
+        bad = [ln for ln in lines if re.search(r"\d", re.sub(r"\b\d+ count(y|ies)\b", "", ln))]
+        ok = st_ == ["map_status=restored-no-names"] and by_["053"].get("api") == 1 and by_["081"]["status"] == "restored-no-names"
+        return ok, bad, lines
+
+    ok92, bad92, lines92 = names_totals()
+    check(ok92 and not bad92 and "names: for the names API in 1 county" in lines92,
+          f"map_data (S92): one names county restored -> the names lines print county counts only: {bad92} {lines92}")
+    import inspect
+    src92 = {f: inspect.getsource(getattr(map_data, f)) for f in ("finish", "write_names_api")}
+    for fn, old, new in (("finish", """print(f"names: for the names API in {counties(shown['published'][0])}")""",
+                          """print(f"names: for the names API in {counties(shown['published'][0])}, {shown['published'][1]} parcels in all")"""),
+                         ("write_names_api", """print(f"names API: staged {counties(len(counties_))}\"""",
+                          """print(f"names API: staged {files} shard files for {counties(len(counties_))}\"""")):
+        saved = getattr(map_data, fn)
+        try:
+            ok_, bad_m = src92[fn].count(old) == 1, []
+            if ok_:
+                exec(src92[fn].replace(old, new), vars(map_data))
+                ok_, bad_m, _ = names_totals()   # the scenario itself must still run as before: only the total fails it
+        finally:
+            setattr(map_data, fn, saved)
+        check(ok_ and bool(bad_m), f"map_data (S92): the mutant that prints {fn}'s total again must fail the names-line test")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([]), live=False, site=_site2(monroe=False), drop=("081",))
     check(st == ["map_status=partial"] and by["081"]["status"] == "none" and not any("-081" in n for n in files),
           "map_data (mbC1b): a county with no fragment and no last good copy is listed with status none (run: partial)")
@@ -4482,22 +4616,33 @@ def check_mbc1b_matrix():
     cty = re.compile(r"Jackson|Monroe|\(\w+ County\)")
     per = [ln for ln in lg.splitlines() if cty.search(ln) and re.search(r"\d", ln) and not ln.startswith("map data (")]
     tot = {k: re.search(k + r" \(2 counties, totals\): (PASS\. )?(\d+) parcels", lg) for k in
-           ("names dry run", "ownership dry run", "ownership lines")}
+           ("ownership dry run", "ownership lines")}
+    tot["names dry run"] = re.search(r"names dry run \(2 counties, totals\): PASS\. Removal list \d+ entries", lg)
     singles = {}
     for f in ("053", "081"):
         _, _, _, _, _, lg1, cl1, _ = _mbc1b(_s([("FAKE01", "JACKSON")] if f == "053" else []), dry=True, build=(f,), names=(f,))
-        singles[f] = "\n".join([lg1, *cl1.values()])   # one county: its county job prints its own lines
-    one = lambda t, k: int(re.search(k + r"(?: \(\w+ County\))?: (?:PASS\. )?(\d+) parcels", t).group(1))
+        singles[f] = "\n".join([lg1, *cl1.values()])   # one county: S92, still totals (of one) from the assemble job
+    one = lambda t, k: int(re.search(k + r" \(1 county, totals\): (?:PASS\. )?(\d+) parcels", t).group(1))
     check(st == ["map_status=ok", "names_dry_run=pass"] and not per and all(tot.values())
           and "names: for the names API in 2 counties" in lg and "names file:" not in lg and "names: served" not in lg
-          and int(tot["names dry run"].group(2)) == sum(one(singles[f], "names dry run") for f in singles)
+          and int(tot["ownership dry run"].group(2)) == sum(one(singles[f], "ownership dry run") for f in singles)
           and int(tot["ownership lines"].group(2)) == sum(one(singles[f], "ownership lines") for f in singles)
-          and all(re.search(r"names dry run: PASS\. \d+ parcels", singles[f]) for f in singles),
+          and all(re.search(r"names dry run \(1 county, totals\): PASS\. Removal list \d+ entries", singles[f]) for f in singles)
+          # S92: no named / Private / names-file size total in any dry-run line (they follow the removal list)
+          and not re.search(r"would show a name|Private \(blank|names files \d", lg + "\n".join(singles.values())),
           f"map_data (mbC1b-2): several counties -> the assemble log has totals only (names, dry run, ownership), equal to "
           f"the single-county sums; per-county count lines: {per[:3]}")
+    # S92: a CI build list of one county (--fragment / --assemble) logs like several: never the single-county lines (its
+    # named count, the removals matched in it, its names API shard counts), whose numbers follow its removals.
+    _md92 = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(all(not re.search(r"matched \d|with an owner name|names: served|names API shards:|^ownership lines:|parcels in all|named parcels",
+                            singles[f], re.M) for f in singles)
+          and _md92.count("write_fragment(a, todo[0], Path(a.fragment), work, supp, names_live, names_fips, True)") == 1
+          and _md92.count("        multi, lst = True, None") == 1,
+          "map_data (S92): the CI paths (--fragment, --assemble) always log as several counties, even with one built")
     # Names published for one county, the other built without names (like Kenosha today): still no per-county count.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
-    check(st == ["map_status=ok"] and "names: for the names API in 1 county," in lg
+    check(st == ["map_status=ok"] and "names: for the names API in 1 county\n" in lg
           and "names: not published for 1 county (not in NAMES_COUNTIES)" in lg and "would show a name" not in lg
           and not [ln for ln in lg.splitlines() if cty.search(ln) and re.search(r"\d", ln) and not ln.startswith("map data (")],
           "map_data (mbC1b-2): names for one of several counties -> totals per kind, no county named next to a count")

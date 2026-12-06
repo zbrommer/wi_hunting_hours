@@ -255,7 +255,7 @@ def stage(d, bucket, run=_run):
             left = take_back(bucket, pre, files, run, tmp)
             raise Fail(f"{why}: not staged, this run's uploaded objects removed ({left} left)")
     emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]), files=p["files"])
-    print(f"names API: staged {p['files']} objects for {len(p['counties'])} counties (not live until the flip)")
+    print(f"names API: staged {len(p['counties'])} counties (not live until the flip)")   # S92: county counts only
     return p
 
 
@@ -292,7 +292,7 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
-        print(f"names API: live run switched ({len(counties)} counties, {files} objects)")
+        print(f"names API: live run switched ({len(counties)} counties)")   # S92: no object total
         emit(switched="true")   # from here on a failure is cleanup only: the switch itself landed (map-alert words)
         pause(FLIP_PAUSE)
         try:
@@ -309,7 +309,7 @@ def flip(bucket, run_tag, built, counties, files, run=_run, pause=time.sleep):
             raise Fail(f"SWITCHED, but older runs couldn't be listed ({e}) and weren't deleted (the bucket's 14-day "
                        f"expiry is the backstop)") from None
         left = delete_keys(bucket, old, run, tmp)
-        print(f"names API: {len(old) - left} objects of older runs deleted, {left} left")
+        print(f"names API: older runs' objects deleted ({left} left)")   # S92: no object total
         if left:
             raise Fail(f"SWITCHED, but {left} objects of older runs couldn't be deleted (the bucket's 14-day expiry is "
                        f"the backstop)")
@@ -384,7 +384,7 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
                 break
         if wrote is not None:   # still delete every names object below, then fail
             print(f"::error::names API: couldn't write control off ({wrote}); deleting the names objects anyway")
-        gone, left = 0, "unknown"
+        left = "unknown"
         try:
             for i in range(OFF_PASSES):
                 keys = mine(list_keys(bucket, NAMES, run))
@@ -392,7 +392,6 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
                     left = 0
                     break
                 left = delete_keys(bucket, keys, run, tmp)
-                gone += len(keys) - left
                 if i < OFF_PASSES - 1:
                     pause(2)
             else:
@@ -401,7 +400,7 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
             if wrote is None:
                 raise
             print(f"::error::names API: the deletes stopped too ({e})")
-        print(f"names API: {gone} names objects deleted, {left} left")
+        print(f"names API: names objects deleted ({left} left)")   # S92: no object total
         if wrote is not None:
             raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); {left} names objects left")
         if left:

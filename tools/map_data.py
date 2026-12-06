@@ -490,9 +490,9 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
                 print(f"ownership dry run{label}: PASS. {line}. Not published.")
         del names
         if lines is not None:
-            lines.append({"k": "dry", "names": v["names"], "private": v["private"], "entries": v["entries"],
-                          "pending": v["pending"], "dup_ids": v["dup_ids"], "dup_hidden": v["dup_hidden"], "bytes": len(b),
-                          "gzip": len(gzip.compress(b))})
+            # S92: only removal-free counts leave the county job (see print_lines)
+            lines.append({"k": "dry", "entries": v["entries"], "pending": v["pending"], "dup_ids": v["dup_ids"],
+                          "dup_hidden": v["dup_hidden"]})
             return "pass"
         hid = "" if label else f", {v['hidden']} hidden in this county"
         print(f"names dry run{label}: PASS. {v['names']} parcels would show a name, {v['private']} parcel IDs Private "
@@ -731,8 +731,13 @@ def ownership_groups(parcels, names, hidden, fips=None):
     before and without names / hidden: PL1) or False (never merged); only merge groups go through the union (and only
     their touching members join). fips: the built county (no public groups without it)."""
     groups, at, why, pub = [], {}, {"private": 0, "public": 0, "placeholder": 0}, 0
+    exempt = phid = 0   # S92: the log's never-merged counts, from the ID and the tax-roll class only (no names, no list)
     for i, (pid, cls) in enumerate(parcels):
         pk = public_key(pid, cls, fips)
+        if pid and placeholder_id(pid):
+            phid += 1
+        elif pid and cls in PUBLIC_CLS and not pk:
+            exempt += 1
         if pk:
             pub += 1
             if pk not in at:
@@ -751,7 +756,8 @@ def ownership_groups(parcels, names, hidden, fips=None):
             groups.append((True, []))
         groups[at[k]][1].append(i)
     return groups, {"parcels": len(parcels), "multi": sum(1 for m, ix in groups if m is True and len(ix) > 1),
-                    "pub": pub, "pubmulti": sum(1 for m, ix in groups if m == "public" and len(ix) > 1), **why}
+                    "pub": pub, "pubmulti": sum(1 for m, ix in groups if m == "public" and len(ix) > 1), **why,
+                    "exempt": exempt, "phid": phid}
 
 
 def verify_ownership(groups, parcels, rows, county, supp, fips=None):
@@ -989,7 +995,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: {nofit} of {n_pub} public land label points have too little room to ever show on the "
             "map (OL1 d values look wrong)")
     if stats is not None:
-        stats["roomfail"], stats["nofit"] = len(room_fail), nofit
+        stats["roomfail"], stats["nofit"], stats["pubpoints"] = len(room_fail), nofit, n_pub
         stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop + len(pole_fail)
         stats.update({"polemove": pole_cnt.get("moved", 0), "poledrop": pole_cnt.get("dropped", 0),
                       "polenobudget": pole_cnt.get("nobudget", 0)})
@@ -2006,39 +2012,44 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     return len(os_), n_pt + len(grid)
 
 
-def own_nums(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0, poles=None):
-    """The ownership layer's counts (summed over counties when several are built: see finish()). All removal-free:
-    publoose (public parcels left unmerged when their union failed) and pubgrid (public land label grid points, PL2) come
-    from the tax-roll class and the public shapes only, as does gridfail (public groups whose grid was skipped plus grid
-    points dropped by grid_ok), and poles (PL2w, dry_spots: polemove / poledrop / polenobudget public poles; OL1:
-    roomfail = public groups whose grid room wasn't measured, nofit = public label points that can never show, can_show;
-    never owner points, whose count per county would reveal removals)."""
-    poles = poles or {}
-    return {"parcels": n_in, "shapes": n_out, "multi": st["multi"], "points": n_pt, "pub": st["pub"], "publoose": publoose,
-            "pubgrid": pubgrid, "gridfail": gridfail, "polemove": poles.get("polemove", 0),
-            "roomfail": poles.get("roomfail", 0), "nofit": poles.get("nofit", 0),
-            "poledrop": poles.get("poledrop", 0), "polenobudget": poles.get("polenobudget", 0),
-            "pubmulti": st["pubmulti"], "private": st["private"], "public": st["public"], "placeholder": st["placeholder"]}
+# S92: the only fields the ownership log line (and the assemble job's totals) may print. Every one is removal-free: worked
+# out from the parcel geometry, the tax-roll class, the parcel IDs and the public shapes, never from names or the removal
+# list. Totals are summed over whichever counties built ownership in a run, so two runs whose county sets differ by one
+# give that county's numbers by subtraction (mbC1b-2): a removal-dependent field here (owner shapes, owner groups, owner
+# label points, Private) would reveal that county's removal count. check.py pins this tuple; a new field fails it until
+# it's classified.
+OWN_LOG_FIELDS = ("parcels", "pubpoints", "pubgrid", "pub", "pubmulti", "publoose", "gridfail", "polemove", "poledrop",
+                  "polenobudget", "roomfail", "nofit", "exempt", "placeholder")
+
+
+def own_nums(st, n_in, ost=None):
+    """The ownership layer's log counts (summed over counties when several are built: see finish()), exactly the
+    OWN_LOG_FIELDS, all removal-free (S92): parcels (parcel features with a shape); pubpoints (public label points: poles +
+    grid, OL1's n_pub); pub / pubmulti (public parcels merged by class / classes with several, PL1); publoose (public
+    parcels left unmerged when their union failed); pubgrid (public label grid points, PL2); gridfail (public groups whose
+    grid was skipped plus grid points dropped by grid_ok); polemove / poledrop / polenobudget (PL2w, dry_spots); roomfail /
+    nofit (OL1: public groups whose grid room wasn't measured, public label points that can never show); exempt (public-class
+    parcels with a real ID that don't merge by class) and placeholder (placeholder IDs), from the ID and class alone. Never
+    owner shapes, owner groups, owner label points or Private: they change with the removal list."""
+    ost = ost or {}
+    d = {"parcels": n_in, "pub": st["pub"], "pubmulti": st["pubmulti"], "exempt": st["exempt"], "placeholder": st["phid"]}
+    d.update({k: ost.get(k, 0) for k in OWN_LOG_FIELDS if k not in d})
+    return d
 
 
 def own_line(d):
-    return (f"{d['parcels']} parcels -> {d['shapes']} ownership shapes ({d['multi']} owners with several parcel features), "
-            f"{d['points']} label points ({d.get('pubgrid', 0)} on public land's label grid); {d.get('pub', 0) - d.get('publoose', 0)} public parcels merged by land class "
-            f"({d.get('pubmulti', 0)} classes with several)"
-            + (f", {d['publoose']} public parcels left unmerged this build" if d.get("publoose") else "")
-            + (f", {d['gridfail']} public label grid groups / points skipped this build" if d.get("gridfail") else "")
-            + (f", {d['polemove']} public poles moved off water" if d.get("polemove") else "")
-            + (f", {d['poledrop']} public poles dropped (on water or no room off it)" if d.get("poledrop") else "")
-            + (f", {d['polenobudget']} public poles near water not moved (over budget)" if d.get("polenobudget") else "")
-            + (f", {d['roomfail']} public label grid groups without measured room" if d.get("roomfail") else "")
-            + (f", {d['nofit']} public land label points too small to ever show" if d.get("nofit") else "")
-            + f"; never merged or labelled by rule: {d['private']} private "
-            f"(blank, redacted, removed or decoy), {d['public']} public not merged (exempt), {d['placeholder']} placeholder IDs")
-
-
-def own_counts(st, n_in, n_out, n_pt, publoose=0, pubgrid=0, gridfail=0, poles=None):
-    """The count-only log line for the ownership layer (live builds and the names dry run)."""
-    return own_line(own_nums(st, n_in, n_out, n_pt, publoose, pubgrid, gridfail, poles))
+    """The count-only ownership log line. Reads only OWN_LOG_FIELDS (anything else in d is never printed, S92)."""
+    d = {k: d.get(k, 0) for k in OWN_LOG_FIELDS}
+    return (f"{d['parcels']} parcels; {d['pubpoints']} public label points ({d['pubgrid']} on public land's label grid); "
+            f"{d['pub'] - d['publoose']} public parcels merged by land class ({d['pubmulti']} classes with several)"
+            + (f", {d['publoose']} public parcels left unmerged this build" if d["publoose"] else "")
+            + (f", {d['gridfail']} public label grid groups / points skipped this build" if d["gridfail"] else "")
+            + (f", {d['polemove']} public poles moved off water" if d["polemove"] else "")
+            + (f", {d['poledrop']} public poles dropped (on water or no room off it)" if d["poledrop"] else "")
+            + (f", {d['polenobudget']} public poles near water not moved (over budget)" if d["polenobudget"] else "")
+            + (f", {d['roomfail']} public label grid groups without measured room" if d["roomfail"] else "")
+            + (f", {d['nofit']} public land label points too small to ever show" if d["nofit"] else "")
+            + f"; never merged by rule: {d['exempt']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
 def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None,
@@ -2051,11 +2062,11 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county), fips)
     verify_ownership(groups, parcels, rows, county, supp, fips)
     ost = {}
-    f, fp, n_in, n_out, n_pt = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache, water)
+    f, fp, n_in, _, _ = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache, water)
+    d = own_nums(st, n_in, ost)
     if nums is not None:
-        nums.update(own_nums(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0), ost))
-    return f, fp, own_counts(st, n_in, n_out, n_pt, ost.get("publoose", 0), ost.get("pubgrid", 0), ost.get("gridfail", 0),
-                             ost)
+        nums.update(d)
+    return f, fp, own_line(d)
 
 
 # ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
@@ -2334,7 +2345,7 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
     shutil.rmtree(d, ignore_errors=True)
     root = d / run
     root.mkdir(parents=True)
-    counties_, idx, per, files, parcels = [], {}, [], 0, 0
+    counties_, idx, per, files = [], {}, [], 0
     for fips, (tiles, names) in sorted(({} if withdraw else api).items()):
         try:
             per_tile = check_shards(tiles, names, fips)
@@ -2346,7 +2357,6 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
             write_json(cd / f"{k}.json", sh)
             idx.setdefault(k, []).append(fips)
         files += len(tiles)
-        parcels += len(set().union(*per_tile.values())) if per_tile else 0
         per.append(per_tile)
         counties_.append(fips)
     write_json(root / "sections.json", {"v": 1, "run": run, "tiles": {k: sorted(v) for k, v in sorted(idx.items())},
@@ -2359,7 +2369,9 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
     if missing:
         print(f"::warning::names API: {counties(missing)} in NAMES_COUNTIES got no names API shards this run, so the "
               f"names API answers nothing there until a later run (their parcels read Private)")
-    print(f"names API: staged {files} shard files for {counties(len(counties_))} ({parcels} named parcels)"
+    # S92: county count only. The shard file and named parcel totals follow the removal list and the set of counties
+    # staged this run, so two runs' totals subtracted would give one county's removals (see finish()).
+    print(f"names API: staged {counties(len(counties_))}"
           + (f"; {counties(left)} left out (shards failed their check)" if left else "")
           + (f"; none ({withdraw}: the publisher lists no county)" if withdraw else ""))
     return plan_
@@ -4495,11 +4507,13 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         entries.append(e)
         r["names_b"] = None
     if multi:
-        # mbC1b-2 review: removal-dependent counts only for the published names files (those files are public anyway);
-        # the others get their county count only. Any total over "the counties that built" could be subtracted between
-        # two runs (one with a county failed) to give that county's removals.
+        # S92 (mbC1b-2): county counts only, never a named-parcel total. Names are served only by the rate-limited names
+        # API (NA7bc: no public names file), and a total over the counties published this run changes when a names county
+        # fails, is restored, or joins / leaves NAMES_COUNTIES: two runs' totals subtracted would give that county's
+        # named count, which next to the public V12 roll is its removal count. Gating on "every names county is in the
+        # sum" wouldn't help across a join or a leave, so no total is printed at all.
         if shown["published"][0]:
-            print(f"names: for the names API in {counties(shown['published'][0])}, {shown['published'][1]} parcels in all")
+            print(f"names: for the names API in {counties(shown['published'][0])}")
         for k, why in (("not staged", "shards not handed to the names API"), ("not listed", "not in NAMES_COUNTIES"),
                        ("not live", "NAMES_LIVE is not true")):
             if shown[k][0]:
@@ -4560,8 +4574,9 @@ def counties(n):
 
 
 def print_lines(results, all_pass=False):
-    """Several counties (finish()): the county builds' warnings as they are; the ownership counts of the published
-    names counties as totals (public data: their names files are published); and the names-dry-run / ownership-dry-run
+    """Several counties (finish()): the county builds' warnings as they are; the ownership counts of the counties
+    that built ownership lines as totals (removal-free fields only, OWN_LOG_FIELDS: that set of counties changes from run
+    to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
     tot = {}
@@ -4596,11 +4611,12 @@ def print_lines(results, all_pass=False):
               f"Not published.")
     if "dry" in tot:
         d = tot["dry"]
-        print(f"names dry run ({counties(d['counties'])}, totals): PASS. {d['names']} parcels would show a name, "
-              f"{d['private']} parcel IDs Private (blank, redacted, removed or decoy); removal list {d['entries']} entries "
+        # S92: no named, Private or names-file size total: summed over the counties built this run (a build list that
+        # changes by one county gives that county's numbers by subtraction, whatever all_pass says), they follow its
+        # removals. The removal list's own counts are statewide; IDs on several rows come from the roll alone.
+        print(f"names dry run ({counties(d['counties'])}, totals): PASS. Removal list {d['entries']} entries "
               f"(removals and decoys are mixed in it and can't be told apart), {d['pending']} pending decoy sets; "
-              f"{d['dup_ids']} IDs on several rows ({d['dup_hidden']} disagree: no name); names files {d['bytes']} bytes "
-              f"({d['gzip']} gzip). Not published.")
+              f"{d['dup_ids']} IDs on several rows ({d['dup_hidden']} disagree: no name). Not published.")
 
 
 def line_ok(x):
@@ -4998,7 +5014,10 @@ def main():
         work.mkdir(parents=True)
         supp, a.read_err = read_list(a.suppressions)
         try:
-            write_fragment(a, todo[0], Path(a.fragment), work, supp, names_live, names_fips, len(build_list) > 1)
+            # S92: the CI paths (--fragment, --assemble) always log as with several counties (multi): no per-county
+            # ownership, names, named or matched-removal count is printed even when the build list holds one county; its
+            # numbers come out only as the assemble job's totals (print_lines / finish), under the same rules.
+            write_fragment(a, todo[0], Path(a.fragment), work, supp, names_live, names_fips, True)
         finally:
             shutil.rmtree(work, ignore_errors=True)
         return
@@ -5010,7 +5029,7 @@ def main():
         shutil.rmtree(a.names_api, ignore_errors=True)   # never a stale staging folder: no plan.json = nothing to publish
     a.api = {} if a.names_api and names_live else None
     if a.assemble:
-        multi, lst = len(todo) > 1, None
+        multi, lst = True, None   # S92: as the county jobs (see --fragment above)
         try:
             results, lists, a.dry_results, dry_errs, rerun, refused = read_fragments(
                 Path(a.assemble), todo, out, names_live, read_ran(a.ran_file, cos))
