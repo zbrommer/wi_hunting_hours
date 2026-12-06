@@ -3609,20 +3609,30 @@ t('owner names placed first ('+O.map(f=>f.properties.r)+')',O[0].properties.t===
   &&O.filter(f=>f.properties.r===1).length===1&&O.filter(f=>f.properties.r===2).length===8);
 // OL1 (owner Dec 6, onX-like owner labels). Synthetic names only. Room = 2 d in screen px at the zoom and latitude:
 // at 44.86 N z13 is ~6.77 m/px, so 64 px needs d >= ~217 m; from z16 only 28 px (z16: d >= ~12 m).
+const CB=[-90,44.8,-89.8,44.9],cx=-89.931,cy=44.861;
 const own=(p,d,x,y)=>({properties:d==null?{p}:{p,d},geometry:{type:'Point',coordinates:[x,y]}});
 NAMES.set('073',{'073000000001':['ALPHA FARMS'],'073000000002':['BRAVO'],'073000000003':['CHARLIE'],'073000000004':['DELTA'],
   '073000000005':['ECHO ONE','ECHO TWO'],'073000000006':['FOXTROT ALPHA LONGNAME','FOXTROT BRAVO LONGNAME','FOXTROT C'],
   '073000000007':['G'.repeat(40)]});
 const n1=(F,z,box)=>ownLabels(F,nameOf,box||null,z,null).features.map(f=>f.properties.t);
-t('OL1: a point without d gets no label (fail closed)',n1([own('073000000001',null,-89.93,44.86)],15).length===0&&n1([own('073000000001',null,-89.93,44.86)],null).length===0);
-t('OL1: d must be a number',n1([own('073000000001','400',-89.93,44.86)],15).length===0&&n1([own('073000000001',true,-89.93,44.86)],15).length===0);
+// A point without d (an own file built before OL1) keeps the old rules: always eligible (no room test), sorted after
+// points with d, base size (m 0). A non-numeric d counts as none.
+const OLD=ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features;
+t('OL1: a point without d is still labelled, at any zoom',OLD.length===1&&OLD[0].properties.m===0&&OLD[0].properties.k===9999
+  &&n1([own('073000000001',null,-89.93,44.86)],15).length===1&&n1([own('073000000001',null,-89.93,44.86)],null).length===1);
+t('OL1: a non-numeric d counts as none',n1([own('073000000001','5',-89.93,44.86)],13).length===1&&n1([own('073000000001',true,-89.93,44.86)],13).length===1);
 t('OL1: 64 px of room at z13',n1([own('073000000001',210,-89.93,44.86)],13).length===0&&n1([own('073000000001',225,-89.93,44.86)],13).length===1);
 t('OL1: room grows with zoom',n1([own('073000000002',60,-89.93,44.86)],15).length===1&&n1([own('073000000002',60,-89.93,44.86)],14).length===0);
 t('OL1: 28 px from z16',n1([own('073000000003',13,-89.93,44.86)],16).length===1&&n1([own('073000000003',10,-89.93,44.86)],16).length===0
   &&n1([own('073000000003',13,-89.93,44.86)],15.5).length===0);
 t('OL1: room by latitude (same d, farther north = more px)',lblRoom(100,46.5,14)>lblRoom(100,43,14)&&Math.abs(lblRoom(100,0,0)*78271.517/2-100)<1e-9);
 // The roomiest point wins a map cell (not the lowest parcel ID); an owner still beats a roomier public pole in its cell.
-const CB=[-90,44.8,-89.8,44.9],cx=-89.931,cy=44.861;
+// A mixed file (old points without d next to new ones): a new point wins a shared cell, a lone old point keeps its
+// label, new points sort first, and the room rule still drops a new point without room.
+const MIX=ownLabels([own('073000000001',null,cx,cy),own('073000000004',300,cx+1e-5,cy+1e-5),own('073000000002',null,cx+.02,cy),
+  own('073000000003',10,cx+.04,cy)],nameOf,CB,13,null).features;
+t('OL1: mixed old and new points ('+MIX.map(f=>f.properties.t+':'+f.properties.k)+')',MIX.map(f=>f.properties.t).join('|')==='DELTA|BRAVO'
+  &&MIX[0].properties.m>0&&MIX[1].properties.m===0&&MIX[1].properties.k===9999);
 t('OL1: the most room wins a cell',n1([own('073000000001',300,cx,cy),own('073000000004',900,cx+1e-5,cy+1e-5)],15,CB).join()==='DELTA'
   &&n1([own('073000000004',300,cx,cy),own('073000000001',300,cx+1e-5,cy+1e-5)],15,CB).join()==='ALPHA FARMS');
 const pubIn=[{properties:{c:'state',f:'053',d:2000},geometry:{type:'Point',coordinates:[-90.70001,44.30001]}},own('053000000011',100,-90.7,44.3)];
@@ -3646,20 +3656,20 @@ const MF=ownLabels([own('073000000004',300,-89.93,44.86)],nameOf,null,15,null).f
 t('OL1: m = the room at z0 (m * 2^z = px)',Math.abs(MF.m*2**15-lblRoom(300,44.86,15))<1e-6);
 console.log(JSON.stringify(r));""")
     _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
-    check("'symbol-sort-key':['get','k']" in _ol and "properties:{t:lblText(n),r,k:r*1e4+9999-Math.min(d,9999)," in mp_src,
+    check("'symbol-sort-key':['get','k']" in _ol and "properties:{t:lblText(n),r,k:r*1e4+9999-Math.min(Math.max(d,0),9999),m:d<0?0:lblRoom(d,y,0)}" in mp_src,
           "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9999) (owner names before public labels, "
           "then the most room first; OL1)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
-    _fit = "if(d<0||(z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"
+    _fit = "if(d>=0&&z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"
     _win = "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})"
     check(mp_src.count(_fit) == 1 and mp_src.count(_win) == 1,
-          "map page: ownLabels has the OL1 room rule (no d, or under LBLFIT px of room: no label) and the roomiest-wins cell rule")
+          "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
     for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False),
-                       (_js5.replace(_fit, "if(d<0)continue;"), False),
-                       (_js5.replace(_fit, "if(z!=null&&d>=0&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
+                       (_js5.replace(_fit, ""), False),
+                       (_js5.replace(_fit, "if(d<0||(z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"), False),
                        (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False)):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
