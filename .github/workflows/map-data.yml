@@ -556,6 +556,12 @@ jobs:
         id: sweep
         continue-on-error: true   # reported by pages.yml map-alert ("build fragments not deleted")
         run: python3 tools/mapdata_s3.py --sweep-build
+      # A failed full sweep may have left names-marked fragment tars (.n.tar): delete those now (owner-derived only).
+      - if: always() && steps.gate.outputs.ready == 'true' && steps.sweep.outcome == 'failure'
+        name: Delete owner-names fragment files after a failed sweep (counts only)
+        id: sweepnames2
+        continue-on-error: true   # reported by pages.yml map-alert
+        run: python3 tools/mapdata_s3.py --sweep-names
       - name: Delete the full map data
         if: always()
         run: rm -rf "$RUNNER_TEMP/mapdata"

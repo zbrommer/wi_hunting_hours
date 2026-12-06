@@ -36,7 +36,7 @@ Fail closed, in this order:
    marker (api: 1) is the client's per-county gate; every names-off path removes it with the switch.
 Logs: counts by file kind only (never the bucket, distribution, account, a file hash or AWS error text beyond its code).
 """
-import argparse, concurrent.futures, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
+import argparse, concurrent.futures, errno, hashlib, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -175,15 +175,27 @@ def check_local(data, names_live):
     return out
 
 
-def _run(cmd):
-    return subprocess.run(cmd, capture_output=True, text=True)
+def _run(cmd, timeout=None):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
 
 
-def aws(args, run):
-    r = run(["aws", *args])
+class AwsFail(Fail):
+    """A failed aws CLI call; .code is the AWS error code (or a word: timeout, no error code), never the error text."""
+    def __init__(self, msg, code):
+        super().__init__(msg)
+        self.code = code
+
+
+def aws(args, run, timeout=None):
+    """Runs aws <args>; raises AwsFail (code only) on a non-zero exit or, with timeout (seconds), when it takes longer."""
+    try:
+        r = run(["aws", *args], timeout=timeout) if timeout else run(["aws", *args])
+    except subprocess.TimeoutExpired:
+        raise AwsFail(f"aws {args[0]} {args[1]} timed out", "timeout") from None
     if r.returncode != 0:
         code = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
-        raise Fail(f"aws {args[0]} {args[1]} failed (exit {r.returncode}, {code.group(1) if code else 'no error code'})")
+        code = code.group(1) if code else "no error code"
+        raise AwsFail(f"aws {args[0]} {args[1]} failed (exit {r.returncode}, {code})", code)
     return r
 
 
@@ -977,6 +989,10 @@ def publish(data, status, names_live, bucket, dist_id, run=_run, pause=time.slee
 RUNS = "build/runs/"
 PULL_WORKERS = 16
 DELETE_BATCH = 1000   # S3 DeleteObjects maximum
+GET_TRIES = 3         # tries per fragment tar download (a failed check of a downloaded tar is never retried)
+PUT_TIMEOUT = 1800    # s, one county's fragment tar upload
+GET_TIMEOUT = 1200    # s, one county's fragment tar download
+MAX_FRAG_BYTES = 8 << 30   # a county fragment unpacks to at most this (Milwaukee's is well under 1 GB)
 TAR_KEY = re.compile(r"(\d{3})(\.n)?\.tar")
 
 
@@ -1002,9 +1018,10 @@ def list_keys(bucket, prefix, run):
 
 def delete_batch(bucket, keys, run, pause=time.sleep):
     """IN1: deletes keys with s3api delete-objects, DELETE_BATCH a call (a missing key counts as deleted); keys a call
-    reports as errors, or every key of a call that failed outright, are tried again, DELETE_TRIES passes in all. Never
-    stops on an error. Returns the keys still not deleted, in input order; never prints a key."""
-    left = list(dict.fromkeys(keys))
+    reports as errors, or every key of a call that failed outright (non-zero exit, an exception, an unreadable answer,
+    an error entry without a key), are tried again, DELETE_TRIES passes in all. Never stops on an error. Returns
+    (keys still not deleted, in input order; the sorted AWS error codes / exception type names seen); never a key."""
+    left, codes = list(dict.fromkeys(keys)), set()
     for i in range(DELETE_TRIES):
         if not left:
             break
@@ -1019,18 +1036,31 @@ def delete_batch(bucket, keys, run, pause=time.sleep):
                 try:
                     r = run(["aws", "s3api", "delete-objects", "--bucket", bucket, "--delete", f"file://{f.as_posix()}",
                              "--output", "json"])
-                except Exception:
-                    r = None
-                if r is None or r.returncode:
+                except Exception as e:
+                    codes.add(type(e).__name__)
+                    failed.update(chunk)
+                    continue
+                if r.returncode:
+                    m = re.search(r"\(([A-Za-z]+)\)", r.stderr or "")
+                    codes.add(m.group(1) if m else "no error code")
                     failed.update(chunk)
                     continue
                 try:
                     errs = (json.loads(r.stdout or "{}") or {}).get("Errors") or []
-                    failed.update(e.get("Key") for e in errs if e.get("Key") in chunk)
+                    if not isinstance(errs, list) or not all(isinstance(e, dict) for e in errs):
+                        raise ValueError
                 except (ValueError, AttributeError):
-                    failed.update(chunk)   # an unreadable answer: try them again
+                    codes.add("unreadable answer")
+                    failed.update(chunk)   # try them again
+                    continue
+                for e in errs:
+                    codes.add(str(e.get("Code") or "no error code"))
+                    if e.get("Key") in chunk:
+                        failed.add(e["Key"])
+                    else:   # an error we can't place: none of this call's keys counts as deleted
+                        failed.update(chunk)
         left = [k for k in left if k in failed]
-    return left
+    return left, sorted(codes)
 
 
 def push_fragment(frag, fips, run_id, bucket, run=_run):
@@ -1047,8 +1077,10 @@ def push_fragment(frag, fips, run_id, bucket, run=_run):
     # A retried upload in this attempt must not leave another copy beside the new one (e.g. a names-bearing .n.tar when
     # this one has no names, or an old-layout folder): this county's keys of this attempt go first.
     old = [k for k in list_keys(bucket, pre + fips, run) if re.fullmatch(re.escape(pre + fips) + r"(/[\w.-]+|(\.n)?\.tar)", k)]
-    if old and delete_batch(bucket, old, run):
-        raise Fail("couldn't clear this county's earlier upload of this run attempt")
+    if old:
+        gone, codes = delete_batch(bucket, old, run)
+        if gone:
+            raise Fail(f"couldn't clear this county's earlier upload of this run attempt ({', '.join(codes)})")
     with tempfile.TemporaryDirectory(dir=Path(frag).resolve().parent) as td:
         t = Path(td) / "f.tar"
         with tarfile.open(t, "w", format=tarfile.PAX_FORMAT) as tf:
@@ -1060,38 +1092,61 @@ def push_fragment(frag, fips, run_id, bucket, run=_run):
                 with open(Path(frag) / n, "rb") as fh:
                     tf.addfile(ti, fh)
         aws(["s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(t),
-             "--content-type", "application/x-tar"], run)
+             "--content-type", "application/x-tar"], run, timeout=PUT_TIMEOUT)
     # No file count or size: a county whose names were withheld has fewer files, and its public log must read like the others.
     print("county fragment uploaded to the private build prefix")
 
 
+class TarReject(Fail):
+    """A county fragment tar that doesn't pass untar_fragment's checks."""
+
+
 def untar_fragment(t, fips, d, named):
-    """IN1: unpack one county's fragment tar into the new folder d, or raise Fail (the county then has no fragment and
-    keeps its last good map data). Only regular files with FRAG_RE names (no paths, no links), each once, this county's
-    tiles only, fragment.json present, and owner-derived files only in a names-marked (.n) tar."""
-    seen = set()
+    """IN1: unpack one county's fragment tar into the new folder d, or raise TarReject (or tarfile.TarError for a tar it
+    can't read): the county then has no fragment and keeps its last good map data. Only plain regular files (REGTYPE /
+    AREGTYPE, not sparse) with FRAG_RE names (no paths, no links), each once, this county's tiles only, MAX_FRAG_BYTES in
+    all, fragment.json present, and owner-derived files only in a names-marked (.n) tar."""
+    seen, total = set(), 0
     with tarfile.open(t, "r:") as tf:
         for m in tf:
-            if not (m.isreg() and map_data.FRAG_RE.fullmatch(m.name)) or m.name in seen \
+            if m.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or m.issparse() \
+                    or not map_data.FRAG_RE.fullmatch(m.name) or m.name in seen \
                     or (re.fullmatch(r"(base|overlays)-\d{3}\.pmtiles", m.name) and m.name[-11:-8] != fips) \
                     or (m.name in NAMES_FRAG and not named):
-                raise Fail("a county fragment tar has unexpected files")
+                raise TarReject("a county fragment tar has unexpected files")
+            total += m.size
+            if total > MAX_FRAG_BYTES:
+                raise TarReject("a county fragment tar is too large")
             seen.add(m.name)
             d.mkdir(parents=True, exist_ok=True)
             src = tf.extractfile(m)
             with open(d / m.name, "wb") as out:
                 shutil.copyfileobj(src, out, 1 << 20)
     if "fragment.json" not in seen:
-        raise Fail("a county fragment tar has no fragment.json")
+        raise TarReject("a county fragment tar has no fragment.json")
 
 
-def pull_fragments(dest, fipss, run_id, bucket, run=_run, workers=PULL_WORKERS):
+def fail_kind(e):
+    """A pull failure's category for the log: words and codes only, never the exception text (it could quote a key)."""
+    if isinstance(e, TarReject):
+        return "rejected tar"
+    if isinstance(e, tarfile.TarError):
+        return "unreadable tar"
+    if isinstance(e, AwsFail):
+        return f"download {e.code}"
+    if isinstance(e, OSError):
+        return f"disk {errno.errorcode.get(e.errno, type(e).__name__)}"
+    return type(e).__name__
+
+
+def pull_fragments(dest, fipss, run_id, bucket, run=_run, workers=PULL_WORKERS, pause=time.sleep):
     """Download, for each county in fipss, its newest complete fragment (a tar, or an old-layout folder with
     fragment.json) of this run at this attempt or an earlier one (mbC1b-2: on a re-run the county jobs that weren't
     re-run keep their earlier attempt's fragment; map_data.reuse_ok() decides whether the assemble job may use it).
     Never a later attempt's or another run's; one attempt's files per county, never files mixed from two attempts.
     Counties download in parallel (workers); each is unpacked into a scratch folder and moved into dest/<fips> only when
-    complete, so a failed county leaves nothing behind. Raises (after every other county) if any download failed."""
+    complete, so a failed county leaves nothing behind. A tar download is tried GET_TRIES times (its checks never
+    again). Raises (after every other county) if any county failed; the log counts failures by kind only."""
     rid, att = run_prefix(run_id)[len(RUNS):-1].split("-")
     pre = f"{RUNS}{rid}-"
     by = {}   # fips -> attempt -> {"tar": key} or {"files": [names]}
@@ -1102,14 +1157,10 @@ def pull_fragments(dest, fipss, run_id, bucket, run=_run, workers=PULL_WORKERS):
         if m and int(m.group(1)) <= int(att) and m.group(2) in fipss and map_data.FRAG_RE.fullmatch(m.group(3)):
             by.setdefault(m.group(2), {}).setdefault(int(m.group(1)), {}).setdefault("files", []).append(m.group(3))
         elif t and int(t.group(1)) <= int(att) and t.group(2)[:3] in fipss:
-            # Both a plain and a names-marked tar in one attempt can't come from push_fragment: the marked one wins
-            # (its names are then checked like any other's; the plain one could be a stale copy).
-            cur = by.setdefault(t.group(2)[:3], {}).setdefault(int(t.group(1)), {})
-            if "tar" not in cur or t.group(2).endswith(".n.tar"):
-                cur["tar"] = k
+            by.setdefault(t.group(2)[:3], {}).setdefault(int(t.group(1)), {}).setdefault("tars", []).append(k)
     jobs = []
     for fips, atts in sorted(by.items()):
-        done = [k for k, v in atts.items() if "tar" in v or "fragment.json" in v.get("files", [])]
+        done = [k for k, v in atts.items() if v.get("tars") or "fragment.json" in v.get("files", [])]
         if done:
             k = max(done)
             jobs.append((fips, k, atts[k]))
@@ -1121,11 +1172,24 @@ def pull_fragments(dest, fipss, run_id, bucket, run=_run, workers=PULL_WORKERS):
         fips, k, v = job
         d = scratch / fips
         try:
-            if "tar" in v:
+            if v.get("tars"):
+                # Two tars of one county in one attempt (a plain and a names-marked one) can't come from push_fragment:
+                # either could be the stale copy (e.g. names a later build withheld), so the county gets neither and
+                # keeps its last good map data (fail closed; never falls back to an earlier attempt either).
+                if len(v["tars"]) != 1:
+                    raise TarReject("two fragment tars for one county in one attempt")
                 t = scratch / f"{fips}.tar"
-                aws(["s3api", "get-object", "--bucket", bucket, "--key", v["tar"], str(t)], run)
+                for i in range(GET_TRIES):
+                    try:
+                        aws(["s3api", "get-object", "--bucket", bucket, "--key", v["tars"][0], str(t)], run,
+                            timeout=GET_TIMEOUT)
+                        break
+                    except AwsFail:
+                        if i + 1 == GET_TRIES:
+                            raise
+                        pause(2 * (i + 1))
                 try:
-                    untar_fragment(t, fips, d, v["tar"].endswith(".n.tar"))
+                    untar_fragment(t, fips, d, v["tars"][0].endswith(".n.tar"))
                 finally:
                     t.unlink(missing_ok=True)
             else:
@@ -1136,19 +1200,25 @@ def pull_fragments(dest, fipss, run_id, bucket, run=_run, workers=PULL_WORKERS):
             shutil.rmtree(fin, ignore_errors=True)
             d.rename(fin)
             return "ok"
-        except Exception:   # Fail, OSError, TarError, ...: counted only, never the message (it could quote a key)
+        except Exception as e:   # counted by kind only, never the message (it could quote a key)
             shutil.rmtree(d, ignore_errors=True)
-            return "failed"
+            return fail_kind(e)
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
         res = list(ex.map(one, jobs))
     shutil.rmtree(scratch, ignore_errors=True)
     got = sum(r == "ok" for r in res)
     old = sum(r == "ok" and k < int(att) for r, (_, k, _) in zip(res, jobs))
     bad = len(res) - got
+    kinds = {}
+    for r in res:
+        if r != "ok":
+            kinds[r] = kinds.get(r, 0) + 1
+    why = ", ".join(f"{k} {n}" for k, n in sorted(kinds.items()))
     print(f"county fragments downloaded: {got} of {len(fipss)} counties ({old} from an earlier run attempt"
-          f"{f', {bad} failed' if bad else ''})")
+          f"{f'; {bad} failed: {why}' if bad else ''})")
     if bad:
-        raise Fail(f"{bad} county fragment(s) couldn't be downloaded or unpacked (those counties keep their last good map data)")
+        raise Fail(f"{bad} county fragment(s) couldn't be downloaded or unpacked ({why}; those counties keep their last "
+                   f"good map data)")
     return got
 
 
@@ -1164,10 +1234,11 @@ def sweep_build(bucket, tag, run=_run, pause=time.sleep):
             later += 1
         else:
             keys.append(k)
-    left = len(delete_batch(bucket, keys, run, pause))
+    gone, codes = delete_batch(bucket, keys, run, pause)
+    left = len(gone)
     print(f"build prefix: {len(keys) - left} fragment files deleted, {left} left; {later} of later runs not touched")
     if left:
-        raise Fail(f"{left} fragment files could not be deleted from the build prefix")
+        raise Fail(f"{left} fragment files could not be deleted from the build prefix ({', '.join(codes)})")
 
 
 def sweep_names(bucket, tag, run=_run, pause=time.sleep):
@@ -1196,14 +1267,16 @@ def sweep_names(bucket, tag, run=_run, pause=time.sleep):
             own += ["ids.json"] if "ids.json" in names else []
             first += [f"{f}/fragment.json"] if "fragment.json" in names else []
             rest_keys += [f"{f}/{n}" for n in own]
-    left = delete_batch(bucket, first, run, pause)
+    left, codes = delete_batch(bucket, first, run, pause)
     # The owner-derived files go even where a fragment.json delete failed (names never outlive the run); such a
     # fragment then lists files that are gone, fails the assemble's checks and restores.
-    left += delete_batch(bucket, sorted(tars) + rest_keys, run, pause)
+    more, codes2 = delete_batch(bucket, sorted(tars) + rest_keys, run, pause)
+    left += more
     total = len(first) + len(tars) + len(rest_keys)
     print(f"build prefix: {total - len(left)} owner-derived fragment files deleted, {len(left)} left")
     if left:
-        raise Fail(f"{len(left)} owner-derived fragment files could not be deleted from the build prefix")
+        raise Fail(f"{len(left)} owner-derived fragment files could not be deleted from the build prefix "
+                   f"({', '.join(sorted(set(codes) | set(codes2)))})")
 
 
 NAMES_FRAG = ("names.json", "own.pmtiles", "shards.json")   # owner-derived fragment files (shards: names API, NA4)
