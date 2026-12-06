@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LY2 contour bench</title>
+<!-- Served by run.mjs with the site's exact CSP header (tools/site_deploy.py CSP). -->
+<script src="/vendor/pmtiles.js"></script>
+<script src="/contour/index.min.js"></script>
+<script src="/bench.js"></script>
+<script>
+window.CSPV = [];
+document.addEventListener('securitypolicyviolation', e => CSPV.push(e.violatedDirective + ' ' + e.blockedURI));
+(async () => {
+  const R = {csp: CSPV};
+  try {
+    const block = await (await fetch('/tiles/meta.json')).json();
+    // The DEM tiles come out of the PMTiles archive by range reads (pmtiles.js FetchSource), like wiTile streaming.
+    const pm = new pmtiles.PMTiles('/tiles/dem.pmtiles'), tiles = {};
+    for (let y = block.y0; y < block.y0 + block.n; y++) for (let x = block.x0; x < block.x0 + block.n; x++) {
+      const r = await pm.getZxy(12, x, y); tiles[`12/${x}/${y}`] = r.data;
+    }
+    R.tileBytes = Object.values(tiles).map(b => b.byteLength);
+    R.main = await runBench(tiles, block);
+    const w = new Worker('/bench-worker.js');
+    R.worker = await new Promise(ok => { w.onmessage = e => ok(e.data); w.onerror = e => ok({ok: false, error: e.message});
+      w.postMessage({tiles, block}); });
+    w.terminate();
+    // Control: is the CSP really enforced inside workers? A blob worker trying eval must be refused (no 'unsafe-eval').
+    const bw = new Worker(URL.createObjectURL(new Blob(
+      ["try{eval('1');postMessage('eval-allowed')}catch(e){postMessage('eval-blocked: '+e.name)}"], {type: 'text/javascript'})));
+    R.evalControl = await new Promise(ok => { bw.onmessage = e => ok(e.data); bw.onerror = e => ok('worker error: ' + e.message);
+      setTimeout(() => ok('no answer'), 5000); });
+    bw.terminate();
+  } catch (e) { R.error = String(e && e.stack || e); }
+  window.RESULT = R;
+})();
+</script>
