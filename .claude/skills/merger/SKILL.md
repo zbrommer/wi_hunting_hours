@@ -45,9 +45,9 @@ The verdict goes into the merger brief, one line per PR, naming the head it revi
 7. Next PR once **site.yml** is green: it runs the same build + check as the map run's assemble job, ~15 min earlier, so main is known good. A red `Map data` run stops the batch where it is: land nothing more and report it. A map run that GitHub cancels because a newer push queued behind it is fine (the newer run builds the newer main); report it as superseded. Finish (report) only after every map run you started is green or superseded.
 
 ## Branch cleanup
-- **Don't delete remote branches.** `git push origin --delete` is denied in auto mode (agent log, Dec 3), so don't try it and don't reword it.
-- Delete only your local branch (`git branch -d <branch>`) and remove your worktree if you made one.
-- List the merged remote branches under `EXCEPTIONS:` as one owner command, e.g. `git push origin --delete eng/h2-site-deploy eng/mbc1-matrix-streaming`.
+- **Delete each merged remote branch yourself** (owner approved, Dec 6), only after its commits are on `origin/main` (`git merge-base --is-ancestor <landed sha> origin/main`) and its site.yml run is green: `git push origin --delete eng/<branch>`, one branch per command, only `eng/*` branches. The repo also auto-deletes branches GitHub marks merged, so "remote ref does not exist" is fine.
+- If that command is denied, don't reword or retry it: list the branches under `EXCEPTIONS:` as one owner command, e.g. `git push origin --delete eng/h2-site-deploy eng/mbc1-matrix-streaming`.
+- Delete your local branch (`git branch -d <branch>`) and remove your worktree if you made one. Never delete a branch checked out in another agent's worktree, or a held PR's branch.
 
 ## wi-hours-removals (private repo, Go + CloudFormation)
 - **A push to its main is a deploy.** CodePipeline runs SelfUpdate → Build → Deploy (the removals Lambdas, **no approval**) → Site (owner approval, see the `aws-pipeline` skill).
