@@ -2462,39 +2462,62 @@ def cwd_left(s):
     return any(sum(d[i:i + 20]) >= 7 for i in range(max(1, len(d) - 19)))
 
 
-# IN2c: an hours text that names a contact person ("Text/call Jim", "contact Sue", "ask for Bob") is withheld like a
-# phone number (hours: CWD_WITHHELD). Fail closed: call / text / phone / contact / reach / ask for, then (past any
-# non-letters: punctuation, digits, a scrubbed "(contact: see DNR list)") any word of 2+ letters that isn't on this list
-# of ordinary words flags the text (case-insensitive, so "CALL JIM" too; any script, so "Call Émile" too).
-_CWD_PERSON_OK = frozenset("""ahead first before after for the an us our ourselves station office store shop desk staff
-    attendant attendants dnr see to if with when or and on at in during hours hour number phone text texts call calls contact
-    info information details appointment appointments appt list please ext extension only by from this that it here
-    arrival arriving any anytime between upon prior advance county village city town daily weekdays weekday weekends weekend
-    week day days morning mornings evening evenings noon am pm mon tue tues wed thu thur thurs fri sat sun monday tuesday
-    wednesday thursday friday saturday sunday you your we they them owner owners manager management site kiosk location
-    directions access times availability questions more further assistance help ahead for sign website map below above
-    attached hunters hunter deer carcass carcasses""".split())
-# The words are read in a lookahead, so "Text/call Jim" checks both "call" (after Text) and "Jim" (after call); an
-# initial ("Call J. Smith") is checked with the word after it.
-_CWD_W = r"[^\W\d_](?:[^\W\d_]|['’.])*"
-_CWD_PERSON = re.compile(r"\b(?:text|txt|call|phone|contact|reach|ask(?:\s+for)?|see|talk\s+to|speak\s+(?:to|with))\b"
-                         rf"(?=(?:\(contact: see DNR list\)|[\W\d_])*({_CWD_W})(?:[\W\d_]+({_CWD_W}))?)", re.I)
-# A name right before a scrubbed number ("Jim 715-555-0142" -> "Jim (contact: see DNR list)").
-_CWD_BEFORE = re.compile(rf"({_CWD_W})[\s:,\-]*\(contact: see DNR list\)", re.I)
+# IN2c (PR 105 review H1): hours texts are checked against an allowlist, so a contact person's name fails closed by
+# design instead of by pattern. After cwd_norm (format characters such as a zero-width space are removed, so "Call<ZWSP>
+# Jim" is one word, "CallJim") and with the scrub marker taken out, the hours are withheld (CWD_WITHHELD) when:
+# - a word with a capital letter (Jim, JIM, CallJim, an initial J) isn't on the allowlist (_CWD_LOW_OK: ordinary words,
+#   days, months, times and place words; its _CWD_CAP_OK part is the fixed list from the review) or the station's own
+#   published name / city words. Capitalised ordinary words ("Please", "Located") are allowed anywhere, so a name
+#   passes only if every word of it is an ordinary word on the list;
+# - the word after a trigger (call, text, contact, ask, cell, tel, ph, mgr, owner, questions, notify, message, ...; past "to", "for",
+#   "the", ... and an initial) isn't on _CWD_LOW_OK or the station's own words ("call jim", "ask for bob").
+_CWD_DAYS = ("monday tuesday wednesday thursday friday saturday sunday mon tue tues wed thu thur thurs fri sat sun "
+             "mondays tuesdays wednesdays thursdays fridays saturdays sundays weekday weekdays weekend weekends")
+_CWD_MONTHS = "january february march april may june july august september october november december " \
+              "jan feb mar apr jun jul aug sep sept oct nov dec"
+_CWD_CAP_OK = frozenset((_CWD_DAYS + " " + _CWD_MONTHS + """ am pm a p m noon midnight dnr cwd wi hwy highway county cty
+    st rd ave dr ln ct self serve service kiosk drop off open closed daily hours hrs by appointment appt only gate lot
+    dumpster dumpsters station deer head heads box freezer n s e w f th""").split())
+_CWD_LOW_OK = _CWD_CAP_OK | frozenset("""ahead first before after for the an and or us our station office store shop desk
+    staff attendant attendants see to if with when on at in during hour number phone text texts call calls contact info
+    information details appointments list please ext extension from this that it here arrival arriving any anytime
+    between upon prior advance village city town week day days morning mornings evening evenings you your we they them
+    owner owners manager management site location directions access times availability questions more further
+    assistance help sign website map below above attached hunters hunter carcass carcasses no not all must be will is
+    are can use used located available check place leave bring register registration sample samples sampling tag tags
+    fill out form forms follow instructions posted enter through thru till until front back door side rear left right
+    next near across behind inside outside building parking season seasons gun archery bow opening holiday holidays
+    thanksgiving christmas eve except also every each year round seasonal email visit note normal business closes opens
+    other times call ahead notify message messages sponsored staffed recall unstaffed available located id customer customers
+    tag wildlife adopted return returned skull skulls club area sheet data active north south east west look hunting
+    program sportsman sportsman's sportsmen dnr's landowner public private road street avenue drive lane court""".split())
+_CWD_TRIGGER = frozenset("call calls text txt contact ask cell tel ph phone mgr manager owner owners questions reach "
+                         "see talk speak notify message msg".split())
+_CWD_SKIP = frozenset("to for with the a an at on me".split())
+_CWD_WORD = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 
 
-def cwd_person(s):
-    """Pure: does an hours text name someone to contact ("Text/call Jim", "contact Sue", "ask for Bob", "Call
-    715-555-0142 (Jim)")? Any call / text / phone / contact / reach / ask for followed (past any non-letters) by a word of
-    2+ letters outside _CWD_PERSON_OK counts (fail closed). Run on the raw text as well as the scrubbed one."""
-    t = cwd_norm(s)
-    bad = lambda w: bool(w) and len(w) > 1 and w not in _CWD_PERSON_OK
-    norm = lambda w: (w or "").lower().rstrip(".'\u2019")
-    for m in _CWD_PERSON.finditer(t):
-        w = norm(m.group(1))
-        if bad(w) or (len(w) == 1 and bad(norm(m.group(2)))):
+def cwd_words(*texts):
+    """The lower-case words of a station's own published fields (its name and city), allowed in its hours."""
+    return frozenset(w.lower() for t in texts for w in _CWD_WORD.findall(cwd_norm(t)))
+
+
+def cwd_person(s, own=frozenset()):
+    """Pure: should an hours text be withheld because it may name a person (the allowlist rule above)? own: the
+    station's own name / city words (cwd_words)."""
+    t = cwd_norm(s).replace(CWD_CONTACT, " ").replace(CWD_WITHHELD, " ")
+    ws = [(m.group(0), "") for m in _CWD_WORD.finditer(t)]
+    for k, (w, before) in enumerate(ws):
+        lw = w.lower()
+        if lw != w and lw not in _CWD_LOW_OK and lw not in own:
             return True
-    return any(bad(norm(m.group(1))) for m in _CWD_BEFORE.finditer(cwd_text(t)))
+        if lw in _CWD_TRIGGER:
+            rest = [x.lower() for x, _ in ws[k + 1:] if x.lower() not in _CWD_SKIP]
+            if rest and len(rest[0]) == 1 and rest[0] not in ("n", "s", "e", "w"):
+                rest = rest[1:] or ["?"]   # an initial: "call j smith" checks "smith"
+            if rest and rest[0] not in _CWD_LOW_OK and rest[0] not in own:
+                return True
+    return False
 
 
 def cwd_city(s):
@@ -2566,7 +2589,7 @@ def cwd_station(props, geom, hide=frozenset(), why=None):
             v = cwd_city(v)
         if CWD_CONTACT in v:
             bump("scrubbed")
-        if v and (cwd_left(v) or (k == "h" and (cwd_person(v) or cwd_person(p.get(f))))):
+        if v and (cwd_left(v) or (k == "h" and cwd_person(v, cwd_words(s.get("n"), s.get("c"))))):
             bump("withheld")
             v = CWD_WITHHELD if k == "h" else ""
         if v:
@@ -2617,7 +2640,7 @@ def cwd_bad(e):
             return "a station has a malformed text field"
         if any(cwd_left(s[k]) for k in ("n", "c", "h") if k in s):
             return "a phone number or email is left in a station's text"
-        if "h" in s and cwd_person(s["h"]):
+        if "h" in s and cwd_person(s["h"], cwd_words(s.get("n"), s.get("c"))):
             return "a contact person is named in a station's hours"
         if s["t"] == "a" and ("n" in s or "h" in s):
             return "a by-appointment station has a name or hours"
@@ -2630,21 +2653,44 @@ def cwd_bad(e):
 
 def cwd_today():
     """The run's date in Wisconsin (America/Chicago), not the runner's UTC date (IN2c: a run after 6 PM CST would
-    otherwise stamp tomorrow's as-of date). Without tz data: UTC-6 (CST), at most an hour off in summer."""
+    otherwise stamp tomorrow's as-of date). Without tz data: UTC-6 (CST), at most an hour off in summer, with a warning."""
     try:
-        from zoneinfo import ZoneInfo
-        return dt.datetime.now(ZoneInfo("America/Chicago")).date()
-    except Exception:
-        return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).date()
+        from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+    except ImportError:
+        ZoneInfo = None
+    if ZoneInfo is not None:
+        try:
+            return dt.datetime.now(ZoneInfo("America/Chicago")).date()
+        except ZoneInfoNotFoundError:
+            pass
+    print("::warning::map data: CWD stations: no America/Chicago time zone data; the as-of date uses UTC-6")
+    return (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=6)).date()
+
+
+CWD_UTC_ASOF_END = dt.date(2026, 12, 13)   # M2: until then a kept list may be a day ahead (the old UTC as-of date)
+
+
+def cwd_why(e, today):
+    """Pure: why a "cwd" entry may not be kept ('' = usable): "refused by our rules (<reason>; <n> stations)" (cwd_bad;
+    status none-error / kept-error), "too old" (over CWD_MAX_AGE_DAYS) or "dated in the future". An as-of date one day
+    ahead is allowed only on or before CWD_UTC_ASOF_END (lists stamped with the runner's UTC date before IN2c)."""
+    bad = cwd_bad(e)
+    if bad:
+        n = sum(1 for s in e["s"] if cwd_bad({"v": 1, "asof": e["asof"], "s": [s]})) \
+            if isinstance(e, dict) and isinstance(e.get("s"), list) and bad not in ("malformed entry", "malformed as-of date") else 0
+        return f"refused by our rules ({bad}; {n} stations)"
+    a = dt.date.fromisoformat(e["asof"])
+    age = (today - a).days
+    if age > CWD_MAX_AGE_DAYS:
+        return "too old"
+    if age < 0 and not (age == -1 and a <= CWD_UTC_ASOF_END):
+        return "dated in the future"
+    return ""
 
 
 def cwd_fresh(e, today):
-    """Pure: a usable, at most CWD_MAX_AGE_DAYS old "cwd" entry (as-of at most a day in the future: lists stamped with
-    the runner's UTC date before IN2c can be a day ahead of Chicago; the page allows -1 too)?"""
-    if cwd_bad(e):
-        return False
-    age = (today - dt.date.fromisoformat(e["asof"])).days
-    return -1 <= age <= CWD_MAX_AGE_DAYS
+    """Pure: a usable, at most CWD_MAX_AGE_DAYS old "cwd" entry (cwd_why is '')?"""
+    return not cwd_why(e, today)
 
 
 # S79 (SecOps 2026-12-05): the CWD read has its own bounded fetch path (never get()'s 5 tries x 120 s): CWD_TRIES tries
@@ -2828,11 +2874,17 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
     try:
         old = live() if live else None
         e = old.get("cwd") if isinstance(old, dict) else None
-        if e is not None and cwd_fresh(e, today):
+        w = cwd_why(e, today) if e is not None else ""
+        if e is not None and not w:
             age = (today - dt.date.fromisoformat(e["asof"])).days
             print(f"CWD stations: kept the last good list (as of {e['asof']}, {age} days old)")
             st["status"] = "kept-error" if kind == "error" else "kept-stale" if age >= CWD_STALE_DAYS else "kept"
             return e
+        if w:
+            # M3: say why; a list our rules refuse is an error (none-error), not a DNR failure.
+            print(f"::warning::map data: CWD stations: the last good list can't be kept: {w}")
+            if w.startswith("refused"):
+                kind = "error"
     except Exception as ex:
         print(f"::warning::map data: CWD stations: couldn't read the last good list ({where(ex)})")
     print(f"::warning::map data: no CWD station layer this run (no usable list from the last {CWD_MAX_AGE_DAYS} days)")

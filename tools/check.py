@@ -11180,7 +11180,8 @@ def check_in2():
         r1 = lay(boom, None, live=lambda: (_ for _ in ()).throw(RuntimeError("x")))
         r2 = lay(boom, None, live=lambda: {"cwd": {"v": 1, "asof": "2026-12-04", "s": [{"t": "k", "x": 0, "y": 0}]}})
         r3 = lay(boom, None, live=lambda: "not a manifest")
-        check(r1 == r2 == r3 == (None, "none-failed"), f"IN2: a broken last good list gives no layer: {r1} {r2} {r3}")
+        check(r1 == r3 == (None, "none-failed") and r2 == (None, "none-error"),
+              f"IN2: a broken last good list gives no layer (one our rules refuse is none-error, M3): {r1} {r2} {r3}")
     except Exception as ex:
         check(False, f"IN2: cwd_layer must never raise ({type(ex).__name__})")
     leak = [{"properties": P(STATION_NAME="Shop", HOURS_DESC="call 715\u2013555\u20130142 or 715 555 01 42"), "geometry": pt()}]
@@ -11300,15 +11301,20 @@ def check_in2():
     for t in ("Text/call Jim", "Text / Call JIM", "contact Sue", "Contact: Sue Smith", "ask for Bob", "Ask for Bob at the desk",
               "Open 24/7. Call Jim's cell", "CALL JIM FOR HOURS", "reach Tom", "Phone Al after 5", "Call 715-555-0142 (Jim)",
               "Text 715.555.0142 - Jim", "Call (Jim)", 'Call "Jim"', "call; Jim", "Call \u00c9mile", "Call (Jim) 715-555-0142",
-              "Call J. Smith 608-555-0142", "Contact J Smith", "Ask Jim", "see Jim", "talk to Jim", "Jim 715-555-0142"):
+              "Call J. Smith 608-555-0142", "Contact J Smith", "Ask Jim", "see Jim", "talk to Jim", "Jim 715-555-0142",
+              "Call 715-555-0142 or Jim", "Jim at 715-555-0142", "Call the owner Jim", "Call ahead, Jim", "Mgr: Jim",
+              "Owner Jim Smith 24/7", "Questions: Jim or Sue", "Call\u200bJim", "call jim", "ask for bob",
+              "Notify Jim Smith at 715-555-0142", "please notify Jim Smith (call/text 715-555-0142)", "Sponsored by Jim Smith"):
         sta = map_data.cwd_station(P(HOURS_DESC=t), pt(), frozenset(), {})
         check(map_data.cwd_person(t) and (sta or {}).get("h") == map_data.CWD_WITHHELD,
               f"IN2c: {t!r} names a contact person and is withheld: {(sta or {}).get('h')!r}")
     for t in ("Call ahead", "Mon-Fri 8-5, call ahead", "Call (contact: see DNR list) for hours.", "Contact the station first",
               "Text or call (contact: see DNR list)", "Recall: open daily", "24/7", "Call Mon-Fri 8-4", "Call M-F",
               "Call between 8 and 5", "Call upon arrival", "Contact county office", "Call 608-555-0142 for hours",
-              "Questions? 608-555-0142", "See sign at gate", "Call: 608-555-0142"):
-        check(not map_data.cwd_person(t), f"IN2c: {t!r} is not a contact person")
+              "Questions? 608-555-0142", "See sign at gate", "Call: 608-555-0142", "Mon-Fri 8-4:30", "Self-serve kiosk 24/7",
+              "Staffed Saturdays 8-noon", "Notify DNR staff", "Please notify the station", "Open daily. Call ahead.",
+              "Nov 21-29, 8:00am-4:30pm", "see the DNR's station list", "(contact: see DNR list)"):
+        check(not map_data.cwd_person(t), f"IN2c: {t!r} stays (allowlist)")
     check(map_data.cwd_bad({"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "Text/call Jim"}]})
           == "a contact person is named in a station's hours", "IN2c: cwd_bad refuses hours that name a contact person")
     # IN2c: city names in title case when the DNR sends them all in capitals; the as-of date is Wisconsin's.
@@ -11317,9 +11323,25 @@ def check_in2():
                       ("LAND O'LAKES", "Land O'Lakes"), ("ST.CROIX FALLS", "St.Croix Falls")):
         sta = map_data.cwd_station(P(STATION_CITY=raw), pt(), frozenset(), {})
         check((sta or {}).get("c") == want, f"IN2c: city {raw!r} reads {want!r}: {(sta or {}).get('c')!r}")
-    check(map_data.cwd_fresh(old((dt.date.today() + dt.timedelta(days=1)).isoformat()), dt.date.today())
-          and not map_data.cwd_fresh(old((dt.date.today() + dt.timedelta(days=2)).isoformat()), dt.date.today()),
-          "IN2c: a kept list stamped a day ahead (the old UTC as-of) is still fresh; two days ahead is not")
+    _d0, _d1 = dt.date(2026, 12, 10), dt.date(2026, 12, 14)
+    check(map_data.cwd_fresh(old("2026-12-11"), _d0) and not map_data.cwd_fresh(old("2026-12-12"), _d0)
+          and not map_data.cwd_fresh(old("2026-12-15"), _d1) and map_data.cwd_fresh(old("2026-12-14"), _d1)
+          and map_data.cwd_why(old("2026-11-01"), _d1) == "too old" and map_data.cwd_why(old("2026-12-15"), _d1) == "dated in the future"
+          and map_data.cwd_why({"v": 1, "asof": "2026-12-14", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "Call Jim"}]}, _d1)
+          == "refused by our rules (a contact person is named in a station's hours; 1 stations)",
+          "IN2c M2/M3: a day-ahead as-of is kept only up to 2026-12-13; cwd_why tells too old, future and refused-by-rules apart")
+    # M3: a kept list our rules refuse is an error (none-error), not a DNR failure.
+    _st3 = {}
+    def _boom(deadline):
+        raise map_data.CwdSource("x")
+    with contextlib.redirect_stdout(io.StringIO()):
+        _r3 = map_data.cwd_layer(live=lambda: {"cwd": {"v": 1, "asof": "2026-12-14", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "Call Jim"}]}},
+                                 fetch=_boom, today=_d1, env={}, st=_st3)
+    check(_r3 is None and _st3.get("status") == "none-error", f"IN2c M3: a kept list our rules refuse -> none-error: {_st3}")
+    # The station's own name / city words are allowed in its hours.
+    _own = map_data.cwd_station(P(STATION_NAME="Hendricks Hardware", STATION_CITY="MARSHALL", HOURS_DESC="Hendricks Hardware hours, Marshall"),
+                                pt(), frozenset(), {})
+    check((_own or {}).get("h") == "Hendricks Hardware hours, Marshall", f"IN2c: a station's own name / city words stay in its hours: {_own}")
     _ct = inspect.getsource(map_data.cwd_today)
     check('ZoneInfo("America/Chicago")' in _ct and "date.today()" not in _ct,
           "IN2c: the CWD as-of date is the run's date in America/Chicago, not the runner's UTC date")
