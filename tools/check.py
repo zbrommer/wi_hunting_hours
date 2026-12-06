@@ -4405,6 +4405,9 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
+_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index), else the defaults below
+
+
 def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1", build=("053", "081"), attempt="1", one_job=False):
     """map_data.main() with extra args (a county job --fragment, or --assemble) and the network tools faked, for Jackson +
     Monroe. Returns (GITHUB_OUTPUT lines, log)."""
@@ -4430,7 +4433,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
-    map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
+    map_data.water_index = _MBC_HOOK.get("water_index") or (lambda path, bbox, z=13: None)   # fake basemap: no PMTiles (PL2w)
     map_data.get = lambda u, *a_, **k_: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], list(build), list(names))
     env.update({k: os.environ.pop(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT") if k in os.environ})
@@ -4649,7 +4652,8 @@ def check_mbc1b_matrix():
     _emit_md = set(re.findall(r'\bemit_var\("(\w+)"', _md92))
     _nstage = set(re.findall(r"steps\.nstage\.outputs\.(\w+)", _wf92))
     check(_emit_np == {"staged", "run", "built", "counties", "switched"} and _nstage <= {"staged", "run", "built", "counties"}
-          and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed"}
+          and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed",
+                           "names_thin"}   # S92c: a county count from the raw roll only
           and not re.search(r"API_FILES|names_files|nstage\.outputs\.files", _wf92 + _np92)
           and "MARK_RE.fullmatch" in _np92,
           f"S92b: step outputs / env carry no removal-dependent count (pinned output names): {_emit_np} {_nstage} {_emit_md}")
@@ -9179,6 +9183,9 @@ def check_na4():
     check("names_missing: ${{ steps.map.outputs.names_missing }}" in mj["assemble"]
           and "value: ${{ jobs.assemble.outputs.names_missing }}" in map_yml
           and "NMISS: ${{ needs.map.outputs.names_missing }}" in pj["map-alert"]
+          and "names_thin: ${{ steps.map.outputs.names_thin }}" in mj["assemble"]   # S92c
+          and "value: ${{ jobs.assemble.outputs.names_thin }}" in map_yml
+          and "NTHIN: ${{ needs.map.outputs.names_thin }}" in pj["map-alert"]
           and "SWITCHED: ${{ steps.sw.outputs.switched }}" in mj["names-publish"]
           and 'a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips])' in _md,
           "NA4 v3: names_missing (NAMES_COUNTIES without shards) and switched reach map-alert / the switch result")
@@ -9285,6 +9292,7 @@ def check_na4():
         with tempfile.TemporaryDirectory() as td:
             for env_, want, nowant in (({"NSWITCH": "off-failure", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "crashed"),
                                        ({"NMISS": "1"}, "1 county(ies) in NAMES_COUNTIES got no names API shards", None),
+                                       ({"NTHIN": "2"}, "Names health: in 2 county(ies) in NAMES_COUNTIES", None),   # S92c
                                        ({"NSWITCH": "flip-cleanup", "MAPJOB": "failure"}, "Names API switched to this run, but", "switch failed"),
                                        ({"NSTAGE": "failure", "MAPJOB": "failure"}, "Names API stage failed", "crashed"),
                                        ({"NSWITCH": "flip-failure", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
@@ -9301,7 +9309,7 @@ def check_na4():
                       f"NA4 fix 5: map-alert reports {env_} as '{want}' (and never as a map_data.py crash)")
             log_ = Path(td) / "log"
             log_.unlink(missing_ok=True)
-            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "LOG": str(log_)})
+            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "0", "LOG": str(log_)})
             check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
             # names-off-alert with a fake gh: failure / cancelled -> one issue (created, or the open one edited) saying
             # the kill switch is incomplete; success -> the open issue closed; skipped -> no gh call at all.
@@ -9327,6 +9335,350 @@ def check_na4():
 
 
 timed(check_na4)
+
+
+def _s94_keys(md3, wf):
+    """S94: every step-output name mapdata_s3.py and the workflows' inline run: lines can write, from their source text.
+    Returns (mapdata_s3 keys, workflow keys, GITHUB_OUTPUT writers in mapdata_s3, workflow lines writing no named key)."""
+    import ast as _ast
+    k3 = set()
+
+    def dict_keys(v):   # **{...} or **({...} if x else {...}) in an emit_out call
+        if isinstance(v, _ast.Dict):
+            return {k.value if isinstance(k, _ast.Constant) else "<computed key>" for k in v.keys}
+        if isinstance(v, _ast.IfExp):
+            return dict_keys(v.body) | dict_keys(v.orelse)
+        if isinstance(v, _ast.Call) and getattr(v.func, "id", "") == "marked_outs":
+            return set()   # its keys are read from its body below
+        if isinstance(v, _ast.Name) and v.id in ("outs", "kv"):
+            return set()   # outs["..."] keys below; kv is emit_out's own parameter
+        return {"<unparsed **>"}
+    for node in _ast.walk(_ast.parse(md3)):
+        if isinstance(node, _ast.Call) and getattr(node.func, "id", "") == "emit_out":
+            for kw_ in node.keywords:
+                k3 |= {kw_.arg} if kw_.arg else dict_keys(kw_.value)
+    k3 |= set(re.findall(r'\bouts\["(\w+)"\]', md3))
+    mo = re.search(r"\ndef marked_outs\(.*?\n(?=\S)", md3, re.S)
+    k3 |= set(re.findall(r'"(\w+)":', mo.group(0))) if mo else {"<marked_outs missing>"}
+    k3 |= set(re.findall(r'\bwrite\(f?"(\w+)=', md3))
+    writers = md3.count('open(os.environ["GITHUB_OUTPUT"]')
+    kw, odd = set(), []
+    for ln in wf.splitlines():
+        if "GITHUB_OUTPUT" not in ln or ln.lstrip().startswith("#"):
+            continue
+        got = set(re.findall(r'\becho "(\w+)=', ln)) | set(re.findall(r'\bprint\(f?"(\w+)=', ln))
+        if "tools/map_data.py --matrix" in ln:
+            got.add("matrix")   # map_data.py prints matrix=<county list> (FIPS and names, public)
+        if not got:
+            odd.append(ln.strip()[:80])
+        kw |= got
+    return k3, kw, writers, odd
+
+
+def check_s92c():
+    """S92c / S93 / S94 (privacy-safe observability after S92): a removal-free names-health flag from the raw roll
+    (names_thin), county warnings printed whatever the removal list says (only totals and gated() lines wait), allowlisted
+    names-check reason codes, names_publish's failure messages without an object count, and every step-output name pinned.
+    Fake counties, IDs and names only; mutants of each must fail."""
+    import inspect, types
+    import names_publish as npub
+    # --- names_thin: the raw roll only, a fixed floor. ---
+    st_ = lambda named, ids: {"named": named, "ids": ids}
+    check(map_data.NAMES_THIN_SHARE == 0.5 and map_data.names_thin(st_(0, 0)) and map_data.names_thin(st_(0, 10))
+          and map_data.names_thin(st_(49, 100)) and not map_data.names_thin(st_(50, 100))
+          and not map_data.names_thin(st_(50, 120), 20) and map_data.names_thin(st_(50, 120)),
+          "S92c: names_thin flags a raw roll naming no parcel or under 50% of its parcel IDs with a county code")
+    check("r[\"thin\"] = names_thin(b, nocode)" in inspect.getsource(map_data.build_county)
+          and "b = plan(rows, county, None, False)[1]" in inspect.getsource(map_data.build_county),
+          "S92c: build_county's thin flag comes from plan(rows, county, None, False) (the raw roll, no removal list)")
+
+    def thin_run(supp, live=True, dry=False, share=0.55, names=("053", "081")):
+        """The matrix with Monroe's fake roll (1 of 2 parcels named) under the floor and Jackson's (3 of 5) above it."""
+        saved = map_data.NAMES_THIN_SHARE
+        map_data.NAMES_THIN_SHARE = share
+        try:
+            st, _, _, _, _, lg, cl, _ = _mbc1b(supp, live=live, dry=dry, names=names)
+        finally:
+            map_data.NAMES_THIN_SHARE = saved
+        return st, lg, cl
+
+    def thin_bad():
+        bad = []
+        st, lg, cl = thin_run(_s([]))
+        warn = [ln for ln in lg.splitlines() if ln.startswith("::warning::names health")]
+        if "names_thin=1" not in st or len(warn) != 1 or "081" not in warn[0] or re.search(r"\b053\b", warn[0]):
+            bad.append(f"Monroe (081) thin: one warning naming 081 only and names_thin=1: {st} {warn}")
+        if any("names health" in c for c in cl.values()):
+            bad.append("county job logs print the names health line (only the assemble job does)")
+        st2, lg2, _ = thin_run(_s([("FAKE01", "JACKSON")]))
+        w2 = [ln for ln in lg2.splitlines() if "names health" in ln]
+        if w2 != warn or [x for x in st2 if x.startswith("names_thin=")] != [x for x in st if x.startswith("names_thin=")]:
+            bad.append("the names health line / names_thin change with the removal list")
+        st3, lg3, _ = thin_run(_s([]), live=False)
+        if any(x.startswith("names_thin=") for x in st3) or "::warning::names health" in lg3:
+            bad.append("names health warned while NAMES_LIVE isn't true")
+        st4, lg4, _ = thin_run(_s([]), share=0.5)
+        if any(x.startswith("names_thin=") for x in st4) or "names health" in lg4:
+            bad.append("a roll at the floor (50%) is flagged")
+        st6, lg6, _ = thin_run(_s([]), names=("053",))
+        if any(x.startswith("names_thin=") for x in st6) or "::warning::names health" in lg6:
+            bad.append("names health counted a county outside NAMES_COUNTIES")
+        map_data.NAMES_THIN_ACK = frozenset({"081"})   # accepted as thin by map-data: warned, not counted
+        try:
+            st7, lg7, _ = thin_run(_s([]))
+        finally:
+            map_data.NAMES_THIN_ACK = frozenset()
+        if any(x.startswith("names_thin=") for x in st7) or "(accepted as thin, NAMES_THIN_ACK: 081)" not in lg7:
+            bad.append("an acknowledged thin county still counts in names_thin, or isn't warned")
+        st5, lg5, _ = thin_run(_s([]), dry=True)
+        if "names dry run: thin raw roll (no owner name, or names on under 55% of parcel IDs, public roll only): Monroe" not in lg5:
+            bad.append("the names dry run doesn't print the thin-roll line (county-rollout Gate 4)")
+        return bad
+
+    _tb = thin_bad()
+    check(not _tb, f"S92c: names health (removal-free, raw roll): {_tb}")
+    _fin = inspect.getsource(map_data.finish)
+
+    def fin_mutant(old, new, run):
+        if _fin.count(old) != 1:
+            return "drift"
+        saved = map_data.finish
+        exec(_fin.replace(old, new), vars(map_data))
+        try:
+            return run()
+        finally:
+            map_data.finish = saved
+    for old, new, why in (('            emit_var("names_thin", len(tn) - len(ack))', "            pass", "no names_thin output"),
+                          ("ack = [f for f in tn if f in NAMES_THIN_ACK]", "ack = list(tn)", "every thin county acknowledged"),
+                          ("if names_live and c[\"fips\"] in names_fips", "if names_live", "every built county counted"),
+                          ("if not r.get(\"failed\") and r.get(\"thin\")", "if r.get(\"thin\") or r[\"cfg\"][\"fips\"] == \"053\"",
+                           "a county flagged regardless of its roll")):
+        _mv = fin_mutant(old, new, thin_bad)
+        check(_mv != "drift" and bool(_mv), f"S92c: the names health mutant ({why}) must fail the tests: {_mv}")
+
+    # --- Warnings outside the removal-list gate: plain strings always, gated() lines and totals only without a problem. ---
+    nums = map_data.own_nums({"pub": 0, "pubmulti": 0, "exempt": 0, "phid": 0}, 3, {})
+
+    def pl(totals):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            map_data.print_lines([{"lines": ["::warning::PLAIN-A", map_data.gated("::warning::GATED-A"), {"k": "own", **nums}]},
+                                  {"lines": ["::warning::PLAIN-B"]}], totals=totals)
+        return out.getvalue()
+    _p1, _p0 = pl(True), pl(False)
+    check(all(x in _p1 for x in ("PLAIN-A", "PLAIN-B", "GATED-A", "ownership lines (1 county, totals)"))
+          and "PLAIN-A" in _p0 and "PLAIN-B" in _p0 and "GATED-A" not in _p0 and "ownership lines" not in _p0
+          and map_data.line_ok(map_data.gated("x")) and not map_data.line_ok({"k": "gated", "s": 3})
+          and not map_data.line_ok({"k": "gated", "s": "x", "n": 1}),
+          "S92c: print_lines prints plain warnings always; gated() lines and numeric totals only with totals=True")
+
+    def gate_bad():
+        """A removal-list problem in Jackson (FAKE99): the basemap water warnings (plain) still print for both counties;
+        Monroe's ownership warning (gated, its presence follows the list) and every total don't. Without the problem
+        both print."""
+        bad, saved_bo = [], map_data.build_own
+
+        def boom(*a, **k):
+            if a[3] == "MONROE":
+                raise map_data.Fail("fake ownership failure")
+            return saved_bo(*a, **k)
+
+        def wi(path, bbox, z=13):
+            raise map_data.Fail("fake water read failure")
+        _MBC_HOOK["water_index"] = wi
+        map_data.build_own = boom
+        try:
+            _, _, _, _, _, lg_bad, _, _ = _mbc1b(_s([("FAKE99", "JACKSON")]))
+            _, _, _, _, _, lg_ok, _, _ = _mbc1b(_s([("FAKE01", "JACKSON")]))
+        finally:
+            _MBC_HOOK.clear()
+            map_data.build_own = saved_bo
+        water = lambda t: [ln for ln in t.splitlines() if "basemap water not read" in ln]
+        if len(water(lg_bad)) != 2 or len(water(lg_ok)) != 2:
+            bad.append(f"plain warnings not printed for every county under a removal-list problem: {len(water(lg_bad))}")
+        if "Monroe County) no ownership lines this build" in lg_bad or "ownership lines (" in lg_bad:
+            bad.append("a gated line or a total printed under a removal-list problem")
+        if "(Monroe County) no ownership lines this build" not in lg_ok:
+            bad.append("the gated ownership warning is missing without a list problem")
+        return bad
+    _gb = gate_bad()
+    check(not _gb, f"S92c: county warnings print outside the removal-list gate, gated lines and totals stay in it: {_gb}")
+    for fn, old, new, why in (
+            ("finish", "    if multi:\n        print_lines(", "    if multi and not gerr and not lst.get(\"dry_err\"):\n        print_lines(",
+             "the whole print_lines gated again"),
+            ("print_lines", '                if totals:\n                    print(ln["s"])', '                print(ln["s"])',
+             "gated lines printed under a list problem")):
+        src = inspect.getsource(getattr(map_data, fn))
+        if src.count(old) != 1:
+            _mv = "drift"
+        else:
+            saved = getattr(map_data, fn)
+            exec(src.replace(old, new), vars(map_data))
+            try:
+                _mv = gate_bad()
+            finally:
+                setattr(map_data, fn, saved)
+        check(_mv != "drift" and bool(_mv), f"S92c: the gate mutant ({why}) must fail the tests: {_mv}")
+
+    # --- Names-check reason codes: allowlisted, removal-free; every verify_names message classified exactly once. ---
+    _vn = re.findall(r'raise Fail\("(names check: [^"]+)"\)', inspect.getsource(map_data.verify_names))
+    _codes, _gen = map_data.NAMES_ERR_CODES, set(map_data.NAMES_ERR_GENERIC)
+    check(len(_vn) >= 11 and all((m in _codes) != (m in _gen) for m in _vn) and set(_codes) | _gen == set(_vn)
+          and set(_codes.values()) == {"address-field", "json", "canonical", "named-set", "entry-shape", "unnormalized",
+                                       "row-mismatch"}
+          # A code never points at a removal: every message a removal can trip shares "named-set", which also holds a
+          # removal-free one, and every other code's messages don't involve the list.
+          and all(c == "named-set" for m, c in _codes.items() if re.search(r"remov|decoy|list|hidden", m))
+          and any(c == "named-set" and not re.search(r"remov|decoy|list|hidden", m) for m, c in _codes.items())
+          and all(not re.search(r"remov|decoy|hidden", m) for m in _gen if "removal list" not in m)
+          and all(map_data.names_err_said(m) == f"the names checks failed (reason: {c})" for m, c in _codes.items())
+          and all(map_data.names_err_said(m) == "the names checks failed" for m in [*_gen, "ownership lines: x", None, "", "new"]),
+          f"S92c: names-check reason codes: every verify_names message is coded (removal-free) or generic: {_vn}")
+
+    def code_bad():
+        """verify_names failing in the county jobs: a coded message prints its code next to the county (a removal one
+        only the shared "named-set"), an uncoded one only the plain words; never verify_names' own words."""
+        bad, saved = [], map_data.verify_names
+        for msg, want in (("names check: not valid JSON", "Jackson County: the names checks failed (reason: json)."),
+                          ("names check: a removed (or decoy) parcel still has a name",
+                           "Jackson County: the names checks failed (reason: named-set)."),
+                          ("names check: the removal list has pending decoy sets, but decoys are off (mb19)",
+                           "Jackson County: the names checks failed.")):
+            def vn(b, rows, county, supp, _m=msg):
+                if county == "JACKSON":
+                    raise map_data.Fail(_m)
+                return saved(b, rows, county, supp)
+            map_data.verify_names = vn
+            try:
+                _, _, _, _, _, lg_, cl_, _ = _mbc1b(_s([("FAKE01", "JACKSON")]))
+            finally:
+                map_data.verify_names = saved
+            allt = "\n".join([lg_, *cl_.values()])
+            if want not in lg_ or "removed (or decoy)" in allt or "not valid JSON" in allt or "pending decoy sets, but" in allt:
+                bad.append(f"{msg[13:30]}: {[ln for ln in lg_.splitlines() if 'names checks failed' in ln]}")
+        return bad
+    _cb = code_bad()
+    check(not _cb, f"S92c: a county's failed names check prints only an allowlisted reason code: {_cb}")
+    _nes = inspect.getsource(map_data.names_err_said)
+    saved = map_data.names_err_said
+    exec(_nes.replace('return f"the names checks failed (reason: {code})" if code else "the names checks failed"',
+                      'return f"the names checks failed (reason: {code or msg})"'), vars(map_data))
+    try:
+        _mv = code_bad()
+    finally:
+        map_data.names_err_said = saved
+    check(bool(_mv), f"S92c: the mutant that prints an unlisted names-check message must fail the tests: {_mv}")
+
+    # --- S93: names_publish's failure messages say "none left" / "some left", never how many. ---
+    def s93_bad(left_word=None):
+        bad, store = [], {}
+        saved_lw = npub.left_word
+        if left_word:
+            npub.left_word = left_word
+
+        def aws_(cmd):
+            ok = lambda out="{}": types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+            a = cmd[1:]
+            arg = lambda n: a[a.index(n) + 1] if n in a else None
+            op = a[1]
+            if op == "get-object":
+                if arg("--key") not in store:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (NoSuchKey) when")
+                Path(a[a.index("--key") + 2]).write_bytes(store[arg("--key")])
+                return ok(json.dumps({"ETag": '"e1"'}))
+            if op == "put-object":
+                store[arg("--key")] = Path(arg("--body")).read_bytes() if arg("--body") else b""
+                return ok()
+            if op == "list-objects-v2":
+                return ok(json.dumps({"Contents": [{"Key": k} for k in store if k.startswith(arg("--prefix"))]}))
+            if op == "delete-objects":   # every batch fails outright (an S3 outage): left = every key it held
+                return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (InternalError) when")
+            return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (Unexpected) when")
+
+        def outcome(fn):
+            log = io.StringIO()
+            with contextlib.redirect_stdout(log):
+                try:
+                    fn()
+                    return log.getvalue()
+                except npub.Fail as e:
+                    return log.getvalue() + "\nFAIL " + str(e)
+        n_old, n_new = 1237, 1543   # distinctive object counts: neither may appear in any message
+        env = {k: os.environ.pop(k) for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT") if k in os.environ}
+        os.environ.update(GITHUB_RUN_ID="300", GITHUB_RUN_ATTEMPT="1")
+        try:
+            # off(): control switched off, every delete fails.
+            store.clear()
+            store["control.json"] = npub.control_bytes(True, "200-1", "2026-12-01T12:00:00Z", ["053"])
+            store.update({f"names/200-1/053/{i}-1.json": b"{}" for i in range(n_old)})
+            outs = {"off": outcome(lambda: npub.off("wi-names-123456789012", "300-1", run=aws_, pause=lambda s: None))}
+            # flip(): switched, then deleting the older run fails.
+            store.clear()
+            store["control.json"] = npub.control_bytes(True, "200-1", "2026-12-01T12:00:00Z", ["053"])
+            store.update({f"names/200-1/053/{i}-1.json": b"{}" for i in range(n_old)})
+            store.update({f"names/300-1/053/{i}-1.json": b"{}" for i in range(n_new - 1)})
+            store["names/300-1/sections.json"] = b"{}"
+            outs["flip-older"] = outcome(lambda: npub.flip("wi-names-123456789012", "300-1", "2026-12-07T12:00:00Z", ["053"],
+                                                            files=n_new, run=aws_, pause=lambda s: None))
+            # flip(): a newer run owns control, so it stands down and can't remove its own staging.
+            store.clear()
+            store["control.json"] = npub.control_bytes(True, "400-1", "2026-12-08T12:00:00Z", ["053"])
+            store.update({f"names/300-1/053/{i}-1.json": b"{}" for i in range(n_new)})
+            outs["flip-stand-down"] = outcome(lambda: npub.flip("wi-names-123456789012", "300-1", "2026-12-07T12:00:00Z",
+                                                                 ["053"], files=n_new, run=aws_, pause=lambda s: None))
+            # take_back (the stage's cleanup) on the same outage: the count it returns never reaches a message.
+            store.clear()
+            store.update({f"names/300-1/053/{i}-1.json": b"{}" for i in range(n_new)})
+            with tempfile.TemporaryDirectory() as tmp:
+                tb = npub.take_back("wi-names-123456789012", "names/300-1/", [], aws_, tmp)
+        finally:
+            os.environ.pop("GITHUB_RUN_ID", None)
+            os.environ.pop("GITHUB_RUN_ATTEMPT", None)
+            os.environ.update(env)
+            npub.left_word = saved_lw
+        for k, t in outs.items():
+            nums = set(re.findall(r"\d+", t))
+            if {str(n_old), str(n_new), str(n_old + n_new), str(n_new - 1)} & nums or re.search(r"\d+ (left|names objects|objects|of this)", t):
+                bad.append(f"{k} prints an object count")
+            if "FAIL" not in t or "some left" not in t and "some " not in t.split("FAIL", 1)[1]:
+                bad.append(f"{k}: no failure saying some objects are left")
+        if tb != n_new:
+            bad.append(f"take_back returned {tb}, not every key (the fake outage didn't apply)")
+        return bad
+    _s93 = s93_bad()
+    _np = (ROOT / "tools" / "names_publish.py").read_text(encoding="utf-8")
+    check(not _s93 and npub.left_word(0) == "all removed (none left)" and npub.left_word(7) == "not all removed (some left)"
+          and npub.left_word("unknown") == "removal not confirmed (how many are left is unknown)"
+          and not re.search(r"\{left\}|\{left[^_\w]", _np),
+          f"S93: names_publish's take_back / flip / off failure messages say none / some left, never a count: {_s93}")
+    _mv = s93_bad(lambda left: f"{left} left")
+    check(bool(_mv), f"S93: the mutant that prints the left count again must fail the tests: {_mv}")
+
+    # --- S94: every step-output name is pinned (mapdata_s3 emit_out / emit_left / inline writes, workflow run: lines). ---
+    _md3 = (ROOT / "tools" / "mapdata_s3.py").read_text(encoding="utf-8")
+    _wf = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml")))
+    _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
+                "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
+    _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
+               "matrix"}
+    k3, kw, writers, odd = _s94_keys(_md3, _wf)
+    check(k3 == _S94_MD3 and kw == _S94_WF and writers == 3 and not odd,
+          f"S94: step-output names are pinned (a new one fails until it's classified removal-free): mapdata_s3 "
+          f"{sorted(k3 ^ _S94_MD3)}, workflows {sorted(kw ^ _S94_WF)}, writers {writers}, unparsed {odd}")
+    for what, md3, wf in (("emit_out kwarg", _md3 + "\nemit_out(named_total=n)\n", _wf),
+                          ("emit_out dict", _md3 + '\nemit_out(**({"shards_n": 1} if n else {}))\n', _wf),
+                          ("emit_out other **", _md3 + "\nemit_out(**counts)\n", _wf),
+                          ("outs key", _md3 + '\nouts["shards_n"] = n\n', _wf),
+                          ("inline write", _md3 + '\nf.write(f"names_n={n}\\n")\n', _wf),
+                          ("new writer", _md3 + '\nf = open(os.environ["GITHUB_OUTPUT"], "a")\n', _wf),
+                          ("workflow echo", _md3, _wf + '\n          echo "staged_n=$n" >> "$GITHUB_OUTPUT"\n'),
+                          ("workflow printf", _md3, _wf + '\n          printf \'x=%s\\n\' "$n" >> "$GITHUB_OUTPUT"\n')):
+        m3, mw, mwr, mod = _s94_keys(md3, wf)
+        check(m3 != _S94_MD3 or mw != _S94_WF or mwr != 3 or bool(mod),
+              f"S94: the mutant that adds a {what} must fail the output-name pin")
+
+
+timed(check_s92c)
 
 
 # NA5 / NA5b (names lookup on the land map, side by side with the names files): the page asks /api/names/v1/ only when

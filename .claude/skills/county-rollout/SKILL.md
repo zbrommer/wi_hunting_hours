@@ -35,8 +35,8 @@ Write it in the QA report with coordinates only.
 
 ## Gate 4: names (privacy-compliance + Engineering)
 1. privacy-compliance: the county's redaction words are handled; the disclosure and removal wording still hold; the removals service parses this county name (wi-hours-removals guard and county list).
-2. Names dry run **on main**, after Gate 2: `gh workflow run pages.yml -f names_dry_run=true`, then `gh run watch <id> --exit-status`. It covers every county in `build`, whether or not it's in `names`. The removal list can only be read from main (the OIDC role trusts `refs/heads/main` only), so a branch run fails closed. Each county's line must say pass, and the job prints `names_dry_run=pass`. Record only what the log prints: each county's pass/fail word and the totals for list entries, pending decoy sets and duplicate IDs. Named, Private and byte totals are not printed on purpose (S92: they could reveal a county's removal count); never ask for them back.
-3. Add the FIPS code to `names`, PR, merge. On the live build, check: `names file: published`, the county's `own` file present, labels at z13+.
+2. Names dry run **on main**, after Gate 2: `gh workflow run pages.yml -f names_dry_run=true`, then `gh run watch <id> --exit-status`. It covers every county in `build`, whether or not it's in `names`. The removal list can only be read from main (the OIDC role trusts `refs/heads/main` only), so a branch run fails closed. Each county's line must say pass, and the job prints `names_dry_run=pass`. Record only what the log prints: each county's pass/fail word (`names dry run by county: …`), whether it's on the thin-roll line (`names dry run: thin raw roll (…): …`, S92c: the public roll names no parcel or under 50% of its parcel IDs; removal-free, from the roll alone), and the totals for list entries, pending decoy sets and duplicate IDs. A county on the thin-roll line doesn't go to step 3 until map-data has looked at its V12 owner fields (a blanked or renamed field would make nearly every parcel read Private). Named, Private and byte totals are not printed on purpose (S92: they could reveal a county's removal count); never ask for them back.
+3. Add the FIPS code to `names`, PR, merge. On the live build, check: `names file: published`, the county's `own` file present, labels at z13+, and no `::warning::names health` naming its FIPS (map-alert reports `names_thin`).
 4. QA: one named private parcel shows a name plus "Request name removal"; one redacted parcel reads "Private" with the link; a public-class parcel shows the public owner.
 
 ## Stop / roll back
@@ -45,4 +45,4 @@ Write it in the QA report with coordinates only.
 - Tile problem: remove the county from `build`. The county falls back to "No land data for <County> County yet".
 
 ## Report
-A table per county: `fips | name | gate 1 | gate 2 (run id, bytes) | gate 3 | gate 4 (dry-run run id, counts) | status`.
+A table per county: `fips | name | gate 1 | gate 2 (run id, bytes) | gate 3 | gate 4 (dry-run run id, pass/fail, thin roll y/n, counts) | status`.

@@ -203,6 +203,16 @@ def emit(**kv):
                 f.write(f"{k}={v}\n")
 
 
+def left_word(left):
+    """S93: how a cleanup's outcome is logged: never the number. A wholly failed delete batch leaves every key it held,
+    so the number would be the staged run's object count (its shard total, S92b): only "none left" / "some left"."""
+    if left == 0:
+        return "all removed (none left)"
+    if isinstance(left, int) and left > 0:
+        return "not all removed (some left)"
+    return "removal not confirmed (how many are left is unknown)"
+
+
 def take_back(bucket, pre, files, run, tmp, listed=None):
     """Deletes this run's staged objects: every key the upload was meant to write plus whatever is listed under its
     prefix. A listing that fails still deletes the expected keys (never skips the cleanup). Returns how many are left
@@ -248,11 +258,11 @@ def stage(d, bucket, run=_run):
         except Fail as e:   # can't tell what landed: take back every key this upload may have written, then fail
             left = take_back(bucket, pre, files, run, tmp)
             raise Fail(f"the staged objects couldn't be listed after the upload ({e}); this run's uploaded objects "
-                       f"removed ({left} left)") from None
+                       f"{left_word(left)}") from None
         if r.returncode != 0 or sorted(k[len(pre):] for k in got) != files:
             left = take_back(bucket, pre, files, run, tmp, got)
             raise Fail(f"the upload didn't complete ({code_of(r) if r.returncode else 'object count differs'}); "
-                       f"staged objects removed ({left} left)")
+                       f"staged objects {left_word(left)}")
         # A names-off (or a newer run) that switched control while the upload ran has already listed and deleted
         # names/, so this upload would outlive the kill switch: re-read control and take the upload back.
         try:
@@ -266,7 +276,7 @@ def stage(d, bucket, run=_run):
             why = "names were switched off during the upload"
         if why:
             left = take_back(bucket, pre, files, run, tmp)
-            raise Fail(f"{why}: not staged, this run's uploaded objects removed ({left} left)")
+            raise Fail(f"{why}: not staged, this run's uploaded objects {left_word(left)}")
     emit(staged="true", run=p["run"], built=p["built"], counties=",".join(p["counties"]))   # S92b: never the count
     print(f"names API: staged {len(p['counties'])} counties (not live until the flip)")   # S92: county counts only
     return p
@@ -287,7 +297,7 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
         if why:
             left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
             if left:
-                raise Fail(f"{why}; {left} of this run's staged objects couldn't be removed")
+                raise Fail(f"{why}; this run's staged objects {left_word(left)}")
             raise Refused(f"{why}; this run's staged objects removed")
         got = list_keys(bucket, pre, run)
         marks = [k for k in got if MARK_RE.fullmatch(k[len(pre):])]
@@ -308,7 +318,7 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
                 left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
                 raise Fail("control.json exists but couldn't be read (AccessDenied): an IAM fault (check the role's "
                            "s3:GetObject on control.json), or control was created meanwhile by a names-off or another "
-                           f"run; not switched, this run's staged objects removed ({left} left)")
+                           f"run; not switched, this run's staged objects {left_word(left)}")
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
@@ -329,10 +339,10 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
             raise Fail(f"SWITCHED, but older runs couldn't be listed ({e}) and weren't deleted (the bucket's 14-day "
                        f"expiry is the backstop)") from None
         left = delete_keys(bucket, old, run, tmp)
-        print(f"names API: older runs' objects deleted ({left} left)")   # S92: no object total
+        print(f"names API: older runs' objects {left_word(left)}")   # S92 / S93: no object count
         if left:
-            raise Fail(f"SWITCHED, but {left} objects of older runs couldn't be deleted (the bucket's 14-day expiry is "
-                       f"the backstop)")
+            raise Fail("SWITCHED, but some objects of older runs couldn't be deleted (the bucket's 14-day expiry is "
+                       "the backstop)")
 
 
 def older(key, run_tag):
@@ -420,12 +430,16 @@ def off(bucket, run_tag, run=_run, pause=time.sleep, keep_newer=False):
             if wrote is None:
                 raise
             print(f"::error::names API: the deletes stopped too ({e})")
-        print(f"names API: names objects deleted ({left} left)")   # S92: no object total
+        print(f"names API: names objects {left_word(left)}")   # S92 / S93: no object count
         if wrote is not None:
-            raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); {left} names objects left")
+            raise Fail(f"KILL SWITCH INCOMPLETE: control.json was not switched off ({wrote}); names objects: "
+                       f"{left_word(left)}")
+        if left == "unknown":   # the listing failed after control was switched off: can't say what is left
+            raise Fail("couldn't confirm the names objects are gone after the kill switch (control is off, so the Lambda "
+                       "serves none of them); re-run, or the owner deletes names/ by hand")
         if left:
-            raise Fail(f"{left} names objects are still in the bucket after the kill switch (control is off, so the "
-                       f"Lambda serves none of them); re-run, or the owner deletes names/ by hand")
+            raise Fail("some names objects are still in the bucket after the kill switch (control is off, so the "
+                       "Lambda serves none of them); re-run, or the owner deletes names/ by hand")
 
 
 def main(argv=None, run=_run):
