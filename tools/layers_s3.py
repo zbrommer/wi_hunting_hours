@@ -14,10 +14,11 @@ The wi-site-layers role may list only under site/map/layers/, so S3 answers Head
 list-objects-v2 with the exact key as prefix; a key is read (head / get) only once it is listed, and any failure then is
 fatal. AccessDenied never means "missing".
 
---build (LY1): until the real recipes land (DEM in LY3, NAIP in LY5) every build is a stub: one tiny, valid PMTiles v3
-  archive (one z0 PNG tile: Terrarium sea level for dem, flat gray for naip) plus layer.json, the build's own manifest
-  (kind, set, area, the index entry, every file's name / size / sha256). A set pin (DEM_SET / NAIP_SET in layers.yml's
-  env:) that isn't empty means a real build was asked for, which LY1 can't do: it stops.
+--build: writes the archive(s) plus layer.json, the build's own manifest (kind, set, area, the index entry, every
+  file's name / size / sha256). With DEM_SET pinned (layers.yml env:), a dem build is the real one (LY3,
+  tools/layers_dem.py: USGS 3DEP -> Terrarium WebP PMTiles + county packs; area test or all). An empty set pin makes a
+  stub: one tiny, valid PMTiles v3 archive (one z0 PNG tile: Terrarium sea level for dem, flat gray for naip). NAIP_SET
+  pinned stops (the NAIP recipe lands in LY5).
 --publish: fail closed, in this order: layer.json must parse, its entry must pass the index schema (allowlisted keys and
   types, the credit from CREDIT), name only content-hashed files under its set's folder, match the folder exactly (no
   extra or missing file), every file's size + sha256 must match and every archive must be a PMTiles v3 file. Then each
@@ -84,11 +85,11 @@ def aws(args, run, timeout=300):
 PAUSE = time.sleep   # between retries (check.py swaps in a no-op)
 
 
-def aws_retry(args, run, pause=None):
+def aws_retry(args, run, pause=None, timeout=300):
     pause = pause or PAUSE
     for i in range(TRIES):
         try:
-            return aws(args, run)
+            return aws(args, run, timeout)
         except AwsFail as e:
             if i == TRIES - 1 or e.code in ("AccessDenied", "403", "NoSuchKey", "404", "PreconditionFailed", "cli"):
                 raise
@@ -214,7 +215,9 @@ def _pmtiles_info(data):
         entries.append((tid, runs[k], off, lens[k]))
         prev_end = off + lens[k]
     return {"tile_type": ttype, "tile_compression": tcomp, "minzoom": minz, "maxzoom": maxz, "entries": entries,
-            "tile_data": (to, tl), "metadata": json.loads(data[mo:mo + ml] or b"{}"), "addressed": na}
+            "tile_data": (to, tl), "addressed": na,
+            "metadata": json.loads((zlib.decompress(data[mo:mo + ml], 31) if icomp == 2 and ml else data[mo:mo + ml])
+                                   or b"{}")}
 
 
 # ---------- index schema (S83: allowlisted keys and types) ----------
@@ -311,17 +314,35 @@ STUB = {
 }
 
 
-def build(kind, area, out, env=os.environ, now=None):
-    """LY1: a stub build (see the module doc). Returns layer.json's dict."""
+def build(kind, area, out, env=os.environ, now=None, dem=None):
+    """A real dem build (DEM_SET pinned, LY3) or a stub (see the module doc). Returns layer.json's dict. dem: the
+    real-build function (check.py passes a fake; default tools/layers_dem.py's build)."""
     valid_area(area)
     if kind not in KINDS:
         raise Fail(f"kind must be one of {', '.join(KINDS)}")
-    if env.get(PIN[kind], "").strip():
-        raise Fail(f"{PIN[kind]} is pinned, but the real {kind} build isn't here yet (LY3 dem, LY5 naip); "
-                   f"clear the pin to publish a stub")
+    if kind == "naip" and env.get(PIN[kind], "").strip():
+        raise Fail(f"{PIN[kind]} is pinned, but the real naip build isn't here yet (LY5); clear the pin to publish a stub")
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise Fail("the build folder isn't empty")
+    if kind == "dem" and env.get(PIN[kind], "").strip():
+        if dem is None:
+            import layers_dem
+            dem = layers_dem.build
+        try:
+            entry, files = dem(area, out, env)
+        except Exception as e:   # layers_dem.Fail (or anything else): one line (public data only, so the text is kept)
+            raise Fail(str(e) if type(e).__name__ == "Fail"
+                       else f"dem build failed ({type(e).__name__}: {str(e)[:300]})") from None
+        entry = {**entry, "area": area, "stub": False}
+        check_entry(kind, entry)
+        layer = {"v": 1, "kind": kind, "area": area, "stub": False,
+                 "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "entry": entry, "files": [{"name": n, "size": s, "sha256": h} for n, s, h in files]}
+        (out / "layer.json").write_text(json.dumps(layer, indent=1, sort_keys=True), encoding="utf-8")
+        print(f"built dem set {entry['set']} for area {area}: {len(files)} archive(s), "
+              f"{sum(s for _, s, _ in files)} bytes")
+        return layer
     st = STUB[kind]
     set_name = f"{kind}-stub-" + hashlib.sha256(f"stub:{kind}:{area}".encode()).hexdigest()[:12]
     tile = png(st["px"], st["px"], st["rgb"])
@@ -449,11 +470,18 @@ def invalidate(paths, dist_id, run, done):
     print(f"invalidated {len(paths)} path(s): {', '.join(paths)}")
 
 
+MAX_PUT = 5 * 10**9   # one S3 PUT; bigger needs a multipart upload (not built: the DEM is ~1-2 GB, a pack far less)
+
+
 def put(bucket, key, path, ctype, cc, run, h=None):
     h = h or sha256(path)
+    size = Path(path).stat().st_size
+    if size > MAX_PUT:
+        raise Fail(f"{URL}{key[len(PREFIX):]} is over 5 GB: one PUT can't take it (multipart isn't built yet)")
     aws_retry(["s3api", "put-object", "--bucket", bucket, "--key", key, "--body", str(path), "--content-type", ctype,
                "--cache-control", cc,   # S3 checks the bytes against this SHA256 on upload
-               "--checksum-sha256", base64.b64encode(bytes.fromhex(h)).decode(), "--metadata", f"sha256={h}"], run)
+               "--checksum-sha256", base64.b64encode(bytes.fromhex(h)).decode(), "--metadata", f"sha256={h}"], run,
+              timeout=min(300 + size // (2 << 20), 480))   # 300 s + 1 s per 2 MB, max 8 min: 3 tries fit the 30 min job
 
 
 def put_once(bucket, key, path, size, h, ctype, cc, run):
