@@ -45,7 +45,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - Jobs that read the removal list or assume AWS roles never have `environment:` (the roles trust only `main`).
 
 ### Outside requests and app privacy
-- The only outside requests are Google Fonts and GoatCounter, only on the website, injected only `if(!wiApp)`; the land map loads no fonts and only our own domain's files; the apps send no analytics ("Data Not Collected"). Keep `src/privacy.html` true for anything the pages collect or send (`docs/home-page.md`).
+- The only outside requests are Google Fonts and GoatCounter, only on the website, injected only `if(!wiApp)`; the land map loads no fonts and, besides GoatCounter on the website, only our own domain's files; every counted tap is a fixed path in `shared.js` `countEv` that matches the privacy.html tap list (`check_an2`), never a spot, parcel, town, typed text or the hunter's own county; the apps send no analytics ("Data Not Collected"). Keep `src/privacy.html` true for anything the pages collect or send (`docs/home-page.md`).
 
 ### Brand
 - The brand people read is **WI Shooting Hours** (page copy, install prompts and help titles, App Store promo, alert notes, widget/Live Activity strings via `Brand.name`). "WI Hours" stays only as the icon label / the name iPhone Settings shows: `apple-mobile-web-app-title`, manifest `short_name`, capacitor `appName`, `CFBundleDisplayName` (ios_patch.py, widget Info.plist), and help steps that point at that label ("the new **WI Hours** icon", "Settings → WI Hours → …", "Notifications, then WI Hours"). `tools/check.py` flags any other "WI Hours" in the template, privacy page, seo.json, sw.js and widget Swift strings.
