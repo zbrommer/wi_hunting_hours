@@ -2426,9 +2426,10 @@ _CWD_KEEP_RE = re.compile(_CWD_KEEP, re.I)
 # replaced when the match holds 7+ digits (cwd_text). Date / time shapes are matched first and kept.
 _CWD_DIGITS = re.compile(rf"(?:\+\s?|\()?(?<!\d)\d+(?:{_CWD_SEP}{{1,3}}\d{{2,}}){{0,5}}(?:\s*(?:x|ext\.?)\s*\d{{1,5}}(?!\d))?",
                          re.I)
+_CWD_TLD = "com|net|org|edu|gov|us|biz|info"   # real endings only: "at Mt.Horeb" stays
 _CWD_EMAIL = [re.compile(r"\S*@\S*"), re.compile(r"\S*\s*[\[({]\s*at\s*[\])}]\s*\S*(?:\s*(?:\[?dot\]?|\.)\s*\w+)*", re.I),
               re.compile(r"\b[\w.+-]+\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+\b", re.I),
-              re.compile(_CWD_AT_DOMAIN := r"\b[\w.+-]+\s+at\s+[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b", re.I)]
+              re.compile(_CWD_AT_DOMAIN := r"\b[\w.+-]+\s+at\s+[\w-]+(?:\.[\w-]+)*\.(?:" + _CWD_TLD + r")\b", re.I)]
 
 
 def cwd_norm(s):
@@ -2447,6 +2448,11 @@ def cwd_left(s):
     t = cwd_norm(s)
     if "@" in t or "\uff20" in str(s) or re.search(r"[\[({]\s*at\s*[\])}]|\bat\s+\S+\s+dot\b", t, re.I) \
             or re.search(_CWD_AT_DOMAIN, t, re.I) or re.search(r"\d{7}", t):
+        return True
+    # Fail closed (PR 100 round 3; no more pattern chasing): any standalone domain-ending word, "(a)", "'at'", or an
+    # at / @ form within 30 characters of such a word withholds the text ("call us" included: those hours then read
+    # "see the DNR's station list").
+    if re.search(rf"\b(?:{_CWD_TLD})\b|\(\s*a\s*\)|['\u2018\u2019\"]\s*at\s*['\u2018\u2019\"]", t, re.I):
         return True
     m = _CWD_KEEP_RE.sub(" ~ ", t)
     # H1: digits split by any punctuation or spaces ("6 - 0 - 8 ...", "6 / 0 / 8 ...") once date / time shapes are out.
@@ -2598,25 +2604,63 @@ class CwdError(Fail):
     """A bound was hit (S79) or the list broke our own rules (status kept-error / none-error)."""
 
 
+class _CwdRedirect(urllib.request.HTTPRedirectHandler):
+    """S87: a redirect is followed only within https://dnrmaps.wi.gov/."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not str(newurl).startswith("https://dnrmaps.wi.gov/"):
+            raise CwdError("CWD stations: the DNR service redirected off its own host")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_CWD_OPENER = urllib.request.build_opener(_CwdRedirect)
+
+
+def _cwd_open(req, timeout):
+    return _CWD_OPENER.open(req, timeout=timeout)
+
+
 def cwd_get(url, deadline):
-    """One DNR read: CWD_TRIES tries, each at most CWD_TIMEOUT s (and never past deadline), body at most
-    CWD_MAX_BYTES. Raises CwdSource (network / HTTP) or CwdError (a bound)."""
+    """One DNR read: CWD_TRIES tries, each at most CWD_TIMEOUT s and never past deadline; the body read in 64 KB chunks
+    (read1) with the deadline and the byte cap checked after each, so a slow drip can't outlast the budget (the socket
+    timeout also follows the time left). CwdSource for a network / HTTP failure (URLError, HTTPError, OSError,
+    HTTPException, SSLError, TimeoutError); CwdError for a bound, an off-host redirect or anything else."""
+    import http.client, ssl
+    net = (urllib.error.URLError, OSError, http.client.HTTPException, ssl.SSLError, TimeoutError)
+    late = f"CWD stations: the DNR read took over {CWD_BUDGET} s"
     for i in range(CWD_TRIES):
         left = deadline - _cwd_clock()
         if left <= 1:
-            raise CwdError(f"CWD stations: the DNR read took over {CWD_BUDGET} s")
+            raise CwdError(late)
         try:
-            with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=min(CWD_TIMEOUT, left)) as r:
-                b = r.read(CWD_MAX_BYTES + 1)
-            if len(b) > CWD_MAX_BYTES:
-                raise CwdError("CWD stations: a DNR response was over the size limit")
-            return b
+            with _cwd_open(urllib.request.Request(url, headers=UA), min(CWD_TIMEOUT, left)) as r:
+                buf, n = [], 0
+                rd = getattr(r, "read1", None) or r.read
+                while True:
+                    left = deadline - _cwd_clock()
+                    if left <= 0:
+                        raise CwdError(late)
+                    try:
+                        r.fp.raw._sock.settimeout(max(0.1, min(CWD_TIMEOUT, left)))
+                    except Exception:
+                        pass   # not a plain socket (a stub, a proxy): the deadline check bounds it
+                    c = rd(65536)
+                    if not c:
+                        break
+                    buf.append(c)
+                    n += len(c)
+                    if n > CWD_MAX_BYTES:
+                        raise CwdError("CWD stations: a DNR response was over the size limit")
+                if deadline - _cwd_clock() <= 0:
+                    raise CwdError(late)
+                return b"".join(buf)
         except CwdError:
             raise
-        except Exception as e:
+        except net as e:
             if i == CWD_TRIES - 1 or not transient(e):
                 raise CwdSource(f"CWD stations: the DNR service didn't answer ({type(e).__name__})") from None
             _sleep(min(5, max(0, deadline - _cwd_clock() - 1)))
+        except Exception as e:
+            raise CwdError(f"CWD stations: unexpected error reading the DNR service ({type(e).__name__})") from None
     raise CwdSource("CWD stations: the DNR service didn't answer")
 
 
@@ -2672,7 +2716,8 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
     CWD_MAX_AGE_DAYS old, except while CWD_HIDE is set (S80: a hide applies only to a fresh read, so then no layer).
     st (a dict) gets "status" (CWD_STATUSES): kept / none-failed for a DNR or network failure (CwdSource, OSError, HTTP),
     kept-error / none-error for anything else (a bound, our rules refusing the list, a bug); kept-stale when the kept
-    list is CWD_STALE_DAYS+ old; fresh-drops when over CWD_DROP_SHARE of the stations had an unknown type / code."""
+    list is CWD_STALE_DAYS+ old; fresh-drops when over CWD_DROP_SHARE of the stations were dropped (anything but hidden).
+    An empty PUBLIC list from Sep 1 to Jan 31 is a failure (deer season), off season none-offseason."""
     import http.client
     st = {} if st is None else st
     today = today or cwd_today()
@@ -2685,6 +2730,8 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
             n = (total or cwd_public_count)(deadline)
             if n:
                 raise CwdSource(f"CWD stations: no station returned, but the DNR counts {n} PUBLIC")
+            if today.month >= 9 or today.month == 1:   # Sep 1 - Jan 31: deer season, an empty list is a failure
+                raise CwdSource("CWD stations: the DNR lists no PUBLIC station during deer season")
             print("CWD stations: no PUBLIC station on the DNR's list (off season); no CWD station layer this run")
             st["status"] = "none-offseason"
             return None
@@ -2702,11 +2749,11 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
             print("::warning::map data: CWD stations dropped: " + ", ".join(
                 f"{v} {dict(status='not PUBLIC', type='unknown type', reg='unknown registration type', point='no point in Wisconsin')[k]}"
                 for k, v in drop.items()))
-        unknown = why.get("type", 0) + why.get("reg", 0)
+        unknown = sum(why.get(k, 0) for k in ("status", "type", "reg", "point"))   # every drop but hidden
         st["status"] = "fresh-drops" if unknown > CWD_DROP_SHARE * len(feats) else "fresh"
         if st["status"] == "fresh-drops":
-            print(f"::warning::map data: CWD stations: {unknown} of {len(feats)} have an unknown type or registration "
-                  f"code (the DNR may have changed its codes); they're left off the map")
+            print(f"::warning::map data: CWD stations: {unknown} of {len(feats)} were dropped (not PUBLIC, unknown type or "
+                  f"registration code, or no point in Wisconsin: the DNR may have changed its data); they're left off the map")
         return e
     except Exception as ex:
         src = isinstance(ex, CwdSource) or (isinstance(ex, (OSError, http.client.HTTPException))
@@ -2733,7 +2780,7 @@ def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
 
 
 CWD_STALE_DAYS = 5       # M1: a kept list this old expires within ~2 days: map-alert keeps the issue open
-CWD_DROP_SHARE = 0.10    # M3: more than this share of stations with an unknown type / code -> fresh-drops (alert)
+CWD_DROP_SHARE = 0.10    # M3/M4: more than this share of stations dropped (not hidden) -> fresh-drops (alert)
 _CWD_RUN = {}
 
 

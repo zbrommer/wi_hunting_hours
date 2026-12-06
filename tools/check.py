@@ -10297,10 +10297,14 @@ def check_in2():
         map_data._CWD_DIGITS = sv
     check(got and got["s"][0].get("h") == map_data.CWD_WITHHELD and not re.search(r"\d", json.dumps(got["s"][0].get("h"))),
           f"IN2: with the scrub off, the guard still withholds hours holding a phone number: {got}")
-    check(lay(lambda: [], old("2026-12-04"), total=lambda: 0) == (None, "none-offseason")
+    check(lay(lambda: [], None, day=dt.date(2026, 6, 1), total=lambda: 0) == (None, "none-offseason")
+          and lay(lambda: [], None, day=dt.date(2026, 9, 1), total=lambda: 0) == (None, "none-failed")
+          and lay(lambda: [], None, day=dt.date(2027, 1, 31), total=lambda: 0) == (None, "none-failed")
+          and lay(lambda: [], None, day=dt.date(2027, 2, 1), total=lambda: 0) == (None, "none-offseason")
+          and lay(lambda: [], old("2026-12-04"), total=lambda: 0) == (old("2026-12-04"), "kept")
           and lay(lambda: [], old("2026-12-04"), total=lambda: 12) == (old("2026-12-04"), "kept")
           and lay(lambda: [], None, total=lambda: 12) == (None, "none-failed"),
-          "IN2: an empty PUBLIC list is off season (no layer) only when the DNR's PUBLIC count is 0; otherwise a failure")
+          "IN2: an empty PUBLIC list is off season (no layer) only outside Sep 1 - Jan 31 with a PUBLIC count of 0; otherwise a failure")
     # Round 3: S80 hide list + failure -> no layer; M3 our rules refusing the list / a code ValueError / a bound -> -error;
     # over 10% unknown codes -> fresh-drops; H1 zero-width / spaced digits and "name at domain" emails.
     good = lambda n: [{"properties": P(STATION_NAME=f"S{i}"), "geometry": pt(-89.5, 44 + i / 1000)} for i in range(n)]
@@ -10314,8 +10318,11 @@ def check_in2():
           "IN2 M3: our rules refusing the whole list, a ValueError in our code and a hit bound count as -error, "
           "a DNR / network failure as -failed")
     unk = good(8) + [{"properties": P(STATION_TYPE_CODE="NEWCODE"), "geometry": pt()}] * 2
-    check(lay(lambda: unk, None)[1] == "fresh-drops" and lay(lambda: good(9) + unk[-1:], None)[1] == "fresh",
-          "IN2 M3: more than 10% of stations with an unknown type -> status fresh-drops (published, alert)")
+    far = good(8) + [{"properties": P(), "geometry": pt(-80, 40)}] * 2
+    shut = good(8) + [{"properties": P(STATION_STATUS_CODE="CLOSED"), "geometry": pt()}] * 2
+    check(lay(lambda: unk, None)[1] == "fresh-drops" and lay(lambda: good(9) + unk[-1:], None)[1] == "fresh"
+          and lay(lambda: far, None)[1] == "fresh-drops" and lay(lambda: shut, None)[1] == "fresh-drops",
+          "IN2 M3/M4: more than 10% of stations dropped (unknown code, no point, not PUBLIC) -> fresh-drops (published, alert)")
     zw = "\u200b\u200b\u200b"
     for t in (zw.join("6085551234"), "608\u00ad555\u20601234", "6 - 0 - 8 - 5 - 5 - 5 - 1 - 2 - 3 - 4",
               "6 / 0 / 8 / 5 / 5 / 5 / 1 / 2 / 3 / 4", "6 . 0 . 8 . 5 . 5 . 5 . 1 . 2 . 3 . 4", "email bob at gmail.com",
@@ -10324,15 +10331,29 @@ def check_in2():
         h = (sta or {}).get("h", "")
         check(not re.search(r"\d|gmail|rr\.com|charter|jsmith|bob", h) and map_data.cwd_bad({"v": 1, "asof": "2026-12-05", "s": [sta]}) == ""
               and map_data.cwd_left(t), f"IN2 H1: {ascii(t)} is scrubbed or withheld, and the guard flags it raw: {ascii(h)}")
-    # S79: the CWD read is bounded (tries, per-try timeout, total budget, pages, bytes).
+    # S79 + round 3: the CWD read is bounded (tries, per-try timeout, total budget even mid-body, pages, bytes); only
+    # network / HTTP errors are a source failure; a redirect off dnrmaps.wi.gov is refused (S87).
     import urllib.error
-    calls, so = [], (map_data.cwd_get, map_data._cwd_clock, map_data.urllib.request.urlopen, map_data._sleep)
+    calls, so = [], (map_data.cwd_get, map_data._cwd_clock, map_data._cwd_open, map_data._sleep)
+    clk = [0.0]
 
-    class _R:
-        def __init__(self, n): self.n = n
+    class _R:   # a response body: endless (byte cap) or a 1-byte-per-second drip (fake clock)
+        def __init__(self, drip=False): self.drip = drip
         def __enter__(self): return self
         def __exit__(self, *a): return False
-        def read(self, k): return b"x" * min(k, self.n)
+        def read1(self, k):
+            if self.drip:
+                clk[0] += 1.0
+                return b"x"
+            return b"x" * k
+    def got(url, deadline):
+        try:
+            map_data.cwd_get(url, deadline)
+            return "read"
+        except map_data.CwdError:
+            return "error"
+        except map_data.CwdSource:
+            return "source"
     try:
         map_data._sleep = lambda s_: None
         full = json.dumps({"features": [{"properties": {}}] * 1000, "exceededTransferLimit": True}).encode()
@@ -10343,30 +10364,42 @@ def check_in2():
         except map_data.CwdError:
             pg = len(calls)
         map_data.cwd_get = so[0]
+        map_data._cwd_clock = lambda: clk[0]
         tos = []
-        map_data.urllib.request.urlopen = lambda req, timeout=None: tos.append(timeout) or (_ for _ in ()).throw(urllib.error.URLError("down"))
-        map_data._cwd_clock = lambda: 0.0
+        map_data._cwd_open = lambda req, timeout: tos.append(timeout) or (_ for _ in ()).throw(urllib.error.URLError("down"))
+        tr = tos if got("https://x.test/q", 1000.0) == "source" else "no fail"
+        late = got("https://x.test/q", 0.5)
+        map_data._cwd_open = lambda req, timeout: _R()
+        big = got("https://x.test/q", 1000.0)
+        map_data._cwd_open = lambda req, timeout: _R(drip=True)
+        clk[0] = 0.0
+        drip = (got("https://x.test/q", 5.0), clk[0])
+        clk[0] = 0.0
+        kinds = []
+        for ex in (TimeoutError("t"), OSError("o"), urllib.error.HTTPError("u", 503, "x", {}, None), KeyError("k"), ValueError("v")):
+            map_data._cwd_open = lambda req, timeout, ex=ex: (_ for _ in ()).throw(ex)
+            kinds.append(got("https://x.test/q", 1000.0))
         try:
-            map_data.cwd_get("https://x.test/q", 1000.0)
-            tr = "no fail"
-        except map_data.CwdSource:
-            tr = tos
-        try:
-            map_data.cwd_get("https://x.test/q", 0.5)
-            late = "read"
+            map_data._CwdRedirect().redirect_request(None, None, 302, "", {}, "https://evil.test/x")
+            redir = "followed"
         except map_data.CwdError:
-            late = "budget"
-        map_data.urllib.request.urlopen = lambda req, timeout=None: _R(map_data.CWD_MAX_BYTES + 10)
-        try:
-            map_data.cwd_get("https://x.test/q", 1000.0)
-            big = "read"
-        except map_data.CwdError:
-            big = "cap"
+            redir = "refused"
     finally:
-        map_data.cwd_get, map_data._cwd_clock, map_data.urllib.request.urlopen, map_data._sleep = so
-    check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "budget" and big == "cap"
-          and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,
-          f"IN2 S79: the CWD read stops at the page cap ({pg}), 2 tries of 30 s ({tr}), the time budget ({late}), the byte cap ({big})")
+        map_data.cwd_get, map_data._cwd_clock, map_data._cwd_open, map_data._sleep = so
+    check(pg == 1 + math.ceil(map_data.CWD_MAX_N / 1000) + 1 and tr == [30, 30] and late == "error" and big == "error"
+          and drip[0] == "error" and drip[1] <= 6 and kinds == ["source", "source", "source", "error", "error"]
+          and redir == "refused" and map_data.CWD_TRIES == 2 and map_data.CWD_TIMEOUT == 30 and map_data.CWD_BUDGET <= 180,
+          f"IN2 S79: the CWD read stops at the page cap ({pg}), 2 tries of 30 s ({tr}), the budget before ({late}) and "
+          f"during a slow body ({drip}), the byte cap ({big}); network errors are source, others error ({kinds}); "
+          f"an off-host redirect is refused ({redir})")
+    # Round 3 H2: fail closed on domain endings and at-forms; ordinary "at <place>.<word>" stays.
+    for t in ("Drop-off at Mt.Horeb", "Kiosk at Ft.McCoy", "at St.Croix Falls", "at Kwik.Trip"):
+        check(map_data.cwd_text(t) == t and not map_data.cwd_left(t), f"IN2: {t!r} stays as it is")
+    for t in ("Call us", "bob (a) mail", "bob 'at' mail", "jsmith wi rr com", "info at the desk", "bob at mail.biz",
+              "x at y dot org"):
+        sta = map_data.cwd_station(P(HOURS_DESC=t), pt(), frozenset(), {})
+        check(map_data.cwd_left(t) and (sta or {}).get("h") in (map_data.CWD_WITHHELD, map_data.CWD_CONTACT),
+              f"IN2: {t!r} is withheld (fail closed): {(sta or {}).get('h')!r}")
     # (c) behavioural: guard() on a manifest with a clean / a leaking list.
     def man_dir(cwd):
         d = Path(_tf.mkdtemp())
