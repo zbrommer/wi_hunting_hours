@@ -2639,7 +2639,7 @@ try:
     _gpts = [f for f in _pts if "g" in f["properties"]]
     _pts = [f for f in _pts if "g" not in f["properties"]]
     _gn = [map_data.on_grid(f["geometry"]["coordinates"]) for f in _gpts]
-    check(len(_gpts) == 44 and all(set(f["properties"]) == {"c", "f", "g"} for f in _gpts)
+    check(len(_gpts) == 44 and all(set(f["properties"]) == {"c", "f", "g", "d"} for f in _gpts)
           and sum(f["properties"]["c"] == "state" for f in _gpts) == 28 and all(_gn)
           and all(map_data.grid_level(*n) == f["properties"]["g"] for n, f in zip(_gn, _gpts))
           and len({(f["properties"]["c"],) + n for n, f in zip(_gn, _gpts)}) == len(_gpts)
@@ -2648,13 +2648,20 @@ try:
           f"map_data.ownership: public shapes get label grid points only inside, off their edges and away from their pole, "
           f"each lattice node once with its level g (PL2): {len(_gpts)} {sorted(f['properties']['c'] for f in _gpts)[:3]}")
     check(_oline.count("(44 on public land's label grid)") == 1, f"map_data.build_own: the log counts the label grid points: {_oline}")
+    # OL1: every label point carries its room d (whole metres): poles their inscribed radius (the fixture's 1-degree
+    # squares: capped at ROOM_MAX_M), grid points a GRID_ROOM_M step.
+    check(all(type(f["properties"]["d"]) is int for f in _pts + _gpts) and all(f["properties"]["d"] == map_data.ROOM_MAX_M for f in _pts)
+          and all(f["properties"]["d"] in map_data.GRID_ROOM_M for f in _gpts),
+          f"map_data.ownership: label points carry their room d (OL1): {sorted({f['properties']['d'] for f in _pts + _gpts})}")
+    check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
+          and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
     check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
           and len({f["properties"]["o"] for f in _shp}) == len(_shp),
           f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
     check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
           and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
           == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
-          and all(set(f["properties"]) in ({"p"}, {"c", "f"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
+          and all(set(f["properties"]) in ({"p", "d"}, {"c", "f", "d"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
           f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
           f"(public, PL1): {[f['properties'] for f in _pts]}")
     # PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
@@ -2715,27 +2722,42 @@ try:
         except map_data.Fail:
             pass
     _f = _otmp / "badpt.geojson"
-    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03"}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03", "d": 20}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
     try:
         map_data.verify_own_file(_osh, _f, 99, {"053F01", "053F02", "053F08"})
         check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
     except map_data.Fail:
         pass
-    for _bad, _why in (({"c": "state", "f": "053"}, "a public point without a public group"),
-                       ({"c": "exempt", "f": "053"}, "an exempt point"), ({"c": "state", "f": "081"}, "another county's public point"),
-                       ({"c": "state", "f": "053", "p": "053P1"}, "a parcel ID on a public point"),
-                       ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN"}, "a name on a public point")):
+    for _bad, _why in (({"c": "state", "f": "053", "d": 20}, "a public point without a public group"),
+                       ({"c": "exempt", "f": "053", "d": 20}, "an exempt point"), ({"c": "state", "f": "081", "d": 20}, "another county's public point"),
+                       ({"c": "state", "f": "053", "p": "053P1", "d": 20}, "a parcel ID on a public point"),
+                       ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN", "d": 20}, "a name on a public point")):
         _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
         try:
             map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")} if _why != "a public point without a public group" else set())
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
-    _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053"}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": 20}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
+    # OL1: every label point carries its room d, an int 0..ROOM_MAX_M; without it (or a bool, float, negative or too big
+    # value) the ownership layer fails its check (the page also gives a point without d no label: fail closed).
+    for _bad, _why in (({"p": "053F01"}, "an owner point without d"), ({"c": "state", "f": "053"}, "a public point without d"),
+                       ({"p": "053F01", "d": True}, "a boolean d"), ({"p": "053F01", "d": 20.5}, "a fractional d"),
+                       ({"p": "053F01", "d": -1}, "a negative d"), ({"p": "053F01", "d": map_data.ROOM_MAX_M + 1}, "d over ROOM_MAX_M"),
+                       ({"p": "053F01", "d": "20"}, "a text d"), ({"c": "state", "f": "053", "g": 0, "d": None}, "a grid point without d")):
+        _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": map_data.grid_node(1, 13)}}) + "\n")
+        try:
+            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            check(False, f"map_data.verify_own_file: must fail on {_why} (OL1)")
+        except map_data.Fail as _e:
+            check("room d" in str(_e), f"map_data.verify_own_file: fails on {_why} for the room rule (OL1): {_e}")
+    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F01", "d": 0}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
+                  + json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": map_data.ROOM_MAX_M}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
+    check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: d 0 and ROOM_MAX_M pass (OL1)")
     # PL2: label grid points: only {c, f, g} of a public group, exactly on a lattice node with its own level, each node once
     # per group (they're not bounded by the shape count: one big forest has many).
-    _gp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
+    _gp = lambda q, xy: json.dumps({"type": "Feature", "properties": {"d": 100, **q}, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
     _gok = [_gp({"c": "state", "f": "053", "g": map_data.grid_level(i, 14)}, map_data.grid_node(i, 14)) for i in range(1, 40)]
     _f.write_text("".join(_gok))
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
@@ -2796,7 +2818,7 @@ try:
         _PUBT.clear()
         _r = _pub_fail(_exc)
         _ok = not isinstance(_r, Exception)
-        check(_ok and len(_r[0]) == 14 and _r[1] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
+        check(_ok and len(_r[0]) == 14 and [{k: v for k, v in q.items() if k != "d"} for q in _r[1]] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
               and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
               and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
               and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
@@ -2825,8 +2847,8 @@ try:
     check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
           and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
           "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
-    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",\n\s+f"-Z', _mdsrc) is not None,
-          "map_data: the ownership tippecanoe run keeps o, p and the public points' c / f / g (-y), nothing else")
+    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d",\n\s+f"-Z', _mdsrc) is not None,
+          "map_data: the ownership tippecanoe run keeps o, p, the public points' c / f / g and the label room d (-y), nothing else")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
     for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
         _dl = io.StringIO()
@@ -2950,7 +2972,7 @@ try:
     check(map_data.line_ok({"k": "own", **_r[3]}) and "::warning::ownership lines: 20 public land label grid groups / points skipped" in _pl.getvalue(),
           f"map_data.print_lines: gridfail is carried and totalled, with a warning: {_pl.getvalue()[-300:]}")
     _f = _otmp / "capgrid.geojson"
-    _f.write_text("".join(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "g": map_data.grid_level(i, 14)},
+    _f.write_text("".join(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "g": map_data.grid_level(i, 14), "d": 100},
                                       "geometry": {"type": "Point", "coordinates": map_data.grid_node(i, 14)}}) + "\n" for i in range(1, 8)))
     _saved_max, map_data.PUB_GRID_MAX = map_data.PUB_GRID_MAX, 6
     try:
@@ -2989,6 +3011,14 @@ check(len(_gs) == 2 and 200 <= len(_grid) <= 300 and all(map_data.on_grid(p) for
       f">= PUB_GRID_HOLE_M from its hole, never in it), "
       f"none on the 300 m strip (its pole label only), none next to a pole, each once with its level: {len(_grid)} points, "
       f"step {_step:.0f} m")
+# OL1: a grid point's room d is the largest GRID_ROOM_M step not over its true distance to the block's edges (hole too).
+_groom = map_data.grid_room([[_blk], [_strip]], [p for p, _ in _grid])
+_gtrue = [min(map_data._sdist(x, y, _bm[:1]), -map_data._sdist(x, y, _bm[1:])) for x, y in _gxy]
+_gwant = [max([t for t in map_data.GRID_ROOM_M if t <= v + 1e-6] or [0]) for v in _gtrue]
+check(len(_groom) == len(_grid) and sum(a != b for a, b in zip(_groom, _gwant)) <= 2 and all(a <= v + 1 for a, v in zip(_groom, _gtrue))
+      and {200, 1600} <= set(_groom) and map_data.grid_room([[_blk]], [[-91.5, 44.0]]) == [0],
+      f"map_data.grid_room: each grid point's room is the GRID_ROOM_M step under its distance to the edges (OL1): "
+      f"{sum(a != b for a, b in zip(_groom, _gwant))} off, steps {sorted(set(_groom))}")
 # Coverage: a portrait phone view (390 x 700 px) wholly inside a big public block's deep part always holds a label (a grid
 # point the page draws there, or a pole), the owner's complaint: at every half-step zoom the page uses (refreshLabels passes
 # floor(z * 2) / 2 to lblGrid = floor(14.5 - that), clamped 0..2) and just under the next step (the smallest view with
@@ -3440,7 +3470,7 @@ const NF='names-053-0123456789ab.json',A='053000000010',B='053000000011',GONE='0
 SITE[NF]=JSON.stringify({[A]:['SMITH JOHN','SMITH JANE'],[B]:['<b>DOE</b>']});
 const man=async(fresh,names=NF)=>({fresh,counties:[{fips:'053',base:'b.pmtiles',overlays:'o.pmtiles',own:names?'own-053.pmtiles':null,names}],
   files:Object.assign({'b.pmtiles':{},'o.pmtiles':{}},names?{[names]:{bytes:new TextEncoder().encode(SITE[names]).length,sha256:await sha(SITE[names])}}:{})});
-const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
+const pt=(p,x,y)=>({properties:{p,d:400},geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt(A,-90.8,44.3),pt(A,-90.8,44.3),pt(A,-90.800006,44.299994),pt(A,-90.79997,44.30004),pt(A,-90.7,44.3),pt(B,-90.6,44.3),pt(GONE,-90.5,44.3),pt(RED,-90.4,44.3),{properties:{},geometry:{type:'Point',coordinates:[0,0]}}];
 let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
   getBounds:()=>({getWest:()=>-91,getSouth:()=>44.2,getEast:()=>-90.3,getNorth:()=>44.4}),querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
@@ -3449,7 +3479,7 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
   refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
   t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
-  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r'&&[0,1,2].includes(f.properties.r)));
+  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m'&&[0,1,2].includes(f.properties.r)&&f.properties.k===f.properties.r*1e4+9599&&f.properties.m>0));
   t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
   const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
@@ -3482,7 +3512,7 @@ const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 let view={w:-87.995,s:43.04,e:-87.935,n:43.09},Z=13,SET=null,SETS=0,Q=0;
 const PTS=[],names={};let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 for(let i=0;i<95000;i++){const p='079'+String(1e8+i);if(i%7)names[p]=['OWNER '+i];
-  PTS.push({properties:{p},geometry:{type:'Point',coordinates:[-88.05+0.17*rnd(),42.99+0.14*rnd()]}})}
+  PTS.push({properties:{p,d:Math.round(20+600*rnd())},geometry:{type:'Point',coordinates:[-88.05+0.17*rnd(),42.99+0.14*rnd()]}})}
 map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d;SETS++}}:undefined,getZoom:()=>Z,
   getBounds:()=>({getWest:()=>view.w,getSouth:()=>view.s,getEast:()=>view.e,getNorth:()=>view.n}),
   querySourceFeatures:(s,o)=>{Q++;return s==='own'&&o.sourceLayer==='ownpt'?PTS:[]}};
@@ -3535,7 +3565,7 @@ console.log(JSON.stringify(r));""")
             + mp_src[mp_src.index("let TRB=null;"):mp_src.index("return hit}") + len("return hit}")] + "\n"   # TL1 (pubLabel)
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// Placeholder STATEIDs")].replace("const NAMES_FILES=false;", "const NAMES_FILES=true;") + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let F=0;globalThis.fetch=async()=>{F++;return {ok:false,status:500}};
-const pt=(q,x,y)=>({properties:q,geometry:{type:'Point',coordinates:[x,y]}});
+const pt=(q,x,y)=>({properties:Object.assign({d:400},q),geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt({c:'state',f:'053'},-90.8,44.3),pt({c:'cfl',f:'053'},-90.7,44.3),pt({c:'county',f:'053'},-90.6,44.3),pt({c:'fed',f:'053'},-90.65,44.25),
   pt({c:'exempt',f:'053'},-90.5,44.3),pt({c:'state',f:'081'},-90.45,44.3),pt({c:'state',f:'053',p:'053000000010'},-90.4,44.3),pt({p:'053000000011'},-90.35,44.3)];
 let SET=null,Z=14;const map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
@@ -3567,19 +3597,66 @@ const B=[-91,44.2,-90.3,44.4];t('with the map cells too',ownLabels(G,null,B,15,p
 NAMES.set('053',{'053000000011':['DOE JANE']});const O=ownLabels([...G,pt({p:'053000000011'},-90.701,44.301)],nameOf,null,15,pubLabel).features;
 t('owner names placed first ('+O.map(f=>f.properties.r)+')',O[0].properties.t==='DOE JANE'&&O[0].properties.r===0&&O.every((f,i)=>!i||O[i-1].properties.r<=f.properties.r)
   &&O.filter(f=>f.properties.r===1).length===1&&O.filter(f=>f.properties.r===2).length===8);
+// OL1 (owner Dec 6, onX-like owner labels). Synthetic names only. Room = 2 d in screen px at the zoom and latitude:
+// at 44.86 N z13 is ~6.77 m/px, so 64 px needs d >= ~217 m; from z16 only 28 px (z16: d >= ~12 m).
+const own=(p,d,x,y)=>({properties:d==null?{p}:{p,d},geometry:{type:'Point',coordinates:[x,y]}});
+NAMES.set('073',{'073000000001':['ALPHA FARMS'],'073000000002':['BRAVO'],'073000000003':['CHARLIE'],'073000000004':['DELTA'],
+  '073000000005':['ECHO ONE','ECHO TWO'],'073000000006':['FOXTROT ALPHA LONGNAME','FOXTROT BRAVO LONGNAME','FOXTROT C'],
+  '073000000007':['G'.repeat(40)]});
+const n1=(F,z,box)=>ownLabels(F,nameOf,box||null,z,null).features.map(f=>f.properties.t);
+t('OL1: a point without d gets no label (fail closed)',n1([own('073000000001',null,-89.93,44.86)],15).length===0&&n1([own('073000000001',null,-89.93,44.86)],null).length===0);
+t('OL1: d must be a number',n1([own('073000000001','400',-89.93,44.86)],15).length===0&&n1([own('073000000001',true,-89.93,44.86)],15).length===0);
+t('OL1: 64 px of room at z13',n1([own('073000000001',210,-89.93,44.86)],13).length===0&&n1([own('073000000001',225,-89.93,44.86)],13).length===1);
+t('OL1: room grows with zoom',n1([own('073000000002',60,-89.93,44.86)],15).length===1&&n1([own('073000000002',60,-89.93,44.86)],14).length===0);
+t('OL1: 28 px from z16',n1([own('073000000003',13,-89.93,44.86)],16).length===1&&n1([own('073000000003',10,-89.93,44.86)],16).length===0
+  &&n1([own('073000000003',13,-89.93,44.86)],15.5).length===0);
+t('OL1: room by latitude (same d, farther north = more px)',lblRoom(100,46.5,14)>lblRoom(100,43,14)&&Math.abs(lblRoom(100,0,0)*78271.517/2-100)<1e-9);
+// The roomiest point wins a map cell (not the lowest parcel ID); an owner still beats a roomier public pole in its cell.
+const CB=[-90,44.8,-89.8,44.9],cx=-89.931,cy=44.861;
+t('OL1: the most room wins a cell',n1([own('073000000001',300,cx,cy),own('073000000004',900,cx+1e-5,cy+1e-5)],15,CB).join()==='DELTA'
+  &&n1([own('073000000004',300,cx,cy),own('073000000001',300,cx+1e-5,cy+1e-5)],15,CB).join()==='ALPHA FARMS');
+const pubIn=[{properties:{c:'state',f:'053',d:2000},geometry:{type:'Point',coordinates:[-90.70001,44.30001]}},own('053000000011',100,-90.7,44.3)];
+const PO=ownLabels(pubIn,nameOf,[-90.8,44.25,-90.6,44.35],15,pubLabel).features;
+t('OL1: an owner keeps its cell over a roomier public pole ('+PO.map(f=>f.properties.t)+')',PO.length===1&&PO[0].properties.t==='DOE JANE');
+const SK=ownLabels([own('073000000001',80,-89.95,44.86),own('073000000004',800,-89.90,44.86),{properties:{c:'state',f:'053',d:2000},geometry:{type:'Point',coordinates:[-90.7,44.3]}}],nameOf,null,15,pubLabel).features;
+t('OL1: sort key k = r * 10000 + 9999 - min(d, 9999): owners first, then the most room ('+SK.map(f=>f.properties.k)+')',
+  SK.map(f=>f.properties.t).join('|')==='DELTA|ALPHA FARMS|State of Wisconsin'&&SK.map(f=>f.properties.k).join()==='9199,9919,17999');
+// Label text: at most ~3 lines. Several owners past 26 characters: the first + " +N"; one name past 32: cut with an ellipsis.
+const tx=p=>n1([own(p,400,-89.93,44.86)],15)[0];
+t('OL1: label text ('+[5,6,7].map(i=>tx('07300000000'+i))+')',tx('073000000005')==='ECHO ONE & ECHO TWO'&&tx('073000000006')==='FOXTROT ALPHA LONGNAME +2'
+  &&tx('073000000007')==='G'.repeat(31)+'…'&&tx('073000000001')==='ALPHA FARMS'&&lblText(['A B','C D'])==='A B & C D');
+t('OL1: the tap panel keeps the full text',ownerOf('073000000006')==='FOXTROT ALPHA LONGNAME & FOXTROT BRAVO LONGNAME & FOXTROT C');
+// Size: 11.5 / 12.5 / 14 px at z13 / 15 / 17, one step bigger with >= 140 px of room at that zoom, 11.5..16 px always.
+const SZ=lblSize(),stops=[];for(let i=3;i<SZ.length;i+=2)stops.push([SZ[i],SZ[i+1]]);
+const ev=(z,m)=>{const st=stops.find(q=>q[0]===z);return st[1][1][2]*1<=m?st[1][2]:st[1][3]};
+t('OL1: label size by zoom and room',SZ[0]==='interpolate'&&SZ[2][0]==='zoom'&&stops.length===5&&ev(13,0)===11.5&&ev(15,0)===12.5&&ev(17,0)===14
+  &&stops.every(([z,c])=>c[0]==='case'&&c[1][0]==='>='&&c[1][1][1]==='m'&&Math.abs(c[1][2]*2**z-140)<1e-9&&c[2]>c[3]&&c[3]>=11.5&&c[2]<=16)
+  &&ev(17,lblRoom(30,44.86,0))===16&&ev(17,lblRoom(20,44.86,0))===14);
+const MF=ownLabels([own('073000000004',300,-89.93,44.86)],nameOf,null,15,null).features[0].properties;
+t('OL1: m = the room at z0 (m * 2^z = px)',Math.abs(MF.m*2**15-lblRoom(300,44.86,15))<1e-6);
 console.log(JSON.stringify(r));""")
-    _ol = mp_src[mp_src.index("{id:'own-label',"):][:900]
-    check("'symbol-sort-key':['get','r']" in _ol,
-          "map page: own-label places by the sort key r (owner names before public labels)")
+    _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
+    check("'symbol-sort-key':['get','k']" in _ol and "properties:{t:lblText(n),r,k:r*1e4+9999-Math.min(d,9999)," in mp_src,
+          "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9999) (owner names before public labels, "
+          "then the most room first; OL1)")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
-    for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False)):   # the mutant (filter dropped) must fail
+    _fit = "if(d<0||(z!=null&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT)))continue;"
+    _win = "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d})"
+    check(mp_src.count(_fit) == 1 and mp_src.count(_win) == 1,
+          "map page: ownLabels has the OL1 room rule (no d, or under LBLFIT px of room: no label) and the roomiest-wins cell rule")
+    # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
+    # labelled; the lowest parcel ID winning a cell again.
+    for _js, _want in ((_js5, True), (_js5.replace(_flt, ""), False),
+                       (_js5.replace(_fit, "if(d<0)continue;"), False),
+                       (_js5.replace(_fit, "if(z!=null&&d>=0&&lblRoom(d,y,z)<(z>=16?LBLFIT16:LBLFIT))continue;"), False),
+                       (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False)):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
             f.write_text(_js, encoding="utf-8")
             rr = subprocess.run([node, str(f)], capture_output=True, text=True)
             check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
-                  f"map page: PL1 public-land label tests {'failed' if _want else 'pass without the PL2 grid filter'}: "
+                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else 'pass with a rule mutated (grid filter, OL1 room or cell rule)'}: "
                   f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
@@ -7500,7 +7577,7 @@ t('reservation note ('+rp+')',rp.includes('Inside the Bad River reservation')&&r
 const [la,lo]=IN[0];
 t('no United States label on tribal land',pubLabel('fed','053',lo,la)===null&&pubLabel('exempt','053',lo,la)===null);
 t('state land label inside, federal outside',(pubLabel('state','053',lo,la)||[])[0]==='State of Wisconsin'&&(pubLabel('fed','053',-90.8515,44.2947)||[])[0]==='United States');
-const P=[{properties:{c:'fed',f:'053'},geometry:{type:'Point',coordinates:[lo,la]}},{properties:{c:'fed',f:'053'},geometry:{type:'Point',coordinates:[-90.8515,44.2947]}}];
+const P=[{properties:{c:'fed',f:'053',d:400},geometry:{type:'Point',coordinates:[lo,la]}},{properties:{c:'fed',f:'053',d:400},geometry:{type:'Point',coordinates:[-90.8515,44.2947]}}];
 t('ownLabels passes the point to pubLabel',ownLabels(P,null,null,14,pubLabel).features.map(f=>f.properties.t).join()==='United States');
 console.log(JSON.stringify(r));""")
     with tempfile.TemporaryDirectory() as tmp:
@@ -9074,7 +9151,7 @@ const man=(o={})=>({fresh:true,names_api:{v:1,run:'9000000001-1'},files:{'names-
   {fips:'053',name:'Jackson',bbox:[-91.2,44.04,-90.27,44.62],names:null,api:1},
   {fips:'081',name:'Monroe',bbox:[-90.99,43.71,-90.27,44.2],names:null,api:1},
   {fips:'125',name:'Vilas',bbox:[-90.9,44.2,-90.8,44.4],names:null}],...o});
-const pt=(p,x,y)=>({properties:{p},geometry:{type:'Point',coordinates:[x,y]}});
+const pt=(p,x,y)=>({properties:{p,d:200},geometry:{type:'Point',coordinates:[x,y]}});
 const PTS=[pt(ONE,-90.87,44.335),pt(TWO,-90.865,44.33),pt(FIVE,-90.81,44.33),pt(LIVE125,-90.86,44.30),pt(LIVE125,-90.866,44.333),pt(GONE,-90.868,44.334),pt('05399990000009',-90.869,44.332)];
 let SET=null,Z=14;const VIEW={w:-90.875,s:44.325,e:-90.805,n:44.34};
 const MAP={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
@@ -9136,8 +9213,8 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   map=MAP;OWN='own';ASKED=[];Z=14;namesInView();await settle();t('a 429 pauses labels for a minute',ASKED.length===0);NAPI.busyAt=0;
   ASKED=[];namesInView();await settle();
   t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
-  t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO & TEST SECOND OWNER']));
-  t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r'&&[0,1,2].includes(f.properties.r)));
+  t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO +1']));
+  t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m'&&[0,1,2].includes(f.properties.r)));
   ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
   ASKED=[];Z=13.2;namesInView();t('label answers reused at 13.2',ASKED.length===0);Z=14;
   // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.

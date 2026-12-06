@@ -125,6 +125,12 @@ DISSOLVE_CLOSE = 1e-5
 # then always >= 2 x LABEL_MIN_M apart, which the page's dedupe (ownLabels, ~20 m) relies on.
 LABEL_MIN_M = 15
 LABEL_FLOOR_M = 5
+# OL1 (owner Dec 6: owner labels should scale like onX; UI/UX 2026-12-06): every label point carries d, its shape's
+# inscribed radius at the point in whole metres (room_m, at most ROOM_MAX_M), so the page shows a label only where it
+# has room on screen and lets the roomiest shape win. A size of the published shape: no name, no ID, not in the names API.
+# Public label grid points (PL2) get a lower bound: the largest GRID_ROOM_M step they sit inside their shape (grid_room).
+ROOM_MAX_M = 2000
+GRID_ROOM_M = (50, 100, 200, 400, 800, 1600)
 # Layers clipped to the built county before tiling (QA mb13; every land layer since mbC1): the closed-area hatch drew
 # around Meadow Valley and the Buffalo River trail outside Jackson, and with several counties the DNR land fetched for
 # the county box + 3 km would be in two counties' tiles (drawn twice, listed twice on a tap). Shared-arc clipping
@@ -814,9 +820,10 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
     but a tap still outlines it through hl-own; mbC2b). Writes work/own.geojson
     (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
-    i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID} ONLY; the page looks the name up in
-    the verified names file; a public group's points carry {c: class, f: county FIPS} ONLY, worded by the page, PL1, plus
-    its label grid points {c, f, g: grid level}, public_grid, PL2). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
+    i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID, d: room} ONLY; the page looks the name up in
+    the verified names file; a public group's points carry {c: class, f: county FIPS, d} ONLY, worded by the page, PL1, plus
+    its label grid points {c, f, g: grid level, d}, public_grid, PL2; d = the inscribed radius in metres, OL1, room_m /
+    grid_room). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
     gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). fips: the built county (public
@@ -918,7 +925,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     except PUB_GRID_ERRORS as e:   # the poles stay where they were; counted on their own
                         pole_fail.append(where(e))
                 for _, pt, rad in spots:
-                    fp.write(json.dumps(feature("ownpt", props, {"type": "Point", "coordinates": pt}),
+                    fp.write(json.dumps(feature("ownpt", dict(props, d=room_m(rad)), {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
                     if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
@@ -934,12 +941,13 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                         if len(cand) > PUB_GRID_MAX:
                             raise ValueError("too many grid points")
                         ok = grid_ok(polys, cand, water)
+                        room = grid_room(polys, [pt for pt, _ in ok])
                     except PUB_GRID_ERRORS as e:
-                        cand, ok = [], []
+                        cand, ok, room = [], [], []
                         grid_fail.append(where(e))
                     n_drop += len(cand) - len(ok)
-                    for pt, g in ok:
-                        fp.write(json.dumps(feature("ownpt", dict(props, g=g), {"type": "Point", "coordinates": pt}),
+                    for (pt, g), d in zip(ok, room):
+                        fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
                                             separators=(",", ":")) + "\n")
                         n_pt += 1
                         n_grid += 1
@@ -1056,6 +1064,40 @@ def group_spots(shapes):
         return []
     top = max(spots, key=lambda s: s[2])
     return [(k, pt, r) for k, pt, r in spots if r >= LABEL_MIN_M or (k == top[0] and r >= LABEL_FLOOR_M)]
+
+
+def room_m(r):
+    """Pure (OL1): a label point's d: its inscribed radius r in whole metres, 0..ROOM_MAX_M."""
+    return int(max(0, min(round(r), ROOM_MAX_M)))
+
+
+def grid_room(shapes, pts):
+    """Pure (OL1): each public label grid point's d, a lower bound of its room: the largest GRID_ROOM_M step (metres) it
+    lies inside one of the group's polygons, that far from every edge (holes included), else 0. [d] in the order of pts.
+    Uses the bucketed _deep_nodes, so big merged forests stay fast."""
+    room = [0] * len(pts)
+    for polys in shapes:
+        for poly in polys:
+            if not poly or len(poly[0]) < 4:
+                continue
+            xs, ys = [p[0] for p in poly[0]], [p[1] for p in poly[0]]
+            kx, ky = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2)), 110540
+            idx = {}
+            for n, pt in enumerate(pts):
+                if min(xs) <= pt[0] <= max(xs) and min(ys) <= pt[1] <= max(ys):
+                    idx.setdefault((pt[0] * kx, pt[1] * ky), []).append(n)
+            if not idx:
+                continue
+            proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
+            left = list(idx)
+            for rad in GRID_ROOM_M:
+                left = _deep_nodes(proj, left, rad)
+                for q in left:
+                    for n in idx[q]:
+                        room[n] = max(room[n], min(rad, ROOM_MAX_M))
+                if not left:
+                    break
+    return room
 
 
 def grid_level(i, j):
@@ -1866,7 +1908,8 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
     blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
     per shape; plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
-    grid_level is g, each node once per group. Raises Fail. Returns (shapes, points)."""
+    grid_level is g, each node once per group. Every point also carries d (OL1): its room, an int 0..ROOM_MAX_M (not a
+    bool); a point without it fails. Raises Fail. Returns (shapes, points)."""
     public = set(public)
     os_ = []
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -1882,6 +1925,9 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
         if line.strip():
             ft = json.loads(line)
             p, geo = ft.get("properties"), ft.get("geometry") or {}
+            if not isinstance(p, dict) or type(p.get("d")) is not int or not 0 <= p["d"] <= ROOM_MAX_M:
+                raise Fail("ownership check: a label point has no room d (an int 0..ROOM_MAX_M)")
+            p = {k: v for k, v in p.items() if k != "d"}
             if (isinstance(p, dict) and set(p) == {"c", "f", "g"} and isinstance(p["c"], str) and isinstance(p["f"], str)
                     and (p["c"], p["f"]) in public and geo.get("type") == "Point"):
                 node = on_grid(geo.get("coordinates") or [])
@@ -4197,11 +4243,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
          *map(str, parts)])
     # Ownership lines + owner label points: their own file, published (and restored) only together with the names file.
     # Built into work; build_all moves it into out only if the names file is published. -y keeps only the shape number /
-    # member ID / public class + county (PL1) / label grid level (PL2) in the tiles; -r1 keeps every label point at every zoom.
+    # member ID / public class + county (PL1) / label grid level (PL2) / label room (OL1) in the tiles; -r1 keeps every
+    # label point at every zoom.
     if own_src:
         own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g",
+            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d",
                  f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
                  "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
                  "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
