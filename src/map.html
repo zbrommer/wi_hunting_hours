@@ -346,9 +346,10 @@ function cwdOf(m){const e=m&&m.cwd,d=e&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(
     n:q.t!=='a'&&typeof q.n==='string'?q.n:'',c:typeof q.c==='string'?q.c:'',h:q.t!=='a'&&typeof q.h==='string'?q.h:'',don:q.don===1}));
   return s.length?{asof:d[0],s}:null}
 const cwdGeo=()=>({type:'FeatureCollection',features:(CWD?CWD.s:[]).map((q,i)=>({type:'Feature',properties:{i,d:CWD_T[q.t][0]==='d'?1:0},geometry:{type:'Point',coordinates:[q.x,q.y]}}))});
-const cwdLabel=q=>q.t==='a'?'by appointment'+(q.c?', '+q.c:''):[q.n,q.c].filter(Boolean).join(', ')||CWD_T[q.t][1];
+// By-appointment points are rounded to ~1 km by the build (a pin can't mark a home), so they read "near <city>".
+const cwdLabel=q=>q.t==='a'?'by appointment'+(q.c?', near '+q.c:' (location approximate)'):[q.n,q.c].filter(Boolean).join(', ')||CWD_T[q.t][1];
 function cwdCard(q){const T=CWD_T[q.t][1];
-  if(q.t==='a')return card(esc(T),[(q.c?esc(q.c)+'. ':'')+'Contact details are on the DNR’s station list.']);
+  if(q.t==='a')return card(esc(T),[(q.c?'Near '+esc(q.c)+' (location approximate). ':'Location approximate. ')+'Contact details are on the DNR’s station list.']);
   return card(esc(T),[[q.n,q.c].filter(Boolean).map(esc).join(', '),q.h?'Hours: '+esc(q.h):'',q.don?'Venison donation drop-off':''])}
 const cwdKm=(la1,lo1,la2,lo2)=>{const r=Math.PI/180,a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((lo2-lo1)*r/2)**2;return 12742*Math.asin(Math.sqrt(a))};
 const cwdDir=(la1,lo1,la2,lo2)=>{const b=Math.atan2((lo2-lo1)*Math.cos(la1*Math.PI/180),la2-la1)*180/Math.PI;return ['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((b+360)/45)%8]};
@@ -356,7 +357,13 @@ const cwdAsof=()=>{const d=/^(\d{4})-(\d{2})-(\d{2})$/.exec(CWD.asof);return MON
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 // The tap panel's CWD section: the stations under the tap (16 px), else the nearest sampling station and the nearest
 // carcass-disposal site, then the as-of line and the DNR links. Only while the layer is switched on.
-function cwdHtml(lat,lng){if(CWD&&!cwdOf(MAN))CWD=null;if(!CWD||off.has('cwd'))return '';
+// A list that has gone past CWD_DAYS in an open tab: its layer, source and toggle go (checked on taps, focus and when
+// the tab comes back to the front).
+function cwdCheck(){if(!CWD||cwdOf(MAN))return;CWD=null;
+  if(map)try{if(map.getLayer('cwd-pt'))map.removeLayer('cwd-pt');if(map.getSource('cwd'))map.removeSource('cwd')}catch(e){}
+  drawToggles()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)cwdCheck()});window.addEventListener('focus',()=>cwdCheck());
+function cwdHtml(lat,lng){cwdCheck();if(!CWD||off.has('cwd'))return '';
   const S=CWD.s,p=map?map.project([lng,lat]):null,
     hit=p?S.map((q,i)=>{const r=map.project([q.x,q.y]);return [i,Math.hypot(r.x-p.x,r.y-p.y)]}).filter(z=>z[1]<=16).sort((a,b)=>a[1]-b[1]).slice(0,3).map(z=>S[z[0]]):[];
   let body=hit.map(cwdCard).join('');

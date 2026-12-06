@@ -193,6 +193,7 @@ jobs:
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
       NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
       NAMES_PUBLISH_ROLE_ARN: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
+      CWD_HIDE: ${{ secrets.CWD_HIDE }}
 
   # Names API kill switch (card NA4): on every push, manual run and weekly run while NAMES_LIVE isn't true, with no needs
   # and no concurrency group (a pending job in a group can be cancelled by a newer one), so it never waits for a map
@@ -407,6 +408,7 @@ jobs:
       REFUSED: ${{ needs.map.outputs.refused }}
       CSTAT: ${{ needs.map.outputs.status_words }}
       NONEWHY: ${{ needs.map.outputs.none_why }}
+      CWD: ${{ needs.map.outputs.cwd_status }}
       PULL: ${{ needs.map.outputs.pull }}
       LIFECYCLE: ${{ needs.map.outputs.lifecycle }}
       NMISS: ${{ needs.map.outputs.names_missing }}
@@ -467,6 +469,12 @@ jobs:
           if [ "$NDROP" = "failed" ]; then names="$names Names API switch not removed: the names API client variable is unset but the live map manifest's names_api couldn't be removed (no map data this run). Maps keep asking the names API; the next run with map data drops it."; fi
           if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps show no owner names until it's back, and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
+          # IN2: the CWD station layer never blocks the map; a list that couldn't be refreshed (and no copy <= 7 days old),
+          # or an unexpected error in its build, keeps this issue open.
+          case "$CWD" in
+            none-failed) names="$names CWD stations: the DNR station list couldn't be read or failed its privacy checks, and there was no list from the last 7 days, so the land map has no CWD station layer (see the assemble log, counts only)." ;;
+            none-error|kept-error) names="$names CWD stations: unexpected error building the station list (see the assemble log); the land map $([ "$CWD" = kept-error ] && echo 'keeps the last good list (7 days at most)' || echo 'has no CWD station layer')." ;;
+          esac
           case "$IDSGATE" in
             failed) names="$names LIVE IDS GATE FAILED (S46): the live map manifest lists an ids file that isn't an all-parcels index, a county serving owner names without one, or counties that don't match the build list (see the assemble log, step Live manifest ids gate, counts only). The removals service's index may be wrong or missing for some counties: Engineering and SecOps check before the next names change." ;;
             unread) names="$names Live ids gate couldn't read the live map manifest (S46); see the assemble log." ;;

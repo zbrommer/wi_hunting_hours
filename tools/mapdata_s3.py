@@ -145,6 +145,8 @@ def scrub_manifest(m):
         drop.add(m["own"])
         m["own"] = None
     m.pop("names_api", None)   # the names API switch (NA6) goes with the names: the kill switch leaves it off
+    if "cwd" in m and not map_data.cwd_fresh(m["cwd"], map_data.cwd_today()):
+        m.pop("cwd")   # IN2: a CWD station list older than 7 days (or one the rules refuse) is never kept live
     for c in m.get("counties") or []:
         if isinstance(c, dict):
             c.pop("names_api", None)

@@ -2384,13 +2384,15 @@ def dnr_layers(cfg, cache):
 
 # ---------- CWD sampling and carcass-disposal stations (card IN2) ----------
 # The DNR's station list, statewide, into the manifest's top-level "cwd" {v, asof, s: [station, ...]} (a few dozen KB;
-# no file of its own, so the S3 publish needs no new content-type rule). Privacy review 2026-12-05 (privacy-compliance,
-# binding): only the allowlisted fields are requested (never a request for all fields, never STATION_CONTACT, STATION_PHONE_NO,
-# STATION_STREET_ADDR or STATION_ZIP), PUBLIC status only; hours text is scrubbed of phone numbers and emails, and the
-# layer fails (last good copy, at most CWD_MAX_AGE_DAYS old, else no layer) if a 7+ digit run or "@" is left in any
-# published text; by-appointment stations (often at a home) get no name and no hours; the DNR station number is read
-# only for the hide list (CWD_HIDE, env, station numbers only) and never published. Built once per run in finish()
-# (the assemble job), never in a county job; a failure never stops the run (cwd_layer).
+# no file of its own, so the S3 publish needs no new content-type rule). Privacy review 2026-12-05 + PR 100 re-check
+# (privacy-compliance, binding): only the allowlisted fields are requested (never a request for all fields, never
+# STATION_CONTACT, STATION_PHONE_NO, STATION_STREET_ADDR or STATION_ZIP), PUBLIC status only; text is NFKC-normalized
+# and scrubbed of phone numbers (any separators, split groups, +country) and emails (also "[at]" / "at .. dot"), dates
+# and times kept; a text the guard (cwd_left) still flags is withheld (hours: "see the DNR's station list", name / city
+# dropped), and cwd_bad (also in guard()) fails the whole list if anything is left; by-appointment stations (often at a
+# home) get no name, no hours and a point rounded to CWD_APPT_DP decimals (~1 km); the DNR station number is read only
+# for the hide list (CWD_HIDE, a repo secret, station numbers only) and never published or printed. Built once per run
+# (cwd_once: finish() and a fallback restore() share it), never in a county job; a failure never stops the run.
 CWD_URL = DNR + "WM_CWD/WM_CWD_REG_SAMP_STATION_Ext/MapServer/0"
 CWD_FIELDS = ("REGISTRATION_STATION_NO", "STATION_NAME", "STATION_CITY", "HOURS_DESC", "STATION_TYPE_CODE",
               "CWD_REG_TYPE_CODE", "STATION_STATUS_CODE", "DEER_DONATE_FLAG")
@@ -2403,71 +2405,123 @@ CWD_REG = ("CWD_TEST_ONLY", "CWD_REG_AND_TEST", "NON_DEER")
 # The only keys a published station may have: t type, x / y lon / lat, n name, c city, h hours, don venison donation.
 CWD_KEYS = frozenset(("t", "x", "y", "n", "c", "h", "don"))
 CWD_CONTACT = "(contact: see DNR list)"
+CWD_WITHHELD = "see the DNR's station list"   # hours text the guard still flags after the scrub
+CWD_APPT_DP = 2          # by-appointment points: 2 decimals (~1 km), so a pin can't mark a home
 CWD_MAX_AGE_DAYS = 7     # older than this, the layer is dropped (fail closed to no layer, never stale); the page too
-CWD_MAX_TEXT = 240       # hours text longer than this is cut at a word
+CWD_MAX_TEXT = 240       # text longer than this is cut at a word
 CWD_MAX_N = 3000
-_CWD_EMAIL = re.compile(r"\S*@\S*")
-# Phone numbers: [+1] [(area)] 3 digits, 4 digits, with spaces / dots / dashes between groups (not inside a longer digit
-# run, so "0800-1700" and "Nov 21-29 2026" stay), and any run of 7+ digits. cwd_bad still refuses a 7+ digit run or "@".
-_CWD_DIGITS = re.compile(r"(?<!\d)(?:\+?1[\s.-]*)?(?:\(?\d{3}\)?[\s.-]*)?\d{3}[\s.-]*\d{4}(?!\d)(?:\s*(?:x|ext\.?)\s*\d{1,5})?|\d{7,}",
+# cwd_status (step output; pages.yml map-alert opens the issue on none-failed / none-error / kept-error):
+CWD_STATUSES = ("fresh", "kept", "kept-error", "none-offseason", "none-failed", "none-error")
+_CWD_DASH = re.compile("[\u00ad\u2010-\u2015\u2212\ufe58\ufe63\uff0d]")   # Unicode dashes / minus -> "-"
+_CWD_SEP = r"[\s./_,()\-]"
+_CWD_MON = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+# Date and time shapes, never a phone number: "Nov 21-29, 2026", m/d[/y] and "24/7", h:mm, HHMM-HHMM on the quarter hour.
+_CWD_KEEP = (rf"\b{_CWD_MON}\s*\d{{1,2}}(?:st|nd|rd|th)?(?!\d)(?:\s*-\s*\d{{1,2}}(?!\d))?(?:,?\s*(?:19|20)\d\d(?!\d))?"
+             r"|(?<!\d)\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?(?![\d/])"
+             r"|(?<!\d)\d{1,2}:\d\d(?!\d)"
+             r"|(?<!\d)(?:[01]?\d|2[0-3])(?:00|15|30|45)\s*(?:-|to)\s*(?:[01]?\d|2[0-3])(?:00|15|30|45)(?!\d)")
+_CWD_KEEP_RE = re.compile(_CWD_KEEP, re.I)
+# Phone numbers: digit groups joined by up to 3 separators (later groups 2+ digits), optional + or (, optional extension;
+# replaced when the match holds 7+ digits (cwd_text). Date / time shapes are matched first and kept.
+_CWD_DIGITS = re.compile(rf"(?:\+\s?|\()?(?<!\d)\d+(?:{_CWD_SEP}{{1,3}}\d{{2,}}){{0,5}}(?:\s*(?:x|ext\.?)\s*\d{{1,5}}(?!\d))?",
                          re.I)
-_CWD_LEFT = re.compile(r"\d{7}|@")
+_CWD_EMAIL = [re.compile(r"\S*@\S*"), re.compile(r"\S*\s*[\[({]\s*at\s*[\])}]\s*\S*(?:\s*(?:\[?dot\]?|\.)\s*\w+)*", re.I),
+              re.compile(r"\b[\w.+-]+\s+at\s+[\w-]+(?:\s+dot\s+[\w-]+)+\b", re.I)]
+
+
+def cwd_norm(s):
+    """NFKC (fullwidth digits / @ to ASCII), Unicode dashes to "-", control characters and runs of spaces collapsed."""
+    import unicodedata
+    s = _CWD_DASH.sub("-", unicodedata.normalize("NFKC", str(s or "")))
+    return re.sub(r"[\x00-\x1f\x7f\s]+", " ", s).strip()
+
+
+def cwd_left(s):
+    """Pure: does a text still look like it holds a phone number or an email? The guard (cwd_bad, and cwd_station's
+    withhold step), independent of the scrub's own pattern: "@" (any width), "[at]" / "at .. dot", 7 digits in a row,
+    a 3-3-4 shape with any separators, or 7+ digits within any 20 characters once date / time shapes are masked."""
+    t = cwd_norm(s)
+    if "@" in t or "\uff20" in str(s) or re.search(r"[\[({]\s*at\s*[\])}]|\bat\s+\S+\s+dot\b", t, re.I) or re.search(r"\d{7}", t):
+        return True
+    m = _CWD_KEEP_RE.sub(" ~ ", t)
+    if re.search(r"\d{3}\D{1,3}\d{3}\D{1,3}\d{4}", m):
+        return True
+    d = [c.isdigit() for c in m]
+    return any(sum(d[i:i + 20]) >= 7 for i in range(max(1, len(d) - 19)))
 
 
 def cwd_text(s):
-    """Pure: a station text field for publishing: control characters and runs of spaces collapsed, emails and any
-    phone-like run of 7+ digits replaced by CWD_CONTACT (once), cut at CWD_MAX_TEXT. '' for none."""
-    s = re.sub(r"[\x00-\x1f\x7f\s]+", " ", str(s or "")).strip()
-    s = _CWD_DIGITS.sub(CWD_CONTACT, _CWD_EMAIL.sub(CWD_CONTACT, s))
-    s = re.sub(r"(?:\(contact: see DNR list\)[\s,;/&]*(?:or\s+|and\s+)?){2,}", CWD_CONTACT + " ", s).strip()
+    """Pure: a station text field for publishing (cwd_norm), emails and phone numbers replaced by CWD_CONTACT (once in a
+    row), dates and times kept, cut at CWD_MAX_TEXT. '' for none."""
+    s = cwd_norm(s)
+    for r in _CWD_EMAIL:
+        s = r.sub(CWD_CONTACT, s)
+    pat = re.compile(f"(?P<k>{_CWD_KEEP})|(?P<p>{_CWD_DIGITS.pattern})", re.I)
+    s = pat.sub(lambda m: m.group(0) if m.group("k") or sum(c.isdigit() for c in m.group(0)) < 7 else CWD_CONTACT, s)
+    s = re.sub(r"(?:\(contact: see DNR list\)[\s,;/&-]*(?:or\s+|and\s+)?){2,}", CWD_CONTACT + " ", s).strip()
     if len(s) > CWD_MAX_TEXT:
         s = s[:CWD_MAX_TEXT].rsplit(" ", 1)[0].rstrip(" ,;:-") + "…"
     return s
 
 
-def cwd_station(props, geom, hide=frozenset()):
+def _cwd_no(v):
+    """A DNR station number for the hide list: "9001", 9001, 9001.0 and " 9001 " are the same station."""
+    s = str(v if v is not None else "").strip()
+    m = re.fullmatch(r"(\d+)(?:\.0*)?", s)
+    return str(int(m.group(1))) if m else s.upper()
+
+
+def cwd_station(props, geom, hide=frozenset(), why=None):
     """Pure: one DNR feature -> the published station dict, or None (not PUBLIC, unknown type / registration code, no
-    point in Wisconsin, or on the hide list). By-appointment stations get no name and no hours (privacy review)."""
+    point in Wisconsin, or on the hide list; why (a dict) counts the reason: status, type, reg, point, hidden; and
+    scrubbed / withheld texts). By-appointment stations get no name, no hours and a ~1 km point (privacy review)."""
+    why = {} if why is None else why
+    bump = lambda k: why.__setitem__(k, why.get(k, 0) + 1)
     p = props or {}
     if str(p.get("STATION_STATUS_CODE") or "").strip() != "PUBLIC":
-        return None
+        return bump("status")
     t = CWD_TYPES.get(str(p.get("STATION_TYPE_CODE") or "").strip())
-    if not t or str(p.get("CWD_REG_TYPE_CODE") or "").strip() not in CWD_REG:
-        return None
-    if str(p.get("REGISTRATION_STATION_NO") or "").strip() in hide:
-        return None
+    if not t:
+        return bump("type")
+    if str(p.get("CWD_REG_TYPE_CODE") or "").strip() not in CWD_REG:
+        return bump("reg")
     c = (geom or {}).get("coordinates") if (geom or {}).get("type") == "Point" else None
     try:
-        x, y = round(float(c[0]), 5), round(float(c[1]), 5)
+        x, y = float(c[0]), float(c[1])
     except (TypeError, ValueError, IndexError):
-        return None
+        return bump("point")
     if not (CWD_BBOX[0] <= x <= CWD_BBOX[2] and CWD_BBOX[1] <= y <= CWD_BBOX[3]):
-        return None
-    s = {"t": t, "x": x, "y": y}
-    city = cwd_text(p.get("STATION_CITY"))
-    if city:
-        s["c"] = city
-    if t != "a":
-        name, hours = cwd_text(p.get("STATION_NAME")), cwd_text(p.get("HOURS_DESC"))
-        if name:
-            s["n"] = name
-        if hours:
-            s["h"] = hours
+        return bump("point")
+    if _cwd_no(p.get("REGISTRATION_STATION_NO")) in hide:
+        return bump("hidden")
+    dp = CWD_APPT_DP if t == "a" else 5
+    s = {"t": t, "x": round(x, dp), "y": round(y, dp)}
+    for k, f in (("c", "STATION_CITY"), ("n", "STATION_NAME"), ("h", "HOURS_DESC")):
+        if t == "a" and k != "c":
+            continue
+        v = cwd_text(p.get(f))
+        if CWD_CONTACT in v:
+            bump("scrubbed")
+        if v and cwd_left(v):
+            bump("withheld")
+            v = CWD_WITHHELD if k == "h" else ""
+        if v:
+            s[k] = v
     if str(p.get("DEER_DONATE_FLAG") or "").strip().upper() == "Y":
         s["don"] = 1
     return s
 
 
 def cwd_hide(env=None):
-    """The hide list (station operators who asked us to drop their point): DNR station numbers from env CWD_HIDE,
-    separated by commas or spaces. Never printed."""
+    """The hide list (station operators who asked us to drop their point): DNR station numbers from env CWD_HIDE (the
+    repo secret), separated by commas or spaces. Never printed."""
     v = (os.environ if env is None else env).get("CWD_HIDE") or ""
-    return frozenset(x for x in re.split(r"[\s,]+", v) if x)
+    return frozenset(_cwd_no(x) for x in re.split(r"[\s,;]+", v) if x.strip())
 
 
-def cwd_build(feats, today, hide=frozenset()):
-    """Pure: the manifest's "cwd" entry from the DNR features, checked by cwd_ok (raises Fail, counts only)."""
-    st = [s for s in (cwd_station(f.get("properties"), f.get("geometry"), hide) for f in feats or []) if s]
+def cwd_build(feats, today, hide=frozenset(), why=None):
+    """Pure: the manifest's "cwd" entry from the DNR features, checked by cwd_bad (raises Fail, counts only)."""
+    st = [s for s in (cwd_station(f.get("properties"), f.get("geometry"), hide, why) for f in feats or []) if s]
     st.sort(key=lambda s: (s["y"], s["x"], s["t"]))
     e = {"v": 1, "asof": today.isoformat(), "s": st}
     bad = cwd_bad(e)
@@ -2478,8 +2532,9 @@ def cwd_build(feats, today, hide=frozenset()):
 
 def cwd_bad(e):
     """Pure: why the manifest's "cwd" entry may not be published ('' = fine): exactly {v: 1, asof (ISO date), s}; 1 to
-    CWD_MAX_N stations, each with only CWD_KEYS, a known type, a point in Wisconsin, strings that are short, have no
-    7+ digit run and no "@"; no name or hours on a by-appointment station; don only as 1."""
+    CWD_MAX_N stations, each with only CWD_KEYS, a known type, a point in Wisconsin, short non-empty strings that
+    cwd_left doesn't flag; no name or hours on a by-appointment station and its point at most CWD_APPT_DP decimals;
+    don only as 1."""
     if not isinstance(e, dict) or set(e) != {"v", "asof", "s"} or e["v"] != 1 or not isinstance(e["s"], list):
         return "malformed entry"
     try:
@@ -2496,13 +2551,19 @@ def cwd_bad(e):
             return "a station is outside Wisconsin"
         if any(not isinstance(s[k], str) or not s[k] or len(s[k]) > CWD_MAX_TEXT + 1 for k in ("n", "c", "h") if k in s):
             return "a station has a malformed text field"
-        if any(_CWD_LEFT.search(s[k]) for k in ("n", "c", "h") if k in s):
+        if any(cwd_left(s[k]) for k in ("n", "c", "h") if k in s):
             return "a phone number or email is left in a station's text"
         if s["t"] == "a" and ("n" in s or "h" in s):
             return "a by-appointment station has a name or hours"
+        if s["t"] == "a" and any(round(s[k], CWD_APPT_DP) != s[k] for k in ("x", "y")):
+            return "a by-appointment station's point is too exact"
         if "don" in s and s["don"] != 1:
             return "a station has a malformed donation flag"
     return ""
+
+
+def cwd_today():
+    return dt.date.today()
 
 
 def cwd_fresh(e, today):
@@ -2513,32 +2574,64 @@ def cwd_fresh(e, today):
     return 0 <= age <= CWD_MAX_AGE_DAYS
 
 
-def cwd_layer(live=None, fetch=None, today=None, env=None):
+def cwd_total():
+    """How many stations the DNR layer has at all (any status): one count-only query."""
+    q = {"where": "1=1", "returnCountOnly": "true", "f": "json"}
+    d = json.loads(get(CWD_URL + "/query?" + urllib.parse.urlencode(q))[0])
+    n = d.get("count") if isinstance(d, dict) else None
+    if not isinstance(n, int) or isinstance(n, bool):
+        raise Fail("CWD stations: the DNR count query gave no count")
+    return n
+
+
+def cwd_layer(live=None, fetch=None, today=None, env=None, total=None, st=None):
     """The manifest's "cwd" entry for this run, or None (no layer). Fresh from the DNR; on any failure the last good
-    entry (live: a callable returning the deployed manifest) if it's at most CWD_MAX_AGE_DAYS old. Never raises.
-    Counts only in the log."""
-    today = today or dt.date.today()
+    entry (live: a callable returning the deployed manifest) if it's at most CWD_MAX_AGE_DAYS old. An empty PUBLIC list
+    is off season only if the layer has no rows at all (one count-only query), else a failure. Never raises. st (a
+    dict) gets "status" (CWD_STATUSES): a source / network / rules failure is kept / none-failed, any other exception
+    kept-error / none-error. Counts only in the log."""
+    st = {} if st is None else st
+    today = today or cwd_today()
+    kind = "failed"
     try:
         feats = (fetch or (lambda: arcgis(CWD_URL, CWD_WHERE, list(CWD_FIELDS), CWD_BBOX)))()
-        if not feats:   # off season: the DNR lists no public station (not a failure)
-            print("CWD stations: none on the DNR's list; no CWD station layer this run")
+        if not feats:
+            n = (total or cwd_total)()
+            if n:
+                raise Fail(f"CWD stations: no PUBLIC station returned, but the DNR layer has {n}")
+            print("CWD stations: none on the DNR's list (off season); no CWD station layer this run")
+            st["status"] = "none-offseason"
             return None
-        e = cwd_build(feats, today, cwd_hide(env))
+        why = {}
+        e = cwd_build(feats, today, cwd_hide(env), why)
         n = {k: sum(s["t"] in k for s in e["s"]) for k in ("ksa", "dlx")}
-        print(f"CWD stations: {len(e['s'])} published ({n['ksa']} sampling, {n['dlx']} carcass disposal), as of {e['asof']}")
+        print(f"CWD stations: {len(e['s'])} published ({n['ksa']} sampling, {n['dlx']} carcass disposal), as of "
+              f"{e['asof']}; {why.get('scrubbed', 0)} texts had a phone number or email removed, "
+              f"{why.get('withheld', 0)} withheld, {why.get('hidden', 0)} hidden on request")
+        drop = {k: why.get(k, 0) for k in ("status", "type", "reg", "point") if why.get(k)}
+        if drop:
+            print("::warning::map data: CWD stations dropped: " + ", ".join(
+                f"{v} {dict(status='not PUBLIC', type='unknown type', reg='unknown registration type', point='no point in Wisconsin')[k]}"
+                for k, v in drop.items()))
+        st["status"] = "fresh"
         return e
     except Exception as ex:
-        print(f"::warning::map data: CWD stations not refreshed ({where(ex)})")
+        import http.client, socket, ssl
+        src = isinstance(ex, (Fail, urllib.error.URLError, OSError, http.client.HTTPException, socket.timeout,
+                              ssl.SSLError, ValueError))   # ValueError: unreadable JSON from the service
+        kind = "failed" if src else "error"
+        print(f"::warning::map data: CWD stations not refreshed ({'source' if src else 'unexpected error'}: {where(ex)})")
     try:
-        old = (live() if live else None) or {}
+        old = live() if live else None
         e = old.get("cwd") if isinstance(old, dict) else None
         if e is not None and cwd_fresh(e, today):
             print(f"CWD stations: kept the last good list (as of {e['asof']})")
+            st["status"] = "kept" if kind == "failed" else "kept-error"
             return e
     except Exception as ex:
         print(f"::warning::map data: CWD stations: couldn't read the last good list ({where(ex)})")
-    print("::warning::map data: no CWD station layer this run (no list from the last "
-          f"{CWD_MAX_AGE_DAYS} days)")
+    print(f"::warning::map data: no CWD station layer this run (no usable list from the last {CWD_MAX_AGE_DAYS} days)")
+    st["status"] = "none-" + kind
     return None
 
 
@@ -2546,9 +2639,13 @@ _CWD_RUN = {}
 
 
 def cwd_once(live):
-    """cwd_layer() once per process (one DNR read per run): finish() and a fallback restore() after it share it."""
+    """cwd_layer() once per process (one DNR read per run): finish() and a fallback restore() after it share it. Writes
+    the step output cwd_status."""
     if "e" not in _CWD_RUN:
-        _CWD_RUN["e"] = cwd_layer(live=live)
+        st = {}
+        _CWD_RUN["e"] = cwd_layer(live=live, st=st)
+        _CWD_RUN["status"] = st.get("status", "none-error")
+        emit_var("cwd_status", _CWD_RUN["status"])
     return _CWD_RUN["e"]
 
 
@@ -3379,7 +3476,7 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
     # IN2: the CWD station list fresh from the DNR if it can be read, else the deployed one only while it's at most
     # CWD_MAX_AGE_DAYS old (cwd_layer); otherwise no layer, never a stale one.
     cwd = cwd_once(lambda: m)
-    if cwd and not cwd_fresh(cwd, dt.date.today()):
+    if cwd and not cwd_fresh(cwd, cwd_today()):
         cwd = None
     if cwd != m.get("cwd"):
         m.pop("cwd", None)

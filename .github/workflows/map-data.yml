@@ -69,6 +69,8 @@ on:
         required: false
       NAMES_PUBLISH_ROLE_ARN:
         required: false
+      CWD_HIDE:   # IN2: DNR station numbers whose CWD station point is hidden on request (a secret, so never in a log)
+        required: false
     outputs:
       map_status:
         description: ok, names-withheld, restored, restored-no-names, partial, none, no-proof or error (see tools/map_data.py).
@@ -82,6 +84,9 @@ on:
       none_why:
         description: MAP-UNBLOCK-2 - "unread" when map_status is none because the last good copy couldn't be read (not because there was none).
         value: ${{ jobs.assemble.outputs.none_why }}
+      cwd_status:
+        description: IN2 - the CWD station list this run (fresh, kept, kept-error, none-offseason, none-failed, none-error).
+        value: ${{ jobs.assemble.outputs.cwd_status }}
       s3:
         description: Outcome of the map data publish to S3 (success, failure or skipped).
         value: ${{ jobs.assemble.outputs.s3 }}
@@ -358,6 +363,7 @@ jobs:
       refused: ${{ steps.map.outputs.refused }}
       status_words: ${{ steps.map.outputs.status_words }}
       none_why: ${{ steps.map.outputs.none_why }}
+      cwd_status: ${{ steps.map.outputs.cwd_status }}
       pull: ${{ steps.pull.outcome }}
       lifecycle: ${{ steps.lifecycle.outputs.lifecycle }}
       names_dry_run: ${{ steps.map.outputs.names_dry_run }}
@@ -484,6 +490,7 @@ jobs:
           SIMULATE: ${{ inputs.simulate }}
           NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
           NAPI_READY: ${{ steps.ngate.outputs.ready }}
+          CWD_HIDE: ${{ secrets.CWD_HIDE }}
         run: |
           mkdir -p "$RUNNER_TEMP/frags"
           rm -f "$RUNNER_TEMP/listkey.txt"   # S66: no file = unknown list version (names-served then withdraws)
