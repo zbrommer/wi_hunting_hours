@@ -19,7 +19,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | `docs/ownership.md` | change ownership lines, public-land merging, label points / grid, `own-*.pmtiles`, or the page's property lines, highlight and owner labels |
 | `docs/names-api.md` | touch the names API: shards, `tools/names_publish.py` (stage / flip / off), its alerts, the manifest `names_api` switch, or the page's `napi*` / saved-area code |
 | `docs/workflows.md` | change `pages.yml` (the "Map data" workflow): the push gate, jobs, S3 publish report, `map-alert`, re-runs |
-| `docs/layers.md` | touch `layers.yml`, `tools/layers_s3.py` or the `/map/layers/` imagery / terrain files and their `index.json` |
+| `docs/layers.md` | touch `layers.yml`, `tools/layers_s3.py`, `tools/contour_spike/` (LY2 contour harness) or the `/map/layers/` imagery / terrain files and their `index.json` |
 | `docs/checks.md` | add or change a `tools/check.py` check, or need to know what a failing check covers |
 
 ## Repo map
@@ -29,7 +29,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - `src/`: `template.html` (home page; CSS/JS inline), `shared.js` (code shared by home page and land map), `seo.json`, `privacy.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `robots.txt`, `sitemap.xml`, `404.html`, `.well-known/assetlinks.json`, `map.html` + `map/vendor/` (land map `/map/`).
 - `dist/`: the built site, committed; deploy the whole folder. `dist/map/data/` is gitignored and built in CI only.
 - `app/`: iOS app (Capacitor, `com.wishootinghours.app`), widget and Live Activity.
-- `tools/`: `check.py` (all checks), `map_data.py` + `mapdata_s3.py` (land map data), `names_publish.py` (names API), `site_deploy.py`, `make_*.py` generators (icons, outline, area line, counties, tribal; stdlib).
+- `tools/`: `check.py` (all checks), `map_data.py` + `mapdata_s3.py` (land map data), `names_publish.py` (names API), `site_deploy.py`, `make_*.py` generators (icons, outline, area line, counties, tribal; stdlib), `contour_spike/` (LY2 local contour harness, `docs/layers.md`).
 - `.github/workflows/`: `site.yml` (hours site deploy), `pages.yml` ("Map data", calls `map-data.yml`), `pr-check.yml`, `ios.yml`, `widget-preview.yml`, `npm-lock.yml`, `map-vendor.yml`.
 - `Makefile`: `make` builds and serves `dist/` at http://localhost:8000.
 - `store/` (private notes), `IDEAS.md`, `.claude/settings.local.json`: gitignored, never committed.

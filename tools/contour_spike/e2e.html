@@ -1,0 +1,72 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>LY2 contour e2e</title>
+<!-- End to end under the site's CSP: MapLibre (vendored) + hillshade + maplibre-contour's add-protocol-worker running
+     inside MapLibre's own workers. Every DEM tile, for the hillshade and for the contours, goes through one main-thread
+     wi:// protocol handler: ?mode=saved reads a whole downloaded PMTiles file (FileSource, like a saved county pack),
+     ?mode=range reads by HTTP range (FetchSource, like streaming). -->
+<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<style>body{margin:0}#map{width:800px;height:600px}</style>
+<div id="map"></div>
+<script src="/vendor/maplibre-gl.js"></script>
+<script src="/vendor/pmtiles.js"></script>
+<script>
+window.CSPV = []; window.ERR = [];
+document.addEventListener('securitypolicyviolation', e => CSPV.push(e.violatedDirective + ' ' + e.blockedURI));
+const mode = new URLSearchParams(location.search).get('mode') || 'range';
+const calls = {}, long = [];
+try { new PerformanceObserver(l => l.getEntries().forEach(e => long.push(Math.round(e.duration)))).observe({entryTypes: ['longtask']}); } catch (e) {}
+let PM;   // one promise, so concurrent first requests share one open
+const dem = () => PM || (PM = mode === 'saved'
+  ? fetch('/tiles/dem.pmtiles').then(r => r.blob()).then(b => new pmtiles.PMTiles(new pmtiles.FileSource(new File([b], 'dem.pmtiles'))))
+  : Promise.resolve(new pmtiles.PMTiles('/tiles/dem.pmtiles'))).catch(e => { PM = null; throw e; });
+const demFetches = () => performance.getEntriesByType('resource').filter(e => e.name.includes('/tiles/dem.pmtiles')).length;
+// The one DEM path (what wiTile would grow in LY4: wi://dem/z/x/y -> saved pack first, else range read).
+maplibregl.addProtocol('wi', async (p, ac) => {
+  const m = /^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);
+  calls[p.type || 'none'] = (calls[p.type || 'none'] || 0) + 1;
+  if (!m) return {data: new ArrayBuffer(0)};
+  const r = await (await dem()).getZxy(+m[1], +m[2], +m[3], ac && ac.signal);
+  if (!r) throw Object.assign(new Error('no tile'), {status: 404});
+  return {data: r.data};
+});
+const T0 = performance.now(), R = {mode, csp: CSPV, errors: ERR, calls, longTasks: long};
+// saved: the whole file is read once before the map exists, so any later dem.pmtiles request would be a leak to the
+// network (expect demFetches 1); range: one header read + one range read per tile.
+const done = () => { R.demFetches = demFetches(); window.RESULT = R; };
+setTimeout(() => { R.timeout = true; done(); }, 120000);
+const THR = '11*100*500~12*40*200~13*20*100~14*10*50';
+const dispatcher = maplibregl.getGlobalDispatcher();
+let started = false;
+dispatcher.registerMessageHandler('contour-worker', async () => { try {
+  // Sent by each worker once add-protocol-worker.js has loaded; configure all of them, then build the map once.
+  await dispatcher.broadcast('contour-worker', {demUrlPattern: 'wi://dem/{z}/{x}/{y}', encoding: 'terrarium',
+    maxzoom: 12, cacheSize: 32, timeoutMs: 10000});
+  if (started) return; started = true;
+  R.workerReadyMs = Math.round(performance.now() - T0);
+  const meta = await (await fetch('/tiles/meta.json')).json();
+  if (mode === 'saved') { await dem(); R.demFetchesBeforeMap = demFetches(); }
+  // Times below are from map creation (T1), so the saved file's download and worker start-up aren't counted.
+  const T1 = performance.now();
+  const map = new maplibregl.Map({container: 'map', center: meta.center, zoom: 13, attributionControl: false,
+    style: {version: 8, sources: {
+      hill: {type: 'raster-dem', tiles: ['wi://dem/{z}/{x}/{y}'], tileSize: 512, encoding: 'terrarium', minzoom: 12, maxzoom: 12},
+      contours: {type: 'vector', tiles: [`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=3.28084&thresholds=${THR}`], minzoom: 11, maxzoom: 15}},
+    layers: [{id: 'bg', type: 'background', paint: {'background-color': '#f3f1ea'}},
+      {id: 'hs', type: 'hillshade', source: 'hill'},
+      {id: 'c', type: 'line', source: 'contours', 'source-layer': 'contours',
+       paint: {'line-color': '#8a6d3b', 'line-width': ['match', ['get', 'level'], 1, 1.2, 0.5]}}]}});
+  map.on('error', e => ERR.push(String(e && e.error && e.error.message || e)));
+  const count = () => map.querySourceFeatures('contours', {sourceLayer: 'contours'}).length;
+  map.on('sourcedata', e => { if (e.sourceId === 'contours' && R.firstContoursMs == null && count() > 0)
+    R.firstContoursMs = Math.round(performance.now() - T1); });
+  map.once('idle', () => {
+    R.idleMs = Math.round(performance.now() - T1); R.features = count();
+    R.majors = map.querySourceFeatures('contours', {sourceLayer: 'contours', filter: ['==', ['get', 'level'], 1]}).length;
+    // A pan of one screen: fresh DEM + contour tiles, timed to the next idle.
+    const p0 = performance.now(); map.panBy([800, 0], {animate: false});
+    map.once('idle', () => { R.panIdleMs = Math.round(performance.now() - p0); R.featuresAfterPan = count(); done(); });
+  });
+} catch (e) { ERR.push(String(e && e.stack || e)); done(); } });
+maplibregl.importScriptInWorkers(new URL('/contour/add-protocol-worker.js', location.href).href);
+</script>
