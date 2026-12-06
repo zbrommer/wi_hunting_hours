@@ -3685,7 +3685,7 @@ const CB=[-90,44.8,-89.8,44.9],cx=-89.931,cy=44.861;
 const own=(p,d,x,y)=>({properties:d==null?{p}:{p,d},geometry:{type:'Point',coordinates:[x,y]}});
 NAMES.set('073',{'073000000001':['ALPHA FARMS'],'073000000002':['BRAVO'],'073000000003':['CHARLIE'],'073000000004':['DELTA'],
   '073000000005':['ECHO ONE','ECHO TWO'],'073000000006':['FOXTROT ALPHA LONGNAME','FOXTROT BRAVO LONGNAME','FOXTROT C'],
-  '073000000007':['G'.repeat(40)],'073000000008':['BO']});
+  '073000000007':['G'.repeat(40)],'073000000008':['BO'],'073000000009':['INVESTMENTSWI CO']});
 const n1=(F,z,box)=>ownLabels(F,nameOf,box||null,z,null).features.map(f=>f.properties.t);
 // A point without d (an own file built before OL1) keeps the old rules: always eligible (no room test), sorted after
 // points with d, base size (m 0). A non-numeric d counts as none.
@@ -3704,10 +3704,17 @@ t('OL1: 28 px from z16 (a 2-character name)',n1([own('073000000008',13,-89.93,44
 // OL1b round 2 (chief: <= 10 % of labels wider than their lot at every half step): the text must fit at every zoom, and
 // the wrap narrows zoomed out (5 em at z13-14, 6 at z15, 7 from z16), widened per label to keep 3 lines (w = len*0.62/3).
 t('OL1b: lblWrap by zoom ('+[12.5,13,14,14.5,15,16,17].map(lblWrap)+')',[12.5,13,14,14.5,15,16,17].map(lblWrap).join()==='5,5,5,5.5,6,7,7');
-t('OL1b: per-label wrap ('+[lblWw('BO',13),lblWw('FOXTROT ALPHA LONGNAME +2',13),lblWw('BO',17),lblWw('G'.repeat(32),13)]+')',
-  lblWw('BO',13)===5&&lblWw('FOXTROT ALPHA LONGNAME +2',13)===5.2&&lblWw('BO',17)===7&&lblWw('G'.repeat(32),13)===6.6&&lblWw('X'.repeat(40),13)===7);
+t('OL1b: per-label wrap ('+[lblWw('BO',13),lblWw('FOXTROT ALPHA LONGNAME +2',13),lblWw('BO',17),lblWw('GGGG '.repeat(6)+'GG',13)]+')',
+  lblWw('BO',13)===5&&lblWw('FOXTROT ALPHA LONGNAME +2',13)===5.2&&lblWw('BO',17)===7&&lblWw('GGGG '.repeat(6)+'GG',13)===6.6&&lblWw('XXXX '.repeat(8),13)===7);
 // z14.5 at 44.86 N (~2.39 m/px; lblFit 63 px): FOXTROT... at 12.25 px wraps at 5.5 em = 67.4 px, so d 78 (65 px) is too
 // little for it but enough for BO; d 82 (68.5 px) fits. The feature carries its wrap (w), which own-label's text-max-width reads.
+// A word longer than the wrap sets the width (MapLibre breaks only at spaces): 'INVESTMENTSWI CO' (13-letter word) at
+// z14 (12 px, wrap 5 em = 60 px) is ~97 px wide, so d 110 (~65 px at z14) is too little, d 170 (~100 px) fits; its wrap w
+// is never under the word (8.1 em); the a flag uses the same lblW.
+t('OL1b: the longest word sets the width ('+[lblW('INVESTMENTSWI CO',12,5),lblWw('INVESTMENTSWI CO',14)]+')',Math.abs(lblW('INVESTMENTSWI CO',12,5)-13*.62*12)<1e-9
+  &&lblWw('INVESTMENTSWI CO',14)===8.1&&lblW('AB CD',12,5)===5*.62*12&&lblLw('AB CDE F')===3);
+const at14w=d=>n1([own('073000000009',d,-89.93,44.86)],14).length;
+t('OL1b: a long word must fit below z16',at14w(110)===0&&at14w(170)===1);
 const at145=(p,d)=>n1([own(p,d,-89.93,44.86)],14.5).length;
 t('OL1b: the text must fit below z16 too',at145('073000000006',78)===0&&at145('073000000008',78)===1&&at145('073000000006',82)===1
   &&ownLabels([own('073000000006',600,-89.93,44.86)],nameOf,null,13,null).features[0].properties.w===5.2);
@@ -3717,7 +3724,7 @@ const fz=(d,z)=>n1([{properties:{p:'073000000006',d,b:1},geometry:{type:'Point',
 t('OL1b: a roomier floor point needs its text to fit at z16, not at z17',fz(20,16)===0&&fz(20,16.5)===0&&fz(20,17)===1&&fz(10,16)===1&&fz(50,16)===1);
 const at16=(p,d,b)=>n1([{properties:Object.assign({p,d},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,44.86]}}],16).length;
 t('OL1b: from z16 the text must fit',at16('073000000003',22)===0&&at16('073000000003',26)===1&&at16('073000000006',36)===0&&at16('073000000006',40)===1
-  &&at16('073000000006',10,true)===1&&Math.abs(lblW('CHARLIE',13)-7*.62*13)<1e-9&&lblW('X'.repeat(30),13)===91&&lblPx(16)===13&&lblPx(16.5)===13.5&&lblPx(17,true)===16);
+  &&at16('073000000006',10,true)===1&&Math.abs(lblW('CHARLIE',13)-7*.62*13)<1e-9&&lblW('XXXXX '.repeat(5),13)===91&&lblPx(16)===13&&lblPx(16.5)===13.5&&lblPx(17,true)===16);
 // OL1b (QA: a 5-10 m strip lot's only label lost the collision at z16 to a roomier neighbour 45-90 px away): from z16 a
 // floor point under LBLMIN (15 m) wins its map cell over points of its r and sorts first within its r
 // (k = r * 10000 + LBLMIN - 1 - d: the wider strip first); a block of small lots keeps one label per cell; a roomier
@@ -3787,13 +3794,14 @@ console.log(JSON.stringify(r));""")
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
     _fit = "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"
     _txw = "if(d>=0&&z!=null&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"
-    _wwz = "const lblWw=(t,z)=>Math.round(Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3))*10)/10;"
+    _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
+    _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
     _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}"
     _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
     _anc = "a:u*u/4>=lblW(t,s,w)**2/4+h*h?1:0"
     _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp})"
     _kf = "k:r*1e4+(f?LBLMIN-1-d:"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz)),
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -3809,6 +3817,8 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_txw, ""), False),
                        (_js5.replace(_txw, "if(d>=0&&z>=16&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>7;"), False),
+                       (_js5.replace(_lww, "const lblW=(t,s,w=7)=>Math.min(t.length*LBLEM,w)*s;"), False),
+                       (_js5.replace(_wwz, "const lblWw=(t,z)=>Math.round(Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3))*10)/10;"), False),
                        (_js5.replace(_txw, "if(d>=0&&z!=null&&!fl){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
                        (_js5.replace(_txw, "if(d>=0&&z!=null&&!(fl&&d<LBLMIN)){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),

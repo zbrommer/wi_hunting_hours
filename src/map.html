@@ -870,7 +870,10 @@ const lblSize=()=>['interpolate',['linear'],['zoom'],...LBLSZ.flatMap(([z,a,b])=
 const lblPx=(z,big)=>{const S=LBLSZ,i=big?2:1;if(z<=S[0][0])return S[0][i];for(let j=1;j<S.length;j++)if(z<=S[j][0]){const a=S[j-1],b=S[j];
   return a[i]+(b[i]-a[i])*(z-a[0])/(b[0]-a[0])}return S[S.length-1][i]};
 // Estimated label width in px (t: the label text, s: its size): LBLEM em per character, capped at the 7 em wrap.
-const lblW=(t,s,w=7)=>Math.min(t.length*LBLEM,w)*s;
+// MapLibre breaks lines only at spaces, so a word longer than the wrap (WISCONSIN, INVESTMENTS) sets the width (lblLw:
+// the longest word's length).
+const lblLw=t=>Math.max(0,...String(t).split(' ').map(v=>v.length));
+const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;
 // OL1b round 2 (chief: <= 10 % of labels wider than their lot at every half step): the wrap narrows zoomed out, LBLWR
 // em at each zoom (5 em at z13-14, 7 em from z16, linear between), so a name fits a 40-acre lot in more lines. Per label
 // (feature property w, own-label's text-max-width) it widens again as far as needed to keep the text to 3 lines
@@ -878,7 +881,7 @@ const lblW=(t,s,w=7)=>Math.min(t.length*LBLEM,w)*s;
 const LBLWR=[[13,5],[14,5],[16,7]];
 const lblWrap=z=>{const S=LBLWR;if(z<=S[0][0])return S[0][1];for(let j=1;j<S.length;j++)if(z<=S[j][0]){const a=S[j-1],b=S[j];
   return a[1]+(b[1]-a[1])*(z-a[0])/(b[0]-a[0])}return S[S.length-1][1]};
-const lblWw=(t,z)=>Math.round(Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3))*10)/10;
+const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;
 // OL1 label text, at most ~3 lines: several owners joined past 26 characters read as the first owner + " +N"; one name
 // is cut at 32 characters with an ellipsis. Only the map label: the tap panel keeps the full text (ownerOf).
 const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice(0,31)+'…':s}),j=a.join(' & ');
