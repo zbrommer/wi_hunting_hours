@@ -392,7 +392,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <h3>What are the early teal shooting hours?</h3><p>During the early teal season (usually September 1–9; check that year&#x27;s regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates.</p>
 <h3>Are the 2026 and 2027 shooting hours here? Is there a zone map?</h3><p>The 2026 times come from the DNR&#x27;s 2026 charts. 2027 and 2028 are calculated from sunrise and sunset and marked &quot;Estimated&quot; until the DNR publishes its charts, and then they&#x27;re replaced. When you pick a spot, a small map shows it with the Northern/Southern line and the zone lines. The DNR&#x27;s regulations have the official zone map.</p>
 </section>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. <span class="webonly">Visits are counted with GoatCounter: no cookies, no personal data.</span><span class="apponly">The app sends no analytics and loads no outside fonts.</span></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. <span class="webonly">Visits and taps are counted with GoatCounter: no cookies, no personal data, location only to country and US state.</span><span class="apponly">The app sends no analytics and loads no outside fonts.</span></p>
 <p class="fine flinks"><a href="privacy.html">Privacy</a> · Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </main>
 <script>
@@ -446,6 +446,22 @@ const lineKm=(lat,lon)=>{let best=1e9;const k=0.71,px=-lon*k;for(let i=1;i<AREAL
   t=L?Math.max(0,Math.min(1,((px-ax)*dx+(lat-ay)*dy)/L)):0;best=Math.min(best,Math.hypot(px-ax-t*dx,lat-ay-t*dy))}return best*111};
 // Inside the Wisconsin outline (even-odd over its rings), for map taps.
 const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i=0,j=R.length-1;i<R.length;j=i++){const[xi,yi]=R[i],[xj,yj]=R[j];if((yi>lat)!==(yj>lat)&&x<(xj-xi)*(lat-yi)/(yj-yi)+xi)c=!c}return c};
+// Visit counts (AN2), website only: the apps send no analytics (wiApp, decided in the page head). A path is one of EV_GAP's
+// fixed names or one of EV_FAM's families, whose variable part comes from a fixed list: map-layer-<layer key>,
+// map-check-<land kind>, map-county-<3-digit FIPS> (the county the land map shows, once per county per page load),
+// help-<HELP key>. tools/check.py (check_an2) matches them all to the tap list in privacy.html. Never a spot, town,
+// parcel or anything typed. Each path counts at most once per its gap (ms), so a hunter tapping again and again isn't
+// counted again and again. Events sent before count.js loads wait in wiGcQ.
+const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'area-pick':1e4,'zone-pick':1e4,
+  'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
+  'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,
+  'map-open':0,'map-locate':1e4,'map-crosshair':1e4,'map-zoomhint':1e4,'map-picker':1e4,'map-night':1e4,'map-save':1e4,'map-save-area':1e4,
+  'map-unsave':1e4,'cwd-card':3e4,'cwd-show':1e4,'name-removal-click':0};
+const EV_FAM=[[/^map-layer-[a-z]+$/,3e3],[/^map-check-[a-z-]+$/,3e4],[/^map-county-\d{3}$/,0],[/^help-[a-zA-Z]+$/,1e4]];
+function countEv(path,title){if(wiApp)return;const f=EV_FAM.find(x=>x[0].test(path)),g=f?f[1]:EV_GAP.hasOwnProperty(path)?EV_GAP[path]:undefined;if(g===undefined)return;
+  const L=countEv.L||(countEv.L={}),n=Date.now();if(n-(L[path]||-Infinity)<g)return;L[path]=n;
+  const go=()=>{try{window.goatcounter.count({path,title,event:true})}catch(e){}};
+  if(window.goatcounter&&window.goatcounter.count)go();else if(window.wiGcQ!==null)(window.wiGcQ=window.wiGcQ||[]).push(go)}
 const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
@@ -530,7 +546,7 @@ $('alertnote').textContent=NATIVE?'Alerts come even when the app is closed. Open
 const installed=NATIVE||navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 // iPhone/iPad visitors (in a browser or a Home Screen web app) get pointed to the App Store app instead. Android/desktop unchanged until the Play app is live.
 const APPSTORE='https://apps.apple.com/app/id6839327754',appOffer=isIOS&&!NATIVE;
-function getApp(){try{window.goatcounter?.count?.({path:'app-store-click',title:'App Store link',event:true})}catch(e){}window.open(APPSTORE,'_blank')||(location.href=APPSTORE)}
+function getApp(){countEv('app-store-click','App Store link');window.open(APPSTORE,'_blank')||(location.href=APPSTORE)}
 const SHARE='<svg class="ico" width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-label="Share"><path d="M10 14V2M6 6l4-4 4 4"/><path d="M6 9H3v11h14V9h-3"/></svg>';
 // Step-by-step help when alerts can't be turned on (web pages can't open the phone's Settings app themselves).
 const HELP={
@@ -548,7 +564,7 @@ const HELP={
    'The switch turns on by itself once alerts are allowed.'],
  blocked:['Allow notifications for this site',['Tap the icon at the left of the address bar (a lock or sliders).','Tap <b>Permissions</b> or <b>Site settings</b> → <b>Notifications</b> → <b>Allow</b>.','Reload the page and tap <b>Notify me</b> again.'],
    'Installed as an app? Long-press its icon → App info → Notifications.']};
-function help(k){const [title,steps,nt]=HELP[k],d=$('help');
+function help(k){const [title,steps,nt]=HELP[k],d=$('help');countEv('help-'+k,'Help: '+k);
   if(!d.showModal){note(title);return}
   $('helpt').textContent=title;$('helpsteps').innerHTML=steps.map(s=>`<li>${s}</li>`).join('');$('helpnote').innerHTML=nt;d.showModal()}
 async function toggleAlert(){
@@ -559,11 +575,11 @@ async function toggleAlert(){
   if(!('Notification' in window)){
     if(isIOS){help(installed?'oldIOS':'install');return}
     if(!navigator.vibrate){note('This browser can’t show alerts.');return}
-    setAlert(true);note('Alert on (vibrate only). It only works while this page is open on screen.');return}
+    setAlert(true);note('Alert on (vibrate only). It only works while this page is open on screen.');countEv('notify-on','Notify on');return}
   let p=Notification.permission;
   if(p==='default'){try{p=await Notification.requestPermission()}catch(e){}}
   if(p!=='granted'){wantAlert=true;try{localStorage.setItem('wiAlert','want')}catch(e){}help(isIOS?'iosBlocked':'blocked');return}
-  setAlert(true);note(ONMSG);
+  setAlert(true);note(ONMSG);countEv('notify-on','Notify on');
 }
 // iOS app: keep the next 30 days of alerts scheduled on the phone (iOS holds at most 64 pending): 2 a day,
 // or 4 a day for 16 days with a heads-up lead (16 × 4 = 64). Redone when the spot, the switch, the lead or the
@@ -757,7 +773,7 @@ function openers(now){
       r.status==='expected'?'<span class="exp">Expected</span>: not yet published, check the DNR regulations':''].filter(Boolean).join(' · ');
     return `<li><b>${esc(r.season)}</b> ${past?'opened':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
 }
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 // Search names: the town plus its USPS short spellings (PLACES[i][5], "|"-joined; QA Q2), so "Wisc Dells" still finds it.
 const NP=PLACES.map(p=>[p[0],...(p[5]||"").split("|").filter(Boolean)].map(norm));
@@ -922,8 +938,8 @@ function mapResult(){
   if(mapResult.p!==probe||mapResult.r!==rest){mapResult.p=probe;mapResult.r=rest;put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>`+rest,1)}
   $('mapzin').hidden=!(w.length&&far);$('mapuse').hidden=false;
 }
-// Map taps are counted on the website only (the apps send no analytics): an anonymous event, never where was tapped.
-function countTap(){if(wiApp||Date.now()-(countTap.t||0)<5e3)return;countTap.t=Date.now();try{window.goatcounter?.count?.({path:'map-tap',title:'Map tap',event:true})}catch(e){}}
+// Map taps are counted on the website only (countEv, shared.js): an anonymous event, never where was tapped.
+function countTap(){countEv('map-tap','Map tap')}
 // follow: the view pans to keep the cross-hair 15% inside its edges (keyboard).
 function setProbe(lat,lon,follow){probe=[Math.max(41.95,Math.min(47.15,lat)),Math.max(86.75,Math.min(92.95,lon))];
   if(follow){const x=MX(probe[1]),y=MY(probe[0]),w=MW/mz*.35,h=MH/mz*.35;if(Math.abs(x-mcx)>w)mcx=x-Math.sign(x-mcx)*w;if(Math.abs(y-mcy)>h)mcy=y-Math.sign(y-mcy)*h;mapClamp()}
@@ -980,13 +996,13 @@ $('mapsvg').addEventListener('keydown',e=>{if(e.ctrlKey||e.metaKey||e.altKey)ret
   if(e.key==='-'||e.key==='_'){e.preventDefault();mapStep(-1);return}
   if(e.key==='0'){e.preventDefault();mapGo(1,MW/2,MH/2,true);return}
   if(!k)return;e.preventDefault();const st=(e.shiftKey?0.25:0.05)/mz,b=probe||spotPt||[44.6,89.8];setProbe(b[0]+k[0]*st,b[1]+k[1]*st,1)});
-$('mapzi').addEventListener('click',()=>mapStep(1));
-$('mapzo').addEventListener('click',()=>mapStep(-1));
-$('mapza').addEventListener('click',()=>mapGo(1,MW/2,MH/2,true));
+$('mapzi').addEventListener('click',()=>{countEv('map-zoom','Small map zoom');mapStep(1)});
+$('mapzo').addEventListener('click',()=>{countEv('map-zoom','Small map zoom');mapStep(-1)});
+$('mapza').addEventListener('click',()=>{countEv('map-zoom','Small map zoom');mapGo(1,MW/2,MH/2,true)});
 $('mapzin').addEventListener('click',()=>{if(!probe)return;mapGo(Math.max(8,mz),MX(probe[1]),MY(probe[0]),true);$('mapsvg').focus({preventScroll:true})});
 if(window.ResizeObserver)new ResizeObserver(()=>{mapReq();mapResult()}).observe($('mapsvg'));
 document.fonts?.addEventListener?.('loadingdone',()=>{mapTW.c?.clear();mapReq()});
-$('mapuse').addEventListener('click',()=>{if(!probe)return;const [lat,lon]=probe,i=nearest(lat,lon),tol=mapTol();$('q').value='';
+$('mapuse').addEventListener('click',()=>{if(!probe)return;countEv('map-use','Use this map spot');const [lat,lon]=probe,i=nearest(lat,lon),tol=mapTol();$('q').value='';
   choose(`Map spot, near ${PLACES[i][0]}`,countyAt(lat,lon)||PLACES[i][1],lat,lon,true,0,tol);
   // The button hides once used: keep focus on the result (unless the first pick already moved it to the times).
   if(!$('settings').hidden)$('found').focus({preventScroll:true})});
@@ -1032,7 +1048,7 @@ function suggest(){
 }
 $('q').addEventListener('input',suggest);
 $('loc').addEventListener('click',()=>{
-  const f=$('found'),b=$('loc');
+  const f=$('found'),b=$('loc');countEv('use-location','Use my location');
   if(!navigator.geolocation){f.textContent='Location isn’t available in this browser. Type a town instead.';return}
   b.disabled=true;$('sugg').innerHTML='';f.textContent='Finding your location…';
   navigator.geolocation.getCurrentPosition(pos=>{
@@ -1047,19 +1063,21 @@ $('loc').addEventListener('click',()=>{
   },{enableHighAccuracy:false,timeout:15000,maximumAge:600000});
 });
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});
-$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');
   if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
   $('q').blur()});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
-$('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
-$('date').addEventListener('change',()=>{pin();render()});
-$('prev').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
-$('next').addEventListener('click',()=>{pin();$('date').value=clampIso(addDays($('date').value,1));render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
+$('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.k!==kind){if(b.dataset.k==='bird')countEv('mode-bird','Hunt type: waterfowl');else if(b.dataset.k==='big')countEv('mode-big','Hunt type: deer')}
+  kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
+$('date').addEventListener('change',()=>{countEv('day-change','Another day');pin();render()});
+$('prev').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
+$('next').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,1));render()});
 $('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().iso);render()});
 // Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
 function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind)}catch(e){}}
-$('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(!o)saveSpot();setOpen(o)});
+$('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(o)countEv('spot-open','Spot panel opened');if(!o)saveSpot();setOpen(o)});
 // First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
 function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
 $('topbar').addEventListener('click',e=>{if(!e.target.closest('#alertsw'))askSpot()});
@@ -1067,7 +1085,7 @@ $('topbar').querySelector('.tb-text').addEventListener('keydown',e=>{if(e.key===
 $('done').addEventListener('click',()=>{saveSpot();setOpen(false);$('spotbtn').scrollIntoView({block:'nearest'})});
 $('date').addEventListener('click',e=>{try{e.target.showPicker()}catch(_){}});
 setOpen(!saved);
-$('alertbtn').addEventListener('click',()=>setAlertsOpen($('alertbody').hidden));
+$('alertbtn').addEventListener('click',()=>{const o=$('alertbody').hidden;if(o)countEv('alerts-open','Alerts panel opened');setAlertsOpen(o)});
 try{setAlertsOpen(sessionStorage.getItem('wiAlertsOpen')==='1')}catch(e){setAlertsOpen(false)}
 {const w=wantAlert;setAlert(alertOn&&(!('Notification' in window)||Notification.permission==='granted'));if(w){wantAlert=true;try{localStorage.setItem('wiAlert','want')}catch(e){}}}
 // User asked for alerts but they were blocked: turn on as soon as they're allowed (checked on launch and when the app comes back to the front).
@@ -1087,10 +1105,10 @@ function rateCheck(){
 }
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){recheck();liveSync(true);rateCheck()}});recheck();rateCheck();
 $('alertsw').addEventListener('click',toggleAlert);$('alertrow').addEventListener('click',toggleAlert);
-$('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setLead(+b.dataset.l)});
+$('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b){countEv('notify-lead','Early warning set');setLead(+b.dataset.l)}});
 setLead(lead);
 // Share a link that opens on this area/zone/hunt type. Typed coordinates are left out so a stand's exact spot isn't shared.
-$('share').addEventListener('click',()=>{
+$('share').addEventListener('click',()=>{countEv('share','Share this spot');
   const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',kind);
   const p=/\d/.test(place)?'':place;if(p)u.searchParams.set('place',p);
   const text=`Legal shooting hours for ${p?p+', ':''}${region==='N'?'Northern':'Southern'} Zone ${zone} (${KINDS[kind].short})`;
@@ -1106,13 +1124,13 @@ const theme=document.querySelector('meta[name=theme-color]'),themeDay=theme.cont
 function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}alertSum()}
 async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
 function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}alertSum();if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
-$('nightbtn').addEventListener('click',()=>setNight(!night));
+$('nightbtn').addEventListener('click',()=>{if(!night)countEv('night-mode','Night mode on');setNight(!night)});
 // Lock Screen countdown (iOS app only): off ends the banner now; on starts it again.
 function setLive(on){liveOn=on;$('livebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiLive',on?'1':'0')}catch(e){}alertSum();
   liveKey='';if(!NATIVE)return;if(on)liveSync(true);else{liveNote('');CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}}
 $('livebtn').addEventListener('click',()=>setLive(!liveOn));
 if(NATIVE){$('livebtn').hidden=false;$('livebtn').setAttribute('aria-pressed',liveOn);alertSum()}
-$('wakebtn').addEventListener('click',()=>setWake(!wantWake));
+$('wakebtn').addEventListener('click',()=>{if(!wantWake)countEv('screen-on','Keep screen on');setWake(!wantWake)});
 if('wakeLock' in navigator){$('wakebtn').hidden=false;setWake(wantWake);document.addEventListener('visibilitychange',wake)}
 setNight(night);
 $('helpok').addEventListener('click',()=>$('help').close());
@@ -1124,10 +1142,11 @@ if(appOffer){$('promo').querySelector('b').textContent='Get the free WI Shooting
   $('addhome').querySelector('span').innerHTML='Get the iPhone app<small>Free on the App Store</small>'}
 if(appOffer||!installed)$('addhome').hidden=false;
 try{if(seen&&!first&&(appOffer||!installed)&&!(Date.now()-(+localStorage.getItem(PKEY)||0)<30*864e5))$('promo').hidden=false}catch(e){}
-$('promox').addEventListener('click',()=>{$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
+$('promox').addEventListener('click',()=>{countEv('promo-close','Install banner closed');$('promo').hidden=true;try{localStorage.setItem(PKEY,Date.now())}catch(e){}});
 addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e});
 addEventListener('appinstalled',()=>{$('addhome').hidden=$('promo').hidden=true});
-function addHome(){if(appOffer){getApp();return}if(installEvt){installEvt.prompt();installEvt=null;return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
+function addHome(){if(appOffer){getApp();return}countEv('add-home','Add to Home Screen');if(installEvt){const ev=installEvt;installEvt=null;ev.prompt();
+    ev.userChoice?.then(c=>{if(c&&c.outcome==='accepted')countEv('install-prompt','Install prompt accepted')}).catch(()=>{});return}help(isIOS?'addIOS':/Android/i.test(navigator.userAgent)?'addAndroid':'addOther')}
 $('addhome').addEventListener('click',addHome);$('promogo').addEventListener('click',addHome);
 if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
 setInterval(render,30000);setInterval(tick,1000);
@@ -1135,8 +1154,8 @@ renderZones();render();
 }
 </script>
 <!-- Visit counts: GoatCounter (no cookies, no personal data), website only: skipped in the iOS/Android apps (wiApp, head script).
-     count.js skips localhost/file by itself. -->
+     count.js skips localhost/file by itself. Queued events (wiGcQ, countEv in shared.js) are sent once it loads. -->
 <script>
-if(!wiApp){var gc=document.createElement('script');gc.async=true;gc.dataset.goatcounter='https://wishootinghours.goatcounter.com/count';gc.src='https://gc.zgo.at/count.js';document.body.appendChild(gc)}
+if(!wiApp){var gc=document.createElement('script');gc.async=true;gc.dataset.goatcounter='https://wishootinghours.goatcounter.com/count';gc.src='https://gc.zgo.at/count.js';gc.onload=function(){var q=window.wiGcQ||[];window.wiGcQ=null;q.forEach(function(f){f()})};document.body.appendChild(gc)}
 </script>
 </body></html>
