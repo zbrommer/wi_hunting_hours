@@ -762,10 +762,10 @@ check("id-token: write" in pj["map"] and "id-token: write" in mj["county"] and "
       "(county + assemble); the county list job has no secrets")
 _up_secrets = re.findall(r"^      ([A-Z_]+): \$\{\{ secrets\.([A-Z_]+) \}\}$", pj["map"], re.M)
 check("uses: ./.github/workflows/map-data.yml" in pj["map"] and "secrets: inherit" not in pages_yml
-      and sorted(a for a, b in _up_secrets if a == b) == ["MAPDATA_ROLE_ARN", "NAMES_BUCKET", "NAMES_PUBLISH_ROLE_ARN",
+      and sorted(a for a, b in _up_secrets if a == b) == ["CWD_HIDE", "MAPDATA_ROLE_ARN", "NAMES_BUCKET", "NAMES_PUBLISH_ROLE_ARN",
                                                           "REMOVALS_BUCKET", "REMOVALS_ROLE_ARN", "SITE_BUCKET",
-                                                          "SITE_DISTRIBUTION_ID"] and len(_up_secrets) == 7,
-      "pages.yml: job map calls map-data.yml and passes only the removals, map-data and names API secrets")
+                                                          "SITE_DISTRIBUTION_ID"] and len(_up_secrets) == 8,
+      "pages.yml: job map calls map-data.yml and passes only the removals, map-data, names API and CWD hide-list secrets")
 # Parallel Engineering (p1): PRs to main get a read-only build + check ("pr-check / build") and may not change dist/.
 pr_yml = (ROOT / ".github" / "workflows" / "pr-check.yml").read_text(encoding="utf-8")
 prj = jobs_of(pr_yml)
@@ -782,10 +782,10 @@ check("git diff --name-only HEAD^1 HEAD -- dist" in prj["build"] and "fetch-dept
 # Map Step B (B2/B3): the removal list and owner names never reach the repo, logs, caches, artifacts or the iOS app.
 sys.path.insert(0, str(ROOT / "tools"))
 import map_data  # noqa: E402  (tools/map_data.py; its planning logic is stdlib-only)
-# IN2: the CWD station fetch (finish() / restore()) never reaches the network in the checks; check_in2 tests the real
-# cwd_layer (_CWD_LAYER) with the network faked.
-_CWD_LAYER, map_data.cwd_layer = map_data.cwd_layer, (lambda *a_, **k_: None)
-map_data._CWD_RUN.clear()
+# IN2: the CWD station list (finish() / restore() through cwd_once) never reaches the network in the checks; check_in2
+# tests the real cwd_layer / cwd_once (_CWD_LAYER, _CWD_ONCE) with the network faked.
+_CWD_LAYER, _CWD_ONCE = map_data.cwd_layer, map_data.cwd_once
+map_data.cwd_once = lambda live: None
 
 
 def _rings_cache(real):
@@ -10799,11 +10799,14 @@ timed(check_s77)
 
 
 def check_in2():
-    """IN2 (card; privacy review 2026-12-05, binding): the CWD sampling / carcass-disposal station layer. Only the
-    allowlisted DNR fields are requested (never outFields=*, never contact, phone, street or ZIP), PUBLIC only; phone
-    numbers and emails are scrubbed from the text and a 7+ digit run or "@" left anywhere fails the layer; by-appointment
-    stations have no name or hours; the DNR station number never reaches the output or the log; the layer is at most 7
-    days old (build and page) and never stops the run. Synthetic stations only."""
+    """IN2 (card; privacy review 2026-12-05 + PR 100 re-check, binding): the CWD sampling / carcass-disposal station
+    layer. Only the allowlisted DNR fields are requested (never outFields=*, never contact, phone, street or ZIP), PUBLIC
+    only; phone numbers (any separators, split groups, +country, fullwidth digits) and emails (also fullwidth @, "[at]",
+    "at .. dot") are scrubbed, dates and times kept; the guard (cwd_left / cwd_bad, independent of the scrub) refuses
+    what's left; by-appointment stations have no name or hours and a ~1 km point; the DNR station number never reaches
+    the output or the log; dropped stations are counted by reason; an empty PUBLIC list is off season only if the layer
+    is empty; the layer is at most 7 days old (build, restore, S3 scrub, page) and never stops the run. Behavioural
+    tests of guard(), restore(), finish(), scrub_manifest() / check_local() and the page. Synthetic stations only."""
     import inspect, urllib.parse
     allow = {"REGISTRATION_STATION_NO", "STATION_NAME", "STATION_CITY", "HOURS_DESC", "STATION_TYPE_CODE",
              "CWD_REG_TYPE_CODE", "STATION_STATUS_CODE", "DEER_DONATE_FLAG", "LAST_UPDATE_DATE"}
@@ -10828,7 +10831,7 @@ def check_in2():
                          HOURS_DESC="24/7. Questions: call (715) 555-0142 or 715.555.0143, 1-800-555-0199, 5550144, "
                                     "zulu.q@example.com"), "geometry": pt()},
         {"properties": P(STATION_TYPE_CODE="BY_APPT", STATION_NAME="Yankee Taxidermy", HOURS_DESC="Call Yankee 555 0145",
-                         REGISTRATION_STATION_NO="ST9002", STATION_CITY="Bravotown"), "geometry": pt(-90, 45)},
+                         REGISTRATION_STATION_NO="ST9002", STATION_CITY="Bravotown"), "geometry": pt(-90.123456, 45.987654)},
         {"properties": P(STATION_TYPE_CODE="DUMPSTER", CWD_REG_TYPE_CODE="NON_DEER", STATION_NAME="Xray Dumpster",
                          HOURS_DESC="Nov 21-29, 8:00am-4:30pm", DEER_DONATE_FLAG="N", REGISTRATION_STATION_NO="ST9003"),
          "geometry": pt(-88, 43)},
@@ -10839,14 +10842,16 @@ def check_in2():
         {"properties": P(CWD_REG_TYPE_CODE="OTHER", STATION_NAME="Tango Unknown"), "geometry": pt()},
         {"properties": P(STATION_NAME="Sierra Outside"), "geometry": pt(-80, 40)},
         {"properties": P(STATION_NAME="Romeo Hidden", REGISTRATION_STATION_NO="ST9009"), "geometry": pt()},
+        {"properties": P(STATION_NAME="Papa Hidden", REGISTRATION_STATION_NO=9010.0), "geometry": pt()},
         {"properties": P(STATION_NAME="Quebec NoPoint"), "geometry": None},
     ]
     today = dt.date(2026, 12, 5)
     log = io.StringIO()
+    st0 = {}
     try:
         map_data.get = fake_get
         with contextlib.redirect_stdout(log):
-            e = _CWD_LAYER(live=lambda: None, today=today, env={"CWD_HIDE": "ST9009, ST0000"})
+            e = _CWD_LAYER(live=lambda: None, today=today, env={"CWD_HIDE": "ST9009, 9010 ST0000"}, st=st0)
     finally:
         map_data.get = saved
     qs = [urllib.parse.parse_qs(urllib.parse.urlsplit(u).query) for u in urls if "/query?" in u]
@@ -10854,72 +10859,190 @@ def check_in2():
           and qs[0].get("where") == ["STATION_STATUS_CODE='PUBLIC'"] and all(u.startswith(map_data.CWD_URL) for u in urls)
           and not re.search(r"CONTACT|PHONE|STREET|ZIP|outFields=%2A|outFields=\*", " ".join(urls)),
           f"IN2: the CWD query asks only for the allowlisted fields, PUBLIC only: {[u[-200:] for u in urls]}")
-    st = (e or {}).get("s") or []
+    sts = (e or {}).get("s") or []
     blob = json.dumps(e)
-    check(e is not None and e["asof"] == "2026-12-05" and len(st) == 4 and set(e) == {"v", "asof", "s"}
-          and all(set(x) <= map_data.CWD_KEYS for x in st),
+    check(e is not None and e["asof"] == "2026-12-05" and len(sts) == 4 and set(e) == {"v", "asof", "s"}
+          and all(set(x) <= map_data.CWD_KEYS for x in sts) and st0.get("status") == "fresh",
           f"IN2: cwd_build keeps PUBLIC stations of known types in Wisconsin, off the hide list, with only t/x/y/n/c/h/don: {e}")
-    check(not re.search(r"\d{7}|@|555|ST900|Victor|Uniform|Tango|Sierra|Romeo|Quebec|Yankee|PRIVATE|BY_APPT|SELF_SERVICE", blob)
+    check(not re.search(r"\d{7}|@|555|ST90|9010|Victor|Uniform|Tango|Sierra|Romeo|Papa|Quebec|Yankee|PRIVATE|BY_APPT|SELF_SERVICE", blob)
           and "(contact: see DNR list)" in blob,
           f"IN2: no phone, email, station number, hidden / refused station or raw code in the published list: {blob[:400]}")
-    ap = [x for x in st if x["t"] == "a"]
-    check(len(ap) == 1 and "n" not in ap[0] and "h" not in ap[0] and ap[0].get("c") == "Bravotown",
-          "IN2: a by-appointment station has no name and no hours (city only)")
-    check([x.get("don") for x in st] == [1 if x["t"] == "s" else None for x in st],
+    ap = [x for x in sts if x["t"] == "a"]
+    check(len(ap) == 1 and "n" not in ap[0] and "h" not in ap[0] and ap[0].get("c") == "Bravotown"
+          and (ap[0]["x"], ap[0]["y"]) == (-90.12, 45.99),
+          f"IN2: a by-appointment station has no name and no hours (city only) and a point rounded to 2 decimals: {ap}")
+    check([x.get("don") for x in sts] == [1 if x["t"] == "s" else None for x in sts],
           "IN2: venison donation only as don: 1 (Y), never a 'no'")
-    check(any(x.get("h") == "Nov 21-29, 8:00am-4:30pm" for x in st) and any(x.get("h", "").startswith("24/7.") for x in st),
+    check(any(x.get("h") == "Nov 21-29, 8:00am-4:30pm" for x in sts) and any(x.get("h", "").startswith("24/7.") for x in sts),
           "IN2: hours text without phone numbers stays as it is (dates and times aren't scrubbed)")
     out = log.getvalue()
-    check("CWD stations: 4 published (3 sampling, 1 carcass disposal)" in out
-          and not re.search(r"ST900|ST0000|Zulu|Yankee|Xray|Whiskey|Romeo|Alphaville|Bravotown|555", out),
-          f"IN2: the CWD log prints counts only (no station number, name, place or phone): {out[:300]}")
-    # The scrub on its own, and the final guard on anything it might miss.
-    for t in ("715-555-0142", "(715)555-0142", "715 555 0142", "+1 715 555 0142", "555-0142", "7155550142", "715.555.0142 x12",
-              "a@b.co", "Email: Some.One@Example.org.", "x @ y"):
+    check("CWD stations: 4 published (3 sampling, 1 carcass disposal)" in out and "2 hidden on request" in out
+          and "::warning::map data: CWD stations dropped: 1 not PUBLIC, 1 unknown type, 1 unknown registration type, "
+              "2 no point in Wisconsin" in out
+          and not re.search(r"ST90|ST0000|9010|Zulu|Yankee|Xray|Whiskey|Romeo|Papa|Alphaville|Bravotown|555", out),
+          f"IN2: the CWD log prints counts only, dropped stations by reason as a warning (no number, name, place or phone): {out[:600]}")
+    # (g) the hide list matches station numbers however they're typed / stored.
+    check(map_data.cwd_hide({"CWD_HIDE": " 9001 ,9002.0;ST9 "}) == {"9001", "9002", "ST9"}
+          and map_data.cwd_station(P(REGISTRATION_STATION_NO=9001.0), pt(), map_data.cwd_hide({"CWD_HIDE": "9001"})) is None
+          and map_data.cwd_station(P(REGISTRATION_STATION_NO="09001"), pt(), map_data.cwd_hide({"CWD_HIDE": "9001.0"})) is None
+          and map_data.cwd_station(P(REGISTRATION_STATION_NO=9002), pt(), map_data.cwd_hide({"CWD_HIDE": "9001"})) is not None,
+          "IN2: CWD_HIDE matches station numbers as text or numbers (9001, 9001.0, 09001)")
+    # (a) / (b) the scrub: every phone / email shape goes, dates and times stay.
+    C = map_data.CWD_CONTACT
+    for t in ("715-555-0142", "(715)555-0142", "715 555 0142", "+1 715 555 0142", "555-0142", "7155550142",
+              "715.555.0142 x12", "1-800-555-0199", "715\u2013555\u20130142", "715\u2011555\u20110142", "715\u2212555\u22120142",
+              "715/555/0142", "715_555_0142", "715,555,0142", "715-555-01-42", "715 555 01 42", "+44 20 7946 0958",
+              "011 44 20 7946 0958", "+52 55 1234 5678", "\uff17\uff11\uff15-\uff15\uff15\uff15-\uff10\uff11\uff14\uff12",
+              "555 0145", "a@b.co", "Email: Some.One@Example.org.", "x @ y", "bob\uff20mail.com", "bob [at] mail dot com",
+              "bob (at) mail.com", "bob at mail dot com"):
         r = map_data.cwd_text("Call " + t + " please")
-        check(not re.search(r"\d{7}|@", r) and "(contact: see DNR list)" in r, f"IN2: cwd_text scrubs {t!r}: {r!r}")
+        check(C in r and not map_data.cwd_left(r) and not re.search(r"\d{3}|@|\bat\b|\bdot\b", r),
+              f"IN2: cwd_text scrubs {ascii(t)}: {ascii(r)}")
     check(map_data.cwd_text("Call 715-555-0142 for hours.") == "Call (contact: see DNR list) for hours.",
           "IN2: cwd_text keeps the sentence around a scrubbed number")
+    for t in ("Nov 21-29 2026", "Nov 21-29 2026, 8am-4pm", "0800-1700 daily", "800-1700", "900-1600", "1100-1500",
+              "1300-1600 Sa", "Nov 21 2026 1100-1500", "Nov 21 2026 - Jan 5 2027", "Dec 1 - Jan 31, 2027", "24/7",
+              "11/21/2026-11/29/2026", "8:00am-4:30pm", "Mon-Fri 8-5, Sat 9-12"):
+        check(map_data.cwd_text(t) == t and not map_data.cwd_left(t),
+              f"IN2: cwd_text / cwd_left leave dates and times alone: {t!r} -> {map_data.cwd_text(t)!r}")
     check(len(map_data.cwd_text("word " * 200)) <= map_data.CWD_MAX_TEXT + 1, "IN2: long hours text is cut")
     ok = {"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "n": "A", "c": "B", "h": "8-5"}]}
     check(map_data.cwd_bad(ok) == "", "IN2: cwd_bad passes a clean list")
-    for why, s in (("7 digits", {"h": "call 7155550142"}), ("@", {"n": "a@b"}), ("extra field", {"phone": "x"}),
-                   ("address", {"addr": "1 Main"}), ("appt name", {"t": "a"}), ("bad type", {"t": "z"}),
+    for why, s in (("7 digits", {"h": "call 7155550142"}), ("@", {"n": "a@b"}), ("fullwidth @", {"h": "a\uff20b"}),
+                   ("[at]", {"h": "bob [at] x"}), ("at .. dot", {"h": "bob at x dot com"}),
+                   ("en dash phone", {"h": "715\u2013555\u20130142"}), ("split groups", {"h": "715 555 01 42"}),
+                   ("slashes", {"h": "715/555/0142"}), ("international", {"h": "+44 20 7946 0958"}),
+                   ("extra field", {"phone": "x"}), ("address", {"addr": "1 Main"}), ("appt name", {"t": "a", "x": -89.5}),
+                   ("appt exact point", {"t": "a", "n": None, "h": None, "x": -89.512}), ("bad type", {"t": "z"}),
                    ("outside", {"x": -70.0}), ("don no", {"don": 0}), ("empty text", {"c": ""})):
         bad = json.loads(json.dumps(ok))
         bad["s"][0].update(s)
+        bad["s"][0] = {k: v for k, v in bad["s"][0].items() if v is not None}
         check(map_data.cwd_bad(bad) != "", f"IN2: cwd_bad refuses a station with {why}")
-    check(map_data.cwd_bad(dict(ok, extra=1)) and map_data.cwd_bad(dict(ok, s=[])) and map_data.cwd_bad(dict(ok, asof="x")),
-          "IN2: cwd_bad refuses extra top-level keys, an empty list and a bad as-of date")
-    # Fail closed: a scrub miss fails the fresh list; the last good one is kept only while it's at most 7 days old.
-    def lay(fetch, live_e, day=today):
+    appt = {"v": 1, "asof": "2026-12-05", "s": [{"t": "a", "x": -89.51, "y": 44.5, "c": "B"}]}
+    check(map_data.cwd_bad(appt) == "" and map_data.cwd_bad(dict(ok, extra=1)) and map_data.cwd_bad(dict(ok, s=[]))
+          and map_data.cwd_bad(dict(ok, asof="x")),
+          "IN2: cwd_bad passes a rounded by-appointment point; refuses extra top-level keys, an empty list, a bad as-of date")
+    # Fail closed: a scrub miss is withheld (the guard is independent of the scrub); the last good list is kept only
+    # while it's at most 7 days old; the status word tells a source failure from an unexpected error; never raises.
+    def lay(fetch, live_e, day=today, total=None, live=None):
+        s_ = {}
         with contextlib.redirect_stdout(io.StringIO()):
-            return _CWD_LAYER(live=lambda: {"cwd": live_e} if live_e else None, fetch=fetch, today=day, env={})
+            r_ = _CWD_LAYER(live=live or (lambda: {"cwd": live_e} if live_e else None), fetch=fetch, today=day, env={},
+                            total=total, st=s_)
+        return r_, s_.get("status")
     boom = lambda: (_ for _ in ()).throw(OSError("down"))
+    bug = lambda: (_ for _ in ()).throw(KeyError("x"))
     old = lambda d: dict(ok, asof=d)
-    check(lay(boom, old("2026-11-28")) == old("2026-11-28") and lay(boom, old("2026-11-27")) is None
-          and lay(boom, old("2026-12-07")) is None and lay(boom, None) is None
-          and lay(boom, dict(old("2026-12-04"), s=[{"t": "k", "x": -89.5, "y": 44.5, "h": "5550142xx 1234567"}])) is None,
-          "IN2: a failed refresh keeps the last good list only while it's at most 7 days old (and passes the rules), else no layer")
-    leak = [{"properties": {"STATION_STATUS_CODE": "PUBLIC", "CWD_REG_TYPE_CODE": "CWD_TEST_ONLY",
-                            "STATION_TYPE_CODE": "SELF_SERVICE", "STATION_NAME": "Shop"}, "geometry": pt()}]
+    check(lay(boom, old("2026-11-28")) == (old("2026-11-28"), "kept") and lay(boom, old("2026-11-27")) == (None, "none-failed")
+          and lay(boom, old("2026-12-07"))[0] is None and lay(boom, None) == (None, "none-failed")
+          and lay(boom, dict(old("2026-12-04"), s=[{"t": "k", "x": -89.5, "y": 44.5, "h": "5550142xx 1234567"}]))[0] is None
+          and lay(bug, old("2026-12-04")) == (old("2026-12-04"), "kept-error") and lay(bug, None) == (None, "none-error"),
+          "IN2: a failed refresh keeps the last good list only while it's at most 7 days old (and passes the rules), else "
+          "no layer; source failures and unexpected errors get their own status words")
+    # (f) live() raising or holding a bad list: no layer, never an exception.
+    try:
+        r1 = lay(boom, None, live=lambda: (_ for _ in ()).throw(RuntimeError("x")))
+        r2 = lay(boom, None, live=lambda: {"cwd": {"v": 1, "asof": "2026-12-04", "s": [{"t": "k", "x": 0, "y": 0}]}})
+        r3 = lay(boom, None, live=lambda: "not a manifest")
+        check(r1 == r2 == r3 == (None, "none-failed"), f"IN2: a broken last good list gives no layer: {r1} {r2} {r3}")
+    except Exception as ex:
+        check(False, f"IN2: cwd_layer must never raise ({type(ex).__name__})")
+    leak = [{"properties": P(STATION_NAME="Shop", HOURS_DESC="call 715\u2013555\u20130142 or 715 555 01 42"), "geometry": pt()}]
     sv = map_data._CWD_DIGITS
     try:
         map_data._CWD_DIGITS = re.compile(r"(?!x)x")   # a scrub that misses everything
-        leak[0]["properties"]["HOURS_DESC"] = "call 7155550142"
-        got = lay(lambda: leak, old("2026-12-01"))
+        got = lay(lambda: leak, None)[0]
     finally:
         map_data._CWD_DIGITS = sv
-    check(got == old("2026-12-01"), "IN2: a 7+ digit run left after the scrub fails the fresh list (last good kept)")
-    check(lay(lambda: [], old("2026-12-04")) is None, "IN2: an empty DNR list (off season) publishes no layer")
-    for t in ("Nov 21-29 2026, 8am-4pm", "0800-1700 daily", "Dec 1 - Jan 31, 2027", "24/7"):
-        check(map_data.cwd_text(t) == t, f"IN2: cwd_text leaves dates and times alone: {t!r} -> {map_data.cwd_text(t)!r}")
-    # guard() and restore() apply the same rules to whatever is published.
-    g, r = inspect.getsource(map_data.guard), inspect.getsource(map_data.restore)
-    check('"cwd" in m and cwd_bad(m["cwd"])' in g and "cwd_once(lambda: m)" in r and "cwd_once(" in inspect.getsource(map_data.finish)
-          and 'manifest["cwd"] = cwd' in inspect.getsource(map_data.finish),
-          "IN2: finish() publishes the list in the manifest, guard() refuses one the rules don't pass, a whole restore "
-          "keeps the deployed one only while fresh")
+    check(got and got["s"][0].get("h") == map_data.CWD_WITHHELD and not re.search(r"\d", json.dumps(got["s"][0].get("h"))),
+          f"IN2: with the scrub off, the guard still withholds hours holding a phone number: {got}")
+    check(lay(lambda: [], old("2026-12-04"), total=lambda: 0) == (None, "none-offseason")
+          and lay(lambda: [], old("2026-12-04"), total=lambda: 12) == (old("2026-12-04"), "kept")
+          and lay(lambda: [], None, total=lambda: 12) == (None, "none-failed"),
+          "IN2: an empty PUBLIC list is off season (no layer) only when the DNR layer is empty; otherwise a failure")
+    # (c) behavioural: guard() on a manifest with a clean / a leaking list.
+    def man_dir(cwd):
+        d = Path(_tf.mkdtemp())
+        m = {"version": 2, "built": "x", "base": None, "overlays": None, "own": None, "low": None, "counties": [], "files": {}}
+        if cwd is not None:
+            m["cwd"] = cwd
+        (d / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+        return d
+    leaky = {"v": 1, "asof": "2026-12-05", "s": [{"t": "k", "x": -89.5, "y": 44.5, "h": "7155550142"}]}
+    try:
+        map_data.guard(man_dir(ok), False)
+        g_ok = True
+    except map_data.Fail:
+        g_ok = False
+    try:
+        map_data.guard(man_dir(leaky), False)
+        g_bad = False
+    except map_data.Fail as ex:
+        g_bad = "CWD" in str(ex) and "715" not in str(ex)
+    check(g_ok and g_bad, "IN2: guard() passes a clean CWD list and refuses one with a phone number (without quoting it)")
+    # (e) the S3 side: check_local() runs the same guard; scrub_manifest() keeps a fresh list, drops a stale one.
+    import mapdata_s3
+    try:
+        mapdata_s3.check_local(man_dir(ok), False)
+        s3_ok = True
+    except Exception:
+        s3_ok = False
+    try:
+        mapdata_s3.check_local(man_dir(leaky), False)
+        s3_bad = False
+    except mapdata_s3.Fail:
+        s3_bad = True
+    td = map_data.cwd_today
+    try:
+        map_data.cwd_today = lambda: today
+        keep_m = mapdata_s3.scrub_manifest({"counties": [], "files": {}, "cwd": old("2026-12-01")})[0]
+        drop_m = mapdata_s3.scrub_manifest({"counties": [], "files": {}, "cwd": old("2026-11-20")})[0]
+        bad_m = mapdata_s3.scrub_manifest({"counties": [], "files": {}, "cwd": leaky})[0]
+    finally:
+        map_data.cwd_today = td
+    check(s3_ok and s3_bad and keep_m.get("cwd") == old("2026-12-01") and "cwd" not in drop_m and "cwd" not in bad_m,
+          "IN2: the S3 publish checks the CWD list (check_local -> guard); the names-off scrub drops a stale or refused list")
+    # (c) restore(): a fresh DNR read fails; the deployed list stays at 3 days old, goes at 8 (today controlled).
+    site = _fake_site()
+    lm = json.loads(site["L/manifest.json"])
+    saved_s = (map_data.cwd_once, map_data.get, map_data.cwd_today, os.environ.pop("GITHUB_OUTPUT", None))
+    res = {}
+    try:
+        map_data.cwd_once = _CWD_ONCE
+        map_data.get = lambda u, *a_, **k_: (_ for _ in ()).throw(OSError("no network in checks"))
+        map_data.cwd_today = lambda: today
+        for age, asof in (("3", "2026-12-02"), ("8", "2026-11-27")):
+            map_data._CWD_RUN.clear()
+            s2 = dict(site)
+            s2["L/manifest.json"] = json.dumps(dict(lm, cwd=old(asof))).encode()
+            d = Path(_tf.mkdtemp()) / "data"
+            with contextlib.redirect_stdout(io.StringIO()):
+                map_data.restore("L/", d, "", fetch=lambda u, s2=s2: (s2[u], {}))
+            res[age] = json.loads((d / "manifest.json").read_text(encoding="utf-8")).get("cwd")
+    finally:
+        map_data.cwd_once, map_data.get, map_data.cwd_today = saved_s[:3]
+        if saved_s[3] is not None:
+            os.environ["GITHUB_OUTPUT"] = saved_s[3]
+        map_data._CWD_RUN.clear()
+    check(res.get("3") == old("2026-12-02") and res.get("8") is None,
+          f"IN2: a whole restore keeps the deployed CWD list while it's at most 7 days old and drops an older one: {res}")
+    # (c) finish() writes the run's list into the manifest (through cwd_once).
+    saved_f = (map_data.cwd_once, map_data.cwd_layer)
+    try:
+        map_data.cwd_once, map_data.cwd_layer = _CWD_ONCE, (lambda **k: dict(ok))
+        map_data._CWD_RUN.clear()
+        fb = _fake_build(_s([]), False, _fake_site())
+    finally:
+        map_data.cwd_once, map_data.cwd_layer = saved_f
+        map_data._CWD_RUN.clear()
+    check(fb[2].get("cwd") == ok and "cwd_status=" in fb[0], f"IN2: finish() writes the CWD list and cwd_status: {fb[0]} {fb[2].get('cwd')}")
+    # The workflows: CWD_HIDE only as a secret into the assemble step; cwd_status reaches map-alert.
+    mj_a = mj["assemble"]
+    check("CWD_HIDE: ${{ secrets.CWD_HIDE }}" in mj_a and "vars.CWD_HIDE" not in map_yml + pages_yml
+          and "cwd_status: ${{ steps.map.outputs.cwd_status }}" in mj_a and "CWD_HIDE" not in mj["county"]
+          and "CWD: ${{ needs.map.outputs.cwd_status }}" in pj["map-alert"] and "none-failed)" in pj["map-alert"],
+          "IN2: CWD_HIDE only as a secret in the assemble step; cwd_status goes to map-alert, which reports none-failed / errors")
     # The page: wording, links, the 7-day limit, no 'official' / 'open now', nearest worked out on the device.
     end = "CWD sampling info</a></p>`}"
     a, b = mp_src.index("const CWD_DAYS=7"), mp_src.index(end)
@@ -10928,11 +11051,15 @@ def check_in2():
           and '<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a>' in blk
           and '<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a>' in blk
           and not re.search(r"official|open now|fetch\(|countEv|sendBeacon|XMLHttpRequest", blk, re.I)
-          and "Contact details are on the DNR’s station list." in blk and "CWD=cwdOf(MAN)" in mp_src,
-          "IN2: the CWD card's as-of line and DNR links, no 'official' / 'open now', nothing sent from the CWD code")
+          and "Contact details are on the DNR’s station list." in blk and "CWD=cwdOf(MAN)" in mp_src
+          and "LAYERS.filter(l=>l.key!=='cwd'||CWD)" in mp_src,
+          "IN2: the CWD card's as-of line and DNR links, no 'official' / 'open now', nothing sent from the CWD code; "
+          "the toggle only with a list")
     if not node:
         return
-    js = ("const off=new Set();let map=null,MAN=null;const esc=s=>String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'})[c]);\n"
+    js = ("const off=new Set();let map=null,MAN=null,toggles=0;const drawToggles=()=>{toggles++};const ev={};"
+          "const document={hidden:false,addEventListener:(k,f)=>{ev[k]=f}},window={addEventListener:(k,f)=>{ev[k]=f}};"
+          "const esc=s=>String(s).replace(/[&<>\"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','\"':'&quot;'})[c]);\n"
           "const card=(t,l)=>`<div class=\"lc\"><p><b>${t}</b></p>${l.filter(Boolean).map(x=>`<p class=\"sub\">${x}</p>`).join('')}</div>`;\n"
           + blk + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -10946,13 +11073,19 @@ const h=cwdHtml(44.6,-89.5);
 t('nearest sampling + disposal',h.includes('Nearest CWD sampling station')&&h.includes('Nearest deer carcass disposal')&&h.includes('data-cwd="0"')&&h.includes('data-cwd="2"'));
 t('escaped',!h.includes('<b>Kiosk</b>')&&h.includes('&lt;b&gt;Kiosk&lt;/b&gt;, Town'));
 t('distance and direction',/about 6\.9 mi south/.test(h));
-t('appt label',cwdLabel(CWD.s[1])==='by appointment, Appt'&&!cwdCard(CWD.s[1]).includes('Leak')&&cwdCard(CWD.s[1]).includes('Contact details'));
+t('appt label: near the city, approximate',cwdLabel(CWD.s[1])==='by appointment, near Appt'&&!cwdCard(CWD.s[1]).includes('Leak')
+  &&cwdCard(CWD.s[1]).includes('Near Appt (location approximate)')&&cwdCard(CWD.s[1]).includes('Contact details'));
 t('kiosk card',cwdCard(CWD.s[0]).includes('CWD sampling: self-service kiosk')&&cwdCard(CWD.s[0]).includes('Hours: 8-5'));
-off.add('cwd');t('off: nothing',cwdHtml(44.6,-89.5)==='');off.delete('cwd');MAN={cwd:{v:1,asof:iso(9),s:S}};t('stale in an open tab: nothing',cwdHtml(44.6,-89.5)===''&&CWD===null);
+off.add('cwd');t('off: nothing',cwdHtml(44.6,-89.5)==='');off.delete('cwd');
+// (d) a list that expires in an open tab: layer and source removed and the toggles redrawn (from focus / tab back).
+const gone=[];map={project:()=>({x:0,y:0}),getLayer:id=>id==='cwd-pt',removeLayer:id=>gone.push('L:'+id),getSource:id=>id==='cwd',removeSource:id=>gone.push('S:'+id)};
+const tg=toggles;ev.focus();t('fresh: focus keeps it',CWD&&!gone.length&&toggles===tg);
+MAN={cwd:{v:1,asof:iso(9),s:S}};ev.visibilitychange();
+t('stale: layer + source removed, toggles redrawn',CWD===null&&gone.join()==='L:cwd-pt,S:cwd'&&toggles===tg+1);
+t('stale: the panel shows nothing',cwdHtml(44.6,-89.5)==='');
 console.log(JSON.stringify(r));""")
     (rc, so, se), = node_many(node, [js])
     check(rc == 0 and so == "[]", f"IN2: map page CWD tests failed: {so[:500]} {se[:300]}")
-
 
 timed(check_in2)
 
