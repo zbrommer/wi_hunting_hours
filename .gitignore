@@ -13,6 +13,8 @@ Thumbs.db
 store/
 # Map data (owner names, parcel index) is built in CI only (map-data.yml): never commit it
 dist/map/data/
+# Map layers (imagery, terrain) are built in CI only (layers.yml) and published to S3: never commit them
+dist/map/layers/
 IDEAS.md
 .claude/settings.local.json
 # Agent git worktrees (parallel pilots): never commit
