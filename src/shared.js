@@ -31,7 +31,7 @@ const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i
 // counted again and again. Events sent before count.js loads wait in wiGcQ.
 const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'area-pick':1e4,'zone-pick':1e4,
   'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
-  'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,
+  'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,'here-row':1e4,'map-link-row':1e4,
   'map-open':0,'map-locate':1e4,'map-crosshair':1e4,'map-zoomhint':1e4,'map-picker':1e4,'map-night':1e4,'map-save':1e4,'map-save-area':1e4,
   'map-unsave':1e4,'cwd-card':3e4,'cwd-show':1e4,'name-removal-click':0};
 const EV_FAM=[[/^map-layer-[a-z]+$/,3e3],[/^map-check-[a-z-]+$/,3e4],[/^map-county-\d{3}$/,0],[/^help-[a-zA-Z]+$/,1e4]];

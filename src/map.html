@@ -1262,6 +1262,10 @@ async function start(){
   for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
   RANGE=await probeRange();
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
+  // IN6 / W1: a link from the hours page (map/#lat,lon[,zoom]) opens there instead of the last view (hashView); the
+  // fragment is then cleared from the address bar. Like the saved view, its county is never counted (below).
+  // Read once per page (HASHV), so Retry after a failed first load still opens there.
+  {if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
   // AN2: the opening view's county is never counted on this load (the saved view can be where My location left the map).
   if(view){const n=countyAt(view[1],view[0]),c=n&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
   // QA AN2 (2026-12-06): with no saved view the map opens on the first county's outline; that county (and the county at
@@ -1297,6 +1301,13 @@ async function start(){
 // and settles at zoom 10+ on a county with land data (not the opening view, which can be where "My location" left it, and
 // never the county of "My location"). The path holds only that county's 3-digit FIPS code from the manifest's county list.
 const CSEEN=new Set();
+let HASHV;
+// #lat,lon[,zoom] (lat 42.4-47.4, lon -93 to -86.7, zoom 7.5-17, default 13) inside Wisconsin (outline or a county),
+// as [lon, lat, zoom]; anything else is ignored (null).
+function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})?)(?:,(\d{1,2}(?:\.\d{1,2})?))?$/.exec(location.hash||'');if(!m)return null;
+  const lat=+m[1],lng=+m[2],z=m[3]===undefined?13:+m[3];
+  if(!(lat>=42.4&&lat<=47.4&&lng>=-93&&lng<=-86.7&&z>=7.5&&z<=17)||!(inLand(lat,-lng)||countyAt(lat,lng)))return null;
+  return [lng,lat,z]}
 function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
   c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;
   CSEEN.add(c.fips);countEv('map-county-'+c.fips,'Map county '+c.fips)}

@@ -373,7 +373,7 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       and not re.search(r"#[0-9a-f]{3,6}(?![\w-])", html.split(".mapbox{")[1].split(".zlvl{")[0]),
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
-check("function setOpen(o){if(!o)mapReset();" in html and "spotPt=[lat,lon];probe=null;mapReset();" in html
+check("function setOpen(o){if(!o)mapReset();" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when the panel closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
@@ -1387,7 +1387,7 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="webonly maplink" href="map/">Open land map</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
+check('<a class="webonly maplink" id="maplink" href="map/">Open land map</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
       "home page: the land map link sits under the mini map and is website only (.webonly) until the iOS build ships it")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
@@ -1403,7 +1403,8 @@ check("The land map" in _pv and "our own domain" in _pv and "opening the land ma
 def check_an2():
     AN_EVENTS = {
         "app-store-click": "tapping the App Store link", "town-search": "searching for a town (not what you typed or which town)",
-        "use-location": "tapping “Use my location” (not where you are)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
+        "use-location": "tapping “Use my location” (not where you are)", "here-row": "tapping “Here” on the Your spot row (not where you are)",
+        "map-link-row": "tapping the land map link on the Your spot row (not where it opens)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
         "mode-bird": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
         "mode-big": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
         "spot-open": "opening the spot panel or the alerts panel", "alerts-open": "opening the spot panel or the alerts panel",
@@ -11485,6 +11486,58 @@ console.log(JSON.stringify(r));""")
     check(rc == 0 and so == "[]", f"IN2: map page CWD tests failed: {so[:500]} {se[:300]}")
 
 timed(check_in2)
+
+
+# W1 + W2 + W5 + IN6 (UX spec 2026-12-05 "Here and map link"): the Here / land map strip on the Your spot row, one locate
+# for both location buttons (60 s fix reuse), the zone-line warning at max(4.7 km, GPS accuracy), landHref() and the
+# land map's #lat,lon[,zoom] reader (validated, inside Wisconsin, its county never counted).
+def check_w1w2():
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    check('<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here">' in tp
+          and '<a class="webonly land" id="landrow" href="map/">' in tp and '<p class="herenote" id="herenote" role="status"></p>' in tp
+          and "function stripShow(){$('spotacts').hidden=first||!$('settings').hidden}" in tp
+          and "$('loc').addEventListener('click',()=>locate('panel'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
+          and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
+          and "acc?zd*78.8<Math.max(4.7,acc/1000)" in tp and "if(near){setOpen(true);" in tp
+          and "$('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));" in tp
+          and "countEv('here-row','Here row')" in tp,
+          "W2/W1/W5: the Here / land map strip (returning visitors, panel closed), one locate() with a 60 s fix, the panel "
+          "opening only near a line, the zone-line warning at max(4.7 km, accuracy), and the here-row / map-link-row counts")
+    _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
+    _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
+    check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;" in _st and "\nlet HASHV;\n" in mp_src
+          and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
+          and "function picked(){locate.tok=(locate.tok||0)+1;" in tp and "if(o){hereNote('');locate.tok=(locate.tok||0)+1}" in tp
+          and "if(!stale())got(fix)" in tp and "if(stale())return;" in tp,
+          "IN6: map.html reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
+          "counted; W2: a late fix is dropped after a hand pick or opening the panel")
+    _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
+    check(bool(_lh), "W1: landHref() not found")
+    if not node or not _wh or not _lh:
+        return
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:''};
+const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'';""" + _wh.group(0) + r"""
+const H=h=>{location.hash=h;return JSON.stringify(hashView())};
+t('lat,lon,zoom',H('#44.5,-89.5,14')==='[-89.5,44.5,14]');t('default zoom 13',H('#44.5,-89.5')==='[-89.5,44.5,13]');
+t('outside WI',H('#41.9,-89.5')==='null'&&H('#44.5,-95,14')==='null'&&H('#44.5,-86.9,14')==='null');
+t('zoom range',H('#44.5,-89.5,3')==='null'&&H('#44.5,-89.5,18')==='null');t('junk',H('#abc')==='null'&&H('')==='null'&&H('#44.5,-89.5,14,1')==='null');
+t('east-positive lon',H('#44.5,89.5,14')==='null');
+const ZONES=[{z:'A'},{z:'B'},{z:'C'},{z:'D'},{z:'E'},{z:'F'}],zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F',
+  NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846],['Wausau','Marathon',44.9591,89.6301]];
+let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + _lh.group(0) + r"""
+t('none',JSON.stringify(landHref())==='["map/","Open land map"]');
+place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4846,12","Land map at Hayward"]');
+place='Near Hayward';t('near town',landHref()[1]==='Land map at Hayward');
+spotPt=[46.1,91.5];t('town spot not exact',landHref()[1]==='Land map at Hayward');
+spotExact=true;t('session spot z14',JSON.stringify(landHref())==='["map/#46.1000,-91.5000,14","Land map here"]');
+spotPt=null;place='Somewhere';t('unknown place',landHref()[0]==='map/');
+place='44.5000, -89.5000';t('saved coordinates',JSON.stringify(landHref())==='["map/#44.5000,-89.5000,14","Land map here"]');
+console.log(JSON.stringify(r));""")
+    (rc, so, se), = node_many(node, [js])
+    check(rc == 0 and so == "[]", f"W1/IN6: landHref / hashView tests failed: {so[:400]} {se[:300]}")
+
+
+timed(check_w1w2)
 
 
 _tot = time.perf_counter() - T_START
