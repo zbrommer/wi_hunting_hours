@@ -1,0 +1,318 @@
+{
+ "_doc": "Pinned sources for the Topo layer's elevation (card LY3; docs/layers.md, DEM build). USGS 3DEP 1/3 arc-second 1-degree GeoTIFFs (public domain): the newest dated copy of every cell the statewide build rectangle touches, from the public bucket listing (base + <id>/USGS_13_<id>_<date>.tif; size and ETag are checked on download). absent: cells with no USGS tile (filled with recipe.fill_m). recipe must equal RECIPE in tools/layers_dem.py. DEM_SET in .github/workflows/layers.yml must equal python3 tools/layers_dem.py --set (check.py). Refresh: python3 tools/layers_dem.py --pin data/layers-dem.json, then bump DEM_SET.",
+ "base": "https://prd-tnm.s3.amazonaws.com/StagedProducts/Elevation/13/TIFF/historical/",
+ "recipe": {
+  "v": 1,
+  "encoding": "terrarium",
+  "format": "webp-lossless",
+  "tile": 512,
+  "min": 5,
+  "max": 12,
+  "pack_min": 8,
+  "quantum_m": {
+   "5-10": 1.0,
+   "11-12": 0.25
+  },
+  "fill_m": {
+   "michigan": 176.0,
+   "superior": 183.0,
+   "split_lat": 46.3
+  },
+  "resampling": {
+   "12": "bilinear",
+   "5-11": "average"
+  },
+  "margin_z12_tiles": 1
+ },
+ "tiles": [
+  {
+   "id": "n43w087",
+   "date": "20190308",
+   "size": 144532529,
+   "etag": "abb1ae38459403a7e2b443a7cd26a565"
+  },
+  {
+   "id": "n43w088",
+   "date": "20241107",
+   "size": 99371138,
+   "etag": "3cf5a57c13f6f77c4069e39ea13e099e"
+  },
+  {
+   "id": "n43w089",
+   "date": "20260902",
+   "size": 429111640,
+   "etag": "98daebfe25baaea00635647447f39eb1-82"
+  },
+  {
+   "id": "n43w090",
+   "date": "20260210",
+   "size": 450070666,
+   "etag": "15febc4543baba8d13c44d73ee47df34-86"
+  },
+  {
+   "id": "n43w091",
+   "date": "20240625",
+   "size": 467356047,
+   "etag": "d46b341c10c5f3fc1ea832c3800b8f36-90"
+  },
+  {
+   "id": "n43w092",
+   "date": "20240125",
+   "size": 443968279,
+   "etag": "289abbef19a95094034044caf8664aeb-85"
+  },
+  {
+   "id": "n43w093",
+   "date": "20221218",
+   "size": 418615472,
+   "etag": "0f1c3645a75bb832b4cbe6d10a7f619a-80"
+  },
+  {
+   "id": "n43w094",
+   "date": "20221218",
+   "size": 415821732,
+   "etag": "4481faad9fd1afe0adc6109986e46afd-80"
+  },
+  {
+   "id": "n44w087",
+   "date": "20190308",
+   "size": 195636382,
+   "etag": "82401f23b1473a2bf8bf5dd225f03644"
+  },
+  {
+   "id": "n44w088",
+   "date": "20240604",
+   "size": 94147255,
+   "etag": "33bcfd8fe0d52e62c10e88bf766d917d"
+  },
+  {
+   "id": "n44w089",
+   "date": "20260210",
+   "size": 417700725,
+   "etag": "972c82822c82cd972b7e00365ab15955-80"
+  },
+  {
+   "id": "n44w090",
+   "date": "20260210",
+   "size": 431754618,
+   "etag": "49ae47d6ac268a1ab4ea0b7fa4223007-83"
+  },
+  {
+   "id": "n44w091",
+   "date": "20260210",
+   "size": 471778381,
+   "etag": "ce2016161eea900c8cc3c9513f97cbf8-90"
+  },
+  {
+   "id": "n44w092",
+   "date": "20260210",
+   "size": 461068272,
+   "etag": "4aaecc57cc1ae3cb5bffce22a840a443-88"
+  },
+  {
+   "id": "n44w093",
+   "date": "20240118",
+   "size": 416364661,
+   "etag": "cf2dc93cba3fa2de30555c3463ee752e-80"
+  },
+  {
+   "id": "n44w094",
+   "date": "20260120",
+   "size": 407127383,
+   "etag": "626bcb3759dab32bd2e78ed068bb6e9b-78"
+  },
+  {
+   "id": "n45w087",
+   "date": "20191025",
+   "size": 117011354,
+   "etag": "35df5581c55d2635b610151c3b3670f4"
+  },
+  {
+   "id": "n45w088",
+   "date": "20240604",
+   "size": 198360190,
+   "etag": "38697ff464035db5d371e5b92da2d500"
+  },
+  {
+   "id": "n45w089",
+   "date": "20260210",
+   "size": 414288028,
+   "etag": "3b7614acf87211209863a92d697b9006-80"
+  },
+  {
+   "id": "n45w090",
+   "date": "20260210",
+   "size": 412755586,
+   "etag": "007d66c01e169707f271f7997ebed535-79"
+  },
+  {
+   "id": "n45w091",
+   "date": "20260210",
+   "size": 414996106,
+   "etag": "38028663340762818c3ea1c54343b8ba-80"
+  },
+  {
+   "id": "n45w092",
+   "date": "20260210",
+   "size": 456360430,
+   "etag": "eefc28e4e404e434772a3e19bfed1877-88"
+  },
+  {
+   "id": "n45w093",
+   "date": "20240806",
+   "size": 444601603,
+   "etag": "02b71417a9f9c12684b8243601785422-85"
+  },
+  {
+   "id": "n45w094",
+   "date": "20260120",
+   "size": 421404325,
+   "etag": "3d0628e3e3d7e1796f914ad2921c5e97-81"
+  },
+  {
+   "id": "n46w087",
+   "date": "20240205",
+   "size": 89750525,
+   "etag": "d33620bdbc058eee976dc9e45c987c78"
+  },
+  {
+   "id": "n46w088",
+   "date": "20240205",
+   "size": 335429009,
+   "etag": "1553ae84851bc8dd4fcd3c7fa552d497-64"
+  },
+  {
+   "id": "n46w089",
+   "date": "20240625",
+   "size": 438667318,
+   "etag": "f6ab3d17ad2666bd0ba5fe359aaa3662-84"
+  },
+  {
+   "id": "n46w090",
+   "date": "20240625",
+   "size": 409609249,
+   "etag": "f0d54d4e7f597f5fee536221025cb84c-79"
+  },
+  {
+   "id": "n46w091",
+   "date": "20260210",
+   "size": 416051070,
+   "etag": "51bca5293e5b08d09f93c7236f327040-80"
+  },
+  {
+   "id": "n46w092",
+   "date": "20240125",
+   "size": 427238554,
+   "etag": "ef83158bc864d0ced4484ec3f3ea79e9-82"
+  },
+  {
+   "id": "n46w093",
+   "date": "20240806",
+   "size": 423825083,
+   "etag": "d56f52bbf42fd907671b058b89a7b647-81"
+  },
+  {
+   "id": "n46w094",
+   "date": "20240806",
+   "size": 409807751,
+   "etag": "b299c645e037b483ddbf2310c23ad79f-79"
+  },
+  {
+   "id": "n47w087",
+   "date": "20240205",
+   "size": 240602016,
+   "etag": "299e535395243a592425ad88f546b351-46"
+  },
+  {
+   "id": "n47w088",
+   "date": "20240205",
+   "size": 305296116,
+   "etag": "16b790d26de0809a33e02410936ba9d1-59"
+  },
+  {
+   "id": "n47w089",
+   "date": "20240625",
+   "size": 421290615,
+   "etag": "a6634fbb0e150e55879a8ce45972ae87-81"
+  },
+  {
+   "id": "n47w090",
+   "date": "20240625",
+   "size": 488109050,
+   "etag": "90e4b802debf1fec76ef7a32edef5812-94"
+  },
+  {
+   "id": "n47w091",
+   "date": "20240625",
+   "size": 303326139,
+   "etag": "a4803b3122332e285968bfc0ffc617d4-58"
+  },
+  {
+   "id": "n47w092",
+   "date": "20240625",
+   "size": 351176425,
+   "etag": "f2b2078b2c40ddcd4f033a3ae1f29ee9-67"
+  },
+  {
+   "id": "n47w093",
+   "date": "20240625",
+   "size": 414485664,
+   "etag": "814cd5f5b5437733ccf598fc48e8c607-80"
+  },
+  {
+   "id": "n47w094",
+   "date": "20240806",
+   "size": 368091347,
+   "etag": "3a0f3bdd30c2a761dbd5e270d14b6a12-71"
+  },
+  {
+   "id": "n48w087",
+   "date": "20130911",
+   "size": 8821205,
+   "etag": "ea40ee01fc0c35205520019835720407"
+  },
+  {
+   "id": "n48w088",
+   "date": "20240205",
+   "size": 16179406,
+   "etag": "9766b22032d6b606fbf010d62f9c4b17"
+  },
+  {
+   "id": "n48w089",
+   "date": "20240205",
+   "size": 105413563,
+   "etag": "b7a46e4899a2e56d13ce87c17593cfe6"
+  },
+  {
+   "id": "n48w090",
+   "date": "20240205",
+   "size": 35040386,
+   "etag": "69e73a2455d4d9c33956f71235e76bf8"
+  },
+  {
+   "id": "n48w091",
+   "date": "20240625",
+   "size": 139506671,
+   "etag": "e0cab33f7f53bcc2972c98efc558c1f0"
+  },
+  {
+   "id": "n48w092",
+   "date": "20230326",
+   "size": 344269291,
+   "etag": "6938a86a4300bf8d7ddf67abdd1438dd-66"
+  },
+  {
+   "id": "n48w093",
+   "date": "20230326",
+   "size": 390830734,
+   "etag": "e18d59bccd20357a2aed08ff732fd570-75"
+  },
+  {
+   "id": "n48w094",
+   "date": "20240329",
+   "size": 392083618,
+   "etag": "a44aa2b9feb05b9d0a5d21ee7b2dbfe6-75"
+  }
+ ],
+ "absent": []
+}
