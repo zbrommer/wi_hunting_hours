@@ -35,7 +35,7 @@ Write it in the QA report with coordinates only.
 
 ## Gate 4: names (privacy-compliance + Engineering)
 1. privacy-compliance: the county's redaction words are handled; the disclosure and removal wording still hold; the removals service parses this county name (wi-hours-removals guard and county list).
-2. Names dry run **on main**, after Gate 2: `gh workflow run pages.yml -f names_dry_run=true`, then `gh run watch <id> --exit-status`. It covers every county in `build`, whether or not it's in `names`. The removal list can only be read from main (the OIDC role trusts `refs/heads/main` only), so a branch run fails closed. Each county's line must say pass, and the job prints `names_dry_run=pass`. Record counts only: names, Private IDs, duplicates, bytes.
+2. Names dry run **on main**, after Gate 2: `gh workflow run pages.yml -f names_dry_run=true`, then `gh run watch <id> --exit-status`. It covers every county in `build`, whether or not it's in `names`. The removal list can only be read from main (the OIDC role trusts `refs/heads/main` only), so a branch run fails closed. Each county's line must say pass, and the job prints `names_dry_run=pass`. Record only what the log prints: each county's pass/fail word and the totals for list entries, pending decoy sets and duplicate IDs. Named, Private and byte totals are not printed on purpose (S92: they could reveal a county's removal count); never ask for them back.
 3. Add the FIPS code to `names`, PR, merge. On the live build, check: `names file: published`, the county's `own` file present, labels at z13+.
 4. QA: one named private parcel shows a name plus "Request name removal"; one redacted parcel reads "Private" with the link; a public-class parcel shows the public owner.
 
