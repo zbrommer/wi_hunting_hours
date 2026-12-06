@@ -34,7 +34,7 @@ A failed invalidation after the index changed stops red and says the change is a
 old index until it expires; re-run to invalidate).
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
 """
-import argparse, base64, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, zlib
+import argparse, base64, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, traceback, zlib
 from pathlib import Path
 
 PREFIX = "site/map/layers/"   # served as /map/layers/ (CloudFront OriginPath /site)
@@ -331,9 +331,11 @@ def build(kind, area, out, env=os.environ, now=None, dem=None):
             dem = layers_dem.build
         try:
             entry, files = dem(area, out, env)
-        except Exception as e:   # layers_dem.Fail (or anything else): one line (public data only, so the text is kept)
-            raise Fail(str(e) if type(e).__name__ == "Fail"
-                       else f"dem build failed ({type(e).__name__}: {str(e)[:300]})") from None
+        except Exception as e:   # layers_dem.Fail: its one line. Anything else is a bug: the traceback goes to the log
+            if type(e).__name__ == "Fail":   # (public elevation data and paths only), then one ::error:: line
+                raise Fail(str(e)) from None
+            traceback.print_exc()
+            raise Fail(f"dem build failed ({type(e).__name__}: {str(e)[:300]}); traceback above") from None
         entry = {**entry, "area": area, "stub": False}
         check_entry(kind, entry)
         layer = {"v": 1, "kind": kind, "area": area, "stub": False,

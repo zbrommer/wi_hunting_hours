@@ -10916,7 +10916,10 @@ def check_ly3():
     nested hole-free rectangles, every county pack inside the statewide rectangle, every source cell pinned or known
     absent, Terrarium quantizing, the PMTiles writer (leaf directories, dedupe, run lengths, gzip metadata that
     layers_s3.pmtiles_info reads), holes found, the real-build path in layers_s3 (a fake dem build -> a valid layer.json
-    that check_local accepts, packs and all), refusals (area, recipe, image, set)."""
+    that check_local accepts, packs and all), refusals (area, recipe, image, set). PR 109 review: our own archive walk
+    (entries inside the tile data; go-pmtiles verify's "Invalid" output fails even at exit 0), the fill / range report
+    (lake fill only where 3DEP is no-data; 50-800 m), the VRT source count, GDAL warning lines, download HTTP errors,
+    make_pin's listing guards and lake-only absent cells."""
     import contextlib as _cl, io as _io, struct
     import layers_dem as LD, layers_s3 as L, map_data as _md
     ly = (ROOT / ".github" / "workflows" / "layers.yml").read_text(encoding="utf-8")
@@ -11004,6 +11007,108 @@ def check_ly3():
         LD.tile_path(tdir, 12, 3, 3).unlink()
         check(LD.holes(tdir, rects) == [(12, 3, 3)], "LY3: a missing tile inside the rectangle is found (no holes)")
 
+        # PR 109 review: our own archive walk (go-pmtiles 1.31.2 verify can print "Invalid" and exit 0)
+        ok_n = LD.verify_archive(td / "a.pmtiles")
+        dlen = struct.unpack("<Q", raw[64:72])[0]   # header: tile data length
+        bad_arc = bytearray(raw[:len(raw) - (dlen - dlen // 2)])   # the tile data cut in half, header to match
+        struct.pack_into("<Q", bad_arc, 64, dlen // 2)
+        (td / "bad.pmtiles").write_bytes(bytes(bad_arc))
+        try:
+            LD.verify_archive(td / "bad.pmtiles")
+            walk_bad = False
+        except LD.Fail as e:
+            walk_bad = "outside the tile data" in str(e)
+
+        class _R:
+            def __init__(self, rc, out="", err=""):
+                self.returncode, self.stdout, self.stderr = rc, out, err
+        _real_run = LD.subprocess.run
+        verdicts = []
+        for rc, out in ((0, "Completed verify"), (0, "Invalid: entry 3 outside of tile data section"), (1, "boom")):
+            LD.subprocess.run = lambda *a, _rc=rc, _out=out, **k: _R(_rc, err=_out)
+            try:
+                LD.pmtiles_cli_verify("pmtiles", td / "a.pmtiles")
+                verdicts.append("ok")
+            except LD.Fail:
+                verdicts.append("fail")
+            finally:
+                LD.subprocess.run = _real_run
+        check(ok_n == len(tiles) and walk_bad and verdicts == ["ok", "fail", "fail"],
+              "LY3 review: verify_archive walks every directory and stops on an entry past the tile data; "
+              "pmtiles verify output with 'Invalid' fails even when it exits 0")
+
+        # HIGH 1 / M4: the tile job's fill + range report, and check_fill's verdicts
+        tp = LD.plan("test", cos, pin)
+
+        def rep(gap_tiles=(), oor=0, drop=None):
+            zs = {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 999, "fill_gap": 0, "oor": 0}
+                  for z, r in tp["rects"].items() if z != drop}
+            zs["12"]["oor"] = oor
+            return LD.STATS + json.dumps({"zooms": zs, "gap_tiles": [list(g) for g in gap_tiles]})
+        x0, y0 = tp["packs"]["091"][:2]
+        outside = (tp["rect12"][0] - 1, tp["rect12"][1])   # a z12 tile outside every county box
+        verdict = []
+        for out in (rep(), rep([(x0, y0, 300)]), rep([(outside[0], outside[1], 100000)]),
+                    rep([(x0, y0, LD.FILL_GAP_MAX_PX + 1)]), rep(oor=1), rep(drop=7), "no stats", rep() + "\n" + rep()):
+            try:
+                LD.check_fill(LD.parse_stats("12 tiles\n" + out), tp)
+                verdict.append("ok")
+            except LD.Fail:
+                verdict.append("fail")
+        check(outside not in set(LD.tiles_in(tp["packs"]["091"]))
+              and verdict == ["ok", "ok", "ok", "fail", "fail", "fail", "fail", "fail"]
+              and "fill (no-data" in LD.stats_line(LD.parse_stats(rep())),
+              "LY3 review HIGH 1 / M4: source no-data fill is allowed; fill with no source in the county boxes over "
+              "FILL_GAP_MAX_PX, any elevation outside 50-800 m, a missing zoom or an unreadable report stops the build")
+        check(LD.px_rect(LD.rect_merc((10, 20, 11, 21), 12), LD.rect_merc((10, 20, 13, 23), 12)) == [0, 0, 1024, 1024]
+              and LD.vrt_sources('<VRTDataset><ComplexSource>a</ComplexSource><SimpleSource>b</SimpleSource>'
+                                 '</VRTDataset>') == 2
+              and LD.gdal_noise("ok\nWarning 1: x\nERROR 4: y\nWarnings fine") == ["Warning 1: x", "ERROR 4: y"]
+              and '"-srcnodata", str(SRC_NODATA)' in src and "vrt_sources(" in src and "check_fill(stats, p)" in src,
+              "LY3 review M2-M4: piece pixel boxes, the VRT source count, GDAL warning lines; the first warp names "
+              "3DEP's no-data, the build counts the mosaic's sources and checks the fill report")
+
+        # M6: download errors
+        class _Resp:
+            def __init__(self, body, etag, size):
+                self.headers, self._b = {"ETag": f'"{etag}"', "Content-Length": str(size)}, _io.BytesIO(body)
+
+            def read(self, n=-1):
+                return self._b.read(n)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        t1 = {"id": "n45w092", "date": "20260210", "size": 4, "etag": "0" * 32}
+
+        def dl(seq):
+            calls = []
+
+            def opener(req):
+                calls.append(1)
+                v = seq[min(len(calls), len(seq)) - 1]
+                if isinstance(v, BaseException):
+                    raise v
+                return v
+            try:
+                LD.download(t1, td / "src.tif", opener=opener, pause=lambda s: None)
+                return "ok", len(calls)
+            except LD.Fail as e:
+                return str(e), len(calls)
+        import urllib.error as _ue, http.client as _hc
+        h404 = _ue.HTTPError("u", 404, "nf", {}, None)
+        h503 = _ue.HTTPError("u", 503, "busy", {}, None)
+        r404, r503 = dl([h404]), dl([h503])
+        r_ok = dl([_hc.IncompleteRead(b""), _Resp(b"abcd", "0" * 32, 4)])
+        r_tag = dl([_Resp(b"abcd", "1" * 32, 4)])
+        check(r404[1] == 1 and "HTTP 404" in r404[0] and "re-pin" in r404[0] and r503[1] == 4 and "HTTP 503" in r503[0]
+              and r_ok == ("ok", 2) and r_tag[1] == 1 and "re-pin" in r_tag[0],
+              "LY3 review M6: a download names the HTTP status, never retries 403/404 (re-pin), retries 5xx and "
+              "broken reads (http.client errors too), stops on an ETag that isn't the pin's")
+
+
         # the real-build path in layers_s3 with a fake dem build: layer.json + check_local accept it, packs and all
         def fake(area, out, env):
             set_name = "dem-" + env["DEM_SET"]
@@ -11034,6 +11139,34 @@ def check_ly3():
               "LY3: layers_s3 --build with DEM_SET pinned runs the real build (layer.json passes check_local, with the "
               "pack); a wrong set or an image not pinned by digest stops it")
 
+
+    # M7: make_pin refuses a truncated listing or files that don't match; absent cells are all open lake
+    lst = lambda body, trunc="false": (f"<ListBucketResult><IsTruncated>{trunc}</IsTruncated>{body}"
+                                       f"</ListBucketResult>")
+    tif = lambda c: (f"<Contents><Key>StagedProducts/Elevation/13/TIFF/historical/{c}/USGS_13_{c}_20260210.tif</Key>"
+                     f"<ETag>&quot;{'a' * 32}&quot;</ETag><Size>5</Size></Contents>")
+    other = "<Contents><Key>StagedProducts/Elevation/13/TIFF/historical/x/readme.txt</Key><Size>1</Size></Contents>"
+    box = LD.cell_bbox("n48w087")
+    pin_box = (box[0] + 0.1, box[1] + 0.1, box[2] - 0.1, box[3] - 0.1)   # exactly one cell: n48w087 (all lake)
+    pv = []
+    with tempfile.TemporaryDirectory() as td2:
+        for fetch in (lambda u: lst(tif("n48w087")), lambda u: lst(tif("n48w087"), "true"), lambda u: lst(other),
+                      lambda u: lst("")):
+            try:
+                pp = LD.make_pin(Path(td2) / "p.json", pin_box, fetch=fetch)
+                pv.append(("ok", len(pp["tiles"]), pp["absent"]))
+            except LD.Fail:
+                pv.append("fail")
+        try:
+            LD.make_pin(Path(td2) / "q.json", LD.cell_bbox("n47w090"), fetch=lambda u: lst(""))
+            land_absent = "ok"
+        except LD.Fail:
+            land_absent = "fail"
+    check(pv == [("ok", 1, []), "fail", "fail", ("ok", 0, ["n48w087"])] and land_absent == "fail"
+          and all(LD.lake_only(a) for a in pin["absent"]) and LD.lake_only("n48w087")
+          and not any(LD.lake_only(c) for c in ("n47w090", "n44w087", "n45w088", "n48w088")),
+          "LY3 review M7: make_pin stops on a truncated listing or files with no dated tile; a cell may be absent only "
+          "if it is all open lake (LAKES), and every absent cell in data/layers-dem.json is")
 
 timed(check_ly3)
 
