@@ -1,6 +1,6 @@
 # Map workflow (`pages.yml`)
 
-Read this when you change `pages.yml` or need its jobs, the push gate, re-run rules or alert wiring. (`map-data.yml` internals: `docs/map-data.md`; site deploy: `docs/site-deploy.md`.)
+Read this when you change `pages.yml` or need its jobs, the push gate, re-run rules or alert wiring. (`map-data.yml` internals: `docs/map-data.md`; site deploy: `docs/site-deploy.md`; map layers, the separate manual `layers.yml` imagery / terrain workflow: `docs/layers.md`.)
 
 ## Schedule and the `changes` gate (e48)
 

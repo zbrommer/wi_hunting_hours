@@ -6,7 +6,7 @@ Run by .github/workflows/site.yml (job deploy) with the wi-site-deploy role alre
 Stdlib + the aws CLI (preinstalled on GitHub's Ubuntu runners).
 
 1. reads s3://$SITE_BUCKET/state/site-deploy.json (path -> sha256 of the last deploy; missing = first deploy);
-2. hashes dist/ (never map/data/: the map job owns that prefix, and the deploy role is denied it);
+2. hashes dist/ (never map/data/ or map/layers/: the map and layers jobs own those prefixes);
 3. uploads only new or changed files to site/<path>, each with the Content-Type and Cache-Control from RULES (one table;
    a file no rule matches stops the deploy, nothing is guessed); pages last, so new assets are there first;
 4. deletes files that were in the last deploy's state but are gone from dist/ (only paths it deployed itself, never
@@ -25,7 +25,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "site/"                     # served prefix (CloudFront OriginPath /site)
 STATE_KEY = "state/site-deploy.json"  # never served
-EXCLUDE = "map/data/"                # map data: its own job and role; the site deploy never puts or deletes here
+# map data (pages.yml) and map layers (layers.yml, LY1) have their own jobs and roles; the site deploy never puts or
+# deletes under them
+EXCLUDE = ("map/data/", "map/layers/")
 
 HTML_CC = "public, max-age=0, s-maxage=86400, must-revalidate"
 # (glob on the dist-relative path, Content-Type, Cache-Control). First match wins. One table for every file the site
@@ -84,7 +86,7 @@ def rule_for(path):
 
 
 def excluded(path):
-    return path.startswith(EXCLUDE) or path == EXCLUDE.rstrip("/")
+    return any(path.startswith(e) or path == e.rstrip("/") for e in EXCLUDE)
 
 
 def local_files(dist):

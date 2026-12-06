@@ -10362,6 +10362,261 @@ def check_nn1():
 timed(check_nn1)
 
 
+def check_s77():
+    """LY1 + S77: the map layers workflow (layers.yml) and tools/layers_s3.py. Manual dispatch only; id-token only on the
+    publish job (wi-site-layers role, fails closed); no environment:; no ${{ }} in run:; the build job has no secrets;
+    only layers.yml uses LAYERS_ROLE_ARN; the site deploy never touches map/layers/; dist/map/layers/ is gitignored and
+    untracked; CLAUDE.md's id-token list names layers.yml. Then layers_s3.py on a fake aws CLI: stub build, publish
+    (archives first, index.json last, never overwrite, the other kind kept, fail closed on a bad folder or an unreadable
+    live index), off, dry runs, and nothing but /map/layers/ keys and no bucket / distribution in the log."""
+    import contextlib as _cl, io as _io, zlib as _zl
+    import layers_s3 as L
+    import site_deploy as _sd
+    wfd = ROOT / ".github" / "workflows"
+    ly = (wfd / "layers.yml").read_text(encoding="utf-8")
+    on = re.search(r"^on:\n((?:(?:  .*)?\n)*)", ly, re.M)
+    check(on and re.findall(r"^  ([\w-]+):", on.group(1), re.M) == ["workflow_dispatch"] and "schedule:" not in ly
+          and "workflow_call" not in ly and "pull_request" not in ly and "push:" not in ly,
+          "S77: layers.yml runs on workflow_dispatch only")
+    lj = jobs_of(ly)
+    check(set(lj) == {"build", "publish"}, f"S77: layers.yml jobs are build + publish, got {sorted(lj)}")
+    b, p = lj.get("build", ""), lj.get("publish", "")
+    check("id-token" not in b and "secrets." not in b and "aws-actions/" not in b and "permissions:" in b
+          and not re.search(r"^\s+[\w-]+: write", b, re.M),
+          "S77: layers.yml build has no id-token, no secrets, no AWS and no write permission")
+    check("id-token: write" in p and not re.search(r"^\s+[\w-]+: write", p.replace("id-token: write", ""), re.M)
+          and len(re.findall(r"^\s+id-token:", ly, re.M)) == 1,
+          "S77: id-token: write only on layers.yml publish (and no other write right)")
+    check(not re.search(r"^\s*id-token:", ly.split("\njobs:", 1)[0], re.M) and not re.search(r"^\s+environment:", ly, re.M),
+          "S77: layers.yml: no environment: (the layers role trusts the plain main subject), no top-level id-token")
+    check(all("${{" not in r for r in run_blocks(ly)) and "WHAT: ${{ inputs.what }}" in b and "AREA: ${{ inputs.area }}" in b
+          and "WHAT: ${{ inputs.what }}" in p,
+          "S77: layers.yml inputs reach scripts only through env: (no ${{ }} in run:)")
+    check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
+          and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
+          and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
+          and '[ -z "$AWS_ACCESS_KEY_ID" ]' in p and "exit 1" in p,
+          "S77: layers.yml publish fails closed: secrets gate red, role assumed with no continue-on-error, no creds = red")
+    check("python3 tools/layers_s3.py --off" in p and "python3 tools/layers_s3.py --publish" in p
+          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: layers\n", ly, re.M)
+          and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive", ly),
+          "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group")
+    for r in run_blocks(ly):
+        check(not re.search(r"token", r, re.I) or "::add-mask::" in r or "layers_s3.py" in r,
+              "S77: a layers.yml step that handles a token masks it (::add-mask::) first")
+    for wf in wfd.glob("*.yml"):
+        if wf.name != "layers.yml":
+            t = wf.read_text(encoding="utf-8")
+            check("LAYERS_ROLE_ARN" not in t and "layers_s3" not in t,
+                  f"S77: {wf.name}: only layers.yml uses the layers role / layers_s3.py")
+    check("map/layers/" in _sd.EXCLUDE and "map/data/" in _sd.EXCLUDE and _sd.excluded("map/layers/index.json")
+          and _sd.excluded("map/layers") and _sd.excluded("map/data/manifest.json") and not _sd.excluded("map/index.html")
+          and _sd.plan({"map/layers/index.json": "a", "map/index.html": "b"}, {"map/layers/x.pmtiles": "c"}) == (["map/index.html"], [])
+          and _sd.invalidation_paths(["map/layers/index.json"]) == [],
+          "S77: site_deploy.py EXCLUDE has map/layers/ (the site deploy never puts, deletes or invalidates there)")
+    check(re.search(r"^dist/map/layers/$", (ROOT / ".gitignore").read_text(encoding="utf-8"), re.M),
+          "S77: .gitignore lists dist/map/layers/ (layers are built in CI only)")
+    try:
+        tr = subprocess.run(["git", "ls-files", "--", "dist/map/layers"], cwd=ROOT, capture_output=True, text=True,
+                            check=True).stdout
+        check(tr.strip() == "", "S77: nothing under dist/map/layers/ is tracked")
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    sec = next((ln for ln in (ROOT / "CLAUDE.md").read_text(encoding="utf-8").splitlines() if ln.startswith("- Workflow security")), "")
+    idt = sec.split("`id-token: write` only in", 1)[-1].split(";", 1)[0] if "`id-token: write` only in" in sec else ""
+    check("`layers.yml` `publish`" in idt, "S77: CLAUDE.md's id-token list names layers.yml publish")
+
+    # layers_s3.py on a fake aws CLI (an in-memory bucket).
+    class R:
+        def __init__(self, rc=0, out="", err=""):
+            self.returncode, self.stdout, self.stderr = rc, out, err
+
+    class Fake:
+        def __init__(self, objs=None, deny=()):
+            self.objs, self.calls, self.deny = dict(objs or {}), [], set(deny)
+
+        def __call__(self, cmd, timeout=None):
+            self.calls.append(cmd)
+            a = cmd[1:]
+            arg = lambda k: a[a.index(k) + 1] if k in a else None
+            key = arg("--key")
+            if key is not None:
+                check(key.startswith(L.PREFIX), f"S77: layers_s3 only touches keys under {L.PREFIX}: {key}")
+            op = a[1]
+            if op in self.deny:
+                return R(254, err=f"An error occurred (AccessDenied) when calling the {op} operation: Access Denied")
+            if op == "head-object":
+                if key not in self.objs:
+                    return R(254, err="An error occurred (404) when calling the HeadObject operation: Not Found")
+                return R(out=json.dumps({"ContentLength": len(self.objs[key][0])}))
+            if op == "get-object":
+                if key not in self.objs:
+                    return R(254, err="An error occurred (NoSuchKey) when calling the GetObject operation: none")
+                Path(a[-1]).write_bytes(self.objs[key][0])
+                return R(out="{}")
+            if op == "put-object":
+                self.objs[key] = (Path(arg("--body")).read_bytes(), arg("--content-type"), arg("--cache-control"))
+                return R(out="{}")
+            if op == "delete-object":
+                self.objs.pop(key, None)
+                return R(out="{}")
+            if op == "create-invalidation":
+                return R(out="{}")
+            return R(255, err="unknown")
+
+        def puts(self):
+            return [c[c.index("--key") + 1][len(L.PREFIX):] for c in self.calls if c[2] == "put-object"]
+
+        def inval(self):
+            return [json.loads(c[c.index("--invalidation-batch") + 1])["Paths"]["Items"] for c in self.calls
+                    if c[2] == "create-invalidation"]
+
+    def quiet(fn, *a, **k):
+        buf = _io.StringIO()
+        with _cl.redirect_stdout(buf):
+            try:
+                return fn(*a, **k), buf.getvalue()
+            except L.Fail as e:
+                return e, buf.getvalue()
+
+    B, D = "secret-bucket-name", "EDISTSECRET"
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        lay, _ = quiet(L.build, "dem", "test", td / "dem", env={})
+        arc = td / "dem" / lay["files"][0]["name"]
+        info = L.pmtiles_info(arc.read_bytes())
+        data = arc.read_bytes()
+        to, tl = info["tile_data"]
+        tile = data[to:to + tl]
+        idat = tile[tile.index(b"IDAT") + 4:tile.index(b"IEND") - 8]
+        px = _zl.decompress(idat)[1:4]
+        check(info["tile_type"] == 2 and info["entries"] == [(0, 1, 0, tl)] and info["metadata"].get("stub") is True
+              and px[0] * 256 + px[1] + px[2] / 256 - 32768 == 0 and lay["stub"] and lay["entry"]["stub"]
+              and lay["entry"]["set"].startswith("dem-stub-") and lay["entry"]["tile"] == 512,
+              "S77: layers_s3 --build (LY1 stub): a valid one-tile PMTiles v3 archive, Terrarium sea level, marked stub")
+        for bad in ("", "A", "../x", "/x", "a b", "a" * 65, "test;rm"):
+            check(isinstance(quiet(L.build, "dem", bad, td / "bad", env={})[0], L.Fail), f"S77: build refuses area {bad!r}")
+        check(isinstance(quiet(L.build, "dem", "test", td / "pin", env={"DEM_SET": "x"})[0], L.Fail)
+              and isinstance(quiet(L.build, "sat", "test", td / "k", env={})[0], L.Fail)
+              and isinstance(quiet(L.build, "dem", "test", td / "dem", env={})[0], L.Fail),
+              "S77: build refuses a set pin (real build not here yet), an unknown kind and a non-empty folder")
+        nl, _ = quiet(L.build, "naip", "pilot", td / "naip", env={})
+
+        f = Fake()
+        got, log = quiet(L.publish, td / "dem", "dem", B, D, f)
+        puts = f.puts()
+        idx = json.loads(f.objs.get(L.PREFIX + "index.json", (b"{}",))[0])
+        check(got == "published" and puts[0] == lay["files"][0]["name"] and puts[-1] == "index.json"
+              and re.fullmatch(r"index-[0-9a-f]{12}\.json", puts[-2]) and f.inval() == [["/map/layers/index.json"]]
+              and f.objs[L.PREFIX + puts[0]][1:] == ("application/octet-stream", L.IMMUTABLE)
+              and f.objs[L.PREFIX + "index.json"][1:] == ("application/json", "no-cache")
+              and f.objs[L.PREFIX + puts[-2]][0] == f.objs[L.PREFIX + "index.json"][0]
+              and idx.get("v") == 1 and idx.get("dem") == lay["entry"] and "naip" not in idx,
+              f"S77: publish uploads the archive (immutable), then index-<sha12>.json, then index.json (no-cache) last, "
+              f"and invalidates only /map/layers/index.json: {got} {puts}")
+        check(B not in log and D not in log, "S77: the publish log never names the bucket or distribution")
+        f.calls = []
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        idx = json.loads(f.objs[L.PREFIX + "index.json"][0])
+        check(got == "published" and idx.get("dem") == lay["entry"] and idx.get("naip") == nl["entry"],
+              "S77: publishing one kind keeps the other kind's entry in the live index")
+        f.calls = []
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
+        check(got == "published" and lay["files"][0]["name"] not in f.puts() and f.puts()[-1] == "index.json",
+              "S77: an archive already there with the same size is skipped (content-hashed, never re-uploaded)")
+        f2 = Fake({L.PREFIX + lay["files"][0]["name"]: (b"x", "", "")})
+        got, _ = quiet(L.publish, td / "dem", "dem", B, D, f2)
+        check(isinstance(got, L.Fail) and f2.puts() == [] and not f2.inval(),
+              "S77: an archive key already there with another size stops the publish (never overwritten, no index)")
+        f3 = Fake({L.PREFIX + "index.json": (b'{"v":1,"naip":null}', "", "")}, deny=("get-object",))
+        got, log = quiet(L.publish, td / "dem", "dem", B, D, f3)
+        check(isinstance(got, L.Fail) and "index.json" not in f3.puts() and not f3.inval() and "AccessDenied" in str(got),
+              "S77: a live index it can't read (not missing) stops the publish before any index is written")
+        f4 = Fake({L.PREFIX + "index.json": (b"not json", "", "")})
+        got, log = quiet(L.publish, td / "dem", "dem", B, D, f4)
+        check(got == "published" and "::warning::" in log
+              and set(json.loads(f4.objs[L.PREFIX + "index.json"][0])) == {"v", "built", "dem"},
+              "S77: a live index that isn't a valid v1 index is replaced, with a warning")
+        f5 = Fake(deny=("assume",))
+        got, log = quiet(L.publish, td / "dem", "dem", B, D, f5, dry=True)
+        check(got == "dry-run" and f5.calls == [], "S77: publish --dry-run makes no AWS call")
+
+        # Fail closed on a bad build folder: nothing uploaded.
+        import shutil as _sh
+
+        def tampered(fn):
+            d = td / "t"
+            _sh.rmtree(d, ignore_errors=True)
+            _sh.copytree(td / "dem", d)
+            fn(d)
+            fk = Fake()
+            got, _ = quiet(L.publish, d, "dem", B, D, fk)
+            return isinstance(got, L.Fail) and fk.calls == []
+        name = lay["files"][0]["name"]
+
+        def flip(d):
+            b_ = bytearray((d / name).read_bytes())
+            b_[-1] ^= 1
+            (d / name).write_bytes(bytes(b_))
+
+        def relayer(mut):
+            def go(d):
+                j = json.loads((d / "layer.json").read_text(encoding="utf-8"))
+                mut(j)
+                (d / "layer.json").write_text(json.dumps(j), encoding="utf-8")
+            return go
+        check(tampered(flip), "S77: publish refuses an archive whose sha256 doesn't match")
+        check(tampered(lambda d: (d / lay["entry"]["set"] / "extra.pmtiles").write_bytes(b"x")),
+              "S77: publish refuses a folder with a file layer.json doesn't list")
+        check(tampered(lambda d: (d / name).unlink()), "S77: publish refuses a folder missing a listed file")
+        check(tampered(relayer(lambda j: j.update(kind="naip"))), "S77: publish refuses a build of the other kind")
+        check(tampered(relayer(lambda j: j["entry"].update(file="../x-0123456789ab.pmtiles"))),
+              "S77: publish refuses an entry file outside its set folder")
+        check(tampered(relayer(lambda j: j.update(area="../x"))), "S77: publish refuses a malformed area")
+        check(tampered(relayer(lambda j: j["entry"].update(size=1))), "S77: publish refuses an entry size that differs")
+        check(tampered(lambda d: (d / "layer.json").write_text("{", encoding="utf-8")), "S77: publish refuses a bad layer.json")
+
+        def not_pm(d):
+            j = json.loads((d / "layer.json").read_text(encoding="utf-8"))
+            body = b"not a pmtiles archive"
+            h = hashlib.sha256(body).hexdigest()
+            n = f"{j['entry']['set']}/dem-{h[:12]}.pmtiles"
+            (d / name).unlink()
+            (d / n).write_bytes(body)
+            j["entry"].update(file=n, size=len(body), sha256=h)
+            j["files"] = [{"name": n, "size": len(body), "sha256": h}]
+            (d / "layer.json").write_text(json.dumps(j), encoding="utf-8")
+        check(tampered(not_pm), "S77: publish refuses a file that isn't a PMTiles v3 archive")
+
+        fo = Fake({L.PREFIX + "index.json": (b"{}", "", ""), L.PREFIX + name: (b"a", "", "")})
+        got, log = quiet(L.off, B, D, fo)
+        check(got == "off" and L.PREFIX + "index.json" not in fo.objs and L.PREFIX + name in fo.objs
+              and fo.inval() == [["/map/layers/index.json"]] and B not in log and D not in log,
+              "S77: off deletes only index.json (archives stay for a rollback) and invalidates it")
+        fo2 = Fake()
+        check(quiet(L.off, B, D, fo2, dry=True)[0] == "dry-run" and fo2.calls == [], "S77: off --dry-run makes no AWS call")
+        check(quiet(L.off, B, D, Fake(deny=("delete-object",)))[0].__class__ is L.AwsFail,
+              "S77: off fails (red) when the delete is denied")
+        buf = _io.StringIO()
+        with _cl.redirect_stdout(buf):
+            L.mask("sv=2026&sig=abc")
+        check(buf.getvalue() == "::add-mask::sv=2026&sig=abc\n", "S77: layers_s3.mask() masks a token in the Actions log")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--off"]) == 1 if not (os.environ.get("SITE_BUCKET") and os.environ.get("SITE_DISTRIBUTION_ID"))
+                  else True, "S77: layers_s3 --off without SITE_BUCKET / SITE_DISTRIBUTION_ID exits 1")
+    bash = shutil.which("bash")
+    if bash:
+        gate = next((r for r in run_blocks(ly) if "Nothing published" in r and "SITE_BUCKET" in r), "")
+        env = {k: v for k, v in os.environ.items() if k not in ("ROLE", "SITE_BUCKET", "SITE_DISTRIBUTION_ID")}
+        r = run_bash(bash, gate, env={**env, "ROLE": "", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d"})
+        r2 = run_bash(bash, gate, env={**env, "ROLE": "r", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d"})
+        check(gate and r.returncode == 1 and "::error::" in r.stdout and r2.returncode == 0,
+              "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
+
+
+timed(check_s77)
+
+
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
