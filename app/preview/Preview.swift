@@ -169,11 +169,14 @@ func slotShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
 /// is the 45 mm Smart Stack size (184x80.5). CarPlay may scale these to the car's screen.
 let carSlots: [(String, CGSize)] = [("240x100", CGSize(width: 240, height: 100)), ("240x78", CGSize(width: 240, height: 78)),
                                     ("170x78", CGSize(width: 170, height: 78))]
-let carSlot = carSlots[0].1, watchSlot = CGSize(width: 184, height: 80.5)
+let watchSlot = CGSize(width: 184, height: 80.5)
 
-/// Where the ink sits in a rendered slot: the distance (pt) from each edge to the nearest pixel that differs clearly
-/// from the background (the most common pixel). nil if the image is blank or can't be read.
-struct InkMargins { let left, right, top, bottom: CGFloat }
+/// Where the ink sits in a rendered slot: the distance (pt) from each edge to the nearest pixel that differs from the
+/// background (the most common pixel; anti-aliased fringes count), and `corner`: how far the ink nearest a corner
+/// stays inside a card rounded at `cardRadius` (negative = under the curve). nil if the image is blank or unreadable.
+struct InkMargins { let left, right, top, bottom, corner: CGFloat }
+/// CarPlay's card corner radius isn't published; ~13 pt in the owner's photo, so 20 is on the safe side.
+let cardRadius: CGFloat = 20
 func inkMargins(_ img: UIImage) -> InkMargins? {
     guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
     let w = cg.width, h = cg.height
@@ -191,23 +194,30 @@ func inkMargins(_ img: UIImage) -> InkMargins? {
     }
     guard let bg = count.max(by: { $0.value < $1.value })?.key else { return nil }
     let br = Int(bg >> 16 & 0xFF), bgG = Int(bg >> 8 & 0xFF), bb = Int(bg & 0xFF)
-    var minX = w, maxX = -1, minY = h, maxY = -1
+    let s = img.scale, r = cardRadius * s
+    var minX = w, maxX = -1, minY = h, maxY = -1, corner = CGFloat.infinity
     for y in 0..<h {
         for x in 0..<w {
             let i = (y * w + x) * 4
             let d = max(abs(Int(px[i]) - br), abs(Int(px[i + 1]) - bgG), abs(Int(px[i + 2]) - bb))
-            if d > 48 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+            guard d > 20 else { continue }
+            minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            // In a corner square: distance inside the corner's arc (centre r in from both edges).
+            let cx = CGFloat(x) + 0.5, cy = CGFloat(y) + 0.5
+            let dx = cx < r ? r - cx : cx > CGFloat(w) - r ? cx - (CGFloat(w) - r) : -1
+            let dy = cy < r ? r - cy : cy > CGFloat(h) - r ? cy - (CGFloat(h) - r) : -1
+            if dx >= 0 && dy >= 0 { corner = min(corner, r - (dx * dx + dy * dy).squareRoot()) }
         }
     }
     guard maxX >= 0 else { return nil }
-    let s = img.scale
     return InkMargins(left: CGFloat(minX) / s, right: CGFloat(w - 1 - maxX) / s,
-                      top: CGFloat(minY) / s, bottom: CGFloat(h - 1 - maxY) / s)
+                      top: CGFloat(minY) / s, bottom: CGFloat(h - 1 - maxY) / s,
+                      corner: corner.isFinite ? corner / s : cardRadius)
 }
 
 /// IOS-CP1 floors: text clear of CarPlay's rounded card on every side (glyph tops sit ~3 pt below a line's top, so
-/// 6 pt of ink margin means a real inset, not the line's own leading).
-let minSideInk: CGFloat = 10, minEndInk: CGFloat = 6
+/// 6 pt of ink margin means a real inset, not the line's own leading) and 4 pt inside the rounded corners.
+let minSideInk: CGFloat = 10, minEndInk: CGFloat = 6, minCornerInk: CGFloat = 4
 
 func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLook = .filled) -> some View {
     let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
@@ -324,30 +334,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
             }
         }
-        // IOS-CP1 margin probe: every phase in every slot, bare (CarPlay adds no margins), at the default size and
-        // at AX3 (capped). Writes small-margins.txt; any slot under the floors also writes small-margins-fail.txt,
-        // which fails the workflow.
+        // IOS-CP1 margin probe: every phase in every slot, bare (CarPlay adds no margins), light and dark, at the
+        // default text size (the view caps type at TypeCap.small = the default, so larger sizes draw the same).
+        // Writes small-margins.txt; any slot under the floors fails the workflow.
         var report: [String] = [], failed = 0
         for x in activities {
             for (tag, size) in carSlots + [("watch", watchSlot)] {
-                for (tt, type) in [("default", DynamicTypeSize.large), ("ax3", .accessibility3)] as [(String, DynamicTypeSize)] {
-                    let img = await shot("probe-\(tag)-\(x.name)-\(tt)", x.now, dark: true, in: w,
-                                         slotShot(x, dark: true, size: size).environment(\.dynamicTypeSize, type))
+                for dark in [true, false] {
+                    let mode = dark ? "dark" : "light"
+                    let img = await shot("probe-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, slotShot(x, dark: dark, size: size))
                     guard let m = inkMargins(img) else {
-                        failed += 1; report.append("FAIL \(tag) \(x.name) \(tt): no ink found"); continue
+                        failed += 1; report.append("FAIL \(tag) \(x.name) \(mode): no ink found"); continue
                     }
                     let ok = m.left >= minSideInk && m.right >= minSideInk && m.top >= minEndInk && m.bottom >= minEndInk
+                        && m.corner >= minCornerInk
                     if !ok { failed += 1 }
-                    report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f", ok ? "ok  " : "FAIL",
-                                         tag, x.name, tt, m.left, m.right, m.top, m.bottom))
+                    report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f corner=%.1f",
+                                         ok ? "ok  " : "FAIL", tag, x.name, mode, m.left, m.right, m.top, m.bottom, m.corner))
                 }
             }
         }
-        report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt; \(failed) failing")
+        report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt, corners >= \(minCornerInk) pt "
+                      + "inside a \(cardRadius) pt radius; \(failed) failing")
+        // The workflow passes only if this file exists and its last line ends "; 0 failing" (a lost write fails it).
         try? report.joined(separator: "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
-        if failed > 0 {
-            try? "\(failed)".write(to: docs.appendingPathComponent("small-margins-fail.txt"), atomically: true, encoding: .utf8)
-        }
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
             for n in ["pre", "legal", "teal", "after"] {
@@ -359,8 +369,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             await shot("type-\(tag)-island-expanded-legal", x.now, dark: true, in: w, expandedShot(x).environment(\.dynamicTypeSize, size))
             await shot("type-\(tag)-island-compact-legal", x.now, dark: true, in: w, compactShot(x).environment(\.dynamicTypeSize, size))
             for n in ["legal", "teal"] {
-                await shot("type-\(tag)-small-car-\(n)", by[n]!.now, dark: true, in: w,
-                           smallShot(by[n]!, dark: true, size: carSlot).environment(\.dynamicTypeSize, size))
+                for (st, slot) in carSlots {
+                    await shot("type-\(tag)-small-car-\(st)-\(n)", by[n]!.now, dark: true, in: w,
+                               smallShot(by[n]!, dark: true, size: slot).environment(\.dynamicTypeSize, size))
+                }
                 await shot("type-\(tag)-small-watch-\(n)", by[n]!.now, dark: true, in: w,
                            smallShot(by[n]!, dark: true, size: watchSlot).environment(\.dynamicTypeSize, size))
             }
