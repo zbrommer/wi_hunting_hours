@@ -12044,9 +12044,11 @@ def check_s92c():
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
                 "api_gate", "pointer", "cdn", "served_live"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix", "hfail", "hcall", "bfail", "touched"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
+               "matrix", "hfail", "hcall", "bfail", "touched", "verdict", "age_h"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
     # NS1 touched: yes / no / unknown (names-served: did this run's map job publish anything; job states only)
+    # CRON1 verdict: a fixed word (fresh / held / dispatched / dispatch-failed / dispatch-unconfirmed / unknown); age_h:
+    # hours since pages.yml's last fresh map build (map-watch.yml; run times only, removal-free)
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""
