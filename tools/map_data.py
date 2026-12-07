@@ -3792,13 +3792,16 @@ TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b", re.I)
 TRIM_TRAIL_LIKE = re.compile(r"(?<!SCENIC )\bTRAIL\b(?!\s+AREA\b)", re.I)   # not the National Scenic Trail
 # Exempt (X4) kept under owned DNR land only in these counties (PL4k, map-data's sample Dec 7: they code state DNR land X4;
 # 121 of 146 Polk cut points, Pepin 26/27, Wood 28/30, Manitowoc 58/58, Pierce 46/51, St. Croix 9/9 on state-agency
-# parcels; Marathon: Mead WA). Elsewhere X4 is a church, school, town park or cemetery as often as not (TL2), so it is cut.
+# parcels; Marathon: Mead WA; Outagamie: Heath Van Handel 16/16; Racine 9/12). Known trade-off: in these counties
+# non-state X4 under a DNR polygon stays green too (~17% of Polk's X4 cut points), with the page's cautious card. Elsewhere X4 is a church, school, town park or cemetery as often as not (TL2), so it is cut.
 # Only a real tax parcel (not a placeholder: a RAILROAD or PRIVATE ISLAND coded X4 is still cut) whose STATEID starts with
 # a listed FIPS. The page's DNR_EXEMPT_STATE is the same list (check.py).
-TRIM_EXEMPT_STATE = {"dnr": {"073", "095", "091", "141", "071", "093", "109"}}
-# A layer with more capped units than this gets a counts-only "possible partial class gap" warning (not held: Burnett,
-# Polk and Washburn each had 6-9 capped islands and landings with a 1.5-4.5% would-be loss).
+TRIM_EXEMPT_STATE = {"dnr": {"073", "095", "091", "141", "071", "093", "109", "087", "101"}}
+# A layer with more than TRIM_GAP_CAPPED capped units that are also over TRIM_GAP_SHARE of the units with an answer gets a
+# counts-only "possible partial class gap" warning (not held). Burnett, Polk and Washburn have 6-9 capped islands and
+# landings out of ~30-45 answered units, their normal baseline (a 1.5-4.5% would-be loss): quiet.
 TRIM_GAP_CAPPED = 5
+TRIM_GAP_SHARE = 1 / 3
 TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
 TRIM_CUT, TRIM_KEEP, TRIM_PUB = 1, 2, 3   # trim_land's row kinds r (0 = the unit)
 TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "held_m2", "held_units",
@@ -3871,7 +3874,8 @@ def dnr_owned(props):
 
 
 def trim_trail(props):
-    """Pure (PL4k): a DNR state trail: ADMIN_CODE PR (Parks) and a name with State Trail, SIATA or Ice Age Trail."""
+    """Pure (PL4k): a DNR state trail: ADMIN_CODE PR (Parks) and a name with "State Trail" (TRIM_TRAIL; SIATA and Ice Age
+    Trail Area blocks are not trails here)."""
     p = props or {}
     return str(p.get("adm") or "").strip().upper() == "PR" and bool(TRIM_TRAIL.search(str(p.get("name") or "")))
 
@@ -4110,7 +4114,7 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
     finally:
         for t in (tmp_in, fixed, tmp_out):
             t.unlink(missing_ok=True)
-    new, pub_m2 = {}, 0.0
+    new, pub_m2, answered = {}, 0.0, 0
     for u in send:
         gj, cov, pub = got.get(u, (None, None, None))
         if gj is None or cov is None or pub is None:   # lost in the repair (warned), or GEOS gave no area: as drawn
@@ -4142,6 +4146,7 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
         # dilute the share, and its public parcels would hide a class gap in the others)
         st["cov"] += round(cov_m2)
         pub_m2 += pub * k
+        answered += 1   # PL4k: the units with an answer (the class-gap warning's base)
         if loss < TRIM_MIN_M2:
             continue
         if loss > TRIM_CAP[name] * cov_m2:   # the per-unit cap, on its parcel-covered part (water and gaps don't dilute it)
@@ -4155,7 +4160,7 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
         st["trimmed"] += 1
         st["big"] += loss > TRIM_BIG[name] * cov_m2
         st["m2"] += round(loss)
-    if st["capped"] > TRIM_GAP_CAPPED:   # PL4k: a count signal next to the area guard (counts only, not held)
+    if st["capped"] > TRIM_GAP_CAPPED and st["capped"] > TRIM_GAP_SHARE * answered:   # PL4k: counts only, not held
         st["gaps"] = 1
         print(f"::warning::land trim: possible partial class gap ({st['capped']} capped)")
     if new and fips is not None and fips in TRIM_HOLD.get(name, ()):
@@ -4242,7 +4247,7 @@ def trim_warn(name, d):
             + (f", {d['held']} layer(s) held as drawn (layer guard; would have cut {d['held_m2'] / 10000:.1f} ha in "
                f"{d['held_units']} units)" if d["held"] else "")
             + (f", {d['failed']} county layer(s) not trimmed at all (an error)" if d["failed"] else "")
-            + (f", {d['gaps']} layer(s) with a possible partial class gap (over {TRIM_GAP_CAPPED} capped)" if d.get("gaps") else "")
+            + (f", {d['gaps']} layer(s) with a possible partial class gap (over {TRIM_GAP_CAPPED} and a third of the answered units capped)" if d.get("gaps") else "")
             + (f", {d['trailmiss']} layer(s) with trail-named units but none skipped as a state trail" if d.get("trailmiss") else "")
             + "; map-data: check the classes or report the offset units to the DNR")
 

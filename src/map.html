@@ -1340,9 +1340,9 @@ function phKind(pid){const k=pidKind(pid);if(k==='nocode')return 'gap';if(k==='r
 const phCls=(x,agree)=>phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:/\bSTATE\b|\bDNR\b/.test(phWords(x.pid))?'state'
   :agree.includes('county')&&/\bCOUNTY\b/.test(phWords(x.pid))?'county':'phpub';
 // PL4k: the counties whose tax rolls code state DNR land exempt (X4): Marathon, Polk, Pepin, Wood, Manitowoc, Pierce,
-// St. Croix (map_data TRIM_EXEMPT_STATE, check.py compares). exemptState(pid): a real tax parcel (FIPS then a digit or '-': never a FIPS +
+// St. Croix, Outagamie, Racine (map_data TRIM_EXEMPT_STATE, check.py compares). exemptState(pid): a real tax parcel (FIPS then a digit or '-': never a FIPS +
 // letters placeholder such as RAILROAD or PRIVATE ISLAND) whose STATEID starts with one of them: the parcel's own county, so taps across county lines work.
-const DNR_EXEMPT_STATE=['073','095','091','141','071','093','109'];
+const DNR_EXEMPT_STATE=['073','095','091','141','071','093','109','087','101'];
 const exemptState=pid=>{const id=String(pid==null?'':pid).trim();return DNR_EXEMPT_STATE.includes(id.slice(0,3))&&/^\d{3}[\d-]/.test(id)&&!noFips(id)};
 function dnrVerdict(q,under,near,ok,mfl,agree=DNR_AGREE){const own=!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()),u=under||[],
     tx=u.filter(x=>['tax','pub'].includes(phKind(x.pid))),ec=tx.map(x=>phCls(x,agree)),np=tx.filter((x,i)=>!PUBLIC_LBL.includes(ec[i])&&ec[i]!=='phpub');
