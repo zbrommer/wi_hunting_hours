@@ -3163,6 +3163,18 @@ try:
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
+    # PL3b: a grid point's room d must be >= GRID_OK_M, with its own message (not the lattice one); GRID_OK_M itself passes.
+    _f.write_text(_gp({"c": "state", "f": "053", "g": 2, "d": map_data.GRID_OK_M}, map_data.grid_node(4, 12)))
+    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1,
+          "map_data.verify_own_file (PL3b): a grid point with d = GRID_OK_M passes")
+    _f.write_text(_gp({"c": "state", "f": "053", "g": 2, "d": map_data.GRID_OK_M - 1}, map_data.grid_node(4, 12)))
+    try:
+        map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})
+        _dm = "passed"
+    except map_data.Fail as e:
+        _dm = str(e)
+    check(map_data.GRID_OK_M == 50 and "less room d than GRID_OK_M" in _dm and "lattice" not in _dm,
+          f"map_data.verify_own_file (PL3b): a grid point with d = 49 fails with the room message, not the lattice one: {_dm}")
     check(_own_build(fail=True)[0][2].startswith("FAILED"),"map_data.build_own: a GDAL failure raises (the build then ships tax-parcel lines only)")
     # PL1 review: the public union runs on its own; if GDAL fails on it, only public land stays unmerged and unlabelled (owner
     # shapes and labels still built), with a warning; tippecanoe keeps the public points' c / f fields (-y), else they'd vanish.
@@ -3349,6 +3361,25 @@ try:
           f"map_data.ownership: grid points that fail grid_ok (repeat, wrong level, outside the group, off the lattice, "
           f"boolean level) are dropped and counted, the rest ship: "
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'), _r[2])}")
+    # PL3b: grid_room disagreeing with grid_ok (every point GRID_OK_M - 1): ownership() writes no grid point, counts each
+    # one in gridfail, warns "dropped by the check", and the file still passes verify_own_file (build_own returns).
+    _base_g = _grid_run(_real_grid)
+    _n_g = 0 if isinstance(_base_g, Exception) else _base_g[3].get("pubgrid", 0)
+    _real_room = map_data.grid_room
+    map_data.grid_room = lambda shapes, pts, water=None: [map_data.GRID_OK_M - 1] * len(pts)
+    try:
+        _rr = _grid_run(_real_grid)
+    finally:
+        map_data.grid_room = _real_room
+    check(_n_g > 0 and _base_g[3].get("gridfail") == 0 and not isinstance(_rr, Exception) and not any("g" in q for q in _rr[0]) and _rr[3].get("pubgrid") == 0
+          and _rr[3].get("gridfail") == _n_g and _rr[3].get("roomfail") == 0
+          and any(f"{_n_g} points dropped by the check" in x for x in _rr[2])
+          and f"{_n_g} public label grid groups / points skipped" in _rr[1]
+          and sorted(q.get("p", "~") for q in _rr[0] if "g" not in q) == sorted(q.get("p", "~") for q in _base_g[0] if "g" not in q),
+          f"map_data.ownership (PL3b): grid points grid_room puts under GRID_OK_M are dropped and counted (gridfail), warned, "
+          f"poles still ship and the file verifies: {_n_g} {_rr if isinstance(_rr, Exception) else (_rr[2], _rr[3].get('gridfail'))}")
+    check("moves=water is not None" in inspect.getsource(map_data.ownership),
+          "map_data.ownership (PL3b): no water index, no label grid moves (the no-water warnings say so; check_s92c runs them)")
     # PL3 end to end: build_own with the moves on (a water index: none read, so moves stay off; an empty one, moves on)
     # and PUB_GRID_MOVES 0: the public grid nodes it can't move are counted (gridunmoved, removal-free), warned in the
     # county log, carried in the log line and totalled by print_lines with a warning, also when totals are withheld.
@@ -5066,7 +5097,7 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
-_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index; S92e monroe_rows), else the defaults below
+_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index; S92e monroe_rows; PL3b basemap), else the defaults below
 
 
 def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1", build=("053", "081"), attempt="1", one_job=False):
@@ -5093,7 +5124,8 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
     def run(cmd, quiet=False, timeout=None):
         Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
 
-    map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
+    map_data.v12, map_data.dnr_layers, map_data.run = v12, lambda c, k: ("2026-12-01", {}), run
+    map_data.basemap = _MBC_HOOK.get("basemap") or basemap   # PL3b: check_s92c's fetch failure before the ownership build
     map_data.water_index = _MBC_HOOK.get("water_index") or (lambda path, bbox, z=13: None)   # fake basemap: no PMTiles (PL2w)
     map_data.get = lambda u, *a_, **k_: (site[u.replace(map_data.LIVE, "L/")], {})
     map_data.load_counties = lambda path=None, outlines=None: (real[0], list(build), list(names))
@@ -10370,6 +10402,8 @@ def check_s92c():
         water = lambda t: [ln for ln in t.splitlines() if "basemap water not read" in ln]
         if len(water(lg_bad)) != 2 or len(water(lg_ok)) != 2:
             bad.append(f"plain warnings not printed for every county under a removal-list problem: {len(water(lg_bad))}")
+        if not all("label grid moves off" in ln for ln in water(lg_ok)):   # PL3b: no water index, no moves (public_grid)
+            bad.append("the basemap water warning doesn't say the label grid moves are off too")
         if "Monroe County) no ownership lines this build" in lg_bad or "ownership lines (" in lg_bad:
             bad.append("a gated line or a total printed under a removal-list problem")
         if "(Monroe County) no ownership lines this build" not in lg_ok:
@@ -10377,6 +10411,23 @@ def check_s92c():
         return bad
     _gb = gate_bad()
     check(not _gb, f"S92c: county warnings print outside the removal-list gate, gated lines and totals stay in it: {_gb}")
+    # PL3b: the basemap fetch before the ownership build fails once per county (the retry below works): the county warns
+    # that public labels aren't water-checked and the label grid moves are off this build (water stays None).
+    _bm_seen = set()
+
+    def _bm_flaky(cfg, cache, build, dest):
+        if cfg["fips"] not in _bm_seen:
+            _bm_seen.add(cfg["fips"])
+            raise OSError("fake basemap fetch failure")
+        dest.write_bytes(b"NEWBASE" + cfg["fips"].encode())
+    _MBC_HOOK["basemap"] = _bm_flaky
+    try:
+        _lg_bm = _mbc1b(_s([]))[5]
+    finally:
+        _MBC_HOOK.clear()
+    _bm_lines = [ln for ln in _lg_bm.splitlines() if "basemap fetch failed before the ownership build" in ln]
+    check(len(_bm_lines) == 2 and all("label grid moves off this build" in ln for ln in _bm_lines),
+          f"PL3b: a basemap fetch failure before the ownership build warns that the label grid moves are off: {_bm_lines}")
     for fn, old, new, why in (
             ("finish", "    if multi:\n        print_lines(", "    if multi and not gerr and not lst.get(\"dry_err\"):\n        print_lines(",
              "the whole print_lines gated again"),
