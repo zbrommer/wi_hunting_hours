@@ -158,16 +158,16 @@ func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
 }
 
 /// The bare slot for the probe: square, clipped to the slot (overflow shows as ink on the edge), nothing around.
-/// `cover` paints background-colour bars over the given rows (pt, top/height): the self-test's "row drawn in the
-/// background colour" mutants.
-func slotShot(_ x: LA, dark: Bool, size: CGSize, cover: [(CGFloat, CGFloat)] = []) -> some View {
+/// `cover` paints background-colour rectangles (pt, in slot coordinates) over parts of rows: the self-test's "row
+/// drawn in the background colour" and "row cut short" mutants.
+func slotShot(_ x: LA, dark: Bool, size: CGSize, cover: [CGRect] = []) -> some View {
     let bg = SmallActivityView.background(dark ? .dark : .light)
     return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 ForEach(cover.indices, id: \.self) { i in
-                    bg.frame(width: size.width, height: cover[i].1).offset(y: cover[i].0)
+                    bg.frame(width: cover[i].width, height: cover[i].height).offset(x: cover[i].minX, y: cover[i].minY)
                 }
             }
         }
@@ -269,26 +269,46 @@ func inkMargins(_ m: InkMap) -> InkMargins? {
 }
 
 /// Content check: the slot's ink rows must match one ViewThatFits step drawn at its ideal size, row for row (same
-/// number of rows, each the same height and width within `bandSlack`). A missing, blank, background-coloured,
-/// shrunk (minimumScaleFactor) or truncated row matches no step. Only step 0's last row (the place line, which
-/// truncates in the middle by design) may be narrower than its ideal. With `heroMayShrink` the countdown row (row 1)
-/// may be scaled down to its minimumScaleFactor (0.6) but not lost. Returns the matching step, or nil.
-let bandSlack: CGFloat = 1.5
-func matchingStep(_ slot: [Band], _ ideals: [[Band]], heroMayShrink: Bool = false) -> Int? {
-    ideals.indices.first { k in
-        let want = ideals[k]
-        guard want.count == slot.count, !want.isEmpty else { return false }
-        return zip(want, slot).enumerated().allSatisfy { i, p in
-            let (w, g) = p
-            let gw = g.right - g.left, ww = w.right - w.left, gh = g.bottom - g.top, wh = w.bottom - w.top
-            if heroMayShrink && i == 1 {
-                return gw >= 0.6 * ww - bandSlack && gw <= ww + bandSlack && gh >= 0.6 * wh - bandSlack && gh <= wh + bandSlack
-            }
-            guard abs(gh - wh) <= bandSlack else { return false }
-            if k == 0 && i == want.count - 1 { return gw > 0 && gw <= ww + bandSlack }
-            return abs(gw - ww) <= bandSlack
-        }
+/// number of rows, each the same height and width within `bandSlack`). A missing, blank, background-coloured, shrunk
+/// (minimumScaleFactor) or cut-short row matches no step. Only step 0's last row (the place line, which truncates in
+/// the middle by design) may be narrower than its ideal. With `heroMayShrink` (170x70, where nothing fits) the
+/// countdown row (row 1) may be scaled down to `heroMinScale`, but only uniformly: its width and height ratios must
+/// agree within bandSlack / its height, so a countdown cut short (narrower, same height) still fails.
+let bandSlack: CGFloat = 1.5, heroMinScale: CGFloat = 0.85
+struct ContentMatch { let step: Int?; let why: String }
+func rowMiss(_ k: Int, _ i: Int, _ w: Band, _ g: Band, heroMayShrink: Bool, last: Bool) -> String? {
+    let gw = g.right - g.left, ww = w.right - w.left, gh = g.bottom - g.top, wh = w.bottom - w.top
+    let say = { (what: String, got: CGFloat, want: CGFloat) in String(format: "row %ld %@ %.1f vs %.1f", i, what, got, want) }
+    if heroMayShrink && i == 1 {
+        guard ww > 0, wh > 0 else { return say("width", gw, ww) }
+        let rw = gw / ww, rh = gh / wh
+        if rw < heroMinScale || rw > 1 + bandSlack / ww { return say("width", gw, ww) }
+        if rh < heroMinScale || rh > 1 + bandSlack / wh { return say("height", gh, wh) }
+        if abs(rw - rh) > bandSlack / wh { return String(format: "row 1 scaled unevenly: width x%.3f, height x%.3f", rw, rh) }
+        return nil
     }
+    if abs(gh - wh) > bandSlack { return say("height", gh, wh) }
+    if k == 0 && last { return gw > 0 && gw <= ww + bandSlack ? nil : say("width", gw, ww) }
+    return abs(gw - ww) <= bandSlack ? nil : say("width", gw, ww)
+}
+func matchingStep(_ slot: [Band], _ ideals: [[Band]], heroMayShrink: Bool = false) -> ContentMatch {
+    var best: (score: Int, k: Int, why: String)? = nil
+    for (k, want) in ideals.enumerated() {
+        guard !want.isEmpty else { continue }
+        guard want.count == slot.count else {
+            let why = "\(slot.count) rows vs \(want.count)"
+            if best == nil { best = (-1, k, why) }
+            continue
+        }
+        var miss: (Int, String)? = nil
+        for (i, (w, g)) in zip(want, slot).enumerated() {
+            if let m = rowMiss(k, i, w, g, heroMayShrink: heroMayShrink, last: i == want.count - 1) { miss = (i, m); break }
+        }
+        guard let m = miss else { return ContentMatch(step: k, why: "") }
+        if best == nil || m.0 > best!.score { best = (m.0, k, m.1) }
+    }
+    guard let b = best else { return ContentMatch(step: nil, why: "no ideal rows to compare") }
+    return ContentMatch(step: nil, why: "closest step \(b.k): \(b.why)")
 }
 
 /// IOS-CP1 floors: text clear of CarPlay's rounded card on every side (glyph tops sit ~3 pt below a line's top, so
@@ -423,7 +443,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 var steps: [[Band]] = []
                 for k in 0..<SmallActivityView.steps {
                     let img = await shot("ideal-\(x.name)-\(k)-\(mode)", x.now, dark: dark, in: w, idealShot(x, dark: dark, step: k))
-                    steps.append(InkMap(img).map(bands) ?? [])
+                    let rows = InkMap(img).map(bands) ?? []
+                    if rows.isEmpty { failed += 1; report.append("FAIL ideal \(x.name) \(mode) step \(k) unreadable") }
+                    steps.append(rows)
                 }
                 ideals["\(x.name)-\(mode)"] = steps
             }
@@ -439,7 +461,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                         failed += 1; report.append("FAIL \(tag) \(x.name) \(mode): no ink found"); continue
                     }
                     let rows = bands(map)
-                    let step = matchingStep(rows, ideals["\(x.name)-\(mode)"] ?? [], heroMayShrink: heroMayShrinkIn.contains(tag))
+                    let match = matchingStep(rows, ideals["\(x.name)-\(mode)"] ?? [], heroMayShrink: heroMayShrinkIn.contains(tag))
+                    let step = match.step
                     if x.name == "legal" && tag == "240x100" && dark { legalBands = rows }
                     if x.name == "legal" && tag == "170x70" && dark { legal70 = rows }
                     let ok = m.left >= minSideInk && m.right >= minSideInk && m.top >= minEndInk && m.bottom >= minEndInk
@@ -447,28 +470,37 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                     if !ok { failed += 1 }
                     report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f corner=%.1f rows=%ld step=%@",
                                          ok ? "ok  " : "FAIL", tag, x.name, mode, m.left, m.right, m.top, m.bottom, m.corner,
-                                         rows.count, step.map { "\($0)" } ?? "none"))
+                                         rows.count, step.map { "\($0)" } ?? "none (\(match.why))"))
                 }
             }
         }
         // Self-test: each mutant must fail the content check, or the check is broken (counts as a failure).
         if let legal = by["legal"], legalBands.count >= 3, legal70.count >= 3 {
             let size = carSlots[0].1, size70 = CGSize(width: 170, height: 70)
-            let pad: (Band) -> (CGFloat, CGFloat) = { b in (b.top - 1, b.bottom - b.top + 2) }
+            // A row painted over (whole width), or its right part from `from` (0...1 of the row's ink width) on.
+            let pad: (Band, CGSize) -> CGRect = { b, sz in CGRect(x: 0, y: b.top - 1, width: sz.width, height: b.bottom - b.top + 2) }
+            let cut: (Band, CGFloat) -> CGRect = { b, from in
+                let x = b.left + from * (b.right - b.left)
+                return CGRect(x: x, y: b.top - 1, width: b.right - x + 2, height: b.bottom - b.top + 2)
+            }
             // (name, view, checked with the 170x70 rule that lets the countdown shrink)
             let mutants: [(String, AnyView, Bool)] = [
-                ("countdown drawn in the background colour", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[1])])), false),
-                ("open-close row blank", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[2])])), false),
-                ("open-close row truncated (110 pt slot)", AnyView(slotShot(legal, dark: true, size: CGSize(width: 110, height: 100))), false),
-                ("open-close row blank, 170x70 rule", AnyView(slotShot(legal, dark: true, size: size70, cover: [pad(legal70[2])])), true),
+                ("countdown drawn in the background colour", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[1], size)])), false),
+                ("open-close row blank", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[2], size)])), false),
+                ("everything squeezed (110 pt slot)", AnyView(slotShot(legal, dark: true, size: CGSize(width: 110, height: 100))), false),
+                ("open-close row cut short (right 30% gone)", AnyView(slotShot(legal, dark: true, size: size, cover: [cut(legalBands[2], 0.7)])), false),
+                ("open-close row blank, 170x70 rule", AnyView(slotShot(legal, dark: true, size: size70, cover: [pad(legal70[2], size70)])), true),
+                ("shrunk countdown cut short (right third gone), 170x70 rule",
+                 AnyView(slotShot(legal, dark: true, size: size70, cover: [cut(legal70[1], 2.0 / 3)])), true),
             ]
             for (n, (name, view, shrink)) in mutants.enumerated() {
                 probes += 1
                 let img = await shot("selftest-\(n)", legal.now, dark: true, in: w, view)
-                let caught = InkMap(img).map { matchingStep(bands($0), ideals["legal-dark"] ?? [], heroMayShrink: shrink) == nil }
-                    ?? false  // unreadable: not caught
+                let got = InkMap(img).map { matchingStep(bands($0), ideals["legal-dark"] ?? [], heroMayShrink: shrink) }
+                let caught = got.map { $0.step == nil } ?? false  // unreadable: not caught
                 if !caught { failed += 1 }
-                report.append("\(caught ? "ok  " : "FAIL") self-test: \(name) \(caught ? "fails the content check" : "PASSED the content check")")
+                report.append("\(caught ? "ok  " : "FAIL") self-test: \(name) "
+                              + (caught ? "fails the content check (\(got?.why ?? ""))" : "PASSED the content check"))
             }
         } else {
             failed += 1; report.append("FAIL self-test: no 'legal' 240x100 / 170x70 rows to mutate")
@@ -477,7 +509,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                       + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
         // The workflow passes only if this file exists and its last line ends "; 0 failing of N" with N at least the
         // full count (a lost write or a probe loop that ran nothing fails it).
-        try? report.joined(separator: "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
+        try? (report.joined(separator: "\n") + "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
             for n in ["pre", "legal", "teal", "after"] {
