@@ -1597,7 +1597,7 @@ drawToggles();drawNight();
 // service worker's cache has it; if it isn't there, the Save line says contour lines need a signal until the map is
 // opened online once. Whether WebKit answers MapLibre's blob workers' importScripts from that cache is for QA to confirm.
 const CTR_FT={11:40,12:20,14:10},CTR_M=3.28084,CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href;
-const CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3,CTR_BURST=3,CTR_NOTE='Contour lines aren’t available for this view.';
+const CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3,CTR_WARM_MS=10e3,CTR_BURST=3,CTR_NOTE='Contour lines aren’t available for this view.';
 const ctrThr=()=>Object.entries(CTR_FT).map(([z,f])=>`${z}*${f}*${f*5}`).join('~');
 let CTR=0,CGEN=0,CERR=0,CREL=0;   // CTR: 0 not loaded, 1 loading, 2 ready, 3 off for this session
 const ctrApp=()=>!/^https?:$/.test(location.protocol);
@@ -1618,15 +1618,19 @@ function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importSc
 function ctrHook(){if(!map||ctrHook.on)return;ctrHook.on=1;map.on('error',ctrErr);map.on('movestart',()=>{CERR=CREL=0;if(DEMNK==='ctr')demNote('')})}
 function ctrErr(e){if(!e||e.sourceId!=='contours'){console.error(e&&e.error||e);return}
   if(CTR!==2||!topoOn()||++CERR<CTR_BURST)return;CERR=0;
-  if(!CREL){CREL=1;CGEN++;console.warn('Topo: contour tiles failed; asking for them again');const s=map.getSource('contours');if(s&&s.setTiles)s.setTiles([ctrUrl()])}
+  // Offline, or a tile this connection can't stream (outside a saved box): asking again can't help, it only flickers.
+  const off=demOff()||/dem-(offline|norange)/.test(String(e.error&&e.error.message||e.error||''));
+  if(!CREL&&!off){CREL=1;CGEN++;console.warn('Topo: contour tiles failed; asking for them again');const s=map.getSource('contours');if(s&&s.setTiles)s.setTiles([ctrUrl()])}
   else if(!DEMNOTE){console.warn('Topo: contour tiles failed again');demNote(CTR_NOTE,'ctr')}}
 // Fetched once more (through the service worker, which keeps /map/vendor/ files), then looked up in its cache: true only
-// when the cache answers for it, so a failed fetch, a non-200 or an answer the cache didn't keep all say false.
-async function ctrWarm(){try{const r=await fetch(CTR_JS);if(!r.ok)throw new Error('HTTP '+r.status);await r.arrayBuffer();
+// when the cache answers for it, so a failed fetch, a non-200 or an answer the cache didn't keep all say false. The fetch
+// gives up after CTR_WARM_MS, so Save's final line never waits on it. The app bundles the script: always true there.
+async function ctrWarm(){if(ctrApp())return true;const ac=new AbortController(),to=setTimeout(()=>ac.abort(new Error('timed out')),CTR_WARM_MS);
+  try{const r=await fetch(CTR_JS,{signal:ac.signal});if(!r.ok)throw new Error('HTTP '+r.status);await r.arrayBuffer();clearTimeout(to);
     if(typeof caches==='undefined')throw new Error('no Cache Storage');
     for(let i=0;i<5;i++){if(await caches.match(new URL(CTR_JS).pathname))return true;await new Promise(f=>setTimeout(f,200))}
     throw new Error('not in the cache')}
-  catch(e){console.warn('Topo: contour script not kept for offline:',e&&(e.message||e.name));return false}}
+  catch(e){console.warn('Topo: contour script not kept for offline:',e&&(e.message||e.name));return false}finally{clearTimeout(to)}}
 // The Save line's addition when the contour script isn't cached (ctrWarm said false).
 const ctrSaid=ok=>ok?'':'; contour lines need a signal until the map is opened online once';
 const ctrUrl=()=>`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}${CGEN?'&r='+CGEN:''}`;
@@ -1757,7 +1761,9 @@ async function demSetup(sv){
 function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
     if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style());
   // Topo picked but it can't draw now (index timeout, offline, gone): said on the map too, not only under the picker.
-  else if(TOPO==='topo'&&!demAvail()&&pickNote())demNote(pickNote(),'fail');if(DEMP.size)ctrWarm()}
+  // Added to start's own status line (DEMSB keeps it, as demLate does), not in its place.
+  else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');
+    if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}}if(DEMP.size)ctrWarm()}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
 const demIdle=()=>{if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
@@ -1831,7 +1837,8 @@ async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.ex
   // contour tile's outer pixel. A read that failed (offline, server, not saved) still fails: H1's reload asks again.
   for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){const n=2**z,xx=(x+dx+n)%n,yy=y+dy,k=z+'/'+xx+'/'+yy;
     if(yy<0||yy>=n)continue;
-    try{const b=DEMC.get(k)?await DEMC.get(k):await demKeep(k,demTile(z,xx,yy,sig));return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e}}
+    try{const b=DEMC.get(k)?await DEMC.get(k):await demKeep(k,demTile(z,xx,yy,sig));return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;
+      if((!e||e.k!=='absent')&&!demCont.said){demCont.said=1;console.warn('Topo: a neighbour DEM read failed:',e&&(e.message||e.name))}}}
   throw demErr('absent')}
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
