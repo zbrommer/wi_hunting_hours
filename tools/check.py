@@ -192,25 +192,44 @@ def check(ok, msg):
 
 
 class _AnnotGuard:
-    """MD14b: the tests drive code that prints GitHub workflow commands (::warning:: / ::error:: / ::notice::); one that
-    reaches the real stdout becomes a fake annotation on the Actions run. Every test captures them
-    (contextlib.redirect_stdout) and asserts on the captured text. A line that still leaks is shown with a prefix (so
-    GitHub doesn't read it as a command) and fails the run at the end; check.py itself prints no annotations."""
-    CMDS = ("::warning", "::error", "::notice")
+    """MD14b: the tests drive code that prints GitHub workflow commands (::warning::, ::error::, ::add-mask::, ...); one
+    that reaches the real stdout becomes a fake annotation (or masks / stops later output) on the Actions run. Every test
+    captures them (contextlib.redirect_stdout) and asserts on the captured text. A command line (any ::name at a line
+    start, any case, lines split on \n as the runner does) that still reaches check.py's own sys.stdout is shown with a
+    prefix (so GitHub doesn't read it as a command) and fails the run at the end; check.py itself prints no commands.
+    Not covered: child processes writing straight to the inherited stdout / stderr, and sys.stderr."""
+    CMD = re.compile(r"\s*::[A-Za-z][A-Za-z-]*(::| )")
 
     def __init__(self, out):
-        self._out, self._bol, self.leaked = out, True, []
+        import threading
+        self._out, self._hold, self._mid, self.leaked = out, "", False, []
+        self._lock = threading.Lock()
 
     def write(self, s):
-        parts = s.splitlines(keepends=True)
-        for i, p in enumerate(parts):
-            if (self._bol or i) and p.lstrip().startswith(self.CMDS):
-                self.leaked.append(p.strip()[:120])
-                p = "check.py, leaked test output: " + p
-            parts[i] = p
-        if s:
-            self._bol = s.endswith("\n")
-        return self._out.write("".join(parts))
+        with self._lock:
+            text, emit = self._hold + s, []
+            self._hold = ""
+            *lines, tail = text.split(chr(10))
+            for ln in lines:
+                if not self._mid and self.CMD.match(ln):
+                    self.leaked.append(ln.strip()[:120])
+                    ln = "check.py, leaked test output: " + ln
+                emit.append(ln + chr(10))
+                self._mid = False
+            # A line start that could still become a command waits for more text; any other text goes out now.
+            if tail and not self._mid and (not tail.strip() or tail.lstrip().startswith(":")) and not self.CMD.match(tail):
+                self._hold = tail
+            elif tail:
+                if not self._mid and self.CMD.match(tail):
+                    self.leaked.append(tail.strip()[:120])
+                    tail = "check.py, leaked test output: " + tail
+                emit.append(tail)
+                self._mid = True
+            self._out.write("".join(emit))
+        return len(s)
+
+    def flush(self):
+        self._out.flush()
 
     def __getattr__(self, k):
         return getattr(self._out, k)
@@ -1241,8 +1260,8 @@ def _restore(site, key):
         with contextlib.redirect_stdout(log):
             st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}))
         before = json.loads(site["L/manifest.json"])["counties"]
-        after = json.loads((d / "manifest.json").read_bytes())["counties"]
-        _drop_warned(log.getvalue(), sum(1 for a, b in zip(before, after) if a.get("ids") and not b.get("ids")),
+        after = {c.get("fips"): c for c in json.loads((d / "manifest.json").read_bytes())["counties"]}
+        _drop_warned(log.getvalue(), sum(1 for a in before if a.get("ids") and not after.get(a.get("fips"), {}).get("ids")),
                      "map_data.restore")
         return st, sorted(p.name for p in d.iterdir()), (d / "manifest.json").read_bytes(), d, log.getvalue()
     except map_data.Fail as e:
@@ -17737,9 +17756,15 @@ print("plain line", file=_g)
 print("::warning::x", file=_g)
 print("a\n  ::error::y\nb", end="", file=_g)
 print("::notice::z mid-line", file=_g)
-print("::warning::w", file=_g)
-check(_g.leaked == ["::warning::x", "::error::y", "::warning::w"]
-      and not re.search(r"^\s*::", _g._out.getvalue(), re.M) and "::notice::z mid-line" in _g._out.getvalue(),
+_g.write("::")
+_g.write("Warning::split\n")
+print("::add-mask::secret", file=_g)
+print("x\x0c::warning::not a line start for the runner", file=_g)
+print("::1 is not a command", file=_g)
+_gn = _g.write("::warning::w\n")
+check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mask::secret", "::warning::w"]
+      and _gn == len("::warning::w\n") and not re.search(r"^\s*::[A-Za-z]", _g._out.getvalue(), re.M)
+      and "b::notice::z mid-line" in _g._out.getvalue() and "::1 is not a command" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
