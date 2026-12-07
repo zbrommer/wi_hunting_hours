@@ -8467,6 +8467,201 @@ def check_e48_map_paths():
           "check lists open issues (no search index); 100 runs; 6-day cutoff")
 
 
+def check_cron1_watchdog():
+    """CRON1 (Dec 7 2026): GitHub never fired pages.yml's weekly cron, so map-watch.yml ("Map data watchdog", daily cron
+    + manual) checks that pages.yml published a fresh map build (the e48 diff-base test: map / assemble, map-s3 and
+    map-alert's "map data ok" all succeeded) in the last 6 days; else it starts pages.yml (workflow_dispatch, confirmed
+    by the new run) unless a run that will build is under way (held). A failed lookup or start, or no fresh build in 7
+    days, ends the check job red and the alert job opens or comments on the Actions bot's "Map data build failing"
+    issue. Least privilege: actions: write only in check, issues: write only in alert, no secrets or checkout. Runs both
+    scripts with a fake gh when bash is available, with mutants."""
+    wfp = ROOT / ".github" / "workflows" / "map-watch.yml"
+    if not wfp.exists():
+        check(False, "CRON1: .github/workflows/map-watch.yml (map data watchdog) is missing")
+        return
+    w = wfp.read_text(encoding="utf-8")
+    wj = jobs_of(w)
+    head = w.split("\njobs:", 1)[0]
+    cron = re.findall(r'^\s+- cron: "([^"]+)"', w, re.M)
+    check(re.search(r"^name: Map data watchdog$", w, re.M) and cron == ["41 17 * * *"]
+          and re.search(r"^on:\n  schedule:\n    - cron: .*\n  workflow_dispatch:\n\n", w, re.M)
+          and not re.search(r"^  (push|pull_request\w*|workflow_run|repository_dispatch):", head, re.M)
+          and re.search(r"^permissions:\n  contents: read\n", head, re.M),
+          f"CRON1: map-watch.yml runs daily (41 17 * * *) and by hand only, contents: read at the top, got {cron}")
+    ck, al = wj.get("check", ""), wj.get("alert", "")
+    ckp = re.search(r"^    permissions:\n((?:      .*\n)+)", ck, re.M)
+    alp = re.search(r"^    permissions:\n((?:      .*\n)+)", al, re.M)
+    check(set(wj) == {"check", "alert"}
+          and ckp and re.findall(r"^      ([a-z-]+): (\w+)", ckp.group(1), re.M) == [("actions", "write")]
+          and alp and re.findall(r"^      ([a-z-]+): (\w+)", alp.group(1), re.M) == [("issues", "write")]
+          and "secrets." not in w and "id-token" not in w and "environment:" not in w and "actions/checkout" not in w
+          and "vars." not in w and "concurrency:" not in w
+          and re.search(r"^    needs: check$", al, re.M)
+          and "if: ${{ !cancelled() && needs.check.result != 'success' }}" in al,
+          "CRON1: map-watch.yml jobs check (actions: write only) and alert (issues: write only, needs check, runs when "
+          "check isn't a success); no secrets, variables, checkout, environment or concurrency group")
+    # The fresh-build test is the e48 diff base's, word for word (a renamed job or step breaks both together).
+    sel = '(.name == "map / assemble" or .name == "map-s3") and .conclusion == "success")'
+    sel2 = '(.name == "map-alert" and any(.steps[]?; .name == "map data ok" and .conclusion == "success"))'
+    check(sel in ck and sel2 in ck and sel in pj["changes"] and sel2 in pj["changes"]
+          and '"$(printf \'%s\\n\' "$jobs" | sort -u | grep -c .)" = "3"' in ck
+          and "FRESH_S=$(( 6 * 86400 ))" in ck and "ALERT_S=$(( 7 * 86400 ))" in ck
+          and "pages.yml/dispatches\" -f ref=main" in ck and 't="Map data build failing"' in al
+          and 't="Map data build failing"' in pj["map-alert"],
+          "CRON1: the watchdog's fresh build is pages.yml's e48 test (assemble + map-s3 + 'map data ok'), 6 days fresh, "
+          "7 days to the issue; it dispatches pages.yml on main and alerts on map-alert's own issue title")
+    bash = shutil.which("bash")
+    if not bash:
+        print("CRON1 watchdog script tests skipped (no bash)")
+        return
+    script, ascript = run_blocks(ck)[0], run_blocks(al)[0]
+    import datetime as _dt
+    import os as _os
+
+    def ago(days):
+        return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
+            'sleep() { :; }\n'
+            'gh() {\n'
+            '  case "$*" in\n'
+            '    "api --paginate repos/o/r/actions/workflows/pages.yml/runs?branch=main&per_page=100&created=%3E%3D"*)\n'
+            '      [ "$RUNS" != fail ] || return 1; printf "%s\\n" "$RUNS" ;;\n'
+            '    "api --paginate repos/o/r/actions/runs/"*"/jobs?per_page=100"*)\n'
+            '      id=${3#repos/o/r/actions/runs/}; id=${id%%/*}\n'
+            '      [ "$JOBSFAIL" != "$id" ] || return 1\n'
+            '      case " $OKRUNS " in *" $id "*) printf "map / assemble\\nmap-s3\\nmap-alert\\nmap-s3\\n" ;; *) printf "map / assemble\\nmap-s3\\n" ;; esac ;;\n'
+            '    "api -X POST repos/o/r/actions/workflows/pages.yml/dispatches -f ref=main") echo POST >> "$LOG"; [ "$POST" != fail ] ;;\n'
+            '    "api repos/o/r/actions/workflows/pages.yml/runs?branch=main&event=workflow_dispatch&per_page=10"*)\n'
+            '      [ "$SEEN" != 1 ] || date -u +%Y-%m-%dT%H:%M:%SZ; echo "2020-01-01T00:00:00Z" ;;\n'
+            '    "api repos/o/r/actions/workflows/pages.yml/runs?event=schedule&per_page=1"*) [ "$SCHED" != fail ] || return 1; echo "$SCHED" ;;\n'
+            '    *) echo "UNEXPECTED gh $*" >> "$LOG"; return 1 ;;\n'
+            '  esac\n'
+            '}\n')
+    clean_env = {k: v for k, v in _os.environ.items() if not k.startswith("GIT_")}
+
+    def run(src, **env):
+        own = Path(tempfile.mkdtemp())
+        out, summ, log = own / "out", own / "sum", own / "log"
+        for f in (out, summ, log):
+            f.write_text("", encoding="utf-8")
+        e = {**clean_env, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x", "GITHUB_OUTPUT": str(out),
+             "GITHUB_STEP_SUMMARY": str(summ), "LOG": str(log), "OKRUNS": "", "JOBSFAIL": "", "POST": "ok",
+             "SEEN": "1", "SCHED": ago(1), **env}
+        r = run_bash(bash, stub + src, e)
+        o = out.read_text(encoding="utf-8")
+        v = re.findall(r"^verdict=(.*)$", o, re.M)
+        return (r.returncode, v[-1] if v else None, log.read_text(encoding="utf-8"), r.stdout + r.stderr)
+
+    def rl(*rows):   # (id, status, event, days ago)
+        return "\n".join(f"{i} {s} {e} {ago(d) if isinstance(d, (int, float)) else d}" for i, s, e, d in rows)
+    C, P, D = "completed", "push", "workflow_dispatch"
+    # (name, env, verdict, posted, exit code, schedule warning)
+    cases = [
+        ("fresh 2 days ago", dict(RUNS=rl((5, C, P, 0.1), (4, C, P, 2)), OKRUNS="4"), "fresh", False, 0, False),
+        ("fresh behind a newer restored / skipped run", dict(RUNS=rl((6, C, P, 0.1), (5, C, D, 1), (4, C, P, 5.5)), OKRUNS="4"), "fresh", False, 0, False),
+        ("6.5 days: start a build", dict(RUNS=rl((5, C, P, 1), (4, C, "schedule", 6.5)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("none in the window: start + alert", dict(RUNS=rl((5, C, P, 1)), OKRUNS=""), "dispatched", True, 1, False),
+        ("no runs at all: start + alert", dict(RUNS="", OKRUNS=""), "dispatched", True, 1, False),
+        ("7.5 days: start + alert", dict(RUNS=rl((5, C, P, 1), (4, C, P, 7.5)), OKRUNS="4"), "dispatched", True, 1, False),
+        ("start fails twice", dict(RUNS=rl((4, C, P, 6.5)), OKRUNS="4", POST="fail"), "dispatch-failed", True, 1, False),
+        ("start accepted, no run appears", dict(RUNS=rl((4, C, P, 6.5)), OKRUNS="4", SEEN="0"), "dispatch-unconfirmed", True, 1, False),
+        ("run list unreadable: start + alert", dict(RUNS="fail"), "unknown", True, 1, False),
+        ("jobs unreadable: start + alert", dict(RUNS=rl((5, C, P, 1), (4, C, P, 2)), OKRUNS="4", JOBSFAIL="5"), "unknown", True, 1, False),
+        ("a run date unreadable", dict(RUNS=rl((5, C, P, "not-a-date"), (4, C, P, 2)), OKRUNS="4"), "unknown", True, 1, False),
+        ("held: a manual run under way", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
+        ("held: a queued scheduled run", dict(RUNS=rl((6, "queued", "schedule", 0.05), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
+        ("held: a push after the 6-day mark", dict(RUNS=rl((6, "in_progress", P, 0.2), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
+        ("not held: a push before the 6-day mark (its map skips)", dict(RUNS=rl((6, "in_progress", P, 0.4), (4, C, P, 6.2)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("not held: a manual run 20 h old", dict(RUNS=rl((6, "in_progress", D, 20 / 24), (4, C, P, 6.5)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("held at 7.5 days: alert", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 7.5)), OKRUNS="4"), "held", False, 1, False),
+        ("pages.yml cron never fired: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=""), "fresh", False, 0, True),
+        ("pages.yml cron 9 days ago: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=ago(9)), "fresh", False, 0, True),
+        ("pages.yml schedule list unreadable: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED="fail"), "fresh", False, 0, True)]
+    _sw = "::warning::pages.yml's weekly cron"
+
+    def bad(src, only=None):
+        sub = [c for c in cases if only is None or c[0] in only]
+        res = par_map(lambda c: run(src, **c[1]), sub)
+        out = []
+        for (n, _, v, post, rc, sw), (code, got, log, txt) in zip(sub, res):
+            last = re.findall(r"^watchdog: verdict (\S+), last fresh map build (\d+|none) h ago, (\d+) runs read: (ok|ALERT)$", txt, re.M)
+            zero = n in ("no runs at all: start + alert", "run list unreadable: start + alert")
+            good = (code == rc and got == v and ("POST" in log) == post and "UNEXPECTED" not in log
+                    and (_sw in txt) == sw and len(last) == 1 and last[0][0] == v
+                    and last[0][3] == ("ALERT" if rc else "ok") and (int(last[0][2]) == 0) == zero)
+            if not good:
+                out.append(f"{n}: want {v} post={post} exit {rc} warn={sw}, got exit {code} {got} post={'POST' in log} {txt[-300:]!r} {log[-200:]!r}")
+        return out
+    _b = bad(script)
+    check(not _b, f"CRON1: the watchdog check script (fake gh, {len(cases)} cases): {_b}")
+    # Each mutant runs only the cases it should turn red (the full set above already ran on the real script).
+    for old, new, why, only in (
+            ("FRESH_S=$(( 6 * 86400 ))", "FRESH_S=$(( 60 * 86400 ))", "6-day freshness", ("6.5 days: start a build",)),
+            ('grep -c .)" = "3" ]', 'grep -c .)" != "0" ]', "a build without 'map data ok' counts as fresh",
+             ("6.5 days: start a build", "none in the window: start + alert")),
+            ('if [ -n "$hold" ]; then verdict=held', 'if false; then verdict=held', "never holds", ("held: a manual run under way",)),
+            ('[ $(( t - fresh_t )) -gt "$FRESH_S" ]', 'true', "any push holds",
+             ("not held: a push before the 6-day mark (its map skips)",)),
+            ('if [ -n "$seen" ]; then', 'if true; then', "the new run isn't confirmed", ("start accepted, no run appears",)),
+            ('-gt "$ALERT_S" ]', '-gt "$WINDOW_S" ]', "the 7-day alert", ("7.5 days: start + alert",)),
+            ('  exit 1\nfi\n', '  exit 0\nfi\n', "an alert ends green", ("start fails twice",)),
+            ('verdict=unknown; why="couldn\'t read a run\'s jobs"; break', 'continue', "a failed jobs lookup is skipped",
+             ("jobs unreadable: start + alert",))):
+        src = script.replace(old, new) if script.count(old) == 1 else None
+        check(src is not None and bool(bad(src, only)), f"CRON1: the watchdog mutant ({why}) must fail the cases")
+    # The alert job.
+    astub = ('sleep() { :; }\n'
+             'gh() {\n'
+             '  echo "GH $1 $2 $3" >> "$LOG"\n'
+             '  case "$1 $2" in\n'
+             '    "issue list") [ "$ISSUES" != fail ] || return 1; echo "$ISSUES" ;;\n'
+             '    "issue create") [ "$CREATE" != fail ] || return 1; printf "BODY %s\\n" "$*" >> "$LOG" ;;\n'
+             '    "issue comment") [ "$COMMENT" != fail ] || return 1; printf "BODY %s\\n" "$*" >> "$LOG" ;;\n'
+             '    *) return 1 ;;\n'
+             '  esac\n'
+             '}\n')
+
+    def arun(src, **env):
+        own = Path(tempfile.mkdtemp())
+        log = own / "log"
+        log.write_text("", encoding="utf-8")
+        e = {**clean_env, "GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_RUN_ID": "9",
+             "GH_TOKEN": "x", "LOG": str(log), "VERDICT": "dispatched", "AGE_H": "180", "CHECK": "failure",
+             "ISSUES": "0 0 ", "CREATE": "ok", "COMMENT": "ok", **env}
+        r = run_bash(bash, astub + src, e)
+        return r.returncode, log.read_text(encoding="utf-8"), r.stdout + r.stderr
+    acases = [("no issue: open it", {}, 0, "create", "180 hours ago"),
+              ("the bot's issue open: comment", dict(ISSUES="1 1 7"), 0, "comment 7", "verdict: dispatched"),
+              ("a squatter's issue too: comment on the bot's", dict(ISSUES="2 1 7"), 0, "comment 7", "::warning::"),
+              ("only a squatter's issue: open the bot's", dict(ISSUES="1 0 "), 0, "create", "::warning::"),
+              ("lookup fails twice: open one, red", dict(ISSUES="fail"), 1, "create", "couldn't read the open issues"),
+              ("lookup malformed: open one, red", dict(ISSUES="x"), 1, "create", "no count line"),
+              ("create fails twice: red", dict(CREATE="fail"), 1, "create", "couldn't open the issue"),
+              ("comment fails twice: red", dict(ISSUES="1 1 7", COMMENT="fail"), 1, "comment 7", "couldn't comment"),
+              ("check crashed: no verdict", dict(VERDICT="", AGE_H=""), 0, "create", "no verdict (the check job ended failure"),
+              ("odd verdict text is never echoed", dict(VERDICT="x`y", AGE_H="1x"), 0, "create", "none in the last 8 days")]
+
+    def abad(src):
+        res = par_map(lambda c: arun(src, **c[1]), acases)
+        out = []
+        for (n, _, rc, call, word), (code, log, txt) in zip(acases, res):
+            calls = re.findall(r"^GH issue (create|comment)(?: (\d+))?", log, re.M)
+            want = (call.split()[0], call.split()[1] if " " in call else "")
+            if not (code == rc and want in calls and (word in log or word in txt) and "x`y" not in log):
+                out.append(f"{n}: want exit {rc} {call} {word!r}, got exit {code} {calls} {txt[-200:]!r}")
+        return out
+    _ab = abad(ascript)
+    check(not _ab, f"CRON1: the watchdog alert script (fake gh, {len(acases)} cases): {_ab}")
+    for old, new, why in (('exit 1; fi', 'exit 0; fi', "a failed write ends green"),
+                          ('if [ -n "$n" ]; then', 'if false; then', "always a new issue"),
+                          ('if [ "$all" -gt "$bot" ]; then', 'if false; then', "no squatter warning")):
+        src = ascript.replace(old, new) if ascript.count(old) == 1 else None
+        check(src is not None and bool(abad(src)), f"CRON1: the watchdog alert mutant ({why}) must fail the cases")
+    doc = (ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
+    check("map-watch.yml" in doc and "Map data watchdog" in doc and "map-watch.yml" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8"),
+          "CRON1: docs/workflows.md and CLAUDE.md describe map-watch.yml")
+
+
 def check_h8_support():
     """H8 step 1: public pages never send people to GitHub (the repo goes private). Feedback goes to the support
     address by a plain mailto (subject only, no body / user data), a 44 px footer link; privacy.html names both
@@ -8930,6 +9125,7 @@ def check_last3():
 timed(check_last3)
 timed(check_workflow_bash)
 timed(check_e48_map_paths)
+timed(check_cron1_watchdog)
 
 
 def check_s71():

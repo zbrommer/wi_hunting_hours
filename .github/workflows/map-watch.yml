@@ -1,0 +1,188 @@
+# Map data watchdog (card CRON1, Dec 7 2026). pages.yml's weekly cron ("7 12 * * 1") has never fired: GitHub created no
+# schedule-event run of any workflow in this repo since the cron went in (Dec 2; the hourly cron before it missed its
+# slots too), so the weekly map update that carries owner-name removals can't rely on it. Every push backs it up only
+# when someone pushes (pages.yml's changes job builds once the last fresh map build is 6+ days old); a quiet week had no
+# backstop. This small, rarely edited file checks once a day whether pages.yml published a fresh map build (one that
+# read the removal list: map / assemble, map-s3 and map-alert's "map data ok" all succeeded, the same test as the
+# changes job's diff base) in the last 6 days. If not, it starts one (gh workflow_dispatch on pages.yml, confirmed by
+# the new run appearing); it holds when a Map data run that will build is already under way. Anything it can't do or
+# can't read, and a last fresh build older than 7 days, ends the check job red and the alert job opens (or comments on)
+# the existing "Map data build failing" issue, which map-alert closes after the next good build and which makes every
+# push build meanwhile. Its own scheduled runs also show whether GitHub fires crons here at all (docs/workflows.md).
+# Counts and run numbers only: it never reads map data, the removal list or names.
+name: Map data watchdog
+
+on:
+  schedule:
+    - cron: "41 17 * * *"   # daily 17:41 UTC = 11:41 CST, well after Monday's 12:07 UTC weekly map build has published
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write   # read pages.yml's runs and jobs; start pages.yml (workflow_dispatch) when the map is stale
+    outputs:
+      verdict: ${{ steps.watch.outputs.verdict }}
+      age_h: ${{ steps.watch.outputs.age_h }}
+    steps:
+      - id: watch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R="$GITHUB_REPOSITORY"
+          FRESH_S=$(( 6 * 86400 ))   # removals go out within 6 days (10-business-day promise; names API answers 8 days)
+          ALERT_S=$(( 7 * 86400 ))   # a day after a dispatch should have fixed it: the issue
+          HOLD_S=$(( 12 * 3600 ))    # an unfinished run younger than this that will build: wait for it
+          WINDOW_S=$(( 8 * 86400 ))  # runs read: those created in the last 8 days
+          MAXJOBS=150                # at most this many job lookups (a busy week skips the map on most pushes)
+          epoch() { python3 -c 'import sys, datetime as d; print(int(d.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc).timestamp()))' "$1"; }
+          iso() { python3 -c 'import sys, datetime as d; print(d.datetime.fromtimestamp(int(sys.argv[1]), d.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
+          now=$(date -u +%s)
+          since=$(iso $(( now - WINDOW_S )))
+          verdict=""; why=""; fresh_t=""; nread=0; nlook=0; hold=""; alert=""
+          # 1. The newest fresh map build on main among the runs created in the window (newest first), and the unfinished
+          #    runs newer than it.
+          if ! runs=$(gh api --paginate "repos/$R/actions/workflows/pages.yml/runs?branch=main&per_page=100&created=%3E%3D$since" \
+                        --jq '.workflow_runs[] | "\(.id) \(.status) \(.event) \(.created_at)"'); then
+            verdict=unknown; why="couldn't list pages.yml's runs"
+          else
+            unfinished=""
+            while read -r id st ev created; do
+              [ -n "$id" ] || continue
+              nread=$((nread + 1))
+              if ! t=$(epoch "$created" 2>/dev/null); then verdict=unknown; why="a run's date is unreadable"; break; fi
+              if [ "$st" != completed ]; then unfinished="$unfinished $ev:$t"; continue; fi
+              if [ "$nlook" -ge "$MAXJOBS" ]; then verdict=unknown; why="no fresh build in the first $MAXJOBS finished runs"; break; fi
+              nlook=$((nlook + 1))
+              if ! jobs=$(gh api --paginate "repos/$R/actions/runs/$id/jobs?per_page=100" \
+                            --jq '.jobs[] | select(((.name == "map / assemble" or .name == "map-s3") and .conclusion == "success")
+                                  or (.name == "map-alert" and any(.steps[]?; .name == "map data ok" and .conclusion == "success"))) | .name'); then
+                verdict=unknown; why="couldn't read a run's jobs"; break
+              fi
+              if [ "$(printf '%s\n' "$jobs" | sort -u | grep -c .)" = "3" ]; then fresh_t=$t; break; fi
+            done <<< "$runs"
+          fi
+          lookup=ok
+          [ "$verdict" != unknown ] || lookup=failed
+          age_h=""
+          if [ -n "$fresh_t" ]; then age_h=$(( (now - fresh_t) / 3600 )); fi
+          echo "age_h=$age_h" >> "$GITHUB_OUTPUT"
+          # 2. Fresh enough, held (a run that will build is under way), or start one.
+          if [ -z "$verdict" ] && [ -n "$fresh_t" ] && [ $(( now - fresh_t )) -le "$FRESH_S" ]; then
+            verdict=fresh
+          fi
+          if [ -z "$verdict" ]; then
+            # A manual or scheduled run always builds; a push builds once the last fresh build is 6+ days old (or none).
+            for u in $unfinished; do
+              ev=${u%%:*}; t=${u#*:}
+              [ $(( now - t )) -le "$HOLD_S" ] || continue
+              case "$ev" in
+                workflow_dispatch|schedule) hold="$ev" ;;
+                push) if [ -z "$fresh_t" ] || [ $(( t - fresh_t )) -gt "$FRESH_S" ]; then hold=push; fi ;;
+              esac
+              [ -z "$hold" ] || break
+            done
+            if [ -n "$hold" ]; then verdict=held; why="a $hold run of pages.yml that will build is under way"; fi
+          fi
+          if [ -z "$verdict" ] || [ "$verdict" = unknown ]; then
+            # Stale (or unknown: a build is the safe side). Start pages.yml on main, then wait for its run to appear.
+            [ -n "$verdict" ] || why="no fresh map build in the last 6 days"
+            t0=$(date -u +%s)
+            if gh api -X POST "repos/$R/actions/workflows/pages.yml/dispatches" -f ref=main >/dev/null \
+               || { sleep 5; gh api -X POST "repos/$R/actions/workflows/pages.yml/dispatches" -f ref=main >/dev/null; }; then
+              seen=""
+              for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
+                sleep 10
+                if new=$(gh api "repos/$R/actions/workflows/pages.yml/runs?branch=main&event=workflow_dispatch&per_page=10" \
+                           --jq '.workflow_runs[] | .created_at'); then
+                  while read -r c; do
+                    [ -n "$c" ] || continue
+                    if ct=$(epoch "$c" 2>/dev/null) && [ "$ct" -ge $(( t0 - 10 )) ]; then seen=1; break; fi
+                  done <<< "$new"
+                fi
+                [ -z "$seen" ] || break
+              done
+              if [ -n "$seen" ]; then
+                [ "$verdict" = unknown ] && alert="the lookup failed ($why); a map build was started anyway"
+                [ -n "$verdict" ] || verdict=dispatched
+              else verdict=dispatch-unconfirmed; alert="a map build was requested but no new run appeared within 2 minutes ($why)"; fi
+            else verdict=dispatch-failed; alert="starting a map build failed twice ($why)"; fi
+          fi
+          # Older than 7 days (or none in the window, when the lookup read every run in it): the issue, whatever else.
+          if [ "$verdict" != fresh ] && [ "$lookup" = ok ] && { [ -z "$fresh_t" ] || [ $(( now - fresh_t )) -gt "$ALERT_S" ]; }; then
+            alert="${alert:+$alert; }no fresh map build in the last 7 days"
+          fi
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+          # Is GitHub firing pages.yml's own weekly cron? (A warning only: this watchdog is the backstop.)
+          if sched=$(gh api "repos/$R/actions/workflows/pages.yml/runs?event=schedule&per_page=1" --jq '.workflow_runs[0].created_at // ""'); then
+            if [ -z "$sched" ] || ! st=$(epoch "$sched" 2>/dev/null) || [ $(( now - st )) -gt "$WINDOW_S" ]; then
+              echo "::warning::pages.yml's weekly cron: no scheduled run in the last 8 days (GitHub didn't fire it; this watchdog covers it)"
+            fi
+          else echo "::warning::pages.yml's weekly cron: couldn't list its scheduled runs"; fi
+          case "$verdict" in
+            fresh) ;;
+            held) echo "::warning::map data watchdog: $why; no new run started (checked again tomorrow)" ;;
+            dispatched) echo "::warning::map data watchdog: $why; started a Map data run on main" ;;
+            *) echo "::error::map data watchdog: $verdict: $why" ;;
+          esac
+          {
+            echo "Map data watchdog: **$verdict** (last fresh map build: ${age_h:-none in 8 days} h ago; $nread runs read, $nlook job lookups)"
+            [ -z "$alert" ] || echo "Alert: $alert"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$alert" ]; then
+            echo "::error::map data watchdog: $alert; the alert job opens the \"Map data build failing\" issue"
+            echo "watchdog: verdict $verdict, last fresh map build ${age_h:-none} h ago, $nread runs read: ALERT"
+            exit 1
+          fi
+          echo "watchdog: verdict $verdict, last fresh map build ${age_h:-none} h ago, $nread runs read: ok"
+
+  # The existing map-alert issue (title "Map data build failing", only the Actions bot's own; S111). No concurrency group:
+  # a pending job in a group can be replaced by a newer one and drop map-alert's write; at worst two copies open, and
+  # map-alert's next good build closes every copy.
+  alert:
+    needs: check
+    if: ${{ !cancelled() && needs.check.result != 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERDICT: ${{ needs.check.outputs.verdict }}
+      AGE_H: ${{ needs.check.outputs.age_h }}
+      CHECK: ${{ needs.check.result }}
+    steps:
+      - id: issue
+        run: |
+          t="Map data build failing"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          case "$VERDICT" in
+            fresh|held|dispatched|dispatch-failed|dispatch-unconfirmed|unknown) v="$VERDICT" ;;
+            *) v="no verdict (the check job ended $CHECK before it wrote one)" ;;
+          esac
+          case "$AGE_H" in ""|*[!0-9]*) age="none in the last 8 days (or unknown)" ;; *) age="$AGE_H hours ago" ;; esac
+          body="Map data watchdog ($run): the last fresh map build (one that read the owner-name removal list and published) was $age; watchdog verdict: $v. Removals and names are due in every 6 days (the weekly map update), and the names API stops answering 8 days after a build. Check the Map data runs (pages.yml) and start one with \`gh workflow run pages.yml\` if none is running. The next map build that publishes normally closes this issue."
+          ilist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+                      --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | .[0].number // \"\")\""; }
+          twice() { "$@" || { sleep 5; "$@"; }; }
+          red=""; n=""
+          if ! line=$(ilist) && { sleep 5; ! line=$(ilist); }; then
+            red="couldn't read the open issues (tried twice)"
+          else
+            read -r all bot n _ <<< "$line" || true
+            case "$all:$bot:$n" in
+              *[!0-9:]*|:*|*::*) red="the open-issue lookup gave no count line"; n="" ;;
+              *) if [ "$all" -gt "$bot" ]; then echo "::warning::map data watchdog: open \"$t\" issues not opened by the Actions bot ($all with the title, $bot the bot's): ignored"; fi ;;
+            esac
+          fi
+          if [ -n "$n" ]; then
+            if twice gh issue comment "$n" -R "$GITHUB_REPOSITORY" --body "$body"; then echo "watchdog alert: commented on the open issue #$n"
+            else red="${red:+$red; }couldn't comment on issue #$n (tried twice)"; fi
+          elif twice gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; then echo "watchdog alert: opened the issue"
+          else red="${red:+$red; }couldn't open the issue (tried twice)"; fi
+          if [ -n "$red" ]; then echo "::error::map data watchdog alert: $red"; exit 1; fi
