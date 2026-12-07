@@ -3976,7 +3976,8 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
             if line:
                 pr = json.loads(line).get("properties") or {}
                 u, gj = pr.get("u"), pr.get("gj")
-                if not isinstance(u, int) or u not in keep or u in got or not isinstance(gj, str):
+                # GDAL's GeoJSON writer may hand a text column that holds JSON back as an object (as in clip())
+                if not isinstance(u, int) or u not in keep or u in got or not isinstance(gj, (str, dict)):
                     raise Fail(f"trim {name}: unexpected feature in the trimmed output")
                 got[u] = gj
         # completeness: every unit whose shape went to GDAL comes back once (a unit lost in the repair is counted there)
@@ -4001,8 +4002,8 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
             polys, after = [], 0.0
         else:
             try:
-                polys = polygons(json.loads(gj)) if gj != TRIM_ERR else []
-            except ValueError:
+                polys = polygons(gj) if isinstance(gj, dict) else polygons(json.loads(gj)) if gj != TRIM_ERR else []
+            except (ValueError, AttributeError):
                 polys = []
             if not polys:   # GEOS gave no shape: as drawn
                 st["skipped"] += 1

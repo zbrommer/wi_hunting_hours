@@ -16329,6 +16329,7 @@ PL4G_MUTANTS = (
     ("ph_kind", "if k in (\"row\", \"water\", \"pub\"):", "if k in (\"row\", \"pub\"):"),
     ("ph_kind", "if k == \"nocode\":\n        return \"gap\"", "if k == \"nocode\":\n        return \"tax\""),
     ("pid_kind", "else \"pub\" if _PID_PUB.search(t) else \"\"", "else \"\""),
+    ("trim_land", "not isinstance(gj, (str, dict))", "not isinstance(gj, str)"),
 )
 _PL4G_C, _PL4G_X, _PL4G_Y = 0.001, -91.53, 44.79
 
@@ -16381,6 +16382,8 @@ def _pl4g_fake(mode=None, log=None):
                 gj = map_data.TRIM_ERR
             if mode == "grow" and u == min(land):
                 gj = json.dumps(_pl4g_rect(-50, -50, 50, 50))
+            if mode == "obj" and gj not in (map_data.TRIM_NONE, map_data.TRIM_EMPTY):   # GDAL's writer: JSON text as an object
+                gj = json.loads(gj)
             out.append({"type": "Feature", "geometry": None, "properties": {"u": u, "gj": gj}})
         if mode == "drop":
             out.pop()
@@ -16493,6 +16496,9 @@ def _pl4g_cases(ns):
         sh2, st2, out2, _ = _pl4g_run(ns, mode, ("dnr",))
         t(f"GDAL {mode}: layer as drawn", (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
           and (st2.get("dnr") or {}).get("skipped") == 6 and "::warning::" in out2)
+    sh2, st2, _, _ = _pl4g_run(ns, "obj", ("dnr",))
+    t("shapes GDAL hands back as JSON objects are read", (sh2.get("dnr") or {}).get("A") == box(2, 0, 10, 10)
+      and (st2.get("dnr") or {}).get("trimmed") == 4)
     sh2, st2, out2, _ = _pl4g_run(ns, "err", ("dnr",))
     t("a unit GEOS couldn't cut stays as drawn, counted", (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
       and (st2.get("dnr") or {}).get("skipped") == 1 and (sh2.get("dnr") or {}).get("C") == box(41, 0, 50, 10))
