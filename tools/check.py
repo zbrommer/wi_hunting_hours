@@ -11934,6 +11934,10 @@ def check_ly3():
             "z11 gap": rep(fix=_set(["zooms", "11", "fill_gap"], 1)),
             "z11 src ok": rep(src_tiles=[(x0, y0, 1000)], fix=_set(["zooms", "11", "fill_src"], 250)),
             "z11 src over": rep(src_tiles=[(x0, y0, 1000)], fix=_set(["zooms", "11", "fill_src"], 251)),
+            "z11 src from gap ok": rep(gap_tiles=[(outside[0] + 1, outside[1], 4)],
+                                       fix=_set(["zooms", "11", "fill_src"], 1)),
+            "z11 src from gap over": rep(gap_tiles=[(outside[0] + 1, outside[1], 4)],
+                                         fix=_set(["zooms", "11", "fill_src"], 2)),
             "z5 src no z12": rep(fix=_set(["zooms", "5", "fill_src"], 1)),
             "edge step": rep(fix=_set(["zooms", "10", "edge_step"], 0.25)),
             "edge seen short": rep(fix=_set(["zooms", "10", "edge_seen"], seen_exp[10] - 1)),
@@ -11941,6 +11945,8 @@ def check_ly3():
             "extra zoom": rep(fix=lambda b: b["zooms"].update({"4": dict(b["zooms"]["5"])})),
             "zero px entry": rep(fix=lambda b: b["src_tiles"].append([x0, y0, 0])),
             "dict list": rep(fix=_set(["gap_tiles"], {})),
+            "src dict": rep(fix=_set(["src_tiles"], {"1": 2})),
+            "src short entry": rep(fix=lambda b: b["src_tiles"].append([x0, y0])),
         }
         got = {}
         for k, out in cases.items():
@@ -11959,13 +11965,21 @@ def check_ly3():
             got["src lake"] = "ok"
         except LD.Fail:
             got["src lake"] = "fail"
-        want = {k: ("ok" if k in ("ok", "src near cap", "src two ok", "z11 src ok") else "fail") for k in got}
-        check(got == want and "county boxes: 3000 source no-data px" in LD.stats_line(LD.parse_stats(cases["src two ok"]), tp),
+        want = {k: ("ok" if k in ("ok", "src near cap", "src two ok", "z11 src ok", "z11 src from gap ok") else "fail")
+                for k in got}
+        try:   # the log line never raises, even on a malformed report (check_fill judges it)
+            sl_ok = all("fill (no-data" in LD.stats_line(LD.parse_stats(cases[k]), tp)
+                        for k in ("dict list", "src dict", "src short entry", "zero px entry", "no src_tiles"))
+        except Exception:
+            sl_ok = False
+        check(got == want and sl_ok and "check_fill(stats, p)\n    finally:" in src
+              and "county boxes: 3000 source no-data px" in LD.stats_line(LD.parse_stats(cases["src two ok"]), tp),
               "LY3b: check_fill stops on a wrong per-zoom tile count, a missing gap_tiles / src_tiles list or one that "
               "doesn't add up to its z12 total, a wrong or missing edge count, an extra zoom; a county-box z12 tile with "
               "more than FILL_SRC_TILE_MAX_PX source no-data pixels or all of them over FILL_SRC_MAX_PX (lake shore "
               "too); z5-11 lake fill beyond the edge, more no-data than z12 allows, a non-zero or partly measured edge "
-              f"step; stats_line logs the county-box total: {got}")
+              f"step; the z5-11 cap counts both kinds of z12 no-data; stats_line logs the county-box total and never "
+              f"raises on a malformed report (check_fill runs first): {got}, stats_line ok {sl_ok}")
 
         # LY3b items 1 + 5: the tile job's split and edge extension (pure helpers _encode_rows uses)
         sp = []
