@@ -112,7 +112,7 @@ jobs:
             # counts over every author. More issues than the bot's is a warning (a squatter, or gh changed its author
             # format, which would otherwise turn this gate off without a word).
             if ! open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json title,author \
-                          --jq '(map(select(.author.is_bot and (.author.login | sub("^app/";"")) == "github-actions"))) as $b | [$b, .] | map("\(map(select(.title == "Map data build failing")) | length) \(map(select(.title == "Map data: names withdrawn")) | length)") | join(" ")'); then
+                          --jq '(if any(.[]; (.author | type) != "object" or (.author.is_bot | type) != "boolean" or (.author.login | type) != "string") then error("author format changed") else . end) | (map(select(.author.is_bot and (.author.login | sub("^app/";"") | sub("\\[bot\\]$";"")) == "github-actions"))) as $b | [$b, .] | map("\(map(select(.title == "Map data build failing")) | length) \(map(select(.title == "Map data: names withdrawn")) | length)") | join(" ")'); then
               why="couldn't read the map alert issues: builds"
             else
               read -r nbuild nwd abuild awd _ <<< "$open" || true
@@ -464,7 +464,7 @@ jobs:
           # S111 (round 3): only issues the Actions bot opened, so nobody else's issue with this title is edited or
           # closed. One line "<all with the title> <the bot's> <bot issue numbers...>"; all > bot is a warning.
           nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
-                      --jq "map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | map(.number | tostring) | join(\" \"))\""; }
+                      --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | map(.number | tostring) | join(\" \"))\""; }
           nfail=""
           if ! n=$(nlist) && { sleep "${HWAIT:-5}"; ! n=$(nlist); }; then
             n=""
@@ -472,9 +472,15 @@ jobs:
             echo "::warning::names kill switch alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number"
           else
             read -r nall nbot n <<< "$n" || true
-            if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then
-              echo "::warning::names kill switch alert: open \"$t\" issues not opened by the Actions bot (${nall:-?} with the title, ${nbot:-?} the bot's): ignored. Someone else opened them, or gh changed its author format."
-            fi
+            case "$nall:$nbot" in
+              *[!0-9:]*|:*|*:)   # round 4: a malformed count line is a failed lookup (red), never "no issue"
+                n=""
+                nfail=1   # round 4: red, as a failed lookup
+                echo "::warning::names kill switch alert: the open-issue lookup gave no count line; carrying on without the \"$t\" issue's number" ;;
+              *) if [ "$nall" -gt "$nbot" ]; then
+                   echo "::warning::names kill switch alert: open \"$t\" issues not opened by the Actions bot ($nall with the title, $nbot the bot's): ignored. Someone else opened them."
+                 fi ;;
+            esac
           fi
           if [ "$NAMESOFF" = "success" ]; then
             for k in $n; do gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API kill switch completed in $run"; done
@@ -529,9 +535,10 @@ jobs:
             failed) act=open; what="NAMES API NOT WITHDRAWN: the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven) and switching it off failed, so it may still serve names built with an older removal list. Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md." ;;
             # NS1d: close only once the map's switch is back (no repoint needed, or it set the switch, or a later run owns
             # the manifest); else a comment and the issue stays open.
-            # Hold only when this run's flip wrote control (NSWITCHED true), as map-alert: a refused flip never holds.
+            # A refused flip never holds: names-publish says switched=false when its flip didn't write control (round 4:
+            # empty or anything else may have written it, so it holds; fail closed).
             ok) if [ "$NSWITCH" = "flip-success" ]; then
-                  if [ "$NAPIGATE" != "off" ] || [ "$NSWITCHED" != "true" ] || [ "$NREPOINTON" = "1" ] \
+                  if [ "$NAPIGATE" != "off" ] || [ "$NSWITCHED" = "false" ] || [ "$NREPOINTON" = "1" ] \
                      || { [ "$NREPOINT" = "success" ] && [ "$NREPOINTW" = "left" ]; }; then act=close
                   else act=hold; fi
                 fi ;;
@@ -554,7 +561,7 @@ jobs:
           # withdraw's issue; no marker = left open).
           # S111: only issues the Actions bot opened; the first line is "<all with the title> <the bot's>" (drift warning).
           nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,body,author \
-                      --jq 'map(select(.title == "Map data: names withdrawn")) | (map(select(.author.is_bot and (.author.login | sub("^app/";"")) == "github-actions"))) as $b | "\(length) \($b | length)", ($b[] | "\(.number) \((.body | capture("withdrawal marker run: (?<n>[0-9]+)") | .n) // "")")'; }
+                      --jq '(if any(.[]; (.author | type) != "object" or (.author.is_bot | type) != "boolean" or (.author.login | type) != "string") then error("author format changed") else . end) | map(select(.title == "Map data: names withdrawn")) | (map(select(.author.is_bot and (.author.login | sub("^app/";"") | sub("\\[bot\\]$";"")) == "github-actions"))) as $b | "\(length) \($b | length)", ($b[] | "\(.number) \((.body | capture("withdrawal marker run: (?<n>[0-9]+)") | .n) // "")")'; }
           # Every issue write is tried twice too; one that still fails turns the job red (wfail).
           wgh() { "$@" || { sleep "${HWAIT:-5}"; "$@"; }; }
           nfail=""; wfail=""
@@ -565,9 +572,15 @@ jobs:
           else
             read -r nall nbot _ <<< "${got%%$'\n'*}" || true
             got=$(printf '%s\n' "$got" | tail -n +2)
-            if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then
-              echo "::warning::names withdrawn alert: open \"$t\" issues not opened by the Actions bot (${nall:-?} with the title, ${nbot:-?} the bot's): ignored. Someone else opened them, or gh changed its author format."
-            fi
+            case "$nall:$nbot" in
+              *[!0-9:]*|:*|*:)   # round 4: a malformed count line is a failed lookup (red), never "no issue"
+                got=""
+                nfail=1   # round 4: red, as a failed lookup
+                echo "::warning::names withdrawn alert: the open-issue lookup gave no count line; carrying on without the \"$t\" issue's number" ;;
+              *) if [ "$nall" -gt "$nbot" ]; then
+                   echo "::warning::names withdrawn alert: open \"$t\" issues not opened by the Actions bot ($nall with the title, $nbot the bot's): ignored. Someone else opened them."
+                 fi ;;
+            esac
           fi
           me="$GITHUB_RUN_NUMBER"
           case "$me" in ''|*[!0-9]*) me=0 ;; esac
@@ -674,20 +687,27 @@ jobs:
           # S111: only issues the Actions bot opened. One line "<all with the title> <the bot's> <bot issue numbers...>";
           # more issues than the bot's is a warning (a squatter, or gh changed its author format).
           blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
-                      --jq "map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | map(.number | tostring) | join(\" \"))\""; }
-          botn() {   # $1 title, $2 "<all> <bot> <rest>": sets bot_rest; warns when all > bot
+                      --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | map(.number | tostring) | join(\" \"))\""; }
+          botn() {   # $1 title, $2 "<all> <bot> <rest>": sets bot_rest; warns when all > bot; 1 on a malformed count line
             local all bot
             bot_rest=""
             read -r all bot bot_rest <<< "$2" || true
-            if ! [ "${all:-x}" -le "${bot:-x}" ] 2>/dev/null; then
-              echo "::warning::map data alert: open \"$1\" issues not opened by the Actions bot (${all:-?} with the title, ${bot:-?} the bot's): ignored. Someone else opened them, or gh changed its author format."
+            case "$all:$bot" in
+              *[!0-9:]*|:*|*:) bot_rest=""; return 1 ;;
+            esac
+            if [ "$all" -gt "$bot" ]; then
+              echo "::warning::map data alert: open \"$1\" issues not opened by the Actions bot ($all with the title, $bot the bot's): ignored. Someone else opened them."
             fi
           }
           if ! n=$(blist) && { sleep "$hwait"; ! n=$(blist); }; then
             n=""
             echo "::warning::map data alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number, the job goes red at the end"
             echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"
-          else botn "$t" "$n"; n="$bot_rest"
+          elif ! botn "$t" "$n"; then   # round 4: a malformed count line is a failed lookup (bfail: red)
+            n=""
+            echo "::warning::map data alert: the open-issue lookup gave no count line; carrying on without the \"$t\" issue's number, the job goes red at the end"
+            echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"   # round 4: red, as a failed lookup
+          else n="$bot_rest"
           fi
           # Names API (NA4): map-data.yml's kill switch (names-publish --off; pages.yml names-off has names-off-alert) and
           # the weekly stage / switch.
@@ -723,13 +743,17 @@ jobs:
             hok=false   # nothing to open, edit or close this run: no lookup
           fi
           hlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
-                      --jq "map(select(.title == \"$ht\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | .[0].number // \"\")\""; }
+                      --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$ht\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | .[0].number // \"\")\""; }
           hgh() { "$@" || { sleep "$hwait"; "$@"; }; }
           if [ "$hok" = true ] && ! hn=$(hlist) && { sleep "$hwait"; ! hn=$(hlist); }; then
             hok=false
             hfail="couldn't read the open issues"
             hcall=lookup
-          elif [ "$hok" = true ]; then botn "$ht" "$hn"; hn="$bot_rest"
+          elif [ "$hok" = true ] && ! botn "$ht" "$hn"; then   # round 4: a malformed count line is a failed lookup
+            hok=false
+            hfail="couldn't read the open issues"
+            hcall=lookup
+          elif [ "$hok" = true ]; then hn="$bot_rest"
           fi
           if [ "$hok" != true ]; then :
           elif [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; then

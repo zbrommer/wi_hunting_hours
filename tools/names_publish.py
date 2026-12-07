@@ -22,7 +22,9 @@ else) and NAMES_BUCKET set. Stdlib + the aws CLI. Three steps:
                 ETag it read (If-None-Match when there's none), then after FLIP_PAUSE (the Lambda re-reads control every
                 30 s) deletes every OLDER run's objects. A newer run's staging is never touched. Once control is
                 written it outputs switched=true, so a later failure (re-reading control, listing or deleting older
-                runs) is reported as cleanup only (map-data.yml names_switch flip-cleanup), not as a failed switch.
+                runs) is reported as cleanup only (map-data.yml names_switch flip-cleanup), not as a failed switch. A flip that
+                certainly didn't write control (refused, failed before the write, or its conditional write refused)
+                outputs switched=false (round 4); a write that failed some other way outputs neither (unknown).
   --off         the kill switch (pages.yml names-off job, and names-publish while NAMES_LIVE isn't true): writes control
                 {live: false, run: this run, built: now, counties: []} unconditionally, then deletes every names/ object and
                 lists again (red if any remain). The Lambda answers off within ~30 s of the control write.
@@ -285,6 +287,13 @@ def stage(d, bucket, run=_run):
     return p
 
 
+# Round 4 (NS1c review): whether this run's flip wrote control. False = certainly not (refused, failed before the write,
+# or the conditional write was refused); None = unknown (the write was tried and failed some other way); True = written.
+# main() outputs switched=false only for False, so an unknown write never reads as "not switched" (names-served-alert
+# holds on anything but false: fail closed).
+FLIP_WROTE = {"v": False}
+
+
 def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.sleep):
     """Make the staged run the live one, then delete older runs. Raises Refused when a newer run / names-off owns control.
     files: the staged object count; None (main) reads it from the stage's marker object (S92b, MARK_RE)."""
@@ -314,9 +323,12 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
         f = Path(tmp) / "control.json"
         f.write_bytes(body)
         cond = ["--if-match", etag] if etag else ["--if-none-match", "*"]
+        FLIP_WROTE["v"] = None   # from here the write may land even if the call fails
         r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
                  "--content-type", "application/json", "--cache-control", "no-store", *cond])
         if r.returncode != 0:
+            if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
+                FLIP_WROTE["v"] = False   # the condition refused the write: control unchanged
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict") and denied:
                 left = delete_keys(bucket, list_keys(bucket, pre, run), run, tmp)
                 raise Fail("control.json exists but couldn't be read (AccessDenied): an IAM fault (check the role's "
@@ -325,6 +337,7 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
             if code_of(r) in ("PreconditionFailed", "ConditionalRequestConflict"):
                 raise Fail("control changed while publishing (a names-off or another run): not switched; re-run the latest run")
             raise Fail(f"couldn't write control ({code_of(r)})")
+        FLIP_WROTE["v"] = True
         print(f"names API: live run switched ({len(counties)} counties)")   # S92: no object total
         emit(switched="true")   # from here on a failure is cleanup only: the switch itself landed (map-alert words)
         pause(FLIP_PAUSE)
@@ -450,6 +463,17 @@ def main(argv=None, run=_run):
     g.add_argument("--off", action="store_true")
     a = ap.parse_args(argv)
     bucket = os.environ.get("NAMES_BUCKET", "")
+    FLIP_WROTE["v"] = False
+    try:
+        return _main(a, bucket, run)
+    finally:
+        # Round 4: a flip that certainly didn't write control (refused by a newer run / names-off, or failed before the
+        # write) says so; names-served-alert closes the withdrawn issue only on this explicit false.
+        if a.flip and FLIP_WROTE["v"] is False:
+            emit(switched="false")
+
+
+def _main(a, bucket, run):
     if not bucket:
         print("::error::NAMES_BUCKET must be set")
         return 1
