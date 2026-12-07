@@ -285,7 +285,7 @@ struct WIHoursBundleSmall: WidgetBundle {
 /// Exactly one bundle runs, so HuntAttributes has exactly one ActivityConfiguration on every iOS version.
 @main
 enum WIHoursExtension {
-    static func main() {
+    @MainActor static func main() {
         if #available(iOS 18.0, *) {
             WIHoursBundleSmall.main()
         } else {
