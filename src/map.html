@@ -115,12 +115,17 @@ a{color:var(--blazeInk)}
   .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
   .sheet.full,.dlg{max-height:calc(100dvh - var(--st) - 80px - var(--credh))}
   #spotmore{display:none}
+  /* The card's × floats in its top-right corner instead of taking a header row of its own. */
+  #spot .shead{position:absolute;top:6px;right:6px;padding:0;z-index:1}#spot .panel{padding-top:12px}#spot .panel>p:first-child{padding-right:52px}
   .spot-open .lcol,.spot-open .mbot{left:calc(var(--sl) + 396px)}
 }
 /* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
    zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
-@media (max-width:767px){.spot-full .col.low,.spot-full .mbot{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
+@media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
 @media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
+/* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
+   buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp{border-color:ButtonText}}
 .panel{padding:0 0 6px}
