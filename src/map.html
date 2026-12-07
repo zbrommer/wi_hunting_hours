@@ -141,6 +141,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .layers button[aria-pressed=true]{border-color:var(--ink)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
 /* LY4 (flag ?styles=1): the Map / Topo choice at the top of the Layers sheet; hidden unless the flag is on and the DEM is usable. */
+/* LY10: while the flag is on and Topo can draw, a "Topo" tag on the Layers button says where the Map / Topo choice is. */
+#laybtn{position:relative}.lbadge{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
 .stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
 .seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylestest{margin:0 0 12px}
 .fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
@@ -160,7 +162,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>
 <div class="toprow" id="toprow"><a class="fab back" href="../">‹ Hours</a><label class="vh" for="county">Go to a county</label><select id="county"><option value="">Go to a county…</option></select></div>
 <div class="col up">
-  <button type="button" class="fab round" id="laybtn" aria-label="Layers and legend" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></svg></button>
+  <button type="button" class="fab round" id="laybtn" aria-label="Layers and legend" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></svg><span class="lbadge" id="topobadge" aria-hidden="true" hidden>Topo</span></button>
   <button type="button" class="fab round" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
 </div>
 <section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Wisconsin" aria-describedby="maphelp">
@@ -421,10 +423,10 @@ $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
   text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
-  hsShadow:'#5c5346',hsHigh:'#ffffff',hsAccent:'#8c8577'},
+  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#2a0500',hsAccent:'#140200'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#a8301a',ctrText:'#d04632'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
@@ -581,7 +583,7 @@ function style(){
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:15,...(BOUNDS?{bounds:BOUNDS}:{})});
   return {version:8,glyphs:GLYPHS,
-    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),
+    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
@@ -601,6 +603,8 @@ function style(){
       ...(MFLO.size?[{id:'mfl-fill-old',type:'fill',source:'ov','source-layer':'parcel',filter:mflOld(),layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3,...noEdge}}]:[]),
       // Closed / restricted areas: hatched fill, no outline (the outline shows only when tapped, hl-closed).
       {id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',layout:vis('closed'),paint:{'fill-pattern':'hatch-'+(night()?'night':'day'),...noEdge}},
+      // LY10: contour lines (Topo only) over the land fills, under roads, parcels and labels.
+      ...ctrLayers(C),
       {id:'roads-case',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.roadCase,'line-width':['interpolate',['linear'],['zoom'],9,2,15,9]}},
       {id:'roads-minor',type:'line',source:'base','source-layer':'roads',filter:kindIs('minor_road','other'),minzoom:11,layout:{'line-cap':'round'},paint:{'line-color':C.road,'line-width':['interpolate',['linear'],['zoom'],11,1,15,5]}},
       {id:'roads-path',type:'line',source:'base','source-layer':'roads',filter:kindIs('path','rail'),minzoom:12,paint:{'line-color':C.path,'line-width':1,'line-dasharray':[3,2]}},
@@ -629,6 +633,7 @@ function style(){
       // CWD stations (IN2): sampling = a filled dot, carcass disposal = a ring (shape, not color, so night mode tells them apart).
       ...(CWD?[{id:'cwd-pt',type:'circle',source:'cwd',layout:vis('cwd'),paint:{'circle-radius':['interpolate',['linear'],['zoom'],7,4,13,7],
         'circle-color':['case',['==',['get','d'],1],C.halo,C.cwd],'circle-stroke-color':['case',['==',['get','d'],1],C.cwd,C.halo],'circle-stroke-width':['case',['==',['get','d'],1],3,2]}}]:[]),
+      ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
         layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
@@ -1506,6 +1511,38 @@ function toggleNight(){const n=!night();if(n)countEv('map-night','Map night mode
 $('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
 drawToggles();drawNight();
 
+// ---- LY10: contour lines on Topo (flag ?styles=1 only; docs/layers.md, docs/land-map.md) ----
+// maplibre-contour 0.2.0 (vendor/add-protocol-worker.js, pinned in tools/check.py VENDOR, BSD-3) runs inside MapLibre's
+// own workers: loaded the first time Topo draws (importScriptInWorkers, our own /map/vendor/ file; the service worker
+// keeps it), then told where the DEM is: wi://dem/z/x/y?c=1, which MapLibre hands back to this page's wiTile -> demFetch
+// -> demCont, the same saved pack / range read as the hillshade (so a saved Topo pack draws contours offline). Nothing
+// else is fetched. Contours are in feet (CTR_M: the DEM is meters), interval by zoom from CTR_FT (minor; every fifth line
+// is the index line, bolder and labelled "1240 ft"), from z11 (40 ft), z12-13 20 ft, z14 on 10 ft. Lines draw over the
+// land fills and under roads, parcels and labels; their label is the lowest label layer. Until the workers are ready
+// style() has no contour source; then the map restyles once. A failed load is logged and Topo stays hillshade only; the
+// next restyle (a pick, night mode, a layer toggle) tries again, so a failure never loops. Nothing here is counted.
+const CTR_FT={11:40,12:20,14:10},CTR_M=3.28084,CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href;
+const ctrThr=()=>Object.entries(CTR_FT).map(([z,f])=>`${z}*${f}*${f*5}`).join('~');
+let CTR=0;   // 0 not loaded, 1 loading, 2 ready
+function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importScriptInWorkers)return;CTR=1;
+  (async()=>{const d=maplibregl.getGlobalDispatcher();d.registerMessageHandler('contour-worker',async()=>{});
+    // The iOS app (capacitor:) may not let a blob worker import a capacitor:// URL: there it gets a blob: copy (no CSP in the app).
+    const u=/^https?:$/.test(location.protocol)?CTR_JS:URL.createObjectURL(await (await fetch(CTR_JS)).blob());
+    await maplibregl.importScriptInWorkers(u);
+    await d.broadcast('contour-worker',{demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1',encoding:'terrarium',maxzoom:DEM.max,cacheSize:32,timeoutMs:10000})})()
+  .then(()=>{CTR=2;if(map&&topoOn())map.setStyle(style())},e=>{CTR=0;console.warn('Topo: contour lines not loaded:',e&&(e.message||e.name))})}
+const ctrSrc=()=>{if(!topoOn())return {};if(CTR!==2){ctrLoad();return {}}
+  return {contours:{type:'vector',tiles:[`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}`],
+    minzoom:11,maxzoom:14,...(BOUNDS?{bounds:BOUNDS}:{})}}};
+const ctrLayers=C=>CTR===2&&topoOn()?[
+  {id:'contour',type:'line',source:'contours','source-layer':'contours',filter:['!=',['get','level'],1],
+    paint:{'line-color':C.ctr,'line-opacity':night()?.6:.55,'line-width':['interpolate',['linear'],['zoom'],11,.5,16,1.1]}},
+  {id:'contour-index',type:'line',source:'contours','source-layer':'contours',filter:['==',['get','level'],1],
+    paint:{'line-color':C.ctr,'line-opacity':.95,'line-width':['interpolate',['linear'],['zoom'],11,1,16,2.2]}}]:[];
+const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'contours','source-layer':'contours',filter:['==',['get','level'],1],
+  layout:{'symbol-placement':'line','text-field':['concat',['to-string',['get','ele']],' ft'],'text-font':['noto-regular'],'text-size':11,
+    'symbol-spacing':320,'text-max-angle':30,'text-padding':4},paint:{'text-color':C.ctrText,'text-halo-color':C.halo,'text-halo-width':1.6}}]:[];
+
 // ---- LY4: map styles (Map / Topo), only with the flag ?styles=1 ----
 // ?styles=1 turns the choice on for this browser (localStorage wiStyles, so new tabs of that browser keep it; an iPhone /
 // iPad Home Screen web app has its own storage, so Safari's flag doesn't reach it), ?styles=0 turns it off and removes the
@@ -1562,7 +1599,7 @@ const demOpen=(file,blob)=>new pmtiles.PMTiles(new pmtiles.FileSource(new File([
 // A stored pack record is good when its version is the sha256 its name ends with and the blob is there.
 const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.version==='string'&&HEX64.test(rec.version)&&rec.version.startsWith(m[2])&&!!rec.blob&&rec.blob.size>0};
 // Every saved Topo file off this device (?styles=0, or the kill switch seen twice); says so when packs went.
-async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;let n=0;
+async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMC.clear();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;let n=0;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){if(PACKK.test(k))n++;await tx(DB,'readwrite',s=>s.delete(k))}
   if(n)DEMMSG=`${why==='off'?'Topo is off':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 async function demSetup(sv){
@@ -1627,7 +1664,7 @@ const demIdle=()=>{if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
 const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
 const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
-  'hillshade-accent-color':C.hsAccent,'hillshade-exaggeration':night()?.3:.45}}]:[];
+  'hillshade-accent-color':C.hsAccent,'hillshade-exaggeration':night()?.6:.7}}]:[];
 // k: offline (no signal), norange (this connection can't stream it), server (a read failed), absent (the archive has no tile).
 const demErr=k=>Object.assign(new Error('dem-'+k),{k});
 const demOff=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
@@ -1662,15 +1699,28 @@ function pickNote(){if(!STYLES)return '';if(!demAvail())return TOPO==='topo'&&GO
 function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'';$('stylenote').textContent=t;$('stylenote').hidden=!t}
 // Counts this attempt's tiles (DEMGEN in the URL) and this view's (VE when asked). Aborted reads (the map moved) and absent
 // tiles count neither way; answers from an older attempt or view don't count there.
-async function demFetch(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)$/.exec(p.url),g=m?+m[4]:-1,v=VE,sig=ac&&ac.signal,
+async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
+  const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)$/.exec(p.url),g=m?+m[4]:-1,v=VE,sig=ac&&ac.signal,
     mine=()=>g===DEMGEN,view=()=>mine()&&v===VE;let res='';
   if(mine()){APEND++;VPEND++;VN++}
-  try{if(!m)throw demErr('server');const d=await demTile(+m[1],+m[2],+m[3],sig);res='good';return {data:new Uint8Array(d)}}
+  try{if(!m)throw demErr('server');const d=await demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
   finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
     if(mine()){APEND--;if(res==='good')AGOOD++;else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}
+// LY10: the hillshade's DEM reads (in flight, or among the last DEMC_N done), so the contour worker's read of the same
+// tile (wi://dem/z/x/y?c=1, demCont) doesn't fetch it again. A failed or aborted read leaves at once.
+const DEMC=new Map(),DEMC_N=16;
+function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);p.catch(()=>{if(DEMC.get(k)===p)DEMC.delete(k)});
+  while(DEMC.size>DEMC_N)DEMC.delete(DEMC.keys().next().value);return p}
+// A contour DEM read: the hillshade's answer for that tile when there is one (a copy: MapLibre hands the buffer to its
+// worker), else its own read through demTile (a saved pack first, else a range read; offline from a saved pack). Not
+// counted: the hillshade reads the same tiles, and its counts carry the notes and the fallback. Only while Topo shows.
+async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.exec(p.url),sig=ac&&ac.signal;
+  if(!m||!topoOn())throw demErr('server');const h=DEMC.get(m[1]+'/'+m[2]+'/'+m[3]);
+  if(h)try{return {data:new Uint8Array(await h).slice()}}catch(e){if(sig&&sig.aborted)throw e}
+  return {data:new Uint8Array(await demTile(+m[1],+m[2],+m[3],sig))}}
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
   drawStyles();if(map)map.setStyle(style())}
@@ -1693,7 +1743,8 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
 // Remove: every saved Topo file of that county (this set's and older ones).
 async function demDrop(f){DEMP.delete(f);if(STYLES)drawNote();if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
-function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('demcr').hidden=!topoOn();$('stylestest').hidden=!STYLES;drawNote();
+function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;
+  $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();$('stylestest').hidden=!STYLES;drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
