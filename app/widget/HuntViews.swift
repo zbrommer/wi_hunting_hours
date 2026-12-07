@@ -592,8 +592,9 @@ struct SmallActivityView: View {
     var on: Bool { phase == .legal || phase == .lastLight }
 
     var body: some View {
-        // When the slot is short the place line goes first, then the teal line (the label still says "Teal"),
-        // then the countdown drops from 34 to 26 pt; the label, countdown and open–close times always stay.
+        // When the slot is short the place line goes first, then on teal mornings "Teal from X" takes the open–close
+        // row (the countdown's target stays visible), then the countdown drops from 34 to 26 pt. The label, the
+        // countdown and the target time always stay.
         ViewThatFits(in: .vertical) {
             lines(place: true)
             lines(place: false)
@@ -611,19 +612,29 @@ struct SmallActivityView: View {
                 .foregroundStyle(on ? warm : quiet).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityLabel(s.spoken(phase))
             hero(smallHero)
-            Text("\(clock(s.open)) – \(clock(s.close))").font(.footnote.weight(.semibold)).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .accessibilityLabel("Shooting hours \(clock(s.open)) to \(clock(s.close))")
-            if tealLine, let t = s.tealOpen {
-                Text("Teal from \(clock(t))").font(.footnote.weight(.semibold)).monospacedDigit()
-                    .foregroundStyle(warm).lineLimit(1).minimumScaleFactor(0.8)
+            if !tealLine, let t = tealStart {
+                // Tight slot on a teal morning: the countdown's target (teal start) beats the open–close range.
+                tealText(t)
+            } else {
+                Text("\(clock(s.open)) – \(clock(s.close))").font(.footnote.weight(.semibold)).monospacedDigit()
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .accessibilityLabel("Shooting hours \(clock(s.open)) to \(clock(s.close))")
             }
+            if tealLine, let t = tealStart { tealText(t) }
             if place {
                 Text(a.spotShort).font(.caption.weight(.medium)).foregroundStyle(quiet)
                     .lineLimit(1).truncationMode(.middle)
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    /// Teal start, only while counting down to it (once teal has started, or after close, it's old news).
+    var tealStart: Date? { phase == .waiting ? s.tealOpen : nil }
+
+    func tealText(_ t: Date) -> some View {
+        Text("Teal from \(clock(t))").font(.footnote.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(warm).lineLimit(1).minimumScaleFactor(0.8)
     }
 
     @ViewBuilder func hero(_ smaller: Bool) -> some View {
