@@ -27,27 +27,54 @@ if(wiApp)document.documentElement.classList.add('inapp');
 :root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#5c665f,#a3b0a8);--line:light-dark(#d9d6cc,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0b1310);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overflow-x:clip}
+/* LM1 (full-screen map, like onX): the map fills the whole screen (under the status bar and home indicator); every control
+   floats over it in 48 px buttons placed with the safe-area insets. --sheeth (tap sheet height on phones), --credh (credits
+   bar), --mboth (help chip + label note), --padb / --padl (the map's padding, so the cross-hair sits in the clear part) are
+   set by fitSheet() in the script. */
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sheeth:0px;--lcolh:0px;--credh:calc(34px + var(--sb));--mboth:0px;--padb:0px;--padl:0px}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overscroll-behavior:none}
 a{color:var(--blazeInk)}
-.top{display:flex;align-items:center;gap:10px;padding:max(6px,env(safe-area-inset-top)) max(4vw,12px) 6px;background:var(--night);color:#eef1ea}
-.night .top{background:#120100;color:var(--ink)}
-.top a{display:inline-flex;align-items:center;min-height:44px;padding:0 6px;color:var(--flare);font-weight:600;text-decoration:none;white-space:nowrap}
-.top h1{margin:0;font:700 22px/1.1 var(--cond);text-wrap:balance}.top h1 small{display:block;font:500 14px var(--sans);opacity:.85}
-.wrap{max-width:900px;margin:0 auto;padding:10px max(4vw,12px) 40px}
-.mstat{margin:0 0 8px;font-size:15px;color:var(--mute)}.mstat:empty{display:none}.mstat b{color:var(--ink)}
-.mapwrap{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:var(--card)}
-#map{height:62vh;height:62svh;min-height:300px;max-height:680px}
+.vh,.maphelp.used .tip{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
+.mapwrap{position:fixed;inset:0;background:var(--card)}
+#map{position:absolute;inset:0}
 #map:focus-visible,.maplibregl-canvas:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
-/* "Check a spot" cross-hair: fixed at the map's center; the map moves under it (drag or arrow keys), Enter checks. */
-.cross{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;color:var(--blaze)}
+/* Status-bar band: zero high in a browser tab; in the iOS app (white status icons over the page) and a Home Screen web app
+   it keeps the status bar readable over a light day map. */
+.scrim{position:fixed;left:0;right:0;top:0;height:var(--st);z-index:30;pointer-events:none;background:var(--night);background:color-mix(in srgb,var(--night) 88%,transparent)}
+/* Floating buttons: card fill, 2 px ring and a soft shadow so they read on any land color; at night red rings, no shadow. */
+.fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:auto}
+.fab.round{width:48px;height:48px;padding:0}.fab svg{flex:none;width:24px;height:24px}
+.fab[aria-pressed=true],.fab.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.fab[aria-checked=true]{border-color:var(--blaze)}.fab[aria-checked=true] svg{fill:currentColor}
+.night .fab,.night .toprow select{box-shadow:none;border-color:var(--ink)}.night .fab[aria-pressed=true],.night .fab.go{color:#000;border-color:var(--blaze)}
+.toprow{position:fixed;z-index:10;top:calc(var(--st) + 8px);left:calc(var(--sl) + 8px);right:calc(var(--sr) + 8px);display:flex;gap:8px}
+.toprow .back{color:var(--blazeInk);white-space:nowrap}
+.toprow select{flex:1;height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:16px var(--sans);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.col{position:fixed;z-index:10;right:calc(var(--sr) + 8px);display:flex;flex-direction:column;align-items:flex-end;gap:8px;pointer-events:none}
+.col.up{top:calc(var(--st) + 64px)}
+.col.low{bottom:calc(var(--sheeth) + var(--credh) + var(--mboth) + 8px)}
+.col>*{pointer-events:auto}
+/* MapLibre's zoom buttons go under Layers and Night in the right column. */
+.maplibregl-ctrl-top-right{top:calc(var(--st) + 176px);right:calc(var(--sr) + 9px)}.maplibregl-ctrl-top-right .maplibregl-ctrl{margin:0}
+/* Status line, Try again and the zoom hint: top left, under the top row. */
+.lcol{position:fixed;z-index:10;top:calc(var(--st) + 64px);left:calc(var(--sl) + 8px);right:calc(var(--sr) + 64px);display:flex;flex-direction:column;align-items:flex-start;gap:8px;pointer-events:none}
+.lcol>*{pointer-events:auto}
+.mstat{margin:0;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:15px;line-height:1.35;color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.3)}.mstat:empty{display:none}.mstat b{color:var(--ink)}
+.night .mstat{box-shadow:none}
+/* "Check a spot" cross-hair: fixed at the map's center (the padded center while a sheet is open); the map moves under it
+   (drag or arrow keys), Enter checks. */
+.cross{position:absolute;left:calc(50% + var(--padl) / 2);top:calc(50% - var(--padb) / 2);width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;color:var(--blaze)}
 .cross svg{display:block;width:100%;height:100%;filter:drop-shadow(0 0 1.5px #000)}
 .pin{width:18px;height:18px;border-radius:50%;background:var(--blaze);border:3px solid #fff;box-shadow:0 0 0 1px #000}
 .night .pin{border-color:#000;box-shadow:0 0 0 1px var(--ink)}
-/* Attribution: always visible, never collapsed (MapLibre's own control is off). */
-/* Bottom of the map: the label-pause line (NA-lbl; over the map so nothing below moves, taps go through it) above the credits. */
-.mbot{position:absolute;left:0;right:0;bottom:0;pointer-events:none}.mbot .credits{pointer-events:auto}
-.lblnote{width:max-content;max-width:calc(100% - 16px);box-sizing:border-box;margin:0 8px 6px;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:14px;line-height:1.3;pointer-events:none}.lblnote:empty{display:none}
-.credits{margin:0;padding:3px 8px;font-size:12px;line-height:1.35;background:light-dark(rgba(244,242,236,.92),rgba(19,32,27,.92));color:var(--ink)}
+/* Bottom left, above the credits: the first-tap help chip and the label-pause line (NA-lbl); taps go through both. */
+.mbot{position:fixed;z-index:10;left:calc(var(--sl) + 8px);right:calc(var(--sr) + 64px);bottom:calc(var(--sheeth) + var(--credh) + 8px);display:flex;flex-direction:column;align-items:flex-start;gap:6px;pointer-events:none}
+.lblnote{width:max-content;max-width:100%;box-sizing:border-box;margin:0;padding:5px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);font-size:14px;line-height:1.3;pointer-events:none}.lblnote:empty{display:none}
+/* Attribution: always visible, never collapsed (MapLibre's own control is off): a fixed strip at the bottom of the screen,
+   riding on top of an open tap sheet, never under one (z-index over the sheets and their backdrop). */
+.cbar{position:fixed;z-index:26;left:0;right:0;bottom:var(--sheeth)}
+.credits{margin:0;padding:2px calc(var(--sr) + 8px) calc(var(--sb) + 2px) calc(var(--sl) + 8px);font-size:11px;line-height:15px;background:light-dark(rgba(244,242,236,.92),rgba(19,32,27,.92));color:var(--ink)}
 .night .credits{background:rgba(0,0,0,.9)}.credits a{color:inherit}
 .maplibregl-ctrl-group button{width:44px;height:44px}
 .night .maplibregl-ctrl-group{background:#0a0000;border:1px solid var(--line);box-shadow:none}.night .maplibregl-ctrl-group button+button{border-top-color:var(--line)}
@@ -61,16 +88,51 @@ a{color:var(--blazeInk)}
 .night .maplibregl-ctrl-zoom-in{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M13 10v3h-3a1.5 1.5 0 0 0 0 3h3v3a1.5 1.5 0 0 0 3 0v-3h3a1.5 1.5 0 0 0 0-3h-3v-3a1.5 1.5 0 0 0-3 0'/%3E%3C/svg%3E")}
 .night .maplibregl-ctrl-zoom-out{--zi:url("data:image/svg+xml,%3Csvg xmlns='http%3A//www.w3.org/2000/svg' viewBox='0 0 29 29'%3E%3Cpath d='M10 13h9a1.5 1.5 0 0 1 0 3h-9a1.5 1.5 0 0 1 0-3'/%3E%3C/svg%3E")}
 .night .zoomhint{background:#0a0000}
-.maphelp{margin:6px 0 0;font-size:14px;color:var(--mute)}
+.maphelp{margin:0;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font-size:15px;line-height:1.3;pointer-events:none}
+.maphelp.used{padding:0;border:0}
 .btn{min-height:48px;min-width:48px;padding:0 14px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 16px var(--sans);cursor:pointer}
 .btn[aria-pressed=true],.btn.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}
 .night .btn[aria-pressed=true],.night .btn.go{color:#000}
 .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.acts .btn{flex:1 1 140px}
-.panel{margin-top:10px;padding:12px 14px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+/* Tap result: a bottom sheet (#spot) holding #panel, shown while #panel has content. Peek 45dvh; "More about this spot"
+   opens it to full height; it scrolls inside. Tablet / desktop: a card docked on the left. The Layers and menu sheets
+   (role=dialog) use the same frame, sit above the credits and have a backdrop. */
+.sheet{position:fixed;z-index:15;left:0;right:0;bottom:0;display:flex;flex-direction:column;max-height:45vh;max-height:45dvh;padding:0 calc(var(--sr) + 14px) calc(var(--sb) + 10px) calc(var(--sl) + 14px);border-radius:16px 16px 0 0;border-top:1px solid var(--line);background:var(--card);color:var(--ink);box-shadow:0 -2px 12px rgba(0,0,0,.3);animation:sheetup .15s ease-out}
+.sheet.full,.dlg{max-height:calc(100vh - var(--st) - 64px - var(--credh));max-height:calc(100dvh - var(--st) - 64px - var(--credh))}
+/* A full tap sheet leaves room under the top row for the status line / Try again / zoom hint (--lcolh, 0 when they're all hidden). */
+.sheet.full{max-height:calc(100vh - var(--st) - 64px - var(--credh) - var(--lcolh));max-height:calc(100dvh - var(--st) - 64px - var(--credh) - var(--lcolh))}
+.dlg{z-index:25;bottom:var(--credh);padding-bottom:10px}
+.night .sheet{box-shadow:none}
+@keyframes sheetup{from{transform:translateY(24px);opacity:.5}}
+@media (prefers-reduced-motion:reduce){.sheet{animation:none}}
+.dlg-open #spot{display:none}
+.shead{display:flex;align-items:center;gap:8px;padding:8px 0;flex:none}.shead h2{flex:1;margin:0}.shead h2:focus{outline:none}.shead .x{margin-left:auto}
+#spotmore{flex:1;border-radius:10px;box-shadow:none}
+.sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.backdrop{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35)}
+@media (min-width:768px){
+  .toprow{right:auto;width:380px}
+  .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
+  .sheet.full,.dlg{max-height:calc(100dvh - var(--st) - 80px - var(--credh))}
+  #spotmore{display:none}
+  /* The card's × floats in its top-right corner instead of taking a header row of its own. */
+  #spot .shead{position:absolute;top:6px;right:6px;padding:0;z-index:1}#spot .panel{padding-top:12px}#spot .panel>p:first-child{padding-right:52px}
+  .spot-open .lcol,.spot-open .mbot{left:calc(var(--sl) + 396px)}
+}
+/* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
+   zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
+@media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
+@media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
+/* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
+   buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
+.col.low #checkgo{margin-right:auto}
+@media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp{border-color:ButtonText}}
+.panel{padding:0 0 6px}
 .panel:empty{display:none}.panel:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--blazeInk)}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
 .panel a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
-h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
+h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 /* Layer toggles: 44 px+ buttons with a swatch in the layer's map color (--c, set from COLORS for day or night). */
 .layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
 .layers button{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;text-align:left;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
@@ -78,7 +140,7 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 .layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
 .layers button[aria-pressed=true]{border-color:var(--ink)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
-.fine{font-size:14px;color:var(--mute);margin-top:22px;line-height:1.5}
+.fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
 .panel h3{margin:12px 0 4px;font:700 17px/1.2 var(--cond)}.panel .lc{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--line)}
 .panel .lc p{margin:0 0 2px}.panel .sub{color:var(--mute);font-size:15px}
@@ -87,32 +149,53 @@ h2{font:700 20px/1.2 var(--cond);margin:22px 0 8px}
 .panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .panel details{margin-top:8px;font-size:14px;color:var(--mute)}.panel summary{display:flex;align-items:center;min-height:44px;cursor:pointer}
 .panel summary span{margin-left:6px;color:var(--blazeInk);font-weight:600;text-decoration:underline}
-.cty{display:flex;align-items:center;gap:10px;margin-top:10px}.cty label{font-weight:600}
-.cty select{flex:1;min-height:48px;padding:0 10px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:16px var(--sans)}
 .svrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0}
-.zoomhint{position:absolute;left:8px;top:8px;min-height:44px;padding:0 12px;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer}
+.zoomhint{min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 15px var(--sans);cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35)}.night .zoomhint{box-shadow:none;border-color:var(--ink)}
 </style></head><body>
-<header class="top"><a href="../">‹ Hours</a><h1>Land map<small id="cov">Wisconsin</small></h1></header>
-<main class="wrap">
-<p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button>
+<div class="scrim" aria-hidden="true"></div>
+<main class="app">
+<h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>
+<div class="toprow" id="toprow"><a class="fab back" href="../">‹ Hours</a><label class="vh" for="county">Go to a county</label><select id="county"><option value="">Go to a county…</option></select></div>
+<div class="col up">
+  <button type="button" class="fab round" id="laybtn" aria-label="Layers and legend" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></svg></button>
+  <button type="button" class="fab round" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
+</div>
 <section class="mapwrap" id="mapwrap" role="region" aria-label="Land map of Wisconsin" aria-describedby="maphelp">
   <div id="map"></div>
-  <button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button>
   <div class="cross" id="cross" hidden aria-hidden="true"><svg viewBox="0 0 34 34" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><circle cx="17" cy="17" r="7"/><path d="M17 1v8M17 25v8M1 17h8M25 17h8"/></svg></div>
-  <div class="mbot"><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p><p class="credits" id="credits">Parcels: Wisconsin Statewide Parcel Map Initiative V12 · Land: Wisconsin DNR, USFS/USGS · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a></p></div>
 </section>
-<p class="maphelp" id="maphelp">Tap the map to check a spot: area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</p>
-<div class="acts"><button type="button" class="btn" id="check" aria-pressed="false">Check a spot</button><button type="button" class="btn go" id="checkgo" hidden>Check the cross-hair spot</button><button type="button" class="btn" id="loc">Use my location</button></div>
-<div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
-<div class="cty"><label for="county">County</label><select id="county"><option value="">Go to a county…</option></select></div>
-<div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
-<p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
-<div id="saved"></div>
-<h2>Layers</h2>
-<div class="layers" id="layers" role="group" aria-label="Map layers"></div>
-<div class="sw"><span>Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightbtn" role="switch" aria-checked="false">Off</button></div>
-<p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+<div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
+<div class="col low">
+  <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
+  <button type="button" class="fab round" id="check" aria-pressed="false" aria-label="Check a spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg></button>
+  <button type="button" class="fab round" id="loc" aria-label="Use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg></button>
+  <button type="button" class="fab round" id="menubtn" aria-label="Save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
+</div>
+<div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
+<div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · <a href="../privacy.html">Privacy</a></p></div>
+<section class="sheet" id="spot" aria-label="Spot details" hidden>
+  <div class="shead"><button type="button" class="fab" id="spotmore" aria-expanded="false" aria-controls="panel">More about this spot ▴</button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
+</section>
+<div class="backdrop" id="backdrop" hidden></div>
+<section class="sheet dlg" id="laysheet" role="dialog" aria-modal="true" aria-labelledby="layh" hidden>
+  <div class="shead"><h2 id="layh" tabindex="-1">Layers and legend</h2><button type="button" class="fab round x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
+    <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
+  </div>
+</section>
+<section class="sheet dlg" id="menusheet" role="dialog" aria-modal="true" aria-labelledby="menuh" hidden>
+  <div class="shead"><h2 id="menuh" tabindex="-1">Save offline and map info</h2><button type="button" class="fab round x" data-close aria-label="Close map info"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
+    <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
+    <div id="saved"></div>
+    <p class="fine" id="covm"></p>
+    <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
+    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+  </div>
+</section>
 </main>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
@@ -567,7 +650,9 @@ function style(){
 
 // The tapped (or cross-hair) spot: area (real area line), zone (longitude), today's hours for both hunt types, line warnings.
 // lon is degrees west (positive), like the home page. tolKm = how far off a tap can be at this zoom (8 screen pixels).
-let map=null,pin=null,checking=false,lastShow=null;
+// spotGen: bumped by every show(), a My location request and closing the sheet; a queued re-show (Zoom in here, Show it on the map) or a
+// location fix that arrives after a newer spot or a close is dropped (LM1).
+let map=null,pin=null,checking=false,lastShow=null,spotGen=0;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
 // In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
 // (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
@@ -575,7 +660,7 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
-function show(lat,lng,why){
+function show(lat,lng,why){spotGen++;
   const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';highlight({});return}
@@ -1285,27 +1370,28 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){countEv('cwd-show','CWD show on map');const go=()=>show(cq.y,cq.x,'CWD station');map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
     if(map.isMoving())map.once('moveend',go);else go()}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
-function setChecking(on){checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
-  if(on&&map){map.getCanvas().focus();$('panel').innerHTML='<p>Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.</p>'}}
+function setChecking(on){if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
+  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
+const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
 $('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','Map check a spot');setChecking(!checking)});
 $('checkgo').addEventListener('click',checkCenter);
-$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){setChecking(false);$('check').focus()}});
+$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}});
 $('loc').addEventListener('click',()=>{countEv('map-locate','Map my location');if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
-  $('panel').innerHTML='<p>Finding your location…</p>';
-  navigator.geolocation.getCurrentPosition(g=>{const {latitude:lat,longitude:lng}=g.coords;
+  $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
+  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const {latitude:lat,longitude:lng}=g.coords;
     // AN2: the county you're in is never counted (marked as already counted before the map moves there).
     {const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
     // Recorded before the map moves: it can settle (idle -> owner-label requests) before show() gets here, and the label
     // tile holding the user's own position is never asked, not even the first time.
     NAPI.gps=[lng,lat];
     if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location')},
-    ()=>{$('panel').innerHTML='<p>Couldn’t get your location. Check that location is allowed for this site.</p>'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
+    ()=>{if(gen===spotGen)$('panel').innerHTML='<p>Couldn’t get your location. Check that location is allowed for this site.</p>'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
 
 // Layer toggles and night mode.
 function drawToggles(){const C=COLORS[night()?'night':'day'];
@@ -1319,10 +1405,77 @@ $('layers').addEventListener('click',e=>{const b=e.target.closest('button');if(!
   if(k==='cwd'&&lastShow&&$('cwdbox'))$('cwdbox').innerHTML=cwdHtml(lastShow[0],lastShow[1]);
   zoomHint();
   countEv('map-layer-'+l.key,'Map layer: '+l.label)});
-function drawNight(){const n=night();$('nightbtn').setAttribute('aria-checked',n);$('nightbtn').textContent=n?'On':'Off'}
-$('nightbtn').addEventListener('click',()=>{const n=!night();if(n)countEv('map-night','Map night mode on');document.documentElement.classList.toggle('night',n);
-  try{localStorage.setItem('wiNight',n?'1':'0')}catch(e){}drawNight();drawToggles();if(map)map.setStyle(style())});
+// Two switches, one setting: the moon button over the map (one tap, for the stand) and the row in the Layers sheet.
+function drawNight(){const n=night();for(const id of ['nightbtn','nightrow'])$(id).setAttribute('aria-checked',n);$('nightrow').textContent=n?'On':'Off'}
+function toggleNight(){const n=!night();if(n)countEv('map-night','Map night mode on');document.documentElement.classList.toggle('night',n);
+  try{localStorage.setItem('wiNight',n?'1':'0')}catch(e){}drawNight();drawToggles();if(map)map.setStyle(style())}
+$('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
 drawToggles();drawNight();
+
+// ---- LM1: full-screen layout (UI/UX spec 2026-12-06) ----
+// The tap sheet #spot is shown while #panel has content (every writer of #panel sets its innerHTML; a MutationObserver
+// watches it) and closed by ×, Esc or emptying it. While it is open the map gets padding under (phones) or beside
+// (tablet / desktop) it, keeping the visible map still (the new padded center is the point already under that pixel), so
+// the cross-hair (CSS --padb / --padl) and fitBounds use the clear part; a tapped spot left under the sheet is eased into
+// view. These camera moves carry {lm1:true}: moveend never counts a county for them (AN2: a move the hunter didn't make,
+// and My location's own county stays uncounted). The Layers and menu sheets are modal dialogs (focus to the title on
+// open, back to the button on close, Tab stays inside, Esc / × / backdrop close); one sheet at a time: a dialog hides
+// the tap sheet until it closes. Nothing here is stored or counted.
+const WIDE=matchMedia('(min-width:768px)'),RS=document.documentElement.style;
+let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false;
+const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
+function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,lc=$('lcol').offsetHeight;
+  document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
+  RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
+  const r=open?sp.getBoundingClientRect():null,sh=open&&!wide?Math.ceil(r.height):0,pl=open&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
+  RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
+  const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
+  if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
+  if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
+  // Rotation / window resize: MapLibre resizes its canvas after the page does; until then its pixels are stale, so wait for
+  // its 'resize' event (start() hooks it to fitSheet).
+  if(!mapSized())return;
+  // A jump would stop a move in progress (the pin ease, "Show it on the map", a drag): wait for its moveend (one listener).
+  if(map.isMoving()){if(!padWait){padWait=true;map.once('moveend',()=>{padWait=false;fitSheet();panPin()})}return}
+  const c=map.getContainer(),at=map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);
+  padNow=p;RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');map.jumpTo({center:at,padding:p},{lm1:true})}
+// A newly shown spot (show() at new coordinates) whose pin is under the sheet, the top row or off screen is eased into the
+// clear part: only within 3 s of the show (the sheet grows when the land section arrives) and never during a move, so a
+// map the hunter moved afterwards is left alone.
+function panPin(){if(!pinDue||Date.now()-pinDue>3000||!map||!pin||$('spot').hidden||dlg||map.isMoving()||!mapSized())return;
+  const c=map.getContainer(),q=map.project(pin.getLngLat()),pd=padNow||{top:0,right:0,bottom:0,left:0};
+  if(q.x<pd.left+24||q.x>c.clientWidth-pd.right-24||q.y<$('toprow').getBoundingClientRect().bottom+16||q.y>c.clientHeight-pd.bottom-24)map.easeTo({center:pin.getLngLat()},{lm1:true})}
+function spotSync(){const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
+  if(has&&lastShow)seen=lastShow;if(!has)seen=null;
+  if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
+  if(!has)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
+new MutationObserver(spotSync).observe($('panel'),{childList:true});
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','cbar','mbot','lcol'])ro.observe($(id))}
+// Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
+// the pin check, so a rotation never leaves the spot under the sheet or the docked card.
+addEventListener('resize',()=>{if(!map)fitSheet()});
+function mapResized(){if(pin&&lastShow&&!$('spot').hidden)pinDue=Date.now();fitSheet();panPin()}
+// Peek (45dvh) or full height; a new spot opens at peek.
+function spotFull(f){$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').textContent=f?'Show less ▾':'More about this spot ▴';fitSheet()}
+$('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
+// × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
+// spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
+function clearSpot(){landTok++;spotGen++;lastShow=null;$('panel').innerHTML='';if(pin){pin.remove();pin=null}if(map)highlight({})}
+function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('check')).focus()}
+$('spotx').addEventListener('click',closeSpot);
+function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
+  document.documentElement.classList.add('dlg-open');fitSheet();dlg.querySelector('h2').focus()}
+function closeDlg(back){if(!dlg)return;const b=dlgFrom;dlg.hidden=$('backdrop').hidden=true;b.setAttribute('aria-expanded','false');dlg=dlgFrom=null;
+  document.documentElement.classList.remove('dlg-open');fitSheet();if(back!==false)b.focus()}
+for(const [b,d] of [['laybtn','laysheet'],['menubtn','menusheet']])$(b).addEventListener('click',e=>{if(dlg&&dlg.id===d)closeDlg();else openDlg(d,e.currentTarget)});
+for(const d of ['laysheet','menusheet'])$(d).addEventListener('click',e=>{if(e.target.closest('[data-close]'))closeDlg()});
+$('backdrop').addEventListener('click',()=>closeDlg());
+document.addEventListener('keydown',e=>{
+  if(e.key==='Tab'&&dlg){const f=[...dlg.querySelectorAll('a[href],button,select,summary')].filter(x=>!x.disabled&&x.getClientRects().length);
+    if(!f.length)return;const i=f.indexOf(document.activeElement);
+    if(e.shiftKey&&i<=0){e.preventDefault();f[f.length-1].focus()}else if(!e.shiftKey&&(i<0||i===f.length-1)){e.preventDefault();f[0].focus()}return}
+  if(e.key!=='Escape'||e.defaultPrevented)return;
+  if(dlg){e.preventDefault();closeDlg()}else if(checking){e.preventDefault();setChecking(false);$('check').focus()}else if(!$('spot').hidden){e.preventDefault();closeSpot()}});
 
 // County picker: every county; the ones without land data yet are listed but can't be picked.
 function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.map(c=>c[0]).sort(),
@@ -1358,7 +1511,7 @@ async function start(){
   const bb=have.map(c=>c.bbox).filter(Boolean),w=Math.min(...bb.map(b=>b[0])),s=Math.min(...bb.map(b=>b[1])),e=Math.max(...bb.map(b=>b[2])),n=Math.max(...bb.map(b=>b[3]));
   BOUNDS=[w,s,e,n];
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
-  $('asofd').textContent=asofLine(have);
+  $('asofd').textContent=asofLine(have);$('covm').textContent=$('cov').textContent+'.';
   drawPicker(have);
   for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
   RANGE=await probeRange();
@@ -1392,7 +1545,8 @@ async function start(){
   map.on('click',e=>show(e.lngLat.lat,e.lngLat.lng,''));
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
   // The last view stays on this device only (localStorage wiMapView), so the map opens where it was left.
-  map.on('moveend',()=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave();countCounty()});
+  map.on('moveend',e=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave();if(!e.lm1)countCounty()});
+  fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
   drawSave();secRefreshAll().catch(()=>{});
   $('iosnote').hidden=!(/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone);
