@@ -42,10 +42,13 @@ fatal. AccessDenied never means "missing".
   Archives and index-<sha12>.json copies stay for a rollback. A later publish of a kind listed off stops red before
   any upload unless --switch-on (layers.yml input switch_on), which takes that kind off the list; a switch_on publish
   still stops if a new off (another built) lands during its uploads. Off writes conditionally (If-Match the ETag it
-  read), re-reads once and retries if the index changed; if it can't read the index or it keeps changing, it writes
-  anyway (the kill switch always lands) and says so.
+  read), re-reads once and retries if the index changed; if it can't read the index, it keeps changing, or the
+  conditional write fails otherwise (an old CLI, NotImplemented, an unreadable answer while checking it), it writes
+  unconditionally (the kill switch always lands), invalidates and ends red ("off is in place, but ...").
 index.json writes are conditional (R2): a publish writes it only If-Match the ETag of its second read (If-None-Match *
-  when none was listed); PreconditionFailed = the index changed in between: red, nothing published.
+  when none was listed); PreconditionFailed = the index changed in between, unless index.json's sha256 metadata equals
+  this write (an earlier try landed and only its answer was lost: written): red, nothing published. If that check
+  itself can't be read, the run is red and says index.json may or may not hold this run's index (how to check).
 A failed invalidation after the index changed stops red and says the change is already in S3 (the edge may serve the
 old index until it expires; re-run to invalidate).
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
@@ -492,9 +495,15 @@ def read_live_index(bucket, run, tmp):
     return read_live(bucket, run, tmp)[0]
 
 
+class IndexUnsure(Fail):
+    """A conditional index.json write got PreconditionFailed and the sha256 check that follows couldn't be read."""
+
+
 def put_index(bucket, path, run, h, etag):
     """index.json, written only if it is still what was read (If-Match its ETag; If-None-Match * when none was listed).
-    True if written; False when S3 says it changed since (PreconditionFailed / ConditionalRequestConflict)."""
+    True if written; False when S3 says it changed since (PreconditionFailed / ConditionalRequestConflict) and
+    index.json's sha256 metadata isn't this write's (if it is, an earlier try landed: True). IndexUnsure when that sha256
+    check can't be read; other put failures raise as they are."""
     cond = ["--if-match", etag] if etag else ["--if-none-match", "*"]
     try:
         put(bucket, PREFIX + "index.json", path, "application/json", INDEX_CC, run, h, cond)
@@ -503,7 +512,11 @@ def put_index(bucket, path, run, h, etag):
             raise
         # A retry after a lost answer (e.g. a 500 after S3 stored it) sees its own write as "changed": if index.json now
         # holds exactly these bytes (sha256 metadata), the write landed.
-        if listed_size(bucket, PREFIX + "index.json", run) is not None and head_sha256(bucket, PREFIX + "index.json", run) == h:
+        try:
+            same = listed_size(bucket, PREFIX + "index.json", run) is not None                 and head_sha256(bucket, PREFIX + "index.json", run) == h
+        except Fail as e2:
+            raise IndexUnsure(f"the {URL}index.json write got {e.code} and checking whether it landed failed ({e2})")                 from None
+        if same:
             print("index.json already holds this write (an earlier try landed)")
             return True
         return False
@@ -680,7 +693,13 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
         p = Path(tmp) / "index.json"
         p.write_bytes(body)
         put_once(bucket, PREFIX + f"index-{h[:12]}.json", p, len(body), h, "application/json", IMMUTABLE, run)
-        if not put_index(bucket, p, run, h, etag):   # last: archives first; only over the index just read
+        try:
+            done = put_index(bucket, p, run, h, etag)   # last: archives first; only over the index just read
+        except IndexUnsure as e:
+            raise Fail(f"{e}: {URL}index.json may or may not hold this run's index (sha256 {h[:12]}); check with "
+                       f"curl -s https://wishootinghours.com{URL}index.json | sha256sum. {up} archive(s) this run "
+                       f"uploaded are in S3. Run again if it doesn't match") from None
+        if not done:
             raise Fail(f"the live {URL}index.json changed between this run's last read and its write; nothing "
                        f"published. {up} archive(s) this run uploaded are in S3 but not in the index (harmless). "
                        f"Run again")
@@ -713,8 +732,9 @@ def off(bucket, dist_id, run=_run, dry=False, now=None):
 
 def off_write(bucket, run, now):
     """Writes the off index. The kill switch always lands: read the live index for its ETag, write conditionally,
-    re-read once and retry if it changed in between; if the read fails or it changes again, write it anyway. Returns
-    "" or the problem to report after the invalidation (exit 1)."""
+    re-read once and retry if it changed in between; if the read fails, it changes again, or the conditional write
+    fails any other way (an AwsFail, or a Fail while checking a lost answer), write it unconditionally. Returns "" or
+    the problem to report after the invalidation (exit 1)."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "index.json"
         for attempt in (1, 2):
@@ -729,11 +749,12 @@ def off_write(bucket, run, now):
             p.write_bytes(body)
             try:
                 done = put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag)
-            except AwsFail as e:   # e.g. a CLI without --if-match, NotImplemented, OperationAborted: off still lands
-                print(f"::warning::map layers: off: the conditional write failed ({e.code}); writing the off index "
+            except Fail as e:   # a CLI without --if-match, NotImplemented, OperationAborted, an unreadable check: still lands
+                why = getattr(e, "code", "") or "unreadable answer"
+                print(f"::warning::map layers: off: the conditional write failed ({why}); writing the off index "
                       f"unconditionally")
                 put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
-                return (f"off is in place, but its conditional write failed ({e.code}) and it was written "
+                return (f"off is in place, but its conditional write failed ({why}) and it was written "
                         f"unconditionally: check that nothing published over it (gh run list --workflow layers.yml)")
             if done:
                 return ""
