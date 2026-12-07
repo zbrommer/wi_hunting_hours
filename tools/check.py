@@ -2297,7 +2297,7 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
       and "COVER=new Set(have.map(x=>x.name))" in mp_src
       and "${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps." in mp_src,
       "map page: a tap outside the counties with land data says 'No land data for X County yet' before anything else (QA MB1, mbC1)")
-check("L.push(dnrCard(q,cz,dnrClash(q,by('parcel'))))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
+check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
 check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
@@ -16102,93 +16102,143 @@ timed(check_ly4)
 
 
 # PL4a (QA Dec 7, Eau Claire DNR office at 44.7953,-91.5234): a DNR polygon 30-45 m off the tax parcels put "DNR lists this
-# parcel open to hunting" above a private owner. The real landHtml runs in Node with a fake map (hit layers in, card HTML out):
-# a DNR unit the DNR owns (or of unknown type) over a parcel whose class isn't public (private, MFL, exempt, missing, unknown)
-# leads with the hedge and never reads open; DNR + public parcel, easements / leases over private, right-of-way / water
-# placeholders and DNR with no parcel are byte-for-byte the cards they were. Each mutant of the rule must fail the cases.
+# parcel open to hunting" above a private owner. The real landHtml (with parcelEvidence, dnrVerdict, dnrCard, ownerHtml) runs
+# in Node with a fake map that places each hit feature in metres from the tap and answers point and box queries by that
+# geometry (canvas 800 x 600, the tap in the middle, MapLibre's 512 px scale), so the 45 m box and the tile test measure.
+# Each mutant of a rule (PL4A_MUTANTS) must fail the cases.
 PL4A_MUTANTS = {
-    "never hedge": ("if(!tx.length||", "return false;if(!tx.length||"),
-    "class via publicOwner": ("tx.some(x=>PUBLIC_LBL.includes(x.cls))", "tx.some(x=>publicOwner(x.cls))"),
-    "only a null class hedges": ("tx.some(x=>PUBLIC_LBL.includes(x.cls))", "tx.some(x=>x.cls!=null)"),
-    "first parcel only": ("tx.some(x=>PUBLIC_LBL.includes(x.cls))", "PUBLIC_LBL.includes(tx[0].cls)"),
-    "hedge easements too": ("||DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()))return false;", ")return false;"),
-    "missing tt agrees": ("DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim())", "DNR_NOTOWN.includes(String(q.tt==null?'2':q.tt).trim())"),
-    "hedge row / water": ("return pk!=='row'&&pk!=='water'", "return true"),
-    "hedge with no parcel": ("if(!tx.length||", "if(!tx.length)return 'priv';if("),
-    "mfl reads as private": ("return tx.every(x=>x.cls==='mfl-open')?'mfl':'priv'}", "return 'priv'}"),
-    "any mfl reads as mfl": ("tx.every(x=>x.cls==='mfl-open')", "tx.some(x=>x.cls==='mfl-open')"),
-    "not wired": ("L.push(dnrCard(q,cz,dnrClash(q,by('parcel'))))", "L.push(dnrCard(q,cz))"),
+    "never hedge": ("if(np.length)return np.every", "if(false)return np.every"),
+    "class via publicOwner": ("np=tx.filter(x=>!PUBLIC_LBL.includes(x.cls))", "np=tx.filter(x=>!publicOwner(x.cls))"),
+    "only a null class hedges": ("np=tx.filter(x=>!PUBLIC_LBL.includes(x.cls))", "np=tx.filter(x=>x.cls==null)"),
+    "top parcel only": ("np=tx.filter(x=>!PUBLIC_LBL.includes(x.cls))", "np=tx.slice(0,1).filter(x=>!PUBLIC_LBL.includes(x.cls))"),
+    "public anywhere agrees": ("if(np.length)return np.every", "if(np.length&&!tx.some(x=>PUBLIC_LBL.includes(x.cls)))return np.every"),
+    "hedge easements too": ("if(tx.length){if(!own)return false;", "if(tx.length){"),
+    "missing tt agrees": ("own=!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim())", "own=!DNR_NOTOWN.includes(String(q.tt==null?'2':q.tt).trim())"),
+    "placeholders are tax parcels": ("const m=/^\\d{3}\\s*([A-Z][A-Z .&\\/'\\u2019-]*)$/i.exec(id);if(!m)return 'tax';", "const m=null;if(!m)return 'tax';"),
+    "no-FIPS ids are tax parcels": ("if(noFips(id))return 'ph';", ""),
+    "private roads are placeholders": ("/\\bPVT\\b|\\bPRIVATE\\b|\\bRAIL|\\bRR\\b/.test(t)", "/\\bRAIL|\\bRR\\b/.test(t)"),
+    "railroads are placeholders": ("/\\bPVT\\b|\\bPRIVATE\\b|\\bRAIL|\\bRR\\b/.test(t)", "/\\bPVT\\b|\\bPRIVATE\\b/.test(t)"),
+    "mfl reads as private": ("return np.every(x=>x.cls==='mfl-open')?'mfl':'priv'", "return 'priv'"),
+    "any mfl reads as mfl": ("np.every(x=>x.cls==='mfl-open')", "np.some(x=>x.cls==='mfl-open')"),
+    "county agrees": ("const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl']", "const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl','county']"),
+    "federal agrees": ("const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl']", "const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl','fed']"),
+    "row / water open": ("if(u.some(x=>phKind(x.pid)==='row'))return 'row';if(u.some(x=>phKind(x.pid)==='water'))return 'water';", ""),
+    "no near check": ("return own&&(near||[]).some(", "return false&&(near||[]).some("),
+    "near counts public": ("(near||[]).some(x=>phKind(x.pid)==='tax'&&!PUBLIC_LBL.includes(x.cls))", "(near||[]).some(x=>phKind(x.pid)==='tax')"),
+    "near box 450 m": ("NEAR_M=45,", "NEAR_M=450,"),
+    "near box 4 m": ("NEAR_M=45,", "NEAR_M=4,"),
+    "tile check off": ("if(!u.length&&!ok)return 'tile';", ""),
+    "source loaded ignored": ("if(z<PZ||!sl)return {near,ok:false};", ""),
+    "source throw read as loaded": ("try{sl=map.isSourceLoaded('ov')}catch(e){}", "try{sl=map.isSourceLoaded('ov')}catch(e){sl=true}"),
+    "tile parcels ignored": ("&&qp(box).length>0}}", "}}"),
+    "not wired": ("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok)))", "L.push(dnrCard(q,cz))"),
+    "soft keeps the open line": ("[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t)", "[k==='open'?esc(t)"),
     "hedge keeps the open line": ("k==='no'?warnTxt(esc(t)):''", "warnTxt(esc(t))"),
     "hedge drops the no-hunting line": ("k==='no'?warnTxt(esc(t)):''", "''"),
     "hedge drops the DNR name": ("On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}", "On the DNR's map"),
+    "landAt draws before tiles settle": ("if(map.areTilesLoaded())draw();else map.once('idle',draw)", "draw()"),
 }
 
 
 def _pl4a_js(src):
     pick = "\n".join(re.search(p, src).group(0) for p in (
-        r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*"))
+        r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*", r"const tileBox=[^\n]*"))
+    la = re.search(r"function landAt\(lat,lng,mine\)\{.*?map\.once\('idle',run\)\}\}", src, re.S).group(0)
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={counties:[{fips:'035',name:'Eau Claire',api:1}],files:{}};\n"
             "const COVER=new Set(['Eau Claire']),EDGE_KM=.3,countyAt=()=>'Eau Claire',coverKm=()=>0,"
             "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>null,HL={};\n"
-            "let HITS=[];const map={getZoom:()=>16.5,project:()=>({x:0,y:0}),getLayer:()=>false,setFilter:()=>{},"
-            "queryRenderedFeatures:(p,o)=>HITS.filter(f=>o.layers.includes(f.layer.id))};\n"
-            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n" + r"""
+            # The fake map: features at [east m, south m] from the tap (at = undefined: under the tap); MapLibre's scale.
+            "const LAT0=44.7953,LNG0=-91.5234;let HITS=[],Z=16.5,SRC=true,TILES=true,IDLE=[];\n"
+            "const mpp=()=>40075016.686*Math.cos(LAT0*Math.PI/180)/(512*2**Z);\n"
+            "const map={getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},isSourceLoaded:k=>k==='ov'&&SRC,getCanvas:()=>({clientWidth:800,clientHeight:600}),\n"
+            " loaded:()=>true,areTilesLoaded:()=>TILES,once:(e,f)=>{if(e==='idle')IDLE.push(f)},\n"
+            " project:([lng,lat])=>({x:400+(lng-LNG0)*111320*Math.cos(LAT0*Math.PI/180)/mpp(),y:300-(lat-LAT0)*110574/mpp()}),\n"
+            " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const a=f.at||[0,0],x=400+a[0]/mpp(),y=300+a[1]/mpp();"
+            "return x>=g[0][0]&&x<=g[1][0]&&y>=g[0][1]&&y<=g[1][1]})():!f.at))};\n"
+            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
+            + "let landTok=0;NAPI.on=false;const fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=()=>{},LAND_KINDS=[];\n"
+            + "const EL={innerHTML:''},$=id=>id==='land'?EL:null;\n" + la + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
-const hit=(l,p)=>({layer:{id:'hit-'+l},properties:p}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
+const hit=(l,p,at)=>({layer:{id:'hit-'+l},properties:p,at}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
 const OPEN=/open to hunting|lists this parcel open|Easement open/i,HEDGE='Maps disagree: treat as private',HEDGEM='Maps disagree: not DNR land',LEAD=CLASH_LEAD.priv;
-// The Land section (cards only, before the Owner block) and the Owner block for hit layers hs.
-const tap=hs=>{HITS=hs;const h=landHtml(44.7953,-91.5234),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
+const tap=hs=>{HITS=hs;const h=landHtml(LAT0,LNG0),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
 const HQ={name:'Test HQ',code:6779,ease:'1111',adm:'ZZ',tt:1},P=(cls,pid='035000000001')=>{const q={pid};if(cls!==undefined)q.cls=cls;return q};
-// 1. DNR + public parcel (state, county, federal, county forest): unchanged, the open DNR card exactly as before.
-for(const c of ['state','county','fed','cfl']){const [l]=tap([hit('dnr',HQ),hit('parcel',P(c))]);
-  t('DNR + '+c+': unchanged open card',l.includes(dnrCard(HQ,''))&&OPEN.test(l)&&!l.includes(HEDGE)&&!l.includes(LEAD)&&!l.includes(HEDGEM))}
-// 2 + 4. DNR + private / MFL / exempt / missing / unknown class: hedged, lead first, never open, DNR name kept as secondary.
+const D=(q=HQ)=>hit('dnr',q),PA=(cls,pid,at)=>hit('parcel',P(cls,pid),at),SOFT=(l,k)=>l.includes(DNR_SOFT[k])&&!OPEN.test(l)&&l.includes('DNR land: Test HQ')&&!l.includes(HEDGE);
+const SAME=l=>l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE)&&!l.includes(HEDGEM)&&!Object.values(DNR_SOFT).some(x=>l.includes(x));
+// 1. DNR + state / county forest parcel: unchanged open card. County / federal: the DNR card without its open line.
+for(const c of ['state','cfl']){const [l]=tap([D(),PA(c)]);t('DNR + '+c+': unchanged',SAME(l)&&OPEN.test(l))}
+for(const [c,k] of [['county','county'],['fed','fed']]){const [l]=tap([D(),PA(c)]);t('DNR + '+c+': soft '+k,SOFT(l,k))}
+{const [l]=tap([D(),PA('county'),PA('fed','035000000002')]);t('DNR + county and fed: soft pub',SOFT(l,'pub'))}
+{const [l]=tap([D(),PA('county'),PA('state','035000000002')]);t('DNR + county and state: unchanged',SAME(l))}
+// 2. DNR + a non-public tax parcel: hedged, lead before the DNR name, never open; owner block as ownerHtml gives it.
 for(const c of [null,undefined,'','mfl-closed','exempt','private','weird','constructor','toString','STATE','tribal']){
-  const [l,o]=tap([hit('dnr',HQ),hit('parcel',P(c))]),s=strip(l),k=JSON.stringify(c===undefined?'(missing)':c);
+  const [l,o]=tap([D(),PA(c)]),s=strip(l),k=JSON.stringify(c===undefined?'(missing)':c);
   t('DNR + class '+k+': hedged ('+s.slice(0,160)+')',l.includes(HEDGE)&&s.includes(strip(LEAD))&&!OPEN.test(l)&&l.includes('class="lc stop"')
     &&s.indexOf(HEDGE)<s.indexOf(strip(LEAD))&&s.indexOf(strip(LEAD))<s.indexOf('Test HQ')&&s.includes('Wisconsin DNR')
     &&!s.includes('DNR land: Test HQ')&&!s.includes('Owned by the DNR')&&s.includes("Ask the owner's permission"));
   t('DNR + class '+k+': owner block is ownerHtml as before',o.startsWith(ownerHtml('035000000001',c===undefined?undefined:c,false)))}
-// With no closed-area or tribal card at the spot, the hedge is the first land card.
-{const [l]=tap([hit('dnr',HQ),hit('parcel',P(null))]);t('hedge is the first land card',strip(l).replace(/^ ?Land /,'').startsWith(HEDGE))}
-// Open MFL under owned DNR land: hedged without "treat as private" (the MFL card below has the rules), never DNR-open.
-{const [l]=tap([hit('dnr',HQ),hit('parcel',P('mfl-open'))]),s=strip(l);
+{const [l]=tap([D(),PA(null)]);t('with no closed-area or tribal card, the hedge is the first land card',strip(l).replace(/^ ?Land /,'').startsWith(HEDGE))}
+// Open MFL: hedged without "treat as private" (the MFL card below has the rules).
+{const [l]=tap([D(),PA('mfl-open')]),s=strip(l);
   t('DNR + mfl-open: MFL hedge ('+s.slice(0,200)+')',l.includes(HEDGEM)&&s.includes(strip(CLASH_LEAD.mfl))&&!l.includes(HEDGE)&&!/lists this parcel open/i.test(l)
     &&s.includes('Likely open MFL land')&&s.indexOf(HEDGEM)<s.indexOf('Likely open MFL land')&&!/treat it as private/i.test(s)&&!s.includes("Ask the owner's permission"))}
-// Several parcels at the tap: one public parcel agrees (any order); all private hedges; MFL-open + private is the private hedge.
-for(const ps of [[P(null,'035000000002'),P('state')],[P('state'),P(null,'035000000002')],[P(null,'035DEEDED ROW'),P('fed')]]){
-  const [l]=tap([hit('dnr',HQ),...ps.map(x=>hit('parcel',x))]);t('stacked with a public parcel: unchanged '+JSON.stringify(ps.map(x=>x.cls)),l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE)&&!l.includes(HEDGEM))}
-{const [l]=tap([hit('dnr',HQ),hit('parcel',P('mfl-open')),hit('parcel',P(null,'035000000002'))]);t('mfl-open + private stacked: private hedge',l.includes(HEDGE)&&!OPEN.test(l))}
-{const [l]=tap([hit('dnr',HQ),hit('parcel',P(null,'035WATER')),hit('parcel',P(null,'035000000002'))]);t('water + private stacked: private hedge',l.includes(HEDGE))}
-// Unknown or missing DNR transaction type over private: hedged too (fail toward caution); a string tt like the tiles' too.
+// Stacked parcels: any non-public tax parcel hedges, top or not; never an open line above a private owner block.
+for(const ps of [[P(null,'035000000002'),P('state')],[P('state'),P(null,'035000000002')],[P('state'),P('mfl-open','035000000002')]]){
+  const [l,o]=tap([D(),...ps.map(x=>hit('parcel',x))]);t('stacked '+JSON.stringify(ps.map(x=>x.cls))+': hedged',(l.includes(HEDGE)||l.includes(HEDGEM))&&!/lists this parcel open/i.test(l))}
+{const [l]=tap([D(),PA('mfl-open'),PA(null,'035000000002')]);t('mfl-open + private stacked: private hedge',l.includes(HEDGE)&&!OPEN.test(l))}
+{const [l]=tap([D(),PA(null,'035WATER'),PA(null,'035000000002')]);t('water + private stacked: private hedge',l.includes(HEDGE))}
+{const [l]=tap([D(),PA(null,'035GAP'),PA('state','035000000002')]);t('GAP + state stacked: unchanged',SAME(l))}
+// Placeholders (FIPS + letters, no-FIPS ids) aren't tax parcels; private roads and railroads are.
+for(const pid of ['035GAP','035ISLAND','035STATE','035UNKNOWN','035NEEDS PID','035PUBLIC LAND','035NWR','035MARSH','035 LEVEE','999']){
+  const [l]=tap([D(),PA(null,pid)]);t(pid+' alone (no private near): unchanged',SAME(l));
+  const [l2]=tap([D(),PA(null,pid),PA(null,'035000000003',[30,0])]);t(pid+' with private 30 m off: near',SOFT(l2,'near'))}
+for(const pid of ['035RAILROAD','035RR ROW','035 SOO LINE RR','035ROW PVT','035PRIVATE ROAD']){const [l]=tap([D(),PA(null,pid)]);t(pid+': a private tax parcel, hedged',l.includes(HEDGE)&&!OPEN.test(l))}
+// 5. Only road / water placeholders under the tap: the DNR card with the cautious line, not open.
+for(const [pid,k] of [['035DEEDED ROW','row'],['035 STATE HWY','row'],['035WATER','water'],['035 LAKE HALLIE','water']]){const [l]=tap([D(),PA(null,pid)]);t(pid+': soft '+k,SOFT(l,k))}
+// 3. No parcel under the tap: a non-public tax parcel within 45 m softens it; farther, public, or none keeps the card.
+{const [l]=tap([D(),PA(null,undefined,[40,0]),PA('state','035000000004',[0,-200])]);t('no parcel, private 40 m east: near',SOFT(l,'near'))}
+{const [l]=tap([D(),PA(null,undefined,[-20,25]),PA('state','035000000004',[0,-200])]);t('no parcel, private 32 m SW: near',SOFT(l,'near'))}
+{const [l,o]=tap([D(),PA(null,undefined,[60,0]),PA('state','035000000004',[0,-60])]);t('no parcel, private 60 m off (a lake well inside): unchanged',SAME(l)&&o.includes('No parcel here in the Eau Claire County parcel map.'))}
+{const [l]=tap([D(),PA('state',undefined,[20,0])]);t('no parcel, only state within 45 m: unchanged',SAME(l))}
+{const [l]=tap([D(),PA(null,'035WATER',[20,0]),PA('state','035000000004',[0,-60])]);t('no parcel, only a water placeholder near: unchanged',SAME(l))}
+{const q=Object.assign({},HQ,{ease:'2111',tt:2}),[l]=tap([D(q),PA(null,undefined,[20,0])]);t('easement, no parcel, private near: unchanged',l.includes(dnrCard(q,''))&&!Object.values(DNR_SOFT).some(x=>l.includes(x)))}
+// 7. Parcel data missing: no open line. Source not loaded, no parcel in the tap's tile, or (z < PZ) the zoom-in note.
+{const [l0]=tap([D(),PA('state','035000000004',[0,-150])]);SRC=false;const [l]=tap([D(),PA('state','035000000004',[0,-150])]);SRC=true;t('source not loaded: tile (loaded: unchanged)',SOFT(l,'tile')&&SAME(l0))}
+{const [l]=tap([D()]);t('no parcel anywhere in the tile: tile',SOFT(l,'tile'))}
+{const iq=map.isSourceLoaded;map.isSourceLoaded=()=>{throw new Error('no source')};const [l]=tap([D(),PA('state','035000000004',[0,-150])]);map.isSourceLoaded=iq;t('no ov source (style switch): tile',SOFT(l,'tile'))}
+{const [l]=tap([D(),PA('state','035000000004',[0,-2000])]);t('a parcel only off screen: tile',SOFT(l,'tile'))}
+{Z=12;const [l]=tap([D(),PA('state','035000000004',[0,-1500])]);Z=16.5;t('z12, a parcel in the tile 1.5 km off: unchanged',SAME(l))}
+{Z=9.5;HITS=[D()];const h=landHtml(LAT0,LNG0);Z=16.5;t('below PZ: zoom in, no DNR card',!h.includes('DNR land')&&h.includes('Zoom in closer'))}
+// Unknown / missing tt hedges like owned; easements and leases (2, 5, 7, 9) agree with any class.
 for(const tt of [undefined,null,'',3,'1',' 1 ','x']){const q=Object.assign({},HQ);if(tt===undefined)delete q.tt;else q.tt=tt;
-  const [l]=tap([hit('dnr',q),hit('parcel',P(null))]);t('tt '+JSON.stringify(tt===undefined?'(missing)':tt)+' over private: hedged',l.includes(HEDGE)&&!OPEN.test(l))}
-// Easements / leases (the DNR's rights on land it doesn't own): a private parcel under them agrees, card unchanged.
-for(const tt of [2,'2',5,7,'9']){const q=Object.assign({},HQ,{ease:'2111',tt});const [l]=tap([hit('dnr',q),hit('parcel',P(null))]);
-  t('tt '+tt+' over private: unchanged',l.includes(dnrCard(q,''))&&!l.includes(HEDGE))}
-// Right-of-way / water placeholders aren't tax parcels: unchanged.
-for(const pid of ['035DEEDED ROW','035WATER']){const [l]=tap([hit('dnr',HQ),hit('parcel',P(null,pid))]);
-  t(pid+' under DNR: unchanged',l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE))}
-// 3. DNR + no parcel (today's behaviour, kept): the open DNR card, and the Owner block says there's no parcel.
-{const [l,o]=tap([hit('dnr',HQ)]);t('DNR + no parcel: unchanged open card, no-parcel owner line',l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE)
-  &&o.includes('No parcel here in the Eau Claire County parcel map.'))}
-// A closed area or a no-hunting code keeps its no-hunting line inside the hedge; never open.
-{const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),hit('dnr',HQ),hit('parcel',P(null))]);
-  t('closed area + hedge: no-hunting line kept',l.includes(HEDGE)&&l.includes(CZ_LINE.no)&&!OPEN.test(l))}
-{const q=Object.assign({},HQ,{ease:'1122'}),[l]=tap([hit('dnr',q),hit('parcel',P(null))]);
-  t('no-hunting code + hedge: line kept',l.includes(HEDGE)&&l.includes(EASE['1122'][1])&&!/open to hunting/i.test(l))}
+  const [l]=tap([D(q),PA(null)]);t('tt '+JSON.stringify(tt===undefined?'(missing)':tt)+' over private: hedged',l.includes(HEDGE)&&!OPEN.test(l))}
+for(const tt of [2,'2',5,7,'9'])for(const c of [null,'county']){const q=Object.assign({},HQ,{ease:'2111',tt});const [l]=tap([D(q),PA(c)]);
+  t('tt '+tt+' over '+c+': unchanged',l.includes(dnrCard(q,''))&&!l.includes(HEDGE))}
+// A closed area or a no-hunting code keeps its no-hunting line in the hedge and the soft cards; never open.
+{const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),D(),PA(null)]);t('closed area + hedge: no-hunting line kept',l.includes(HEDGE)&&l.includes(CZ_LINE.no)&&!OPEN.test(l))}
+{const q=Object.assign({},HQ,{ease:'1122'}),[l]=tap([D(q),PA(null)]);t('no-hunting code + hedge: line kept',l.includes(HEDGE)&&l.includes(EASE['1122'][1])&&!/open to hunting/i.test(l))}
+{const q=Object.assign({},HQ,{ease:'1122'}),[l]=tap([D(q),PA(null,'035DEEDED ROW')]);t('no-hunting code on a road: no-hunting line',l.includes(EASE['1122'][1])&&!/open to hunting/i.test(l))}
 // Two DNR units at the spot: the owned one is hedged, the easement one stays as it was.
-{const e=Object.assign({},HQ,{name:'Test Easement',ease:'2111',tt:2}),[l]=tap([hit('dnr',e),hit('dnr',HQ),hit('parcel',P(null))]);
+{const e=Object.assign({},HQ,{name:'Test Easement',ease:'2111',tt:2}),[l]=tap([D(e),D(),PA(null)]);
   t('easement + owned unit over private: easement unchanged, owned hedged',l.includes(dnrCard(e,''))&&l.includes(HEDGE)&&!l.includes('DNR land: Test HQ'))}
-// Names are escaped in the hedge.
-{const q=Object.assign({},HQ,{name:'<b>x</b>'}),[l]=tap([hit('dnr',q),hit('parcel',P(null))]);t('hedge escapes the DNR name',l.includes('&lt;b&gt;x')&&!l.includes('<b>x</b>'))}
-console.log(JSON.stringify(r));""")
+{const q=Object.assign({},HQ,{name:'<b>x</b>'}),[l]=tap([D(q),PA(null)]);t('hedge escapes the DNR name',l.includes('&lt;b&gt;x')&&!l.includes('<b>x</b>'))}
+// landAt: tiles start loading again during the owner lookup: drawn once on idle, not before; a newer tap drops it.
+(async()=>{const tick=()=>new Promise(s=>setTimeout(s,0));HITS=[D(),PA(null)];NAPI.on=true;TILES=true;IDLE=[];
+  napiTap=async()=>{TILES=false};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();
+  t('landAt waits for idle when tiles reload during the lookup',!EL.innerHTML.includes(HEDGE)&&IDLE.length===1);
+  TILES=true;IDLE.splice(0).forEach(f=>f());t('landAt draws on idle',EL.innerHTML.includes(HEDGE));
+  EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();landTok++;TILES=true;IDLE.splice(0).forEach(f=>f());
+  t('a newer tap drops the waiting draw',!EL.innerHTML.includes(HEDGE));
+  napiTap=async()=>{};EL.innerHTML='';landAt(LAT0,LNG0,false);await tick();t('tiles loaded: drawn at once',EL.innerHTML.includes(HEDGE)&&!IDLE.length);
+  NAPI.on=false;
+  console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));""")
 
 
 def check_pl4a():
-    check("L.push(dnrCard(q,cz,dnrClash(q,by('parcel'))))" in mp_src and mp_src.count("dnrClash(") == 2,
-          "PL4a: landHtml passes dnrClash(q, every parcel at the tap) into every DNR card (the hedge over a non-public tax parcel)")
+    check("L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok)))" in mp_src and mp_src.count("dnrVerdict(q,") == 3
+          and mp_src.count("parcelEvidence(") == 2,
+          "PL4a: landHtml judges every DNR card by dnrVerdict over the parcels at and near the tap (parcelEvidence)")
     if not node:
         check(False, "PL4a: Node is needed for the DNR / tax-map disagreement tests")
         return
@@ -16197,7 +16247,7 @@ def check_pl4a():
         muts.append((k, mp_src.replace(a, b, 1) if a in mp_src else None))
     runs = node_many(node, [_pl4a_js(mp_src)] + [_pl4a_js(s) for _, s in muts if s is not None])
     rc, so, se = runs[0]
-    check(rc == 0 and so == "[]", f"PL4a: DNR / tax-map disagreement tests failed: {so[:700]} {se[:300]}")
+    check(rc == 0 and so == "[]", f"PL4a: DNR / tax-map disagreement tests failed: {so[:900]} {se[:300]}")
     it = iter(runs[1:])
     for k, s in muts:
         if s is None:
