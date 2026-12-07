@@ -15462,7 +15462,7 @@ def check_w1w2():
     check(bool(_lh), "W1: landHref() not found")
     if not node or not _wh or not _lh:
         return
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:''};
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:'',protocol:'https:'};
 const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'';""" + _wh.group(0) + r"""
 const H=h=>{location.hash=h;return JSON.stringify(hashView())};
 t('lat,lon,zoom',H('#44.5,-89.5,14')==='[-89.5,44.5,14]');t('default zoom 13',H('#44.5,-89.5')==='[-89.5,44.5,13]');
@@ -15479,6 +15479,14 @@ spotPt=[46.1,91.5];t('town spot not exact',landHref()[1]==='Land map at Hayward'
 spotExact=true;t('session spot z14',JSON.stringify(landHref())==='["map/#46.1000,-91.5000,14","Land map here"]');
 spotPt=null;place='Somewhere';t('unknown place',landHref()[0]==='map/');
 place='44.5000, -89.5000';t('saved coordinates',JSON.stringify(landHref())==='["map/#44.5000,-89.5000,14","Land map here"]');
+// iOS app (build 341): Capacitor's CapacitorRouter serves the ROOT index.html for any path without a file extension, so
+// capacitor://localhost/map/ reloaded the home page. Emulate that router: the app's link must reach map/index.html.
+const capServes=h=>{const u=new URL(h,'capacitor://localhost/index.html'),p=u.pathname;return /\.[^/.]+$/.test(p)?p:'/index.html'};
+location.protocol='capacitor:';spotPt=null;spotExact=false;
+for(const pl of ['','Hayward','44.5000, -89.5000']){place=pl;const h=landHref()[0];
+  t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4846,12':'44.5000,-89.5000,14'):undefined))}
+spotPt=[46.1,91.5];spotExact=true;t('app link opens the map: spot',landHref()[0]==='map/index.html#46.1000,-91.5000,14');
+location.protocol='https:';t('website keeps map/',landHref()[0]==='map/#46.1000,-91.5000,14');
 console.log(JSON.stringify(r));""")
     (rc, so, se), = node_many(node, [js])
     check(rc == 0 and so == "[]", f"W1/IN6: landHref / hashView tests failed: {so[:400]} {se[:300]}")

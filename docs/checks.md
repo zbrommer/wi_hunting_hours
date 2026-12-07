@@ -47,7 +47,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## Here + land map link (W1, W2, W5, IN6)
 
-`check_w1w2()`: the Your spot strip (`#spotacts` with `#here` and the web-only `#landrow`, `stripShow()`), both location buttons through `locate()` with the 60 s in-memory fix and `maximumAge: 60000`, a late fix dropped after a hand pick or opening the panel (`locate.tok`), the panel opening only near a line, W5's zone-line warning at max(4.7 km, accuracy), the `here-row` / `map-link-row` counts; (Node) `landHref()` (session spot z14, saved coordinates z14, town z12, else `map/`) and the land map's `hashView()` (ranges, inside Wisconsin, junk ignored), read once (`HASHV`, kept for Retry) before the opening view's county is marked as never counted. `check_an2` holds the two new events and their privacy.html wording.
+`check_w1w2()`: the Your spot strip (`#spotacts` with `#here` and the web-only `#landrow`, `stripShow()`), both location buttons through `locate()` with the 60 s in-memory fix and `maximumAge: 60000`, a late fix dropped after a hand pick or opening the panel (`locate.tok`), the panel opening only near a line, W5's zone-line warning at max(4.7 km, accuracy), the `here-row` / `map-link-row` counts; (Node) `landHref()` (session spot z14, saved coordinates z14, town z12, else `map/`; from a `capacitor:` page every link must reach `/map/index.html` under an emulation of Capacitor's router, which sends extensionless paths to the root `index.html`) and the land map's `hashView()` (ranges, inside Wisconsin, junk ignored), read once (`HASHV`, kept for Retry) before the opening view's county is marked as never counted. `check_an2` holds the two new events and their privacy.html wording.
 
 ## Full-screen land map (LM1)
 

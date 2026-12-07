@@ -1076,11 +1076,12 @@ $('herenote').addEventListener('click',e=>{const b=e.target.closest('button');if
 // W1: the land map link (website only) opens the map at this session's exact spot (GPS, typed coordinates or a map spot;
 // zoom 14, "Land map here"; saved typed coordinates too), else at the saved town's center (zoom 12, "Land map at <town>"), else "Open land map".
 // The spot goes only in the link's #fragment, which browsers never send to a server; nothing new is stored.
-function landHref(){const f=(a,o,z)=>`map/#${a.toFixed(4)},${(-o).toFixed(4)},${z}`;
+// The iOS app names the file: Capacitor serves the root index.html for any path without an extension, so map/ reloaded the home page (build 341).
+function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'map/',f=(a,o,z)=>`${m}#${a.toFixed(4)},${(-o).toFixed(4)},${z}`;
   if(spotPt&&spotExact)return [f(spotPt[0],spotPt[1],14),'Land map here'];
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
-  return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:['map/','Open land map']}
+  return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
 function drawLand(){const [h,t]=landHref();for(const [a,l] of [['landrow','landt'],['maplink','maplink']]){$(a).setAttribute('href',h);$(l).textContent=t}}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});
