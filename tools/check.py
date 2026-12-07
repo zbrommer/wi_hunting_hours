@@ -2858,7 +2858,8 @@ try:
     check(f"maxZoom:{map_data.ROOM_TOP_Z}" in mp_src and mp_src.count("maxZoom:") == 1
           and re.search(r"\bLBLFIT16=(\d+)\b", mp_src) and int(re.search(r"\bLBLFIT16=(\d+)\b", mp_src).group(1)) == map_data.ROOM_FIT_PX,
           "map_data: ROOM_TOP_Z / ROOM_FIT_PX match the land map's maxZoom and LBLFIT16 (OL1)")
-    check(re.search(r"\bLBLMIN=(\d+)\b", mp_src) and int(re.search(r"\bLBLMIN=(\d+)\b", mp_src).group(1)) == map_data.LABEL_MIN_M,
+    check(re.search(r"\bLBLMIN=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", mp_src)
+          and float(re.search(r"\bLBLMIN=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", mp_src).group(1)) == map_data.LABEL_MIN_M,
           "map page: LBLMIN (floor points placed first from z16, OL1b) is map_data's LABEL_MIN_M")
     check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
           and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
@@ -3250,12 +3251,47 @@ check(len(_groom) == len(_grid) and sum(a != b for a, b in zip(_groom, _gwant)) 
 # page's room rule keeps (2 d in px at the half-step zoom >= lblFit: 60 px at z13 rising to 64 at z15, OL1b; d from grid_room /
 # the pole's radius, as the build writes).
 _lblg = lambda zh: max(0, min(map_data.PUB_GRID_LEVELS, math.floor(14.5 - zh)))
-_lfit = {k: int(re.search(r"\b" + k + r"=(\d+)\b", (ROOT / 'src' / 'map.html').read_text(encoding='utf-8')).group(1))
-         for k in ('LBLFIT', 'LBLFIT13', 'LBLFIT16')}
-_fits = lambda d, y, zh: zh < 13 or 2 * d * 2 ** zh / (78271.517 * math.cos(math.radians(y))) >= (
-    _lfit['LBLFIT16'] if zh >= 16 else min(_lfit['LBLFIT'], _lfit['LBLFIT13'] + (_lfit['LBLFIT'] - _lfit['LBLFIT13']) * max(0, zh - 13) / 2))
+# OL1b review: and the text width the page needs (lblW / lblWw / lblPx, mirrored here from the page's LBLEM / LBLSZ / LBLWR;
+# a Node test below checks the mirror against the page's own functions) for each public label text (publicOwner: State
+# of Wisconsin, United States, <County> County Forest, <County> County for every county in data/map-counties.json).
+_mp_cov = (ROOT / 'src' / 'map.html').read_text(encoding='utf-8')
+_lnum = lambda k: float(re.search(r"\b" + k + r"=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", _mp_cov).group(1))
+_lfit = {k: _lnum(k) for k in ('LBLFIT', 'LBLFIT13', 'LBLFIT16', 'LBLEM')}
+_lsz = json.loads(re.search(r"const LBLSZ=(\[\[.*?\]\]);", _mp_cov).group(1))
+_lwr = json.loads(re.search(r"const LBLWR=(\[\[.*?\]\]);", _mp_cov).group(1))
+
+
+def _linterp(stops, z, i):
+    if z <= stops[0][0]:
+        return stops[0][i]
+    for a, b in zip(stops, stops[1:]):
+        if z <= b[0]:
+            return a[i] + (b[i] - a[i]) * (z - a[0]) / (b[0] - a[0])
+    return stops[-1][i]
+
+
+def _lneed(t, zh):
+    em, lw = _lfit['LBLEM'], max(len(v) for v in t.split(' '))
+    w = round(max(lw * em, min(7, max(_linterp(_lwr, zh, 1), len(t) * em / 3))) * 10) / 10
+    return max(min(len(t) * em, w), lw * em) * _linterp(_lsz, zh, 1)
+
+
+_lfitz = lambda zh: (_lfit['LBLFIT16'] if zh >= 16 else
+                     min(_lfit['LBLFIT'], _lfit['LBLFIT13'] + (_lfit['LBLFIT'] - _lfit['LBLFIT13']) * max(0, zh - 13) / 2))
+_fits = lambda d, y, zh, t='State of Wisconsin', text=True: zh < 13 or 2 * d * 2 ** zh / (78271.517 * math.cos(math.radians(y))) >= max(
+    _lfitz(zh), _lneed(t, zh) if text else 0)
+_pubtexts = ['State of Wisconsin', 'United States'] + [n + s for n in (c['name'] for c in json.loads(
+    (ROOT / 'data' / 'map-counties.json').read_text(encoding='utf-8'))['counties']) for s in (' County Forest', ' County')]
+# A grid point with d = 200 m at 46.5 N has ~60.8 px of room at z13: lblFit's 60 px alone keeps it, State of Wisconsin's
+# ~64.4 px drops it (the mutant check: without the text term the result changes).
+check(not _fits(200, 46.5, 13) and _fits(200, 46.5, 13, text=False) and abs(_lneed('State of Wisconsin', 13) - 5.6 * 11.5) < 1e-9,
+      f"PL2 coverage: the room rule includes the label's text width (OL1b): {_lneed('State of Wisconsin', 13):.1f} px")
+# Coverage only gets harder as the text widens, and the text enters only through _lneed, so one run per distinct
+# (length, longest word) covers every public label text.
 _miss = []
+_ptx = list({(len(t), max(len(v) for v in t.split(' '))): t for t in _pubtexts}.values())
 for _lat in (44.3, 46.5):
+    _cseen = set()
     _ckx = 111320 * math.cos(math.radians(_lat + 4000 / _ky / 2))
     _cb = [[[-90.80, _lat], [-90.80 + 10000 / _ckx, _lat], [-90.80 + 10000 / _ckx, _lat + 8000 / _ky], [-90.80, _lat + 8000 / _ky],
             [-90.80, _lat]]]
@@ -3263,9 +3299,12 @@ for _lat in (44.3, 46.5):
     _cpole = [s[1] for s in _cspots]
     _cgrid = map_data.public_grid([[_cb]], _cpole)
     _croom = map_data.grid_room([[_cb]], [p for p, _ in _cgrid])
-    for _zh in (12.5, 13, 13.5, 14, 14.5, 15):
-        _pts_z = ([(p[0] * _ckx, p[1] * _ky) for (p, g), d in zip(_cgrid, _croom) if g >= _lblg(_zh) and _fits(d, p[1], _zh)]
-                  + [(a * _ckx, b * _ky) for _, (a, b), r in _cspots if _fits(map_data.room_m(r), b, _zh)])
+    for _zh, _pt in ((_q, _t) for _q in (12.5, 13, 13.5, 14, 14.5, 15) for _t in _ptx):
+        _pts_z = ([(p[0] * _ckx, p[1] * _ky) for (p, g), d in zip(_cgrid, _croom) if g >= _lblg(_zh) and _fits(d, p[1], _zh, _pt)]
+                  + [(a * _ckx, b * _ky) for _, (a, b), r in _cspots if _fits(map_data.room_m(r), b, _zh, _pt)])
+        if (_zh, tuple(_pts_z)) in _cseen:   # the same points as a text already checked at this zoom
+            continue
+        _cseen.add((_zh, tuple(_pts_z)))
         for _z in ((_zh, _zh + .49) if _zh < 15 else (15,)):   # above z15 the 500 m lattice can miss (documented)
             _mpp = 40075016 * math.cos(math.radians(_lat)) / (512 * 2 ** _z)
             _w, _h = 390 * _mpp, 700 * _mpp
@@ -3274,7 +3313,7 @@ for _lat in (44.3, 46.5):
                 for _j in range(0, int((8000 - 500 - _h) // 100) + 1):
                     _a, _b = _x0 + _i * 100, _y0 + _j * 100
                     if not any(_a <= x <= _a + _w and _b <= y <= _b + _h for x, y in _pts_z):
-                        _miss.append((_lat, _z, _i, _j))
+                        _miss.append((_lat, _z, _pt, _i, _j))
 check(not _miss, f"map_data.public_grid: every phone-sized view inside a big public block holds a label at z12.5-15: "
                  f"{len(_miss)} misses, first {_miss[:3]}")
 # A huge polygon looks at only every 2nd (4th, ...) node, so those points all have g >= 1; a detailed outline stays fast.
@@ -3685,7 +3724,7 @@ check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
       and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);" in mp_src
-      and mp_src.count("ownLabels(") == 3,
+      and mp_src.count("ownLabels(") == 4,   # the function, the empty set below OWNZ, the build, the cleared set after a failed build (OL1b)
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
       "NAMES, refreshed (cleared first) by every loadNames")
 if node:
@@ -3784,14 +3823,26 @@ LBLN++;refreshLabels();t('names changed: rebuilt',Q===q2+3);
 Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q2+3);
 const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
 Z=13;refreshLabels();t('back again',SET.features.length>0);
+// OL1b review: a build that throws clears the labels (no stale names on the map), leaves LBLR unset and warns without a
+// name or ID; the next refresh builds again.
+let BAD=true,WARN=[];const qsf=map.querySourceFeatures,cw=console.warn;
+map.querySourceFeatures=(a,b)=>{if(BAD)throw new Error('boom');return qsf(a,b)};console.warn=(...a)=>WARN.push(a.join(' '));
+LBLN++;refreshLabels();t('a failed build clears the labels and warns',SET.features.length===0&&LBLR===null&&WARN.length===1&&!/\d{3}|OWNER/.test(WARN[0]));
+BAD=false;refreshLabels();t('the next refresh builds again',SET.features.length>0&&LBLR!==null);
+map.querySourceFeatures=qsf;console.warn=cw;
 NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
 console.log(JSON.stringify(r));""")
-    with tempfile.TemporaryDirectory() as tmp:
-        f = Path(tmp) / "mbl4.js"
-        f.write_text(_js4, encoding="utf-8")
-        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-        check(rr.returncode == 0 and rr.stdout.strip() == "[]",
-              f"map page: MB-L4 owner-label performance tests failed: {rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
+    _rlc = "catch(err){LBL=ownLabels([],null);LBLR=null;LBLS=true;s.setData(LBL);console.warn('Owner labels: build failed, cleared');return}"
+    check(mp_src.count(_rlc) == 1, "map page: refreshLabels clears the labels when a build throws (OL1b review)")
+    for _js, _want in ((_js4, True), (_js4.replace(_rlc, "catch(err){return}"), False),
+                       (_js4.replace(_rlc, "catch(err){LBL=ownLabels([],null);LBLS=true;s.setData(LBL);console.warn('x');return}"), False)):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "mbl4.js"
+            f.write_text(_js, encoding="utf-8")
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+            check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
+                  f"map page: MB-L4 owner-label performance tests {'failed' if _want else 'pass with the failed-build clear mutated'}: "
+                  f"{rr.stdout.strip()[:400]} {rr.stderr.strip()[:300]}")
     # PL1: a merged public shape's label point (only class c + county f) is labelled with publicOwner's wording from the
     # tiles alone: no names file, no names API lookup (fetch never called), on both names paths; never for exempt, a
     # county whose names the manifest doesn't list (kill switch), or with the names API off.
@@ -3993,6 +4044,18 @@ console.log(JSON.stringify(r));""")
             check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
                   f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
                   f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+    # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
+    # for every public label text at every half step it checks.
+    _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
+            + "\nconsole.log(JSON.stringify(" + json.dumps(_pubtexts) + ".map(t=>[12.5,13,13.5,14,14.5,15].map(z=>lblW(t,lblPx(z),lblWw(t,z))))));")
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "need.js"
+        f.write_text(_jsm, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True)
+        _jn = json.loads(rr.stdout) if rr.returncode == 0 and rr.stdout.strip() else None
+        _off = [t for t, row in zip(_pubtexts, _jn or []) for z, v in zip((12.5, 13, 13.5, 14, 14.5, 15), row) if abs(v - _lneed(t, z)) > 1e-6]
+        check(_jn is not None and len(_jn) == len(_pubtexts) and not _off,
+              f"PL2 coverage: the text-width mirror matches the page's lblW / lblWw / lblPx (OL1b): {_off[:3]} {rr.stderr.strip()[:200]}")
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
