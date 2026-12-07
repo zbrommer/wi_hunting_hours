@@ -63,6 +63,59 @@ SYS_TMP = tempfile.gettempdir()   # read before run_temp() points tempfile at th
 CHECK_LOCK = one_check_at_a_time()   # held until this process exits
 
 
+def rm_tree(path):
+    """dx18: delete a folder, clearing read-only bits (git objects on Windows) and retrying, like TemporaryDirectory.
+    Returns the errors left (empty when it is gone); a missing folder or file is not an error."""
+    import os, stat
+    errs = []
+
+    def fix(func, p, exc):
+        if isinstance(exc, FileNotFoundError):
+            return
+        try:
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD | (stat.S_IEXEC if os.path.isdir(p) else 0))
+            func(p)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            errs.append(e)
+    shutil.rmtree(path, onexc=fix)
+    return errs
+
+
+def sweep_stale(tmp, lock, min_age=7200, say=True):
+    """dx18: a killed run never runs its atexit cleanup, so the next run that holds the machine lock deletes stale run
+    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*, untouched
+    for 2 h (a CHECK_LOCK=off run in progress keeps its folder's mtime fresh; runs take minutes). Skipped without the
+    lock (CI, CHECK_LOCK=off). Returns (deleted, failed)."""
+    import os
+    if lock is None:
+        return 0, 0
+    done = bad = 0
+    now = time.time()
+    for e in os.scandir(tmp):
+        try:
+            if not e.name.startswith("wi-check-") or e.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(e.path) \
+                    or not e.is_dir(follow_symlinks=False) or now - e.stat(follow_symlinks=False).st_mtime < min_age:
+                continue
+        except OSError:
+            continue
+        errs = rm_tree(e.path)
+        if errs and os.path.exists(e.path):
+            bad += 1
+            if bad == 1 and say:
+                print(f"check.py: could not delete stale temp folder {e.name}: {errs[0]}", file=sys.stderr, flush=True)
+        else:
+            done += 1
+    if (done or bad) and say:
+        print(f"check.py: deleted {done} stale wi-check-* temp folder(s) from killed runs; {bad} could not be deleted (dx18)",
+              flush=True)
+    return done, bad
+
+
+SWEPT = sweep_stale(SYS_TMP, CHECK_LOCK)
+
+
 def run_temp():
     """dx18: every temp folder and file this run makes (tempfile.mkdtemp / TemporaryDirectory / NamedTemporaryFile, here
     and in the tools it imports) goes under one wi-check-* folder, deleted when the run ends. ~60 mkdtemp() calls in the
@@ -77,9 +130,10 @@ def run_temp():
         os.environ[k] = d
 
     def clean():
-        shutil.rmtree(d, True)
-        if Path(d).exists():   # a child still holding a file: say so rather than leak quietly
-            print(f"check.py: could not fully delete this run's temp folder {d}; delete it by hand (dx18)", flush=True)
+        errs = rm_tree(d)
+        if errs and Path(d).exists():   # a child still holding a file: say so rather than leak quietly
+            print(f"check.py: could not fully delete this run's temp folder {d} ({errs[0]}); the next locked run deletes it "
+                  f"after 2 h (dx18)", file=sys.stderr, flush=True)
     atexit.register(clean)
     return d
 
@@ -99,6 +153,21 @@ def check_only():
 
 
 ONLY = check_only()
+
+
+def run_end(only, seen, problems):
+    """dx18: (exit code, lines to print) at the end of a run. 1 on any problem, including a CHECK_ONLY name no timed()
+    call matches; 3 for a CHECK_ONLY run that passed, so a CHECK_ONLY left set in a shell can never make a gating run
+    green; 0 only for a full run that passed."""
+    problems = list(problems)
+    if only - seen:
+        problems.append(f"CHECK_ONLY names no timed check: {', '.join(sorted(only - seen))} (dx18; see timed(...) calls)")
+    if problems:
+        return 1, [f"{len(problems)} problem(s):"] + [f" - {f}" for f in problems[:50]]
+    if only:
+        return 3, [f"CHECK_ONLY: only {', '.join(sorted(only))} (plus the untimed checks) ran and passed; NOT a full run "
+                   f"(exit 3, dx18)"]
+    return 0, []
 TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY typos fail at the end)
 
 
@@ -11657,6 +11726,27 @@ def check_dx17():
         check(check_only() == set(), "dx18: CI=true runners ignore CHECK_ONLY")
         env(CHECK_ONLY="check_na6, check_ly3")
         check(check_only() == {"check_na6", "check_ly3"}, "dx18: CHECK_ONLY lists the timed checks to run")
+        check(run_end({"check_nope"}, {"check_na6"}, [])[0] == 1 and run_end({"check_na6"}, {"check_na6"}, ["x"])[0] == 1,
+              "dx18: a CHECK_ONLY typo or any problem exits 1")
+        check(run_end({"check_na6"}, {"check_na6"}, [])[0] == 3 and run_end(set(), {"check_na6"}, []) == (0, []),
+              "dx18: a passing CHECK_ONLY run exits 3 (never 0); only a full passing run exits 0")
+        rt = Path(tempfile.mkdtemp())
+        old, new, other = rt / "wi-check-old", rt / "wi-check-new", rt / "keep-old"
+        for d in (old, new, other):
+            (d / "sub").mkdir(parents=True)
+            (d / "sub" / "ro").write_text("x")
+            os.chmod(d / "sub" / "ro", 0o444)
+        (rt / "wi-check.lock").write_text("")
+        (rt / "wi-check-file.lock").write_text("")
+        past = time.time() - 3 * 3600
+        for d in (old, other, rt / "wi-check.lock", rt / "wi-check-file.lock"):
+            os.utime(d, (past, past))
+        got = sweep_stale(str(rt), object(), say=False)
+        check(got == (1, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
+              and (rt / "wi-check-file.lock").exists() and sweep_stale(str(rt), None) == (0, 0),
+              f"dx18: the sweep deletes only stale wi-check-* folders (read-only files too), never fresh ones, other "
+              f"names, files or the lock file, and never without the lock: {got}")
+        check(not rm_tree(rt) and not rt.exists(), "dx18: rm_tree clears read-only files")
         wfs = [w.name for w in sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
                if "CHECK_ONLY" in w.read_text(encoding="utf-8")]
         check(not wfs, f"dx18: no workflow sets CHECK_ONLY (pr-check must run every check): {wfs}")
@@ -13266,17 +13356,12 @@ console.log(JSON.stringify(r));""")
 timed(check_w1w2)
 
 
-if ONLY - TIMED_NAMES:
-    check(False, f"CHECK_ONLY names no timed check: {', '.join(sorted(ONLY - TIMED_NAMES))} (dx18; see timed(...) calls)")
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
-if fails:
-    print(f"{len(fails)} problem(s):")
-    for f in fails[:50]:
-        print(" -", f)
-    sys.exit(1)
-if ONLY:
-    print(f"CHECK_ONLY: only {', '.join(sorted(ONLY))} (plus the untimed checks) ran and passed; NOT a full run (dx18)")
-    sys.exit(0)
+_code, _lines = run_end(ONLY, TIMED_NAMES, fails)
+for _l in _lines:
+    print(_l)
+if _code:
+    sys.exit(_code)
 print(f"all checks passed ({', '.join(years)}; estimated {', '.join(EST)}; {len(PLACES)} towns)")
