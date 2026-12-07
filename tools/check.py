@@ -8110,6 +8110,48 @@ def check_e48_map_paths():
         return
     script = run_blocks(ch)[0]
     clean_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}   # never the real repo (hooks)
+    # IOSFIX: the changes job runs on ubuntu (GNU date). On macOS (ios.yml, widget-preview.yml) date has no -d, so its
+    # 6-day check read every base date as unreadable and built: 11 false reds (run 47835780060). The script runs with
+    # GNU date when bash has it, else gdate, else a shim that turns its one form, `date -u -d <ISO time> +%s`, into BSD
+    # `date -j -u -f`; with none of them the script cases are skipped with a printed count, never silently.
+    # E48_FAKE_DATE=bsd|gdate|none fakes a Mac's date on a GNU box; honoured only in a CHECK_ONLY run (exit 3, never a
+    # green full run; GitHub / CI ignore CHECK_ONLY), so it can't turn a gating run's cases into skips.
+    fake_date = os.environ.get("E48_FAKE_DATE", "") if check_only() else ""
+    _bsd_fake = ('_e48_sysdate() {\n'
+                 '  for a in "$@"; do case "$a" in -d*) echo "date: illegal option -- d" >&2; return 1 ;; esac; done\n'
+                 '  if [ "$1" = -j ]; then\n' + ('    return 1\n' if fake_date == "none" else
+                 '    [ "$#" = 6 ] && [ "$2 $3 $4 $6" = "-u -f %Y-%m-%dT%H:%M:%SZ +%s" ] || return 1\n'
+                 '    case "$5" in [0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]T[0-2][0-9]:[0-5][0-9]:[0-6][0-9]Z) ;; *) return 1 ;; esac\n'
+                 '    command date -u -d "$5" +%s; return\n') +
+                 '  fi\n'
+                 '  command date "$@"\n'
+                 '}\n')
+    if fake_date not in ("", "bsd", "gdate", "none"):
+        check(False, f"e48: E48_FAKE_DATE must be bsd, gdate or none, got {fake_date!r}")
+        return
+    sysdate = {"": '_e48_sysdate() { command date "$@"; }\n', "bsd": _bsd_fake, "none": _bsd_fake,
+               "gdate": _bsd_fake + 'gdate() { command date "$@"; }\n'}[fake_date]
+    probe = run_bash(bash, sysdate + (
+        'if [ "$(_e48_sysdate -u -d 2000-01-01T00:00:00Z +%s 2>/dev/null)" = 946684800 ]; then echo gnu\n'
+        'elif [ "$(gdate -u -d 2000-01-01T00:00:00Z +%s 2>/dev/null)" = 946684800 ]; then echo gdate\n'
+        'elif [ "$(_e48_sysdate -j -u -f %Y-%m-%dT%H:%M:%SZ 2000-01-01T00:00:00Z +%s 2>/dev/null)" = 946684800 ]; then echo bsd\n'
+        'else echo none; fi\n'), clean_env).stdout.strip()
+    date_mode = probe if probe in ("gnu", "gdate", "bsd") else "none"
+    if fake_date:
+        print(f"e48: E48_FAKE_DATE={fake_date}: date mode {date_mode}")
+    if os.environ.get("GITHUB_ACTIONS") == "true":   # the workflow's own runner keeps the real GNU date; no CI run skips
+        check(date_mode == ("gnu" if os.environ.get("RUNNER_OS") == "Linux" else date_mode) and date_mode != "none",
+              f"e48: date mode {date_mode} on a {os.environ.get('RUNNER_OS')} runner (Linux needs GNU date; no runner may skip)")
+    date_shim = sysdate + {
+        "gnu": 'date() { _e48_sysdate "$@"; }\n',
+        "gdate": 'date() { gdate "$@"; }\n',
+        # Only the changes job's one -d form is translated; any other -d goes to BSD date and fails (a red case).
+        "bsd": ('date() {\n'
+                '  if [ "$#" = 4 ] && [ "$1 $2 $4" = "-u -d +%s" ]; then\n'
+                '    _e48_sysdate -j -u -f %Y-%m-%dT%H:%M:%SZ "$3" +%s\n'
+                '  else _e48_sysdate "$@"; fi\n'
+                '}\n'),
+        "none": ""}[date_mode]
     with tempfile.TemporaryDirectory() as td:
         repo = Path(td) / "r"
         repo.mkdir()
@@ -8144,7 +8186,7 @@ def check_e48_map_paths():
         c6 = commit("tools/check.py", "requirements.txt")                         # NA12: site check only
         c7 = commit("tools/check.py", "tools/mapdata_s3.py")                      # site check + a map input
         # Fake gh / curl, and python3 = this interpreter (Windows' python3 can be a store stub).
-        stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
+        stub = (date_shim + f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
                 'curl() { [ -n "$MANIFEST" ] || return 22; printf "%s" "$MANIFEST"; }\n'
                 'gh() {\n'
                 '  case "$1 $2" in\n'
@@ -8246,7 +8288,7 @@ def check_e48_map_paths():
                                                        MANIFEST='{"version": 1, "base": "b", "names": null, "own": null}'), "false"),
                  ("names off, v1 manifest with names", dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false",
                                                             MANIFEST='{"version": 1, "base": "b", "names": "n.json"}'), "true")]
-        for (name, kw, want), (code, got, log) in zip(cases, par_map(lambda c: run(**c[1]), cases)):
+        for (name, kw, want), (code, got, log) in zip(cases, par_map(lambda c: run(**c[1]), cases) if date_mode != "none" else ()):
             check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
         # NS1b: an open "Map data: names withdrawn" issue builds while names are live (names come back on the next push,
         # not only at the weekly run); the issue lookup's two counts must both parse, else it builds.
@@ -8275,7 +8317,10 @@ def check_e48_map_paths():
             return [f"{n}: want {w} warn={wn}, got exit {code} {got} {log[-160:]!r}"
                     for (n, _, w, wn), (code, got, log) in zip(ns1b, res)
                     if not (code == 0 and got == [w] and (_sq in log) == wn)]
-        _nb = ns1b_bad(script)
+        if date_mode == "none":   # the cases, the NS1b cases and their mutants, the git diff log case
+            print(f"e48: {len(cases) + len(ns1b) + 1} changes-job script cases (and the NS1b mutants) skipped on BSD date "
+                  "(no GNU date, gdate or date -j -f); the workflow runs on ubuntu, so pr-check / site.yml still run them")
+        _nb = ns1b_bad(script) if date_mode != "none" else []
         check(not _nb, f"NS1b: the changes job builds while names are withdrawn (names live): {_nb}")
         for old, new, why in (
                 ('0:*) [ "$live" != "true" ] || why=', '0:*) [ "$live" = "$live" ] || why=', "names withdrawn ignored"),
@@ -8283,12 +8328,13 @@ def check_e48_map_paths():
                 ('0:0) ;;', '0:*|0:0) ;;', "the withdrawn count never read"),
                 ('*[!0-9:]*|:*|*:|*::*) why=', '*[!0-9:]*) why=', "a missing count reads as none (the four-count check; the two-count one behind it is a backstop)"),
                 ('if [ "$abuild" -gt "$nbuild" ] || [ "$awd" -gt "$nwd" ]; then', 'if false; then', "no drift warning"),
-                ('[ "$awd" -gt "$nwd" ]', 'false', "no drift warning for names withdrawn")):
+                ('[ "$awd" -gt "$nwd" ]', 'false', "no drift warning for names withdrawn")) if date_mode != "none" else ():
             _mv = ns1b_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1b: the changes-job mutant ({why}) must fail the tests: {_mv}")
-        code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
-        check(got == ["true"] and re.search(r"git diff exit [1-9]\d*: \S", log),
-              f"e48: a failed compare logs git diff's exit code and first error line: {log[-200:]}")
+        if date_mode != "none":
+            code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
+            check(got == ["true"] and re.search(r"git diff exit [1-9]\d*: \S", log),
+                  f"e48: a failed compare logs git diff's exit code and first error line: {log[-200:]}")
         # map-alert's "map data ok" step: its output only for a fresh, fully published build, never a drill.
         alert = run_blocks(pj["map-alert"])[0]
         stub_gh = 'gh() { if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n'
