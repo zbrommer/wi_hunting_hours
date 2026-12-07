@@ -954,9 +954,12 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
   const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN;
-  if(r&&r.k===k)return;LBLR={k};const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
-  LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),priv?nameOf:null,[w-dx,so-dy,e+dx,n+dy],Math.floor(z*2)/2,pub?pubLabel:null);
-  LBLS=true;s.setData(LBL)}
+  if(r&&r.k===k)return;const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
+  // OL1b review: a build that throws clears the labels (no stale names stay drawn) and LBLR stays unset, so the next
+  // refresh tries again; the warning carries no name or ID.
+  try{LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),priv?nameOf:null,[w-dx,so-dy,e+dx,n+dy],Math.floor(z*2)/2,pub?pubLabel:null)}
+  catch(err){LBL=ownLabels([],null);LBLR=null;LBLS=true;s.setData(LBL);console.warn('Owner labels: build failed, cleared');return}
+  LBLR={k};LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
 // Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.
