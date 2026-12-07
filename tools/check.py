@@ -38,7 +38,7 @@ def one_check_at_a_time():
     import os
     if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CHECK_LOCK") == "off":
         return None
-    f = open(Path(tempfile.gettempdir()) / "wi-check.lock", "a+")
+    f = open(Path(SYS_TMP) / "wi-check.lock", "a+")   # the system temp folder, never this run's (dx18)
     t0, said = time.time(), False
     while True:
         try:
@@ -59,6 +59,7 @@ def one_check_at_a_time():
             time.sleep(5)
 
 
+SYS_TMP = tempfile.gettempdir()   # read before run_temp() points tempfile at the run folder
 CHECK_LOCK = one_check_at_a_time()   # held until this process exits
 
 
@@ -67,10 +68,13 @@ def run_temp():
     and in the tools it imports) goes under one wi-check-* folder, deleted when the run ends. ~60 mkdtemp() calls in the
     fixtures were never removed (check_na6 alone made ~10,000 a run, a fixture set per mutant): by Dec 6 the PC's temp
     folder held 1.4M tmp* folders, each new one took ~260 ms (NTFS 8.3 short names) instead of ~1 ms, and check_na6 took
-    2759 s locally vs 5 s on GitHub. Taken after the lock, which stays in the system temp folder."""
-    import atexit
+    2759 s locally vs 5 s on GitHub. Taken after the lock, which stays in the system temp folder (SYS_TMP). TMP / TEMP /
+    TMPDIR point there too, so bash, Node and Python children the fixtures start also write under it."""
+    import atexit, os
     d = tempfile.mkdtemp(prefix="wi-check-")
     tempfile.tempdir = d
+    for k in ("TMP", "TEMP", "TMPDIR"):
+        os.environ[k] = d
 
     def clean():
         shutil.rmtree(d, True)
@@ -906,14 +910,16 @@ map_data.county_rings = _rings_cache(map_data.county_rings)
 def _bbox_cache(real):
     """dx18: load_counties() works out the box of every county without a pinned bbox (67 of 72) on each call, and the fake
     publishes / guard() call it ~1,000 times in check_na6 alone (~100 ms a call uncached). Same key as _rings_cache; the
-    box is a tuple, so it is shared as is; BBOX_PAD is in the key, so a test that changes the pad gets a fresh box."""
+    box is a tuple, so it is shared as is. BBOX_PAD and the county_rings in place are in the key, so a test or mutant that
+    changes the pad or swaps county_rings gets a fresh box."""
     memo = {}
 
     def county_bbox(name, path=None):
         p = Path(path or Path(map_data.ROOT) / "data" / "wi-counties.json")
         try:
             st = p.stat()
-            key = (str(name).lower(), str(p.absolute()), st.st_size, st.st_mtime_ns, tuple(map_data.BBOX_PAD))
+            key = (str(name).lower(), str(p.absolute()), st.st_size, st.st_mtime_ns, tuple(map_data.BBOX_PAD),
+                   id(map_data.county_rings))
         except (OSError, AttributeError, TypeError):
             return real(name, path)
         if key not in memo:
@@ -11618,7 +11624,9 @@ timed(check_na5)
 
 def check_dx17():
     """dx17: CI keeps its old par_map width (16-wide cap from the CPU count) and never takes the local lock; CHECK_JOBS
-    wins; locally 4 by default."""
+    wins; locally 4 by default. dx18: temp files (in process and in children via TMP / TEMP / TMPDIR) go under this run's
+    wi-check-* folder while the lock stays in the system temp folder; GITHUB_ACTIONS / CI runners ignore CHECK_ONLY and
+    no workflow mentions it."""
     import os
     saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY")}
     try:
@@ -11640,6 +11648,9 @@ def check_dx17():
         check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
               f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
               f"{tempfile.gettempdir()}")
+        check(all(Path(os.environ.get(k, "")) == Path(RUN_TMP) for k in ("TMP", "TEMP", "TMPDIR"))
+              and Path(SYS_TMP) != Path(RUN_TMP) and Path(RUN_TMP).parent == Path(SYS_TMP),
+              "dx18: children get the run folder as TMP / TEMP / TMPDIR; the lock stays in the system temp folder")
         env(GITHUB_ACTIONS="true", CHECK_ONLY="check_na6")
         check(check_only() == set(), "dx18: GitHub runners ignore CHECK_ONLY (pr-check always runs every check)")
         env(CI="true", CHECK_ONLY="check_na6")
