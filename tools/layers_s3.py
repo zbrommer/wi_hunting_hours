@@ -37,7 +37,8 @@ fatal. AccessDenied never means "missing".
   (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
 --off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (LY3d: no entries, so the
   page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
-  once) and invalidates it. It never reads the live index, so off can be run any time (a missing or broken index too).
+  once) and invalidates it. Off reads the live index for its ETag (and revoked list) but never fails on it: a missing
+  or broken index still goes off.
   Archives and index-<sha12>.json copies stay for a rollback. A later publish of a kind listed off stops red before
   any upload unless --switch-on (layers.yml input switch_on), which takes that kind off the list; a switch_on publish
   still stops if a new off (another built) lands during its uploads. Off writes conditionally (If-Match the ETag it
@@ -472,7 +473,7 @@ def read_live(bucket, run, tmp):
         return {}, None
     dest = Path(tmp) / "live-index.json"
     try:
-        r = aws_retry(["s3api", "get-object", "--bucket", bucket, "--key", key, str(dest)], run)
+        r = aws_retry(["s3api", "get-object", "--bucket", bucket, "--key", key, "--output", "json", str(dest)], run)
     except AwsFail as e:
         raise Fail(f"couldn't read the live index ({e.code}); nothing published over it") from None
     try:
@@ -498,9 +499,14 @@ def put_index(bucket, path, run, h, etag):
     try:
         put(bucket, PREFIX + "index.json", path, "application/json", INDEX_CC, run, h, cond)
     except AwsFail as e:
-        if e.code in ("PreconditionFailed", "ConditionalRequestConflict", "412", "409"):
-            return False
-        raise
+        if e.code not in ("PreconditionFailed", "ConditionalRequestConflict", "412", "409"):
+            raise
+        # A retry after a lost answer (e.g. a 500 after S3 stored it) sees its own write as "changed": if index.json now
+        # holds exactly these bytes (sha256 metadata), the write landed.
+        if listed_size(bucket, PREFIX + "index.json", run) is not None and head_sha256(bucket, PREFIX + "index.json", run) == h:
+            print("index.json already holds this write (an earlier try landed)")
+            return True
+        return False
     return True
 
 
@@ -590,7 +596,8 @@ def off_refusal(kind, idx, uploaded):
                 f"{extra} Re-run with -f switch_on=true to turn it back on")
 
 
-def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, switch_on=False, first_built=None):
+def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, switch_on=False, first_built=None,
+                  first_off=False):
     """The live index (read from S3 here, never the build's view; unreadable = Fail), once may_replace allows this
     build's entry over it. uploaded (the second check, after the uploads): how many archives this run put; any Fail
     then says they are in S3 but not indexed, and a refusal says the live index changed during the run (the first
@@ -614,6 +621,10 @@ def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, switch
         e.args = (f"{e} ({uploaded} archive(s) this run uploaded are in S3 but not in the index; harmless)",)
         raise   # same class (an AwsFail keeps its .code)
     if is_off(idx, kind):
+        if not switch_on and uploaded is not None and not first_off:
+            raise Fail(f"refused: what=off landed during this run (built {idx.get('built', 'unknown')}); the off index "
+                       f"stays. {uploaded} archive(s) this run uploaded are in S3 but not in the index (harmless). Only "
+                       f"if {kind} should come back on: re-run with -f switch_on=true")
         if not switch_on:
             raise off_refusal(kind, idx, uploaded)
         if uploaded is not None and idx.get("built") != first_built:
@@ -639,7 +650,8 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
               f"{URL}index-<sha12>.json and {URL}index.json with it, then invalidate {URL}index.json")
         return "dry-run"
     with tempfile.TemporaryDirectory() as tmp:   # LY3c: refuse before uploading anything
-        first_built = guarded_index(bucket, kind, layer, override, run, tmp, switch_on=switch_on)[0].get("built")
+        first = guarded_index(bucket, kind, layer, override, run, tmp, switch_on=switch_on)[0]
+        first_built, first_off = first.get("built"), is_off(first, kind)
     up = skip = 0
     for n, s, h in files:
         if put_once(bucket, PREFIX + n, Path(d) / n, s, h, "application/octet-stream", IMMUTABLE, run):
@@ -648,7 +660,7 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             skip += 1
     print(f"archives: {up} uploaded, {skip} already there")
     with tempfile.TemporaryDirectory() as tmp:
-        live, etag = guarded_index(bucket, kind, layer, override, run, tmp, up, switch_on, first_built)   # again
+        live, etag = guarded_index(bucket, kind, layer, override, run, tmp, up, switch_on, first_built, first_off)
         idx = dict(live)
         idx["v"] = 1
         idx[kind] = layer["entry"]
@@ -715,7 +727,15 @@ def off_write(bucket, run, now):
                 return ""
             body = json.dumps(off_index(now), sort_keys=True, separators=(",", ":")).encode()
             p.write_bytes(body)
-            if put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag):
+            try:
+                done = put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag)
+            except AwsFail as e:   # e.g. a CLI without --if-match, NotImplemented, OperationAborted: off still lands
+                print(f"::warning::map layers: off: the conditional write failed ({e.code}); writing the off index "
+                      f"unconditionally")
+                put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
+                return (f"off is in place, but its conditional write failed ({e.code}) and it was written "
+                        f"unconditionally: check that nothing published over it (gh run list --workflow layers.yml)")
+            if done:
                 return ""
             print(f"::warning::map layers: off: the live index changed while off was writing (attempt {attempt}); "
                   f"reading it again")
