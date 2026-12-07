@@ -4,7 +4,8 @@ the private Architect notes, 2026-12-05-basemaps-terrain.md; docs/layers.md).
 
 Run by .github/workflows/layers.yml (workflow_dispatch only):
     python3 tools/layers_s3.py --build --kind dem|naip --area test --out DIR     # job build: no AWS rights
-    python3 tools/layers_s3.py --publish --kind dem|naip --dir DIR [--dry-run]   # job publish: wi-site-layers role
+    python3 tools/layers_s3.py --publish --kind dem|naip --dir DIR [--area A] [--replace-statewide] [--dry-run]
+                                                                                 # job publish: wi-site-layers role
     python3 tools/layers_s3.py --off [--dry-run]                                 # job publish: delete index.json
 Stdlib + the aws CLI. These layers are public-domain USDA / USGS data: no owner data, no removal list, nothing under
 site/map/data/ (the layers role can't reach it, and this script only ever names keys under PREFIX).
@@ -25,9 +26,12 @@ fatal. AccessDenied never means "missing".
   archive is uploaded (immutable, with a SHA256 checksum S3 verifies and its sha256 as metadata). A key already there is
   skipped only if its size and sha256 metadata match; otherwise the run stops (names are content hashes: never
   overwritten). The live index.json is read if listed (not listed = a new index; listed but unreadable or not a valid v1
-  index = stop: fix it or run what=off, so the other kind's entry is never dropped); every carried entry's files must
-  still be listed; this kind's entry is replaced and the index written as index-<sha12>.json (immutable, kept for
-  rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
+  index = stop: fix it or run what=off, so the other kind's entry is never dropped). LY3c guard (may_replace), checked
+  on that live index before any upload and again just before the index write: a build whose area isn't "all" never
+  replaces a live area "all" entry of its kind, and a stub never replaces a real one, unless --replace-statewide
+  (layers.yml input replace_statewide) is given; --area, when given, must equal layer.json's area. Every carried
+  entry's files must still be listed; this kind's entry is replaced and the index written as index-<sha12>.json
+  (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
 --off: deletes index.json (the page then shows only "Map"; archives and index-<sha12>.json copies stay for a rollback)
   and invalidates it. Deleting a missing key succeeds, so off can be run any time.
 A failed invalidation after the index changed stops red and says the change is already in S3 (the edge may serve the
@@ -498,16 +502,54 @@ def put_once(bucket, key, path, size, h, ctype, cc, run):
     return False
 
 
-def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None):
+STATEWIDE = "all"   # the area of a statewide entry (LY3c: a narrower run never replaces it without the override)
+
+
+def may_replace(kind, live, new, override=False):
+    """LY3c: may this build's entry (new) replace the live index's entry of the same kind (live: a checked entry or
+    None)? Returns "new" (no live entry), "ok" or "override"; Fail when it would shrink coverage: a non-statewide area
+    over a statewide one (e.g. area=test over area=all leaves Topo on Pepin only), or a stub over a real build. The
+    override (layers.yml input replace_statewide) lets it through on purpose, with a ::warning:: line."""
+    if live is None:
+        return "new"
+    why = []
+    if live["area"] == STATEWIDE and new["area"] != STATEWIDE:
+        why.append(f"area {new['area']} would replace the statewide (area {STATEWIDE}) entry")
+    if not live["stub"] and new["stub"]:
+        why.append("a stub would replace a real build")
+    if not why:
+        return "ok"
+    if override:
+        print(f"::warning::map layers: replacing the live {kind} entry (set {live['set']}, area {live['area']}) on "
+              f"purpose (replace_statewide): {'; '.join(why)}")
+        return "override"
+    raise Fail(f"refused: this {kind} build ({'; '.join(why)}); the live entry is set {live['set']}, area "
+               f"{live['area']}. Nothing published over it. Run area={STATEWIDE} instead, or re-run with "
+               f"-f replace_statewide=true if you mean to shrink it")
+
+
+def guarded_index(bucket, kind, layer, override, run, tmp):
+    """The live index (read from S3 here, never the build's view; unreadable = Fail), once may_replace allows this
+    build's entry over it."""
+    idx = read_live_index(bucket, run, tmp)
+    may_replace(kind, idx.get(kind), layer["entry"], override)
+    return idx
+
+
+def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, override=False):
     layer, files = check_local(d, kind)
+    if area is not None and valid_area(area) != layer["area"]:
+        raise Fail(f"the build is for area {layer['area']}, but this run asked for area {area}; nothing published")
     print(f"{kind} build for area {layer['area']}{' (stub)' if layer['stub'] else ''}: {len(files)} archive(s), "
           f"{sum(s for _, s, _ in files)} bytes")
     if dry:
         for n, s, _ in files:
             print(f"would upload {URL}{n} ({s} bytes) unless it's already there")
-        print(f"would write {URL}index-<sha12>.json and {URL}index.json with this {kind} entry, then invalidate "
-              f"{URL}index.json")
+        print(f"would check the live {URL}index.json may take this entry (area {layer['area']}), write "
+              f"{URL}index-<sha12>.json and {URL}index.json with it, then invalidate {URL}index.json")
         return "dry-run"
+    with tempfile.TemporaryDirectory() as tmp:   # LY3c: refuse before uploading anything
+        guarded_index(bucket, kind, layer, override, run, tmp)
     up = skip = 0
     for n, s, h in files:
         if put_once(bucket, PREFIX + n, Path(d) / n, s, h, "application/octet-stream", IMMUTABLE, run):
@@ -516,7 +558,7 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None):
             skip += 1
     print(f"archives: {up} uploaded, {skip} already there")
     with tempfile.TemporaryDirectory() as tmp:
-        idx = dict(read_live_index(bucket, run, tmp))
+        idx = dict(guarded_index(bucket, kind, layer, override, run, tmp))   # read again: the uploads took a while
         idx["v"] = 1
         idx[kind] = layer["entry"]
         idx["built"] = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -556,11 +598,15 @@ def main(argv=None):
     g.add_argument("--publish", action="store_true")
     g.add_argument("--off", action="store_true")
     ap.add_argument("--kind", default="")
-    ap.add_argument("--area", default="test")
+    ap.add_argument("--area", default=None)   # build: default test; publish: when given, must match layer.json
     ap.add_argument("--out", default="")
     ap.add_argument("--dir", default="")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--replace-statewide", action="store_true",
+                    help="publish: let a narrower area or a stub replace the live statewide / real entry (LY3c)")
     a = ap.parse_args(argv)
+    a.area_given = a.area is not None
+    a.area = a.area if a.area_given else "test"
     try:
         if a.build:
             if not a.out:
@@ -575,7 +621,8 @@ def main(argv=None):
         if a.publish:
             if not a.dir:
                 raise Fail("--dir is required")
-            publish(a.dir, a.kind, bucket, dist_id, dry=a.dry_run)
+            publish(a.dir, a.kind, bucket, dist_id, dry=a.dry_run, area=a.area if a.area_given else None,
+                    override=a.replace_statewide)
         else:
             off(bucket, dist_id, dry=a.dry_run)
         return 0
