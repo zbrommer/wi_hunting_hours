@@ -902,11 +902,12 @@ def served_verdict(names_live, control, tag, marked, stage="", failclosed="", sw
 
 def check_served(names_bucket, names_live, tag, env, run=_run, off=None):
     """--check-served: read control (names role) and this run's marked / list_stale outputs, decide (served_verdict()) and,
-    on withdraw, switch the names API off (names_publish.off). Outputs served (ok, left, skip, withdrawn, failed) and
-    served_n (a count). Returns the served word."""
+    on withdraw, switch the names API off (names_publish.off). Outputs served (ok, left, skip, withdrawn, failed),
+    served_n (a count) and served_live (round 5: "true" only for ok with control live, i.e. names served and proven;
+    "false" for ok with nothing served (control off / missing) and every other verdict). Returns the served word."""
     import names_publish   # stdlib only
     if not names_live:
-        emit_out(served="skip")
+        emit_out(served="skip", served_live="false")
         return "skip"
     with tempfile.TemporaryDirectory() as tmp:
         try:
@@ -917,8 +918,10 @@ def check_served(names_bucket, names_live, tag, env, run=_run, off=None):
     v, n = served_verdict(names_live, control, tag, marked, env.get("STAGE_RESULT", ""),
                           env.get("FAILCLOSED", ""), env.get("SWITCH", ""), env.get("LIST_STALE", ""))
     if v != "withdraw":
-        print(f"names API served check: {v}")
-        emit_out(served=v, served_n=0)
+        # Round 5: "ok" also means "nothing is served" (control off or missing); only a live control is names proven.
+        live = v == "ok" and isinstance(control, dict) and control.get("live") is True
+        print(f"names API served check: {v}" + ("" if v != "ok" else " (names live)" if live else " (nothing served)"))
+        emit_out(served=v, served_n=0, served_live="true" if live else "false")
         return v
     print(f"::warning::names API served check: the names API can't be shown to serve this run's removal list "
           f"({n} marked county(ies) not proven); withdrawing it (fail closed: every parcel reads Private)")
@@ -929,13 +932,13 @@ def check_served(names_bucket, names_live, tag, env, run=_run, off=None):
             got = names_publish.off(names_bucket, tag, run, keep_newer=True)
     except Exception as e:
         print(f"::error::names API served check: the withdraw failed ({type(e).__name__})")
-        emit_out(served="failed", served_n=n)
+        emit_out(served="failed", served_n=n, served_live="false")
         return "failed"
     if got == "left":
         print("names API served check: a newer run switched control meanwhile: left to it")
-        emit_out(served="left", served_n=0)
+        emit_out(served="left", served_n=0, served_live="false")
         return "left"
-    emit_out(served="withdrawn", served_n=n)
+    emit_out(served="withdrawn", served_n=n, served_live="false")
     return "withdrawn"
 
 
