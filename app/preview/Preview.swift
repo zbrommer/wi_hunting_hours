@@ -188,8 +188,10 @@ func idealShot(_ x: LA, dark: Bool, step: Int) -> some View {
 let carSlots: [(String, CGSize)] = [("240x100", CGSize(width: 240, height: 100)), ("240x78", CGSize(width: 240, height: 78)),
                                     ("170x78", CGSize(width: 170, height: 78))]
 let watchSlot = CGSize(width: 184, height: 80.5)
-/// Probed too: 170x70 is below Apple's sizes, to show the last fallback still keeps the range on screen.
+/// Probed too: 170x70 is below Apple's sizes, to show the last fallback still keeps the label and range whole when
+/// nothing fits; there the countdown may shrink (its minimumScaleFactor 0.6), nothing else may.
 let probeSlots = carSlots + [("watch", watchSlot), ("170x70", CGSize(width: 170, height: 70))]
+let heroMayShrinkIn: Set<String> = ["170x70"]
 
 /// Which pixels of a rendered image are ink: any channel differs from the background (the most common pixel) by
 /// more than 20/255. nil if the image can't be read.
@@ -269,16 +271,20 @@ func inkMargins(_ m: InkMap) -> InkMargins? {
 /// Content check: the slot's ink rows must match one ViewThatFits step drawn at its ideal size, row for row (same
 /// number of rows, each the same height and width within `bandSlack`). A missing, blank, background-coloured,
 /// shrunk (minimumScaleFactor) or truncated row matches no step. Only step 0's last row (the place line, which
-/// truncates in the middle by design) may be narrower than its ideal. Returns the matching step, or nil.
+/// truncates in the middle by design) may be narrower than its ideal. With `heroMayShrink` the countdown row (row 1)
+/// may be scaled down to its minimumScaleFactor (0.6) but not lost. Returns the matching step, or nil.
 let bandSlack: CGFloat = 1.5
-func matchingStep(_ slot: [Band], _ ideals: [[Band]]) -> Int? {
+func matchingStep(_ slot: [Band], _ ideals: [[Band]], heroMayShrink: Bool = false) -> Int? {
     ideals.indices.first { k in
         let want = ideals[k]
         guard want.count == slot.count, !want.isEmpty else { return false }
         return zip(want, slot).enumerated().allSatisfy { i, p in
             let (w, g) = p
-            guard abs((g.bottom - g.top) - (w.bottom - w.top)) <= bandSlack else { return false }
-            let gw = g.right - g.left, ww = w.right - w.left
+            let gw = g.right - g.left, ww = w.right - w.left, gh = g.bottom - g.top, wh = w.bottom - w.top
+            if heroMayShrink && i == 1 {
+                return gw >= 0.6 * ww - bandSlack && gw <= ww + bandSlack && gh >= 0.6 * wh - bandSlack && gh <= wh + bandSlack
+            }
+            guard abs(gh - wh) <= bandSlack else { return false }
             if k == 0 && i == want.count - 1 { return gw > 0 && gw <= ww + bandSlack }
             return abs(gw - ww) <= bandSlack
         }
@@ -422,7 +428,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 ideals["\(x.name)-\(mode)"] = steps
             }
         }
-        var legalBands: [Band] = []   // the "legal" sample's rows in the 240x100 slot (dark), for the self-test
+        var legalBands: [Band] = [], legal70: [Band] = []   // "legal" rows (dark) in 240x100 and 170x70, for the self-test
         for x in activities {
             for (tag, size) in probeSlots {
                 for dark in [true, false] {
@@ -433,8 +439,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                         failed += 1; report.append("FAIL \(tag) \(x.name) \(mode): no ink found"); continue
                     }
                     let rows = bands(map)
-                    let step = matchingStep(rows, ideals["\(x.name)-\(mode)"] ?? [])
+                    let step = matchingStep(rows, ideals["\(x.name)-\(mode)"] ?? [], heroMayShrink: heroMayShrinkIn.contains(tag))
                     if x.name == "legal" && tag == "240x100" && dark { legalBands = rows }
+                    if x.name == "legal" && tag == "170x70" && dark { legal70 = rows }
                     let ok = m.left >= minSideInk && m.right >= minSideInk && m.top >= minEndInk && m.bottom >= minEndInk
                         && m.corner >= minCornerInk && step != nil
                     if !ok { failed += 1 }
@@ -445,23 +452,26 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         // Self-test: each mutant must fail the content check, or the check is broken (counts as a failure).
-        if let legal = by["legal"], legalBands.count >= 3 {
-            let size = carSlots[0].1
+        if let legal = by["legal"], legalBands.count >= 3, legal70.count >= 3 {
+            let size = carSlots[0].1, size70 = CGSize(width: 170, height: 70)
             let pad: (Band) -> (CGFloat, CGFloat) = { b in (b.top - 1, b.bottom - b.top + 2) }
-            let mutants: [(String, AnyView)] = [
-                ("countdown drawn in the background colour", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[1])]))),
-                ("open-close row blank", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[2])]))),
-                ("open-close row truncated (110 pt slot)", AnyView(slotShot(legal, dark: true, size: CGSize(width: 110, height: 100)))),
+            // (name, view, checked with the 170x70 rule that lets the countdown shrink)
+            let mutants: [(String, AnyView, Bool)] = [
+                ("countdown drawn in the background colour", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[1])])), false),
+                ("open-close row blank", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[2])])), false),
+                ("open-close row truncated (110 pt slot)", AnyView(slotShot(legal, dark: true, size: CGSize(width: 110, height: 100))), false),
+                ("open-close row blank, 170x70 rule", AnyView(slotShot(legal, dark: true, size: size70, cover: [pad(legal70[2])])), true),
             ]
-            for (name, view) in mutants {
+            for (n, (name, view, shrink)) in mutants.enumerated() {
                 probes += 1
-                let img = await shot("selftest-\(mutants.firstIndex { $0.0 == name } ?? 0)", legal.now, dark: true, in: w, view)
-                let caught = InkMap(img).map { matchingStep(bands($0), ideals["legal-dark"] ?? []) == nil } ?? false  // unreadable: not caught
+                let img = await shot("selftest-\(n)", legal.now, dark: true, in: w, view)
+                let caught = InkMap(img).map { matchingStep(bands($0), ideals["legal-dark"] ?? [], heroMayShrink: shrink) == nil }
+                    ?? false  // unreadable: not caught
                 if !caught { failed += 1 }
                 report.append("\(caught ? "ok  " : "FAIL") self-test: \(name) \(caught ? "fails the content check" : "PASSED the content check")")
             }
         } else {
-            failed += 1; report.append("FAIL self-test: no 'legal' 240x100 rows to mutate")
+            failed += 1; report.append("FAIL self-test: no 'legal' 240x100 / 170x70 rows to mutate")
         }
         report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt, corners >= \(minCornerInk) pt "
                       + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
