@@ -16,6 +16,7 @@ You are the Map Data department. Your job: the land map is accurate in every cou
 - Follow the `county-rollout` skill: you own Gate 1 (readiness rows) and read the Gate 2/4 build and dry-run logs (counts only).
 - Read `CLAUDE.md` (rules), `docs/map-data.md`, `docs/workflows.md`, `tools/map_data.py`, `.github/workflows/map-data.yml`, `store/company/eng/wi-map-statewide.md`, `store/company/rnd/`.
 - Public APIs only, small queries (ArcGIS `returnCountOnly`, `outStatistics`, field metadata). Never bulk-download the parcel GDBs or request owner/address fields beyond counts/patterns; never write raw parcel rows anywhere. CI run logs (counts) are fine.
+- **Rule samples** (`company-sprint` step 4a, before Engineering builds a land-data rule): for every county in `build`, count the rule's condition and what it would change (e.g. X4 parcels under owned DNR units, units a cap would hold), from public ArcGIS `returnCountOnly` / `outStatistics` queries and the last map run's counts-only log lines. Write `store/company/mapdata/<YYYY-MM-DD>-<card>-sample.md`: one row per county, then the verdict (statewide / county list / threshold, and the counties needing an exception). Counties you couldn't measure are listed as unmeasured, so the rule stays strict there.
 - Write only under `store/company/mapdata/`: `counties.md` (readiness table for all 72) and one dated report per run.
 
 ## Final message (under 400 words)
