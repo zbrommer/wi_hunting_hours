@@ -13400,6 +13400,16 @@ def check_lm1():
           and "document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'))" in mp_src,
           "LM1: a full tap sheet leaves room under the top row for the status line / Try again / zoom hint (--lcolh), so neither "
           "the credits nor the sheet covers them, and .spot-full holds only while the tap sheet shows (not under a dialog)")
+    # QA 2026-12-07: at full height the upper buttons and zoom would sit under the credits; on short phone screens (667x375)
+    # the lower row met Night, zoom went under the sheet and the peek cut the waterfowl line; the desktop card's × had a row.
+    _m767 = re.search(r"@media \(max-width:767px\)\{([^\n]*)\}\n", css)
+    _msh = re.search(r"@media \(max-width:767px\) and \(max-height:560px\)\{([^\n]*)\}\n", css)
+    check(bool(_m767) and ".spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}" in _m767.group(1)
+          and bool(_msh) and "#spot:not(.full){max-height:60vh;max-height:60dvh}" in _msh.group(1)
+          and ".spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}" in _msh.group(1)
+          and "#spot .shead{position:absolute;top:6px;right:6px;padding:0;z-index:1}" in css,
+          "LM1 (QA): a full sheet hides the upper buttons and zoom (no icon under the credits); short phone screens with the sheet "
+          "open get a 60dvh peek and hide the upper buttons, zoom and chips; the desktop card's × floats in its corner")
     fab, rnd = rule(".fab"), rule(".fab.round")
     check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44
           and px(rule(".zoomhint"), "min-height") >= 44 and "box-shadow:none" in rule(".night .fab,.night .toprow select")
