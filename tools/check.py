@@ -13493,14 +13493,14 @@ const resized=()=>{VW=CW;VH=CH;ON.resize()};
 const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){this.p={lng,lat};return this}addTo(){return this}getLngLat(){return this.p}remove(){this.gone=true}}};
 let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0;const highlight=h=>HL.push(h);
 // show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
-const inState=()=>false,countEv=()=>{},CWD=null,countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
+const inState=()=>false,countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
 const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 // A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
 const ro=()=>{fitSheet();panPin()};
-const pclick=sel=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:{}}:null}});
+const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc.group(0) + _sc.group(0) + blk + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
 // it is eased up, nothing else moves.
@@ -13527,9 +13527,9 @@ key('Escape');t('dialog closed: spot-full back',document.documentElement.classLi
 // Status line / zoom hint showing: --lcolh reserves its height above a full sheet.
 EL.lcol.offsetHeight=48;ro();t('lcol headroom',vars['--lcolh']==='56px');EL.lcol.offsetHeight=0;ro();t('no lcol, no headroom',vars['--lcolh']==='0px');
 // Esc closes the sheet: no panel, pin or highlight; padding back to none.
-document.activeElement=EL.spotx;const p0=pin,g0=spotGen;let e=key('Escape');await tick();
+document.activeElement=EL.spotx;const p0=pin,g0=spotGen,l0=landTok;let e=key('Escape');await tick();
 t('esc closes the spot',e.defaultPrevented&&EL.spot.hidden&&panel.childNodes.length===0&&p0.gone&&pin===null&&lastShow===null
-  &&JSON.stringify(HL[HL.length-1])==='{}'&&spotGen===g0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
+  &&JSON.stringify(HL[HL.length-1])==='{}'&&spotGen===g0+1&&landTok===l0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
 t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&!document.documentElement.classList.contains('spot-full')&&vars['--sheeth']==='0px');
 // MEDIUM 3: a location fix after × (or after a newer tap) is dropped: no reopen, no map jump; on time it shows.
 EL.loc._h.click();await tick();t('locating: sheet open',!EL.spot.hidden&&GEO.length===1);
@@ -13539,6 +13539,21 @@ EL.loc._h.click();const wT=tap(100,300);await tick();GEO[1][0]({coords:{latitude
 t('late fix after a tap dropped',at(wT)&&panel.textContent==='That spot is outside Wisconsin.');
 EL.loc._h.click();await tick();GEO[2][0]({coords:{latitude:400,longitude:150}});await tick();
 t('fix on time shows',lastShow&&lastShow[0]===400&&lastShow[2]==='your location');
+// A location request is newer than a re-show the panel already queued: Zoom in, then My location, then idle, then the fix
+// (or the error) is what shows; an on-time error says so.
+settle();pclick('[data-zoomin]');EL.loc._h.click();settle();await tick();GEO[3][0]({coords:{latitude:420,longitude:160}});await tick();
+t('zoom in → locate → idle → fix: the fix shows',lastShow&&lastShow[0]===420&&lastShow[2]==='your location');
+settle();pclick('[data-zoomin]');EL.loc._h.click();settle();await tick();GEO[4][1]();await tick();
+t('zoom in → locate → idle → error: the error shows',panel.textContent.startsWith('Couldn’t get your location.'));
+EL.loc._h.click();await tick();GEO[5][1]();await tick();t('an on-time error shows',panel.textContent.startsWith('Couldn’t get your location.'));
+// "Show it on the map" (a CWD station): shown after its move, dropped after × or a newer tap.
+settle();tap(195,300);await tick();settle();pclick('[data-cwd]',{cwd:'0'});settle();await tick();
+t('show it on the map: shown',lastShow&&lastShow[0]===450&&lastShow[1]===150&&lastShow[2]==='CWD station');
+pclick('[data-cwd]',{cwd:'0'});EL.spotx._h.click();await tick();settle();await tick();t('show it on the map: dropped after ×',EL.spot.hidden&&lastShow===null);
+tap(195,300);await tick();settle();pclick('[data-cwd]',{cwd:'0'});const wN=tap(100,250);await tick();settle();await tick();
+t('show it on the map: a newer tap wins',at(wN));
+// A spot under the top row (its bottom + 16 px) is eased down.
+settle();const e4=E.length;tap(195,40);await tick();t('pin under the top row eased down',E.length===e4+1&&E[e4][0].center.lat===40+DY);settle();
 // A hunter's own drag ends the pin window: the sheet growing afterwards doesn't pull the map back.
 settle();EL.spot.h=380;ro();pin=null;tap(195,380);await tick();settle();const e2=E.length;
 ON.movestart({originalEvent:{}});EL.spot.h=500;ro();settle();t('own drag: no pull back',E.length===e2&&J[J.length-1][0].padding.bottom===534);
