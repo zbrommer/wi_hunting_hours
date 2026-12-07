@@ -8131,17 +8131,6 @@ def check_e48_map_paths():
         c7 = commit("tools/check.py", "tools/mapdata_s3.py")                      # site check + a map input
         # Fake gh / curl, and python3 = this interpreter (Windows' python3 can be a store stub).
         stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
-                # pages.yml runs on Ubuntu (GNU date -d). On a Mac runner (ios.yml / widget-preview.yml run check.py)
-                # BSD date has no -d, so every case read "date unreadable" and built (CP1). Only there, emulate exactly
-                # `date -u -d <ISO Z> +%s`; anything else unparseable still fails, like GNU date would.
-                'if ! command date -u -d @0 +%s >/dev/null 2>&1; then\n'
-                '  date() {\n'
-                '    if [ "$1 $2" = "-u -d" ] && [ "$#" -eq 4 ] && [ "$4" = "+%s" ]; then\n'
-                '      python3 -c "import sys, datetime as d; print(int(d.datetime.strptime(sys.argv[1], \'%Y-%m-%dT%H:%M:%SZ\')'
-                '.replace(tzinfo=d.timezone.utc).timestamp()))" "$3" 2>/dev/null\n'
-                '    else command date "$@"; fi\n'
-                '  }\n'
-                'fi\n'
                 'curl() { [ -n "$MANIFEST" ] || return 22; printf "%s" "$MANIFEST"; }\n'
                 'gh() {\n'
                 '  case "$1 $2" in\n'
