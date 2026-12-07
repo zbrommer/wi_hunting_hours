@@ -440,8 +440,8 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&saved
     say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
     try{retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return show}
   NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);
-  let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
-  said=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
+  let dr='',cw=true;if(dp)try{cw=await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
+  said=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)})${ctrSaid(cw)}.`:`${c.name} County map saved on this device (${MB(tot)})${ctrSaid(cw)}.`):
     only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
   catch(e){if(kept){console.warn('Save finished with an error:',e);if(!said)say(`${c.name} County map saved on this device (${MB(base)}).`);
       try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}
@@ -1585,24 +1585,53 @@ drawToggles();drawNight();
 // else is fetched. Contours are in feet (CTR_M: the DEM is meters), interval by zoom from CTR_FT (minor; every fifth line
 // is the index line, bolder and labelled "1240 ft"), from z11 (40 ft), z12-13 20 ft, z14 on 10 ft. Lines draw over the
 // land fills and under roads, parcels and labels; their label is the lowest label layer. Until the workers are ready
-// style() has no contour source; then the map restyles once. A failed load is logged and Topo stays hillshade only; the
-// next restyle (a Map / Topo pick, night mode) tries again, so a failure never loops. Nothing here is counted.
-// Offline: a Topo pack's Save also fetches the worker script once (ctrWarm), so the service worker has it before the
-// hunter is out of signal; whether MapLibre's blob workers' importScripts is answered from it on iOS is for QA to confirm.
+// style() has no contour source; then the map restyles once. A failed or slow load (CTR_LOAD_MS) is logged and Topo stays
+// hillshade only; the next restyle (a Map / Topo pick, night mode) tries again, so a failure never loops. In the iOS app
+// (a blob: copy) and without OffscreenCanvas (older iOS: the library can't decode tiles in a worker) a failure or the
+// missing canvas turns contours off for the session (CTR 3), logged once. Nothing here is counted.
+// Failed contour tiles (map 'error' events of the contours source; a worker DEM read waits up to CTR_TILE_MS): after
+// CTR_BURST in one view the source is reloaded once (a new URL, so MapLibre and the worker ask again); another burst in
+// that view shows "Contour lines aren’t available for this view." under the picker (demNote kind 'ctr': never #mstat, so
+// it can't cover Save; it goes on the next move). Other map errors are logged as MapLibre would without a listener.
+// Offline: Save (demSave) and every start with a saved Topo pack (demShow) fetch the worker script (ctrWarm) and check the
+// service worker's cache has it; if it isn't there, the Save line says contour lines need a signal until the map is
+// opened online once. Whether WebKit answers MapLibre's blob workers' importScripts from that cache is for QA to confirm.
 const CTR_FT={11:40,12:20,14:10},CTR_M=3.28084,CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href;
+const CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3,CTR_BURST=3,CTR_NOTE='Contour lines aren’t available for this view.';
 const ctrThr=()=>Object.entries(CTR_FT).map(([z,f])=>`${z}*${f}*${f*5}`).join('~');
-let CTR=0;   // 0 not loaded, 1 loading, 2 ready
-function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importScriptInWorkers)return;CTR=1;
-  (async()=>{const d=maplibregl.getGlobalDispatcher();d.registerMessageHandler('contour-worker',async()=>{});
+let CTR=0,CGEN=0,CERR=0,CREL=0;   // CTR: 0 not loaded, 1 loading, 2 ready, 3 off for this session
+const ctrApp=()=>!/^https?:$/.test(location.protocol);
+function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importScriptInWorkers)return;
+  if(typeof OffscreenCanvas==='undefined'){CTR=3;console.warn('Topo: contour lines need OffscreenCanvas, which this browser lacks');return}
+  CTR=1;let to,u='';
+  Promise.race([(async()=>{const d=maplibregl.getGlobalDispatcher();d.registerMessageHandler('contour-worker',async()=>{});
     // The iOS app (capacitor:) may not let a blob worker import a capacitor:// URL: there it gets a blob: copy (no CSP in the app).
-    const u=/^https?:$/.test(location.protocol)?CTR_JS:URL.createObjectURL(await (await fetch(CTR_JS)).blob());
-    await maplibregl.importScriptInWorkers(u);
-    await d.broadcast('contour-worker',{demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1',encoding:'terrarium',maxzoom:DEM.max,cacheSize:32,timeoutMs:10000})})()
-  .then(()=>{CTR=2;if(map&&topoOn())map.setStyle(style())},e=>{CTR=0;console.warn('Topo: contour lines not loaded:',e&&(e.message||e.name))})}
-const ctrWarm=()=>{fetch(CTR_JS).then(r=>{if(!r.ok)console.warn('Topo: contour script not kept for offline: HTTP',r.status)},e=>console.warn('Topo: contour script not kept for offline:',e&&e.name))};
+    if(ctrApp()){const r=await fetch(CTR_JS);if(!r.ok)throw new Error('HTTP '+r.status);u=URL.createObjectURL(await r.blob())}
+    await maplibregl.importScriptInWorkers(u||CTR_JS);
+    await d.broadcast('contour-worker',{demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1',encoding:'terrarium',maxzoom:DEM.max,cacheSize:32,timeoutMs:CTR_TILE_MS})})(),
+    new Promise((_,no)=>{to=setTimeout(()=>no(new Error('timed out')),CTR_LOAD_MS)})])
+  .finally(()=>{clearTimeout(to);if(u)URL.revokeObjectURL(u)})
+  // The race settles once: a load that answers after the timeout changes nothing (the next restyle loads again).
+  .then(()=>{CTR=2;ctrHook();if(map&&topoOn())map.setStyle(style())},
+    e=>{CTR=ctrApp()?3:0;console.warn('Topo: contour lines not loaded:',e&&(e.message||e.name))})}
+// Once the workers are ready: count the contours source's failed tiles per view (see above).
+function ctrHook(){if(!map||ctrHook.on)return;ctrHook.on=1;map.on('error',ctrErr);map.on('movestart',()=>{CERR=CREL=0;if(DEMNK==='ctr')demNote('')})}
+function ctrErr(e){if(!e||e.sourceId!=='contours'){console.error(e&&e.error||e);return}
+  if(CTR!==2||!topoOn()||++CERR<CTR_BURST)return;CERR=0;
+  if(!CREL){CREL=1;CGEN++;console.warn('Topo: contour tiles failed; asking for them again');const s=map.getSource('contours');if(s&&s.setTiles)s.setTiles([ctrUrl()])}
+  else if(!DEMNOTE){console.warn('Topo: contour tiles failed again');demNote(CTR_NOTE,'ctr')}}
+// Fetched once more (through the service worker, which keeps /map/vendor/ files), then looked up in its cache: true only
+// when the cache answers for it, so a failed fetch, a non-200 or an answer the cache didn't keep all say false.
+async function ctrWarm(){try{const r=await fetch(CTR_JS);if(!r.ok)throw new Error('HTTP '+r.status);await r.arrayBuffer();
+    if(typeof caches==='undefined')throw new Error('no Cache Storage');
+    for(let i=0;i<5;i++){if(await caches.match(new URL(CTR_JS).pathname))return true;await new Promise(f=>setTimeout(f,200))}
+    throw new Error('not in the cache')}
+  catch(e){console.warn('Topo: contour script not kept for offline:',e&&(e.message||e.name));return false}}
+// The Save line's addition when the contour script isn't cached (ctrWarm said false).
+const ctrSaid=ok=>ok?'':'; contour lines need a signal until the map is opened online once';
+const ctrUrl=()=>`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}${CGEN?'&r='+CGEN:''}`;
 const ctrSrc=()=>{if(!topoOn())return {};if(CTR!==2){ctrLoad();return {}}
-  return {contours:{type:'vector',tiles:[`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}`],
-    minzoom:11,maxzoom:14,...(BOUNDS?{bounds:BOUNDS}:{})}}};
+  return {contours:{type:'vector',tiles:[ctrUrl()],minzoom:11,maxzoom:14,...(BOUNDS?{bounds:BOUNDS}:{})}}};
 const ctrLayers=C=>CTR===2&&topoOn()?[
   {id:'contour',type:'line',source:'contours','source-layer':'contours',filter:['!=',['get','level'],1],
     paint:{'line-color':C.ctr,'line-opacity':night()?.6:.55,'line-width':['interpolate',['linear'],['zoom'],11,.5,16,1.1]}},
@@ -1726,7 +1755,9 @@ async function demSetup(sv){
 // After the map exists (start, after its last status line): a removal message first (flag on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
 function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
-    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}
+    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style());
+  // Topo picked but it can't draw now (index timeout, offline, gone): said on the map too, not only under the picker.
+  else if(TOPO==='topo'&&!demAvail()&&pickNote())demNote(pickNote(),'fail');if(DEMP.size)ctrWarm()}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
 const demIdle=()=>{if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
@@ -1787,12 +1818,21 @@ function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);p.catch(()=>{if(DEMC.get(k)==
 // worker), else its own read through demTile (a saved pack first, else a range read; offline from a saved pack). Not
 // counted: the hillshade reads the same tiles, and its counts carry the notes and the fallback. Only while Topo shows.
 async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.exec(p.url),sig=ac&&ac.signal;
-  if(!m||!topoOn())throw demErr('server');const h=DEMC.get(m[1]+'/'+m[2]+'/'+m[3]);
-  // Its own abort still ends the wait; a read error of the shared read (demErr: absent, offline, server) is the answer
-  // too (no second download); an aborted hillshade read (or a buffer MapLibre already moved) means read it here.
+  if(!m||!topoOn())throw demErr('server');const z=+m[1],x=+m[2],y=+m[3],h=DEMC.get(z+'/'+x+'/'+y);let absent=false;
+  // Its own abort still ends the wait; a read error of the shared read (offline, server) is the answer too (no second
+  // download); an aborted hillshade read (or a buffer MapLibre already moved) means read it here.
   if(h)try{const b=await (sig?Promise.race([h,new Promise((_,no)=>{if(sig.aborted)no(demErr('aborted'));else sig.addEventListener('abort',()=>no(demErr('aborted')),{once:true})})]):h);
-    return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted||e&&e.k)throw e}
-  return {data:new Uint8Array(await demTile(+m[1],+m[2],+m[3],sig))}}
+    return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(e&&e.k==='absent')absent=true;else if(e&&e.k)throw e}
+  // Its own reads are shared too (MapLibre's workers ask for the same neighbours).
+  if(!absent)try{return {data:new Uint8Array(await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig))).slice()}}catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}
+  // The archive has no such tile (outside the statewide rectangle: its edge, past the state line or out on the lake). The
+  // worker asks for it only as a neighbour of a contour tile inside the data's bounds (the rectangle covers them), and a
+  // missing neighbour would fail that whole tile; it gets the nearest tile that exists instead, which only feeds the
+  // contour tile's outer pixel. A read that failed (offline, server, not saved) still fails: H1's reload asks again.
+  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){const n=2**z,xx=(x+dx+n)%n,yy=y+dy,k=z+'/'+xx+'/'+yy;
+    if(yy<0||yy>=n)continue;
+    try{const b=DEMC.get(k)?await DEMC.get(k):await demKeep(k,demTile(z,xx,yy,sig));return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e}}
+  throw demErr('absent')}
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
   drawStyles();if(map)map.setStyle(style())}
@@ -1807,7 +1847,7 @@ async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
   const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name));
-  ctrWarm();drawNote()}
+  const cw=await ctrWarm();drawNote();return cw}
 // Why a pack didn't save, for the status line.
 const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room on this device (${MB(p.size)})`:e&&e.message==='nodb'?'this browser won’t let the map keep it offline'
   :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
