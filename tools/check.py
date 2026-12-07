@@ -15760,7 +15760,7 @@ def check_ly4():
           "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note, the LY4b test line and the USGS "
           "credit, is hidden in the markup")
     # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
-    check(blk.count("say(") == 5 and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
+    check(blk.count("say(") == 6 and "if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}" in blk and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
           and mp_src.index("const SAVE_STALL=30e3;let SAVING=false;") < mp_src.index("async function saveCounty(c,auto)") < mp_src.index("// ---- LY4: map styles")
           and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}" in blk and "function demLate(){if(!DEMLATE)return;" in blk,
           "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty; "
@@ -15934,6 +15934,10 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   RDATA=async(z,x,y)=>{RN++;return x===40&&y===60?undefined:x===39&&y===60?{data:new Uint8Array([3,9]).buffer}:undefined};
   const c8=await demFetch({url:'wi://dem/7/40/60?c=1'}).catch(e=>e);t('LY10: an absent neighbour: the nearest tile instead',!!c8&&!!c8.data&&c8.data.length===2&&c8.data[1]===9);
   RDATA=async()=>{RN++;return undefined};const e9=await demFetch({url:'wi://dem/7/40/70?c=1'}).catch(e=>e);t('LY10: nothing around it: still absent',e9&&e9.k==='absent');
+  // A neighbour read that fails (not absent) is logged once, never silently skipped.
+  RDATA=async(z,x,y)=>{RN++;if(x===40&&y===90)return undefined;throw new Error('500')};const NW=()=>WARN.filter(w=>w.includes('neighbour DEM read failed')).length,w0=NW();
+  await demFetch({url:'wi://dem/7/40/90?c=1'}).catch(e=>e);await demFetch({url:'wi://dem/7/40/90?c=1'}).catch(e=>e);
+  t('LY10: a failed neighbour read is logged once',w0===0&&NW()===1);
   RDATA=async()=>{RN++;throw new Error('500')};const n0=RN,e10=await demFetch({url:'wi://dem/7/40/80?c=1'}).catch(e=>e);t('LY10: a failed read is not replaced',e10&&e10.k==='server'&&RN===n0+1);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
@@ -16096,6 +16100,8 @@ t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file
 const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
 MSTAT.textContent='';demShow();t('LY10: Topo picked but not available: said on the map too (#mstat), not only in the sheet',MSTAT.textContent==='Topo isn’t on the site right now; showing Map. Try again later.'&&DEMNK==='fail');demNote('');MSTAT.textContent='';
+MSTAT.textContent='Showing your saved map.';demShow();t('LY10: that note is added to start\'s status line',MSTAT.textContent==='Showing your saved map. Topo isn’t on the site right now; showing Map. Try again later.'&&DEMSB==='Showing your saved map.');
+demNote('');t('LY10: ...and start\'s line is back when the note leaves',MSTAT.textContent==='Showing your saved map.');MSTAT.textContent='';
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));const kA=nk();
 // LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; the old count format
 // starts again; LY4c: any second 404 GONE_MIN or more after the first purges (no upper limit), and a 404 marks the stored
@@ -16171,7 +16177,9 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
            ("no copy of a shared read", "return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(", "return {data:new Uint8Array(b)}}catch(e){if(sig&&sig.aborted)throw e;if(", ""),
            ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)", ""),
-           ("unavailable Topo said only in the sheet", "else if(TOPO==='topo'&&!demAvail()&&pickNote())demNote(pickNote(),'fail');", "else 0;", ""),
+           ("unavailable Topo said only in the sheet", "else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');", "else if(0){", ""),
+           ("unavailable Topo replaces start's line", "if(b&&DEMSAID&&DEMSAID===DEMNOTE){", "if(0){", ""),
+           ("a failed neighbour read swallowed", "if((!e||e.k!=='absent')&&!demCont.said){", "if(0){", ""),
            ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
            ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race(", ""),
            ("Save doesn't fetch the contour script", "const cw=await ctrWarm();drawNote();return cw}", "drawNote();return true}", ""),
@@ -16491,7 +16499,8 @@ def check_ly10():
     check("const ctrSrc=()=>{if(!topoOn())return {};" in blk and "const ctrLayers=C=>CTR===2&&topoOn()?[" in blk and "const ctrLabel=C=>CTR===2&&topoOn()?[" in blk
           and not re.search(r"https?://|countEv|sendBeacon|XMLHttpRequest|importScripts\(|LYR|map/layers", blk)
           and len(re.findall(r"fetch\(", blk)) == 2 and "if(ctrApp()){const r=await fetch(CTR_JS);if(!r.ok)throw" in blk
-          and "async function ctrWarm(){try{const r=await fetch(CTR_JS);" in blk
+          and "async function ctrWarm(){if(ctrApp())return true;" in blk and "const r=await fetch(CTR_JS,{signal:ac.signal});" in blk
+          and "CTR_WARM_MS=10e3" in blk
           and "CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3," in blk and "timeoutMs:CTR_TILE_MS" in blk
           and "const cw=await ctrWarm();drawNote();return cw}" in mp_src and mp_src.count("${ctrSaid(cw)}.`") == 2
           and "let dr='',cw=true;if(dp)try{cw=await demSave(" in mp_src and "if(DEMP.size)ctrWarm()}" in mp_src
@@ -16519,13 +16528,14 @@ def check_ly10():
     pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<30;i++)await new Promise(f=>setImmediate(f))};
 const wait=ms=>new Promise(f=>setTimeout(f,ms));
 globalThis.location={href:'https://wishootinghours.com/map/?styles=1',protocol:'https:'};globalThis.OffscreenCanvas=class{getContext(){return null}};
-let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,IMPHANG=null,FETCHED=[],FOK=true,CACHED=true,REVOKED=[],TILES=[],ERRS=[];
+let OFF=false;const demOff=()=>OFF;let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,IMPHANG=null,FETCHED=[],FOK=true,CACHED=true,REVOKED=[],TILES=[],ERRS=[];
 const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
 let DEMNOTE='',DEMNK='';const demNote=(t,k)=>{DEMNOTE=t;DEMNK=t?k||'view':''};
 const ON={},topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++},on(k,f){ON[k]=f},getSource:k=>k==='contours'?{setTiles(t){TILES.push(t[0])}}:null};
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));console.error=(...a)=>ERRS.push(a.map(String).join(' '));
 const W=s=>WARN.filter(w=>w.includes(s)).length;
-globalThis.fetch=async u=>{FETCHED.push(u);if(FOK==='throw')throw new TypeError('net');return {ok:FOK,status:FOK?200:404,blob:async()=>'B',arrayBuffer:async()=>new ArrayBuffer(1)}};
+globalThis.fetch=async(u,o)=>{FETCHED.push(u);if(FOK==='throw')throw new TypeError('net');
+  if(FOK==='hang')return new Promise((_,no)=>{const s=o&&o.signal;if(s)s.addEventListener('abort',()=>no(s.reason||new Error('aborted')),{once:true})});return {ok:FOK,status:FOK?200:404,blob:async()=>'B',arrayBuffer:async()=>new ArrayBuffer(1)}};
 globalThis.caches={match:async k=>{CK.push(k);return CACHED?{}:undefined}};const CK=[];
 URL.createObjectURL=b=>b==='B'?'blob:x':'';URL.revokeObjectURL=u=>REVOKED.push(u);
 const D={registerMessageHandler(k,f){H[k]=f},broadcast:async(k,v)=>{BC.push([k,v])}};
@@ -16573,6 +16583,9 @@ err();err();err();t('another burst in that view: the note (kind ctr), no second 
 err();err();err();t('more failures: still one reload',TILES.length===1);
 ON.movestart&&ON.movestart();t('a move clears the note and the counts',!DEMNOTE&&!DEMNK);err();err();err();t('a new view may reload once again',TILES.length===2&&TILES[1].endsWith('&r=2'));
 ON.movestart&&ON.movestart();DEMNOTE='other';DEMNK='view';err();err();err();err();err();err();t('another Topo note is never replaced',DEMNOTE==='other'&&DEMNK==='view'&&TILES.length===3);DEMNOTE='';DEMNK='';
+// Offline or a tile this connection can't stream (a saved box's edge): no reload (it would only flicker), the note.
+ON.movestart&&ON.movestart();OFF=true;err();err();err();t('offline: no reload, the note',TILES.length===3&&DEMNK==='ctr');OFF=false;ON.movestart&&ON.movestart();
+const errN=()=>ON.error&&ON.error({sourceId:'contours',error:new Error('dem-norange')});errN();errN();errN();t('a tile this connection can\'t stream: no reload',TILES.length===3&&DEMNK==='ctr');ON.movestart&&ON.movestart();
 ON.error&&ON.error({sourceId:'base',error:new Error('x')});t('other map errors are still logged',ERRS.length===1&&ERRS[0].includes('x'));
 TOP=false;t('back on Map (or the flag off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===3);
 err();err();err();err();err();err();t('off Topo, failures are ignored',TILES.length===3&&!DEMNOTE);
@@ -16582,6 +16595,8 @@ FOK='throw';t('warm-up: a failed fetch fails it, logged',(await ctrWarm())===fal
 FOK=false;t('warm-up: a 404 fails it',(await ctrWarm())===false&&W('HTTP 404')===1);FOK=true;
 CACHED=false;t('warm-up: a 200 the cache didn\'t keep fails it',(await ctrWarm())===false&&W('not in the cache')===1);CACHED=true;
 const _c=globalThis.caches;delete globalThis.caches;t('warm-up: no Cache Storage fails it',(await ctrWarm())===false&&W('no Cache Storage')===1);globalThis.caches=_c;
+FOK='hang';t('warm-up: a fetch that hangs gives up (CTR_WARM_MS)',(await Promise.race([ctrWarm(),wait(600).then(()=>'hung')]))===false&&W('timed out')===2);FOK=true;
+location.protocol='capacitor:';FETCHED=[];t('warm-up in the app: bundled, true without a fetch',(await ctrWarm())===true&&FETCHED.length===0);location.protocol='https:';
 t('the Save line\'s addition',ctrSaid(true)===''&&ctrSaid(false)==='; contour lines need a signal until the map is opened online once');
 // M2: the app gets a blob: copy, revoked after the import; a non-200 turns contours off for the session (no retry).
 TOP=true;CTR=0;FETCHED=[];location.protocol='capacitor:';ctrSrc();await tick();
@@ -16592,7 +16607,7 @@ ctrSrc();await tick();t('the app: no retry after that',IMP.length===4&&FETCHED.l
 CTR=0;delete globalThis.OffscreenCanvas;ctrSrc();ctrSrc();await tick();t('no OffscreenCanvas: off, logged once',CTR===3&&IMP.length===4&&W('OffscreenCanvas')===1&&JSON.stringify(ctrSrc())==='{}');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     lib_js = "const LIBSRC=" + json.dumps(lib) + ";\n"
-    blk_t = blk.replace("CTR_LOAD_MS=15e3", "CTR_LOAD_MS=60")   # the load timeout, shortened for the Node run only
+    blk_t = blk.replace("CTR_LOAD_MS=15e3", "CTR_LOAD_MS=60").replace("CTR_WARM_MS=10e3", "CTR_WARM_MS=60")   # the load timeout, shortened for the Node run only
     muts = [("no flag / Topo gate on the source", "const ctrSrc=()=>{if(!topoOn())return {};", "const ctrSrc=()=>{if(false)return {};"),
             ("no gate on the layers", "const ctrLayers=C=>CTR===2&&topoOn()?[", "const ctrLayers=C=>CTR===2?["),
             ("meters, not feet", "CTR_M=3.28084", "CTR_M=1"),
@@ -16604,8 +16619,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
             ("index lines not labelled in feet", "' ft']", "'']"),
             ("no load timeout", "new Promise((_,no)=>{to=setTimeout(()=>no(new Error('timed out')),CTR_LOAD_MS)})", "new Promise(()=>{})"),
             ("worker read timeout 10 s", "CTR_TILE_MS=20e3", "CTR_TILE_MS=10e3"),
-            ("a failed tile burst never reloads", "if(!CREL){CREL=1;", "if(false){CREL=1;"),
-            ("reloads every burst", "if(!CREL){CREL=1;", "if(true){CREL=1;"),
+            ("a failed tile burst never reloads", "if(!CREL&&!off){", "if(false){"),
+            ("reloads every burst", "if(!CREL&&!off){", "if(!off){"),
             ("no note after a second burst", "demNote(CTR_NOTE,'ctr')", "0"),
             ("the note over another Topo note", "else if(!DEMNOTE){", "else{"),
             ("a move keeps the note", "if(DEMNK==='ctr')demNote('')", "0"),
@@ -16615,7 +16630,10 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
             ("app: no r.ok check", "if(!r.ok)throw new Error('HTTP '+r.status);u=", "u="),
             ("app: blob URL never revoked", "if(u)URL.revokeObjectURL(u)", "0"),
             ("app: retries", "CTR=ctrApp()?3:0;", "CTR=0;"),
-            ("no OffscreenCanvas check", "if(typeof OffscreenCanvas==='undefined'){", "if(false){")]
+            ("no OffscreenCanvas check", "if(typeof OffscreenCanvas==='undefined'){", "if(false){"),
+            ("reloads offline / unstreamable tiles", "if(!CREL&&!off){", "if(!CREL){"),
+            ("app: warm-up fetches (the phrase shows)", "async function ctrWarm(){if(ctrApp())return true;", "async function ctrWarm(){"),
+            ("warm-up never gives up", "ac.abort(new Error('timed out'))", "0")]
     for _n, x, _y in muts:
         check(blk_t.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
     scripts = [pre + lib_js + blk_t + tests] + [pre + lib_js + blk_t.replace(x, y) + tests for _n, x, y in muts]
