@@ -26,10 +26,10 @@ def rect(i0, j0, i1, j1):
     return {"type": "Polygon", "coordinates": [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]}
 big = tmp / "big"
 big.mkdir()
-(big / "dnr.geojson").write_text(json.dumps(m.feature("dnr", {"name": "BIG", "tt": 1}, rect(0, 0, 300, 300))) + "\n")
+(big / "dnr.geojson").write_text(json.dumps(m.feature("dnr", {"name": "BIG", "tt": 1}, rect(0, 0, 220, 220))) + "\n")
 with open(big / "parcel.geojson", "w") as o:
-    for i in range(300):
-        for j in range(300):
+    for i in range(220):
+        for j in range(220):
             o.write(json.dumps(m.feature("parcel", {"pid": f"035{i:04d}{j:05d}", **({} if (i * 7 + j) % 10 == 0 else {"cls": "state"})},
                                          rect(i, j, i + 1, j + 1))) + "\n")
 t0 = time.monotonic()
