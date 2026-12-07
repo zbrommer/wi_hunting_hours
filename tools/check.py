@@ -2855,8 +2855,10 @@ try:
           and not map_data.can_show(6, 42.5) and map_data.can_show(50, 46.9),
           "map_data.can_show: 28 px at z17 by latitude, a floor point always (OL1)")
     # The build's can_show mirrors the page: ROOM_TOP_Z is the map's maxZoom, ROOM_FIT_PX its LBLFIT16.
-    check(f"maxZoom:{map_data.ROOM_TOP_Z}" in mp_src and mp_src.count("maxZoom:") == 1
-          and re.search(r"\bLBLFIT16=(\d+)\b", mp_src) and int(re.search(r"\bLBLFIT16=(\d+)\b", mp_src).group(1)) == map_data.ROOM_FIT_PX,
+    _mz = re.findall(r"\bmaxZoom:(\d+(?:\.\d+)?|\.\d+)(?=[,}\s])", mp_src)
+    _f16 = re.search(r"\bLBLFIT16=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", mp_src)
+    check(len(_mz) == 1 and mp_src.count("maxZoom:") == 1 and float(_mz[0]) == map_data.ROOM_TOP_Z
+          and _f16 and float(_f16.group(1)) == map_data.ROOM_FIT_PX,
           "map_data: ROOM_TOP_Z / ROOM_FIT_PX match the land map's maxZoom and LBLFIT16 (OL1)")
     check(re.search(r"\bLBLMIN=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", mp_src)
           and float(re.search(r"\bLBLMIN=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", mp_src).group(1)) == map_data.LABEL_MIN_M,
@@ -3823,19 +3825,25 @@ LBLN++;refreshLabels();t('names changed: rebuilt',Q===q2+3);
 Z=12.4;refreshLabels();t('below OWNZ - .5: emptied, no query',SET.features.length===0&&Q===q2+3);
 const s2=SETS;refreshLabels();t('emptied once',SETS===s2);
 Z=13;refreshLabels();t('back again',SET.features.length>0);
-// OL1b review: a build that throws clears the labels (no stale names on the map), leaves LBLR unset and warns without a
-// name or ID; the next refresh builds again.
-let BAD=true,WARN=[];const qsf=map.querySourceFeatures,cw=console.warn;
-map.querySourceFeatures=(a,b)=>{if(BAD)throw new Error('boom');return qsf(a,b)};console.warn=(...a)=>WARN.push(a.join(' '));
-LBLN++;refreshLabels();t('a failed build clears the labels and warns',SET.features.length===0&&LBLR===null&&WARN.length===1&&!/\d{3}|OWNER/.test(WARN[0]));
-BAD=false;refreshLabels();t('the next refresh builds again',SET.features.length>0&&LBLR!==null);
+// OL1b review: a build that throws clears the labels once (no stale names on the map) and warns without a name or ID;
+// it is retried only when the key (view, tiles, names) changes, never on an idle with nothing changed (its own setData
+// would bring that idle, so a build failing every time would loop); once it works again the labels come back.
+let BAD=true,WARN=[],QB=0;const qsf=map.querySourceFeatures,cw=console.warn;
+map.querySourceFeatures=(a,b)=>{QB++;if(BAD)throw new Error('boom');return qsf(a,b)};console.warn=(...a)=>WARN.push(a.join(' '));
+let s3=SETS;LBLN++;refreshLabels();t('a failed build clears the labels and warns ('+WARN+')',SET.features.length===0&&SETS===s3+1&&QB===1&&WARN.length===1
+  &&WARN[0]==='Owner labels: build failed, cleared (Error)'&&!/\d{3}|OWNER|boom/.test(WARN[0]));
+s3=SETS;refreshLabels();refreshLabels();t('nothing changed: no retry, no setData, no second warning',QB===1&&SETS===s3&&WARN.length===1);
+LBLN++;refreshLabels();t('the key changed: tried again, still cleared (no second setData)',QB===2&&SETS===s3&&WARN.length===2&&SET.features.length===0);
+BAD=false;LBLG++;refreshLabels();t('it works again: labels back',QB===3&&SET.features.length>0&&SETS===s3+1&&!LBLR.err);
 map.querySourceFeatures=qsf;console.warn=cw;
 NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
 console.log(JSON.stringify(r));""")
-    _rlc = "catch(err){LBL=ownLabels([],null);LBLR=null;LBLS=true;s.setData(LBL);console.warn('Owner labels: build failed, cleared');return}"
+    _rlc = "catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}"
     check(mp_src.count(_rlc) == 1, "map page: refreshLabels clears the labels when a build throws (OL1b review)")
+    # Mutants: an empty catch (stale labels); retrying on every idle (LBLR unset: the loop); clearing on every failure.
     for _js, _want in ((_js4, True), (_js4.replace(_rlc, "catch(err){return}"), False),
-                       (_js4.replace(_rlc, "catch(err){LBL=ownLabels([],null);LBLS=true;s.setData(LBL);console.warn('x');return}"), False)):
+                       (_js4.replace(_rlc, _rlc.replace("LBLR={k,err:1};", "LBLR=null;")), False),
+                       (_js4.replace(_rlc, _rlc.replace("if(LBLS){LBLS=false;s.setData(LBL)}", "LBLS=false;s.setData(LBL);")), False)):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "mbl4.js"
             f.write_text(_js, encoding="utf-8")
