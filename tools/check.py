@@ -6820,8 +6820,35 @@ def check_na7bc_failclosed():
         return r, calls, out, log.getvalue()
     import types
     r, calls, out, log = served({"MARKED": f"053:{T}", "LIST_STALE": "0"}, ctl(T))
-    check(r == "ok" and not calls and out.get("served") == "ok",
-          f"mapdata_s3.check_served (PR 85): control serves the marking run -> ok, nothing withdrawn: {r} {out}")
+    check(r == "ok" and not calls and out.get("served") == "ok" and out.get("served_live") == "true",
+          f"mapdata_s3.check_served (PR 85): control serves the marking run -> ok (served_live=true), nothing withdrawn: "
+          f"{r} {out}")
+    # Round 5 (HIGH): "ok" because nothing is served (control off or missing) is served_live=false, so
+    # names-served-alert never reads it as names back (a Re-run failed jobs reusing an earlier flip-success).
+    _off_ctl = dict(ctl(T), live=False, counties=[])
+    for _c, _why in ((_off_ctl, "control off"), (None, "control missing")):
+        r, calls, out, log = served({"MARKED": f"053:{T}", "LIST_STALE": "0", "SWITCH": "flip-success"}, _c)
+        check(r == "ok" and not calls and out.get("served") == "ok" and out.get("served_live") == "false",
+              f"round 5: check_served with {_why} -> ok but served_live=false (nothing served): {r} {out}")
+    r, calls, out, log = served({"MARKED": f"053:{T}"}, ctl(NEW))
+    check(r == "left" and out.get("served_live") == "false", f"round 5: a newer run's control -> served_live=false: {out}")
+    r, calls, out, log = served({"MARKED": "", "LIST_STALE": "0"}, ctl(T))
+    check(r == "withdrawn" and out.get("served_live") == "false", f"round 5: a withdraw -> served_live=false: {out}")
+    _src_cs = (ROOT / "tools" / "mapdata_s3.py").read_text(encoding="utf-8")
+    _live_line = 'live = v == "ok" and isinstance(control, dict) and control.get("live") is True'
+    if _src_cs.count(_live_line) == 1:
+        _mns = {"__name__": "mapdata_s3_mut", "__file__": str(ROOT / "tools" / "mapdata_s3.py")}
+        exec(compile(_src_cs.replace(_live_line, 'live = v == "ok"'), "mapdata_s3_mut", "exec"), _mns)
+        _real_cs = ms.check_served
+        ms.check_served = lambda *a_, **k_: _mns["check_served"](*a_, **k_)
+        try:
+            r, calls, out, log = served({"MARKED": f"053:{T}", "LIST_STALE": "0"}, _off_ctl)
+        finally:
+            ms.check_served = _real_cs
+        check(out.get("served_live") == "true",
+              f"round 5: the check_served mutant (served_live from the verdict alone) must fail the test: {out}")
+    else:
+        check(False, "round 5: the served_live line drifted (mutant didn't apply)")
     r, calls, out, log = served({"MARKED": f"053:{T}", "STAGE_RESULT": "failure"}, ctl(OLD))
     check(r == "withdrawn" and calls == [T] and out.get("served") == "withdrawn" and out.get("served_n") == "2"
           and not re.search(r"053|\d{3}-", log),
@@ -10576,6 +10603,7 @@ def check_ns1_served_cancel():
             return all(f"\n      {k}: ${{{{ {v} }}}}\n" in h for k, v in (
                 ("NSRES", "needs.names-served.result"), ("NSERVED", "needs.names-served.outputs.served"),
                 ("NSERVEDN", "needs.names-served.outputs.served_n"), ("NSWITCH", "needs.map.outputs.names_switch"),
+                ("NSERVEDLIVE", "needs.names-served.outputs.served_live"),
                 ("NAPIGATE", "needs.map.outputs.names_api_gate"), ("NSWITCHED", "needs.map.outputs.names_switched"),
                 ("NREPOINT", "needs.map.outputs.names_repoint"), ("NREPOINTW", "needs.map.outputs.names_repoint_word"),
                 ("NREPOINTON", "needs.map.outputs.names_repoint_on")))
@@ -10583,9 +10611,12 @@ def check_ns1_served_cancel():
               and re.search(r"timeout-minutes: [1-5]\n", _ah) is not None and ah_ok(_ah),
               "NS1: names-served-alert needs map + names-served, a short timeout, and reads only their result / outputs "
               "(NS1d / round 4: the map's names_api_gate, names_switched and names_repoint* too, in its own env)")
-        _ahm = re.sub(r"\n      NSWITCHED: [^\n]*", "", _ah, count=1)
-        check(_ahm != _ah and not ah_ok(_ahm),
-              "round 4: the names-served-alert env mutant (no NSWITCHED line) must fail the env check")
+        for _ek in ("NSWITCHED", "NSERVEDLIVE"):
+            _ahm = re.sub(rf"\n      {_ek}: [^\n]*", "", _ah, count=1)
+            check(_ahm != _ah and not ah_ok(_ahm),
+                  f"round 4 / 5: the names-served-alert env mutant (no {_ek} line) must fail the env check")
+        check("\n      served_live: ${{ steps.served.outputs.served_live }}\n" in nsj.split("steps:", 1)[0],
+              "round 5: names-served outputs served_live from its served step")
 
         def alert_runs(cond, nsres, run_cancelled):
             e_ = (cond.replace("needs.names-served.result", repr(nsres)).replace("!cancelled()", "(not RC)")
@@ -10611,9 +10642,9 @@ def check_ns1_served_cancel():
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x",
               "GITHUB_RUN_NUMBER": "240", "NSRES": "failure", "NSERVED": "", "NSERVEDN": "", "NSWITCH": "", "OPEN": "",
               "NFAIL": "", "NFLAKY": "", "WFAIL": "", "WFLAKY": "", "HWAIT": "0",
-              "NAPIGATE": "", "NSWITCHED": "", "NREPOINT": "", "NREPOINTW": "", "NREPOINTON": ""}
+              "NAPIGATE": "", "NSWITCHED": "", "NREPOINT": "", "NREPOINTW": "", "NREPOINTON": "", "NSERVEDLIVE": ""}
         t_ = "--title Map data: names withdrawn"
-        okc = {"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success"}
+        okc = {"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success", "NSERVEDLIVE": "true"}
         rp = {"NAPIGATE": "off", "NSWITCHED": "true"}   # NS1d: the assemble pointer kept the switch off, the flip wrote control
         acases = (  # env, exit, the write calls wanted in order (None = no gh call at all), text wanted
             ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, [f"GH issue create -R o/r {t_}"], "NAMES API WITHDRAWN (fail closed)"),
@@ -10629,6 +10660,17 @@ def check_ns1_served_cancel():
             ({"NSERVED": "", "NSRES": "weird$(x)"}, 0, None, None),
             ({"NSERVED": "", "NSRES": "success"}, 0, None, None),
             ({**okc, "OPEN": "7 238\\n9 240\\n"}, 0, ["GH issue close 7", "GH issue close 9"], "Fixed: the names API serves"),
+            # round 5 (HIGH): "ok" with nothing served (control off, e.g. a Re-run failed jobs reusing an earlier
+            # attempt's flip-success) never closes; only served_live=true (names live and proven) does
+            ({**okc, "NSERVEDLIVE": "false", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "found names control off",
+             "Fixed:"),
+            ({**okc, "NSERVEDLIVE": "", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "Re-run failed jobs reuses", "Fixed:"),
+            ({**okc, "NSERVEDLIVE": "false", "GITHUB_RUN_NUMBER": "238", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"],
+             "left open", "Fixed:"),   # the same run's re-run: the marker passes, served_live still holds it
+            ({**okc, "NSERVEDLIVE": "true", "GITHUB_RUN_NUMBER": "238", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"],
+             "Fixed: the names API serves"),
+            ({**okc, **rp, "NSERVEDLIVE": "false", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"],
+             "found names control off", "Fixed:"),
             # round 2: an older run's flip never closes a newer withdraw's issue (or one without a marker): a comment only
             ({**okc, "OPEN": "7 241\\n"}, 0, ["GH issue comment 7"], "newer withdrawal (run 241)"),
             ({**okc, "OPEN": "7 238\\n9 241\\n"}, 0, ["GH issue close 7", "GH issue comment 9"], None),
@@ -10708,6 +10750,10 @@ def check_ns1_served_cancel():
                               ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
                               ('ok) if [ "$NSWITCH" = "flip-success" ]; then', "ok) if true; then", "closed while names are still off"),
                               ("else act=hold; fi", "else act=close; fi", "NS1d: closed while the map's switch is still off"),
+                              ('if [ "$NSERVEDLIVE" != "true" ]; then act=offhold', 'if false; then act=offhold',
+                               "round 5: closed while nothing is served"),
+                              ('if [ "$NSERVEDLIVE" != "true" ]; then act=offhold', 'if [ "$NSERVEDLIVE" = "false" ]; then act=offhold',
+                               "round 5: an empty served_live closes"),
                               ('[ "$NSWITCHED" = "false" ] || ', "", "round 3: a refused flip holds"),
                               ('[ "$NSWITCHED" = "false" ]', '[ "$NSWITCHED" != "true" ]', "round 4: an empty switched closes"),
                               ('success) next="Names control', 'nope) next="Names control', "round 3: re-run asked after a success"),
@@ -11529,7 +11575,7 @@ def check_s92c():
     _wf = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml")))
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
-                "api_gate", "pointer", "cdn"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
+                "api_gate", "pointer", "cdn", "served_live"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
                "matrix", "hfail", "hcall", "bfail", "touched"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;

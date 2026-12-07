@@ -280,6 +280,7 @@ jobs:
     outputs:
       served: ${{ steps.served.outputs.served || steps.touched.outputs.served || steps.gate.outputs.served }}
       served_n: ${{ steps.served.outputs.served_n }}
+      served_live: ${{ steps.served.outputs.served_live }}
     permissions:
       contents: read
       actions: read     # NS1: this run's job list (did the map job ever reach assemble / names-publish?)
@@ -516,6 +517,7 @@ jobs:
       NSRES: ${{ needs.names-served.result }}
       NSERVED: ${{ needs.names-served.outputs.served }}
       NSERVEDN: ${{ needs.names-served.outputs.served_n }}
+      NSERVEDLIVE: ${{ needs.names-served.outputs.served_live }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
       # NS1d: names come back only once the map's names_api switch is back too (NS1c's pointer after the flip)
       NAPIGATE: ${{ needs.map.outputs.names_api_gate }}
@@ -531,14 +533,17 @@ jobs:
           case "$NSRES" in success|failure|cancelled|skipped) ;; *) NSRES="unknown" ;; esac
           act=""; what=""
           case "$NSERVED" in
-            withdrawn) act=open; what="NAMES API WITHDRAWN (fail closed): the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven), so it switched the names API off and deleted its names objects. Every parcel reads Private until a run stages and switches names again: re-run all jobs of the latest Map data run (or start one: gh workflow run pages.yml)." ;;
+            withdrawn) act=open; what="NAMES API WITHDRAWN (fail closed): the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven), so it switched the names API off and deleted its names objects. Every parcel reads Private until a run stages and switches names again: start a new run (gh workflow run pages.yml) or use Re-run all jobs on the latest Map data run. Not Re-run failed jobs: it reuses the earlier names switch and brings no names back." ;;
             failed) act=open; what="NAMES API NOT WITHDRAWN: the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven) and switching it off failed, so it may still serve names built with an older removal list. Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md." ;;
             # NS1d: close only once the map's switch is back (no repoint needed, or it set the switch, or a later run owns
             # the manifest); else a comment and the issue stays open.
             # A refused flip never holds: names-publish says switched=false when its flip didn't write control (round 4:
             # empty or anything else may have written it, so it holds; fail closed).
+            # Round 5: "ok" also means nothing is served (control off): only served_live=true is names back and proven
+            # (a Re-run failed jobs reuses an earlier attempt's flip-success while control is still off).
             ok) if [ "$NSWITCH" = "flip-success" ]; then
-                  if [ "$NAPIGATE" != "off" ] || [ "$NSWITCHED" = "false" ] || [ "$NREPOINTON" = "1" ] \
+                  if [ "$NSERVEDLIVE" != "true" ]; then act=offhold
+                  elif [ "$NAPIGATE" != "off" ] || [ "$NSWITCHED" = "false" ] || [ "$NREPOINTON" = "1" ] \
                      || { [ "$NREPOINT" = "success" ] && [ "$NREPOINTW" = "left" ]; }; then act=close
                   else act=hold; fi
                 fi ;;
@@ -594,6 +599,8 @@ jobs:
               else
                 wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Names were switched on and proven in run ${me} ($run), but this issue is from a newer withdrawal (run ${m:-unknown}): left open." || wfail=1
               fi
+            elif [ "$act" = "offhold" ]; then
+              wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Run ${me} ($run) reports its names switch, but the names served check found names control off (nothing is served), so names are still withdrawn: left open. Start a new run (gh workflow run pages.yml) or use Re-run all jobs; Re-run failed jobs reuses the earlier switch and brings no names back." || wfail=1
             elif [ "$act" = "hold" ]; then
               wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Names were switched on and proven in run ${me} ($run), but the map's names switch wasn't restored after the flip (pointer after the flip: ${NREPOINT:-not run}${NREPOINTW:+, $NREPOINTW}): left open. $next" || wfail=1
             elif [ -z "$first" ]; then
