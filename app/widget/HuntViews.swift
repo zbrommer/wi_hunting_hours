@@ -596,6 +596,9 @@ struct SmallActivityView: View {
     /// slots still fit the label, the countdown and the open – close row. widget-preview's margin probe checks it.
     static let inset = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
 
+    /// The countdown's size steps for short slots (ViewThatFits in body).
+    enum HeroSize { case full, smaller, smallest }
+
     var body: some View {
         // When the slot is short the place line goes first, then on teal mornings "Teal from X" takes the open–close
         // row (the countdown's target stays visible), then the countdown drops from 34 to 26 pt, then (78 pt CarPlay
@@ -612,8 +615,6 @@ struct SmallActivityView: View {
         .foregroundStyle(ink)
         .dynamicTypeSize(...TypeCap.small)
     }
-
-    enum HeroSize { case full, smaller, smallest }
 
     func lines(place: Bool, tealLine: Bool = true, hero size: HeroSize = .full) -> some View {
         let tight = size == .smallest
@@ -649,11 +650,10 @@ struct SmallActivityView: View {
     }
 
     @ViewBuilder func hero(_ size: HeroSize) -> some View {
-        let d = min(dts, TypeCap.small)
         let font: Font = switch size {
-        case .full: scaledFont(34, .largeTitle, d, weight: .bold, design: .rounded)
-        case .smaller: scaledFont(26, .title1, d, weight: .bold, design: .rounded)
-        case .smallest: scaledFont(22, .title2, d, weight: .bold, design: .rounded)
+        case .full: scaledFont(34, .largeTitle, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+        case .smaller: scaledFont(26, .title1, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+        case .smallest: scaledFont(22, .title2, min(dts, TypeCap.small), weight: .bold, design: .rounded)
         }
         if phase == .closed {
             (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
