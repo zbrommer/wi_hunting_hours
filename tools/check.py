@@ -14033,7 +14033,7 @@ def check_ly4():
     check("if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0')localStorage.removeItem('wiStyles');" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
-          and "function demShow(){if(!STYLES)return;" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
           "LY4: everything Topo does is gated on the ?styles=1 flag (STYLES): the index read, the style's dem source and layer, the "
           "Save pack and the stored choice; ?styles=0 removes the saved Topo files")
@@ -14048,6 +14048,15 @@ def check_ly4():
           "LY4: the layers index and DEM files come only from our own domain's /map/layers/ (next to the map data), read only by "
           "the LY4 block; it counts and sends nothing; wiTile hands wi://dem tiles to it")
     _sweep = re.search(r"if\(DB\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", mp_src)
+    # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
+    # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
+    _stt = mp_src[mp_src.index("async function start(){"):mp_src.index("// AN2: which county the map is showing")]
+    check("demReady.then(demShow);" in _stt and _stt.rindex("say(") < _stt.index("demReady.then(demShow);")
+          and _stt.index("saveCounty(c0,true)") < _stt.index("demReady.then(demShow);") and "demPurge" not in _stt,
+          "LY4: start() shows demShow (and so a Topo removal message) only after its own last status line")
+    _ds = re.search(r"function drawSave\(\)\{.*?\n(?=// Saving owner names)", mp_src, re.S)
+    check(bool(_ds) and "dm=c&&sv.has(c.fips)?demNeed(c):null;" in _ds.group(0),
+          "LY4: Save / Update Topo for a saved county is offered without range reads too (a pack is a whole-file download)")
     _save = re.search(r"async function saveCounty\(c,auto\)\{.*?\n(?=async function removeCounty)", mp_src, re.S)
     check(bool(_sweep) and "&&!/^layers\\//.test(k)&&" in _sweep.group(0) and bool(_save) and "const demReady=demSetup(sv);" in mp_src
           and "demReady.then(demShow);" in mp_src
@@ -14055,7 +14064,7 @@ def check_ly4():
           and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src,
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
           "layers/ keys; Remove drops the county's packs")
-    if not node or not (_sweep and _save):
+    if not node or not (_sweep and _save and _ds):
         return
     gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
     pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const MB=[^\n]*"))
@@ -14072,8 +14081,8 @@ const night=()=>NIGHT;const STORE=new Map();let PUTFAIL=null,GETMOD=null;
 const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),put:v=>{if(PUTFAIL)throw PUTFAIL;STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
-const style=()=>({});const drawSave=()=>{};const retile=()=>{};
-const EL={mstat:MSTAT};for(const id of ['stylepick','stylenote','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
+const style=()=>({});const retile=()=>{};
+const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
 const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
 EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
@@ -14095,22 +14104,24 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
 """ + pick + "\n" + gf + "\n")
     sweep_js = ("async function startSweep(){const have=MAN.counties,sv=new Set(['053']),keep=new Set(['b1']),nm=new Set();\n  "
                 + _sweep.group(0) + "}\n")
-    save_js = ("let SVD=new Set(['053']);const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
-               + _save.group(0) + "\n")
+    save_js = ("let SVD=new Set(['053']),FC=null;const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
+               "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
+               "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
     cases = {"off": "const location={search:''};", "off0": "const location={search:'?styles=0'};LS.set('wiStyles','1');",
              "on": "const location={search:'?styles=1'};"}
     off_js = r"""
 (async()=>{STORE.set('b1',{file:'b1'});STORE.set('zz.pmtiles',{file:'zz.pmtiles'});STORE.set('manifest.json',{});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));STORE.set('layers/index.json',rec('index.json',''));
 const off0=location.search==='?styles=0';
 await startSweep();t('real start-up sweep: map files as before, Topo files left alone',STORE.has('b1')&&!STORE.has('zz.pmtiles')&&STORE.has('layers/'+P53.file)&&STORE.has('layers/index.json'));
-IXR=()=>resp(200,IX());await demSetup(new Set(['053']));demShow();pickS('topo');
+IXR=()=>resp(200,IX());await demSetup(new Set(['053']));say('');demShow();pickS('topo');
 t('flag off: STYLES',STYLES===false&&!LS.has('wiStyles'));
 t('flag off: no request at all',FETCH.length===0&&PMT.length===0);
 t('flag off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
 t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
 t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
-if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.length===0);
-else t('?styles=0: every saved Topo file removed and the hunter told',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&SAY[SAY.length-1]==='Topo is off: removed its saved files for 2 counties from this device.');
+if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
+else t('?styles=0: every saved Topo file removed, said after the status line start writes',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')
+  &&MSTAT.textContent==='Topo is off: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     on_js = r"""
 (async()=>{
@@ -14162,7 +14173,9 @@ rel({data:new Uint8Array([1]).buffer});await pa;t('one good tile: no fallback',t
 pickS('map');pickS('topo');const ac={signal:{aborted:true}};RDATA=async()=>{throw new Error('abort')};
 await demFetch({url:`wi://dem/6/16/5?g=${DEMGEN}`},ac).catch(e=>e);t('aborted: no count',topoOn()&&ABAD===0&&APEND===0);
 // Save (the real saveCounty): an update replaces the older set's pack, read back first; failures by cause.
-FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);SVD=new Set(['053','081']);await saveCounty(MAN.counties[1],false);
+FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);SVD=new Set(['053','081']);RANGE=false;FC=MAN.counties[1];drawSave();
+t('no range reads: Update Topo offered for a saved county (real drawSave)',!EL.save.hidden&&EL.save.textContent==='Update Topo for Monroe County offline (0.0 MB)'&&EL.save.dataset.f==='081');
+await saveCounty(MAN.counties[1],false);t('no range reads: the pack downloads whole, then the button goes',FETCH[FETCH.length-1]===LYR+P81.file&&EL.save.hidden);RANGE=true;
 t('update saved, old pack gone',DEMP.get('081').file===P81.file&&STORE.get('layers/'+P81.file).version===SHA&&!STORE.has('layers/'+OLD81)
   &&SAY[SAY.length-1]==='Topo for Monroe County saved on this device (0.0 MB).');
 await demDrop('081');t('remove drops every pack of the county',!DEMP.has('081')&&![...STORE.keys()].some(k=>/pack-081-/.test(k)));
@@ -14205,8 +14218,8 @@ t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file
 // Kill switch: one 404 hides Topo and keeps everything; a second flagged open in a row removes the files and says so; a 200 resets.
 const k1=nk();t('404 once: Map only, kept',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&LS.get('wiTopoGone')==='1');
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));
-await run(()=>resp(404,''));const k2=nk();await run(()=>resp(404,''));
-t('404 twice in a row: removed and said',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&SAY[SAY.length-1]===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
+await run(()=>resp(404,''));const k2=nk();await run(()=>resp(404,''));say('');demShow();
+t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
 t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='2');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
