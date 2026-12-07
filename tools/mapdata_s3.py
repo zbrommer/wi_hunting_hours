@@ -421,10 +421,15 @@ def execute(p, data, names_live, remote, bucket, dist_id, run, rid=None, pause=t
                    f"({sum(sensitive(n, names_live) for n in left)} owner-names / ownership / names indexes)")
 
 
-def invalidate(p, dist_id, run):
+def invalidate(p, dist_id, run, purpose=""):
+    """One CloudFront invalidation of p["invalidate"]. Its CallerReference is run + attempt (+ purpose) + a hash of the
+    plan: CloudFront answers a repeated reference with the earlier batch and invalidates nothing, so a second writer in
+    the same run attempt with the same paths (NS1c: the pointer after the flip, after the assemble pointer) passes its
+    own purpose."""
     if p["invalidate"]:
-        ref = "mapdata-{}-{}-{}".format(os.environ.get("GITHUB_RUN_ID", "local"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
-                                        hashlib.sha256(json.dumps(p).encode()).hexdigest()[:12])
+        ref = "mapdata-{}-{}-{}{}".format(os.environ.get("GITHUB_RUN_ID", "local"), os.environ.get("GITHUB_RUN_ATTEMPT", "1"),
+                                          f"{purpose}-" if purpose else "",
+                                          hashlib.sha256(json.dumps(p).encode()).hexdigest()[:12])
         batch = json.dumps({"Paths": {"Quantity": len(p["invalidate"]), "Items": p["invalidate"]}, "CallerReference": ref})
         aws(["cloudfront", "create-invalidation", "--distribution-id", dist_id, "--invalidation-batch", batch], run)
         print(f"invalidated {len(p['invalidate'])} path(s)")
@@ -795,7 +800,13 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
     # NA7bc: an unmarked county's ownership file (owner-derived) never outlives its marker: deleted once the manifest
     # no longer lists it, and invalidated with it. A failed delete is red (the next publish deletes it too).
     left = delete_keys(bucket, gone, run) if gone else []
-    invalidate({"invalidate": [URL + "manifest.json"] + [URL + g for g in sorted(set(gone))]}, dist_id, run)
+    try:
+        invalidate({"invalidate": [URL + "manifest.json"] + [URL + g for g in sorted(set(gone))]}, dist_id, run,
+                   "repoint" if after_flip else "")
+    except Fail:
+        if after_flip:   # NS1c: the switch is written; only the edge copy may lag (map-alert says so)
+            emit_out(cdn="failed")
+        raise
     if left:
         raise Fail(f"{len(left)} ownership file(s) of unstaged counties couldn't be deleted")
     print(f"names API switch: {'on, for this run' if val else 'off'} ({len(counties) if staged else 0} counties staged)")
@@ -1337,7 +1348,7 @@ def list_key_env():
         return ""
 
 
-def main(argv=None):
+def main(argv=None, run=_run):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--data", default=str(ROOT / "dist" / "map" / "data"))
     ap.add_argument("--status", default="")
@@ -1373,7 +1384,7 @@ def main(argv=None):
         return 1 if got in ("withdrawn", "failed") else 0
     if a.names_control:
         nb = os.environ.get("NAMES_BUCKET", "")
-        state, crun = read_names_control(nb) if nb else ("unreadable", "")
+        state, crun = read_names_control(nb, run=run) if nb else ("unreadable", "")
         emit_out(control=state, control_run=crun)
         print(f"names control: {state}")
         return 0
@@ -1386,7 +1397,7 @@ def main(argv=None):
                                   os.environ.get("API_RUN", ""), [c for c in os.environ.get("API_COUNTIES", "").split(",") if c],
                                   control=(os.environ.get("CONTROL", ""), os.environ.get("CONTROL_RUN", "")),
                                   failed=names_live and os.environ.get("STAGE_FAILED", "") == "true", list_key=list_key_env(),
-                                  after_flip=a.after_flip)
+                                  after_flip=a.after_flip, run=run)
         except Fail as e:
             print(f"::error::names API switch: {e}")
             return 1
