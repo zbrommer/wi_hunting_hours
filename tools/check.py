@@ -7595,9 +7595,10 @@ def check_e48_map_paths():
     check("- name: map data ok\n        if: steps.alert.outputs.ok == 'true'\n" in pj["map-alert"] and "id: alert" in pj["map-alert"]
           and '.name == "map data ok" and .conclusion == "success"' in ch and '[ "$ok" = "3" ]' in ch
           and "--search" not in ch and "--limit 200" in ch and "per_page=100" in ch and "6 * 86400" in ch
-          and "\n      - " not in ok_step,
-          "e48: the changes job's base needs assemble + map-s3 + map-alert's 'map data ok' step (the last step of "
-          "map-alert); the issue check lists open issues (no search index); 100 runs; 6-day cutoff")
+          and [x.split("\n")[0] for x in ok_step.split("\n      - ")[1:]] == ["name: Names health issue"],
+          "e48: the changes job's base needs assemble + map-s3 + map-alert's 'map data ok' step (followed only by S92e's "
+          "'Names health issue', which can turn the job red but not that step); the issue check lists open issues (no "
+          "search index); 100 runs; 6-day cutoff")
 
 
 def check_h8_support():
@@ -9425,7 +9426,7 @@ def check_na4():
                     hcalls = [ln for ln in got.splitlines() if "ames health" in ln]
                     tries = {k: sum(ln.startswith(f"GH issue {k}") for ln in hcalls) for k in ("list", "create", "edit", "close")}
                     if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
-                            or ("map data: ok" in r_[1]) != okrun or ("ok=true" in r_[2]) != okrun \
+                            or ("map data: ok" in r_[1].splitlines()) != okrun or ("ok=true" in r_[2]) != okrun \
                             or ("hfail=1" in r_[2]) != hf or any("Names health" in ln for ln in main_) \
                             or any(ln.startswith("GH issue list") and ("--search" in ln or "--limit 200" not in ln) for ln in hcalls) \
                             or ((env_.get("HFAIL") or env_.get("HFAILW") or env_.get("HFLAKY")) and hcalls
