@@ -1684,8 +1684,8 @@ if _co and nm:
             check(c["text"] == tok["ink"] and c["mute"] == tok["mute"] and c["bg"] == "#000000",
                   "map night: labels must use --ink / --mute on black, like :root.night")
             check(all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in c.values()), "map night: only dim reds (no green/blue)")
-check('<a class="webonly maplink" id="maplink" href="map/">Open land map</a>' in html and ".inapp .webonly{display:none}" in html.replace(".apponly,.inapp .webonly", ".inapp .webonly"),
-      "home page: the land map link sits under the mini map and is website only (.webonly) until the iOS build ships it")
+check('<a class="maplink" id="maplink" href="map/">Open land map</a>' in html,
+      "home page: the land map link sits under the mini map, on the website and in the apps (no .webonly; landHref gives the app map/index.html)")
 _sw = (ROOT / "dist" / "sw.js").read_text(encoding="utf-8")
 _cv = re.search(r"const CACHE = 'wi-v(\d+)'", _sw)
 check("root + 'map/vendor/'" in _sw and "root + 'map/index.html' ? 'map/'" in _sw and "endsWith('/index.html')" not in _sw and bool(_cv) and int(_cv.group(1)) >= 4,
@@ -7092,7 +7092,7 @@ def check_mbc1_client():
     """mbC1 page side: streaming by default with the whole-file fallback, Save / Remove a county, the county picker,
     per-county names, no 'pilot' wording, and (Node, CI) the tile router and the vector-tile merge at county lines."""
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="webonly maplink"')[1][:80],
+    check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="maplink" id="maplink"')[1][:80],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
     _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
     check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
@@ -15438,7 +15438,7 @@ timed(check_in2)
 def check_w1w2():
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     check('<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here">' in tp
-          and '<a class="webonly land" id="landrow" href="map/">' in tp and '<p class="herenote" id="herenote" role="status"></p>' in tp
+          and '<a class="land" id="landrow" href="map/">' in tp and '<p class="herenote" id="herenote" role="status"></p>' in tp
           and "function stripShow(){$('spotacts').hidden=first||!$('settings').hidden}" in tp
           and "$('loc').addEventListener('click',()=>locate('panel'));" in tp and "$('here').addEventListener('click',()=>locate('here'));" in tp
           and "if(fix&&Date.now()-fix.t<60000){got(fix);return}" in tp and "maximumAge:60000}" in tp and "maximumAge:600000" not in tp
@@ -15460,7 +15460,13 @@ def check_w1w2():
           "counted; W2: a late fix is dropped after a hand pick or opening the panel")
     _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
     check(bool(_lh), "W1: landHref() not found")
-    if not node or not _wh or not _lh:
+    # Both land map links show in the apps too (owner, Dec 7): no .webonly/.apponly on either, and drawLand() sets both.
+    _ml = [re.search(r'<a [^>]*\bid="%s"[^>]*>' % i, tp) for i in ("landrow", "maplink")]
+    _dl = re.search(r"\nfunction drawLand\(\)\{.*?\n", tp)
+    check(all(_ml) and not any(re.search(r'class="[^"]*\b(webonly|apponly)\b', m.group(0)) for m in _ml if m) and bool(_dl)
+          and "['landrow','landt'],['maplink','maplink']" in (_dl.group(0) if _dl else ""),
+          "W1: #landrow and #maplink must both exist without .webonly/.apponly (shown in the apps too) and drawLand() must set both hrefs")
+    if not node or not _wh or not _lh or not _dl:
         return
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:'',protocol:'https:'};
 const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'';""" + _wh.group(0) + r"""
@@ -15486,6 +15492,8 @@ location.protocol='capacitor:';spotPt=null;spotExact=false;
 for(const pl of ['','Hayward','44.5000, -89.5000']){place=pl;const h=landHref()[0];
   t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4846,12':'44.5000,-89.5000,14'):undefined))}
 spotPt=[46.1,91.5];spotExact=true;t('app link opens the map: spot',landHref()[0]==='map/index.html#46.1000,-91.5000,14');
+{const E={},$=i=>E[i]||(E[i]={href:'',textContent:'',setAttribute(k,v){this[k]=v}});""" + _dl.group(0) + r"""drawLand();
+ for(const i of ['landrow','maplink'])t('app '+i+' opens the map',capServes($(i).href)==='/map/index.html'&&$(i).href.endsWith('#46.1000,-91.5000,14'))}
 location.protocol='https:';t('website keeps map/',landHref()[0]==='map/#46.1000,-91.5000,14');
 console.log(JSON.stringify(r));""")
     (rc, so, se), = node_many(node, [js])

@@ -83,10 +83,10 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .minimap .probe{fill:none;stroke:var(--ink);stroke-width:2.2;vector-effect:non-scaling-stroke}
 .maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt b{color:var(--blazeInk)}.maptxt .warn{display:block;color:var(--mute);font-size:14px;margin-top:2px}
 .mapuse,.mapzin{width:100%;margin-top:8px}.found:focus{outline:none}
-/* Land map entry (Map Step B): website only until the iOS build that ships the map (.webonly hides it in the apps). */
+/* Land map entry (Map Step B): on the website and in the apps (the iOS app links map/index.html: landHref). */
 .maplink{display:inline-flex;align-items:center;min-height:44px;margin-top:4px;color:var(--blazeInk);font-weight:600}
 /* W2 + W1 (UX spec 2026-12-05): the action strip under the Your spot summary, for returning visitors with the panel closed:
-   Here (one-tap locate) and the land map link (website only; in the apps Here fills the strip). */
+   Here (one-tap locate) and the land map link (website and apps). */
 .spotacts{display:grid;grid-template-columns:auto minmax(0,1fr);border-top:1px solid var(--line)}
 .here{display:flex;align-items:center;gap:8px;min-height:56px;min-width:112px;padding:0 16px 0 14px;margin:0;border:0;border-right:1px solid var(--line);background:none;color:var(--ink);font:700 17px/1 var(--sans);cursor:pointer;border-radius:0 0 0 10px}
 .here svg{flex:none;color:var(--blazeInk)}.here[aria-busy=true]{color:var(--mute)}.here[aria-busy=true] .sfx{display:none}
@@ -94,7 +94,6 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 .spotacts .land{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px 6px 14px;color:var(--blazeInk);text-decoration:none;border-radius:0 0 10px 0}
 .spotacts .land svg{flex:none}.spotacts .land span{flex:1;min-width:0}.spotacts .land b{display:block;font:600 16px/1.25 var(--sans)}
 .spotacts .land small{display:block;font:500 13px/1.3 var(--sans);color:var(--mute)}.spotacts .land i{font-style:normal;font:700 22px/1 var(--sans)}
-.inapp .spotacts{grid-template-columns:1fr}.inapp .here{border-right:0;justify-content:center;border-radius:0 0 10px 10px}
 .here:focus-visible,.spotacts .land:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
 .herenote{margin:0;padding:10px 14px 12px;border-top:1px solid var(--line);font:500 15px/1.4 var(--sans);color:var(--ink)}.herenote:empty{display:none}
 .herenote b{font-weight:700}.herenote .w{display:block;border-left:4px solid var(--blaze);padding-left:8px}
@@ -291,8 +290,8 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <button type="button" class="spot" id="spotbtn" aria-expanded="false" aria-controls="settings">
   <span><small>Your spot</small><b id="spotsum"></b></span><span class="chg" id="spotchg">Change</span>
 </button>
-<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Here</span><span class="sfx vh webonly">: set my spot to where I am</span><span class="sfx apponly">: use where I am</span></button>
-<a class="webonly land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, property lines</small></span><i aria-hidden="true">›</i></a></div>
+<div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Here</span><span class="sfx vh">: set my spot to where I am</span></button>
+<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, property lines</small></span><i aria-hidden="true">›</i></a></div>
 <p class="herenote" id="herenote" role="status"></p>
 
 <div class="controls" id="settings" hidden>
@@ -322,7 +321,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
           <div class="zlvl" id="mapzl" aria-hidden="true">1×</div></div></div>
       <p class="vh" id="mapzoom" aria-live="polite"></p>
       <p class="maptxt" id="maptxt" aria-live="polite"></p><button type="button" class="btn mapzin" id="mapzin" hidden>Zoom in here</button><button type="button" class="btn mapuse" id="mapuse" hidden>Use this spot</button>
-      <a class="webonly maplink" id="maplink" href="map/">Open land map</a></div>
+      <a class="maplink" id="maplink" href="map/">Open land map</a></div>
   </div>
   <details id="adjust">
     <summary>Adjust area or zone <small id="adjnow"></small></summary>
@@ -1073,7 +1072,7 @@ $('loc').addEventListener('click',()=>locate('panel'));
 $('here').addEventListener('click',()=>locate('here'));
 $('herenote').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
   if(b.dataset.h==='retry')locate('here');else{hereNote('');setOpen(true);$('q').focus()}});
-// W1: the land map link (website only) opens the map at this session's exact spot (GPS, typed coordinates or a map spot;
+// W1: the land map links (website and apps) open the map at this session's exact spot (GPS, typed coordinates or a map spot;
 // zoom 14, "Land map here"; saved typed coordinates too), else at the saved town's center (zoom 12, "Land map at <town>"), else "Open land map".
 // The spot goes only in the link's #fragment, which browsers never send to a server; nothing new is stored.
 // The iOS app names the file: Capacitor serves the root index.html for any path without an extension, so map/ reloaded the home page (build 341).
