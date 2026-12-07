@@ -136,6 +136,21 @@ func expandedShot(_ x: LA) -> some View {
     .background(Wallpaper(dark: true))
 }
 
+/// The small activity (CarPlay, Apple Watch Smart Stack) on its own platter. The slot sizes are approximations:
+/// "car" a CarPlay Live Activity slot, "watch" a Smart Stack row; content margins as WidgetKit's default 12 pt-ish.
+func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
+    let scheme: ColorScheme = dark ? .dark : .light
+    return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
+        .padding(12)
+        .frame(width: size.width, height: size.height)
+        .background(SmallActivityView.background(scheme))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .padding(12)
+        .background(dark ? Color.black : Color(red: 0.88, green: 0.89, blue: 0.91))
+}
+
+let carSlot = CGSize(width: 180, height: 120), watchSlot = CGSize(width: 184, height: 96)
+
 func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLook = .filled) -> some View {
     let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
     return Group {
@@ -239,6 +254,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             await shot("widget-small-\(n)-standby", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .bare))
             await shot("widget-small-\(n)-tinted", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .tinted))
         }
+        // Small activity (CarPlay / Apple Watch), every phase, light and dark.
+        for x in activities {
+            for dark in [true, false] {
+                let mode = dark ? "dark" : "light"
+                await shot("small-car-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: carSlot))
+                await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
+            }
+        }
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
             for n in ["pre", "legal", "teal", "after"] {
@@ -249,6 +272,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             let x = by["legal"]!
             await shot("type-\(tag)-island-expanded-legal", x.now, dark: true, in: w, expandedShot(x).environment(\.dynamicTypeSize, size))
             await shot("type-\(tag)-island-compact-legal", x.now, dark: true, in: w, compactShot(x).environment(\.dynamicTypeSize, size))
+            for n in ["legal", "teal"] {
+                await shot("type-\(tag)-small-car-\(n)", by[n]!.now, dark: true, in: w,
+                           smallShot(by[n]!, dark: true, size: carSlot).environment(\.dynamicTypeSize, size))
+            }
             for (n, m) in widgetStates where n == "pre" || n == "legal" {
                 await shot("type-\(tag)-widget-small-\(n)", m.date, dark: false, in: w,
                            widgetShot(.small, m, dark: false).environment(\.dynamicTypeSize, size))

@@ -195,34 +195,101 @@ struct WIHoursWidget: Widget {
 // Only the timers move by themselves. staleDate is the next boundary (legal light, close − 30 min or close);
 // when it passes iOS redraws with context.isStale and the headline moves on one phase (HuntAttributes.swift).
 
-struct HuntLiveActivity: Widget {
-    var body: some WidgetConfiguration {
-        ActivityConfiguration(for: HuntAttributes.self) { ctx in
-            BannerView(a: ctx.attributes, s: ctx.state, phase: ctx.state.display(isStale: ctx.isStale))
-                .activityBackgroundTint(spruce)
-                .activitySystemActionForegroundColor(.white)
-        } dynamicIsland: { ctx in
-            let s = ctx.state, p = s.display(isStale: ctx.isStale)
-            return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { IslandExpandedLeading(s: s, phase: p) }
-                DynamicIslandExpandedRegion(.trailing) { IslandExpandedTrailing(s: s, phase: p) }
-                DynamicIslandExpandedRegion(.bottom) { IslandExpandedBottom(a: ctx.attributes, s: s, phase: p) }
-            } compactLeading: {
-                IslandCompactLeading(phase: p)
-            } compactTrailing: {
-                IslandCompactTrailing(s: s, phase: p)
-            } minimal: {
-                IslandMinimal(s: s, phase: p)
-            }
-            .keylineTint(blaze)
+// iOS 18+ also gets the small family (.supplementalActivityFamilies([.small])): CarPlay (iOS 26) and the Apple Watch
+// Smart Stack draw SmallActivityView instead of the compact island pair. Both are iOS 18 API and the extension
+// supports iOS 17, and WidgetBundleBuilder has no `else`, so main() picks one of two bundles at launch.
+
+/// The Lock Screen banner (and, before iOS 18, every content surface).
+struct HuntBanner: View {
+    let ctx: ActivityViewContext<HuntAttributes>
+    var body: some View {
+        BannerView(a: ctx.attributes, s: ctx.state, phase: ctx.state.display(isStale: ctx.isStale))
+            .activityBackgroundTint(spruce)
+            .activitySystemActionForegroundColor(.white)
+    }
+}
+
+/// .small (CarPlay, Apple Watch) gets the glanceable view; .medium (Lock Screen) keeps the banner.
+@available(iOS 18.0, *)
+struct HuntActivityContent: View {
+    let ctx: ActivityViewContext<HuntAttributes>
+    @Environment(\.activityFamily) private var family
+    @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        switch family {
+        case .small:
+            SmallActivityView(a: ctx.attributes, s: ctx.state, phase: ctx.state.display(isStale: ctx.isStale))
+                .activityBackgroundTint(SmallActivityView.background(scheme))
+                .activitySystemActionForegroundColor(scheme == .dark ? .white : spruce)
+        default:
+            HuntBanner(ctx: ctx)
         }
     }
 }
 
-@main
+func huntIsland(_ ctx: ActivityViewContext<HuntAttributes>) -> DynamicIsland {
+    let s = ctx.state, p = s.display(isStale: ctx.isStale)
+    return DynamicIsland {
+        DynamicIslandExpandedRegion(.leading) { IslandExpandedLeading(s: s, phase: p) }
+        DynamicIslandExpandedRegion(.trailing) { IslandExpandedTrailing(s: s, phase: p) }
+        DynamicIslandExpandedRegion(.bottom) { IslandExpandedBottom(a: ctx.attributes, s: s, phase: p) }
+    } compactLeading: {
+        IslandCompactLeading(phase: p)
+    } compactTrailing: {
+        IslandCompactTrailing(s: s, phase: p)
+    } minimal: {
+        IslandMinimal(s: s, phase: p)
+    }
+    .keylineTint(blaze)
+}
+
+/// iOS 17: banner + Dynamic Island.
+struct HuntLiveActivity: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: HuntAttributes.self) { ctx in
+            HuntBanner(ctx: ctx)
+        } dynamicIsland: { ctx in
+            huntIsland(ctx)
+        }
+    }
+}
+
+/// iOS 18+: the same, plus the small family for CarPlay and the Apple Watch Smart Stack.
+@available(iOS 18.0, *)
+struct HuntLiveActivitySmall: Widget {
+    var body: some WidgetConfiguration {
+        ActivityConfiguration(for: HuntAttributes.self) { ctx in
+            HuntActivityContent(ctx: ctx)
+        } dynamicIsland: { ctx in
+            huntIsland(ctx)
+        }
+        .supplementalActivityFamilies([.small])
+    }
+}
+
 struct WIHoursBundle: WidgetBundle {
     var body: some Widget {
         WIHoursWidget()
         HuntLiveActivity()
+    }
+}
+
+@available(iOS 18.0, *)
+struct WIHoursBundleSmall: WidgetBundle {
+    var body: some Widget {
+        WIHoursWidget()
+        HuntLiveActivitySmall()
+    }
+}
+
+/// Exactly one bundle runs, so HuntAttributes has exactly one ActivityConfiguration on every iOS version.
+@main
+enum WIHoursExtension {
+    static func main() {
+        if #available(iOS 18.0, *) {
+            WIHoursBundleSmall.main()
+        } else {
+            WIHoursBundle.main()
+        }
     }
 }

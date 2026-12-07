@@ -51,6 +51,7 @@ enum TypeCap {
     static let widget = DynamicTypeSize.xxLarge          // Home small and Lock Screen widgets: fixed size
     static let island = DynamicTypeSize.xLarge           // expanded Dynamic Island
     static let compact = DynamicTypeSize.large           // compact / minimal island: a fixed slot beside the camera
+    static let small = DynamicTypeSize.large             // small activity (CarPlay, Apple Watch Smart Stack): fixed slot
 }
 
 /// A system font of `size` points at the default text size that scales with Dynamic Type like `style`
@@ -246,6 +247,11 @@ extension HuntAttributes.ContentState {
         case .lastLight: return "Last light · ends in"
         case .closed: return "Shooting hours ended"
         }
+    }
+    /// The small activity's label (CarPlay, Apple Watch): the banner's long wording, "Starts tomorrow in" overnight.
+    func smallLabel(_ p: HuntPhase) -> String {
+        if p == .waiting && tomorrow { return teal ? "Teal tomorrow in" : "Starts tomorrow in" }
+        return label(p)
     }
     func shortLabel(_ p: HuntPhase) -> String {
         switch p {
@@ -556,6 +562,78 @@ struct IslandExpandedBottom: View {
         }
         .padding(.top, 6)
         .dynamicTypeSize(...TypeCap.island)
+    }
+}
+
+// MARK: - Small activity: CarPlay and the Apple Watch Smart Stack (iOS 18+ draws it for activityFamily .small;
+// without it CarPlay showed only the compact island pair). Read at a glance while driving: what the countdown is to,
+// a big countdown, the day's open–close, the teal start on early-teal days, and the place and zone.
+// CarPlay and the watch can draw it light or dark, so the colors follow colorScheme (blaze on a light platter is
+// under 3:1, so light mode uses the darker blazeInk).
+
+let paper = Color(red: 0xF6 / 255, green: 0xF2 / 255, blue: 0xE9 / 255)     // small activity, light background
+let blazeInk = Color(red: 0xB3 / 255, green: 0x3F / 255, blue: 0)          // blaze for text on paper (5:1)
+
+@available(iOS 16.1, *)
+struct SmallActivityView: View {
+    let a: HuntAttributes
+    let s: HuntAttributes.ContentState
+    let phase: HuntPhase
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.isLuminanceReduced) private var dim
+    @Environment(\.dynamicTypeSize) private var dts
+
+    static func background(_ scheme: ColorScheme) -> Color { scheme == .dark ? spruce : paper }
+    var dark: Bool { scheme == .dark }
+    var ink: Color { dark ? (dim ? .white.opacity(0.8) : .white) : spruce }
+    var quiet: Color { dark ? ink2 : spruce.opacity(0.75) }
+    var hot: Color { dark ? (dim ? flare.opacity(0.8) : blaze) : blazeInk }
+    var warm: Color { dark ? flare : blazeInk }
+    var on: Bool { phase == .legal || phase == .lastLight }
+
+    var body: some View {
+        // When the slot is short the place line goes first, then the teal line (the label still says "Teal");
+        // the label, countdown and open–close times always stay.
+        ViewThatFits(in: .vertical) {
+            lines(place: true)
+            lines(place: false)
+            lines(place: false, tealLine: false)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .foregroundStyle(ink)
+        .dynamicTypeSize(...TypeCap.small)
+    }
+
+    func lines(place: Bool, tealLine: Bool = true) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(s.smallLabel(phase)).font(.footnote.weight(.semibold))
+                .foregroundStyle(on ? warm : quiet).lineLimit(1).minimumScaleFactor(0.8)
+                .accessibilityLabel(s.spoken(phase))
+            hero
+            Text("\(clock(s.open)) – \(clock(s.close))").font(.footnote.weight(.semibold)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .accessibilityLabel("Shooting hours \(clock(s.open)) to \(clock(s.close))")
+            if tealLine, let t = s.tealOpen {
+                Text("Teal from \(clock(t))").font(.footnote.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(warm).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            if place {
+                Text(a.spotShort).font(.caption.weight(.medium)).foregroundStyle(quiet)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder var hero: some View {
+        let font = scaledFont(34, .largeTitle, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+        if phase == .closed {
+            (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
+                .monospacedDigit().foregroundStyle(quiet).lineLimit(1).minimumScaleFactor(0.6)
+        } else {
+            Countdown(range: s.heroRange(phase)).font(font).lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(on ? hot : ink)
+        }
     }
 }
 
