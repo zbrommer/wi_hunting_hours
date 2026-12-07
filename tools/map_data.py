@@ -405,9 +405,10 @@ def plan(rows, county, supp, names_live):
 # keep the names health issue open every week, yet a roll that drops to no names
 # or below its own floor is counted again (silent-failure M3). S92d / S92e: the share leaves two kinds of placeholder ID
 # out of both counts (thin_stats, thin_skip): IDs without a county code (no_fips: never named, plan drops their names)
-# and water / right-of-way placeholders (open_pid, the page's pidKind 'row' / 'water' words: the roll rarely names a
-# lake or a road). Every other FIPS + letters ID (a GAP, OVERLAP, UNIDENTIFIED or COMMON parcel) stays in both counts:
-# it can carry an owner name, and a roll whose real parcel IDs turned into such placeholders must still read as thin.
+# and water / right-of-way placeholders (THIN_OPEN_PID, S92f: its own whole-word list, not the page's pidKind; the roll
+# rarely names a lake or a road). Every other FIPS + letters ID (a GAP, OVERLAP, UNIDENTIFIED, COMMON or LAKESHORE
+# COMMONS parcel) stays in both counts: it can carry an owner name, and a roll whose real parcel IDs turned into such
+# placeholders must still read as thin.
 # The map-alert names health issue is its own issue ("Map data: names health"), never the "Map data build failing"
 # one. S92e: a NAMES_COUNTIES county whose roll names no parcel at all (names_none) is also counted in names_none, which
 # map-alert puts in the build issue: a county with no names is a broken names build, not just a thin roll.
@@ -425,10 +426,25 @@ def names_thin(b, nocode=0, share=None):
     return b["named"] == 0 or b["named"] < share * max(0, b["ids"] - nocode)
 
 
+# S92f: thin_skip's own list of water / right-of-way words, each a whole word (plus ROADWAY, WATERWAY, LAKEBED,
+# RIVERBED), and never an ID naming a COMMON(S) / CONDO area. It is NOT the page's list: open_pid (pidKind) matches
+# WATER, LAKE and RIVER inside other words and ROAD / HWY / STREET / RAIL as prefixes (059 LAKESHORE COMMONS), fine for
+# drawing but it would leave a real placeholder parcel out of the names health counts. A word missing here only counts
+# that placeholder (a thinner share: fail closed); adding one to OPEN_PID doesn't add it here.
+THIN_OPEN_PID = re.compile(r"\b(?:R\.?O\.?W|RIGHT[ -]?OF[ -]?WAY|ROAD(?:WAY)?S?|HWYS?|HIGHWAYS?|STREETS?|RAIL(?:ROAD|WAY)?S?|"
+                           r"RR|WATER(?:WAYS?)?|HYDRO|LAKES?|LAKEBEDS?|RIVERS?|RIVERBEDS?|CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|"
+                           r"CHANNELS?|BOGS?)\b")
+THIN_COMMON_PID = re.compile(r"\bCOMMONS?\b|\bCONDO")   # a condo / subdivision commons is land, whatever its name says
+
+
 def thin_skip(pid):
     """Pure (S92e): an ID names health leaves out of both counts: no county FIPS code (no_fips) or a water / right-of-way
-    placeholder (open_pid). Other FIPS + letters placeholders (UNIDENTIFIED, COMMON, GAP, ...) are counted."""
-    return no_fips(pid) or open_pid(pid)
+    placeholder (S92f: THIN_OPEN_PID, whole words; not open_pid). Other FIPS + letters placeholders (UNIDENTIFIED,
+    COMMON, GAP, LAKESHORE COMMONS, ...) are counted."""
+    if no_fips(pid):
+        return True
+    t = pid[3:].strip().upper() if PLACEHOLDER.fullmatch(pid or "") else ""
+    return bool(t) and not PRIVATE_PID.search(t) and not THIN_COMMON_PID.search(t) and bool(THIN_OPEN_PID.search(t))
 
 
 def thin_stats(rows, county):
@@ -5034,7 +5050,9 @@ def _read_one(d, cfg, out):
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
          "mfla": fr.get("mfla") is True,
          "thin": fr.get("thin") is True, "thin_ack": fr.get("thin_ack") is True,   # S92c / M3: raw roll only
-         "no_names": fr.get("no_names") is True,   # S92e: raw roll only
+         # S92e: raw roll only. A fragment without no_names (or with anything but True) reads False: that county
+         # isn't counted in names_none this run (names_thin still flags a roll with no names, from thin)
+         "no_names": fr.get("no_names") is True,
          "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 

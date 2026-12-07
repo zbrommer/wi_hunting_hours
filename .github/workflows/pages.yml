@@ -364,19 +364,36 @@ jobs:
           case "$NAMESOFF" in
             skipped|"") echo "the kill switch job didn't run (NAMES_LIVE is true): nothing to report"; exit 0 ;;
           esac
-          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
-                --jq "map(select(.title == \"$t\")) | .[0].number // empty")
-          if [ "$NAMESOFF" = "success" ]; then
-            # Green without the secrets (not set up) isn't proof the switch works: leave an open issue as it is.
-            if [ "$RAN" != "true" ]; then echo "the kill switch isn't set up (no names secrets): issue left as it is"; exit 0; fi
-            [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API kill switch completed in $run"
-            exit 0
+          # Green without the secrets (not set up) isn't proof the switch works: leave an open issue as it is.
+          if [ "$NAMESOFF" = "success" ] && [ "$RAN" != "true" ]; then
+            echo "the kill switch isn't set up (no names secrets): issue left as it is"; exit 0
           fi
-          body=$(printf 'NAMES API KILL SWITCH INCOMPLETE: the kill switch job (pages.yml, names off) ended with %s, so control.json may still be live or names objects remain in the names bucket (see the log of that job; counts only). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md.\n\nLast failing run: %s (updated %s UTC). This issue closes itself on the next run whose kill switch job succeeds.' \
-            "$NAMESOFF" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
-          echo "::error::NAMES API KILL SWITCH INCOMPLETE (kill switch job: $NAMESOFF)"
-          if [ -n "$n" ]; then gh issue edit "$n" -R "$GITHUB_REPOSITORY" --body "$body"
-          else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
+          # S92f: the lookup lists open issues (--limit 200) and selects the exact title (the search index lags a new
+          # issue), tried twice; a lookup that still fails carries on with n='' (a failing kill switch still gets an
+          # issue, maybe a second one) and turns the job red at the end (an open issue can't be closed without it). The
+          # lookup returns every open issue with the title: a success closes them all (a second copy never stays open),
+          # a failure edits the first.
+          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+                      --jq "map(select(.title == \"$t\")) | map(.number | tostring) | join(\" \")"; }
+          nfail=""
+          if ! n=$(nlist) && { sleep "${HWAIT:-5}"; ! n=$(nlist); }; then
+            n=""
+            nfail=1
+            echo "::warning::names kill switch alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number"
+          fi
+          if [ "$NAMESOFF" = "success" ]; then
+            for k in $n; do gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API kill switch completed in $run"; done
+          else
+            body=$(printf 'NAMES API KILL SWITCH INCOMPLETE: the kill switch job (pages.yml, names off) ended with %s, so control.json may still be live or names objects remain in the names bucket (see the log of that job; counts only). Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md.\n\nLast failing run: %s (updated %s UTC). This issue closes itself on the next run whose kill switch job succeeds.' \
+              "$NAMESOFF" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+            echo "::error::NAMES API KILL SWITCH INCOMPLETE (kill switch job: $NAMESOFF)"
+            if [ -n "$n" ]; then gh issue edit "${n%% *}" -R "$GITHUB_REPOSITORY" --body "$body"
+            else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
+          fi
+          if [ -n "$nfail" ]; then
+            echo "::error::names kill switch alert: the lookup of the open \"$t\" issue failed twice (GitHub's issue API), so this run couldn't $([ "$NAMESOFF" = "success" ] && echo "close it" || echo "update it (it may have opened a second one)"). Re-run this job."
+            exit 1
+          fi
 
   # The map never blocks the hours site (site.yml), so its failures surface here: one open issue "Map data build failing"
   # (created once, then only its body is updated; status words only, never the list, IDs or names), closed by the
@@ -433,8 +450,20 @@ jobs:
         run: |
           t="Map data build failing"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          n=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$t\" in:title" --json number,title \
-                --jq "map(select(.title == \"$t\")) | .[0].number // empty")
+          hwait="${HWAIT:-5}"
+          # S92f: the build issue lookup lists open issues (--limit 200) and selects the exact title (the search index
+          # lags a new issue), tried twice. Under bash -e a failed n=$(...) would end the step before the names health
+          # issue and hfail; a lookup that still fails carries on with n='' (a failing build still gets an issue, maybe a
+          # second one; an ok run can't close the open one) and sets bfail, so the step "Build issue lookup" turns the
+          # job red after "map data ok". n is every open issue with the title: an ok run closes them all (a second copy
+          # never stays open), a failing run edits the first.
+          blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+                      --jq "map(select(.title == \"$t\")) | map(.number | tostring) | join(\" \")"; }
+          if ! n=$(blist) && { sleep "$hwait"; ! n=$(blist); }; then
+            n=""
+            echo "::warning::map data alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number, the job goes red at the end"
+            echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"
+          fi
           # Names API (NA4): map-data.yml's kill switch (names-publish --off; pages.yml names-off has names-off-alert) and
           # the weekly stage / switch.
           names=""
@@ -459,8 +488,8 @@ jobs:
           # "map data ok" step still runs first, so the e48 diff base doesn't depend on GitHub's issue API). S98: the
           # lookup lists open issues (--limit 200) and selects the exact title; the search index lags a new issue.
           ht="Map data: names health"
-          hwait="${HWAIT:-5}"
           hfail=""
+          hcall=""   # S92f: the kind of call that failed twice: lookup, create, edit or close
           hok=true
           if [ -n "$SIMULATED" ] && [ "$SIMULATED" != "none" ]; then hok=false
           elif ! { [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; } \
@@ -473,20 +502,22 @@ jobs:
           if [ "$hok" = true ] && ! hn=$(hlist) && { sleep "$hwait"; ! hn=$(hlist); }; then
             hok=false
             hfail="couldn't read the open issues"
+            hcall=lookup
           fi
           if [ "$hok" != true ]; then :
           elif [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; then
             hbody=$(printf 'Names health: in %s county(ies) in NAMES_COUNTIES the public V12 roll gives an owner name to no parcel or to under half of the parcel IDs (IDs without a county code and water / right-of-way placeholders left out), so most parcels there read Private. The names health warning in the assemble log names the county FIPS; check the V12 owner fields of that county (a changed or blanked roll) before the next rollout step. A roll map-data has accepted as thin goes in NAMES_THIN_ACK (tools/map_data.py) with its own floor.\n\nThis is not a map build failure (that is the Map data build failing issue, which also lists any county with no owner names at all). Last run: %s (updated %s UTC). This issue closes itself on the next run whose map data builds ok with no names health warning.' \
               "$NTHIN" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
             echo "::warning::names health: $NTHIN county(ies) in NAMES_COUNTIES (see the assemble log)"
-            if [ -n "$hn" ]; then hgh gh issue edit "$hn" -R "$GITHUB_REPOSITORY" --body "$hbody" || hfail="couldn't update the issue"
-            else hgh gh issue create -R "$GITHUB_REPOSITORY" --title "$ht" --body "$hbody" || hfail="couldn't open the issue"; fi
+            if [ -n "$hn" ]; then hgh gh issue edit "$hn" -R "$GITHUB_REPOSITORY" --body "$hbody" || { hfail="couldn't update the issue"; hcall=edit; }
+            else hgh gh issue create -R "$GITHUB_REPOSITORY" --title "$ht" --body "$hbody" || { hfail="couldn't open the issue"; hcall=create; }; fi
           elif [ -n "$hn" ] && [ "$STATUS" = "ok" ] && [ "$MAPJOB" = "success" ] && [ "$NAMESLIVE" = "true" ]; then
-            hgh gh issue close "$hn" -R "$GITHUB_REPOSITORY" --comment "Fixed: no names health warning in $run" || hfail="couldn't close the issue"
+            hgh gh issue close "$hn" -R "$GITHUB_REPOSITORY" --comment "Fixed: no names health warning in $run" || { hfail="couldn't close the issue"; hcall=close; }
           fi
           if [ -n "$hfail" ]; then
             echo "::warning::names health: $hfail (tried twice); the job goes red after the build issue is handled"
             echo "hfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"
+            echo "hcall=$hcall" >> "${GITHUB_OUTPUT:-/dev/null}"
           fi
           case "$NSWITCH" in
             flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
@@ -539,7 +570,7 @@ jobs:
             echo "map data: ok"
             # e48: only a fresh, fully published build (never a drill) may be the changes job's diff base.
             if [ -z "$SIMULATED" ] || [ "$SIMULATED" = "none" ]; then echo "ok=true" >> "${GITHUB_OUTPUT:-/dev/null}"; fi
-            [ -z "$n" ] || gh issue close "$n" -R "$GITHUB_REPOSITORY" --comment "Fixed: the map data built normally in $run"
+            for k in $n; do gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the map data built normally in $run"; done
             exit 0
           fi
           case "$STATUS" in
@@ -588,7 +619,7 @@ jobs:
           body=$(printf '%s\n\nStatus: `%s`. Map job: %s. Map data to S3: %s. Fragment sweep: %s. Fragment download: %s. Lifecycle rule: %s. Last failing run: %s (updated %s UTC).\n\nThe hours site (site.yml) is never blocked by this. The run log has counts only; see tools/map_data.py. This issue closes itself on the next run whose map data builds normally.' \
             "$what" "${STATUS:-error}" "$MAPJOB" "${S3:-skipped}" "${SWEEP:-skipped}" "${PULL:-skipped}" "${LIFECYCLE:-not checked}" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
           echo "::warning::map data: ${STATUS:-error} (S3 publish: ${S3:-skipped}, fragment sweep: ${SWEEP:-skipped})"
-          if [ -n "$n" ]; then gh issue edit "$n" -R "$GITHUB_REPOSITORY" --body "$body"
+          if [ -n "$n" ]; then gh issue edit "${n%% *}" -R "$GITHUB_REPOSITORY" --body "$body"
           else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
       # e48: succeeds only for a fresh, fully published map build (status ok, S3 publish ok, nothing to report; not a
       # simulate_map_failure drill). The changes job diffs a push against the newest run where this step succeeded.
@@ -597,8 +628,21 @@ jobs:
         run: echo "map data built fresh and published (a diff base for the changes job)"
       # S92e: a names health gh call that failed twice (alert step, hfail) turns the job red here, after the build issue
       # was handled and after "map data ok", so the names health signal is never lost on an otherwise green run.
+      # S92f: the error names the call that failed (HCALL: lookup, create, edit or close) and this run's names health
+      # count (NTHIN: counties, removal-free), so the signal reads in the run summary without opening the step log.
       - name: Names health issue
         if: ${{ !cancelled() && steps.alert.outputs.hfail == '1' }}
+        env:
+          HCALL: ${{ steps.alert.outputs.hcall }}
         run: |
-          echo "::error::names health: the \"Map data: names health\" issue couldn't be read, opened, updated or closed (GitHub's issue API failed twice); see the alert step. Re-run this job."
+          case "$HCALL" in lookup|create|edit|close) ;; *) HCALL="unknown" ;; esac
+          case "$NTHIN" in ''|*[!0-9]*) thin="no count" ;; *) thin="$NTHIN county(ies) flagged" ;; esac
+          echo "::error::names health ($thin this run): the $HCALL call for the \"Map data: names health\" issue failed twice (GitHub's issue API), so the issue doesn't show this run's names health. Re-run this job; the map data itself is fine."
+          exit 1
+      # S92f: the "Map data build failing" lookup failed twice (alert step, bfail): the build issue may be a second copy
+      # or left open after an ok run. Red after "map data ok", like the names health step.
+      - name: Build issue lookup
+        if: ${{ !cancelled() && steps.alert.outputs.bfail == '1' }}
+        run: |
+          echo "::error::map data alert: the lookup of the open \"Map data build failing\" issue failed twice (GitHub's issue API), so this run couldn't update or close it (a failing build may have opened a second one). Re-run this job."
           exit 1
