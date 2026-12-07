@@ -588,28 +588,29 @@ struct SmallActivityView: View {
     var ink: Color { dark ? (dim ? .white.opacity(0.8) : .white) : spruce }
     var quiet: Color { dark ? ink2 : spruce.opacity(0.75) }
     var hot: Color { dark ? (dim ? flare.opacity(0.8) : blaze) : blazeInk }
-    var warm: Color { dark ? flare : blazeInk }
+    var warm: Color { dark ? (dim ? flare.opacity(0.8) : flare) : blazeInk }
     var on: Bool { phase == .legal || phase == .lastLight }
 
     var body: some View {
-        // When the slot is short the place line goes first, then the teal line (the label still says "Teal");
-        // the label, countdown and open–close times always stay.
+        // When the slot is short the place line goes first, then the teal line (the label still says "Teal"),
+        // then the countdown drops from 34 to 26 pt; the label, countdown and open–close times always stay.
         ViewThatFits(in: .vertical) {
             lines(place: true)
             lines(place: false)
             lines(place: false, tealLine: false)
+            lines(place: false, tealLine: false, smallHero: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .foregroundStyle(ink)
         .dynamicTypeSize(...TypeCap.small)
     }
 
-    func lines(place: Bool, tealLine: Bool = true) -> some View {
+    func lines(place: Bool, tealLine: Bool = true, smallHero: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(s.smallLabel(phase)).font(.footnote.weight(.semibold))
                 .foregroundStyle(on ? warm : quiet).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityLabel(s.spoken(phase))
-            hero
+            hero(smallHero)
             Text("\(clock(s.open)) – \(clock(s.close))").font(.footnote.weight(.semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityLabel("Shooting hours \(clock(s.open)) to \(clock(s.close))")
@@ -625,8 +626,9 @@ struct SmallActivityView: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder var hero: some View {
-        let font = scaledFont(34, .largeTitle, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+    @ViewBuilder func hero(_ smaller: Bool) -> some View {
+        let font = smaller ? scaledFont(26, .title1, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+                           : scaledFont(34, .largeTitle, min(dts, TypeCap.small), weight: .bold, design: .rounded)
         if phase == .closed {
             (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
                 .monospacedDigit().foregroundStyle(quiet).lineLimit(1).minimumScaleFactor(0.6)
