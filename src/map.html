@@ -287,8 +287,9 @@ const namesOf=c=>'';
 const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
 // Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
 const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
-// A failed write is ignored here; Save reads the list back (savedSet) before it says "saved" (SV1).
-const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]))}catch(e){}};
+// Returns the write's error (null when written); Remove and the first-run migration ignore it. Save also reads the list
+// back (savedSet) before it says "saved", and names the error's cause (SV1).
+const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]));return null}catch(e){return e||new Error('ls')}};
 // QC2: a county's names file stays in IndexedDB only while that county is saved; streamed counties keep names in memory.
 const keepNames=c=>savedSet().has(c.fips);
 // QC1: the status line when the map opens from saved counties without range streaming (offline, or a host without ranges).
@@ -372,17 +373,19 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // county is saved (setSaved), a later error only logs: the saved line stays. Downloads stop after SAVE_STALL with no progress.
 // SAVING: a Save the hunter started is running (the Save button; demNote holds a Topo fallback note until it ends).
 // SV1: "saved" only when every county file was written and read back (getFile keep) and wiMapSaved reads back with the
-// county; else the line names why (keepWhy) and the county isn't recorded. A Save the hunter asked for stops at the first
-// file the device didn't keep and drops this open's copies of the county's files (dropUnkept); the whole-file fallback
-// (auto) downloads them all and shows the county for this open only.
+// county (recorded before its Topo pack is fetched); else the line names why (keepWhy), the county isn't recorded and
+// the files this Save wrote go (dropUnkept, also after a download failure). With range reads a Save stops at the first
+// file the device didn't keep and stops reading this Save's copies; without them (the automatic fallback and the
+// "Download <County> County to see its land" button) every file is downloaded and the county shows for this open only.
+// A Topo-only Save (the county is already saved) reads its map files as before (best-effort).
 const SAVE_STALL=30e3;let SAVING=false;
 const keepWhy=async e=>{if(!(e&&/quota/i.test(e.name||'')))return 'this browser won’t keep it offline';let f=-1;
   try{const q=await navigator.storage.estimate();if(q&&q.quota)f=Math.max(0,q.quota-(q.usage||0))}catch(x){}
   return 'there isn’t enough room on this device'+(f>=0?` (${MB(f)} free)`:'')};
-// A county that isn't saved (so not one whose Topo alone was being saved) loses the files this Save wrote; the start-up
-// sweep would remove them at the next open. A Save the hunter asked for also stops reading them from memory.
-async function dropUnkept(c,auto){if(savedSet().has(c.fips))return;
-  for(const f of filesOf(c)){if(!auto)PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
+// A county that isn't saved loses the files this Save wrote (the start-up sweep would remove them at the next open);
+// unless it is shown for this open (show), the copies this Save added to PACKS (not ones there before: had) go too.
+async function dropUnkept(c,show,had){if(savedSet().has(c.fips))return;
+  for(const f of filesOf(c)){if(!show&&!had.has(f))PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
 async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
@@ -391,18 +394,18 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&saved
   try{
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
   const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
-  const kp={stop:!auto};
-  try{await openPacks(c,pct,SAVE_STALL,kp)}
-  catch(e){if(!kp.err||e!==kp.err){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}}
+  const show=auto||!RANGE,kp={stop:!show},had=new Set(filesOf(c).filter(f=>PACKS.has(f)));
+  try{await openPacks(c,pct,SAVE_STALL,only?undefined:kp)}
+  catch(e){if(!kp.err||e!==kp.err){await dropUnkept(c,false,had);say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}}
   let nk=kp.err;
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
   if(!nk&&nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
-  let dr='';if(!nk&&dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
-  if(!nk){const s=savedSet();s.add(c.fips);setSaved(s);if(!savedSet().has(c.fips))nk=new Error('notlisted')}
-  if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk);await dropUnkept(c,auto);
-    say(auto?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
-    try{if(auto)retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return auto}
+  if(!nk){const s=savedSet();s.add(c.fips);const le=setSaved(s);if(!savedSet().has(c.fips))nk=le||new Error('notlisted')}
+  if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk);await dropUnkept(c,show,had);
+    say(show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
+    try{retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return show}
+  let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
   kept=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
     only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
   catch(e){if(kept){console.warn('Save finished with an error:',e);try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}
