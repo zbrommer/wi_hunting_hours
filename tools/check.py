@@ -1536,7 +1536,7 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
 check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
-      and "fetch(url||DATA+name,{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
+      and "fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
 check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-open'" in mp_src and "countEv('map-layer-'+l.key," in mp_src
@@ -14943,10 +14943,14 @@ def check_ly4():
           and "demReady.then(demShow);" in mp_src
           and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
           and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
-          and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);\n  try{\n" in _save.group(0)
-          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
-          and "if(c&&!SAVING){SAVING=true;countEv('map-save','Map county saved');" in mp_src
-          and ".catch(e=>{console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});" in mp_src,
+          and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);let kept=false;\n  try{\n" in _save.group(0)
+          and "setSaved(s);kept=true;say(" in _save.group(0)
+          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){console.warn('Save failed:',e);if(kept)return true;say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
+          and "if(c&&SAVING){say('A save is already running.');return}\n  if(c){SAVING=true;countEv('map-save','Map county saved');" in mp_src
+          and ".catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});" in mp_src
+          and "try{await openPacks(c,pct,SAVE_STALL)}" in _save.group(0) and "n=>pct(packs+n),undefined,SAVE_STALL)" in _save.group(0)
+          and "onp,LYR+p.file,SAVE_STALL);" in mp_src and "const SAVE_STALL=30e3;" in mp_src
+          and "},undefined,stall);" in mp_src and "async function openPacks(c,onp,stall){" in mp_src,
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
           "layers/ keys; Remove drops the county's packs; LY4c: from the first progress line every end (an unexpected error "
           "too, said) runs demLate in a finally, and one Save runs at a time (a bug fix: a second tap raced the first)")
@@ -14967,7 +14971,7 @@ const night=()=>NIGHT;const STORE=new Map();let PUTFAIL=null,GETMOD=null,DELFAIL
 const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),put:v=>{if(PUTFAIL)throw PUTFAIL;STORE.set(v.file,v);return {}},delete:k=>{if(DELFAIL&&DELFAIL(k))throw new Error('del');STORE.delete(k);return {}},
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
-const style=()=>({});const retile=()=>{};
+const style=()=>({});let retile=()=>{};
 const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylestest','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
 const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
 EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
@@ -14990,7 +14994,7 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
 """ + pick + "\n" + gf + "\n")
     sweep_js = ("async function startSweep(){const have=MAN.counties,sv=new Set(['053']),keep=new Set(['b1']),nm=new Set();\n  "
                 + _sweep.group(0) + "}\n")
-    save_js = ("let SVD=new Set(['053']),FC=null;const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
+    save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60;const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
                "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
     cases = {"off": "const location={search:''};LS.set('wiTopoGone','123');",
@@ -15123,8 +15127,29 @@ t('LY4c: a fallback during the real Save follows its final line',!topoOn()&&!DEM
 pickS('topo');t('LY4c: a pick then leaves the Save line',MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB).');
 say('Downloading the Monroe County map (4.0 MB): 50%');await demFetch({url:`wi://dem/6/16/13?g=${DEMGEN}`}).catch(e=>e);const SV0=SVD;SVD=5;
 await saveCounty({fips:'999',name:'Test'},false);SVD=SV0;RDATA=R0;
-t('LY4c: an unexpected error in Save is said (never a stuck Downloading), the waiting fallback after it',!DEMLATE&&MSTAT.textContent==='Couldn’t save the Test County map. Try again. '+DEMNOTE&&WARN.some(w=>w.startsWith('Save failed:')));
+t('LY4c: an unexpected error in Save is said (never a stuck Downloading), the waiting fallback after it',WARN.some(w=>w.startsWith('Save failed: TypeError'))&&!DEMLATE&&MSTAT.textContent==='Couldn’t save the Test County map. Try again. '+DEMNOTE&&WARN.some(w=>w.startsWith('Save failed:')));
 pickS('topo');say('');
+// LY4c round 3: an error after the county is saved (retile / drawSave) only logs: the saved line stays, Save returns true.
+retile=()=>{throw new Error('rt')};WARN.length=0;const okR=await saveCounty({fips:'998',name:'Kept'},false);retile=()=>{};
+t('LY4c: an error after the save keeps the saved line',okR===true&&MSTAT.textContent==='Kept County map saved on this device (0.0 MB).'&&SVD.has('998')&&WARN.some(w=>w.startsWith('Save failed: Error: rt')));
+SVD.delete('998');say('');
+// The stall watchdog (SAVE_STALL, 60 ms here): no answer, or a body that stops, ends the download; steady chunks don't.
+const hung={read:()=>new Promise(()=>{}),cancel:async()=>{HC++}};let HC=0;
+FILES['https://x/hang-body']=()=>({status:200,ok:true,body:{getReader:()=>hung}});FILES['https://x/hang-fetch']=()=>new Promise(()=>{});
+const tS=Date.now();const eB=await getFile(null,'hb',{bytes:4,sha256:SHA},()=>{},'https://x/hang-body',60).catch(e=>e);
+const eF=await getFile(null,'hf',{bytes:4,sha256:SHA},()=>{},'https://x/hang-fetch',60).catch(e=>e);
+t('LY4c: a body that never sends: stopped (reader cancelled)',eB&&eB.message==='hb stall'&&HC===1);
+t('LY4c: a fetch that never answers: stopped',eF&&eF.message==='hf stall'&&Date.now()-tS<5e3);
+let nC=0;FILES['https://x/slow']=()=>({status:200,ok:true,body:{getReader:()=>({read:()=>new Promise(f=>setTimeout(()=>f(nC<4?{done:false,value:new Uint8Array([++nC])}:{done:true}),35)),cancel:async()=>{}})}});
+const gS=await getFile(null,'sl',{bytes:4,sha256:SHA},()=>{},'https://x/slow',60).catch(e=>e);
+t('LY4c: chunks within the stall time each: not stopped (the timer restarts per chunk)',gS instanceof Blob&&gS.size===4);
+const gN=await getFile(null,'nn',{bytes:4,sha256:SHA},()=>{},'https://x/slow2').catch(e=>e);
+t('LY4c: without stall (other callers): unchanged',gN instanceof TypeError);
+// Through the real Save: a Topo pack whose download hangs ends in the "check your signal" line; the map is saved.
+await demDrop('081');FILES[LYR+P81.file]=()=>({status:200,ok:true,body:{getReader:()=>hung}});
+const okH=await saveCounty(MAN.counties[1],false);
+t('LY4c: a hung Topo download in the real Save ends (check your signal), Save released',okH===true&&!DEMP.has('081')&&MSTAT.textContent==='Topo for Monroe County didn’t save: check your signal and press Save again.');
+FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);await saveCounty(MAN.counties[1],false);say('');
 // Index variants: a rejected or unreadable v1 index is Map only and removes nothing.
 const sv2=['053','081'],run=async(f,sv=sv2)=>{IXR=f;await demSetup(new Set(sv));drawStyles();return DEM};
 const nk=()=>[...STORE.keys()].filter(k=>/^layers\/.*pack-/.test(k)).length,k0=nk();

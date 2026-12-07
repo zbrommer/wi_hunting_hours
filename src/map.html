@@ -246,13 +246,20 @@ async function manifest(db){
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(()=>null);if(have)return JSON.parse(await have.blob.text());throw e}
 }
-async function getFile(db,name,info,onp,url){
+// stall (LY4c, Save only: SAVE_STALL): the download stops ("stall") after that many ms with no progress (no answer, no
+// chunk); its timer restarts on every chunk, and the fetch is aborted, so a hung Save ends in its "Check your signal" line.
+async function getFile(db,name,info,onp,url,stall){
   const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
   if(have&&have.version===info.sha256)return have.blob;
-  const r=await fetch(url||DATA+name,{cache:'no-store'});if(!r.ok)throw new Error(name+' '+r.status);
+  const ac=stall?new AbortController():null;let tm=0,rd=null;
+  const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
+  const arm=()=>{if(ac){clearTimeout(tm);tm=setTimeout(()=>ac.abort(),stall)}},w=p=>stop?Promise.race([p,stop]):p;
   const parts=[];let got=0;
-  if(r.body&&r.body.getReader){const rd=r.body.getReader();for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}}
-  else parts.push(await r.arrayBuffer());
+  try{arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
+    if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;parts.push(value);got+=value.length;onp(got)}}
+    else parts.push(await w(r.arrayBuffer()))}
+  catch(e){if(rd&&ac&&ac.signal.aborted)try{rd.cancel().catch(()=>{})}catch(x){}throw e}
+  finally{clearTimeout(tm)}
   const blob=new Blob(parts);
   if(blob.size!==info.bytes)throw new Error(name+' size');
   if(window.crypto&&crypto.subtle&&hex(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))!==info.sha256)throw new Error(name+' checksum');
@@ -283,8 +290,8 @@ function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v
 async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
   catch(e){REMOTE.clear();return false}}
-async function openPacks(c,onp){const fs=filesOf(c),done={};
-  for(const f of fs){const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))});
+async function openPacks(c,onp,stall){const fs=filesOf(c),done={};
+  for(const f of fs){const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))},undefined,stall);
     PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))))}}
 // One tile for MapLibre (protocol wi://base|ov|own/z/x/y): from every county with data whose box meets the tile, a saved
 // file first, else a range read (when streaming works). Base tiles are the same in every county file (one planet build):
@@ -350,24 +357,26 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave). For a
 // county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
 // LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
-// "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown.
+// "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown. Once the
+// county is saved (setSaved), a later error only logs: the saved line stays. Downloads stop after SAVE_STALL with no progress.
+const SAVE_STALL=30e3;
 async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
-  say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);
+  say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);let kept=false;
   try{
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
   const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
-  try{await openPacks(c,pct)}
+  try{await openPacks(c,pct,SAVE_STALL)}
   catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
-  if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
+  if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
   let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
-  const s=savedSet();s.add(c.fips);setSaved(s);say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
+  const s=savedSet();s.add(c.fips);setSaved(s);kept=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
     only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
-  catch(e){console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
+  catch(e){console.warn('Save failed:',e);if(kept)return true;say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
   finally{demLate()}}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
@@ -399,10 +408,11 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
     off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
-// LY4c: one Save at a time (a second tap while one runs does nothing; it would race the first's status lines).
+// LY4c: one Save at a time (a second tap while one runs is told so; it would race the first's status lines).
 let SAVING=false;
-$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&!SAVING){SAVING=true;countEv('map-save','Map county saved');
-  saveCounty(c,false).catch(e=>{console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});
+$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&SAVING){say('A save is already running.');return}
+  if(c){SAVING=true;countEv('map-save','Map county saved');
+  saveCounty(c,false).catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});
 $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c){countEv('map-unsave','Map saved copy removed');removeCounty(c)}
   const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)countEv('map-unsave','Map saved copy removed');if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
     'Couldn’t remove the saved owner names for that area from this device. They won’t be shown, and the map tries again when it next opens.'))});
@@ -1574,7 +1584,7 @@ const demHave=c=>DEMP.has(c.fips)?DEMP.get(c.fips).size:0;
 // Downloaded and checked (getFile: size + sha256, not stored there), written here (a failed write throws, e.g.
 // QuotaExceededError) and read back before it counts as saved; then the older set's pack for that county goes.
 async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers/'+p.file;
-  const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file);
+  const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);
   await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}));
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
   const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
