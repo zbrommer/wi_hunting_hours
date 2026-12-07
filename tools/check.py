@@ -16118,7 +16118,7 @@ PL4A_MUTANTS = {
     "gaps are tax parcels": ("/\\bGAPS?\\b|\\bISLANDS?\\b|\\bMARSH(?:ES)?\\b|\\bLEVEES?\\b/.test(phWords(pid))", "false"),
     "gap reads open": ("u.some(x=>phKind(x.pid)==='gap')?'gap':false}", "false}"),
     "no-FIPS ids are tax parcels": ("if(k==='nocode')return 'gap';", "if(k==='nocode')return 'tax';"),
-    "public words agree whatever": ("/\\bSTATE\\b|\\bDNR\\b/.test(phWords(x.pid))?'state':'phpub'", "'state'"),
+    "public words agree whatever": ("/\\bSTATE\\b|\\bDNR\\b/.test(phWords(x.pid))?'state'\n  :agree.includes('county')&&/\\bCOUNTY\\b/.test(phWords(x.pid))?'county':'phpub'", "'state'"),
     "public words ignored": ("if(k==='row'||k==='water'||k==='pub')return k;", "if(k==='row'||k==='water')return k;"),
     "rail is a right-of-way": ("/\\bRAIL|\\bRR\\b/.test(t)?'rail':", ""),
     "rail owner reads public": ("pk==='rail'?'Railroad (private)'", "pk==='rail'?'Public right-of-way (not a tax parcel)'"),
@@ -16338,6 +16338,9 @@ PL4D_MUTANTS = {
     "near box floor back": ("r=Math.min(NEAR_PX,NEAR_M/mpp);", "r=Math.min(NEAR_PX,Math.max(2,NEAR_M/mpp));"),
     "private placeholders are gaps": ("  if(/\\bPVT\\b|\\bPRIVATE\\b/.test(phWords(pid)))return 'tax';\n", ""),
     "public words override a class": ("phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "phKind(x.pid)==='tax'||PUBLIC_LBL.includes(x.cls)?x.cls:"),
+    "county words never agree": ("agree.includes('county')&&/\\bCOUNTY\\b/", "false&&/\\bCOUNTY\\b/"),
+    "county words agree with DNR": ("agree.includes('county')&&/\\bCOUNTY\\b/", "true&&/\\bCOUNTY\\b/"),
+    "cfl soft drops its line under a closed area": ("[nm,cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',", "[nm,warnTxt(esc(cl||soft)),"),
     "a blank class is explicit": ("(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "x.cls!=null?x.cls:"),
 }
 
@@ -16365,9 +16368,11 @@ for(const ps of [[P(null,'035000000002'),P('cfl')],[P('cfl'),P(null,'03500000000
   const [l]=tap([CFH(),...ps.map(x=>hit('parcel',x))]);t('CFL stacked '+JSON.stringify(ps.map(x=>x.cls))+': hedged',CPRIV(l))}
 // 3. Placeholders, rail and private roads, as on the DNR card.
 for(const pid of ['035UNKNOWN','035NEEDS PID','035RAILROAD','035ROW PVT','035PRIVATE ISLAND','035PVT MARSH']){const [l]=tap([CFH(),PA(null,pid)]);t('CFL + '+pid+': hedged',CPRIV(l))}
-for(const [pid,k] of [['035DEEDED ROW','row'],['035WATER','water'],['035GAP','gap'],['999','gap'],['035PUBLIC LAND','phpub'],['035COUNTY','phpub']]){
+for(const [pid,k] of [['035DEEDED ROW','row'],['035WATER','water'],['035GAP','gap'],['999','gap'],['035PUBLIC LAND','phpub'],['035NWR','phpub']]){
   const [l]=tap([CFH(),PA(null,pid)]);t('CFL + '+pid+': soft '+k,CSOFT(l,k))}
-for(const pid of ['035STATE','035 DNR LAND']){const [l]=tap([CFH(),PA(null,pid)]);t('CFL + '+pid+': unchanged',CSAME(l))}
+for(const pid of ['035STATE','035 DNR LAND','035COUNTY','035 COUNTY FOREST']){const [l]=tap([CFH(),PA(null,pid)]);t('CFL + '+pid+': unchanged',CSAME(l))}
+{const [l]=tap([D(),PA(null,'035COUNTY FOREST')]);t('DNR + 035COUNTY FOREST: still phpub',SOFT(l,'phpub'))}
+{const [l]=tap([CFH(),PA('exempt','035COUNTY')]);t('CFL + 035COUNTY class exempt: hedged',CPRIV(l))}
 {const [l]=tap([CFH(),PA(null,'035GAP'),PA(null,'035000000003',[30,0])]);t('CFL + GAP, private 30 m off: near',CSOFT(l,'near'))}
 // 4. No parcel under the tap: private within 45 m, the tiles not loaded; far or public: unchanged.
 {const [l]=tap([CFH(),PA(null,undefined,[40,0])]);t('CFL, private 40 m east: near',CSOFT(l,'near'))}
@@ -16377,6 +16382,7 @@ for(const v of [false,undefined,'throw']){SRC=v;const [l]=tap([CFH()]);SRC=true;
 // 5. A closed area over county forest replaces the open line; it stays in the hedge.
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('cfl')]);t('closed area + CFL: no-hunting line, not open',l.includes(CZ_LINE.no)&&!OPEN.test(l)&&l.includes('<b>County forest</b>'))}
 {const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA(null)]);t('closed area + CFL hedge: no-hunting line kept',CPRIV(l)&&l.includes(CZ_LINE.no))}
+{const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),CFH(),PA('fed')]);t('closed area + CFL soft: both lines',l.includes(CZ_LINE.no)&&l.includes(esc(CFL_SOFT.fed))&&!OPEN.test(l))}
 // 6. Fails closed: a verdict with no county forest line is the private hedge; a name is escaped; DNR + CFL both judged.
 for(const k of ['county','priv','zz'])t('cflCard verdict '+k+': hedge, never open',!OPEN.test(cflCard(CF,'',k))&&cflCard(CF,'',k).includes(HEDGE));
 {const [l]=tap([CFH({name:'<b>x</b>'}),PA(null)]);t('CFL hedge escapes the name',l.includes('&lt;B&gt;X')&&!l.includes('<b>x</b>'))}

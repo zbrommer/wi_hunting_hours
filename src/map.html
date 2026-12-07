@@ -1241,18 +1241,19 @@ function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<di
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
 // PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data), so the
-// DNR card is judged against the tax parcels at the tap before it can read open. dnrVerdict(q, under, near, ok, mfl) per DNR
-// unit: under = the parcels under the tap (the panel's order), near = the parcels within NEAR_M of it (parcelEvidence, from
+// DNR card is judged against the tax parcels at the tap before it can read open. dnrVerdict(q, under, near, ok, mfl, agree)
+// per DNR unit (PL4d: and per county forest unit, agree = CFL_AGREE; DNR units use DNR_AGREE): under = the parcels under the tap (the panel's order), near = the parcels within NEAR_M of it (parcelEvidence, from
 // the loaded tiles, not the screen), ok = the overlay source is loaded, mfl = the "Likely open MFL land" card is shown.
 // phKind(pid) on top of pidKind (map_data's placeholder_id: county FIPS + letters only, or no FIPS code): 'tax' a real tax
-// parcel, a private road, a railroad, or a placeholder that may be one (UNKNOWN, NEEDS PID, UNIDENTIFIED, any unknown word);
+// parcel, a private road or any PVT / PRIVATE placeholder (tested before the gap words, PL4d: PRIVATE ISLAND is 'tax'), a
+// railroad, or a placeholder that may be one (UNKNOWN, NEEDS PID, UNIDENTIFIED, any unknown word);
 // 'pub' a placeholder named as public land (STATE, PUBLIC, NWR, DNR, COUNTY, FEDERAL, NATIONAL); 'row' / 'water'; 'gap' a
 // gap-like placeholder (GAP, ISLAND, MARSH, LEVEE) or a no-FIPS ID. Verdicts, in order:
 //  'load'  nothing under the tap and the source not loaded yet (never open);
 //  'priv'  any tax parcel under the tap isn't public (private, no class, MFL closed, exempt, tribal, unknown): "treat as
 //          private" ('mfl' when all of them are open MFL and the MFL card is shown: the MFL card has the rules);
-//  'county' / 'fed' / 'pub' / 'phpub'  only public parcels, none state or county forest (the classes that agree with DNR
-//          land; a 'pub' placeholder counts by its class, else STATE / DNR words as state, else 'phpub');
+//  'county' / 'fed' / 'pub' / 'phpub'  only public parcels, none in agree (state or county forest for DNR land; a 'pub'
+//          placeholder counts by its own class when it has one, else by its words: phCls);
 //  'row' / 'water'  only road / water placeholders under the tap; 'near'  no tax parcel under it but a non-public one
 //          within NEAR_M; 'gap'  only gap-like placeholders under it; false: the card as it was.
 // Easements and leases (TRANS_TYPE 2, 5, 7, 9) are the DNR's rights on land it doesn't own, so a parcel of any class under
@@ -1265,10 +1266,11 @@ function phKind(pid){const k=pidKind(pid);if(k==='nocode')return 'gap';if(k==='r
   return /^\d{3}\s*[A-Z][A-Z .&\/'\u2019-]*$/i.test(String(pid==null?'':pid).trim())&&/\bGAPS?\b|\bISLANDS?\b|\bMARSH(?:ES)?\b|\bLEVEES?\b/.test(phWords(pid))?'gap':'tax'}
 // The class a parcel under the tap counts as ('tax' and 'pub' kinds only). A 'pub' placeholder's own class wins when it has
 // one (PL4d: an explicit exempt / mfl-closed / tribal is never overridden by STATE or DNR words); only a blank class is read
-// from the words (STATE / DNR as state, else 'phpub').
-const phCls=x=>phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:/\bSTATE\b|\bDNR\b/.test(phWords(x.pid))?'state':'phpub';
+// from the words: STATE / DNR as state, COUNTY as county where county agrees (the county forest card), else 'phpub'.
+const phCls=(x,agree)=>phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:/\bSTATE\b|\bDNR\b/.test(phWords(x.pid))?'state'
+  :agree.includes('county')&&/\bCOUNTY\b/.test(phWords(x.pid))?'county':'phpub';
 function dnrVerdict(q,under,near,ok,mfl,agree=DNR_AGREE){const own=!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()),u=under||[],
-    tx=u.filter(x=>['tax','pub'].includes(phKind(x.pid))),ec=tx.map(phCls),np=tx.filter((x,i)=>!PUBLIC_LBL.includes(ec[i])&&ec[i]!=='phpub');
+    tx=u.filter(x=>['tax','pub'].includes(phKind(x.pid))),ec=tx.map(x=>phCls(x,agree)),np=tx.filter((x,i)=>!PUBLIC_LBL.includes(ec[i])&&ec[i]!=='phpub');
   if(!u.length&&!ok)return 'load';
   if(tx.length){if(!own)return false;if(np.length)return mfl&&np.every(x=>x.cls==='mfl-open')?'mfl':'priv';
     if(ec.some(c=>agree.includes(c)))return false;const c=new Set(ec);return c.size===1&&c.has('county')?'county':c.size===1&&c.has('fed')?'fed':c.has('phpub')?'phpub':'pub'}
@@ -1290,7 +1292,7 @@ function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const [k0,t0]=easeLine(q
 // PL4d: the county forest card, judged like the DNR card (dnrVerdict with CFL_AGREE: a county forest polygon agrees with
 // tax parcels of class cfl, county or state; CFL units have no TRANS_TYPE, so they count as owned). false: the card as it was
 // (a closed area under it replaces the open line, as on the DNR card); a CFL_SOFT key: a warning card with that line in place
-// of the open line; anything else ('priv', 'mfl', or a verdict with no line here): the private hedge, so it fails closed.
+// of the open line (and the closed-area line above it, if any); anything else ('priv', 'mfl', or a verdict with no line here): the private hedge, so it fails closed.
 const CFL_LINK='<a href="https://dnr.wisconsin.gov/topic/CountyForests" target="_blank" rel="noopener">County forests (DNR)</a>';
 const CFL_LEAD={priv:"The map's county forest layer shows county forest here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.",
   mfl:"The map's county forest layer shows county forest here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the county forest's."};
@@ -1303,7 +1305,7 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[nm,warnTxt(esc(cl||soft)),'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[nm,cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'','Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
   return card('County forest',[nm,'Open to hunting under county forest rules; some areas can be closed. '+CFL_LINK])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
