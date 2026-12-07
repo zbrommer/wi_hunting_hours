@@ -11872,10 +11872,11 @@ def check_ly3():
 
         # HIGH 1 / M4 + LY3b: the tile job's fill + range report, and check_fill's verdicts
         tp = LD.plan("test", cos, pin)
-        e_exp = LD.edge_expected(tp)
+        e_exp, seen_exp = LD.edge_expected(tp), LD.edge_seen_expected(tp)
 
         def rep(gap_tiles=(), oor=0, drop=None, src_tiles=(), fix=None):
-            zs = {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0, "edge": e_exp[z], "oor": 0}
+            zs = {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0, "edge": e_exp[z], "oor": 0,
+                           "edge_seen": seen_exp[z], "edge_step": 0.0}
                   for z, r in tp["rects"].items() if z != drop}
             zs["12"]["oor"] = oor
             zs["12"]["fill_gap"] = sum(g[2] for g in gap_tiles)
@@ -11913,8 +11914,9 @@ def check_ly3():
         def _del(k):
             return lambda body: body.pop(k)
         allp_ = LD.plan("all", cos, pin)
-        door = next((x, y) for x, y in LD.tiles_in(allp_["packs"]["029"]) if LD.near_lake(x, y))
+        door = LD.tiles_in(allp_["packs"]["029"])[len(LD.tiles_in(allp_["packs"]["029"])) // 2]   # a Door County tile
         inland_t = (x0, y0)
+        src3 = [(x0 + i, y0, 1500) for i in range(3)]   # 4,500 px over three tiles: each under 2,048, total over 4,096
         cases = {
             "ok": rep(),
             "src near cap": rep(src_tiles=[(x0, y0, LD.FILL_SRC_TILE_MAX_PX)]),
@@ -11927,6 +11929,15 @@ def check_ly3():
             "no edge key": rep(fix=lambda b: b["zooms"]["9"].pop("edge")),
             "edge short": rep(fix=_set(["zooms", "9", "edge"], e_exp[9] - 1)),
             "src inland": rep(src_tiles=[(inland_t[0], inland_t[1], LD.FILL_SRC_TILE_MAX_PX + 1)]),
+            "src total": rep(src_tiles=src3),
+            "src two ok": rep(src_tiles=src3[:2]),
+            "z11 gap": rep(fix=_set(["zooms", "11", "fill_gap"], 1)),
+            "z11 src ok": rep(src_tiles=[(x0, y0, 1000)], fix=_set(["zooms", "11", "fill_src"], 250)),
+            "z11 src over": rep(src_tiles=[(x0, y0, 1000)], fix=_set(["zooms", "11", "fill_src"], 251)),
+            "z5 src no z12": rep(fix=_set(["zooms", "5", "fill_src"], 1)),
+            "edge step": rep(fix=_set(["zooms", "10", "edge_step"], 0.25)),
+            "edge seen short": rep(fix=_set(["zooms", "10", "edge_seen"], seen_exp[10] - 1)),
+            "no edge_step": rep(fix=lambda b: b["zooms"]["9"].pop("edge_step")),
             "extra zoom": rep(fix=lambda b: b["zooms"].update({"4": dict(b["zooms"]["5"])})),
             "zero px entry": rep(fix=lambda b: b["src_tiles"].append([x0, y0, 0])),
             "dict list": rep(fix=_set(["gap_tiles"], {})),
@@ -11938,20 +11949,23 @@ def check_ly3():
                 got[k] = "ok"
             except LD.Fail:
                 got[k] = "fail"
-        rep_door = {"zooms": {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0,
-                                       "edge": LD.edge_expected(allp_)[z], "oor": 0} for z, r in allp_["rects"].items()},
+        rep_door = {"zooms": {z: {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0, "oor": 0,
+                                  "edge": LD.edge_expected(allp_)[z], "edge_seen": LD.edge_seen_expected(allp_)[z],
+                                  "edge_step": 0.0} for z, r in allp_["rects"].items()},
                     "gap_tiles": [], "src_tiles": [[door[0], door[1], 200000]]}
-        rep_door["zooms"]["12"]["fill_src"] = 200000
-        try:
-            LD.check_fill(rep_door | {"zooms": {int(z): v for z, v in rep_door["zooms"].items()}}, allp_)
+        rep_door["zooms"][12]["fill_src"] = 200000
+        try:   # a lake-shore tile 76% no-data: no shore exemption any more
+            LD.check_fill(rep_door, allp_)
             got["src lake"] = "ok"
         except LD.Fail:
             got["src lake"] = "fail"
-        want = {k: ("ok" if k in ("ok", "src near cap", "src lake") else "fail") for k in got}
-        check(got == want and not LD.near_lake(*inland_t),
+        want = {k: ("ok" if k in ("ok", "src near cap", "src two ok", "z11 src ok") else "fail") for k in got}
+        check(got == want and "county boxes: 3000 source no-data px" in LD.stats_line(LD.parse_stats(cases["src two ok"]), tp),
               "LY3b: check_fill stops on a wrong per-zoom tile count, a missing gap_tiles / src_tiles list or one that "
-              "doesn't add up to its z12 total, a wrong or missing edge count, an extra zoom, and an inland z12 tile "
-              f"with more than FILL_SRC_TILE_MAX_PX source no-data pixels (lake shore tiles may hold any): {got}")
+              "doesn't add up to its z12 total, a wrong or missing edge count, an extra zoom; a county-box z12 tile with "
+              "more than FILL_SRC_TILE_MAX_PX source no-data pixels or all of them over FILL_SRC_MAX_PX (lake shore "
+              "too); z5-11 lake fill beyond the edge, more no-data than z12 allows, a non-zero or partly measured edge "
+              f"step; stats_line logs the county-box total: {got}")
 
         # LY3b items 1 + 5: the tile job's split and edge extension (pure helpers _encode_rows uses)
         sp = []
@@ -11966,35 +11980,47 @@ def check_ly3():
         enc = src[src.index("def _encode_rows"):src.index("def tiles_main")]
         r12t = tp["rect12"]
         inner12 = LD.inner_px(12, tp["rects"][12], r12t)
-        inner11 = LD.inner_px(11, tp["rects"][11], r12t)
-        # a synthetic z11 raster: land at 350 m inside the z12 footprint, no-data outside (the averaged raster)
-        W, H = (tp["rects"][11][2] - tp["rects"][11][0] + 1) * 512, (tp["rects"][11][3] - tp["rects"][11][1] + 1) * 512
-        val = lambda c, r: 350.0 if inner11[0] <= c < inner11[2] and inner11[1] <= r < inner11[3] else None
+        # edge_segments covers the footprint's boundary exactly once over the real plans' tiles
+        seg_ok = True
+        for pl_ in (tp, allp_):
+            want_seen = LD.edge_seen_expected(pl_)
+            for z, r in pl_["rects"].items():
+                inn = LD.inner_px(z, r, pl_["rect12"])
+                n_seen = sum(sg[6] for x, y in LD.tiles_in(r)
+                             for sg in LD.edge_segments((x - r[0]) * 512, (y - r[1]) * 512, inn))
+                seg_ok &= n_seen == want_seen[z] and (want_seen[z] > 0) == (z < 12 and LD.edge_expected(pl_)[z] > 0)
+        # a synthetic raster (8 px tiles, 3 x 3): land inside the footprint, no-data outside; the tile job's edge copy
+        # (clamp_index) vs the old lake fill, measured the way the tile job measures it (edge_segments + edge_step)
+        nn, inn = 8, [6, 5, 18, 20]
+        raster = lambda r, c: 300.0 + r + 2 * c if inn[0] <= c < inn[2] and inn[1] <= r < inn[3] else None
         steps = {}
-        lake_v = LD.fill_for(11, tp["rects"][11][1])
-        r_mid, c_mid = (inner11[1] + inner11[3]) // 2, (inner11[0] + inner11[2]) // 2
         for mode in ("lake", "edge"):
-            lines = []
-            for line in ([(c, r_mid) for c in range(W)], [(c_mid, r) for r in range(H)]):   # middle row and column
-                px_ = []
-                for c, r in line:
-                    if mode == "edge":
-                        c = LD.clamp_index(c, 1, inner11[0], inner11[2])[0]
-                        r = LD.clamp_index(r, 1, inner11[1], inner11[3])[0]
-                    v = val(c, r)
-                    px_.append(lake_v if v is None else v)
-                lines.append(max(abs(a2 - b2) for a2, b2 in zip(px_, px_[1:])))
-            steps[mode] = max(lines)
+            worst, seen = 0.0, 0
+            for col in range(0, 24, nn):
+                for row in range(0, 24, nn):
+                    def out_px(r, c, col=col, row=row, mode=mode):
+                        if mode == "edge":
+                            rr = LD.clamp_index(row + r, 1, inn[1], inn[3])[0]
+                            cc = LD.clamp_index(col + c, 1, inn[0], inn[2])[0]
+                        else:
+                            rr, cc = row + r, col + c
+                        v = raster(rr, cc)
+                        return 176.0 if v is None else v
+                    w_, s_ = LD.edge_step(LD.edge_segments(col, row, inn, nn), out_px, lambda r, c: raster(r, c))
+                    worst, seen = max(worst, w_), seen + s_
+            steps[mode] = (worst, seen)
         check(sp == [(10, 30, 0), "err", (10, 2, 50), "err", "err"]
               and LD.clamp_index(-3, 6, 0, 2) == [0, 0, 0, 0, 1, 1] and LD.union_px(0, 0, [[0, 0, 6, 10], [4, 0, 8, 5]], 10) == 70
               and inner12 == [0, 0, (r12t[2] - r12t[0] + 1) * 512, (r12t[3] - r12t[1] + 1) * 512]
               and LD.local_box(0, 0, [5, 0, 20, 10], 10) == [5, 0, 10, 10] and LD.local_box(30, 0, [5, 0, 20, 10], 10) is None
-              and steps["lake"] > 150 and steps["edge"] == 0
+              and steps["lake"][0] > 100 and steps["edge"] == (0.0, 2 * (20 - 5) + 2 * (18 - 6)) and seg_ok
+              and "edge_step(segs" in enc and '"edge_seen"' in enc
               and "clamp_index(col" in enc and "split_fill(" in enc and '"src_tiles"' in enc
               and '"inner": inner_px(z' in src and LD.RECIPE.get("edge") == "nearest",
               "LY3b: the tile job splits fill into source no-data / no source / edge (z12 no source = pixels no piece "
               "covers; impossible counts raise), and z5-11 pixels outside the z12 rectangle repeat its nearest edge "
-              f"pixel: the step at the rectangle's edge is {steps['edge']} m, not {steps.get('lake')} m (lake level)")
+              f"pixel: measured over every boundary pixel, the step is {steps['edge']} (m, px), not {steps['lake']} "
+              f"(lake level); edge_segments sees the whole boundary once on the test and statewide plans: {seg_ok}")
 
         # LY3b item 3: GDAL ERROR lines fail at exit 0; Warning lines only log
         gr = []
@@ -12019,9 +12045,32 @@ def check_ly3():
                 va.append("ok")
             except LD.Fail:
                 va.append("fail")
-        check(va == ["fail", "fail", "ok"],
+        all_ids = {LD.tile_id(*k) for k in tiles}
+        for exp in (all_ids, all_ids - {min(all_ids)}, all_ids | {max(all_ids) + 1}):
+            try:
+                LD.verify_archive(td / "a.pmtiles", exp)
+                va.append("ok")
+            except LD.Fail:
+                va.append("fail")
+        _real_pd = LD._parse_dir
+
+        def _two_len(raw_):
+            ents = _real_pd(raw_)
+            if len(ents) < 2 or any(e[3] == 0 for e in ents):   # the root's leaf pointers stay as they are
+                return ents
+            return [ents[0], (ents[1][0], ents[0][1], ents[0][2] + 1, ents[1][3])] + ents[2:]
+        LD._parse_dir = _two_len
+        try:
+            LD.verify_archive(td / "a.pmtiles")
+            va.append("ok")
+        except LD.Fail as e:
+            va.append("two lengths" if "two lengths" in str(e) else "fail")
+        finally:
+            LD._parse_dir = _real_pd
+        check(va == ["fail", "fail", "ok", "ok", "fail", "fail", "two lengths"],
               "LY3b: verify_archive stops on a header whose contents count (nc) isn't the directories' distinct tiles, "
-              "or whose metadata runs into the leaf section (mo + ml > lo)")
+              "or whose metadata runs into the leaf section (mo + ml > lo); the addressed tile ids must be exactly the "
+              f"given set; one offset with two lengths is an error: {va}")
         check(LD.px_rect(LD.rect_merc((10, 20, 11, 21), 12), LD.rect_merc((10, 20, 13, 23), 12)) == [0, 0, 1024, 1024]
               and LD.vrt_sources('<VRTDataset><ComplexSource>a</ComplexSource><SimpleSource>b</SimpleSource>'
                                  '</VRTDataset>') == 2

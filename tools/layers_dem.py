@@ -146,12 +146,10 @@ LAND_POINTS = [(-85.96, 47.73), (-85.82, 47.36), (-87.58, 47.42), (-87.88, 47.46
 # Cells a maintainer has checked by hand (docs/layers.md, "Absent cells") before they may be pinned "absent": all
 # open lake on a basemap, and the USGS listing really empty. lake_only alone isn't enough (LAKES is hand-drawn).
 REVIEWED_ABSENT = frozenset()
-# Great Lakes water for the source no-data rule (check_fill): LAKES plus Green Bay, which 3DEP may leave as no-data too.
-GREEN_BAY = [(-88.05, 44.5), (-87.85, 44.55), (-87.55, 44.85), (-87.3, 45.1), (-87.0, 45.35), (-86.6, 45.6),
-             (-86.9, 45.75), (-87.3, 45.55), (-87.6, 45.2), (-87.85, 44.95), (-88.05, 44.7)]
-NEAR_LAKE_DEG = 0.1      # a z12 tile within this (~1 tile) of Great Lakes water may hold any source no-data fill
-                         # (the Dec 6 statewide build had none at z12: 3DEP covers the lakes near shore)
-FILL_SRC_TILE_MAX_PX = 2048   # elsewhere in the county boxes, at most this much source no-data fill per z12 tile
+# Source no-data (3DEP's own no-data) in the county boxes' z12 tiles: the Dec 6 statewide build had 0. Lake water near
+# shore has 3DEP values, so any fill there is a hole in a source (or a new USGS edition): fail closed, look, re-pin.
+FILL_SRC_TILE_MAX_PX = 2048   # per z12 tile
+FILL_SRC_MAX_PX = 4096        # all the county boxes' z12 tiles together
 
 
 def in_poly(lon, lat, poly):
@@ -168,16 +166,6 @@ def lake_only(cid, step=0.05):
     k = int(round(1 / step))
     pts = [(w + i * step, s + j * step) for i in range(k + 1) for j in range(k + 1)]
     return any(all(in_poly(x, y, poly) for x, y in pts) for poly in LAKES.values())
-
-
-def near_lake(x, y, z=12, deg=NEAR_LAKE_DEG, step=0.05):
-    """True if a tile's box grown by `deg` reaches Great Lakes water (LAKES or GREEN_BAY), sampled every `step`."""
-    w, s_, e, n = rect_lonlat((x, y, x, y), z)
-    w, s_, e, n = w - deg, s_ - deg, e + deg, n + deg
-    nx, ny = int(math.ceil((e - w) / step)), int(math.ceil((n - s_) / step))
-    polys = list(LAKES.values()) + [GREEN_BAY]
-    return any(in_poly(w + i * (e - w) / nx, s_ + j * (n - s_) / ny, poly)
-               for i in range(nx + 1) for j in range(ny + 1) for poly in polys)
 
 
 def cell_bbox(cid):
@@ -541,12 +529,21 @@ def parse_stats(stdout):
         raise Fail("the tile job's fill / range report is unreadable") from None
 
 
-def stats_line(s):
+def box_src(s, p):
+    """Source no-data pixels in the county boxes' z12 tiles (from the per-tile src_tiles list)."""
+    in_boxes = {(x, y) for pr in p["packs"].values() for x, y in tiles_in(pr)}
+    return sum(n for x, y, n in s.get("src_tiles", []) if (x, y) in in_boxes)
+
+
+def stats_line(s, p=None):
     z = s["zooms"]
     return ("fill (no-data pixels set to lake level): " + ", ".join(
         f"z{k} {v['fill_src']} source no-data + {v['fill_gap']} no source"
-        + (f" ({v['edge']} edge-extended)" if v.get("edge") else "") for k, v in sorted(z.items()))
-        + f"; out of {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: {sum(v['oor'] for v in z.values())} pixel(s)")
+        + (f" ({v['edge']} edge-extended, edge step {v.get('edge_step', 0):g} m over {v.get('edge_seen', 0)} px)"
+           if v.get("edge") else "") for k, v in sorted(z.items()))
+        + f"; out of {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: {sum(v['oor'] for v in z.values())} pixel(s)"
+        + (f"; county boxes: {box_src(s, p)} source no-data px (max {FILL_SRC_MAX_PX}, {FILL_SRC_TILE_MAX_PX} per tile)"
+           if p else ""))
 
 
 # ---------- pure: the tile job's pixel geometry (the --tiles job uses these; check.py tests them) ----------
@@ -611,6 +608,47 @@ def split_fill(nbad, bad_inside, col, row, covered, inner, n=TILE):
     return bad_inside, nbad - bad_inside, edge
 
 
+def edge_segments(col, row, inner, n=TILE):
+    """The footprint's boundary as seen from one tile: for every pixel of this tile that lies just outside the footprint
+    `inner` [c0, r0, c1, r1) and next to it, the pixel just inside. [(out_r, out_c, ref_r, ref_c, dr, dc, length)]: the
+    out pixels start at (out_r, out_c) in the tile, their inside neighbours at (ref_r, ref_c) in the raster, both
+    stepping (dr, dc). Every such raster pixel belongs to exactly one tile, so the tiles together see the whole
+    boundary once (edge_seen_expected)."""
+    c0, r0, c1, r1 = inner
+    segs = []
+    for oc, rc in ((c0 - 1, c0), (c1, c1 - 1)):          # columns just left / right of the footprint
+        a, b = max(r0, row), min(r1, row + n)
+        if col <= oc < col + n and a < b:
+            segs.append((a - row, oc - col, a, rc, 1, 0, b - a))
+    for orr, rr in ((r0 - 1, r0), (r1, r1 - 1)):          # rows just above / below
+        a, b = max(c0, col), min(c1, col + n)
+        if row <= orr < row + n and a < b:
+            segs.append((orr - row, a - col, rr, a, 0, 1, b - a))
+    return segs
+
+
+def edge_step(segs, out_px, ref_px):
+    """(largest |out - inside| in metres, pixels compared) over edge_segments: out_px(r, c) reads the finished tile (after
+    the edge copy and the lake fill), ref_px(r, c) the raster just inside the footprint (lake-filled the same way). The
+    edge copy makes every pair equal, so the step is exactly 0; lake level beyond the edge shows as a step."""
+    worst, seen = 0.0, 0
+    for orr, oc, rr, rc, dr, dc, ln in segs:
+        for k in range(ln):
+            worst = max(worst, abs(out_px(orr + k * dr, oc + k * dc) - ref_px(rr + k * dr, rc + k * dc)))
+            seen += 1
+    return worst, seen
+
+
+def edge_seen_expected(p):
+    """{z: boundary pixels the tile job must compare} = the footprint's sides that have raster beyond them (0 at z12)."""
+    out = {}
+    for z, r in p["rects"].items():
+        c0, r0, c1, r1 = inner_px(z, r, p["rect12"])
+        w, h = (r[2] - r[0] + 1) * TILE, (r[3] - r[1] + 1) * TILE
+        out[z] = ((r1 - r0) * ((c0 > 0) + (c1 < w))) + ((c1 - c0) * ((r0 > 0) + (r1 < h)))
+    return out
+
+
 def edge_expected(p):
     """{z: pixels outside the z12 footprint} for a plan: what the tile job must report as edge-extended."""
     r12 = p["rect12"]
@@ -623,25 +661,31 @@ def edge_expected(p):
 
 def check_fill(s, p):
     """Fail closed on what the tiles say. Every zoom reported with every tile and every count; the per-tile z12 lists
-    add up to the z12 totals; z5-11 edge-extended exactly the pixels outside the z12 rectangle; no elevation outside
-    ELEV_MIN..ELEV_MAX (never clipped quietly); in the county boxes' z12 tiles, lake-level fill where no source covers
-    the pixel is at most FILL_GAP_MAX_PX in all (every listed tile inside the z12 rectangle), and source no-data fill (3DEP lake water) is unbounded only near Great
-    Lakes water (near_lake), else at most FILL_SRC_TILE_MAX_PX per tile."""
+    add up to the z12 totals and sit in the z12 rectangle; no elevation outside ELEV_MIN..ELEV_MAX (never clipped
+    quietly). z12, in the county boxes: lake-level fill where no source covers the pixel at most FILL_GAP_MAX_PX in all;
+    3DEP's own no-data at most FILL_SRC_TILE_MAX_PX per tile and FILL_SRC_MAX_PX in all (baseline 0; no lake-shore
+    exemption). z5-11: edge-extended exactly the pixels outside the z12 rectangle, the measured step across its edge
+    exactly 0 over every boundary pixel, no lake fill beyond it (fill_gap 0), and no more no-data inside it than z12's
+    no-data allows (an averaged pixel is no-data only if all 4^(12-z) z12 pixels under it are)."""
     z = s.get("zooms")
-    keys = {"tiles", "fill_src", "fill_gap", "edge", "oor"}
+    keys = {"tiles", "fill_src", "fill_gap", "edge", "oor", "edge_seen"}
     if not isinstance(z, dict):
         raise Fail("the tile job's report has no zooms")
-    want_edge = edge_expected(p)
+    if set(z) != set(p["rects"]):
+        raise Fail("the tile job's report doesn't have exactly the plan's zooms")
+    want_edge, want_seen = edge_expected(p), edge_seen_expected(p)
     for k, r in p["rects"].items():
-        v = z.get(k)
-        if not isinstance(v, dict) or not keys <= set(v) or not all(isinstance(v[c], int) for c in keys):
+        v = z[k]
+        if (not isinstance(v, dict) or not keys <= set(v) or not all(isinstance(v[c], int) for c in keys)
+                or not isinstance(v.get("edge_step"), (int, float))):
             raise Fail(f"the tile job's report is missing z{k} or one of its counts")
         if v["tiles"] != len(tiles_in(r)):
             raise Fail(f"the tile job's report doesn't cover every z{k} tile ({v['tiles']} of {len(tiles_in(r))})")
         if v["edge"] != want_edge[k]:
             raise Fail(f"z{k}: {v['edge']} edge-extended pixel(s), not the {want_edge[k]} outside the z12 rectangle")
-    if set(z) != set(p["rects"]):
-        raise Fail("the tile job's report has a zoom the plan doesn't")
+        if v["edge_seen"] != want_seen[k] or v["edge_step"] != 0:
+            raise Fail(f"z{k}: the step across the z12 rectangle's edge is {v['edge_step']} m over {v['edge_seen']} "
+                       f"pixel(s) (must be 0 over {want_seen[k]}): the edge copy didn't happen")
     lists, r12 = {}, p["rect12"]
     for name, total in (("gap_tiles", "fill_gap"), ("src_tiles", "fill_src")):
         lst = s.get(name)
@@ -656,17 +700,27 @@ def check_fill(s, p):
     oor = sum(v["oor"] for v in z.values())
     if oor:
         raise Fail(f"{oor} pixel(s) outside {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: a broken or misread source (not clipped)")
+    for k in range(ZMIN, ZMAX):
+        if z[k]["fill_gap"]:
+            raise Fail(f"z{k}: {z[k]['fill_gap']} pixel(s) beyond the z12 rectangle set to lake level (the edge pixel "
+                       f"they copy is no-data)")
+        cap = z[ZMAX]["fill_src"] // 4 ** (ZMAX - k)
+        if z[k]["fill_src"] > cap:
+            raise Fail(f"z{k}: {z[k]['fill_src']} no-data pixel(s) inside the z12 rectangle, more than z12's no-data "
+                       f"allows ({cap})")
     in_boxes = {(x, y) for pr in p["packs"].values() for x, y in tiles_in(pr)}
     gap = sum(n for x, y, n in lists["gap_tiles"] if (x, y) in in_boxes)
     if gap > FILL_GAP_MAX_PX:
         raise Fail(f"{gap} pixel(s) in the county boxes have no source tile at all (filled at lake level); "
                    f"only 3DEP's own no-data (lake water) may be filled there")
-    inland = [(x, y, n) for x, y, n in lists["src_tiles"]
-              if (x, y) in in_boxes and n > FILL_SRC_TILE_MAX_PX and not near_lake(x, y)]
-    if inland:
-        raise Fail(f"{len(inland)} z12 tile(s) in the county boxes, away from the Great Lakes, have more than "
-                   f"{FILL_SRC_TILE_MAX_PX} source no-data pixel(s) each (most {max(n for _, _, n in inland)}): a hole "
-                   f"in a 3DEP source, not lake water")
+    big = [n for x, y, n in lists["src_tiles"] if (x, y) in in_boxes and n > FILL_SRC_TILE_MAX_PX]
+    if big:
+        raise Fail(f"{len(big)} z12 tile(s) in the county boxes have more than {FILL_SRC_TILE_MAX_PX} source no-data "
+                   f"pixel(s) each (most {max(big)}): a hole in a 3DEP source")
+    total = box_src(s, p)
+    if total > FILL_SRC_MAX_PX:
+        raise Fail(f"{total} source no-data pixel(s) in the county boxes (more than {FILL_SRC_MAX_PX}; the Dec 6 "
+                   f"statewide build had 0): a hole or a new edition in a 3DEP source")
 
 
 # ---------- the build (CI: host Python + docker GDAL) ----------
@@ -730,10 +784,12 @@ def download(t, dest, tries=4, opener=None, pause=time.sleep):
     raise Fail(f"source {t['id']}: download failed after {tries} tries ({last})")
 
 
-def verify_archive(path):
+def verify_archive(path, expected=None):
     """Our own check of a written archive (go-pmtiles verify can log "Invalid" and still exit 0): walks every directory
     and leaf, and every tile entry must lie inside the tile data section, ids must increase, the header's sections must
-    be in order (root, metadata, leaves, data) and its counts (tiles, entries, distinct contents) must match. Reads only the header and directories. Returns the number of addressed tiles."""
+    be in order (root, metadata, leaves, data) and its counts (tiles, entries, distinct contents) must match, and (given `expected`, a set of tile ids) the addressed tile ids must be exactly that set. Contents
+    are counted by (offset, length); one offset with two lengths is an error. Reads only the header and directories.
+    Returns the number of addressed tiles."""
     with open(path, "rb") as f:
         hdr = f.read(127)
         if len(hdr) < 127 or hdr[:7] != b"PMTiles" or hdr[7] != 3:
@@ -748,7 +804,7 @@ def verify_archive(path):
         leaves = f.read(ll)
     addressed = entries = 0
     last_id = -1
-    bad, contents = [], set()
+    bad, contents, ids = [], {}, set()
 
     def walk(raw, depth):
         nonlocal addressed, entries, last_id
@@ -764,13 +820,19 @@ def verify_archive(path):
             last_id = tid + run - 1
             addressed += run
             entries += 1
-            contents.add(off)
+            if contents.setdefault(off, ln) != ln:
+                bad.append(f"tile data at {off} addressed with two lengths ({contents[off]}, {ln})")
+            if expected is not None:
+                ids.update(range(tid, tid + run))
     walk(root, 0)
     if bad:
         raise Fail(f"{Path(path).name}: {len(bad)} bad directory entr(y/ies), first: {bad[0]}")
     if addressed != na or entries != ne or len(contents) != nc:
         raise Fail(f"{Path(path).name}: the header counts ({na} tiles, {ne} entries, {nc} contents) don't match the "
                    f"directories ({addressed}, {entries}, {len(contents)})")
+    if expected is not None and ids != set(expected):
+        raise Fail(f"{Path(path).name}: the archive addresses {len(ids - set(expected))} tile(s) it wasn't given and "
+                   f"misses {len(set(expected) - ids)}")
     return addressed
 
 
@@ -895,7 +957,7 @@ def build(area, out, env=os.environ, counties=None, now=None):
     if gone:
         raise Fail(f"{len(gone)} tile(s) of the rectangle weren't written (holes)")
     stats = parse_stats(tout)
-    log(stats_line(stats))
+    log(stats_line(stats, p))
     check_fill(stats, p)
     for z in range(ZMIN, ZMAX + 1):
         if z != ZMAX:
@@ -917,7 +979,7 @@ def build(area, out, env=os.environ, counties=None, now=None):
         h = write_pmtiles(tmp, {k: tile_path(tdir, *k) for k in keys}, meta, bounds)
         name = f"{set_name}/{stem}-{h[:12]}.pmtiles"
         tmp.rename(out / name)
-        if verify_archive(out / name) != len(keys):
+        if verify_archive(out / name, {tile_id(*k) for k in keys}) != len(keys):
             raise Fail(f"{name}: the archive doesn't address every tile it was given")
         pmtiles_cli_verify(pm, out / name)
         files.append((name, (out / name).stat().st_size, h))
@@ -953,7 +1015,8 @@ def _encode_rows(job):
     mem = gdal.GetDriverByName("MEM")
     webp = gdal.GetDriverByName("WEBP")
     first = None
-    st = {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0, "gap_tiles": [], "src_tiles": []}
+    st = {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0, "edge_step": 0.0, "edge_seen": 0,
+          "gap_tiles": [], "src_tiles": []}
     for x in range(rect[0], rect[2] + 1):
         tx0 = origin[0] + (x - rect[0]) * TILE * gt[1]
         ty0 = origin[1] - (y - rect[1]) * TILE * abs(gt[5])
@@ -984,6 +1047,20 @@ def _encode_rows(job):
         if covered is not None and src:
             st["src_tiles"].append([x, y, src])
         a[bad] = fill_for(z, y)
+        # measure the edge copy on the finished pixels: each pixel just outside the footprint against the raster pixel
+        # just inside it (read again here, lake-filled the same way); must be exactly 0 (check_fill)
+        segs, refs = edge_segments(col, row, inner), {}
+        for orr, oc, rr, rc, dr, dc, ln in segs:
+            ref = band.ReadAsArray(rc, rr, ln if dc else 1, ln if dr else 1).astype(np.float64).ravel()
+            rbad = ~np.isfinite(ref) | (ref <= -9999)
+            if nd is not None:
+                rbad |= ref == nd
+            ref[rbad] = fill_for(z, rect[1] + rr // TILE)
+            for k in range(ln):
+                refs[(rr + k * dr, rc + k * dc)] = float(ref[k])
+        step, seen = edge_step(segs, lambda r_, c_: float(a[r_, c_]), lambda r_, c_: refs[(r_, c_)])
+        st["edge_step"] = max(st["edge_step"], step)
+        st["edge_seen"] += seen
         v = np.clip(np.round(a / q) * q + 32768.0, 0, 65535.99)
         fl = np.floor(v)
         r = (fl // 256).astype(np.uint8)
@@ -1026,9 +1103,10 @@ def tiles_main(plan_path):
     zooms, gap_tiles, src_tiles = {}, [], []
     with multiprocessing.Pool(os.cpu_count() or 2) as pool:
         for z, st in pool.imap_unordered(_encode_rows, jobs):
-            agg = zooms.setdefault(str(z), {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0})
+            agg = zooms.setdefault(str(z), {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0,
+                                            "edge_seen": 0, "edge_step": 0.0})
             for k in agg:
-                agg[k] += st[k]
+                agg[k] = max(agg[k], st[k]) if k == "edge_step" else agg[k] + st[k]
             gap_tiles += st["gap_tiles"]
             src_tiles += st["src_tiles"]
     print(f"{sum(v['tiles'] for v in zooms.values())} Terrarium WebP tiles written over {len(zooms)} zooms")
