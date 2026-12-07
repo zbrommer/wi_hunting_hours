@@ -1,0 +1,27 @@
+# TEMPORARY (PL4g): runs map_data.trim_land against real GDAL / SpatiaLite once on the PR. Removed before review.
+name: tmp-pl4g-gdal
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gdal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: GDAL
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq gdal-bin >/dev/null
+          ogr2ogr --version
+      - name: trim_land against real GDAL
+        run: python3 tools/tmp/pl4g_gdal.py

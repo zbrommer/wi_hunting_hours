@@ -3744,6 +3744,306 @@ def clip(name, src, work, rings, others=()):
     return dst, len(feats), n_out
 
 
+# ---------- Land fill trimmed to the tax map (card PL4g) ----------
+# QA Dec 7 (Eau Claire West Central Region HQ at 44.7953,-91.5234, Rhinelander Station): a few DNR facility polygons are
+# digitized 30-45 m off the county parcel map (the DNR's own data), so the green fill and the tap highlight (hl-dnr draws
+# the same 'dnr' features) covered private parcels and roads. PL4a only changed the tap card's words. Now, after the county
+# clip, every owned DNR unit and every county forest unit loses the tax parcels the page's PL4a dnrVerdict calls non-public
+# (trim_parcel: phKind 'tax' and a class not in the page's PUBLIC_LBL: private, no class, MFL open or closed, exempt,
+# unknown words, railroads, private roads). Kept: public classes, road / water / public-word placeholders, gap-like and
+# no-FIPS IDs, and anything with no parcel at all (lakes, rivers, the state-edge pad). Easements and leases (TRANS_TYPE
+# 2, 5, 7, 9: the page's DNR_NOTOWN) sit on private land by design and are never trimmed. Large DNR properties fit the
+# parcels within a metre or two, so they lose only slivers along their edges. Removal-free: the class and the parcel ID's
+# kind decide, never a name or the removal list. Any failure keeps the layer (or the unit) as the DNR drew it, with a
+# counts-only warning; the county never fails over it.
+TRIM = ("dnr", "cfl")
+TRIM_NOTOWN = ("2", "5", "7", "9")              # the page's DNR_NOTOWN
+TRIM_PUBLIC = ("state", "county", "fed", "cfl")  # the page's PUBLIC_LBL
+TRIM_CELL = 0.02          # degrees: the unit-piece box index cell
+TRIM_UNIT_MAX = 60000     # candidate parcels per unit at most (more: that unit is left as drawn this build, counted)
+TRIM_MAX = 400000         # candidate parcel rows per layer at most (the units with the most go first, counted)
+TRIM_SECS = 600           # the GDAL run's time limit per layer; slower: the layer is left as drawn this build
+TRIM_MIN_M2 = 1.0         # a unit that loses less than this keeps its own shape (rounding only)
+TRIM_BIG = 0.25           # share of a unit's area: "lose more than 25%" (reported to the DNR by map-data)
+# Per-unit cap (PR 135 review): a unit that would lose more than this share of its area keeps its shape, counted as capped
+# (with the area it would lose), so a class problem (a county coding its forest parcels blank or exempt) shows in the log
+# instead of erasing the land. DNR 50%: the offset facilities lose ~30% (Eau Claire HQ: 71 of 239 QA grid points on
+# private / exempt parcels), so 25% would leave exactly them as drawn. County forest 25%.
+TRIM_CAP = {"dnr": 0.5, "cfl": 0.25}
+TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
+TRIM_STATS = ("units", "area", "trimmed", "big", "m2", "capped", "cap_m2", "skipped")
+_PID_PH = re.compile(r"\d{3}\s*([A-Z][A-Z .&/'’-]*)", re.I)   # the page's pidKind / phKind placeholder test
+_PID_RAIL = re.compile(r"\bRAIL|\bRR\b")
+_PID_ROW = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET")
+_PID_WATER = re.compile(r"WATER|HYDRO|LAKE|RIVER|\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b")
+_PID_PUB = re.compile(r"\bSTATE\b|\bPUBLIC\b|\bNWR\b|\bDNR\b|\bCOUNTY\b|\bFEDERAL\b|\bNATIONAL\b")
+_PID_GAP = re.compile(r"\bGAPS?\b|\bISLANDS?\b|\bMARSH(?:ES)?\b|\bLEVEES?\b")
+
+
+def pid_kind(pid):
+    """Pure: the page's pidKind ('nocode', 'rail', 'row', 'water', 'pub' or ''); check.py compares the two in Node."""
+    if no_fips(pid):
+        return "nocode"
+    m = _PID_PH.fullmatch(str(pid or "").strip())
+    if not m:
+        return ""
+    t = m.group(1).upper()
+    return ("" if PRIVATE_PID.search(t) else "rail" if _PID_RAIL.search(t) else "row" if _PID_ROW.search(t)
+            else "water" if _PID_WATER.search(t) else "pub" if _PID_PUB.search(t) else "")
+
+
+def ph_kind(pid):
+    """Pure: the page's phKind ('tax', 'pub', 'row', 'water' or 'gap')."""
+    k = pid_kind(pid)
+    if k == "nocode":
+        return "gap"
+    if k in ("row", "water", "pub"):
+        return k
+    if k == "rail":
+        return "tax"
+    s = str("" if pid is None else pid).strip()
+    words = re.sub(r"^\d{3}\s*", "", s).upper()
+    return "gap" if _PID_PH.fullmatch(s) and _PID_GAP.search(words) else "tax"
+
+
+def trim_parcel(pid, cls, layer="dnr"):
+    """Pure (PL4g): is this tax parcel cut out of the DNR / county forest fill? The parcels the page's dnrVerdict counts
+    as non-public ('np'): a tax-parcel kind with a class outside PUBLIC_LBL. A public-word placeholder ('pub') never is.
+    Exempt (X4) parcels only under DNR land (layer "dnr"), never under county forest: some counties code most of their
+    forest parcels exempt (Wood 1,714 X4 against 117 W4 / 136 X3; Ashland, Price, Oconto alike; PR 135 review), so a guard
+    until map-data's class check says otherwise."""
+    return ph_kind(pid) == "tax" and cls not in TRIM_PUBLIC and not (cls == "exempt" and layer == "cfl")
+
+
+def trim_unit(name, props):
+    """Pure (PL4g): is this land feature trimmed? County forest: always. DNR: unless an easement or lease (the page's
+    DNR_NOTOWN: String(tt).trim() in 2, 5, 7, 9; a missing tt counts as owned, as on the page)."""
+    if name == "cfl":
+        return True
+    if name != "dnr":
+        return False
+    tt = (props or {}).get("tt")
+    if isinstance(tt, float) and tt.is_integer():   # as JavaScript's String(2.0) == "2"
+        tt = int(tt)
+    return ("" if tt is None else str(tt)).strip() not in TRIM_NOTOWN
+
+
+def area_m2(polys):
+    """Pure: the area of polygon coordinate lists in square metres (each ring on its own mean latitude; holes off)."""
+    a = 0.0
+    for poly in polys:
+        for i, ring in enumerate(poly):
+            if len(ring) < 3:
+                continue
+            lat = sum(p[1] for p in ring) / len(ring)
+            s = abs(sum(ring[k][0] * ring[k + 1][1] - ring[k + 1][0] * ring[k][1] for k in range(len(ring) - 1))
+                    + ring[-1][0] * ring[0][1] - ring[0][0] * ring[-1][1]) / 2
+            s *= 111320 * math.cos(math.radians(lat)) * 110574
+            a += s if i == 0 else -s
+    return max(a, 0.0)
+
+
+def _box(polys):
+    xs = [p[0] for poly in polys for p in poly[0]]
+    ys = [p[1] for poly in polys for p in poly[0]]
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def trim_sql(table):
+    """Pure: the SQLite-dialect query that cuts each unit (u, row r = 0) by the union of its candidate parcels (r = 1).
+    Like clip_sql, the shape comes back as GeoJSON text (CLIP_PREC decimals) in a text column gj, never as a geometry:
+    TRIM_NONE when no candidate is left (the repair lost them), TRIM_EMPTY when the parcels cover the whole unit
+    (SpatiaLite returns NULL for an empty difference), TRIM_ERR when GEOS gave no answer (the unit keeps its shape)."""
+    return (f"SELECT l.u AS u, CASE WHEN m.mask IS NULL THEN '{TRIM_NONE}' ELSE "
+            f"COALESCE(AsGeoJSON(ST_Difference(l.geometry, m.mask), {CLIP_PREC}), "
+            f"CASE WHEN ST_Covers(m.mask, l.geometry) = 1 THEN '{TRIM_EMPTY}' ELSE '{TRIM_ERR}' END) END AS gj "
+            f'FROM "{table}" l LEFT JOIN (SELECT u, ST_Union(geometry) AS mask FROM "{table}" WHERE r = 1 GROUP BY u) m '
+            f"ON l.u = m.u WHERE l.r = 0")
+
+
+def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
+    """PL4g: cuts the non-public tax parcels (trim_parcel) out of one land layer's trimmed units (trim_unit), after the
+    county clip. Python picks each unit's candidate parcels by box (TRIM_CELL index of the unit's polygon boxes); GDAL sees
+    only a unit number u and a row kind r (0 the unit, 1 a parcel: geometry only, never a parcel ID or name): ogr2ogr
+    -makevalid, then trim_sql. A unit whose result is missing, not polygonal, bigger than before or TRIM_ERR keeps its
+    shape (skipped); one that would lose more than TRIM_CAP of its area (TRIM_EMPTY included) keeps its shape (capped);
+    one that loses under TRIM_MIN_M2 keeps its shape. Any other failure (GDAL, a time-out, an incomplete answer) keeps the
+    whole layer as drawn with a warning. Returns (file to tile, stats): TRIM_STATS counts (units considered, area = their
+    square metres, trimmed, big = trimmed and lost over TRIM_BIG, m2 = square metres cut, capped + cap_m2 = units over
+    the cap and what they would have lost, skipped = units left as drawn because of a limit or an error)."""
+    st = dict.fromkeys(TRIM_STATS, 0)
+    feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
+    units = [i for i, ft in enumerate(feats) if trim_unit(name, ft.get("properties")) and polygons(ft.get("geometry"))]
+    st["units"] = len(units)
+    if not units:
+        return src, st
+    st["area"] = round(sum(area_m2(polygons(feats[u]["geometry"])) for u in units))
+    grid = {}
+    for u in units:
+        for poly in polygons(feats[u]["geometry"]):
+            b = _box([poly])
+            if not b:
+                continue
+            for cx in range(math.floor(b[0] / TRIM_CELL), math.floor(b[2] / TRIM_CELL) + 1):
+                for cy in range(math.floor(b[1] / TRIM_CELL), math.floor(b[3] / TRIM_CELL) + 1):
+                    grid.setdefault((cx, cy), []).append((u, b))
+    hits, cnt = {}, {}   # parcel line number -> units its box meets; unit -> candidate count
+    with open(parcel, encoding="utf-8") as f:
+        for n, line in enumerate(f):
+            line = line.strip().lstrip("\x1e")
+            if not line:
+                continue
+            ft = json.loads(line)
+            p = ft.get("properties") or {}
+            if not trim_parcel(p.get("pid"), p.get("cls"), name):
+                continue
+            b = _box(polygons(ft.get("geometry")))
+            if not b:
+                continue
+            us = set()
+            for cx in range(math.floor(b[0] / TRIM_CELL), math.floor(b[2] / TRIM_CELL) + 1):
+                for cy in range(math.floor(b[1] / TRIM_CELL), math.floor(b[3] / TRIM_CELL) + 1):
+                    for u, ub in grid.get((cx, cy), ()):
+                        if b[0] <= ub[2] and ub[0] <= b[2] and b[1] <= ub[3] and ub[1] <= b[3]:
+                            us.add(u)
+            if us:
+                hits[n] = us
+                for u in us:
+                    cnt[u] = cnt.get(u, 0) + 1
+    over = {u for u, c in cnt.items() if c > TRIM_UNIT_MAX}   # per unit, then in total (the biggest units go first)
+    tot = sum(c for u, c in cnt.items() if u not in over)
+    for u in sorted((u for u in cnt if u not in over), key=lambda u: -cnt[u]):
+        if tot <= TRIM_MAX:
+            break
+        over.add(u)
+        tot -= cnt[u]
+    st["skipped"] = len(over)
+    send = sorted(u for u in cnt if u not in over)
+    if not send:
+        return src, st
+    tmp_in, tmp_out = work / f"trim-{name}-in.geojsonl", work / f"trim-{name}-out.geojsonl"
+    fixed = work / f"trim-{name}-valid.geojsonl"
+    keep = set(send)
+    try:
+        with open(tmp_in, "w", encoding="utf-8") as out:
+            for u in send:
+                out.write(json.dumps({"type": "Feature", "properties": {"u": u, "r": 0}, "geometry": feats[u]["geometry"]},
+                                     separators=(",", ":")) + "\n")
+            with open(parcel, encoding="utf-8") as f:
+                for n, line in enumerate(f):
+                    us = hits.get(n)
+                    if not us or not us & keep:
+                        continue
+                    g = json.loads(line.strip().lstrip("\x1e")).get("geometry")
+                    for u in sorted(us & keep):
+                        out.write(json.dumps({"type": "Feature", "properties": {"u": u, "r": 1}, "geometry": g},
+                                             separators=(",", ":")) + "\n")
+        del hits
+        # The repair (as make_valid, CF-DUP): GEOS refuses to cut OGC-invalid shapes, and tax parcels often are.
+        src_sql, sent = tmp_in, set(send)
+        try:
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-makevalid", "-lco", "COORDINATE_PRECISION=9", str(fixed), str(tmp_in)])
+            rows, lost, kept_u = [], 0, set()
+            for line in fixed.read_text(encoding="utf-8").splitlines():
+                line = line.strip().lstrip("\x1e")
+                if not line:
+                    continue
+                ft = json.loads(line)
+                pr = ft.get("properties") or {}
+                if not isinstance(pr.get("u"), int) or pr.get("r") not in (0, 1):
+                    raise Fail(f"trim {name}: unexpected feature in the repaired shapes")
+                polys = polygons(ft.get("geometry"))
+                if not polys:
+                    lost += 1
+                    continue
+                if pr["r"] == 0:
+                    kept_u.add(pr["u"])
+                rows.append(json.dumps({"type": "Feature", "properties": {"u": pr["u"], "r": pr["r"]},
+                                        "geometry": {"type": "MultiPolygon", "coordinates": polys}}, separators=(",", ":")))
+            if not rows:
+                raise Fail(f"trim {name}: no polygons left after the repair")
+            if lost:
+                print(f"::warning::map data: {lost} {name} trim shape(s) had no polygon after repair")
+            fixed.write_text("".join(x + "\n" for x in rows), encoding="utf-8")
+            src_sql, sent = fixed, kept_u
+        except Exception as e:
+            print(f"::warning::map data: couldn't repair the {name} trim shapes ({where(e)}); trimming them as they are")
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", trim_sql(src_sql.stem), str(tmp_out), str(src_sql)],
+            timeout=timeout)
+        got = {}
+        for line in tmp_out.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if line:
+                pr = json.loads(line).get("properties") or {}
+                u, gj = pr.get("u"), pr.get("gj")
+                if not isinstance(u, int) or u not in keep or u in got or not isinstance(gj, str):
+                    raise Fail(f"trim {name}: unexpected feature in the trimmed output")
+                got[u] = gj
+        # completeness: every unit whose shape went to GDAL comes back once (a unit lost in the repair is counted there)
+        if set(got) != sent:
+            raise Fail(f"trim {name}: GDAL didn't return every unit")
+    except Exception as e:
+        print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as the DNR "
+              "mapped it this build")
+        st.update(trimmed=0, big=0, m2=0, capped=0, cap_m2=0, skipped=st["units"])
+        return src, st
+    finally:
+        for t in (tmp_in, fixed, tmp_out):
+            t.unlink(missing_ok=True)
+    new = {}
+    for u in send:
+        gj = got.get(u)
+        if gj is None or gj == TRIM_NONE:   # lost in the repair (warned), or no parcel left to cut: as drawn
+            st["skipped"] += gj is None
+            continue
+        before = area_m2(polygons(feats[u]["geometry"]))
+        if gj == TRIM_EMPTY:
+            polys, after = [], 0.0
+        else:
+            try:
+                polys = polygons(json.loads(gj)) if gj != TRIM_ERR else []
+            except ValueError:
+                polys = []
+            if not polys:   # GEOS gave no shape: as drawn
+                st["skipped"] += 1
+                continue
+            after = area_m2(polys)
+        if after > before + TRIM_MIN_M2:   # a bigger shape than it was: GEOS went wrong, as drawn
+            st["skipped"] += 1
+            continue
+        if before - after < TRIM_MIN_M2:
+            continue
+        if before - after > TRIM_CAP[name] * before:   # the per-unit cap: likely a class problem, not a DNR offset
+            st["capped"] += 1
+            st["cap_m2"] += round(before - after)
+            continue
+        new[u] = polys
+        st["trimmed"] += 1
+        st["big"] += (before - after) > TRIM_BIG * before
+        st["m2"] += round(before - after)
+    if not new:
+        return src, st
+    dst = work / f"{name}-trimmed.geojson"
+    with open(dst, "w", encoding="utf-8") as f:
+        for i, ft in enumerate(feats):
+            if i in new:
+                polys = new[i]
+                ft = feature(name, ft.get("properties") or {}, {"type": "MultiPolygon", "coordinates": polys} if len(polys) > 1
+                             else {"type": "Polygon", "coordinates": polys[0]})
+            f.write(json.dumps(ft, separators=(",", ":")) + "\n")
+    return dst, st
+
+
+def trim_line(name, d):
+    """The log line of trim_land's counts (counts and shares only: no name, no ID)."""
+    pct = lambda m: f"{100 * m / d['area']:.1f}%" if d["area"] else "0%"
+    return (f"{'DNR land' if name == 'dnr' else 'county forest'} {d['trimmed']} of {d['units']} units trimmed off "
+            f"non-public tax parcels ({d['m2'] / 10000:.1f} ha, {pct(d['m2'])} of the area), {d['big']} lost over "
+            f"{round(TRIM_BIG * 100)}%; {d['capped']} units over the {round(TRIM_CAP[name] * 100)}% cap left as drawn "
+            f"(would lose {d['cap_m2'] / 10000:.1f} ha, {pct(d['m2'] + d['cap_m2'])} of the area in all); "
+            f"{d['skipped']} left as drawn (a limit or an error)")
+
+
 def tile_xy(z, lat, lon):
     import math
     return int((lon + 180) / 360 * 2 ** z), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * 2 ** z)
@@ -4546,6 +4846,20 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             if name in layers and layers[name].stat().st_size:
                 layers[name], n_in, n_out = clip(name, layers[name], work, rings, others)
                 print(f"county clip: {name} {n_in} features -> {n_out} inside {cfg['name']} County")
+    # PL4g: the owned DNR land and the county forest fill lose the parcels the tax map says aren't public (trim_land).
+    for name in TRIM:
+        if name in layers and layers[name].stat().st_size:
+            t0 = time.monotonic()
+            try:
+                layers[name], tst = trim_land(name, layers[name], work, parcel)
+            except Exception as e:   # never fails the county: the layer is drawn as the DNR mapped it
+                print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as "
+                      "the DNR mapped it this build")
+                tst = None
+            if tst is not None:
+                print(f"land trim: {trim_line(name, tst)} in {time.monotonic() - t0:.0f} s")
+                if multi:   # the assemble job prints the run's totals (print_lines)
+                    lines.append({"k": f"trim-{name}", **tst})
     if "mfl" in layers and layers["mfl"].stat().st_size:   # MFL1: one drawn open-lands point per tract
         layers["mfl"], n_pt, n_shown = mark_mfl(layers["mfl"], layers.get("mfla"), work)
         if n_pt is not None:
@@ -4837,7 +5151,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     return st
 
 
-LINE_KINDS = {"dry", "own-dry", "own"}
+LINE_KINDS = {"dry", "own-dry", "own"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
@@ -4851,11 +5165,16 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot, mv = {}, [0, 0]
+    tot, mv, trim = {}, [0, 0], {}
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
                 print(ln)
+                continue
+            if str(ln.get("k")).startswith("trim-"):   # PL4g: removal-free (tax-roll class only), so totalled whatever totals says
+                t = trim.setdefault(ln["k"][5:], dict.fromkeys(TRIM_STATS, 0))
+                for k in TRIM_STATS:
+                    t[k] += ln.get(k, 0)
                 continue
             if ln.get("k") == "own":   # PL3: removal-free (public shapes only), so warned whatever totals says
                 mv[0] += ln.get("gridcoarse", 0)
@@ -4882,6 +5201,12 @@ def print_lines(results, all_pass=False, totals=True):
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
+    for name in TRIM:
+        if name in trim:
+            print(f"land trim (totals): {trim_line(name, trim[name])}")
+            if trim[name]["skipped"]:
+                print(f"::warning::land trim: {trim[name]['skipped']} {name} units left as the DNR drew them this build "
+                      "(a limit or a GDAL error); their fill may cover private land until the next build")
     if mv[0] or mv[1]:
         print(f"::warning::public land label grid: {mv[0]} nodes moved on the coarse ring only and {mv[1]} not moved this "
               f"build (over PUB_GRID_MOVES); views there may miss a public label until the next build")
