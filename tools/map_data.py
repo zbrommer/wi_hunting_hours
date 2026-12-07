@@ -3771,18 +3771,25 @@ TRIM_BIG = {"dnr": 0.25, "cfl": 0.10}
 # so a class problem shows in the log instead of erasing land. DNR 50%: the offset facilities lose ~30% (Eau Claire HQ:
 # 71 of 239 QA grid points on private / exempt parcels), so 25% would leave exactly them as drawn. County forest 25%.
 TRIM_CAP = {"dnr": 0.5, "cfl": 0.25}
-# Layer guard, per county and layer: the whole layer stays as drawn (held, warned) when the trimmed loss is over this
-# share of the sent units' cov and over TRIM_LAYER_MIN_M2 (5 ha: a county whose only DNR unit is an offset facility
-# still trims), more than TRIM_LAYER_CAPPED units are capped, or no public-class parcel lies under any sent unit (a
-# county-wide class gap, e.g. a forest coded open MFL as in Adams). Map-data's class check (Dec 7): real county forests
-# are 0-3.3% non-agreeing.
+# Layer guard, per county and layer: the whole layer stays as drawn (held, warned) when the would-be loss (trimmed plus
+# capped, PL4k: by area, not a count of capped units; Burnett, Polk and Washburn were held by 6-9 capped lake islands and
+# boat landings) is over this share of the sent units' cov and over TRIM_LAYER_MIN_M2 (5 ha: a county whose only DNR
+# unit is an offset facility still trims), or no public-class parcel lies under any sent unit (a county-wide class gap,
+# e.g. a forest coded open MFL as in Adams). Map-data's class check (Dec 7): real county forests are 0-3.3% non-agreeing.
 TRIM_LAYER_SHARE = {"dnr": 0.25, "cfl": 0.10}
 TRIM_LAYER_MIN_M2 = 50000
-TRIM_LAYER_CAPPED = {"dnr": 5, "cfl": 1}
+# Layers held by county FIPS whatever the guard says (PL4k), logged "held (listed)", counts only. Dane: its tax roll leaves
+# state-owned DNR land with a blank AUXCLASS, so partial units (Lower Mud Lake, Upper Waubesa) would lose real public land
+# and the guard's no-public test can't see a partial gap. Revisit after V13 (June 2027) or a Dane LIO fix.
+TRIM_HOLD = {"dnr": {"025"}}
+# State trails (PL4k): rail corridors sit inside neighbouring tax parcels or as blank-class strips on many rolls, and
+# trimming cut 13 trails into dashes (27-53% lost). An owned DNR unit managed by Parks (ADMIN_CODE PR) whose name says
+# State Trail, SIATA or Ice Age Trail is left as drawn (counted in "trails"). Live names (Dec 7): every one is PR.
+TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b|\bSIATA\b|\bICE\s+AGE\s+TRAIL\b", re.I)
 TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
 TRIM_CUT, TRIM_KEEP, TRIM_PUB = 1, 2, 3   # trim_land's row kinds r (0 = the unit)
 TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "held_m2", "held_units",
-              "failed")
+              "failed", "trails", "listed", "listed_m2", "listed_units")
 _PID_PH = re.compile(r"\d{3}\s*([A-Z][A-Z .&/'’-]*)", re.I)   # the page's pidKind / phKind placeholder test
 _PID_RAIL = re.compile(r"\bRAIL|\bRR\b")
 _PID_ROW = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET")
@@ -3825,23 +3832,38 @@ def trim_parcel(pid, cls, layer="dnr"):
     ('pub') with a class of its own (not blank) outside PUBLIC_LBL; a blank-class 'pub' placeholder counts as public.
     Under county forest (layer "cfl") open MFL (W5 / W7) is kept too: map-data's class check (Dec 7) found real county
     forest parcels W4 / X3 almost everywhere, except Adams, whose stale roll codes ~80% of its forest as open MFL; blank,
-    exempt (X4, rare there) and closed MFL are cut."""
+    exempt (X4, rare there) and closed MFL are cut. Under owned DNR land (layer "dnr") exempt (X4) is kept (PL4k: Marathon
+    (Mead WA), Polk, Pepin, Wood, Manitowoc, Pierce and St. Croix code state land X4; the page's dnrVerdict gives it the
+    soft 'exempt' line, not the private hedge)."""
     k = ph_kind(pid)
     np = k == "tax" or (k == "pub" and cls is not None and str(cls).strip() != "")
-    return np and cls not in TRIM_PUBLIC and not (cls == "mfl-open" and layer == "cfl")
+    return (np and cls not in TRIM_PUBLIC and not (cls == "mfl-open" and layer == "cfl")
+            and not (cls == "exempt" and layer == "dnr"))
 
 
-def trim_unit(name, props):
-    """Pure (PL4g): is this land feature trimmed? County forest: always. DNR: unless an easement or lease (the page's
-    DNR_NOTOWN: String(tt).trim() in 2, 5, 7, 9; a missing tt counts as owned, as on the page)."""
-    if name == "cfl":
-        return True
-    if name != "dnr":
-        return False
+def dnr_owned(props):
+    """Pure: an owned DNR unit, not an easement or lease (the page's DNR_NOTOWN: String(tt).trim() in 2, 5, 7, 9; a
+    missing tt counts as owned, as on the page)."""
     tt = (props or {}).get("tt")
     if isinstance(tt, float) and tt.is_integer():   # as JavaScript's String(2.0) == "2"
         tt = int(tt)
     return ("" if tt is None else str(tt)).strip() not in TRIM_NOTOWN
+
+
+def trim_trail(props):
+    """Pure (PL4k): a DNR state trail: ADMIN_CODE PR (Parks) and a name with State Trail, SIATA or Ice Age Trail."""
+    p = props or {}
+    return str(p.get("adm") or "").strip().upper() == "PR" and bool(TRIM_TRAIL.search(str(p.get("name") or "")))
+
+
+def trim_unit(name, props):
+    """Pure (PL4g): is this land feature trimmed? County forest: always. DNR: an owned unit (dnr_owned) that isn't a
+    state trail (trim_trail, PL4k)."""
+    if name == "cfl":
+        return True
+    if name != "dnr":
+        return False
+    return dnr_owned(props) and not trim_trail(props)
 
 
 def m2_per_deg2(lat0):
@@ -3876,8 +3898,8 @@ def _box(polys):
 def trim_row(pid, cls, layer):
     """Pure (PL4g): a parcel's row kind in trim_land's GDAL input, or None (not sent): TRIM_CUT (r 1) cut out
     (trim_parcel); TRIM_PUB (r 3) a public class (PUBLIC_LBL); TRIM_KEEP (r 2) any other land parcel (open MFL under
-    county forest, a blank-class public-word placeholder). Road / water / gap-like / no-FIPS placeholders aren't land:
-    not sent, so they count in no area."""
+    county forest, exempt under DNR land, a blank-class public-word placeholder). Road / water / gap-like / no-FIPS
+    placeholders aren't land: not sent, so they count in no area."""
     if trim_parcel(pid, cls, layer):
         return TRIM_CUT
     if ph_kind(pid) not in ("tax", "pub"):
@@ -3913,7 +3935,7 @@ def _num(x):
     return v if math.isfinite(v) and v >= 0 else None
 
 
-def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
+def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
     """PL4g: cuts the non-public tax parcels (trim_parcel) out of one land layer's trimmed units (trim_unit), after the
     county clip. Python picks each unit's candidate land parcels by box (TRIM_CELL index of the unit's polygon boxes;
     trim_row: cut / public / other); GDAL sees only a unit number u and a row kind r (geometry only, never a parcel ID
@@ -3922,14 +3944,18 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
     parcels. Left as drawn: skipped (no or a bad answer, NONE although cut parcels went in (a failed union), a bigger
     shape, lost in the repair, over TRIM_UNIT_MAX / TRIM_MAX); capped (loss over TRIM_CAP of cov: a class problem, not a
     DNR offset; TRIM_EMPTY included). Under TRIM_MIN_M2: its own shape. Then the layer guard (per county): the whole
-    layer stays as drawn (held) when the trimmed loss passes TRIM_LAYER_SHARE of the sent units' cov (and
-    TRIM_LAYER_MIN_M2), more than TRIM_LAYER_CAPPED units were capped, or no public-class parcel lies under any sent
-    unit. Any other failure (GDAL, a time-out, an incomplete answer) keeps the whole layer as drawn (failed). Returns
-    (file to tile, stats): TRIM_STATS counts, m2 / cov / cap_m2 in square metres."""
+    layer stays as drawn (held) when the would-be loss (trimmed + capped) passes TRIM_LAYER_SHARE of the sent units' cov
+    (and TRIM_LAYER_MIN_M2), or no public-class parcel lies under any sent unit; a county (fips) in TRIM_HOLD[name] is
+    held the same way whatever the guard says (listed). State trails (trim_trail) are never sent (counted in trails). Any
+    other failure (GDAL, a time-out, an incomplete answer) keeps the whole layer as drawn (failed). Returns (file to tile,
+    stats): TRIM_STATS counts, m2 / cov / cap_m2 in square metres."""
     st = dict.fromkeys(TRIM_STATS, 0)
     feats = [json.loads(line) for line in src.read_text(encoding="utf-8").splitlines() if line.strip()]
     units = [i for i, ft in enumerate(feats) if trim_unit(name, ft.get("properties")) and polygons(ft.get("geometry"))]
     st["units"] = len(units)
+    if name == "dnr":
+        st["trails"] = sum(1 for ft in feats if dnr_owned(ft.get("properties")) and trim_trail(ft.get("properties"))
+                           and polygons(ft.get("geometry")))
     if not units:
         return src, st
     lat0 = {}
@@ -4052,7 +4078,8 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
     except Exception as e:
         print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as the DNR "
               "mapped it this build")
-        st.update(dict.fromkeys(TRIM_STATS, 0), units=st["units"], area=st["area"], skipped=st["units"], failed=1)
+        st.update(dict.fromkeys(TRIM_STATS, 0), units=st["units"], area=st["area"], skipped=st["units"], failed=1,
+                  trails=st["trails"])
         return src, st
     finally:
         for t in (tmp_in, fixed, tmp_out):
@@ -4069,8 +4096,6 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
             continue
         k, orig = m2_per_deg2(lat0[u]), polygons(feats[u]["geometry"])
         before, cov_m2 = area_m2(orig, lat0[u]), cov * k
-        st["cov"] += round(cov_m2)
-        pub_m2 += pub * k
         if gj == TRIM_EMPTY:
             polys, after = [], 0.0
         else:
@@ -4087,6 +4112,10 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
         if after > before + TRIM_MIN_M2:   # a bigger shape than it was: GEOS went wrong, as drawn
             st["skipped"] += 1
             continue
+        # PL4k: only units with an answer count in the guard's cover and public area (a skipped unit's cover would
+        # dilute the share, and its public parcels would hide a class gap in the others)
+        st["cov"] += round(cov_m2)
+        pub_m2 += pub * k
         if loss < TRIM_MIN_M2:
             continue
         if loss > TRIM_CAP[name] * cov_m2:   # the per-unit cap, on its parcel-covered part (water and gaps don't dilute it)
@@ -4097,8 +4126,13 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
         st["trimmed"] += 1
         st["big"] += loss > TRIM_BIG[name] * cov_m2
         st["m2"] += round(loss)
-    if new and (pub_m2 <= 0 or st["capped"] > TRIM_LAYER_CAPPED[name]
-                or (st["m2"] > TRIM_LAYER_SHARE[name] * st["cov"] and st["m2"] > TRIM_LAYER_MIN_M2)):
+    if new and fips is not None and fips in TRIM_HOLD.get(name, ()):
+        # listed (PL4k): this county's layer stays as drawn whatever the guard says; nothing counts as trimmed (the
+        # would-be numbers in listed_m2 / listed_units)
+        st.update(listed=1, listed_m2=st["m2"], listed_units=st["trimmed"], trimmed=0, m2=0, big=0)
+        return src, st
+    loss_all = st["m2"] + st["cap_m2"]   # PL4k: capped units count by the area they would lose, not by number
+    if new and (pub_m2 <= 0 or (loss_all > TRIM_LAYER_SHARE[name] * st["cov"] and loss_all > TRIM_LAYER_MIN_M2)):
         # the layer guard: likely a county-wide class problem; the whole layer stays as drawn, so nothing counts as trimmed
         # (the would-be numbers in held_m2 / held_units)
         st.update(held=1, held_m2=st["m2"], held_units=st["trimmed"], trimmed=0, m2=0, big=0)
@@ -4188,6 +4222,9 @@ def trim_line(name, d):
             f"cap left as drawn (would lose {d['cap_m2'] / 10000:.1f} ha, {pct(d['m2'] + d['cap_m2'])} in all); "
             f"{d['skipped']} skipped" + (f"; HELD: whole layer left as drawn (would have cut {d['held_m2'] / 10000:.1f} ha "
                                          f"in {d['held_units']} units)" if d["held"] else "")
+            + (f"; held (listed): {d['listed']} county layer(s) left as drawn (would have cut "
+               f"{d['listed_m2'] / 10000:.1f} ha in {d['listed_units']} units)" if d.get("listed") else "")
+            + (f"; {d['trails']} state trail units left whole" if d.get("trails") else "")
             + (f"; {d['failed']} not trimmed (an error)" if d["failed"] else ""))
 
 
@@ -5003,7 +5040,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 ok = trim_selftest(work)
                 if ok is not True:
                     raise Fail(f"the trim self-test didn't pass: {ok}")
-                layers[name], tst = trim_land(name, layers[name], work, parcel)
+                layers[name], tst = trim_land(name, layers[name], work, parcel, fips=fips)
             except Exception as e:   # never fails the county: the layer is drawn as the DNR mapped it
                 print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as "
                       "the DNR mapped it this build")

@@ -16671,7 +16671,7 @@ PL4A_MUTANTS = {
     "rail owner reads public": ("pk==='rail'?'Railroad (private)'", "pk==='rail'?'Public right-of-way (not a tax parcel)'"),
     "pub placeholder owner via ownerOf": ("if(pk&&!((pk==='nocode'||pk==='pub')&&pub))", "if(pk&&pk!=='pub'&&!(pk==='nocode'&&pub))"),
     "mfl lead without the MFL card": ("return mfl&&np.every(", "return np.every("),
-    "mfl reads as private": ("?'mfl':'priv';", "?'priv':'priv';"),
+    "mfl reads as private": ("?'mfl':agree===DNR_AGREE", "?'priv':agree===DNR_AGREE"),
     "county agrees": ("DNR_AGREE=['state','cfl']", "DNR_AGREE=['state','cfl','county']"),
     "federal agrees": ("DNR_AGREE=['state','cfl']", "DNR_AGREE=['state','cfl','fed']"),
     "row / water open": ("if(u.some(x=>phKind(x.pid)==='row'))return 'row';if(u.some(x=>phKind(x.pid)==='water'))return 'water';", ""),
@@ -16694,6 +16694,11 @@ PL4A_MUTANTS = {
     "landAt draws before the source loads": ("if(tok===landTok&&$('land')){if(ovLoaded())draw();else{", "if(tok===landTok&&$('land')){if(true)draw();else{"),
     "landAt never times out": ("tm=setTimeout(go,LOAD_WAIT)}}};", "tm=0}}};"),
     "landAt keeps listening": ("map.off('sourcedata',chk);clearTimeout(tm);draw()", "clearTimeout(tm);draw()"),
+    # PL4k: exempt (X4) under an owned DNR unit gets the soft 'exempt' line (the build keeps it under the DNR fill)
+    "exempt hedges": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt')?'exempt':'priv'", "'priv'"),
+    "exempt with private stacked is soft": ("np.every(x=>phCls(x,agree)==='exempt')", "np.some(x=>phCls(x,agree)==='exempt')"),
+    "exempt soft line missing": ("  exempt:'The county tax map lists", "  exemptX:'The county tax map lists"),
+    "exempt soft under county forest, not DNR": ("agree===DNR_AGREE&&np.every(", "agree===CFL_AGREE&&np.every("),
 }
 
 
@@ -16743,12 +16748,25 @@ for(const [c,k] of [['county','county'],['fed','fed']]){const [l]=tap([D(),PA(c)
 {const [l]=tap([D(),PA('county'),PA('fed','035000000002')]);t('DNR + county and fed: soft pub',SOFT(l,'pub'))}
 {const [l]=tap([D(),PA('county'),PA('state','035000000002')]);t('DNR + county and state: unchanged',SAME(l))}
 // 2. DNR + a non-public tax parcel: hedged, lead before the DNR name, never open; owner block as ownerHtml gives it.
-for(const c of [null,undefined,'','mfl-closed','exempt','private','weird','constructor','toString','STATE','tribal']){
+for(const c of [null,undefined,'','mfl-closed','private','weird','constructor','toString','STATE','tribal','EXEMPT',' exempt']){
   const [l,o]=tap([D(),PA(c)]),s=strip(l),k=JSON.stringify(c===undefined?'(missing)':c);
   t('DNR + class '+k+': hedged ('+s.slice(0,160)+')',PRIV(l)&&l.includes('class="lc stop"')
     &&s.indexOf(HEDGE)<s.indexOf(strip(LEAD))&&s.indexOf(strip(LEAD))<s.indexOf('Test HQ')&&s.includes('Wisconsin DNR')
     &&!s.includes('DNR land: Test HQ')&&!s.includes('Owned by the DNR')&&s.includes("Ask the owner's permission"));
   t('DNR + class '+k+': owner block is ownerHtml as before',o.startsWith(ownerHtml('035000000001',c===undefined?undefined:c,false)))}
+// PL4k: exempt (X4) under an owned DNR unit: several counties code state land X4 (Mead WA), and the build keeps it under
+// the DNR fill, so the card reads the soft 'exempt' line (never open, never the hedge); owner block as ownerHtml gives it.
+{const [l,o]=tap([D(),PA('exempt')]),s=strip(l);t('DNR + exempt: soft exempt ('+s.slice(0,160)+')',SOFT(l,'exempt')&&l.includes('class="lc stop"')
+  &&s.includes('Owned by the DNR')&&o.startsWith(ownerHtml('035000000001','exempt',false)))}
+{const [l]=tap([D(),PA('exempt'),PA('state','035000000002')]);t('DNR + exempt and state stacked: soft exempt',SOFT(l,'exempt'))}
+for(const ps of [[P('exempt'),P(null,'035000000002')],[P(null,'035000000002'),P('exempt')],[P('exempt'),P('mfl-closed','035000000002')]]){
+  const [l]=tap([D(),...ps.map(x=>hit('parcel',x))]);t('DNR + exempt with a non-public parcel stacked '+JSON.stringify(ps.map(x=>x.cls))+': hedged',PRIV(l))}
+{const [l]=tap([D(),PA('exempt'),PA('mfl-open','035000000002')]);t('DNR + exempt and mfl-open: hedged',PRIV(l))}
+{const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),D(),PA('exempt')]);t('closed area + exempt: no-hunting line, not open',l.includes(CZ_LINE.no)&&!OPEN.test(l)&&!l.includes(HEDGE))}
+for(const tt of [2,'5'])for(const c of ['exempt']){const q=Object.assign({},HQ,{ease:'2111',tt});const [l]=tap([D(q),PA(c)]);
+  t('tt '+tt+' over exempt: unchanged',l.includes(dnrCard(q,''))&&NOSOFT(l))}
+t('the exempt line never says open',!/open/i.test(DNR_SOFT.exempt)&&/tax-exempt/.test(DNR_SOFT.exempt));
+t('county forest over exempt: still priv',dnrVerdict({},[P('exempt')],[],true,false,CFL_AGREE)==='priv'&&dnrVerdict({tt:1},[P('exempt')],[],true,false)==='exempt');
 {const [l]=tap([D(),PA(null)]);t('with no closed-area or tribal card, the hedge is the first land card',strip(l).replace(/^ ?Land /,'').startsWith(HEDGE))}
 // e. Open MFL: the MFL lead only when the MFL card is shown (top parcel MFL-open); else the private lead.
 {const [l]=tap([D(),PA('mfl-open')]),s=strip(l);
@@ -16889,6 +16907,7 @@ PL4D_MUTANTS = {
     "county words agree with DNR": ("agree.includes('county')&&/\\bCOUNTY\\b/", "true&&/\\bCOUNTY\\b/"),
     "cfl soft drops its line under a closed area": ("[nm,cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',", "[nm,warnTxt(esc(cl||soft)),"),
     "a blank class is explicit": ("(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "x.cls!=null?x.cls:"),
+    "cfl exempt soft (PL4k)": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt')", "np.every(x=>phCls(x,agree)==='exempt')"),
 }
 
 
@@ -16947,7 +16966,11 @@ for(const pid of ['035PRIVATE ISLAND','035PVT MARSH','035 PRIVATE GAP','035PRIVA
   const [l]=tap([D(),PA(null,pid)]);t('DNR + '+pid+': hedged',PRIV(l))}
 for(const pid of ['035ISLAND','035MARSH'])t('phKind '+pid+' still gap',phKind(pid)==='gap');
 // (c) STATE / DNR words never override an explicit non-public class; a blank class still reads the words.
-for(const pid of ['035STATE','035 DNR LAND'])for(const c of ['exempt','mfl-closed','tribal','weird']){const [l]=tap([D(),PA(c,pid)]);t('DNR + '+pid+' class '+c+': hedged',PRIV(l))}
+for(const pid of ['035STATE','035 DNR LAND'])for(const c of ['mfl-closed','tribal','weird']){const [l]=tap([D(),PA(c,pid)]);t('DNR + '+pid+' class '+c+': hedged',PRIV(l))}
+// PL4k: an explicit exempt class on a STATE / DNR placeholder is exempt (soft under owned DNR land), never the words' state.
+for(const pid of ['035STATE','035 DNR LAND']){const [l]=tap([D(),PA('exempt',pid)]);t('DNR + '+pid+' class exempt: soft exempt',SOFT(l,'exempt'))}
+{const [l]=tap([CFH(),PA('exempt','035STATE')]);t('CFL + 035STATE class exempt: hedged',CPRIV(l))}
+t('dnrVerdict: county forest over exempt is priv (no exempt line for county forest)',dnrVerdict({},[P('exempt')],[],true,false,CFL_AGREE)==='priv'&&!('exempt' in CFL_SOFT));
 for(const c of [null,undefined,'','  ']){const [l]=tap([D(),PA(c,'035STATE')]);t('DNR + 035STATE class '+JSON.stringify(c===undefined?'(missing)':c)+': unchanged',SAME(l))}
 {const [l]=tap([D(),PA('state','035STATE')]);t('DNR + 035STATE class state: unchanged',SAME(l))}
 console.log(JSON.stringify(r));"""
@@ -16985,11 +17008,11 @@ timed(check_pl4d)
 PL4G_MUTANTS = (
     ("trim_parcel", "np = k == \"tax\" or (", "np = True or ("),
     ("trim_parcel", " or (k == \"pub\" and cls is not None and str(cls).strip() != \"\")", ""),
-    ("trim_parcel", "return np and cls not in TRIM_PUBLIC and", "return np and cls is None and"),
+    ("trim_parcel", "return (np and cls not in TRIM_PUBLIC and", "return (np and cls is None and"),
     ("trim_parcel", " and not (cls == \"mfl-open\" and layer == \"cfl\")", ""),
     ("trim_parcel", "(cls == \"mfl-open\" and layer == \"cfl\")", "(cls in (\"mfl-open\", \"exempt\") and layer == \"cfl\")"),
     ("trim_parcel", "cls not in TRIM_PUBLIC", "cls not in (\"state\",)"),
-    ("trim_unit", "not in TRIM_NOTOWN", "not in ()"),
+    ("dnr_owned", "not in TRIM_NOTOWN", "not in ()"),
     ("trim_unit", "if name == \"cfl\":\n        return True", "if name == \"cfl\":\n        return False"),
     ("trim_row", "return TRIM_PUB if cls in TRIM_PUBLIC else TRIM_KEEP", "return TRIM_KEEP"),
     ("trim_row", "if ph_kind(pid) not in (\"tax\", \"pub\"):\n        return None", "if False:\n        return None"),
@@ -17010,8 +17033,25 @@ PL4G_MUTANTS = (
     ("trim_land", "after = area_m2(polys, lat0[u]) if polys else 0.0", "after = area_m2(polys) if polys else 0.0"),
     ("trim_land", "if new and (pub_m2 <= 0 or ", "if new and ("),
     ("trim_land", "held_units=st[\"trimmed\"], trimmed=0, m2=0, big=0)", "held_units=st[\"trimmed\"])"),
-    ("trim_land", "or st[\"capped\"] > TRIM_LAYER_CAPPED[name]", "or False"),
-    ("trim_land", "(st[\"m2\"] > TRIM_LAYER_SHARE[name] * st[\"cov\"] and st[\"m2\"] > TRIM_LAYER_MIN_M2)", "False"),
+    ("trim_land", "(loss_all > TRIM_LAYER_SHARE[name] * st[\"cov\"] and loss_all > TRIM_LAYER_MIN_M2)", "False"),
+    # PL4k: the guard by area (trimmed + capped), its 5 ha floor, the listed hold, state trails, exempt under DNR land
+    ("trim_land", "loss_all = st[\"m2\"] + st[\"cap_m2\"]", "loss_all = st[\"m2\"]"),
+    ("trim_land", "        st[\"cov\"] += round(cov_m2)\n        pub_m2 += pub * k\n", ""),
+    ("trim_land", " and loss_all > TRIM_LAYER_MIN_M2)", ")"),
+    ("trim_land", "loss_all = st[\"m2\"] + st[\"cap_m2\"]", "loss_all = st[\"m2\"] + st[\"cap_m2\"] * (st[\"capped\"] > 5)"),
+    ("trim_land", "if new and fips is not None and fips in TRIM_HOLD.get(name, ()):", "if False:"),
+    ("trim_land", "fips in TRIM_HOLD.get(name, ())", "fips in TRIM_HOLD.get(\"dnr\", ())"),
+    ("trim_land", "listed_units=st[\"trimmed\"], trimmed=0, m2=0, big=0)", "listed_units=st[\"trimmed\"])"),
+    ("trim_land", "st[\"trails\"] = sum(", "st[\"trails\"] = 0 * sum("),
+    ("trim_land", "if dnr_owned(ft.get(\"properties\")) and trim_trail(", "if trim_trail("),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return dnr_owned(props)"),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return not trim_trail(props)"),
+    ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper() == \"PR\" and ", ""),
+    ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper()", "str(p.get(\"adm\") or \"\")"),
+    ("trim_parcel", "\n            and not (cls == \"exempt\" and layer == \"dnr\"))", ")"),
+    ("trim_parcel", "(cls == \"exempt\" and layer == \"dnr\")", "(cls == \"exempt\")"),
+    ("trim_line", "if d.get(\"listed\") else \"\")", "if False else \"\")"),
+    ("trim_line", "if d.get(\"trails\") else \"\")", "if False else \"\")"),
     ("ph_kind", "if k in (\"row\", \"water\", \"pub\"):", "if k in (\"row\", \"pub\"):"),
     ("ph_kind", "if PRIVATE_PID.search(words):", "if False:"),
     ("ph_kind", "if k == \"nocode\":\n        return \"gap\"", "if k == \"nocode\":\n        return \"tax\""),
@@ -17105,11 +17145,12 @@ def _pl4g_fake(mode=None, log=None, rows=None):
 _PL4G_DNR = [
     ("A", {"name": "A", "code": 1, "tt": 1}, (0, 0, 10, 10)),      # private x 0-2, state 2-6, water 6-10: 20 of 60 covered (33%)
     ("B", {"name": "B", "code": 2, "tt": 2}, (20, 0, 30, 10)),     # easement over private: untouched, never sent
-    ("C", {"name": "C", "code": 3, "tt": "1"}, (40, 0, 50, 10)),   # exempt strip x 40-41 (10%): trimmed under DNR
+    ("C", {"name": "C", "code": 3, "tt": "1"}, (40, 0, 50, 10)),   # exempt strip x 40-41: kept under DNR (PL4k), never sent
     ("D", {"name": "D", "code": 4, "tt": 1}, (60, 0, 70, 10)),     # private 60-68, nothing 68-70: 100% of covered: capped
     ("E", {"name": "E", "code": 5}, (80, 0, 90, 20)),              # no tt (owned): placeholders in row 0-10, state 10-20
     ("F", {"name": "F", "code": 6, "tt": 1}, (100, 0, 110, 10)),   # only state + county + fed + cfl parcels: never sent
     ("I", {"name": "I", "code": 7, "tt": 1}, (120, 0, 130, 10)),   # Eau Claire HQ-like: 30% on private, under the 50% cap
+    ("J", {"name": "J", "code": 8, "tt": 1}, (140, 0, 160, 30)),   # a big state unit, one private cell in a corner
 ]
 _PL4G_CFL = [
     ("G", {"name": "G County Forest"}, (0, 20, 25, 30)),           # exempt x 0-1, blank 1-2, county 2-25: 20 of 250 (8%)
@@ -17127,6 +17168,7 @@ _PL4G_PARCELS = [
     ("035000000007", "state", (100, 0, 102, 10)), ("035000000008", "county", (102, 0, 104, 10)),
     ("035000000009", "fed", (104, 0, 106, 10)), ("035000000010", "cfl", (106, 0, 108, 10)),
     ("035000000016", None, (120, 0, 123, 10)), ("035000000018", "state", (123, 0, 130, 10)),
+    ("035000000021", "state", (140, 0, 160, 29)), ("035000000022", "state", (140, 29, 159, 30)), ("035000000023", None, (159, 29, 160, 30)),
     ("035000000011", "exempt", (0, 20, 1, 30)), ("035000000012", None, (1, 20, 2, 30)), ("035000000019", "county", (2, 20, 25, 30)),
     ("035000000013", "mfl-closed", (30, 20, 31, 30)), ("035000000014", "mfl-open", (31, 20, 32, 30)),
     ("035000000020", "cfl", (32, 20, 50, 30)),
@@ -17138,13 +17180,14 @@ def _pl4g_ns():
     """A copy of map_data's namespace whose trim functions see it (so a fake run, a changed limit and a mutant apply)."""
     import types
     ns = dict(vars(map_data))
-    for g in ("trim_land", "trim_parcel", "trim_row", "ph_kind", "pid_kind", "trim_unit", "area_m2", "trim_sql", "trim_selftest"):
+    for g in ("trim_land", "trim_parcel", "trim_row", "ph_kind", "pid_kind", "trim_unit", "area_m2", "trim_sql", "trim_selftest",
+              "trim_trail", "dnr_owned", "trim_line", "trim_warn"):
         f0 = getattr(map_data, g)
         ns[g] = types.FunctionType(f0.__code__, ns, g, f0.__defaults__, f0.__closure__)
     return ns
 
 
-def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None):
+def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None, fips=None):
     """Runs ns's trim_land on a fixture ({layer: units}, parcels; default the one above); returns ({layer: {name: cells or
     None}}, {layer: stats}, printed text, GDAL run log, {layer: {unit index: row kinds GDAL saw}})."""
     units_by, parcels = fixture or ({"dnr": _PL4G_DNR, "cfl": _PL4G_CFL}, _PL4G_PARCELS)
@@ -17165,18 +17208,26 @@ def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None):
                 src = tmp / f"{name}-clipped.geojson"
                 src.write_text("".join(json.dumps(map_data.feature(name, pr, _pl4g_rect(*b))) + "\n" for _, pr, b in units),
                                encoding="utf-8")
-                f, st = ns["trim_land"](name, src, tmp, parcel)
+                f, st = ns["trim_land"](name, src, tmp, parcel, fips=fips)
                 got = {json.loads(x)["properties"]["name"]: _pl4g_cells(json.loads(x)["geometry"])
                        for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
                 shapes[name] = {k: got.get(pr["name"]) for k, pr, _ in units}
                 stats[name] = st
     finally:
         ns["run"] = saved
+        shutil.rmtree(tmp, ignore_errors=True)
     return shapes, stats, buf.getvalue(), log, seen
 
 
 def _pl4g_cases(ns):
-    """The PL4g cases against a map_data namespace; returns the failures (names only)."""
+    """The PL4g cases against a map_data namespace; returns the failures (names only). A crash anywhere is a failure."""
+    try:
+        return _pl4g_cases_run(ns)
+    except Exception as e:   # noqa: BLE001  (a crash is a failure of the cases, reported by name)
+        return [f"crashed: {type(e).__name__}"]
+
+
+def _pl4g_cases_run(ns):
     bad = []
     t = lambda c, ok: ok or bad.append(c)
     box = lambda i0, j0, i1, j1: {(i, j) for i in range(i0, i1) for j in range(j0, j1)}
@@ -17191,27 +17242,32 @@ def _pl4g_cases(ns):
     t("a state parcel under DNR land is kept", d.get("A") is not None and box(2, 0, 6, 10) <= d["A"])
     t("DNR land with no parcel (water) is kept", d.get("A") is not None and box(6, 0, 10, 10) <= d["A"])
     t("an easement (tt 2) over private land is untouched", d.get("B") == box(20, 0, 30, 10))
-    t("an exempt parcel under DNR land is trimmed", d.get("C") == box(41, 0, 50, 10))
+    t("an exempt parcel under DNR land is kept (PL4k: state land coded X4)", d.get("C") == box(40, 0, 50, 10))
     t("a unit over the per-unit cap is left as drawn", d.get("D") == box(60, 0, 70, 10))
-    t("rail, a public-word placeholder with an exempt class and a PRIVATE ISLAND trimmed; road / water / gap / no-FIPS / "
-      "blank public-word placeholders kept (no tt: owned)",
-      d.get("E") == box(81, 0, 86, 10) | box(87, 0, 88, 10) | box(89, 0, 90, 10) | box(80, 10, 90, 20))
+    t("rail and a PRIVATE ISLAND trimmed; road / water / gap / no-FIPS / blank public-word placeholders and a public-word "
+      "placeholder with an exempt class kept (no tt: owned)",
+      d.get("E") == box(81, 0, 88, 10) | box(89, 0, 90, 10) | box(80, 10, 90, 20))
     t("only public classes under a unit: unchanged", d.get("F") == box(100, 0, 110, 10))
     t("a facility 30% on private land (Eau Claire HQ) is trimmed", d.get("I") == box(123, 0, 130, 10))
+    t("a big state unit loses its one private cell", d.get("J") == box(140, 0, 160, 30) - {(159, 29)})
+    tp = ns["trim_parcel"]
+    t("a public-word placeholder with a non-public class of its own is cut; blank, it is kept (PL4d phCls)",
+      tp("035NWR", "mfl-closed", "dnr") and tp("035STATE", "private", "cfl") and tp("035 DNR LAND", "exempt", "cfl")
+      and not tp("035STATE", None, "dnr") and not tp("035NWR", " ", "cfl") and not tp("035STATE", "exempt", "dnr"))
     t("county forest: exempt and blank-class parcels trimmed", c.get("G") == box(2, 20, 25, 30))
     t("county forest: closed MFL trimmed, open MFL kept", c.get("H") == box(31, 20, 50, 30))
     # What GDAL saw: per unit its cut (1), other land (2) and public (3) parcels; never the far parcel, road, water or gap.
     sd = {u: sorted(r) for u, r in (seen.get("dnr") or {}).items()}
-    t(f"DNR rows sent per unit {sd}", sd == {0: [0, 1, 3], 2: [0, 1, 3], 3: [0, 1], 4: [0, 1, 1, 1, 2, 2, 3], 6: [0, 1, 3]})
+    t(f"DNR rows sent per unit {sd}", sd == {0: [0, 1, 3], 3: [0, 1], 4: [0, 1, 1, 2, 2, 2, 3], 6: [0, 1, 3], 7: [0, 1, 3, 3]})
     sc = {u: sorted(r) for u, r in (seen.get("cfl") or {}).items()}
     t(f"county forest rows sent per unit {sc}", sc == {0: [0, 1, 1, 3], 1: [0, 1, 2, 3]})
     ds, cs = st.get("dnr") or {}, st.get("cfl") or {}
-    t("DNR counts: 6 owned units, 4 trimmed, 1 capped, none skipped or held",
-      (ds.get("units"), ds.get("trimmed"), ds.get("capped"), ds.get("skipped"), ds.get("held"), ds.get("failed"))
-      == (6, 4, 1, 0, 0, 0))
-    t("DNR counts: 2 units lost over 25% of their covered area (A 33%, I 30%; E 20%, C 10%)", ds.get("big") == 2)
-    t("DNR areas: trimmed 90 cells, capped 80, covered 490, units 700",
-      near(ds.get("m2"), 90) and near(ds.get("cap_m2"), 80) and near(ds.get("cov"), 490) and near(ds.get("area"), 700))
+    t("DNR counts: 7 owned units, 4 trimmed, 1 capped, none skipped, held, listed or trails",
+      (ds.get("units"), ds.get("trimmed"), ds.get("capped"), ds.get("skipped"), ds.get("held"), ds.get("failed"),
+       ds.get("listed"), ds.get("trails")) == (7, 4, 1, 0, 0, 0, 0, 0))
+    t("DNR counts: 2 units lost over 25% of their covered area (A 33%, I 30%; E 13%, J 0.2%)", ds.get("big") == 2)
+    t("DNR areas: trimmed 71 cells, capped 80, covered 990, units 1300",
+      near(ds.get("m2"), 71) and near(ds.get("cap_m2"), 80) and near(ds.get("cov"), 990) and near(ds.get("area"), 1300))
     t("county forest counts", (cs.get("units"), cs.get("trimmed"), cs.get("big"), cs.get("held")) == (2, 2, 0, 0)
       and near(cs.get("cov"), 450) and near(cs.get("m2"), 30))
     t("the log names no parcel ID", "0350000000" not in out and "RAILROAD" not in out)
@@ -17220,7 +17276,7 @@ def _pl4g_cases(ns):
     for mode in ("fail", "drop"):
         sh2, st2, out2, _, _ = _pl4g_run(ns, mode, ("dnr",))
         t(f"GDAL {mode}: layer as drawn", (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
-          and (st2.get("dnr") or {}).get("skipped") == 6 and (st2.get("dnr") or {}).get("failed") == 1 and "::warning::" in out2)
+          and (st2.get("dnr") or {}).get("skipped") == 7 and (st2.get("dnr") or {}).get("failed") == 1 and "::warning::" in out2)
     sh2, st2, _, _, _ = _pl4g_run(ns, "obj", ("dnr",))
     t("shapes GDAL hands back as JSON objects are read", (sh2.get("dnr") or {}).get("A") == box(2, 0, 10, 10)
       and (st2.get("dnr") or {}).get("trimmed") == 4)
@@ -17229,20 +17285,23 @@ def _pl4g_cases(ns):
         sh2, st2, out2, _, _ = _pl4g_run(ns, mode, ("dnr",))
         x = st2.get("dnr") or {}
         t(f"a unit stays as drawn, counted, when {why}", (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
-          and x.get("skipped") == 1 and x.get("trimmed") == 3 and (sh2.get("dnr") or {}).get("C") == box(41, 0, 50, 10))
+          and x.get("skipped") == 1 and x.get("trimmed") == 3 and (sh2.get("dnr") or {}).get("I") == box(123, 0, 130, 10))
+        if mode in ("err", "grow"):   # PL4k: a skipped unit's cover doesn't count in the guard's share (A's 60 cells)
+            t(f"a skipped unit ({why}) adds no cover", near(x.get("cov"), 930))
     sh2, st2, out2, _, _ = _pl4g_run(ns, "badvalid", ("dnr",))
     t("a failed repair still trims (shapes as they are), with a warning", (sh2.get("dnr") or {}).get("A") == box(2, 0, 10, 10)
       and "::warning::" in out2)
-    # Limits: per unit, then per layer (the units with the most rows go first: E 6, then A and C with 2).
-    for k, v, want in (("TRIM_UNIT_MAX", 0, 5), ("TRIM_MAX", 3, 3)):
+    # Limits: per unit, then per layer (the units with the most rows go first: E 6, J 3, then A and I with 2).
+    for k, v, want, drawn in (("TRIM_UNIT_MAX", 0, 5, ("A", "I", "E", "J")), ("TRIM_MAX", 8, 1, ("E",))):
         old, ns[k] = ns[k], v
         try:
             sh2, st2, _, _, _ = _pl4g_run(ns, None, ("dnr",))
         finally:
             ns[k] = old
-        x = st2.get("dnr") or {}
-        t(f"{k} {v}: {want} units skipped, left as drawn", x.get("skipped") == want and (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
-          and ((sh2.get("dnr") or {}).get("I") == box(123, 0, 130, 10)) == (k == "TRIM_MAX"))
+        x, dd = st2.get("dnr") or {}, sh2.get("dnr") or {}
+        orig = {n: box(*b) for n, _, b in _PL4G_DNR}
+        t(f"{k} {v}: {want} units skipped, left as drawn", x.get("skipped") == want and all(dd.get(n) == orig[n] for n in drawn)
+          and (dd.get("I") == box(123, 0, 130, 10)) == (k == "TRIM_MAX") and not x.get("held"))
     # One scale latitude per unit: a notch on the south edge adds vertices there; the unit lost area, so it's trimmed.
     nf = ({"dnr": [("N", {"name": "N", "tt": 1}, (0, 0, 30, 20))]},
           [("035000000030", "state", (0, 0, 30, 20)), ("035000000031", None, (10, 0, 11, 1))])
@@ -17251,11 +17310,11 @@ def _pl4g_cases(ns):
     t("a south-edge notch reads as a loss (one scale latitude), not a bigger shape", x.get("trimmed") == 1 and x.get("skipped") == 0
       and abs((x.get("m2") or 0) - 0.06 * cell) < 0.003 * cell)   # the notch: 0.3 x 0.2 cells
     # The cap measures the parcel-covered part: a water-heavy unit over blank-class land is capped, not cut.
-    wf = ({"dnr": [("W", {"name": "W", "tt": 1}, (0, 0, 10, 10)), ("V", {"name": "V", "tt": 1}, (20, 0, 30, 10))]},
-          [("035000000040", None, (0, 0, 3, 10)), ("035000000041", "state", (20, 0, 29, 10)), ("035000000042", None, (29, 0, 30, 10))])
+    wf = ({"dnr": [("W", {"name": "W", "tt": 1}, (0, 0, 10, 10)), ("V", {"name": "V", "tt": 1}, (20, 0, 50, 10))]},
+          [("035000000040", None, (0, 0, 3, 10)), ("035000000041", "state", (20, 0, 49, 10)), ("035000000042", None, (49, 0, 50, 10))])
     sh2, st2, _, _, _ = _pl4g_run(ns, None, ("dnr",), wf)
     t("a water-heavy unit whose land is all blank-class is capped (as drawn)", (sh2.get("dnr") or {}).get("W") == box(0, 0, 10, 10)
-      and (st2.get("dnr") or {}).get("capped") == 1 and (sh2.get("dnr") or {}).get("V") == box(20, 0, 29, 10))
+      and (st2.get("dnr") or {}).get("capped") == 1 and (sh2.get("dnr") or {}).get("V") == box(20, 0, 49, 10))
     # The layer guard: a partial class gap over the county share, no public parcel under any unit, too many capped units.
     for label, fx, layer in (
             ("a county forest with a 15% blank-class gap (under the unit cap, over the layer share)",
@@ -17264,20 +17323,75 @@ def _pl4g_cases(ns):
             ("a county forest over open MFL and one blank parcel, no public parcel under it (Adams)",
              ({"cfl": [("M", {"name": "M County Forest"}, (0, 0, 20, 10))]},
               [("035000000060", "mfl-open", (0, 0, 19, 10)), ("035000000061", None, (19, 0, 20, 10))]), "cfl"),
-            ("six DNR units capped in one county",
-             ({"dnr": [(f"P{i}", {"name": f"P{i}", "tt": 1}, (10 * i, 0, 10 * i + 2, 10)) for i in range(6)]
-               + [("Q", {"name": "Q", "tt": 1}, (100, 0, 110, 10))]},
-              [(f"03500000007{i}", None, (10 * i, 0, 10 * i + 2, 10)) for i in range(6)]
-              + [("035000000080", "state", (100, 0, 109, 10)), ("035000000081", None, (109, 0, 110, 10))]), "dnr")):
+            ("a capped DNR unit whose would-be loss (with the trimmed one) is over 25% of the covered area (PL4k: by area)",
+             ({"dnr": [("P", {"name": "P", "tt": 1}, (0, 0, 10, 10)), ("Q", {"name": "Q", "tt": 1}, (100, 0, 110, 10))]},
+              [("035000000070", None, (0, 0, 10, 10)),
+               ("035000000080", "state", (100, 0, 109, 10)), ("035000000081", None, (109, 0, 110, 10))]), "dnr")):
         sh2, st2, out2, _, _ = _pl4g_run(ns, None, (layer,), fx)
         whole = {k: v for k, v in (sh2.get(layer) or {}).items()}
         drawn = {k: box(*b) for k, _, b in fx[0][layer]}
         x = st2.get(layer) or {}
         t(f"layer held as drawn, warned: {label}", whole == drawn and x.get("held") == 1
-          and "HELD: whole layer left as drawn (would have cut" in map_data.trim_line(layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x})
-          and "1 layer(s) held as drawn" in map_data.trim_warn(layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
+          and "HELD: whole layer left as drawn (would have cut" in ns["trim_line"](layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x})
+          and "1 layer(s) held as drawn" in ns["trim_warn"](layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
         t(f"a held layer counts nothing as trimmed, would-be numbers kept: {label}",
           (x.get("trimmed"), x.get("m2"), x.get("big")) == (0, 0, 0) and x.get("held_units", 0) >= 1 and x.get("held_m2", 0) > 0)
+    # PL4k: not held. Burnett: eight capped one-cell lake islands, a big state unit trims (a count of capped units held it);
+    # a county whose only DNR unit is a small offset facility (33% lost, under the 5 ha floor) still trims.
+    for label, fx, keep in (
+            ("eight tiny capped units and a big trimmed one (Burnett)",
+             ({"dnr": [(f"P{i}", {"name": f"P{i}", "tt": 1}, (10 * i, 0, 10 * i + 1, 1)) for i in range(8)]
+               + [("Q", {"name": "Q", "tt": 1}, (100, 0, 130, 30))]},
+              [(f"03500000007{i}", None, (10 * i, 0, 10 * i + 1, 1)) for i in range(8)]
+              + [("035000000080", "state", (100, 0, 130, 29)), ("035000000082", "state", (100, 29, 129, 30)),
+                 ("035000000081", None, (129, 29, 130, 30))]),
+             ("Q", box(100, 0, 130, 30) - {(129, 29)}, 8)),
+            ("one small offset facility, 33% lost, under 5 ha",
+             ({"dnr": [("S", {"name": "S", "tt": 1}, (0, 0, 3, 1))]},
+              [("035000000090", None, (0, 0, 1, 1)), ("035000000091", "state", (1, 0, 3, 1))]),
+             ("S", box(1, 0, 3, 1), 0))):
+        sh2, st2, _, _, _ = _pl4g_run(ns, None, ("dnr",), fx)
+        x = st2.get("dnr") or {}
+        t(f"layer trimmed, not held: {label}", (sh2.get("dnr") or {}).get(keep[0]) == keep[1] and not x.get("held")
+          and x.get("trimmed") == 1 and x.get("capped") == keep[2])
+    # PL4k: a listed county (TRIM_HOLD: Dane's DNR land) stays as drawn whatever the guard says, logged "held (listed)"
+    # with the would-be numbers; another county, or Dane's county forest, trims.
+    dx = ({"dnr": [("A", {"name": "A", "tt": 1}, (0, 0, 10, 10)), ("J", {"name": "J", "tt": 1}, (140, 0, 160, 30))],
+           "cfl": [("G", {"name": "G County Forest"}, (0, 20, 25, 30))]}, _PL4G_PARCELS)
+    sh2, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr", "cfl"), dx, fips="025")
+    x, xc = st2.get("dnr") or {}, st2.get("cfl") or {}
+    line = ns["trim_line"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x})
+    t("Dane (025): DNR land held (listed) as drawn", (sh2.get("dnr") or {}).get("A") == box(0, 0, 10, 10)
+      and (sh2.get("dnr") or {}).get("J") == box(140, 0, 160, 30) and x.get("listed") == 1 and not x.get("held")
+      and (x.get("trimmed"), x.get("m2"), x.get("big")) == (0, 0, 0) and x.get("listed_units") == 2 and x.get("listed_m2", 0) > 0)
+    t(f"Dane: the line says held (listed), counts only ({line[-140:]})", "held (listed): 1 county layer(s) left as drawn (would have cut" in line
+      and "HELD:" not in line and "1 layer(s) held as drawn" not in ns["trim_warn"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
+    t("Dane: county forest still trims", (sh2.get("cfl") or {}).get("G") == box(2, 20, 25, 30) and xc.get("trimmed") == 1 and not xc.get("listed"))
+    sh2, st2, _, _, _ = _pl4g_run(ns, None, ("dnr",), dx, fips="035")
+    t("another county (035): the same DNR land trims", (sh2.get("dnr") or {}).get("A") == box(2, 0, 10, 10)
+      and not (st2.get("dnr") or {}).get("listed"))
+    # PL4k: state trails (ADMIN_CODE PR and State Trail / SIATA / Ice Age Trail in the name) are never trimmed; each loses
+    # 30% if cut (under the cap, so a cut shows). A non-PR unit named State Trail, a PR park and a PR North Country Trail
+    # Area are trimmed; a PR trail easement is neither sent nor counted.
+    tu = [("T1", {"name": "Gandy Dancer State Trail", "adm": "PR", "tt": 1}), ("T2", {"name": "Ottawa siata", "adm": " pr ", "tt": 1}),
+          ("T3", {"name": "Chippewa Moraine State Ice Age Trail Area", "adm": "PR", "tt": "1"}),
+          ("T4", {"name": "Fake State Trail", "adm": "WM", "tt": 1}), ("T5", {"name": "Test State Park", "adm": "PR", "tt": 1}),
+          ("T6", {"name": "Test State North Country Trail Area", "adm": "PR", "tt": 1}),
+          ("T7", {"name": "Wild Rivers State Trail", "adm": "PR", "tt": 2}), ("T8", {"name": "Saunders State Trail", "adm": "PR"})]
+    tf = ({"dnr": [(k, pr, (20 * i, 0, 20 * i + 10, 10)) for i, (k, pr) in enumerate(tu)] + [("Z", {"name": "Z", "tt": 1}, (200, 0, 240, 30))]},
+          [p for i in range(len(tu)) for p in ((f"0350000002{i}0", None, (20 * i, 0, 20 * i + 3, 10)),
+                                              (f"0350000002{i}1", "state", (20 * i + 3, 0, 20 * i + 10, 10)))]
+          + [("035000000300", "state", (200, 0, 240, 29)), ("035000000301", "state", (200, 29, 239, 30)),
+             ("035000000302", None, (239, 29, 240, 30))])
+    sh2, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr",), tf)
+    dd, x = sh2.get("dnr") or {}, st2.get("dnr") or {}
+    for i, (k, _) in enumerate(tu):
+        whole = k in ("T1", "T2", "T3", "T7", "T8")
+        t(f"trail case {k}: {'left whole' if whole else 'trimmed'}",
+          dd.get(k) == (box(20 * i, 0, 20 * i + 10, 10) if whole else box(20 * i + 3, 0, 20 * i + 10, 10)))
+    t(f"trails counted: 4 owned state trail units (no tt counts as owned; the easement doesn't), 4 units sent ({x.get('trails')}, {x.get('units')})",
+      x.get("trails") == 4 and x.get("units") == 4 and x.get("trimmed") == 4 and not x.get("held"))
+    t("the trails line", "; 4 state trail units left whole" in ns["trim_line"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
     return bad
 
 
@@ -17296,11 +17410,12 @@ def check_pl4g():
           and all(map_data.TRIM_BIG[k] < map_data.TRIM_CAP[k] for k in map_data.TRIM)
           and map_data.TRIM_SECS * 6 <= 30 * 60,
           "PL4g: per-unit cap at most 25% (county forest) / 50% (DNR), TRIM_BIG under it, 4 trim + 2 self-test GDAL runs within 30 min")
-    check(t("035000000001", "exempt", "dnr") and t("035000000001", "exempt", "cfl") and t("035000000001", None, "cfl")
+    check(not t("035000000001", "exempt", "dnr") and t("035000000001", "exempt", "cfl") and t("035000000001", None, "cfl")
           and t("035000000001", "mfl-open", "dnr") and not t("035000000001", "mfl-open", "cfl")
           and t("035000000001", "mfl-closed", "cfl")
           and not any(t("035000000001", c, "cfl") for c in ("cfl", "county", "state", "fed")),
-          "PL4g: open MFL is kept under county forest only (Adams); exempt, blank and closed MFL are cut under both")
+          "PL4g/PL4k: open MFL is kept under county forest only (Adams), exempt under DNR land only (state land coded X4); "
+          "blank and closed MFL are cut under both")
     check(all(map_data.trim_unit("dnr", {"tt": v}) for v in (1, "1", None, "", " 1 ", 3, "x")) and map_data.trim_unit("dnr", {})
           and not any(map_data.trim_unit("dnr", {"tt": v}) for v in (2, "2", 5, 7, "9", " 9 ", 2.0))
           and map_data.trim_unit("cfl", {}) and not map_data.trim_unit("fed", {}) and not map_data.trim_unit("vpa", {}),
@@ -17372,7 +17487,7 @@ def check_pl4g():
     import inspect as _insp
     bc = _insp.getsource(map_data.build_county)
     i_clip, i_self, i_trim, i_tile = (bc.find("clip(name, layers[name]"), bc.find("ok = trim_selftest(work)"),
-                                      bc.find("trim_land(name, layers[name], work, parcel)"), bc.find('run(["tippecanoe", "-o", str(land_mb)'))
+                                      bc.find("trim_land(name, layers[name], work, parcel, fips=fips)"), bc.find('run(["tippecanoe", "-o", str(land_mb)'))
     check(-1 < i_clip < i_self < i_trim < i_tile and "for name in TRIM:" in bc and "if ok is not True:\n                    raise Fail(" in bc
           and 'tst = {**dict.fromkeys(TRIM_STATS, 0), "failed": 1}' in bc
           and 'lines.append({"k": f"trim-{name}", **tst})' in bc and "w = trim_warn(name, tst)" in bc,
@@ -17411,6 +17526,23 @@ def check_pl4g():
         else:
             alive.append(f"{fn}: {a!r} -> {b!r}")
     check(not alive and not drift and not crashed, f"PL4g mutants: survived {alive}, crashed {crashed}, didn't apply {drift}")
+    # PL4k: the hold list names real counties (Dane is 025); the capped-count guard is gone; constant mutants must fail.
+    fipss = {c.get("fips") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
+    check(set(map_data.TRIM_HOLD) <= set(map_data.TRIM) and all(f in fipss for v in map_data.TRIM_HOLD.values() for f in v)
+          and "025" in map_data.TRIM_HOLD.get("dnr", ()) and not hasattr(map_data, "TRIM_LAYER_CAPPED"),
+          "PL4k: TRIM_HOLD lists real county FIPS per trimmed layer (Dane's DNR land); TRIM_LAYER_CAPPED is gone (guard by area)")
+    alive = []
+    for k, v in (("TRIM_TRAIL", re.compile(r"\bSTATE\s+TRAIL\b|\bICE\s+AGE\s+TRAIL\b", re.I)),
+                 ("TRIM_TRAIL", re.compile(r"\bSTATE\s+TRAIL\b|\bSIATA\b", re.I)),
+                 ("TRIM_TRAIL", re.compile(r"\bSIATA\b|\bICE\s+AGE\s+TRAIL\b", re.I)),
+                 ("TRIM_TRAIL", re.compile(r"TRAIL|SIATA", re.I)),
+                 ("TRIM_TRAIL", re.compile(r"\bSTATE\s+TRAIL\b|\bSIATA\b|\bICE\s+AGE\s+TRAIL\b")),
+                 ("TRIM_HOLD", {"dnr": set()}), ("TRIM_HOLD", {"dnr": {"025"}, "cfl": {"025"}})):
+        ns = _pl4g_ns()
+        ns[k] = v
+        if not _pl4g_cases(ns):
+            alive.append(f"{k} = {v!r}")
+    check(not alive, f"PL4k constant mutants survived: {alive}")
 
 
 timed(check_pl4g)
