@@ -8680,7 +8680,7 @@ def check_tl1():
     _lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
     check("trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0)" in _lh and "if(trl)L.unshift(tribalCard(ta.n));" in _lh
           and "own=ownerHtml(pid,cls,trl)" in _lh and "if(!trl&&ta&&ta.k==='r'&&!ta.h)" in _lh
-          and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(!L.length&&parcel&&pk&&!trl&&!(pk==='nocode'&&publicOwner(cls)))" in _lh
+          and "resCard(ta.n,cls==='exempt'?'exempt':true)" in _lh and "if(!L.length&&parcel&&pk&&!trl&&!((pk==='nocode'||pk==='pub')&&publicOwner(cls)))" in _lh
           and _lh.index("if(trl)L.unshift") < _lh.index("if(!L.length&&parcel){const tr=")
           and "pub(q.c,q.f,x,y)" in mp_src and "function pubLabel(c,f,x,y){" in mp_src,
           "TL1: the tap panel puts the tribal land card first (no federal layer hit), the tribal owner line, the "
