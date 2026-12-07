@@ -573,6 +573,57 @@ for q in faq:  # Google requires FAQ structured data to match text visible on th
     check(f"<h3>{q['name']}</h3><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
 about = re.search(r'<section class="about".*?</section>', html, re.S)
 check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
+
+
+def check_hp1_short_bottom():
+    """Card HP1 (owner: "the ungodly amount of text at the bottom"): below the times, the rules text and the FAQ sit in
+    two closed <details> (their text stays in the HTML for search and the FAQPage JSON-LD), with 44 px summaries; the
+    fine print is at most 60 words besides __EST_NOTE__ and still says not-official, the chart years, the zone minutes and
+    to confirm rules and dates in the DNR regulations (link); the analytics note is "No cookies" on the website only."""
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    sec = re.search(r'<section class="about">\n(.*?)\n</section>', tp, re.S)
+    check(bool(sec), "HP1: the about section is missing")
+    body = sec.group(1) if sec else ""
+    blocks = re.findall(r"<details>(.*?)</details>", body, re.S)
+    check(re.sub(r"<details>.*?</details>", "", body, flags=re.S).strip() == "" and len(blocks) == 2,
+          "HP1: the about section holds exactly two <details> blocks and nothing outside them")
+    js = (tp.split("</main>", 1) + [""])[1] + (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    # Every script write to a .open property (not a == read) or open attribute; only $('adjust') may be opened.
+    sets = [js[max(0, m.start() - 12):m.start()] for m in re.finditer(r"\.open\s*=(?!=)", js)]
+    attrs = re.search(r"(?:set|toggle)Attribute\(\s*['\"]open", js)
+    check(bool(js) and "<details open" not in body and not attrs and all(s.endswith("$('adjust')") for s in sets),
+          "HP1: the rules and FAQ <details> start closed and no script opens them (only #adjust is opened by script)")
+    if len(blocks) == 2:
+        check(blocks[0].startswith('<summary><h2 id="abouth">How Wisconsin shooting hours work</h2></summary>\n')
+              and all(c in blocks[0] for c in NORTH) and "Town search uses ZIP-code town centers, so it's approximate" in blocks[0],
+              "HP1: the first block is the rules text, summary 'How Wisconsin shooting hours work', with every Northern county and the ZIP-center caveat")
+        check(blocks[1] == '<summary><h2 id="faqh">Questions</h2></summary>\n__SEO_FAQ__\n',
+              "HP1: the second block is the FAQ (__SEO_FAQ__) under the summary 'Questions'")
+    check(".about summary{min-height:44px;" in tp and ".about summary::-webkit-details-marker{display:none}" in tp,
+          "HP1: the rules / FAQ summaries are 44 px tap targets with one marker (the CSS chevron)")
+    # Built page: both blocks closed there too, and every FAQ entry inside the second one.
+    sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
+    d_blocks = re.findall(r"<details>(.*?)</details>", sec_d.group(0) if sec_d else "", re.S)
+    check(len(d_blocks) == 2 and all(f"<h3>{q['name']}</h3>" in htmllib.unescape(d_blocks[1]) for q in faq),
+          "HP1: the built page shows every FAQ question inside the closed 'Questions' block")
+    fines = re.findall(r'<p class="fine">(.*?)</p>', tp, re.S)
+    check(len(fines) == 1, f"HP1: one fine-print paragraph on the home page, found {len(fines)}")
+    fine = fines[0] if fines else ""
+    words = len(re.sub(r"<[^>]+>", " ", fine.replace("__EST_NOTE__", " ")).split())
+    check(words <= 60, f"HP1: the home fine print is {words} words; keep it at most 60 (besides __EST_NOTE__)")
+    check(fine.startswith("<b>Not an official Wisconsin DNR tool.</b>") and "the DNR's __YEAR__ shooting-hours charts" in fine
+          and "zone's minutes" in fine and fine.count("__EST_NOTE__") == 1
+          and 'confirm rules and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>' in fine,
+          "HP1: the fine print says not official, the DNR __YEAR__ charts + zone minutes, __EST_NOTE__, and to confirm in the DNR regulations (link)")
+    check("GoatCounter" not in fine and "GoatCounter" not in "".join(re.findall(r'<span class="apponly">(.*?)</span>', tp)),
+          "HP1: the footer doesn't name GoatCounter (the app never mentions it; privacy.html has the detail)")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check('<a href="https://www.goatcounter.com/">GoatCounter</a>' in pv and "It does not use cookies" in pv
+          and "no cookies" in pv,
+          "HP1: privacy.html still names GoatCounter and says no cookies (the footer's 'No cookies' points there)")
+
+
+timed(check_hp1_short_bottom)
 robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402
@@ -7565,7 +7616,8 @@ def check_h8_support():
             check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
-    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · Suggest a feature or report a problem: '
+    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies, visits and taps counted as totals · </span>'
+          f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
           and ".flinks a{display:inline-flex;align-items:center;min-height:44px}" in tp,
           "home footer: Privacy + support mailto on their own line, 44 px tap targets (H8)")
