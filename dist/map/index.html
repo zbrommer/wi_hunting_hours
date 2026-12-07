@@ -1442,8 +1442,9 @@ drawToggles();drawNight();
 // usable entry shows Topo (demOf: v1, not a stub, area all, the file names and hashes as layers_s3 writes them); a stub,
 // test-area, rejected or unreadable index means "Map" only and never removes anything. A fresh v1 index is kept in
 // IndexedDB (layers/index.json); offline or after a server error that copy (at most LIX_DAYS old) only opens saved packs:
-// range reads (DEMR) need a fresh answer (DEMFRESH). Kill switch (layers.yml what=off deletes the index): a 404 hides Topo;
-// the saved Topo files are removed only when two flagged opens in a row get a 404 (wiTopoGone), and the hunter is told.
+// range reads (DEMR) need a fresh answer (DEMFRESH). Kill switch (layers.yml what=off writes the off index, LY3d: v1, no
+// entries, "off" lists dem): a fresh off index removes the saved Topo files at once (deliberate); a 404 hides Topo, and
+// removes them only when two flagged opens in a row get a 404 (wiTopoGone). The hunter is told either way.
 // Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
 // statewide file. Per Topo attempt: if every tile has settled, none loaded and some failed, back to Map once with a note
 // that names the cause (offline, no range reads, server); per map view (movestart starts one): failures after Topo has
@@ -1491,9 +1492,11 @@ async function demSetup(sv){
         if(ix&&typeof ix==='object'&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(e=>console.warn('Topo: index copy not kept:',e&&e.name))}
       else console.warn('Topo: layers index HTTP',r.status)}
     catch(e){console.warn('Topo: layers index not read:',e&&e.name)}
-    // The kill switch needs two flagged opens in a row with a 404 (a one-off access fault must not wipe saved packs).
+    // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs two flagged opens in a row (a one-off
+    // access fault must not wipe saved packs).
+    const offd=fresh&&!!ix&&typeof ix==='object'&&ix.v===1&&Array.isArray(ix.off)&&ix.off.includes('dem');
     let n404=0;try{const was=+localStorage.getItem('wiTopoGone')||0;if(gone){n404=was+1;localStorage.setItem('wiTopoGone',String(n404))}else if(fresh)localStorage.removeItem('wiTopoGone')}catch(e){}
-    if(gone){if(n404>=2)await demPurge('gone');else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map()}return}
+    if(gone||offd){if(offd||n404>=2)await demPurge('gone');else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map()}return}
     // Offline or a server error: the copy from the last good read, if it isn't too old (it only opens saved packs).
     if(!fresh){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);
       if(have&&Date.now()-(have.fetched||0)<=LIX_DAYS*864e5)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}}
