@@ -57,7 +57,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - Each year: drop the four new DNR PDFs into `data/` with the names above and run `python build.py` (no arguments; it finds the years). Official times then replace that year's estimates. Old years' PDFs can stay or be removed. `__YEAR__` (chart years) and `__EST_NOTE__` (footer sentence) are filled in by the build. Keep `data/season-dates.json` current too (ask R&D: new DNR dates each summer; turn `expected` rows into `published`, add the next year's openers), or the openers line goes empty. Then commit `dist/` and `app/widget/hours.json` and build an iOS update so the app and widget get the new times (the app bundles its own copy of the page).
 
 ### Deadlines
-- Bump `PROTOMAPS_BUILD` in `map-data.yml` before late Jan 2027, then every ~6 weeks (daily builds expire after ~60 days; `docs/map-data.md`).
+- Bump `PROTOMAPS_BUILD` in `map-data.yml` (now `20261207`) before late Jan 2027, then every ~6 weeks (daily builds expire after ~60 days; `docs/map-data.md`).
 - Ship an iOS app update at least every two years: the widget goes blank after the last year in `app/widget/hours.json` (`docs/ios-app.md`).
 
 ## Hunting rules the page implements
