@@ -10022,7 +10022,9 @@ def check_na4():
                       'if [ -n "$HFLAKY" ] && [ ! -e "$LOG.fl.$2" ]; then : > "$LOG.fl.$2"; return 1; fi; '
                       'if [ "$1 $2" = "issue list" ]; then [ -z "$HFAIL" ] || return 1; echo "$HOPEN"; '
                       'else [ -z "$HFAILW" ] || return 1; fi ;; '
-                      '*) if [ "$1 $2" = "issue list" ]; then echo "$MOPEN"; fi ;; esac; return 0; }\n')
+                      '*) if [ "$1 $2" = "issue list" ]; then '
+                      'if [ -n "$MFLAKY" ] && [ ! -e "$LOG.fl.mbuild" ]; then : > "$LOG.fl.mbuild"; return 1; fi; '
+                      '[ -z "$MFAIL" ] || return 1; echo "$MOPEN"; fi ;; esac; return 0; }\n')
             hb_ = {**ab, "CWD": "fresh", "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NSERVED": "ok",
                    "NAMESLIVE": "true", "HWAIT": "0"}
             hstep = (run_blocks(_ma[_ma.index("- name: Names health issue"):]) or ["exit 0"])[0]
@@ -10072,13 +10074,18 @@ def check_na4():
                              if "--title Map data build failing" in ln or ln.startswith("GH issue edit 7")]
                     hcalls = [ln for ln in got.splitlines() if "ames health" in ln]
                     tries = {k: sum(ln.startswith(f"GH issue {k}") for ln in hcalls) for k in ("list", "create", "edit", "close")}
-                    if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
+                    hgot = "\n".join(hcalls)   # S92f: "--limit 200" is the health lookup's (the build lookup lists so too)
+                    if r_[0] != 0 or any(w not in (hgot if w == "--limit 200" else got) for w in want) \
+                            or any(w in (hgot if w == "--limit 200" else got) for w in nowant) \
                             or ("map data: ok" in r_[1].splitlines()) != okrun or ("ok=true" in r_[2]) != okrun \
                             or ("hfail=1" in r_[2]) != hf or any("Names health" in ln for ln in main_) \
                             or any(ln.startswith("GH issue list") and ("--search" in ln or "--limit 200" not in ln) for ln in hcalls) \
                             or ((env_.get("HFAIL") or env_.get("HFAILW") or env_.get("HFLAKY")) and hcalls
-                                and max(tries.values()) != 2):
-                        bad.append(f"{env_}: exit {r_[0]} ok={okrun} hfail={hf} {tries} {r_[1][-200:]!r}")
+                                and max(tries.values()) != 2) \
+                            or re.findall(r"^hcall=(.*)$", r_[2], re.M) != ([] if not hf else [
+                                "lookup" if env_.get("HFAIL") else "close" if not env_.get("NTHIN")
+                                else "edit" if env_.get("HOPEN") else "create"]):   # S92f: the kind of call that failed
+                        bad.append(f"{env_}: exit {r_[0]} ok={okrun} hfail={hf} {tries} {r_[2]!r} {r_[1][-200:]!r}")
                 return bad
             _hbad = health_bad(alert)
             check(not _hbad, f"S92d / S92e: map-alert keeps names health in its own issue: {_hbad}")
@@ -10091,11 +10098,69 @@ def check_na4():
             for old, new, why in (('echo "hfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"', ":", "no hfail output"),
                                   ('hgh() { "$@" || { sleep "$hwait"; "$@"; }; }', 'hgh() { "$@"; }', "no retry of a write"),
                                   ('{ sleep "$hwait"; ! hn=$(hlist); }', "true", "no retry of the lookup"),
-                                  ("--state open --limit 200 --json number,title",
-                                   "--state open --search \"\\\"$ht\\\" in:title\" --json number,title", "S98: the search index"),
+                                  ('hlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title',
+                                   'hlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\\"$ht\\" in:title" --json number,title',
+                                   "S98: the search index"),
                                   ('names="$names NO OWNER NAMES:', 'nn="$names NO OWNER NAMES:', "no names left out of the build issue")):
                 _mv = health_bad(alert.replace(old, new)) if alert.count(old) == 1 else "drift"
                 check(_mv != "drift" and bool(_mv), f"S92e: the map-alert mutant ({why}) must fail the tests: {_mv}")
+            # S92f: the step Names health issue names the failed call (HCALL, checked against the four words) and the names
+            # health count (NTHIN, digits only), both removal-free.
+            r_ = sh(hstep, {"HCALL": "edit", "NTHIN": "2"})
+            r2_ = sh(hstep, {"HCALL": "$(id)", "NTHIN": "2x"})
+            check(r_[0] == 1 and "::error::names health (2 county(ies) flagged this run): the edit call" in r_[1]
+                  and r2_[0] == 1 and "(no count this run): the unknown call" in r2_[1]
+                  and "HCALL: ${{ steps.alert.outputs.hcall }}" in _hj,
+                  f"S92f: the Names health issue error names the failed call and the names health count: {r_[1]!r} {r2_[1]!r}")
+
+            def build_bad(alert_src):
+                """S92f: the "Map data build failing" lookup is a plain list (--limit 200, exact title), tried twice; one
+                that still fails carries on with n='' (the names health issue and hfail still run, a failing build still
+                gets an issue, an ok run still writes ok=true) and sets bfail for the step Build issue lookup."""
+                bad = []
+                for env_, want, nowant, okrun, bf in (
+                        ({"MFAIL": "1", "MOPEN": "7"}, [], ["GH issue close", "GH issue create"], True, True),
+                        ({"MFAIL": "1", "STATUS": "restored"}, ["GH issue create -R o/r --title Map data build failing"],
+                         [], False, True),
+                        ({"MFAIL": "1", "NTHIN": "2"}, ["--title Map data: names health"], ["GH issue close"], True, True),
+                        ({"MFLAKY": "1", "MOPEN": "7"}, ["GH issue close 7"], [], True, False),
+                        ({"MFLAKY": "1", "MOPEN": "7", "STATUS": "restored"}, ["GH issue edit 7"], ["GH issue create"], False, False),
+                        # a second copy (opened after a failed lookup) is closed too, and a failing run edits the first
+                        ({"MFLAKY": "1", "MOPEN": "7 9"}, ["GH issue close 7", "GH issue close 9"], [], True, False),
+                        ({"MFLAKY": "1", "MOPEN": "7 9", "STATUS": "restored"}, ["GH issue edit 7 "], ["GH issue edit 9", "GH issue close"],
+                         False, False)):
+                    log_.unlink(missing_ok=True)
+                    for fl in Path(td).glob("log.fl.*"):
+                        fl.unlink()
+                    r_ = sh(stub_h + alert_src, {"HOPEN": "", "MOPEN": "", "NTHIN": "", **hb_, **env_, "LOG": str(log_)})
+                    got = log_.read_text() if log_.exists() else ""
+                    blist = [ln for ln in got.splitlines() if ln.startswith("GH issue list") and "ames health" not in ln]
+                    if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
+                            or ("ok=true" in r_[2]) != okrun or ("bfail=1" in r_[2]) != bf or "hfail=1" in r_[2] \
+                            or len(blist) != 2 or any("--search" in ln or "--limit 200" not in ln for ln in blist) \
+                            or bf != any(ln.startswith("::warning::map data alert: couldn't read the open issues")
+                                         for ln in r_[1].splitlines()):
+                        bad.append(f"{env_}: exit {r_[0]} {r_[2]!r} {blist} {r_[1][-200:]!r}")
+                return bad
+            _bbad = build_bad(alert)
+            check(not _bbad, f"S92f: map-alert's build issue lookup is retried and a failure never ends the step: {_bbad}")
+            _blk = (run_blocks(_ma[_ma.index("- name: Build issue lookup"):]) or ["exit 0"])[0] \
+                if "- name: Build issue lookup" in _ma else "exit 0"
+            r_ = sh(_blk, {})
+            check(r_[0] == 1 and "::error::map data alert: the lookup of the open" in r_[1]
+                  and "if: ${{ !cancelled() && steps.alert.outputs.bfail == '1' }}" in _hj
+                  and _hj.index("- name: map data ok") < _hj.index("- name: Build issue lookup"),
+                  "S92f: the step Build issue lookup (after map data ok, !cancelled()) turns map-alert red with an ::error::")
+            _old_lookup = 'if ! n=$(blist) && { sleep "$hwait"; ! n=$(blist); }; then'
+            for old, new, why in (('{ sleep "$hwait"; ! n=$(blist); }', "true", "no retry of the build lookup"),
+                                  ('echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"', ":", "no bfail output"),
+                                  (_old_lookup, 'n=$(blist); if false; then',
+                                   "a bare n=$(...) under bash -e"),
+                                  ('blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title',
+                                   'blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\\"$t\\" in:title" --json number,title',
+                                   "the search index")):
+                _mv = build_bad(alert.replace(old, new)) if alert.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"S92f: the map-alert build lookup mutant ({why}) must fail the tests: {_mv}")
             # names-off-alert with a fake gh: failure / cancelled -> one issue (created, or the open one edited) saying
             # the kill switch is incomplete; success -> the open issue closed; skipped -> no gh call at all.
             nalert = (run_blocks(noa) or ["exit 1"])[0]
@@ -10115,6 +10180,41 @@ def check_na4():
                 if nf == "skipped":
                     ok_ = ok_ and got == ""
                 check(ok_, f"NA4 v3: names-off-alert with names-off={nf}, ran={ran_}, open issue={open_ or 'none'}: {calls} {r_[1][-200:]}")
+
+            # S92f: the lookup is a plain list (--limit 200, exact title) tried twice; one that still fails carries on with
+            # n='' (a failing kill switch still gets an issue) and the step ends red with an ::error::.
+            def noa_bad(src):
+                bad = []
+                stub_nf = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
+                           'if [ -n "$NFLAKY" ] && [ ! -e "$LOG.fl.noa" ]; then : > "$LOG.fl.noa"; return 1; fi; '
+                           '[ -z "$NFAIL" ] || return 1; echo "$OPEN"; fi; return 0; }\n')
+                for nf, env_, rc, want, nowant in (("failure", {"NFAIL": "1", "OPEN": "7"}, 1, "GH issue create", "issue edit 7"),
+                                                   ("success", {"NFAIL": "1", "OPEN": "7"}, 1, None, "issue close"),
+                                                   ("failure", {"NFLAKY": "1", "OPEN": "7"}, 0, "GH issue edit 7", "issue create"),
+                                                   ("success", {"NFLAKY": "1", "OPEN": "7"}, 0, "GH issue close 7", None),
+                                                   ("success", {"NFLAKY": "1", "OPEN": "7 9"}, 0, "GH issue close 9", None),
+                                                   ("failure", {"NFLAKY": "1", "OPEN": "7 9"}, 0, "GH issue edit 7 ", "issue edit 9")):
+                    log_.unlink(missing_ok=True)
+                    for fl in Path(td).glob("log.fl.*"):
+                        fl.unlink()
+                    r_ = sh(stub_nf + src, {**nb, "NAMESOFF": nf, "RAN": "true", "OPEN": "", "NFAIL": "", "NFLAKY": "",
+                                            "HWAIT": "0", **env_, "LOG": str(log_)})
+                    got = log_.read_text() if log_.exists() else ""
+                    lst = [ln for ln in got.splitlines() if ln.startswith("GH issue list")]
+                    if r_[0] != rc or (want and want not in got) or (nowant and nowant in got) or len(lst) != 2 \
+                            or any("--search" in ln or "--limit 200" not in ln for ln in lst) \
+                            or (rc == 1) != ("::error::names kill switch alert: the lookup" in r_[1]):
+                        bad.append(f"{nf} {env_}: exit {r_[0]} {lst} {r_[1][-200:]!r}")
+                return bad
+            _nob = noa_bad(nalert)
+            check(not _nob, f"S92f: names-off-alert's issue lookup is retried and a failure never ends the step early: {_nob}")
+            for old, new, why in (('{ sleep "${HWAIT:-5}"; ! n=$(nlist); }', "true", "no retry"),
+                                  ('nfail=1\n', "", "no red end"),
+                                  ('nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title',
+                                   'nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\\"$t\\" in:title" --json number,title',
+                                   "the search index")):
+                _mv = noa_bad(nalert.replace(old, new)) if nalert.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"S92f: the names-off-alert lookup mutant ({why}) must fail the tests: {_mv}")
     check("names-api" not in (ROOT / "build.py").read_text(encoding="utf-8") and "/dist" not in asm.split('--names-api "', 1)[1][:30],
           "NA4: the names API folder never goes under dist/")
 
@@ -10213,18 +10313,35 @@ def check_s92c():
                                              "059 COMMON", "059000000001", None, "")] \
                 != [True, True, True, False, False, False, False, False, False]:
             bad.append("thin_skip: only no-code IDs and water / right-of-way placeholders")
+        # S92f: whole words only. WATER / LAKE / RIVER inside another word (a condo's common area, a subdivision) is a
+        # placeholder that counts; open_pid (the page's pidKind) still matches them for drawing.
+        if [map_data.thin_skip(x) for x in ("059 LAKESHORE COMMONS", "059 WATERFORD", "059 RIVERVIEW", "059 TOWN ROAD",
+                                             "059 R.O.W.", "059 RIGHT OF WAY", "059 RAILROAD", "059 PONDS",
+                                             "059 LAKE SHORE COMMONS", "059 RIVER RIDGE CONDO", "059 ROADWAY", "059 WATERWAY",
+                                             "059 LAKEBED")] \
+                != [False, False, False, True, True, True, True, True, False, False, True, True, True] \
+                or not map_data.open_pid("059 LAKESHORE COMMONS"):
+            bad.append("thin_skip: WATER / LAKE / RIVER inside another word or a commons / condo left out, or a "
+                       "ROADWAY / WATERWAY / LAKEBED counted (or open_pid changed)")
+        lc = ([(f"059{k:09d}", "FAKE OWNER" if k < 6 else None) for k in range(10)]
+              + [(f"059 {w}", None) for w in ("LAKESHORE COMMONS", "LAKESHORE COMMONS A", "WATERFORD", "RIVERVIEW")])
+        tl = map_data.thin_stats(lc, "KENOSHA")
+        if not (tl["ids"] == 14 and tl["named"] == 6 and map_data.names_thin(tl)):
+            bad.append(f"LAKESHORE COMMONS-like placeholders not counted: {tl['ids']} {tl['named']}")
         return bad
     _pb = ph_bad()
     check(not _pb, f"S92d / S92e: thin_stats leaves out only no-code and water / right-of-way IDs: {_pb}")
     _tsk = inspect.getsource(map_data.thin_skip)
     _saved_tsk = map_data.thin_skip
-    exec(_tsk.replace("return no_fips(pid) or open_pid(pid)", "return placeholder_id(pid)"), vars(map_data))
-    try:
-        _mv = ph_bad()
-    finally:
-        map_data.thin_skip = _saved_tsk
-    check(_tsk.count("return no_fips(pid) or open_pid(pid)") == 1 and bool(_mv),
-          f"S92e: the mutant that leaves every placeholder ID out again (S92d) must fail the tests: {_mv}")
+    _tsk_ret = "return bool(t) and not PRIVATE_PID.search(t) and not THIN_COMMON_PID.search(t) and bool(THIN_OPEN_PID.search(t))"
+    for new, why in (("return placeholder_id(pid)", "leaves every placeholder ID out again (S92d)"),
+                     ("return open_pid(pid)", "uses open_pid's in-word matches again (S92f)")):
+        exec(_tsk.replace(_tsk_ret, new), vars(map_data))
+        try:
+            _mv = ph_bad()
+        finally:
+            map_data.thin_skip = _saved_tsk
+        check(_tsk.count(_tsk_ret) == 1 and bool(_mv), f"S92e / S92f: the thin_skip mutant that {why} must fail the tests: {_mv}")
     # S92d: Kenosha's own floor (map-data Dec 6 2026: the county redacts most V12 owner fields). At 5% accepted (warned,
     # not counted); at 3% or with no names, counted.
     _ks = lambda named: {"named": named, "ids": 100}
@@ -10354,9 +10471,23 @@ def check_s92c():
         st5, lg5, _ = thin_run(_s([]))
         if any(x.startswith("names_none=") for x in st5) or "::error::names health" in lg5:
             bad.append("names_none counted for a roll that names parcels (thin only)")
+        # S99: every Monroe parcel on the removal list (so no name is shown there) is still not names_none: that count
+        # comes from the raw roll only, so it never tells a removal from a blank roll.
+        st6, lg6, _ = thin_run(_s([("0811A", "MONROE"), ("0811B", "MONROE")]), share=0.5)
+        if any(x.startswith("names_none=") for x in st6) or "::error::names health" in lg6:
+            bad.append("names_none counted a names county whose parcels were all removed (it follows the removal list)")
         return bad
     _nb = none_bad()
     check(not _nb, f"S92e: names_none (a names county with no names at all) from the raw roll only: {_nb}")
+    _bcn, _saved_bc = inspect.getsource(map_data.build_county), map_data.build_county
+    _nn_line = 'r["no_names"] = tb["named"] == 0'
+    exec(_bcn.replace(_nn_line, 'r["no_names"] = int(r["shown"] or 0) == 0'), vars(map_data))   # S99: from the shown names
+    try:
+        _mv = none_bad()
+    finally:
+        map_data.build_county = _saved_bc
+    check(_bcn.count(_nn_line) == 1 and bool(_mv),
+          f"S99: the mutant whose names_none follows the shown (removal-list) names must fail the tests: {_mv}")
     for old, new, why in (('        emit_var("names_none", len(nn))', "        pass", "no names_none output"),
                           ('and names_live and r["cfg"]["fips"] in names_fips)', ")", "every built county counted")):
         _mv = fin_mutant(old, new, none_bad)
@@ -10624,7 +10755,8 @@ def check_s92c():
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix", "hfail"}   # S92e hfail: 1 when a names health gh call failed twice (no count)
+               "matrix", "hfail", "hcall", "bfail"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
+    # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""
