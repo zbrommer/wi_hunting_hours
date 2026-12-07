@@ -359,7 +359,8 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
 // "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown. Once the
 // county is saved (setSaved), a later error only logs: the saved line stays. Downloads stop after SAVE_STALL with no progress.
-const SAVE_STALL=30e3;
+// SAVING: a Save the hunter started is running (the Save button; demNote holds a Topo fallback note until it ends).
+const SAVE_STALL=30e3;let SAVING=false;
 async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
@@ -409,7 +410,6 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
     off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
 // LY4c: one Save at a time (a second tap while one runs is told so; it would race the first's status lines).
-let SAVING=false;
 $('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&SAVING){say('A save is already running.');return}
   if(c){SAVING=true;countEv('map-save','Map county saved');
   saveCounty(c,false).catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});
@@ -1549,7 +1549,7 @@ const DEM_WHY={offline:'you’re offline and Topo for this area isn’t saved on
 // the Save's final status line. It leaves #mstat (back to that line, DEMSB) on any later note or once Topo loads again.
 function demNote(t,k){DEMNOTE=t;DEMNK=t?k||'view':'';DEMLATE=false;
   if(DEMSAID&&$('mstat').textContent===DEMSAID)say(DEMSB);DEMSAID=DEMSB='';
-  if(t&&k==='fail'){if($('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}
+  if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}
   drawNote()}
 // After a Save's final status line (saveCounty, flag or not): a fallback that waited during the Save is added to it.
 function demLate(){if(!DEMLATE)return;DEMLATE=false;if(DEMNK!=='fail'||!DEMNOTE)return;
