@@ -402,10 +402,14 @@ def plan(rows, county, supp, names_live):
 # map-data has looked at and accepted as thin (e.g. mostly tribal or exempt parcels): still warned, but not counted in
 # names_thin while the roll names at least one parcel and stays at or above that floor, so a known-thin county doesn't
 # keep the names health issue open every week, yet a roll that drops to no names
-# or below its own floor is counted again (silent-failure M3). S92d: the share leaves placeholder IDs (county FIPS +
-# letters such as a gap, road or water parcel, and IDs without a county code) out of both counts (thin_stats): they
-# never carry an owner name, so a county with many of them isn't thin for that. The map-alert names health issue is
-# its own issue ("Map data: names health"), never the "Map data build failing" one.
+# or below its own floor is counted again (silent-failure M3). S92d / S92e: the share leaves two kinds of placeholder ID
+# out of both counts (thin_stats, thin_skip): IDs without a county code (no_fips: never named, plan drops their names)
+# and water / right-of-way placeholders (open_pid, the page's pidKind 'row' / 'water' words: the roll rarely names a
+# lake or a road). Every other FIPS + letters ID (a GAP, OVERLAP, UNIDENTIFIED or COMMON parcel) stays in both counts:
+# it can carry an owner name, and a roll whose real parcel IDs turned into such placeholders must still read as thin.
+# The map-alert names health issue is its own issue ("Map data: names health"), never the "Map data build failing"
+# one. S92e: a NAMES_COUNTIES county whose roll names no parcel at all (names_none) is also counted in names_none, which
+# map-alert puts in the build issue: a county with no names is a broken names build, not just a thin roll.
 NAMES_THIN_SHARE = 0.5
 NAMES_THIN_ACK = {
     "059": 0.04,   # Kenosha: its V12 roll redacts most owner fields ("NOT AVAILABLE"); real data (map-data, Dec 6 2026)
@@ -415,16 +419,22 @@ NAMES_THIN_ACK = {
 def names_thin(b, nocode=0, share=None):
     """S92c: b is plan(rows, county, None, False)'s stats (never a removal-list run). True when the raw roll names no
     parcel, or fewer than share (default NAMES_THIN_SHARE) of the parcel IDs with a county code (nocode: IDs without one,
-    never named). build_county passes thin_stats (placeholder IDs already left out) with nocode 0."""
+    never named). build_county passes thin_stats (thin_skip IDs already left out) with nocode 0."""
     share = NAMES_THIN_SHARE if share is None else share
     return b["named"] == 0 or b["named"] < share * max(0, b["ids"] - nocode)
 
 
+def thin_skip(pid):
+    """Pure (S92e): an ID names health leaves out of both counts: no county FIPS code (no_fips) or a water / right-of-way
+    placeholder (open_pid). Other FIPS + letters placeholders (UNIDENTIFIED, COMMON, GAP, ...) are counted."""
+    return no_fips(pid) or open_pid(pid)
+
+
 def thin_stats(rows, county):
-    """S92d: plan(rows, county, None, False)'s stats (the raw roll, never a removal list) over the rows whose ID isn't a
-    placeholder (placeholder_id: FIPS + letters, or no county FIPS code), for names_thin / thin_acked. Rows without an
-    ID stay out of the ID count as in plan."""
-    return plan(((sid, own) for sid, own in rows if not placeholder_id(sid)), county, None, False)[1]
+    """S92d / S92e: plan(rows, county, None, False)'s stats (the raw roll, never a removal list) over the rows whose ID
+    isn't left out by thin_skip, for names_thin / thin_acked / names_none. Rows without an ID stay out of the ID count as
+    in plan."""
+    return plan(((sid, own) for sid, own in rows if not thin_skip(sid)), county, None, False)[1]
 
 
 def thin_acked(b, nocode, fips):
@@ -4314,9 +4324,10 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     # public log, so a line that went missing on a removal-list problem would point at the county, mbC1b).
     b = plan(rows, county, None, False)[1]
     nocode = len({sid for sid, _ in rows if sid and no_fips(sid)})
-    tb = thin_stats(rows, county)   # S92d: the raw roll only (no removal list), placeholder IDs left out
+    tb = thin_stats(rows, county)   # S92d / S92e: the raw roll only (no removal list), thin_skip IDs left out
     r["thin"] = names_thin(tb)   # S92c: finish() warns for names counties
     r["thin_ack"] = r["thin"] and thin_acked(tb, 0, fips)   # M3: accepted and still at or above its own floor
+    r["no_names"] = tb["named"] == 0   # S92e: no owner name at all on the raw roll (names_none, the build issue)
     del rows, names
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
@@ -4619,6 +4630,15 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
               + (f" (accepted as thin, NAMES_THIN_ACK: {', '.join(ack)})" if ack else ""))
         if len(tn) > len(ack):
             emit_var("names_thin", len(tn) - len(ack))
+    # S92e: a NAMES_COUNTIES county whose raw roll names no parcel at all (every parcel reads Private there): a broken
+    # names build, so map-alert puts names_none in the "Map data build failing" issue too, not only in names health.
+    nn = sorted(r["cfg"]["fips"] for r in results if not r.get("failed") and r.get("no_names")
+                and names_live and r["cfg"]["fips"] in names_fips)
+    if nn:
+        print(f"::error::names health: the public V12 roll names no parcel at all in NAMES_COUNTIES county FIPS "
+              f"{', '.join(nn)} (raw roll only, no removal list): every parcel there reads Private; check that county's "
+              f"V12 owner fields")
+        emit_var("names_none", len(nn))
     if gerr:
         print(f"::error::map data: {gerr}. Names layer withheld in every county: no names file (every parcel shows "
               f"Private); the rest of the map data is fresh and the hours site still deploys.")
@@ -4820,7 +4840,7 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
     if not r.get("failed"):
         fr.update(asof=r["asof"], dnr=r["dnr"], base=r["base"], ov=r["ov"], err=r["err"], st=r["st"], shown=r["shown"],
                   lines=r.get("lines") or [], ids_kind=r.get("ids_kind"), mfla=bool(r.get("mfla")), thin=bool(r.get("thin")),
-                  thin_ack=bool(r.get("thin_ack")))
+                  thin_ack=bool(r.get("thin_ack")), no_names=bool(r.get("no_names")))
         if r["ids"] is not None:
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
@@ -4873,6 +4893,7 @@ def _read_one(d, cfg, out):
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
          "mfla": fr.get("mfla") is True,
          "thin": fr.get("thin") is True, "thin_ack": fr.get("thin_ack") is True,   # S92c / M3: raw roll only
+         "no_names": fr.get("no_names") is True,   # S92e: raw roll only
          "ids_kind": "all" if fr.get("ids_kind") == "all" else None}   # a names index is never published (NA7a)
     return r, lst, dry, dry_errs
 
