@@ -591,32 +591,43 @@ struct SmallActivityView: View {
     var warm: Color { dark ? (dim ? flare.opacity(0.8) : flare) : blazeInk }
     var on: Bool { phase == .legal || phase == .lastLight }
 
+    /// Our own inset (IOS-CP1): CarPlay gives the small family no content margins, so without it the text sat on the
+    /// card's left edge. 14 pt at the sides (the HIG's Live Activity margin), 8 pt top and bottom so the 78 pt CarPlay
+    /// slots still fit the label, the countdown and the open – close row. widget-preview's margin probe checks it.
+    static let inset = EdgeInsets(top: 8, leading: 14, bottom: 8, trailing: 14)
+
     var body: some View {
         // When the slot is short the place line goes first, then on teal mornings "Teal from X" takes the open–close
-        // row (the countdown's target stays visible), then the countdown drops from 34 to 26 pt. The label, the
-        // countdown and the target time always stay.
+        // row (the countdown's target stays visible), then the countdown drops from 34 to 26 pt, then (78 pt CarPlay
+        // slots) to 22 pt with caption-size label and range. The label, the countdown and the target time always stay.
         ViewThatFits(in: .vertical) {
             lines(place: true)
             lines(place: false)
             lines(place: false, tealLine: false)
-            lines(place: false, tealLine: false, smallHero: true)
+            lines(place: false, tealLine: false, hero: .smaller)
+            lines(place: false, tealLine: false, hero: .smallest)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(Self.inset)
         .foregroundStyle(ink)
         .dynamicTypeSize(...TypeCap.small)
     }
 
-    func lines(place: Bool, tealLine: Bool = true, smallHero: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(s.smallLabel(phase)).font(.footnote.weight(.semibold))
+    enum HeroSize { case full, smaller, smallest }
+
+    func lines(place: Bool, tealLine: Bool = true, hero size: HeroSize = .full) -> some View {
+        let tight = size == .smallest
+        let small: Font = (tight ? Font.caption : .footnote).weight(.semibold)
+        return VStack(alignment: .leading, spacing: tight ? 0 : 1) {
+            Text(s.smallLabel(phase)).font(small)
                 .foregroundStyle(on ? warm : quiet).lineLimit(1).minimumScaleFactor(0.8)
                 .accessibilityLabel(s.spoken(phase))
-            hero(smallHero)
+            hero(size)
             if !tealLine, let t = tealStart {
                 // Tight slot on a teal morning: the countdown's target (teal start) beats the open–close range.
-                tealText(t)
+                tealText(t, font: small)
             } else {
-                Text("\(clock(s.open)) – \(clock(s.close))").font(.footnote.weight(.semibold)).monospacedDigit()
+                Text("\(clock(s.open)) – \(clock(s.close))").font(small).monospacedDigit()
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityLabel("Shooting hours \(clock(s.open)) to \(clock(s.close))")
             }
@@ -632,14 +643,18 @@ struct SmallActivityView: View {
     /// Teal start, only while counting down to it (once teal has started, or after close, it's old news).
     var tealStart: Date? { phase == .waiting ? s.tealOpen : nil }
 
-    func tealText(_ t: Date) -> some View {
-        Text("Teal from \(clock(t))").font(.footnote.weight(.semibold)).monospacedDigit()
+    func tealText(_ t: Date, font: Font = .footnote.weight(.semibold)) -> some View {
+        Text("Teal from \(clock(t))").font(font).monospacedDigit()
             .foregroundStyle(warm).lineLimit(1).minimumScaleFactor(0.8)
     }
 
-    @ViewBuilder func hero(_ smaller: Bool) -> some View {
-        let font = smaller ? scaledFont(26, .title1, min(dts, TypeCap.small), weight: .bold, design: .rounded)
-                           : scaledFont(34, .largeTitle, min(dts, TypeCap.small), weight: .bold, design: .rounded)
+    @ViewBuilder func hero(_ size: HeroSize) -> some View {
+        let d = min(dts, TypeCap.small)
+        let font: Font = switch size {
+        case .full: scaledFont(34, .largeTitle, d, weight: .bold, design: .rounded)
+        case .smaller: scaledFont(26, .title1, d, weight: .bold, design: .rounded)
+        case .smallest: scaledFont(22, .title2, d, weight: .bold, design: .rounded)
+        }
         if phase == .closed {
             (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
                 .monospacedDigit().foregroundStyle(quiet).lineLimit(1).minimumScaleFactor(0.6)
