@@ -11,7 +11,8 @@ contract_test.go: change both repos together).
 Run with the wi-names-publish role assumed (ListBucket on names/, Put/Delete names/*, Get/Put control.json; nothing
 else) and NAMES_BUCKET set. Stdlib + the aws CLI. Three steps:
   --stage DIR   map-data.yml assemble job, names live: refuses if control already names a newer run (or this run's
-                names-off); uploads DIR/<run>/ to names/<run>/ (not served yet: the Lambda reads only control's run), checks
+                names-off; output refused=true, NS1b: names_stage "refused"); uploads DIR/<run>/ to names/<run>/ (not
+                served yet: the Lambda reads only control's run), checks
                 the object count, writes the count only into the bucket (the empty marker names/<run>/_staged-<n>,
                 S92b: never into a step output or env, which public logs show) and run / built / counties to
                 $GITHUB_OUTPUT for the flip. Any failure
@@ -465,6 +466,8 @@ def main(argv=None, run=_run):
             flip(bucket, run_tag, os.environ.get("API_BUILT", ""), counties, run=run)   # count: the stage marker
     except Refused as e:
         print(f"::warning::names API: not published: {e}")
+        if a.stage:   # NS1b: the assemble step nresult reports names_stage=refused (never "nothing"), map-alert says so
+            emit(refused="true")
         return 0
     except Fail as e:
         print(f"::error::names API: {e}")

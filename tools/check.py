@@ -1044,7 +1044,7 @@ _rm_assume = re.findall(r"continue-on-error: true\n\s+uses: aws-actions/configur
                         r"\s+role-to-assume: \$\{\{ secrets\.REMOVALS_ROLE_ARN \}\}", mj["county"])
 check(len(_rm_assume) == 1 and map_yml.count("secrets.REMOVALS_ROLE_ARN }}\n") == 1 + len(_rm_assume)
       and "REMOVALS_" not in mj["assemble"] + mj["counties"] + mj["names-publish"] + pj["names-off"]
-      and map_yml.count("aws-actions/configure-aws-credentials@") == 6   # county 2, assemble 3 (NA6 pointer), names-publish 1
+      and map_yml.count("aws-actions/configure-aws-credentials@") == 7   # county 2, assemble 3 (NA6 pointer), names-publish 2 (NS1c)
       and mj["county"].count("aws-actions/configure-aws-credentials@") == 2 and "continue-on-error: true\n" in mj["county"].split("strategy:")[0],
       "an AWS/OIDC hiccup must not stop the site deploy: the removals assume is continue-on-error (map_data.py still "
       "fails without the list when NAMES_LIVE is true), only the county jobs read the list, and a county job can't fail the run")
@@ -5349,7 +5349,8 @@ def check_mbc1b_matrix():
     _emit_np = {k for args in re.findall(r"\bemit\(([^)]*)\)", _np92) for k in re.findall(r"(\w+)=", args)}
     _emit_md = set(re.findall(r'\bemit_var\("(\w+)"', _md92))
     _nstage = set(re.findall(r"steps\.nstage\.outputs\.(\w+)", _wf92))
-    check(_emit_np == {"staged", "run", "built", "counties", "switched"} and _nstage <= {"staged", "run", "built", "counties"}
+    check(_emit_np == {"staged", "run", "built", "counties", "switched", "refused"}   # NS1b refused: the word "true" only
+          and _nstage <= {"staged", "run", "built", "counties", "refused"}
           and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed",
                            "names_thin", "names_none"}   # S92c / S92e: county counts from the raw roll only
           and not re.search(r"API_FILES|names_files|nstage\.outputs\.files", _wf92 + _np92)
@@ -8141,14 +8142,14 @@ def check_e48_map_paths():
         def ago(days):
             return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def run(event, after, runs, ok="9", issue="0", **env):
+        def run(event, after, runs, ok="9", issue="0 0", src=None, **env):
             own = Path(tempfile.mkdtemp(dir=td))   # dx-v: cases run in parallel, each with its own output files
             out, summ = own / "out", own / "sum"
             for f in (out, summ):
                 f.write_text("", encoding="utf-8")
             if runs != "fail":   # "id sha" lines get a created_at of an hour ago
                 runs = "\n".join(ln if len(ln.split()) > 2 else f"{ln} {ago(1 / 24)}" for ln in runs.splitlines())
-            r = run_bash(bash, stub + f'cd "{repo.as_posix()}"\n' + script,
+            r = run_bash(bash, stub + f'cd "{repo.as_posix()}"\n' + (script if src is None else src),
                          {**clean_env, "NAMES_LIVE": "true", "NAMES_API_CLIENT": "true", "MANIFEST": clean_m,
                           "GITHUB_EVENT_NAME": event, "GITHUB_SHA": after, "RUNS": runs, "OKRUNS": ok, "ISSUE": issue,
                           "GITHUB_RUN_ID": "100", "GITHUB_REPOSITORY": "o/r",
@@ -8165,7 +8166,7 @@ def check_e48_map_paths():
                  ("NA12: build.py only", dict(event=P, after=c5, runs=f"9 {c4}"), "false"),
                  ("NA12: check.py + requirements.txt only", dict(event=P, after=c6, runs=f"9 {c5}"), "false"),
                  ("NA12: check.py + a map input", dict(event=P, after=c7, runs=f"9 {c6}"), "true"),
-                 ("NA12: check.py only, alert issue open: retry", dict(event=P, after=c6, runs=f"9 {c5}", issue="1"), "true"),
+                 ("NA12: check.py only, alert issue open: retry", dict(event=P, after=c6, runs=f"9 {c5}", issue="1 0"), "true"),
                  ("NA12: check.py only, manual run", dict(event="workflow_dispatch", after=c6, runs="fail"), "true"),
                  ("newer map build cancelled / failed: diff from the last one that published",
                   dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="10"), "true"),
@@ -8174,7 +8175,7 @@ def check_e48_map_paths():
                  ("no run that published", dict(event=P, after=c1, runs=f"9 {c0}", ok=""), "true"),
                  ("run list unreadable", dict(event=P, after=c1, runs="fail"), "true"),
                  ("base commit unknown (force-push)", dict(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345"), "true"),
-                 ("map alert issue open: retry", dict(event=P, after=c1, runs=f"9 {c0}", issue="1"), "true"),
+                 ("map alert issue open: retry", dict(event=P, after=c1, runs=f"9 {c0}", issue="1 0"), "true"),
                  ("map alert issue unreadable", dict(event=P, after=c1, runs=f"9 {c0}", issue="fail"), "true"),
                  ("names off, names files still live: kill switch",
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=named_m), "true"),
@@ -8220,6 +8221,32 @@ def check_e48_map_paths():
                                                             MANIFEST='{"version": 1, "base": "b", "names": "n.json"}'), "true")]
         for (name, kw, want), (code, got, log) in zip(cases, par_map(lambda c: run(**c[1]), cases)):
             check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
+        # NS1b: an open "Map data: names withdrawn" issue builds while names are live (names come back on the next push,
+        # not only at the weekly run); the issue lookup's two counts must both parse, else it builds.
+        ns1b = [("names withdrawn open, names live", dict(issue="0 1"), "true"),
+                ("names withdrawn open, NAMES_LIVE 'True' (GitHub's == ignores case)", dict(issue="0 1", NAMES_LIVE="True"), "true"),
+                ("names withdrawn open, names off, map clean", dict(issue="0 1", NAMES_LIVE="false"), "false"),
+                ("both issues open", dict(issue="1 1"), "true"),
+                ("no issue open", dict(issue="0 0"), "false"),
+                ("issue counts: one number only", dict(issue="0"), "true"),
+                ("issue counts: one number only, names off", dict(issue="0", NAMES_LIVE="false"), "true"),
+                ("issue counts: empty", dict(issue=""), "true"),
+                ("issue counts: not numbers", dict(issue="x 0"), "true"),
+                ("issue counts: negative", dict(issue="0 -1"), "true")]
+
+        def ns1b_bad(src):
+            res = par_map(lambda c: run(event=P, after=c1, runs=f"9 {c0}", src=src, **c[1]), ns1b)
+            return [f"{n}: want {w}, got exit {code} {got}" for (n, _, w), (code, got, _) in zip(ns1b, res)
+                    if not (code == 0 and got == [w])]
+        _nb = ns1b_bad(script)
+        check(not _nb, f"NS1b: the changes job builds while names are withdrawn (names live): {_nb}")
+        for old, new, why in (
+                ('0:*) [ "$live" != "true" ] || why=', '0:*) [ "$live" = "$live" ] || why=', "names withdrawn ignored"),
+                ("live=$(printf '%s' \"$NAMES_LIVE\" | tr '[:upper:]' '[:lower:]')", 'live="$NAMES_LIVE"', "exact case"),
+                ('*[!0-9:]*|:*|*:) why=', '*[!0-9:]*) why=', "a missing count reads as none"),
+                ('0:0) ;;', '0:*|0:0) ;;', "the withdrawn count never read")):
+            _mv = ns1b_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
+            check(_mv != "drift" and bool(_mv), f"NS1b: the changes-job mutant ({why}) must fail the tests: {_mv}")
         code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
         check(got == ["true"] and re.search(r"git diff exit [1-9]\d*: \S", log),
               f"e48: a failed compare logs git diff's exit code and first error line: {log[-200:]}")
@@ -9441,6 +9468,29 @@ def check_na4():
             except npub.Refused:
                 pass
             check(not any(k.startswith("names/123-2/") for k in store), "NA4: a refused stage uploads nothing")
+            # NS1b: through main(), a refused stage exits 0 with output refused=true (the assemble step nresult then says
+            # names_stage=refused, never "nothing"); a refused flip doesn't set it.
+            _ro = Path(os.environ["GITHUB_OUTPUT"])
+            _ro.write_text("", encoding="utf-8")
+            _fe = {"NAMES_BUCKET": "b", "API_RUN": "123-2", "API_BUILT": "2026-12-07T12:00:00Z", "API_COUNTIES": "053"}
+            _fold = {k: os.environ.get(k) for k in _fe}
+            os.environ.update(_fe)
+            try:
+                with contextlib.redirect_stdout(plog):
+                    _rrc = npub.main(["--stage", str(d)], run=aws_)
+                _rs = _ro.read_text(encoding="utf-8")
+                _ro.write_text("", encoding="utf-8")
+                put("names/123-2/sections.json", b"{}")
+                with contextlib.redirect_stdout(plog):
+                    _frc = npub.main(["--flip"], run=aws_)
+            finally:
+                for k, v in _fold.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            _fs = _ro.read_text(encoding="utf-8")
+            check(_rrc == 0 and _rs.splitlines() == ["refused=true"] and _frc == 0 and "refused" not in _fs,
+                  f"NS1b: a stage refused by a newer control exits 0 with refused=true only (a refused flip sets none): "
+                  f"{_rrc} {_rs!r} {_frc} {_fs!r}")
+            store.pop("names/123-2/sections.json", None)
             # This run's own names-off (same run tag) also beats its publish.
             check(npub.stand_down({"live": False, "run": "123-2"}, "123-2") and not npub.stand_down({"live": True, "run": "123-1"}, "123-2")
                   and npub.stand_down({"live": True, "run": "124-1"}, "123-2") and not npub.stand_down(None, "123-2"),
@@ -9974,13 +10024,25 @@ def check_na4():
                   "NA4 fix 2: names gates fail when NAMES_API=configured and the secrets are empty, skip with a notice otherwise")
         nres = run_blocks(asm[asm.index("name: Names API stage result"):])[0]
         base_ = {"NAMES_LIVE": "true", "NGATE": "success", "NREADY": "true", "GATE": "true", "S3OUT": "success",
-                 "CREDS": "success", "STAGE": "success", "STAGED": "true"}
-        for env_, rc_, word in (({}, 0, "staged"), ({"STAGE": "failure"}, 1, "failure"), ({"CREDS": "failure"}, 1, "failure"),
-                                ({"STAGED": ""}, 0, "nothing"), ({"S3OUT": "failure"}, 0, "not-run"),
-                                ({"NGATE": "failure", "NREADY": ""}, 1, "misconfigured"), ({"NAMES_LIVE": "false"}, 0, "off")):
-            r_ = sh(nres, {**base_, **env_})
-            check(r_[0] == rc_ and f"names_stage={word}" in r_[2],
-                  f"NA4 fix 1: the stage result {env_} -> {word}, exit {rc_} (a failed stage turns the run red): got {r_[0]} {r_[2]}")
+                 "CREDS": "success", "STAGE": "success", "STAGED": "true", "REFUSED": ""}
+        _nrcases = (({}, 0, "staged"), ({"STAGE": "failure"}, 1, "failure"), ({"CREDS": "failure"}, 1, "failure"),
+                    ({"STAGED": ""}, 0, "nothing"), ({"S3OUT": "failure"}, 0, "not-run"),
+                    ({"NGATE": "failure", "NREADY": ""}, 1, "misconfigured"), ({"NAMES_LIVE": "false"}, 0, "off"),
+                    # NS1b: a stage refused by a newer control is its own word (it used to read "nothing")
+                    ({"STAGED": "", "REFUSED": "true"}, 0, "refused"), ({"STAGE": "failure", "REFUSED": "true"}, 1, "failure"))
+
+        def nres_bad(src):
+            bad = []
+            for env_, rc_, word in _nrcases:
+                r_ = sh(src, {**base_, **env_})
+                if not (r_[0] == rc_ and f"names_stage={word}" in r_[2]):
+                    bad.append(f"{env_} -> {word}, exit {rc_}: got {r_[0]} {r_[2]}")
+            return bad
+        check(not nres_bad(nres), f"NA4 fix 1 / NS1b: the stage result word and exit (a failed stage turns the run red): {nres_bad(nres)}")
+        check("REFUSED: ${{ steps.nstage.outputs.refused }}" in asm, "NS1b: nresult reads the stage's refused output")
+        for old, new in (('elif [ "$REFUSED" = "true" ]; then r=refused', 'elif false; then r=refused'),):
+            _mv = nres_bad(nres.replace(old, new)) if nres.count(old) == 1 else "drift"
+            check(_mv != "drift" and bool(_mv), f"NS1b: the nresult mutant ({new}) must fail the tests: {_mv}")
         sres = run_blocks(npj[npj.index("name: Names API switch result"):])[0]
         for env_, word in (({"GATEO": "failure"}, "misconfigured"), ({"GATEO": "success", "READY": "true", "NAMES_LIVE": "true"}, "error"),
                            ({"GATEO": "success", "READY": "true"}, "off-error"),
@@ -10009,7 +10071,8 @@ def check_na4():
                                        ({"NSWITCH": "off-cancelled"}, "KILL SWITCH INCOMPLETE", None),
                                        ({"NSWITCH": "error", "MAPJOB": "failure"}, "Names API switch failed", "crashed"),
                                        ({"NSWITCH": "misconfigured", "MAPJOB": "failure"}, "misconfigured", "crashed"),
-                                       ({"NSWITCH": "off-error", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "switch failed")):
+                                       ({"NSWITCH": "off-error", "MAPJOB": "failure"}, "KILL SWITCH INCOMPLETE", "switch failed"),
+                                       ({"NSTAGE": "refused", "NSWITCH": "nothing-success"}, "Names API stage refused (NS1b)", None)):
                 log_ = Path(td) / "log"
                 log_.unlink(missing_ok=True)
                 r_ = sh(stub + alert, {**ab, **env_, "LOG": str(log_)})
@@ -10018,8 +10081,11 @@ def check_na4():
                       f"NA4 fix 5: map-alert reports {env_} as '{want}' (and never as a map_data.py crash)")
             log_ = Path(td) / "log"
             log_.unlink(missing_ok=True)
-            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "0", "LOG": str(log_)})
-            check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
+            r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "0", "CWD": "fresh",
+                                   "LOG": str(log_)})
+            # the exact line: a failing run's "::warning::map data: ok (S3 publish ...)" contains the words too (NS1c review)
+            check(r_[0] == 0 and "map data: ok" in r_[1].splitlines() and "issue create" not in (log_.read_text() if log_.exists() else ""),
+                  "NA4 fix 5: map-alert stays quiet for a good names API run")
             # S92d: names health has its own issue ("Map data: names health"), opened, edited and closed apart from
             # "Map data build failing". Fake gh: an open issue's number per title (HOPEN health, MOPEN build). S92e:
             # HFAIL fails every health lookup, HFAILW every health create / edit / close, HFLAKY only the first call of
@@ -11087,7 +11153,8 @@ def check_s92c():
     _md3 = (ROOT / "tools" / "mapdata_s3.py").read_text(encoding="utf-8")
     _wf = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml")))
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
-                "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
+                "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
+                "api_gate", "pointer"}   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
                "matrix", "hfail", "hcall", "bfail", "touched"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
@@ -12003,13 +12070,14 @@ def check_na6():
         bad = []
         pna = ns["point_names_api"]
 
-        def go(live_m, client=True, live=True, staged=True, tag=TAG, counties=("053",), control=("live", OLD["run"]), **kw):
+        def go(live_m, client=True, live=True, staged=True, tag=TAG, counties=("053",), control=("live", OLD["run"]),
+               after_flip=False, **kw):
             s = st(live_m, **kw)
             s["out"] = {}
             try:
                 with contextlib.redirect_stdout(io.StringIO()):
                     r, _ = outs(lambda: pna("b", "d", client, live, staged, tag, list(counties), run=fake(s),
-                                            control=control), s["out"])
+                                            control=control, after_flip=after_flip), s["out"])
             except ms.Fail:
                 r = "fail"
             s["marked"] = s["out"].pop("marked", None)   # PR 85: the published markers for names-served (tested apart)
@@ -12144,11 +12212,42 @@ def check_na6():
         if not (r == "unchanged" and s["out"] == {"api_on": "1"}):
             bad.append(f"point: already on for this run -> api_on=1: {r}, {s['out']}")
         r, s = go(man(True, OLD), control=("off", OLD["run"]))
-        if s["out"] != {"api_off_control": "1"}:
-            bad.append(f"point: control off removes a live switch -> api_off_control=1: {s['out']}")
+        if s["out"] != {"api_off_control": "1", "api_gate": "off"}:
+            bad.append(f"point: control off removes a live switch -> api_off_control=1, api_gate=off: {s['out']}")
         r, s = go(man(True), control=("missing", ""))
-        if s["out"]:
-            bad.append(f"point: control missing, no switch before -> no alert output: {s['out']}")
+        if s["out"] != {"api_gate": "off"}:
+            bad.append(f"point: control missing, no switch before -> no alert line, but api_gate=off (NS1c: names-publish "
+                       f"sets it after its flip): {s['out']}")
+        r, s = go(man(True, OLD), control=("live", OLD["run"]))
+        if "api_gate" in s["out"]:
+            bad.append(f"point: control live -> no api_gate (nothing for names-publish to restore): {s['out']}")
+        # NS1c: the pointer again after this run's flip (names-publish): on only while control is live and names exactly
+        # this run; never for an unstaged or failed run; never over a later run's manifest; unreadable control is red.
+        for why, kw, want, put in (
+                ("control live, this run", dict(control=("live", TAG)), "on", "on"),
+                ("control live, this run, switch already on", dict(live_m=man(True, {"v": 1, "run": TAG}), control=("live", TAG)),
+                 "unchanged", None),
+                ("control live, an older run (a names-off and an older flip since?)", dict(control=("live", OLD["run"])), "unchanged", None),
+                ("control off (a names-off since the flip)", dict(control=("off", TAG)), "unchanged", None),
+                ("control missing", dict(control=("missing", "")), "unchanged", None),
+                ("control names a newer run", dict(control=("live", "9000000003-1")), "left", None),
+                ("control unreadable", dict(control=("unreadable", "")), "fail", None),
+                ("control read skipped / crashed", dict(control=("", "")), "fail", None),
+                ("nothing staged", dict(control=("live", TAG), staged=False), "fail", None),
+                ("a later run's manifest is live", dict(control=("live", TAG), meta="9000000003"), "left", None),
+                ("NAMES_LIVE off", dict(control=("live", TAG), live=False), "unchanged", None),
+                ("NAMES_API_CLIENT off", dict(control=("live", TAG), client=False), "unchanged", None)):
+            lm = kw.pop("live_m", man(True))
+            r, s = go(lm, after_flip=True, **kw)
+            got = None if not s["puts"] else ("on" if s["puts"][0][0].get("names_api") == {"v": 1, "run": TAG} else "other")
+            ok_ = r == want and got == put
+            if put == "on":
+                ok_ = ok_ and flag(s["puts"][0][1], "--if-match") == '"abc"' and flag(s["puts"][0][1], "--metadata") == f"run={RID}" \
+                    and s["out"].get("api_on") == "1" and s["inval"] == [[ms.URL + "manifest.json"]]
+            if want == "unchanged" and lm.get("names_api") is None:
+                ok_ = ok_ and "api_on" not in s["out"]
+            if not ok_:
+                bad.append(f"point after the flip (NS1c): {why} -> {want} / write {put}, got {r} / {got} {s['out']}")
         r, s = go(man(True, OLD), client=False)
         if "api_off" in s.get("out", {}):
             bad.append("point: NAMES_API_CLIENT off removes the switch without an unstaged-county alert")
@@ -12419,12 +12518,19 @@ def check_na6():
             ("drop_live_api", '        return "failed"', "        raise"),
             ("_drop_live_api", "read_live_retry(bucket, run, tmp, pause)", "read_live(bucket, run, tmp)"),
             ("point_names_api", '                    outs["api_off_control"] = 1', "                    pass"),
-            ("point_names_api", 'emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"',
-             'emit_out(**marked_outs(new, list_key))\n            return "unchanged"'),
-            ("point_names_api", 'emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))',
-             "emit_out(**outs, **marked_outs(new, list_key))"),
+            ("point_names_api", 'emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"',
+             'emit_out(**outs, **marked_outs(new, list_key))\n            return "unchanged"'),
+            ("point_names_api", '\n    emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))',
+             "\n    emit_out(**outs, **marked_outs(new, list_key))"),
             # PR 85 review: the pointer's list_stale is this run's list version over the manifest it wrote
-            ("point_names_api", 'emit_out(**outs, **marked_outs(new, list_key), **', 'emit_out(**outs, **marked_outs(new, ""), **'))
+            ("point_names_api", '\n    emit_out(**outs, **marked_outs(new, list_key), **', '\n    emit_out(**outs, **marked_outs(new, ""), **'),
+            # NS1c: api_gate (both paths), the after-flip exactness and its staged-only rule
+            ("point_names_api", '                outs["api_gate"] = "off"', "                pass"),
+            ("point_names_api", '            emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"',
+             '            emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"'),
+            ("point_names_api", 'if gate == "ok" and after_flip and (control[1] != str(tag) or control[0] != "live"):',
+             "if False:"),
+            ("point_names_api", "    if after_flip and (failed or not staged):", "    if False:"))
         # Verdicts as for NA5: killed only when the tests ran to the end and named a failure; a mutant that doesn't
         # compile or makes a test raise (anything but the Fail the tests expect) proves nothing: crashed, and red.
         killed, alive, drift, crashed = 0, [], [], []
@@ -12470,7 +12576,7 @@ def check_na6():
           and sorted(w for w, y in wfs.items() if "NAMES_API_CLIENT" in y) == ["map-data.yml", "pages.yml"]
           # e48: pages.yml's changes job reads it only to decide whether a push builds the map
           and [j for j, t in pj.items() if "NAMES_API_CLIENT" in t] == ["changes"]
-          and all("NAMES_API_CLIENT" not in t for j, t in mj.items() if j != "assemble")
+          and all("NAMES_API_CLIENT" not in t for j, t in mj.items() if j not in ("assemble", "names-publish"))   # NS1c
           and '--names-api-client "${NAMES_API_CLIENT:-false}"' in s3s
           and '--point-names-api' in ptr and '--names-api-client "${NAMES_API_CLIENT:-false}"' in ptr
           and "vars.NAMES_API_CLIENT ==" not in wfs["map-data.yml"]   # GitHub's == ignores case: Python decides "exactly true"
@@ -12504,25 +12610,99 @@ def check_na6():
                   for v, o in (("NAPIOFF", "names_api_off"), ("NCARRY", "names_carry"))),
           "NA6 follow-ups: names control read before the pointer (names role) and passed to it; the switch-off counts and "
           "the carry failure are outputs map-alert reads")
+    # NS1c: names-publish runs the pointer again after its flip, only when the assemble pointer kept the switch off
+    # because control was off or missing (api_gate) and the flip wrote control (switched): control re-read on the names
+    # role, then the map-data role (keys of the names role dropped), --after-flip; no continue-on-error (red), outputs
+    # to map-alert. The map-data role is used only after the flip step.
+    npj = mj["names-publish"]
+    nsteps = re.split(r"\n      - ", npj.split("steps:", 1)[1])
+    n2 = next((s_ for s_ in nsteps if "id: nctl2" in s_), "")
+    c2 = next((s_ for s_ in nsteps if "id: pcreds2" in s_), "")
+    r2 = next((s_ for s_ in nsteps if "id: repoint" in s_), "")
+    need = ("!cancelled()", "steps.gate.outputs.ready == 'true'", "steps.mode.outputs.mode == 'flip'",
+            "steps.sw.outputs.switched == 'true'", "env.API_GATE == 'off'")
+    check(all(x in n2 for x in need) and all(x in c2 for x in need) and "run: python3 tools/mapdata_s3.py --names-control" in n2
+          and "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in c2 and "unset-current-credentials: true" in c2
+          and "mask-aws-account-id: true" in c2
+          and "steps.pcreds2.outcome == 'success'" in r2 and "--point-names-api --after-flip" in r2
+          and '--names-api-client "${NAMES_API_CLIENT:-false}"' in r2
+          and "CONTROL: ${{ steps.nctl2.outputs.control }}" in r2 and "CONTROL_RUN: ${{ steps.nctl2.outputs.control_run }}" in r2
+          and "continue-on-error" not in n2 + c2 + r2
+          and npj.count("role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}") == 1
+          and npj.index("id: sw") < npj.index("id: nctl2") < npj.index("id: pcreds2") < npj.index("id: repoint")
+          and npj.index("names_publish.py") < npj.index("MAPDATA_ROLE_ARN }}\n")
+          and "API_GATE: ${{ needs.assemble.outputs.names_api_gate }}" in npj
+          and "names_api_gate: ${{ steps.pointer.outputs.api_gate }}" in asm
+          and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in npj and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in npj
+          and "NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}" in npj
+          and "repoint: ${{ steps.nctl2.outcome == 'failure' && 'failure' || steps.pcreds2.outcome == 'failure' && 'failure' || steps.repoint.outcome }}" in npj
+          and "repoint_word: ${{ steps.repoint.outputs.pointer }}" in npj and "repoint_on: ${{ steps.repoint.outputs.api_on }}" in npj
+          and all(f"value: ${{{{ jobs.{j}.outputs.{o} }}}}" in wfs["map-data.yml"]
+                  for j, o in (("assemble", "names_api_gate"), ("names-publish", "repoint"), ("names-publish", "repoint_word"),
+                               ("names-publish", "repoint_on")))
+          and all(f"{v}: ${{{{ needs.map.outputs.{o} }}}}" in wfs["pages.yml"]
+                  for v, o in (("NAPIGATE", "names_api_gate"), ("NREPOINT", "names_repoint"), ("NREPOINTW", "names_repoint_word"),
+                               ("NREPOINTON", "names_repoint_on"))),
+          "NS1c: names-publish re-runs the pointer after its flip (control re-read, map-data role, --after-flip, red on "
+          "failure) when the assemble pointer kept the switch off for control; its result reaches map-alert")
     bash = shutil.which("bash")
     if bash:
         script = run_blocks(wfs["pages.yml"][wfs["pages.yml"].index("\n  map-alert:"):])[0]
         stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
         with tempfile.TemporaryDirectory() as td:
-            for env, want in (({"NAPIOFF": "2"}, "Names API: 2 county(ies) marked for the names API weren't staged"),
-                              ({"NCARRY": "failed"}, "published without names_api"),
-                              ({"NAPIOFFCTL": "1"}, "names control.json was off or missing"),
-                              ({"NDROP": "failed"}, "Names API switch not removed"),
-                              ({"NCARRY": "failed", "NAPION": "1"}, None),
-                              ({"NAPIOFF": "0", "NCARRY": ""}, None)):
-                log = Path(td) / f"gh-{len(env)}-{abs(hash(str(env)))}.log"
-                e = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
-                     "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
-                     "S3": "success", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "LOG": str(log), **env}
-                r = run_bash(bash, stub + script, e)
-                got = log.read_text(encoding="utf-8") if log.exists() else ""
-                ok = r.returncode == 0 and (want in got and "GH issue create" in got if want else "map data: ok" in r.stdout)
-                check(ok, f"NA6 follow-ups: map-alert with {env} -> {want or 'ok'} (exit {r.returncode}) {r.stderr[-200:]}")
+            back = {"NAPIGATE": "off", "NSWITCH": "flip-success", "NAPIOFFCTL": "1", "NREPOINT": "success"}
+            nr = "Names API switch not restored after the flip (NS1c)"
+            acases = (({"NAPIOFF": "2"}, "Names API: 2 county(ies) marked for the names API weren't staged", None),
+                      ({"NCARRY": "failed"}, "published without names_api", None),
+                      ({"NAPIOFFCTL": "1"}, "names control.json was off or missing", nr),
+                      ({"NDROP": "failed"}, "Names API switch not removed", None),
+                      ({"NCARRY": "failed", "NAPION": "1"}, None, None),
+                      ({"NAPIOFF": "0", "NCARRY": ""}, None, None),
+                      # NS1c: names back in this run: quiet only once the pointer after the flip turned the switch on
+                      # (or a later run owns the manifest); anything else keeps the issue open with its own line.
+                      ({**back, "NREPOINTW": "on", "NREPOINTON": "1"}, None, None),
+                      ({**back, "NREPOINTW": "on", "NREPOINTON": "1", "NCARRY": "failed"}, None, None),
+                      ({**back, "NSWITCH": "flip-cleanup", "NREPOINTW": "on", "NREPOINTON": "1"}, "Names API switched to this run, but", nr),
+                      ({**back, "NREPOINTW": "left"}, None, None),
+                      ({**back, "NREPOINT": "failure"}, nr, "was off or missing when"),
+                      ({**back, "NREPOINT": "skipped"}, nr, None),
+                      ({**back, "NREPOINT": ""}, nr, None),
+                      ({**back, "NREPOINTW": "unchanged"}, nr, None),
+                      ({**back, "NREPOINTW": "off"}, nr, None),
+                      ({**back, "NREPOINTON": "1", "NREPOINT": "failure"}, nr, None),
+                      ({**back, "NAPIOFFCTL": "", "NREPOINT": "failure"}, nr, None),   # no switch before: still restored
+                      ({**back, "NSWITCH": "flip-failure"}, "names control.json was off or missing", nr),
+                      ({**back, "NSWITCH": "nothing-success", "NREPOINT": ""}, "names control.json was off or missing", nr))
+
+            def alert_bad(src):
+                bad = []
+                for env, want, nowant in acases:
+                    log = Path(td) / f"gh-{len(env)}-{abs(hash(str(env)))}.log"
+                    log.unlink(missing_ok=True)
+                    e = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
+                         "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
+                         "S3": "success", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh",
+                         "NSERVED": "ok", "NAMESLIVE": "true", "NSWITCH": "flip-success", "LOG": str(log), **env}
+                    r = run_bash(bash, stub + src, e)
+                    got = log.read_text(encoding="utf-8") if log.exists() else ""
+                    # the exact line: "::warning::map data: ok (S3 publish ...)" on a failing run contains it too
+                    ok = r.returncode == 0 and (want in got and "GH issue create" in got if want
+                                                else "map data: ok" in r.stdout.splitlines() and "GH issue create" not in got)
+                    if nowant and nowant in got:
+                        ok = False
+                    if not ok:
+                        bad.append(f"{env} -> {want or 'ok'} (exit {r.returncode}) {r.stderr[-200:]}")
+                return bad
+            _ab = alert_bad(script)
+            check(not _ab, f"NA6 follow-ups / NS1c: map-alert names API switch lines: {_ab}")
+            for old, new, why in (('if [ "$NREPOINT" = "success" ] && { [ "$NREPOINTON" = "1" ] || [ "$NREPOINTW" = "left" ]; }; then restored=1',
+                                   'if true; then restored=1', "any repoint result counts as restored"),
+                                  ('if [ "$NAPIGATE" = "off" ] && {', 'if false && {', "the restore never checked"),
+                                  ('[ "$NSWITCH" = "flip-success" ] || [ "$NSWITCH" = "flip-cleanup" ]', 'true', "restore expected without a flip"),
+                                  ('[ "$NAPION" != "1" ] && [ -z "$restored" ] && [ "$NCARRY" = "failed" ]',
+                                   '[ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]', "carry line after a restore")):
+                _mv = alert_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"NS1c: the map-alert mutant ({why}) must fail the tests: {_mv}")
 
 
 def textwrap_dedent(s):
