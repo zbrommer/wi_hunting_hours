@@ -1450,7 +1450,7 @@ check(views.count(".system(size:") == 1 and "func scaledFont(" in views,
 calls = re.findall(r"scaledFont\(\d+, \.\w+, (.*)", views)
 check(calls and all(c.startswith("min(dts, TypeCap.") for c in calls),
       "scaledFont calls must pass min(dts, TypeCap.x): a view's own dynamicTypeSize is read before its cap")
-for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact", "TypeCap.small"):
+for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact"):  # TypeCap.small: CP1 below
     check(f".dynamicTypeSize(...{cap})" in views, f"HuntViews.swift: apply .dynamicTypeSize(...{cap})")
 wv0 = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 cd = re.search(r"struct Countdown: View \{.*?\n\}\n", views, re.S)
@@ -1465,19 +1465,103 @@ check("style: .relative" not in views and "spokenLeft(range.upperBound, frozen: 
       "widget views: no Text(date, style: .relative) (it went into accessibility labels; board q9)")
 wv = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 # CP1: the extension's entry point picks one of two bundles (iOS 18+ adds the small Live Activity family for CarPlay
-# and the Apple Watch). Exactly one @main, on WIHoursExtension, calling both bundles; the bundles list the same widgets
-# apart from the Live Activity type, so a widget added to one isn't silently missing on the other iOS version.
-check(len(re.findall(r"^\s*@main\b", wv, re.M)) == 1, "WIHoursWidget.swift: exactly one @main (the bundle picker)")
-_entry = re.search(r"@main\s*\n\s*enum WIHoursExtension\s*\{(.*?)\n\}", wv, re.S)
-check(bool(_entry) and "WIHoursBundleSmall.main()" in _entry.group(1) and "WIHoursBundle.main()" in _entry.group(1),
-      "WIHoursWidget.swift: @main must be enum WIHoursExtension, calling WIHoursBundleSmall.main() and WIHoursBundle.main()")
-def _bundle_widgets(name):
-    m = re.search(rf"struct {name}: WidgetBundle \{{\s*var body: some Widget \{{(.*?)\n    \}}", wv, re.S)
-    return re.findall(r"^\s*(\w+)\(\)\s*$", m.group(1), re.M) if m else None
-_b17, _b18 = _bundle_widgets("WIHoursBundle"), _bundle_widgets("WIHoursBundleSmall")
-check(bool(_b17) and bool(_b18) and "HuntLiveActivity" in _b17 and "HuntLiveActivitySmall" in _b18
-      and [x for x in _b17 if x != "HuntLiveActivity"] == [x for x in _b18 if x != "HuntLiveActivitySmall"],
-      f"WIHoursWidget.swift: WIHoursBundle {_b17} and WIHoursBundleSmall {_b18} must list the same widgets apart from the Live Activity")
+# and the Apple Watch). Exactly one @main, on WIHoursExtension, whose if #available / else calls exactly
+# WIHoursBundleSmall.main() / WIHoursBundle.main() at the same iOS version as WIHoursBundleSmall's @available; the two
+# bundles hold only bare `Name()` lines and list the same widgets apart from the Live Activity type; the small
+# activity's Dynamic Type cap sits in SmallActivityView's body. All read with comments removed and strings blanked,
+# so a commented-out call or a string can't satisfy them. Mutants below must each make the guards fail.
+def _swift_code(src):
+    """Swift source with // and /* */ comments removed and string literals blanked to "" (keeps line breaks)."""
+    def keep(m):
+        t = m.group(0)
+        return '""' if t.startswith('"') else ("\n" * t.count("\n"))
+    return re.sub(r'"(?:\\.|[^"\\\n])*"|//[^\n]*|/\*.*?\*/', keep, src, flags=re.S)
+
+
+def _brace_body(code, head):
+    """The text between the `{` that ends the first match of regex `head` and its matching `}`, else None."""
+    m = re.search(head + r"\s*\{", code)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    for j in range(i, len(code)):
+        depth += {"{": 1, "}": -1}.get(code[j], 0)
+        if depth == 0:
+            return code[i:j]
+    return None
+
+
+def cp1_widget_problems(wv_src, views_src):
+    out, wc = [], _swift_code(wv_src)
+    if len(re.findall(r"^\s*@main\b", wc, re.M)) != 1 or not re.search(r"@main\s+enum WIHoursExtension\b", wc):
+        out.append("WIHoursWidget.swift: exactly one @main, on enum WIHoursExtension (the bundle picker)")
+    pick = re.search(r"if\s+#available\(([^)]*)\)\s*\{\s*WIHoursBundleSmall\.main\(\)\s*\}\s*"
+                     r"else\s*\{\s*WIHoursBundle\.main\(\)\s*\}", _brace_body(wc, r"enum WIHoursExtension") or "")
+    gate = re.search(r"@available\(([^)]*)\)\s*struct WIHoursBundleSmall\b", wc)
+    if not (pick and gate and re.sub(r"\s", "", pick.group(1)) == re.sub(r"\s", "", gate.group(1))):
+        out.append("WIHoursWidget.swift: WIHoursExtension.main() must be `if #available(<WIHoursBundleSmall's "
+                   "@available>) { WIHoursBundleSmall.main() } else { WIHoursBundle.main() }`")
+    lists = {}
+    for name in ("WIHoursBundle", "WIHoursBundleSmall"):
+        body = _brace_body(wc, rf"struct {name}: WidgetBundle\s*\{{\s*var body: some Widget")
+        lines = [ln.strip() for ln in (body or "").splitlines() if ln.strip()]
+        bad = [ln for ln in lines if not re.fullmatch(r"\w+\(\)", ln)]
+        if body is None or bad:
+            out.append(f"WIHoursWidget.swift: {name}'s body holds only bare `Name()` lines (found {bad or 'no body'})")
+        lists[name] = [ln[:-2] for ln in lines if ln not in bad]
+    b17, b18 = lists["WIHoursBundle"], lists["WIHoursBundleSmall"]
+    if not ("HuntLiveActivity" in b17 and "HuntLiveActivitySmall" in b18
+            and [x for x in b17 if x != "HuntLiveActivity"] == [x for x in b18 if x != "HuntLiveActivitySmall"]):
+        out.append(f"WIHoursWidget.swift: WIHoursBundle {b17} and WIHoursBundleSmall {b18} must list the same widgets "
+                   "apart from the Live Activity")
+    small = _brace_body(_brace_body(_swift_code(views_src), r"struct SmallActivityView: View") or "", r"var body: some View")
+    if not small or ".dynamicTypeSize(...TypeCap.small)" not in small:
+        out.append("HuntViews.swift: apply .dynamicTypeSize(...TypeCap.small) in SmallActivityView's body")
+    return out
+
+
+for _p in cp1_widget_problems(wv, views):
+    check(False, _p)
+
+
+def _cp1_mutants():
+    def sub(src, a, b):
+        return src.replace(a, b, 1) if a in src else None   # None: the mutant no longer applies (fails below)
+    two = "        WIHoursWidget()\n        HuntLiveActivitySmall()"
+    w = {
+        "second @main": sub(wv, "struct WIHoursBundle: WidgetBundle {", "@main\nstruct WIHoursBundle: WidgetBundle {"),
+        "only the small bundle called": sub(wv, "            WIHoursBundle.main()", "            WIHoursBundleSmall.main()"),
+        "widget in one bundle only": sub(wv, two, "        WIHoursWidget()\n        OtherWidget()\n        HuntLiveActivitySmall()"),
+        "Live Activity types swapped": sub(wv, two, "        WIHoursWidget()\n        HuntLiveActivity()"),
+        "else holds only // call": sub(wv, "            WIHoursBundle.main()", "            // WIHoursBundle.main()"),
+        "else holds only /* call */": sub(wv, "            WIHoursBundle.main()", "            /* WIHoursBundle.main() */"),
+        "@main commented, on a bundle": sub(sub(wv, "@main\nenum WIHoursExtension", "// @main\nenum WIHoursExtension") or "",
+                                           "struct WIHoursBundle: WidgetBundle {", "@main\nstruct WIHoursBundle: WidgetBundle {"),
+        "entry #available differs": sub(wv, "if #available(iOS 18.0, *) {\n            WIHoursBundleSmall",
+                                        "if #available(iOS 17.0, *) {\n            WIHoursBundleSmall"),
+        "bundle @available differs": sub(wv, "@available(iOS 18.0, *)\nstruct WIHoursBundleSmall", "@available(iOS 26.0, *)\nstruct WIHoursBundleSmall"),
+        "NewControl() // x in one bundle": sub(wv, two, "        WIHoursWidget()\n        NewControl() // x\n        HuntLiveActivitySmall()"),
+        "NewControl(kind:) in both": sub(sub(wv, two, "        WIHoursWidget()\n        NewControl(kind: k)\n        HuntLiveActivitySmall()") or "",
+                                         "        WIHoursWidget()\n        HuntLiveActivity()\n",
+                                         "        WIHoursWidget()\n        NewControl(kind: k)\n        HuntLiveActivity()\n"),
+        "inline if #available in a bundle": sub(wv, two, "        WIHoursWidget()\n        if #available(iOS 26.0, *) { X() }\n        HuntLiveActivitySmall()"),
+    }
+    cap = "        .dynamicTypeSize(...TypeCap.small)\n    }\n\n    func lines("
+    v = {
+        "small cap only in a comment": sub(views, cap, "    }\n    // .dynamicTypeSize(...TypeCap.small)\n\n    func lines("),
+        "small cap on another view": sub(sub(views, cap, "    }\n\n    func lines(") or "", ".dynamicTypeSize(...TypeCap.compact)",
+                                         ".dynamicTypeSize(...TypeCap.compact).dynamicTypeSize(...TypeCap.small)"),
+        "small cap in a helper, not body": sub(sub(views, cap, "    }\n\n    func lines(") or "",
+                                               "            Text(s.smallLabel(phase))",
+                                               "            Color.clear.dynamicTypeSize(...TypeCap.small)\n            Text(s.smallLabel(phase))"),
+    }
+    cases = [(k, m, views) for k, m in w.items()] + [(k, wv, m) for k, m in v.items()]
+    for k, a, b in cases:
+        check(a is not None and b is not None and bool(cp1_widget_problems(a, b)),
+              f"CP1 guard mutant '{k}' {'no longer applies (update it)' if a is None or b is None else 'passed the guards'}")
+
+
+_cp1_mutants()
 check("showsWidgetContainerBackground" in wv and "widgetRenderingMode" in wv and "look: look" in wv,
       "WIHoursView must pass the widget look (container background shown / rendering mode) to WidgetFaceView")
 
