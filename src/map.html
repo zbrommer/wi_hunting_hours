@@ -1237,7 +1237,16 @@ function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<di
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
-function dnrCard(q,cz){const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+// PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data). A DNR unit
+// the DNR owns (or of unknown type) over a tax parcel whose class isn't public (private, MFL, exempt, missing or unknown) is a
+// disagreement: dnrCard leads with the hedge and never reads open. Easements and leases (TRANS_TYPE 2, 5, 7, 9) sit on land
+// the DNR doesn't own, so a private parcel under them agrees. Right-of-way / water placeholders aren't tax parcels, and with
+// no parcel at the tap there's nothing to disagree with: both stay as they were.
+const PUB_CLS=['state','county','fed','cfl'],DNR_NOTOWN=['2','5','7','9'];
+function dnrClash(q,parcel){if(!parcel)return false;const pk=pidKind(parcel.pid);if(pk==='row'||pk==='water')return false;
+  return !PUB_CLS.includes(parcel.cls)&&!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim())}
+const CLASH_LEAD="The DNR's map shows DNR land here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.";
+function dnrCard(q,cz,clash){const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash)return `<div class="lc stop"><p><b>Maps disagree: treat as private</b></p>`+[warnTxt(esc(CLASH_LEAD)),k==='no'?warnTxt(esc(t)):'',`On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,"Lines on both maps can be off by many feet. Ask the owner's permission, or check with the DNR and posted signs. "+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -1294,7 +1303,7 @@ function landHtml(lat,lng){
   const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
-  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz))}
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrClash(q,parcel)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of by('cfl')){if(h.cfl==null)h.cfl=q.name;
