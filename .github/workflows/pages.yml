@@ -243,14 +243,14 @@ jobs:
   # role) and only this run's own outputs (names_marked / names_list_stale; never a CDN read: no output = no proof);
   # anything it can't prove withdraws the names API (names_publish off: control off, names objects deleted except a
   # newer run's staging, S68). A newer run's control is left alone. No concurrency group (a pending job in a group can
-  # be cancelled by a newer one). Counts only; red on withdrawn / failed; names-served-alert (and map-alert, when the map job
-# wasn't cancelled) reports it.
-# NS1: a map job cancelled before it published anything (a pending map job replaced by a newer run's in the pages group,
-# or a cancel before the assemble job started) touched neither the live map data nor the names bucket, so there is
-# nothing new to prove: the step `touched` reads this run's job list (every attempt) and, only when the map job was
-# cancelled, gave no outputs, and no assemble / names-publish job ever got a runner or ran a step, says touched=no and
-# the job ends green with served=untouched (the names API keeps what earlier runs proved; the lookup Lambda's 8-day
-# MaxAge still applies, as for a run that never starts). Anything else, an unreadable job list included, runs the check.
+  # be cancelled by a newer one). Counts only; red on withdrawn / failed; names-served-alert (and map-alert, when the map
+  # job wasn't cancelled) reports it.
+  # NS1: a map job replaced while it waited in the pages group (a newer run's map job took the one pending slot) touched
+  # neither the live map data nor the names bucket, and the newer run's own map build and served check follow: the step
+  # `touched` says touched=no (served=untouched, the job ends green) only when the map job was cancelled, gave no outputs,
+  # no assemble / names-publish job of this run (any attempt) ever got a runner or ran a step, AND a newer Map data run's
+  # map job is still queued or running. Anything else (a cancel with no newer map build waiting, an unreadable job list,
+  # a crash of the step) runs the full fail-closed check.
   names-served:
     needs: map
     if: ${{ always() && vars.NAMES_LIVE == 'true' && needs.map.result != 'skipped' }}
@@ -299,26 +299,46 @@ jobs:
           # Every attempt (filter=all): a re-run whose map job was cancelled early can't hide an earlier attempt's publish.
           if ! jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
                         --jq '.jobs[] | select(.name == "names-served" or .name == "map / assemble" or .name == "map / names-publish")
-                              | "\(.name)|\(if .steps == null then "null" else (.steps | length) end)|\(.runner_name // "")"'); then
+                              | "\(.name)|\(if .steps == null then "null" else (.steps | length) end)|\(.runner_id // 0)|\(.runner_name // "")"'); then
             echo "touched=unknown" >> "$GITHUB_OUTPUT"
             echo "::warning::names served check: couldn't list this run's jobs, so it can't show that the cancelled map job published nothing; running the full check (fail closed)"
             exit 0
           fi
           self=""; ran=""
-          while IFS='|' read -r name steps runner; do
+          while IFS='|' read -r name steps rid runner; do
             case "$name" in
               names-served) self=1 ;;
-              "map / assemble"|"map / names-publish") if [ "$steps" != "0" ] || [ -n "$runner" ]; then ran=1; fi ;;
+              "map / assemble"|"map / names-publish")
+                if [ "$steps" != "0" ] || { [ "$rid" != "0" ] && [ -n "$rid" ]; } || [ -n "$runner" ]; then ran=1; fi ;;
             esac
           done <<< "$jobs"
           # The list must show this job itself (a real list), and no assemble / names-publish job that ever started.
-          if [ -n "$self" ] && [ -z "$ran" ]; then
-            echo "touched=no" >> "$GITHUB_OUTPUT"
-            echo "served=untouched" >> "$GITHUB_OUTPUT"
-            echo "::notice::names served check: the map job was cancelled before it published anything (neither its assemble nor its names publish job ran), so this run changed neither the map data nor the names API: nothing withdrawn"
-          else
+          if [ -z "$self" ] || [ -n "$ran" ]; then
             echo "touched=yes" >> "$GITHUB_OUTPUT"
             echo "names served check: the cancelled map job $([ -n "$self" ] && echo "reached its assemble or names publish job" || echo "couldn't be shown to have stopped early (this job isn't in the list)"): running the full check"
+            exit 0
+          fi
+          # Replaced, not just cancelled: a newer Map data run (higher run number) whose map job hasn't finished, so its
+          # own map build and served check follow. A cancel with none waiting runs the full check (fail closed).
+          newer=""
+          if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?per_page=30" \
+                      --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.run_number)"'); then
+            while read -r id num; do
+              case "$id$num" in ''|*[!0-9]*) continue ;; esac
+              [ "$num" -gt "$GITHUB_RUN_NUMBER" ] || continue
+              if w=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                       --jq '.jobs[] | select((.name | startswith("map / ")) and .status != "completed") | .name') && [ -n "$w" ]; then
+                newer=1; break
+              fi
+            done <<< "$runs"
+          fi
+          if [ -n "$newer" ]; then
+            echo "touched=no" >> "$GITHUB_OUTPUT"
+            echo "served=untouched" >> "$GITHUB_OUTPUT"
+            echo "::notice::names served check: the map job was replaced by a newer run's before it published anything (neither its assemble nor its names publish job ran), so this run changed neither the map data nor the names API: nothing withdrawn; the newer run checks what it publishes"
+          else
+            echo "touched=yes" >> "$GITHUB_OUTPUT"
+            echo "names served check: the map job was cancelled before it published, but no newer run's map build is waiting (or the run list couldn't be read): running the full check"
           fi
       - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched != 'no'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -444,15 +464,14 @@ jobs:
   # skips those). Opened or edited when names-served withdrew the names API, failed to (served=failed), or ended failed /
   # cancelled with no verdict; closed only by a run whose served check passed after its own switch to names landed
   # (served ok, names_switch flip-success). untouched / left / skip / misconfigured / unconfigured leave it as it is.
-  # needs map only for names_switch (names-served already waits for it). Own concurrency group, never cancel-in-progress.
+  # needs map only for names_switch (names-served already waits for it). No concurrency group: a pending job in a group
+  # is cancelled by a newer one, which could drop a withdraw alert; two overlapping runs may at worst open the issue
+  # twice (the lookup edits the first; a close closes every copy).
   names-served-alert:
     needs: [map, names-served]
     if: ${{ always() && needs.names-served.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency:
-      group: issue-names-withdrawn
-      cancel-in-progress: false
     permissions:
       issues: write
     env:
