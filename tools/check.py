@@ -2084,8 +2084,18 @@ _disc = ("Removing your name from our map doesn’t remove it from county record
          "Someone comparing the two could notice the difference.")
 _wk = "Removals take effect in our weekly map update, within 10 business days."
 check(_disc in _pv and _wk in _pv and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
-      and "${esc(pid)}. ${REMOVAL_NOTE}</p>" in mp_src,
+      and "${esc(pid)}. ${REMOVAL_NOTE}</p></details>" in mp_src,
       "map page + privacy.html: removal fallback says weekly update within 10 business days and that county records keep the name (mb19)")
+# Owner, Dec 7 (UX-TP2): under "Request name removal" one short visible line, then a collapsed native <details> "How removal
+# works" holding the email fallback (with the parcel number) and the full REMOVAL_NOTE. Read from ownerHtml as written.
+_oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
+_ohs = _oh.group(0) if _oh else ""
+_rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">\$\{REMOVAL_SHORT\}</p><details class="rmhow"><summary><span>How removal works</span></summary>`\+\n\s*'
+                 r'`<p class="sub">Or email \$\{esc\(REMOVAL_EMAIL\)\} with the parcel number \$\{esc\(pid\)\}\. \$\{REMOVAL_NOTE\}</p></details>`', _ohs)
+check(bool(_rmd) and mp_src.count("const REMOVAL_SHORT='Takes effect within 10 business days. County records don’t change.';") == 1
+      and "<details class=\"rmhow\" open" not in mp_src and ".rmhow summary{" in mp_src,
+      "map page: under 'Request name removal' the visible line 'Takes effect within 10 business days. County records don’t change.' "
+      "then a collapsed <details> 'How removal works' with the email fallback and the full REMOVAL_NOTE (owner, Dec 7)")
 
 # m43 mini-map fixes. Q2: no USPS short names as town names (they're folded into the full name's row as search
 # aliases, PLACES[i][5]), no town twice in a county, and town search reads the aliases.
@@ -15513,7 +15523,9 @@ t('unknown type dropped, appt has no name or hours',CWD.s.length===3&&CWD.s[1].n
 const h=cwdHtml(44.6,-89.5);
 t('nearest sampling + disposal',h.includes('Nearest CWD sampling station')&&h.includes('Nearest deer carcass disposal')&&h.includes('data-cwd="0"')&&h.includes('data-cwd="2"'));
 t('escaped',!h.includes('<b>Kiosk</b>')&&h.includes('&lt;b&gt;Kiosk&lt;/b&gt;, Town'));
-t('distance and direction',/about 6\.9 mi south/.test(h));
+t('distance and direction: short in the row, in words for screen readers',/<span class="ds">6\.9 mi S<svg/.test(h)&&/aria-label="Nearest CWD sampling station: [^"]*, about 6\.9 miles south\. Show it on the map"/.test(h));
+t('capitals-only names in title case for display, abbreviations kept, mixed case left alone',tcName('EAU CLAIRE DNR SERVICE CENTER')==='Eau Claire DNR Service Center'
+  &&tcName('PEPIN CO. RECYCLING-WAUBEEK SITE')==='Pepin Co. Recycling-Waubeek Site'&&tcName('McDonald STATION')==='McDonald STATION'&&tcName('US HWY 53 VFW II')==='US Hwy 53 VFW II');
 t('appt label: near the city, approximate',cwdLabel(CWD.s[1])==='by appointment, near Appt'&&!cwdCard(CWD.s[1]).includes('Leak')
   &&cwdCard(CWD.s[1]).includes('Near Appt (location approximate)')&&cwdCard(CWD.s[1]).includes('Contact details'));
 t('kiosk card',cwdCard(CWD.s[0]).includes('CWD sampling: self-service kiosk')&&cwdCard(CWD.s[0]).includes('Hours: 8-5'));
@@ -15650,9 +15662,10 @@ def check_lm1():
     check(bool(_m767) and ".spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}" in _m767.group(1)
           and bool(_msh) and "#spot:not(.full){max-height:60vh;max-height:60dvh}" in _msh.group(1)
           and ".spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}" in _msh.group(1)
-          and "#spot .shead{position:absolute;top:6px;right:6px;padding:0;z-index:1}" in css,
+          and "#spot .shead{align-items:flex-start;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}" in css
+          and not re.search(r"#spot \.shead\{[^}]*position:absolute", css) and 'class="shead"><div class="sph" id="sph"></div>' in body,
           "LM1 (QA): a full sheet hides the upper buttons and zoom (no icon under the credits); short phone screens with the sheet "
-          "open get a 60dvh peek and hide the upper buttons, zoom and chips; the desktop card's × floats in its corner")
+          "open get a 60dvh peek and hide the upper buttons, zoom and chips; the × sits in the sheet's title row (#sph) on phones and the desktop card, never over the panel (UX-TP2)")
     fab, rnd = rule(".fab"), rule(".fab.round")
     check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44
           and px(rule(".zoomhint"), "min-height") >= 44 and "box-shadow:none" in rule(".night .fab,.night .toprow select")
@@ -15749,6 +15762,7 @@ const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset
 // it is eased up, nothing else moves.
 tap(195,700);await tick();
 t('sheet open',!EL.spot.hidden&&document.documentElement.classList.contains('spot-open')&&EL.maphelp.classList.contains('used'));
+t('the spot is the sheet title',/^<h2>Outside Wisconsin<\/h2><p>700\.0000° N, -195\.0000° W<\/p>$/.test(EL.sph.innerHTML));
 t('vars',vars['--sheeth']==='380px'&&vars['--credh']==='34px'&&vars['--padb']==='414px'&&vars['--padl']==='0px');
 t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===414&&J[0][0].center.lng===195&&J[0][0].center.lat===215&&J[0][1].lm1===true);
 t('pin under the sheet eased up',E.length===1&&E[0][0].center.lat===700&&E[0][1].lm1===true&&MOVING);
@@ -15809,6 +15823,7 @@ settle();CW=390;CH=844;WIDE_ON=false;resized();settle();
 // Check a spot: Esc ends it (the map region's handler marks the key as handled); with only its instructions showing the
 // sheet closes too, with a result it stays; × ends it and closes.
 EL.spotx._h.click();await tick();setChecking(true);await tick();t('check on: instructions',!EL.spot.hidden&&panel.textContent===CHECK_MSG&&document.activeElement===canvas);
+tap(195,300);await tick();setChecking(true);await tick();t('a message replaces a spot: its title goes',panel.textContent===CHECK_MSG&&EL.sph.innerHTML==='');
 e=key('Escape');await tick();t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.check);
 setChecking(true);tap(195,300);await tick();e=key('Escape');await tick();t('esc ends Check a spot, a result stays',!checking&&!EL.spot.hidden);
 setChecking(true);EL.spotx._h.click();await tick();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
@@ -17015,7 +17030,7 @@ PL4D_MUTANTS = {
     "public words override a class": ("phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "phKind(x.pid)==='tax'||PUBLIC_LBL.includes(x.cls)?x.cls:"),
     "county words never agree": ("agree.includes('county')&&/\\bCOUNTY\\b/", "false&&/\\bCOUNTY\\b/"),
     "county words agree with DNR": ("agree.includes('county')&&/\\bCOUNTY\\b/", "true&&/\\bCOUNTY\\b/"),
-    "cfl soft drops its line under a closed area": ("[nm,cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',", "[nm,warnTxt(esc(cl||soft)),"),
+    "cfl soft drops its line under a closed area": ("[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,", "[warnTxt(esc(cl||soft)),nm,"),
     "a blank class is explicit": ("(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "x.cls!=null?x.cls:"),
     "cfl exempt soft (PL4k)": ("agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt'", "np.every(x=>phCls(x,agree)==='exempt'"),
 }
