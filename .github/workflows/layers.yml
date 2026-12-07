@@ -153,7 +153,7 @@ jobs:
             exit 1
           fi
           if [ "$WHAT" = "off" ]; then
-            # R2: off never refuses; revoke (if any) is merged into the off index (bad names: a warning only)
+            # R2: off never refuses; revoke (if any) is merged into the off index (LY4c: bad or dropped names: off lands, then red)
             # --revoke=VALUE (one argument): a value starting with - can't stop argparse before off runs (S107)
             if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off "$@"

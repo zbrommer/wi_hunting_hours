@@ -349,21 +349,26 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // LY4 (flag ?styles=1 only): a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
 // the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave). For a
 // county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
+// LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
+// "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown.
 async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
   say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);
+  try{
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
   const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
   try{await openPacks(c,pct)}
-  catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);demLate();return false}
+  catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
   if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
   let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
   const s=savedSet();s.add(c.fips);setSaved(s);say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
-    only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);demLate();retile();drawSave();return true}
+    only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
+  catch(e){console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
+  finally{demLate()}}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   await demDrop(c.fips);
@@ -394,7 +399,10 @@ $('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCe
     busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
     off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
   drawSave()});
-$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c){countEv('map-save','Map county saved');saveCounty(c,false)}});
+// LY4c: one Save at a time (a second tap while one runs does nothing; it would race the first's status lines).
+let SAVING=false;
+$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&!SAVING){SAVING=true;countEv('map-save','Map county saved');
+  saveCounty(c,false).catch(e=>{console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});
 $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c){countEv('map-unsave','Map saved copy removed');removeCounty(c)}
   const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)countEv('map-unsave','Map saved copy removed');if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
     'Couldn’t remove the saved owner names for that area from this device. They won’t be shown, and the map tries again when it next opens.'))});
@@ -1459,8 +1467,9 @@ async function demSetup(sv){
       if(r.status===404)gone=true;
       else if(r.ok){const text=await r.text();fresh=true;try{ix=JSON.parse(text)}catch(e){ix=null}
         if(ix&&typeof ix==='object'&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(async e=>{console.warn('Topo: index copy not kept:',e&&e.name);
-          // LY4c: a copy still marked gone would show Map offline although the index is back: it goes.
-          const old=await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);if(old&&old.gone)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(()=>{})})}
+          // LY4c: a copy still marked gone (or unreadable) would show Map offline although the index is back: it goes.
+          const old=await tx(DB,'readonly',s=>s.get(LIXK)).then(r=>r||{},()=>({gone:1}));
+          if(old.gone)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(e=>console.warn('Topo: old index copy not removed:',e&&e.name))})}
       else{why='server';console.warn('Topo: layers index HTTP',r.status)}}
     catch(e){why=demOff()?'offline':'server';console.warn('Topo: layers index not read:',e&&e.name)}
     // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs a second flagged open at least GONE_MIN
@@ -1477,9 +1486,11 @@ async function demSetup(sv){
       catch(e){console.warn('Topo: index copy not marked gone; removing it:',e&&e.name);await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(e=>console.warn('Topo: index copy not removed:',e&&e.name))}
     if(gone||offd){if(purge)await demPurge('gone');else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMWHY='gone'}return}
     // Offline or a server error: the copy from the last good read, if it isn't too old (it only opens saved packs);
-    // a copy marked gone (a 404 since, LY4c) opens nothing.
+    // a copy marked gone, or any 404 since the last fresh 200 (wiTopoGone: also when the mark and the delete both failed,
+    // or a copy from before LY4c), opens nothing (LY4c).
     if(!fresh){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);
-      if(have&&have.gone)why='gone';
+      let tg=0;try{tg=+localStorage.getItem('wiTopoGone')||0}catch(e){}
+      if(have&&(have.gone||tg>1e12))why='gone';
       else if(have&&Date.now()-(have.fetched||0)<=LIX_DAYS*864e5)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}
       else if(have)why='old'}
     // Revoked sets (LY4b): not drawn when listed; their saved packs go on a fresh read, and the hunter is told.

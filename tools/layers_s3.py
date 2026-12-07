@@ -797,7 +797,7 @@ def off(bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
     if lost:   # LY4c: re-running off keeps Topo off (it merges into the live list); a switch_on publish turns it back on
         problem = "; ".join(x for x in (problem, f"off is in place, but {' / '.join(lost)}: to stay off, run off again "
                                        f"with the corrected names (gh workflow run layers.yml -f what=off -f "
-                                       f"revoke=<the set(s)>); when turning Topo back on, publish again with "
+                                       f"revoke=<the set(s)>); only when turning Topo back on, publish with "
                                        f"revoke=<the set(s)> -f switch_on=true") if x)
     try:
         invalidate([URL + "index.json"], dist_id, run, f"the off index at {URL}index.json")
@@ -838,8 +838,9 @@ def off_write(bucket, run, now, revoke=(), dropped=None):
                                          separators=(",", ":")).encode())
                 put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
                 return (f"off is in place, but the revoked list couldn't be carried (the live index couldn't be read): "
-                        f"publish again with revoke=<the bad set(s)> (with switch_on=true) or run off again once the "
-                        f"index reads")
+                        f"to stay off, run off again once the index reads (gh workflow run layers.yml -f what=off -f "
+                        f"revoke=<the bad set(s)>); only when turning Topo back on, publish with revoke=<the bad set(s)> "
+                        f"-f switch_on=true")
             body = json.dumps(off_index(now, off_revoked(live, revoke, dropped)), sort_keys=True, separators=(",", ":")).encode()
             p.write_bytes(body)
             try:
