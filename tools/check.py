@@ -13439,7 +13439,7 @@ def check_s77():
         fk = Fake({IX: obj(b"<html>")})
         got, log = quiet(L.off, B, D, fk, revoke=[BAD])
         check(isinstance(got, L.Fail) and json.loads(fk.objs[IX][0]).get("revoked") == [BAD] and fk.inval()
-              and "publish again with revoke=" in str(got) and B not in log,
+              and "to stay off, run off again" in str(got) and B not in log,
               f"R2: off on an unreadable live index writes the off index (with the input's sets), invalidates, then is "
               f"red: the live revoked list couldn't be carried: {got}")
         BAD2 = "dem-" + "e" * 12
@@ -13471,6 +13471,20 @@ def check_s77():
         got, log = quiet(L.off, B, D, fk, revoke=["x"])
         check(isinstance(got, L.Fail) and "weren't set names" in str(got) and json.loads(fk.objs[IX][0]).get("off") == ["dem", "naip"],
               f"LY4c review: a failed invalidation still names the revoke problem: {got}")
+        # LY4c round 2: an "off is in place" message that mentions switch_on says "to stay off" (re-run off) first: a
+        # switch_on publish turns Topo back on, so it must never read as the fix for a red off.
+        _msgs = []
+        for _ix, _rv in ((obj(b"<html>"), [BAD]), (obj(json.dumps({"v": 1, "revoked": [BAD]}).encode()), ["x"]),
+                         (obj(json.dumps({"v": 1, "revoked": many}).encode()), [BAD2])):
+            _g, _ = quiet(L.off, B, D, Fake({IX: _ix}), revoke=_rv)
+            _msgs.append(str(_g))
+        _ls = (ROOT / "tools" / "layers_s3.py").read_text(encoding="utf-8")
+        _reg = _ls[_ls.index("\ndef off("):_ls.index("\ndef main(")]
+        _sw = [m.start() for m in re.finditer(r"switch_on=true", _reg)]
+        check(len(_msgs) == 3 and all("off is in place" in m and "switch_on" in m and m.index("to stay off") < m.index("switch_on")
+                                      for m in _msgs)
+              and len(_sw) >= 2 and all(_reg.rfind("to stay off", 0, j) > _reg.rfind("off is in place", 0, j) for j in _sw),
+              f"LY4c: every 'off is in place' message that mentions switch_on says 'to stay off' (re-run off) first: {_msgs}")
         with _cl.redirect_stdout(_io.StringIO()):
             check(L.main(["--off", "--dry-run", "--revoke", "x;rm"]) == 1 and L.main(["--off", "--dry-run"]) == 0
                   and L.main(["--off", "--dry-run", "--revoke", BAD]) == 0,
@@ -14929,10 +14943,13 @@ def check_ly4():
           and "demReady.then(demShow);" in mp_src
           and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
           and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
-          and _save.group(0).count("demLate();") == 2 and "Check your signal and try again.`);demLate();return false}" in _save.group(0)
-          and "didn’t save: ${dr}.`);demLate();retile();drawSave();return true}" in _save.group(0),
+          and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);\n  try{\n" in _save.group(0)
+          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
+          and "if(c&&!SAVING){SAVING=true;countEv('map-save','Map county saved');" in mp_src
+          and ".catch(e=>{console.warn('Save failed:',e&&e.name);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});" in mp_src,
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
-          "layers/ keys; Remove drops the county's packs; LY4c: both end lines after the download starts call demLate")
+          "layers/ keys; Remove drops the county's packs; LY4c: from the first progress line every end (an unexpected error "
+          "too, said) runs demLate in a finally, and one Save runs at a time (a bug fix: a second tap raced the first)")
     if not node or not (_sweep and _save and _ds):
         return
     gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
@@ -14946,8 +14963,8 @@ LS.set('wiMapStyle','topo');
 const DATA='https://wishootinghours.com/map/data/';
 let MAN={files:{b1:{},o1:{}},counties:[{fips:'053',name:'Jackson',bbox:[-91.2,44.04,-90.27,44.62]},{fips:'081',name:'Monroe',bbox:[-90.99,43.71,-90.27,44.2]}]},
   RANGE=true,BOUNDS=[-91.2,43.71,-90.27,44.62],NIGHT=false,DB='db';
-const night=()=>NIGHT;const STORE=new Map();let PUTFAIL=null,GETMOD=null;
-const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),put:v=>{if(PUTFAIL)throw PUTFAIL;STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
+const night=()=>NIGHT;const STORE=new Map();let PUTFAIL=null,GETMOD=null,DELFAIL=null;const WARN=[],_cw=console.warn;console.warn=(...a)=>{WARN.push(a.join(' '));_cw(...a)};
+const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),put:v=>{if(PUTFAIL)throw PUTFAIL;STORE.set(v.file,v);return {}},delete:k=>{if(DELFAIL&&DELFAIL(k))throw new Error('del');STORE.delete(k);return {}},
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});const retile=()=>{};
@@ -15098,6 +15115,16 @@ t('network: check your signal',SAY[SAY.length-1]==='Monroe County map saved on t
 const db0=DB;DB=null;SVD=new Set(['053']);FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);const f0=FETCH.length;await saveCounty(MAN.counties[1],false);DB=db0;
 t('no IndexedDB: not saved, no download',!DEMP.has('081')&&FETCH.length===f0&&SAY[SAY.length-1]==='Monroe County map saved on this device, but its Topo didn’t save: this browser won’t let the map keep it offline.');
 SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);t('full save with pack',DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
+// LY4c: a fallback while the real saveCounty downloads waits, then follows its final line (finally: demLate).
+await demDrop('081');if(!topoOn())pickS('topo');const R0=RDATA;RDATA=async()=>{throw new Error('500')};
+FILES[LYR+P81.file]=async()=>{await demFetch({url:`wi://dem/6/16/12?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
+await saveCounty(MAN.counties[1],false);
+t('LY4c: a fallback during the real Save follows its final line',!topoOn()&&!DEMLATE&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE&&DEMNOTE.endsWith('Showing Map.'));
+pickS('topo');t('LY4c: a pick then leaves the Save line',MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB).');
+say('Downloading the Monroe County map (4.0 MB): 50%');await demFetch({url:`wi://dem/6/16/13?g=${DEMGEN}`}).catch(e=>e);const SV0=SVD;SVD=5;
+await saveCounty({fips:'999',name:'Test'},false);SVD=SV0;RDATA=R0;
+t('LY4c: an unexpected error in Save is said (never a stuck Downloading), the waiting fallback after it',!DEMLATE&&MSTAT.textContent==='Couldn’t save the Test County map. Try again. '+DEMNOTE&&WARN.some(w=>w.startsWith('Save failed:')));
+pickS('topo');say('');
 // Index variants: a rejected or unreadable v1 index is Map only and removes nothing.
 const sv2=['053','081'],run=async(f,sv=sv2)=>{IXR=f;await demSetup(new Set(sv));drawStyles();return DEM};
 const nk=()=>[...STORE.keys()].filter(k=>/^layers\/.*pack-/.test(k)).length,k0=nk();
@@ -15141,6 +15168,8 @@ await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!
 await run(()=>resp(404,''));const g0=LS.get('wiTopoGone');DOFF+=60e3;await run(()=>resp(404,''));
 t('LY4b: 404 twice a minute apart: kept, first time kept',nk()===kA&&LS.get('wiTopoGone')===g0);
 t('LY4c: a 404 marks the stored index copy gone (its first time), packs kept',STORE.has('layers/index.json')&&STORE.get('layers/index.json').gone===+g0&&nk()===kA);
+LS.set('wiTopoGone',String(Date.now()-5e3));await run(()=>resp(404,''));
+t('LY4c: a 404 with another (valid) timer never re-marks the copy',STORE.get('layers/index.json').gone===+g0&&+LS.get('wiTopoGone')!==+g0);LS.set('wiTopoGone',g0);
 navigator.onLine=false;t('LY4c: offline after a 404: Map only, nothing drawn from the stored copy, packs kept',(await run(()=>{throw new TypeError('net')}))===null&&DEMP.size===0&&!topoOn()&&nk()===kA&&DEMWHY==='gone');
 TOPO='topo';demNote('');t('LY4c: offline after a 404: the reason under the picker',EL.stylepick.hidden&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');navigator.onLine=true;
 t('LY4c: 5xx after a 404: Map only too',(await run(()=>resp(503,'')))===null&&DEMP.size===0&&DEMWHY==='gone'&&nk()===kA);
@@ -15150,13 +15179,22 @@ navigator.onLine=false;t('LY4c: offline after that 200: saved packs draw again',
 await run(()=>resp(404,''));PUTFAIL=new Error('q');await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));PUTFAIL=null;
 t('LY4c review: a fresh 200 whose copy can’t be written: the gone-marked copy goes (not Map offline for a live index)',!STORE.has('layers/index.json')&&nk()===kA);
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));
+await run(()=>resp(404,''));PUTFAIL=new Error('q');GETMOD=k=>{if(k==='layers/index.json')throw new Error('get')};DELFAIL=k=>k==='layers/index.json';WARN.length=0;
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));PUTFAIL=null;GETMOD=null;DELFAIL=null;
+t('LY4c round 2: a fresh 200 whose put, get and delete fail: still fresh, the failed delete logged',DEMFRESH&&WARN.some(w=>w.startsWith('Topo: old index copy not removed:'))&&STORE.has('layers/index.json'));
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('LY4c round 2: then a good 200: copy replaced',!STORE.get('layers/index.json').gone);
+PUTFAIL=new Error('w');DELFAIL=k=>k==='layers/index.json';await run(()=>resp(404,''));PUTFAIL=null;DELFAIL=null;
+navigator.onLine=false;t('LY4c round 2: a 404 whose mark and delete both fail: offline is still Map (wiTopoGone)',STORE.has('layers/index.json')&&!STORE.get('layers/index.json').gone
+  &&(await run(()=>{throw new TypeError('net')}))===null&&DEMP.size===0&&DEMWHY==='gone');navigator.onLine=true;
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));
 PUTFAIL=new Error('w');await run(()=>resp(404,''));PUTFAIL=null;
 t('LY4c: the gone mark can’t be written: the stored copy goes instead, packs kept',!STORE.has('layers/index.json')&&nk()===kA);
 navigator.onLine=false;t('LY4c: then offline: Map only',(await run(()=>{throw new TypeError('net')}))===null&&DEMP.size===0);navigator.onLine=true;
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('a 200 again: copy back, timer reset',STORE.has('layers/index.json')&&!LS.has('wiTopoGone')&&nk()===kA);
 LS.set('wiTopoGone','1');await run(()=>resp(404,''));t('LY4b: the old count format: kept, starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4b: a first 404 in the future (clock went back): starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
-const gM=STORE.get('layers/index.json').gone;DOFF+=60e3;await run(()=>resp(404,''));t('LY4c: a later 404 never moves the mark',STORE.get('layers/index.json').gone===gM);
+const gM=STORE.get('layers/index.json').gone;DOFF+=60e3;LS.set('wiTopoGone',String(Date.now()-5e3));await run(()=>resp(404,''));
+t('LY4c: a later 404 never moves the mark',STORE.get('layers/index.json').gone===gM&&+LS.get('wiTopoGone')!==gM);
 DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
 t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 // LY4c: a device opened less often than every 14 days: the second 404 weeks after the first still purges.
