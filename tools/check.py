@@ -62,7 +62,46 @@ def one_check_at_a_time():
 CHECK_LOCK = one_check_at_a_time()   # held until this process exits
 
 
+def run_temp():
+    """dx18: every temp folder and file this run makes (tempfile.mkdtemp / TemporaryDirectory / NamedTemporaryFile, here
+    and in the tools it imports) goes under one wi-check-* folder, deleted when the run ends. ~60 mkdtemp() calls in the
+    fixtures were never removed (check_na6 alone made ~10,000 a run, a fixture set per mutant): by Dec 6 the PC's temp
+    folder held 1.4M tmp* folders, each new one took ~260 ms (NTFS 8.3 short names) instead of ~1 ms, and check_na6 took
+    2759 s locally vs 5 s on GitHub. Taken after the lock, which stays in the system temp folder."""
+    import atexit
+    d = tempfile.mkdtemp(prefix="wi-check-")
+    tempfile.tempdir = d
+
+    def clean():
+        shutil.rmtree(d, True)
+        if Path(d).exists():   # a child still holding a file: say so rather than leak quietly
+            print(f"check.py: could not fully delete this run's temp folder {d}; delete it by hand (dx18)", flush=True)
+    atexit.register(clean)
+    return d
+
+
+RUN_TMP = run_temp()
+
+
+def check_only():
+    """dx18: CHECK_ONLY=check_na6,check_ly3 runs only those timed checks (the untimed top-level checks still run), for
+    timing or debugging one check locally. Ignored on GitHub runners (GITHUB_ACTIONS, which a workflow can't override) and
+    any CI=true runner, so pr-check and site.yml always run everything; check_dx17 pins that no workflow mentions it. A
+    name that no timed() call matches fails the run, so a typo can't pass with nothing run."""
+    import os
+    if os.environ.get("GITHUB_ACTIONS") == "true" or os.environ.get("CI", "").lower() == "true":
+        return set()
+    return {s.strip() for s in os.environ.get("CHECK_ONLY", "").split(",") if s.strip()}
+
+
+ONLY = check_only()
+TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY typos fail at the end)
+
+
 def timed(fn):
+    TIMED_NAMES.add(fn.__name__)
+    if ONLY and fn.__name__ not in ONLY:
+        return None
     t0 = time.perf_counter()
     try:
         return fn()
@@ -851,7 +890,7 @@ def _rings_cache(real):
         p = Path(path or Path(map_data.ROOT) / "data" / "wi-counties.json")
         try:
             st = p.stat()
-            key = (str(name).lower(), str(p.resolve()), st.st_size, st.st_mtime_ns)
+            key = (str(name).lower(), str(p.absolute()), st.st_size, st.st_mtime_ns)   # dx18: not resolve() (2 syscalls on Windows)
         except (OSError, AttributeError, TypeError):
             return real(name, path)
         if key not in memo:
@@ -862,6 +901,29 @@ def _rings_cache(real):
 
 
 map_data.county_rings = _rings_cache(map_data.county_rings)
+
+
+def _bbox_cache(real):
+    """dx18: load_counties() works out the box of every county without a pinned bbox (67 of 72) on each call, and the fake
+    publishes / guard() call it ~1,000 times in check_na6 alone (~100 ms a call uncached). Same key as _rings_cache; the
+    box is a tuple, so it is shared as is; BBOX_PAD is in the key, so a test that changes the pad gets a fresh box."""
+    memo = {}
+
+    def county_bbox(name, path=None):
+        p = Path(path or Path(map_data.ROOT) / "data" / "wi-counties.json")
+        try:
+            st = p.stat()
+            key = (str(name).lower(), str(p.absolute()), st.st_size, st.st_mtime_ns, tuple(map_data.BBOX_PAD))
+        except (OSError, AttributeError, TypeError):
+            return real(name, path)
+        if key not in memo:
+            memo[key] = real(name, path)
+        return memo[key]
+    county_bbox.__doc__, county_bbox.__wrapped__ = real.__doc__, real
+    return county_bbox
+
+
+map_data.county_bbox = _bbox_cache(map_data.county_bbox)
 IDS_MIN_REAL = dict(map_data.IDS_MIN)
 map_data.IDS_MIN = {}   # the fake counties below have a handful of parcels; check_na7a() tests the real minimums
 try:
@@ -11558,7 +11620,7 @@ def check_dx17():
     """dx17: CI keeps its old par_map width (16-wide cap from the CPU count) and never takes the local lock; CHECK_JOBS
     wins; locally 4 by default."""
     import os
-    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CHECK_JOBS", "CHECK_LOCK")}
+    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY")}
     try:
         def env(**kw):
             for k in saved:
@@ -11575,6 +11637,18 @@ def check_dx17():
         check(check_jobs() == 1 and par_map(lambda x: x * 2, [1, 2, 3]) == [2, 4, 6], "dx17: CHECK_JOBS=1 runs in order")
         env(CHECK_LOCK="off")
         check(one_check_at_a_time() is None, "dx17: CHECK_LOCK=off skips the lock")
+        check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
+              f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
+              f"{tempfile.gettempdir()}")
+        env(GITHUB_ACTIONS="true", CHECK_ONLY="check_na6")
+        check(check_only() == set(), "dx18: GitHub runners ignore CHECK_ONLY (pr-check always runs every check)")
+        env(CI="true", CHECK_ONLY="check_na6")
+        check(check_only() == set(), "dx18: CI=true runners ignore CHECK_ONLY")
+        env(CHECK_ONLY="check_na6, check_ly3")
+        check(check_only() == {"check_na6", "check_ly3"}, "dx18: CHECK_ONLY lists the timed checks to run")
+        wfs = [w.name for w in sorted((ROOT / ".github" / "workflows").glob("*.y*ml"))
+               if "CHECK_ONLY" in w.read_text(encoding="utf-8")]
+        check(not wfs, f"dx18: no workflow sets CHECK_ONLY (pr-check must run every check): {wfs}")
     finally:
         for k, v in saved.items():
             if v is None:
@@ -13181,6 +13255,8 @@ console.log(JSON.stringify(r));""")
 timed(check_w1w2)
 
 
+if ONLY - TIMED_NAMES:
+    check(False, f"CHECK_ONLY names no timed check: {', '.join(sorted(ONLY - TIMED_NAMES))} (dx18; see timed(...) calls)")
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
@@ -13189,4 +13265,7 @@ if fails:
     for f in fails[:50]:
         print(" -", f)
     sys.exit(1)
+if ONLY:
+    print(f"CHECK_ONLY: only {', '.join(sorted(ONLY))} (plus the untimed checks) ran and passed; NOT a full run (dx18)")
+    sys.exit(0)
 print(f"all checks passed ({', '.join(years)}; estimated {', '.join(EST)}; {len(PLACES)} towns)")
