@@ -157,12 +157,30 @@ func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
         .background(dark ? Color.black : Color(red: 0.88, green: 0.89, blue: 0.91))
 }
 
-/// The bare slot for the margin probe: square, clipped to the slot (overflow shows as ink on the edge), nothing around.
-func slotShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
-    SmallActivityView(a: x.a, s: x.s, phase: x.phase)
+/// The bare slot for the probe: square, clipped to the slot (overflow shows as ink on the edge), nothing around.
+/// `cover` paints background-colour bars over the given rows (pt, top/height): the self-test's "row drawn in the
+/// background colour" mutants.
+func slotShot(_ x: LA, dark: Bool, size: CGSize, cover: [(CGFloat, CGFloat)] = []) -> some View {
+    let bg = SmallActivityView.background(dark ? .dark : .light)
+    return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
         .frame(width: size.width, height: size.height)
-        .background(SmallActivityView.background(dark ? .dark : .light))
+        .overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(cover.indices, id: \.self) { i in
+                    bg.frame(width: size.width, height: cover[i].1).offset(y: cover[i].0)
+                }
+            }
+        }
+        .background(bg)
         .clipped()
+}
+
+/// One ViewThatFits step of the small view at its ideal size (no slot, nothing scaled or truncated), on the slot's
+/// background: what each row should look like when it has room.
+func idealShot(_ x: LA, dark: Bool, step: Int) -> some View {
+    SmallActivityView(a: x.a, s: x.s, phase: x.phase, only: step)
+        .fixedSize()
+        .background(SmallActivityView.background(dark ? .dark : .light))
 }
 
 /// Slot sizes from Apple's HIG (Live Activities, Specifications): CarPlay 240x100, 240x78, 170x78; the watch row
@@ -170,49 +188,101 @@ func slotShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
 let carSlots: [(String, CGSize)] = [("240x100", CGSize(width: 240, height: 100)), ("240x78", CGSize(width: 240, height: 78)),
                                     ("170x78", CGSize(width: 170, height: 78))]
 let watchSlot = CGSize(width: 184, height: 80.5)
+/// Probed too: 170x70 is below Apple's sizes, to show the last fallback still keeps the range on screen.
+let probeSlots = carSlots + [("watch", watchSlot), ("170x70", CGSize(width: 170, height: 70))]
 
-/// Where the ink sits in a rendered slot: the distance (pt) from each edge to the nearest pixel that differs from the
-/// background (the most common pixel; anti-aliased fringes count), and `corner`: how far the ink nearest a corner
-/// stays inside a card rounded at `cardRadius` (negative = under the curve). nil if the image is blank or unreadable.
+/// Which pixels of a rendered image are ink: any channel differs from the background (the most common pixel) by
+/// more than 20/255. nil if the image can't be read.
+struct InkMap {
+    let w: Int, h: Int, scale: CGFloat, ink: [Bool]
+    init?(_ img: UIImage) {
+        guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB), cg.width > 0, cg.height > 0 else { return nil }
+        let w = cg.width, h = cg.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let drawn: Bool = px.withUnsafeMutableBytes { buf in
+            guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return true
+        }
+        guard drawn else { return nil }
+        var count: [UInt32: Int] = [:]
+        for i in stride(from: 0, to: px.count, by: 4) {
+            count[UInt32(px[i]) << 16 | UInt32(px[i + 1]) << 8 | UInt32(px[i + 2]), default: 0] += 1
+        }
+        guard let bg = count.max(by: { $0.value < $1.value })?.key else { return nil }
+        let br = Int(bg >> 16 & 0xFF), bgG = Int(bg >> 8 & 0xFF), bb = Int(bg & 0xFF)
+        var ink = [Bool](repeating: false, count: w * h)
+        for p in 0..<(w * h) {
+            let i = p * 4
+            ink[p] = max(abs(Int(px[i]) - br), abs(Int(px[i + 1]) - bgG), abs(Int(px[i + 2]) - bb)) > 20
+        }
+        self.w = w; self.h = h; self.scale = img.scale; self.ink = ink
+    }
+}
+
+/// A run of pixel rows with ink (one text row of the view), in pt.
+struct Band { let top, bottom, left, right: CGFloat }
+
+/// The ink rows top to bottom; a row with no ink separates two bands.
+func bands(_ m: InkMap) -> [Band] {
+    var out: [Band] = [], top = -1, l = Int.max, r = -1
+    for y in 0...m.h {
+        var rl = Int.max, rr = -1
+        if y < m.h { for x in 0..<m.w where m.ink[y * m.w + x] { rl = min(rl, x); rr = max(rr, x) } }
+        if rr >= 0 {
+            if top < 0 { top = y }
+            l = min(l, rl); r = max(r, rr)
+        } else if top >= 0 {
+            out.append(Band(top: CGFloat(top) / m.scale, bottom: CGFloat(y) / m.scale,
+                            left: CGFloat(l) / m.scale, right: CGFloat(r + 1) / m.scale))
+            top = -1; l = Int.max; r = -1
+        }
+    }
+    return out
+}
+
+/// Where the ink sits in a slot: the distance (pt) from each edge to the nearest ink, and `corner`: how far the ink
+/// nearest a corner stays inside a card rounded at `cardRadius` (negative = under the curve). nil if there's no ink.
 struct InkMargins { let left, right, top, bottom, corner: CGFloat }
 /// CarPlay's card corner radius isn't published; ~13 pt in the owner's photo, so 20 is on the safe side.
 let cardRadius: CGFloat = 20
-func inkMargins(_ img: UIImage) -> InkMargins? {
-    guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-    let w = cg.width, h = cg.height
-    var px = [UInt8](repeating: 0, count: w * h * 4)
-    let drawn: Bool = px.withUnsafeMutableBytes { buf in
-        guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
-        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-        return true
-    }
-    guard drawn, w > 0, h > 0 else { return nil }
-    var count: [UInt32: Int] = [:]
-    for i in stride(from: 0, to: px.count, by: 4) {
-        count[UInt32(px[i]) << 16 | UInt32(px[i + 1]) << 8 | UInt32(px[i + 2]), default: 0] += 1
-    }
-    guard let bg = count.max(by: { $0.value < $1.value })?.key else { return nil }
-    let br = Int(bg >> 16 & 0xFF), bgG = Int(bg >> 8 & 0xFF), bb = Int(bg & 0xFF)
-    let s = img.scale, r = cardRadius * s
-    var minX = w, maxX = -1, minY = h, maxY = -1, corner = CGFloat.infinity
-    for y in 0..<h {
-        for x in 0..<w {
-            let i = (y * w + x) * 4
-            let d = max(abs(Int(px[i]) - br), abs(Int(px[i + 1]) - bgG), abs(Int(px[i + 2]) - bb))
-            guard d > 20 else { continue }
+func inkMargins(_ m: InkMap) -> InkMargins? {
+    let r = cardRadius * m.scale, W = CGFloat(m.w), H = CGFloat(m.h)
+    var minX = m.w, maxX = -1, minY = m.h, maxY = -1, corner = CGFloat.infinity
+    for y in 0..<m.h {
+        for x in 0..<m.w where m.ink[y * m.w + x] {
             minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
             // In a corner square: distance inside the corner's arc (centre r in from both edges).
             let cx = CGFloat(x) + 0.5, cy = CGFloat(y) + 0.5
-            let dx = cx < r ? r - cx : cx > CGFloat(w) - r ? cx - (CGFloat(w) - r) : -1
-            let dy = cy < r ? r - cy : cy > CGFloat(h) - r ? cy - (CGFloat(h) - r) : -1
+            let dx = cx < r ? r - cx : cx > W - r ? cx - (W - r) : -1
+            let dy = cy < r ? r - cy : cy > H - r ? cy - (H - r) : -1
             if dx >= 0 && dy >= 0 { corner = min(corner, r - (dx * dx + dy * dy).squareRoot()) }
         }
     }
     guard maxX >= 0 else { return nil }
-    return InkMargins(left: CGFloat(minX) / s, right: CGFloat(w - 1 - maxX) / s,
-                      top: CGFloat(minY) / s, bottom: CGFloat(h - 1 - maxY) / s,
-                      corner: corner.isFinite ? corner / s : cardRadius)
+    let s = m.scale
+    return InkMargins(left: CGFloat(minX) / s, right: CGFloat(m.w - 1 - maxX) / s, top: CGFloat(minY) / s,
+                      bottom: CGFloat(m.h - 1 - maxY) / s, corner: corner.isFinite ? corner / s : cardRadius)
+}
+
+/// Content check: the slot's ink rows must match one ViewThatFits step drawn at its ideal size, row for row (same
+/// number of rows, each the same height and width within `bandSlack`). A missing, blank, background-coloured,
+/// shrunk (minimumScaleFactor) or truncated row matches no step. Only step 0's last row (the place line, which
+/// truncates in the middle by design) may be narrower than its ideal. Returns the matching step, or nil.
+let bandSlack: CGFloat = 1.5
+func matchingStep(_ slot: [Band], _ ideals: [[Band]]) -> Int? {
+    ideals.indices.first { k in
+        let want = ideals[k]
+        guard want.count == slot.count, !want.isEmpty else { return false }
+        return zip(want, slot).enumerated().allSatisfy { i, p in
+            let (w, g) = p
+            guard abs((g.bottom - g.top) - (w.bottom - w.top)) <= bandSlack else { return false }
+            let gw = g.right - g.left, ww = w.right - w.left
+            if k == 0 && i == want.count - 1 { return gw > 0 && gw <= ww + bandSlack }
+            return abs(gw - ww) <= bandSlack
+        }
+    }
 }
 
 /// IOS-CP1 floors: text clear of CarPlay's rounded card on every side (glyph tops sit ~3 pt below a line's top, so
@@ -334,29 +404,69 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                 await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
             }
         }
-        // IOS-CP1 margin probe: every phase in every slot, bare (CarPlay adds no margins), light and dark, at the
-        // default text size (the view caps type at TypeCap.small = the default, so larger sizes draw the same).
-        // Writes small-margins.txt; any slot under the floors fails the workflow.
-        var report: [String] = [], failed = 0
+        // IOS-CP1 probe: every phase in every slot, bare (CarPlay adds no margins), light and dark, at the default text
+        // size (the view caps type at TypeCap.small = the default, so larger sizes draw the same). Margins: ink clear
+        // of every edge and corner. Content: the slot's ink rows match one ViewThatFits step drawn at its ideal size
+        // (matchingStep). Then a self-test: mutants that hide or truncate a row must fail the content check.
+        // Writes small-margins.txt ending "; F failing of N"; the workflow needs F = 0 and N at least the full count.
+        var report: [String] = [], failed = 0, probes = 0
+        var ideals: [String: [[Band]]] = [:]
         for x in activities {
-            for (tag, size) in carSlots + [("watch", watchSlot)] {
+            for dark in [true, false] {
+                let mode = dark ? "dark" : "light"
+                var steps: [[Band]] = []
+                for k in 0..<SmallActivityView.steps {
+                    let img = await shot("ideal-\(x.name)-\(k)-\(mode)", x.now, dark: dark, in: w, idealShot(x, dark: dark, step: k))
+                    steps.append(InkMap(img).map(bands) ?? [])
+                }
+                ideals["\(x.name)-\(mode)"] = steps
+            }
+        }
+        var legalBands: [Band] = []   // the "legal" sample's rows in the 240x100 slot (dark), for the self-test
+        for x in activities {
+            for (tag, size) in probeSlots {
                 for dark in [true, false] {
                     let mode = dark ? "dark" : "light"
+                    probes += 1
                     let img = await shot("probe-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, slotShot(x, dark: dark, size: size))
-                    guard let m = inkMargins(img) else {
+                    guard let map = InkMap(img), let m = inkMargins(map) else {
                         failed += 1; report.append("FAIL \(tag) \(x.name) \(mode): no ink found"); continue
                     }
+                    let rows = bands(map)
+                    let step = matchingStep(rows, ideals["\(x.name)-\(mode)"] ?? [])
+                    if x.name == "legal" && tag == "240x100" && dark { legalBands = rows }
                     let ok = m.left >= minSideInk && m.right >= minSideInk && m.top >= minEndInk && m.bottom >= minEndInk
-                        && m.corner >= minCornerInk
+                        && m.corner >= minCornerInk && step != nil
                     if !ok { failed += 1 }
-                    report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f corner=%.1f",
-                                         ok ? "ok  " : "FAIL", tag, x.name, mode, m.left, m.right, m.top, m.bottom, m.corner))
+                    report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f corner=%.1f rows=%ld step=%@",
+                                         ok ? "ok  " : "FAIL", tag, x.name, mode, m.left, m.right, m.top, m.bottom, m.corner,
+                                         rows.count, step.map { "\($0)" } ?? "none"))
                 }
             }
         }
+        // Self-test: each mutant must fail the content check, or the check is broken (counts as a failure).
+        if let legal = by["legal"], legalBands.count >= 3 {
+            let size = carSlots[0].1
+            let pad: (Band) -> (CGFloat, CGFloat) = { b in (b.top - 1, b.bottom - b.top + 2) }
+            let mutants: [(String, AnyView)] = [
+                ("countdown drawn in the background colour", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[1])]))),
+                ("open-close row blank", AnyView(slotShot(legal, dark: true, size: size, cover: [pad(legalBands[2])]))),
+                ("open-close row truncated (110 pt slot)", AnyView(slotShot(legal, dark: true, size: CGSize(width: 110, height: 100)))),
+            ]
+            for (name, view) in mutants {
+                probes += 1
+                let img = await shot("selftest-\(mutants.firstIndex { $0.0 == name } ?? 0)", legal.now, dark: true, in: w, view)
+                let caught = InkMap(img).map { matchingStep(bands($0), ideals["legal-dark"] ?? []) == nil } ?? false  // unreadable: not caught
+                if !caught { failed += 1 }
+                report.append("\(caught ? "ok  " : "FAIL") self-test: \(name) \(caught ? "fails the content check" : "PASSED the content check")")
+            }
+        } else {
+            failed += 1; report.append("FAIL self-test: no 'legal' 240x100 rows to mutate")
+        }
         report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt, corners >= \(minCornerInk) pt "
-                      + "inside a \(cardRadius) pt radius; \(failed) failing")
-        // The workflow passes only if this file exists and its last line ends "; 0 failing" (a lost write fails it).
+                      + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
+        // The workflow passes only if this file exists and its last line ends "; 0 failing of N" with N at least the
+        // full count (a lost write or a probe loop that ran nothing fails it).
         try? report.joined(separator: "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
