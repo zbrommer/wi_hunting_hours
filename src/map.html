@@ -492,7 +492,7 @@ const COLORS={
   hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#a8301a',ctrText:'#d04632'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
@@ -1586,7 +1586,9 @@ drawToggles();drawNight();
 // is the index line, bolder and labelled "1240 ft"), from z11 (40 ft), z12-13 20 ft, z14 on 10 ft. Lines draw over the
 // land fills and under roads, parcels and labels; their label is the lowest label layer. Until the workers are ready
 // style() has no contour source; then the map restyles once. A failed load is logged and Topo stays hillshade only; the
-// next restyle (a pick, night mode, a layer toggle) tries again, so a failure never loops. Nothing here is counted.
+// next restyle (a Map / Topo pick, night mode) tries again, so a failure never loops. Nothing here is counted.
+// Offline: a Topo pack's Save also fetches the worker script once (ctrWarm), so the service worker has it before the
+// hunter is out of signal; whether MapLibre's blob workers' importScripts is answered from it on iOS is for QA to confirm.
 const CTR_FT={11:40,12:20,14:10},CTR_M=3.28084,CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href;
 const ctrThr=()=>Object.entries(CTR_FT).map(([z,f])=>`${z}*${f}*${f*5}`).join('~');
 let CTR=0;   // 0 not loaded, 1 loading, 2 ready
@@ -1597,6 +1599,7 @@ function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importSc
     await maplibregl.importScriptInWorkers(u);
     await d.broadcast('contour-worker',{demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1',encoding:'terrarium',maxzoom:DEM.max,cacheSize:32,timeoutMs:10000})})()
   .then(()=>{CTR=2;if(map&&topoOn())map.setStyle(style())},e=>{CTR=0;console.warn('Topo: contour lines not loaded:',e&&(e.message||e.name))})}
+const ctrWarm=()=>{fetch(CTR_JS).then(r=>{if(!r.ok)console.warn('Topo: contour script not kept for offline: HTTP',r.status)},e=>console.warn('Topo: contour script not kept for offline:',e&&e.name))};
 const ctrSrc=()=>{if(!topoOn())return {};if(CTR!==2){ctrLoad();return {}}
   return {contours:{type:'vector',tiles:[`dem-contour://{z}/{x}/{y}?contourLayer=contours&elevationKey=ele&levelKey=level&multiplier=${CTR_M}&thresholds=${ctrThr()}`],
     minzoom:11,maxzoom:14,...(BOUNDS?{bounds:BOUNDS}:{})}}};
@@ -1607,7 +1610,7 @@ const ctrLayers=C=>CTR===2&&topoOn()?[
     paint:{'line-color':C.ctr,'line-opacity':.95,'line-width':['interpolate',['linear'],['zoom'],11,1,16,2.2]}}]:[];
 const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'contours','source-layer':'contours',filter:['==',['get','level'],1],
   layout:{'symbol-placement':'line','text-field':['concat',['to-string',['get','ele']],' ft'],'text-font':['noto-regular'],'text-size':11,
-    'symbol-spacing':320,'text-max-angle':30,'text-padding':4},paint:{'text-color':C.ctrText,'text-halo-color':C.halo,'text-halo-width':1.6}}]:[];
+    'symbol-spacing':280,'text-max-angle':60,'text-padding':2},paint:{'text-color':C.ctrText,'text-halo-color':C.halo,'text-halo-width':1.6}}]:[];
 
 // ---- LY4: map styles (Map / Topo), only with the flag ?styles=1 ----
 // ?styles=1 turns the choice on for this browser (localStorage wiStyles, so new tabs of that browser keep it; an iPhone /
@@ -1718,7 +1721,7 @@ async function demSetup(sv){
     // Only on a fresh, usable index: packs no saved county draws (unsaved counties, replaced or broken copies) go.
     if(DB&&fresh&&dem){const keep=new Set([...open.values()].map(o=>'layers/'+o.file));
       for(const k of keys)if(PACKK.test(k)&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name))}
-    DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open;DEMWHY=fresh?'':why}
+    DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open;DEMWHY=fresh?'':why;DEMC.clear()}
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map()}}
 // After the map exists (start, after its last status line): a removal message first (flag on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
@@ -1785,7 +1788,10 @@ function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);p.catch(()=>{if(DEMC.get(k)==
 // counted: the hillshade reads the same tiles, and its counts carry the notes and the fallback. Only while Topo shows.
 async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.exec(p.url),sig=ac&&ac.signal;
   if(!m||!topoOn())throw demErr('server');const h=DEMC.get(m[1]+'/'+m[2]+'/'+m[3]);
-  if(h)try{return {data:new Uint8Array(await h).slice()}}catch(e){if(sig&&sig.aborted)throw e}
+  // Its own abort still ends the wait; a read error of the shared read (demErr: absent, offline, server) is the answer
+  // too (no second download); an aborted hillshade read (or a buffer MapLibre already moved) means read it here.
+  if(h)try{const b=await (sig?Promise.race([h,new Promise((_,no)=>{if(sig.aborted)no(demErr('aborted'));else sig.addEventListener('abort',()=>no(demErr('aborted')),{once:true})})]):h);
+    return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted||e&&e.k)throw e}
   return {data:new Uint8Array(await demTile(+m[1],+m[2],+m[3],sig))}}
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
@@ -1801,7 +1807,7 @@ async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
   const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name));
-  drawNote()}
+  ctrWarm();drawNote()}
 // Why a pack didn't save, for the status line.
 const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room on this device (${MB(p.size)})`:e&&e.message==='nodb'?'this browser won’t let the map keep it offline'
   :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
