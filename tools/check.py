@@ -15813,7 +15813,7 @@ def check_ly4():
     gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
     pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const MB=[^\n]*"))
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
-    pre = (r"""globalThis.window=globalThis;const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
+    pre = (r"""globalThis.window=globalThis;let WARMS=0;const ctrWarm=()=>{WARMS++};const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
 const SS=new Map(),LS=new Map();const _dn=Date.now;let DOFF=0;Date.now=()=>_dn()+DOFF;
 globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
 Object.defineProperty(globalThis,'navigator',{value:{onLine:true,storage:{estimate:async()=>({quota:1e12,usage:0}),persist:async()=>true}},configurable:true,writable:true});
@@ -15910,8 +15910,14 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   t('LY10: a failed contour read: not counted, no note',e1 instanceof Error&&ABAD===0&&AGOOD===3&&!DEMNOTE&&APEND===0);
   RDATA=slow;const ac=new AbortController(),h=demFetch({url:'wi://dem/7/32/48?g=0'},ac).catch(e=>e),c=demFetch({url:'wi://dem/7/32/48?c=1'});ac.abort();
   const c3=await c;await h;t('LY10: an aborted hillshade read: the contour read reads itself',c3.data.length===2&&RN===5);
+  RDATA=async()=>{RN++;await tick();throw new Error('500')};const hf=demFetch({url:'wi://dem/7/32/49?g=0'}).catch(e=>e),cf=demFetch({url:'wi://dem/7/32/49?c=1'}).catch(e=>e);
+  const [,e3]=await Promise.all([hf,cf]);t('LY10: a shared read that fails: the contour read fails too, no second download',e3&&e3.k==='server'&&RN===6);
+  RDATA=(z,x,y,sig)=>new Promise((ok,no)=>{if(sig&&sig.aborted)no(new Error('aborted'));else if(sig)sig.addEventListener('abort',()=>no(new Error('aborted')))});
+  let A1=false;const ac1=new AbortController(),hw=demFetch({url:'wi://dem/7/32/50?g=0'},ac1).catch(e=>e);setTimeout(()=>{A1=true;ac1.abort()},30);
+  const ac2=new AbortController(),cw=demFetch({url:'wi://dem/7/32/50?c=1'},ac2).then(()=>'ok',e=>A1?'late':'own');await tick();ac2.abort();const e4=await cw;await hw;
+  t('LY10: a contour read waiting on a shared read still ends on its own abort',e4==='own'&&RN===6);demNote('');
   const st=STORE.size;TOPO='map';const e2=await demFetch({url:'wi://dem/7/32/45?c=1'}).catch(e=>e);TOPO='topo';
-  t('LY10: off Topo a contour read fails at once',e2 instanceof Error&&RN===5&&STORE.size===st);
+  t('LY10: off Topo a contour read fails at once',e2 instanceof Error&&RN===6&&STORE.size===st);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
@@ -15991,7 +15997,7 @@ FILES[LYR+P81.file]=()=>{throw new TypeError('net')};SVD=new Set(['053']);await 
 t('network: check your signal',SAY[SAY.length-1]==='Monroe County map saved on this device, but its Topo didn’t save: check your signal and press Save again.');
 const db0=DB;DB=null;SVD=new Set(['053']);FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);const f0=FETCH.length;await saveCounty(MAN.counties[1],false);DB=db0;
 t('no IndexedDB: not saved, no download',!DEMP.has('081')&&FETCH.length===f0&&SAY[SAY.length-1]==='Monroe County map saved on this device, but its Topo didn’t save: this browser won’t let the map keep it offline.');
-SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);t('full save with pack',DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
+SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);t('full save with pack (LY10: the contour script fetched for offline)',WARMS>0&&DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
 // LY4c: a fallback while the real saveCounty downloads waits, then follows its final line (finally: demLate).
 await demDrop('081');if(!topoOn())pickS('topo');const R0=RDATA;RDATA=async()=>{throw new Error('500')};
 FILES[LYR+P81.file]=async()=>{await demFetch({url:`wi://dem/6/16/12?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
@@ -16141,8 +16147,11 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)"),
            ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", ""),
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw"),
-           ("no copy of a shared read", "await h).slice()", "await h)"),
-           ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)")]
+           ("no copy of a shared read", "new Uint8Array(b).slice()", "new Uint8Array(b)"),
+           ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)"),
+           ("a failed shared read is downloaded again", "if(sig&&sig.aborted||e&&e.k)throw e}", "if(sig&&sig.aborted)throw e}"),
+           ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race("),
+           ("Save doesn't fetch the contour script", "ctrWarm();drawNote()}", "drawNote()}")]
     for _n, x, _y in _cm:
         check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
     _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y in _cm])
@@ -16175,7 +16184,8 @@ def check_ly10():
           "parcels; the label is the lowest label layer")
     check("const ctrSrc=()=>{if(!topoOn())return {};" in blk and "const ctrLayers=C=>CTR===2&&topoOn()?[" in blk and "const ctrLabel=C=>CTR===2&&topoOn()?[" in blk
           and not re.search(r"https?://|countEv|sendBeacon|XMLHttpRequest|importScripts\(|LYR|map/layers", blk)
-          and len(re.findall(r"fetch\(", blk)) == 1 and "await (await fetch(CTR_JS)).blob()" in blk
+          and len(re.findall(r"fetch\(", blk)) == 2 and "await (await fetch(CTR_JS)).blob()" in blk and "const ctrWarm=()=>{fetch(CTR_JS).then(" in blk
+          and "ctrWarm();drawNote()}" in mp_src
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src
           and "async function demFetch(p,ac){if(/\\?c=1$/.test(p.url))return demCont(p,ac);" in mp_src,
@@ -16184,8 +16194,12 @@ def check_ly10():
     if _co:
         for mode, body in (("day", _co.group(1)), ("night", _co.group(2))):
             c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
-            check("ctr" in c and "ctrText" in c and ratio(c["ctr"], c["earth"]) >= 3 and ratio(c["ctrText"], c["halo"]) >= 4.5,
-                  f"LY10 map {mode}: contour lines >= 3:1 on land and their labels >= 4.5:1 on the halo")
+            _bl = lambda f, g, o: "#" + "".join(f"{round(int(f[i:i + 2], 16) * o + int(g[i:i + 2], 16) * (1 - o)):02x}" for i in (1, 3, 5))
+            _io = float(re.search(r"id:'contour-index'.*?'line-opacity':([.\d]+)", blk, re.S).group(1))
+            check("ctr" in c and "ctrText" in c and all(ratio(_bl(c["ctr"], c[g], _io), c[g]) >= 3 for g in ("earth", "forest"))
+                  and ratio(c["ctrText"], c["halo"]) >= 4.5,
+                  f"LY10 map {mode}: index contour lines (at their opacity) >= 3:1 on land and forest, labels >= 4.5:1 on the halo "
+                  "(minor lines are lighter on purpose)")
     if not node:
         return
     lib = (ROOT / "src" / "map" / "vendor" / "add-protocol-worker.js").read_text(encoding="utf-8")
@@ -16194,7 +16208,7 @@ globalThis.location={href:'https://wishootinghours.com/map/?styles=1',protocol:'
 let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,FETCHED=[];const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
 const topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++}};
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));
-globalThis.fetch=async u=>{FETCHED.push(u);return {blob:async()=>'B'}};URL.createObjectURL=b=>b==='B'?'blob:x':'';
+globalThis.fetch=async u=>{FETCHED.push(u);return {ok:true,blob:async()=>'B'}};const WARMN=()=>WARN.filter(w=>w.includes('contour script not kept')).length;URL.createObjectURL=b=>b==='B'?'blob:x':'';
 const D={registerMessageHandler(k,f){H[k]=f},broadcast:async(k,v)=>{BC.push([k,v])}};
 const maplibregl={getGlobalDispatcher:()=>D,importScriptInWorkers:async u=>{IMP.push(u);if(IMPFAIL)throw IMPFAIL}};
 """
@@ -16228,6 +16242,8 @@ t('index lines labelled in feet along the line (noto glyphs)',LB.length===1&&LB[
   &&JSON.stringify(LB[0].layout['text-font'])==='["noto-regular"]'&&LB[0].paint['text-color']==='#t'&&LB[0].paint['text-halo-color']==='#h');
 NIGHT=true;t('night: the same layers from the night colors',ctrLayers(C).length===2);NIGHT=false;
 TOP=false;t('back on Map (or the flag off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===2);
+FETCHED=[];ctrWarm();await tick();t('Save fetches the worker script once for offline',FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js');
+globalThis.fetch=async()=>{throw new TypeError('net')};ctrWarm();await tick();t('a failed warm-up is logged',WARMN()===1);globalThis.fetch=async u=>{FETCHED.push(u);return {ok:true,blob:async()=>'B'}};FETCHED=[];
 TOP=true;CTR=0;location.protocol='capacitor:';ctrSrc();await tick();t('the app gets a blob: copy of the same file',IMP[2]==='blob:x'&&FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&CTR===2);
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     lib_js = "const LIBSRC=" + json.dumps(lib) + ";\n"
