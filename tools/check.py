@@ -2797,8 +2797,9 @@ def _box_run(cmd, quiet=False, timeout=None):
 # PL2: the fixture's parcels are 1-degree squares (~110 km), so its public label grid would have tens of thousands of
 # ~500 m nodes; a 0.25-degree lattice keeps it small and countable here (restored after the names dry run below; the real
 # lattice is tested on real-size shapes further down).
-_GRID_REAL = (map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT)
+_GRID_REAL = (map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT, map_data.PUB_GRID_OFFS)
 map_data.PUB_GRID_DLON = map_data.PUB_GRID_DLAT = .25
+map_data.PUB_GRID_OFFS = []   # the plumbing tests below count node spots; PL3's moves are tested on real-size shapes
 try:
 
 
@@ -2843,9 +2844,9 @@ try:
           f"each lattice node once with its level g (PL2): {len(_gpts)} {sorted(f['properties']['c'] for f in _gpts)[:3]}")
     check(_oline.count("(44 on public land's label grid)") == 1, f"map_data.build_own: the log counts the label grid points: {_oline}")
     # OL1: every label point carries its room d (whole metres): poles their inscribed radius (the fixture's 1-degree
-    # squares: capped at ROOM_MAX_M), grid points a GRID_ROOM_M step.
+    # squares: capped at ROOM_MAX_M), grid points their distance to the nearest edge (PL3: exact, was a GRID_ROOM_M step).
     check(all(type(f["properties"]["d"]) is int for f in _pts + _gpts) and all(f["properties"]["d"] == map_data.ROOM_MAX_M for f in _pts)
-          and all(f["properties"]["d"] in map_data.GRID_ROOM_M for f in _gpts),
+          and all(map_data.GRID_OK_M <= f["properties"]["d"] <= map_data.ROOM_MAX_M for f in _gpts),
           f"map_data.ownership: label points carry their room d (OL1): {sorted({f['properties']['d'] for f in _pts + _gpts})}")
     # OL1 floor mark: exactly one pole per group (its deepest, MB-L1's always-labelled one) carries b = 1; grid points never.
     _tops = [(f["properties"].get("p"), f["properties"].get("c")) for f in _pts if f["properties"].get("b") == 1]
@@ -2897,7 +2898,8 @@ try:
     # Synthetic IDs and names only.
     import inspect
     _OWN_LOG_FIELDS_PIN = ("parcels", "pubpoints", "pubgrid", "pub", "pubmulti", "publoose", "gridfail", "polemove",
-                           "poledrop", "polenobudget", "roomfail", "nofit", "exempt", "placeholder")
+                           "poledrop", "polenobudget", "roomfail", "nofit", "gridcoarse", "gridunmoved", "exempt",
+                           "placeholder")
     _s92_fx = _ofx + [("053F10", None, ["WHITE W"], (4, 0)), ("053F11", None, ["GRAY G"], (6, 0)),
                       ("053F12", None, ["GRAY G"], (7, 0)), ("053F13", None, ["GRAY G"], (8, 0))]
     _s92_rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _s92_fx]
@@ -3132,6 +3134,13 @@ try:
     _f.write_text("".join(_gok))
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
           "map_data.verify_own_file: public label grid points pass, more of them than shapes")
+    # PL3: a node's label may sit on a sub-lattice spot up to PUB_GRID_REACH sub-steps from it (with the node's level).
+    _f.write_text(_gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12, 3, -3))
+                  + _gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(5, 12, -2, 1)))
+    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 2
+          and map_data.on_grid(map_data.grid_node(4, 12, 3, -3)) == (4, 12) and map_data.on_grid(map_data.grid_node(4, 12, 4, 0)) is None
+          and map_data.on_grid(map_data.grid_node(4, 12, 1, 4)) is None and map_data.on_grid([map_data.grid_node(4, 12, 1, 1)[0] + 1e-4, map_data.grid_node(4, 12, 1, 1)[1]]) is None,
+          "map_data.verify_own_file / on_grid (PL3): a moved spot within PUB_GRID_REACH sub-steps passes as its node's")
     _f.write_text(_gp({"c": "county", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)))
     check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053"), ("county", "053")})[1] == 2,
           "map_data.verify_own_file: two public groups may share a lattice node")
@@ -3140,6 +3149,10 @@ try:
                        (_gp({"c": "state", "f": "053", "g": 0}, [map_data.grid_node(1, 13)[0] + 1e-4, map_data.grid_node(1, 13)[1]]),
                         "a grid point off the lattice"),
                        (_gok[0] * 2, "a lattice node twice"),
+                       (_gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12, 1, 0)),
+                        "two spots of one lattice node (PL3)"),
+                       (_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(4, 12, 3, -3)), "a moved spot with another level (PL3)"),
+                       (_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(5, 12, 4, 0)), "a spot past PUB_GRID_REACH (PL3)"),
                        (_gp({"c": "state", "f": "081", "g": 0}, map_data.grid_node(1, 13)), "another county's grid point"),
                        (_gp({"c": "exempt", "f": "053", "g": 0}, map_data.grid_node(1, 13)), "an exempt grid point"),
                        (_gp({"p": "053F01", "g": 0}, map_data.grid_node(1, 13)), "a grid level on an owner point"),
@@ -3297,7 +3310,7 @@ try:
 
 
     def _grid_raise(exc):
-        def f(*a):
+        def f(*a, **k):
             raise exc
         return f
 
@@ -3323,7 +3336,7 @@ try:
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'))}")
 
 
-    def _grid_bad(shapes, poles, land=None, water=None):
+    def _grid_bad(shapes, poles, land=None, water=None, cnt=None, budget=None, moves=True):
         good = _real_grid(shapes, poles)
         n = map_data.on_grid(good[0][0])
         return good + [(good[0][0], good[0][1]), (map_data.grid_node(n[0] + 1, n[1]), 9), (map_data.grid_node(-400, -400), 0),
@@ -3336,6 +3349,40 @@ try:
           f"map_data.ownership: grid points that fail grid_ok (repeat, wrong level, outside the group, off the lattice, "
           f"boolean level) are dropped and counted, the rest ship: "
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'), _r[2])}")
+    # PL3 end to end: build_own with the moves on (a water index: none read, so moves stay off; an empty one, moves on)
+    # and PUB_GRID_MOVES 0: the public grid nodes it can't move are counted (gridunmoved, removal-free), warned in the
+    # county log, carried in the log line and totalled by print_lines with a warning, also when totals are withheld.
+    _saved_mv3, map_data.PUB_GRID_MOVES, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_MOVES, 0, _GRID_REAL[2]
+    _e2e = {}
+    try:
+        for _wx3 in (None, map_data.water_from([])):
+            _said3, _nums3, _lt3 = [], {}, Path(_tf.mkdtemp())
+            _sv3, map_data.run = map_data.run, _box_run
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    _ln3 = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt3, nums=_nums3, fips="053",
+                                              say=_said3.append, water=_wx3)[2]
+            finally:
+                map_data.run = _sv3
+                shutil.rmtree(_lt3, ignore_errors=True)
+            _e2e[_wx3 is None] = (_nums3, _said3, _ln3)
+    finally:
+        map_data.PUB_GRID_MOVES, map_data.PUB_GRID_OFFS = _saved_mv3, []
+    _pl3o = {}
+    for _tot in (True, False):
+        _o3 = io.StringIO()
+        with contextlib.redirect_stdout(_o3):
+            map_data.print_lines([{"lines": [{"k": "own", **_e2e[False][0]}]}] * 2, totals=_tot)
+        _pl3o[_tot] = _o3.getvalue()
+    _un3 = _e2e[False][0].get("gridunmoved", 0)
+    check(_un3 > 0 and not _e2e[True][0].get("gridunmoved") and not _e2e[True][0].get("gridcoarse")
+          and any("over PUB_GRID_MOVES" in x for x in _e2e[False][1]) and not any("PUB_GRID_MOVES" in x for x in _e2e[True][1])
+          and f"{_un3} public label grid nodes not moved" in _e2e[False][2]
+          and all(f"::warning::public land label grid: 0 nodes moved on the coarse ring only and {2 * _un3} not moved" in v
+                  for v in _pl3o.values()) and "ownership lines" not in _pl3o[False],
+          f"map_data.build_own / print_lines (PL3): nodes over the move budget are counted (gridunmoved), warned per county "
+          f"and in the totals (with or without numeric totals); no water index, no moves: {_e2e[False][0].get('gridunmoved')} "
+          f"{_e2e[False][1]} {_pl3o}")
     _pl = io.StringIO()
     with contextlib.redirect_stdout(_pl):
         map_data.print_lines([{"lines": [{"k": "own", **_r[3]}]}, {"lines": [{"k": "own", **_r[3]}]}])
@@ -3353,7 +3400,7 @@ try:
     finally:
         map_data.PUB_GRID_MAX = _saved_max
 finally:
-    map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT = _GRID_REAL
+    map_data.PUB_GRID_DLON, map_data.PUB_GRID_DLAT, map_data.PUB_GRID_OFFS = _GRID_REAL
 import math, time  # noqa: E402
 # PL2 on the real lattice (~500 m) and real-size shapes near Jackson County's forests (QA PL1 O1: inside a big merged
 # forest at z14-15 no owner label was in view). A 10 x 8 km block with a 2 km hole and a 300 m wide strip.
@@ -3370,25 +3417,32 @@ _gxy = [(p[0] * _kx, p[1] * _ky) for p, _ in _grid]
 _bm = [[[x * _kx, y * _ky] for x, y in r] for r in _blk]
 _sm = [[[x * _kx, y * _ky] for x, y in r] for r in _strip]
 _step = min(map_data.PUB_GRID_DLON * _kx, map_data.PUB_GRID_DLAT * _ky)
-check(len(_gs) == 2 and 200 <= len(_grid) <= 300 and all(map_data.on_grid(p) for p, _ in _grid)
-      and all(map_data.grid_level(*map_data.on_grid(p)) == g for p, g in _grid) and len({tuple(p) for p, _ in _grid}) == len(_grid)
-      and all(map_data._sdist(x, y, _bm[:1]) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _gxy)
+_gsd = [max(min(map_data._sdist(x, y, _bm[:1]), -map_data._sdist(x, y, _bm[1:])), map_data._sdist(x, y, _sm)) for x, y in _gxy]
+_gat = [tuple(p) == tuple(map_data.grid_node(*map_data.on_grid(p))) for p, _ in _grid]
+_gnd = []   # each point's node's own room (block, hole or strip), as public_grid measures it
+for _p, _ in _grid:
+    _nx_, _ny_ = map_data.grid_node(*map_data.on_grid(_p))
+    _gnd.append(max(min(map_data._sdist(_nx_ * _kx, _ny_ * _ky, _bm[:1]), -map_data._sdist(_nx_ * _kx, _ny_ * _ky, _bm[1:])),
+                    map_data._sdist(_nx_ * _kx, _ny_ * _ky, _sm)))
+check(len(_gs) == 2 and 300 <= len(_grid) <= 400 and all(map_data.on_grid(p) for p, _ in _grid)
+      and all(map_data.grid_level(*map_data.on_grid(p)) == g for p, g in _grid) and len({map_data.on_grid(p) for p, _ in _grid}) == len(_grid)
+      and all(map_data._sdist(x, y, _bm[:1]) >= map_data.PUB_GRID_MIN_M - 1 or map_data._sdist(x, y, _sm) >= map_data.PUB_GRID_MIN_M - 1
+              for x, y in _gxy)
       and all(map_data._sdist(x, y, _bm[1:]) <= -(map_data.PUB_GRID_HOLE_M - 1) for x, y in _gxy)
-      and all(map_data._sdist(x, y, _sm) < 0 for x, y in _gxy)
       and all(math.hypot(x - a * _kx, y - b * _ky) >= map_data.PUB_GRID_POLE * _step for x, y in _gxy for a, b in _gpole)
+      and all(at for at, d in zip(_gat, _gnd) if d >= max(map_data.PUB_GRID_WANT_M) + 1) and sum(_gat) > 200
       and 400 < _step < 600,
-      f"map_data.public_grid: ~500 m lattice nodes only deep inside the block (>= PUB_GRID_MIN_M from its outer edge, "
-      f">= PUB_GRID_HOLE_M from its hole, never in it), "
-      f"none on the 300 m strip (its pole label only), none next to a pole, each once with its level: {len(_grid)} points, "
-      f"step {_step:.0f} m")
-# OL1: a grid point's room d is the largest GRID_ROOM_M step not over its true distance to the block's edges (hole too).
+      f"map_data.public_grid: ~500 m lattice nodes only deep inside the block or the 300 m strip (>= PUB_GRID_MIN_M from "
+      f"the outer edge, >= PUB_GRID_HOLE_M from the hole, never in it), none next to a pole, each node once with its level; "
+      f"a node with room stays on its own spot (PL3): {len(_grid)} points, {sum(_gat)} on their node, step {_step:.0f} m")
+# OL1, PL3: a grid point's room d is its true distance to the block's edges (hole too), whole metres rounded down, capped
+# at ROOM_MAX_M (the GRID_ROOM_M steps put ~190 m at 140 m: 60 px at z13.5, under the page's 61).
 _groom = map_data.grid_room([[_blk], [_strip]], [p for p, _ in _grid])
-_gtrue = [min(map_data._sdist(x, y, _bm[:1]), -map_data._sdist(x, y, _bm[1:])) for x, y in _gxy]
-_gwant = [max([t for t in map_data.GRID_ROOM_M if t <= v + 1e-6] or [0]) for v in _gtrue]
-check(len(_groom) == len(_grid) and sum(a != b for a, b in zip(_groom, _gwant)) <= 2 and all(a <= v + 1 for a, v in zip(_groom, _gtrue))
-      and {200, 1600} <= set(_groom) and map_data.grid_room([[_blk]], [[-91.5, 44.0]]) == [0],
-      f"map_data.grid_room: each grid point's room is the GRID_ROOM_M step under its distance to the edges (OL1): "
-      f"{sum(a != b for a, b in zip(_groom, _gwant))} off, steps {sorted(set(_groom))}")
+_gtrue = [min(_d, map_data.ROOM_MAX_M) for _d in _gsd]
+check(len(_groom) == len(_grid) and all(-.1 < v - a < 1.1 for a, v in zip(_groom, _gtrue)) and all(type(a) is int for a in _groom)
+      and len(set(_groom)) > 20 and map_data.ROOM_MAX_M in _groom and map_data.grid_room([[_blk]], [[-91.5, 44.0]]) == [0],
+      f"map_data.grid_room: each grid point's room is its distance to the edges, rounded down (OL1, PL3): "
+      f"{sum(not -.1 < v - a < 1.1 for a, v in zip(_groom, _gtrue))} off, {len(set(_groom))} values")
 # Coverage: a portrait phone view (390 x 700 px) wholly inside a big public block's deep part always holds a label (a grid
 # point the page draws there, or a pole), the owner's complaint: at every half-step zoom the page uses (refreshLabels passes
 # floor(z * 2) / 2 to lblGrid = floor(14.5 - that), clamped 0..2) and just under the next step (the smallest view with
@@ -3461,6 +3515,236 @@ for _lat in (44.3, 46.5):
                         _miss.append((_lat, _z, _pt, _i, _j))
 check(not _miss, f"map_data.public_grid: every phone-sized view inside a big public block holds a label at z12.5-15: "
                  f"{len(_miss)} misses, first {_miss[:3]}")
+# PL3 (QA 2026-12-07 item 5): the coverage above on real geometry. tools/fixtures/pl3-vilas-public.json is Vilas state
+# land around Northern Highland State Forest (from the published own-125 tiles) and basemap water, clipped to two
+# 8 x 12 km boxes around QA's spots (46.10, -89.75 and 46.0, -89.6), no IDs or names. Built like ownership() builds a
+# public group (group_spots, dry_spots, public_grid, grid_ok, grid_room), every 390 x 844 px phone view at z13-15 (each
+# half step and just under the next) that is >= 70 % dry public land must hold a label the page draws (g >= lblGrid,
+# room and text width: _fits), and no view more grid points than lattice nodes of its level can reach (one per node,
+# moved at most PUB_GRID_REACH sub-steps: no pile-up). Before PL3 190 of the 6370 views had none (QA: a z13.5 view 97 %
+# state land with no g >= 1 point; z14.5 / z15 views with no point at all); exact room alone (the mutant) leaves 136.
+_pl3 = json.loads((ROOT / 'tools' / 'fixtures' / 'pl3-vilas-public.json').read_text(encoding='utf-8'))
+
+
+def _pl3_ring(f):
+    out, x, y = [], f[0], f[1]
+    out.append([x / 1e5, y / 1e5])
+    for k in range(2, len(f), 2):
+        x, y = x + f[k], y + f[k + 1]
+        out.append([x / 1e5, y / 1e5])
+    return out
+
+
+def _pl3_fill(polys, x0, y0, dx, dy, nx, ny):
+    """The (i, j) cells whose centers are inside polys (even-odd per polygon, scanlines)."""
+    on = set()
+    for p in polys:
+        edges = [(a, b) for ring in p for a, b in zip(ring, ring[1:])]
+        ys = [q[1] for q in p[0]]
+        for j in range(max(0, int((min(ys) - y0) / dy)), min(ny, int((max(ys) - y0) / dy) + 1)):
+            yc = y0 + (j + .5) * dy
+            xs = sorted(a[0] + (yc - a[1]) * (b[0] - a[0]) / (b[1] - a[1]) for a, b in edges if (a[1] > yc) != (b[1] > yc))
+            for u, v in zip(xs[::2], xs[1::2]):
+                on.update((i, j) for i in range(max(0, math.ceil((u - x0) / dx - .5)), min(nx, math.floor((v - x0) / dx - .5) + 1)))
+    return on
+
+
+_rch = 2 * map_data.PUB_GRID_REACH / map_data.PUB_GRID_SUB   # spots move up to REACH sub-steps from their node
+_pl3_txt = {'state': 'State of Wisconsin', 'fed': 'United States', 'county': 'Vilas County', 'cfl': 'Vilas County Forest'}
+
+
+def _pl3_land(pts):
+    """The fixture's land points (one inside each hole holding a land parcel) as a land_points() index."""
+    idx = {}
+    for x, y in pts:
+        idx.setdefault((math.floor(x / map_data.PUB_LAND_CELL), math.floor(y / map_data.PUB_LAND_CELL)), []).append((x, y))
+    return idx
+
+
+def _pl3_proj(poly):
+    """poly in public_grid's / grid_room's plane (its own mid-latitude), with that kx."""
+    ys = [p[1] for p in poly[0]]
+    kx = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2))
+    return [[[p[0] * kx, p[1] * _ky] for p in r] for r in poly], kx
+
+
+def _pl3_cover(audit=False):
+    """Builds the fixture as ownership() builds a public group, then replays the page over every mostly-public phone
+    view: {n: views, miss / pile: views without a label / over their lattice nodes, nodes: grid nodes found, and with
+    audit: rule: grid points breaking public_grid's own rules, room: grid_room != brute force, spots / km2: the
+    sub-lattice spots looked at and the public area}."""
+    r = {"n": 0, "miss": [], "pile": [], "nodes": set(), "rule": [], "room": [], "spots": 0, "km2": 0.0}
+    for _bi, _bx in enumerate(_pl3['boxes']):
+        _x0, _y0, _x1, _y1 = _bx['box']
+        _wat = [[_pl3_ring(q) for q in p] for p in _bx['water']]
+        _W3, _L3 = map_data.water_from(_wat), _pl3_land(_bx['land'])
+        _pts3, _all = [], []
+        for _c, _ps in sorted(_bx['public'].items()):
+            _shp = [[[_pl3_ring(q) for q in p]] for p in _ps]
+            _all += [s[0] for s in _shp]
+            _sp = map_data.dry_spots(_shp, map_data.group_spots(_shp), _W3, {"left": map_data.DRY_WORK}, {})
+            _cnt = {}
+            _cand = map_data.public_grid(_shp, [s[1] for s in _sp], _L3, _W3, _cnt)
+            _ok3 = map_data.grid_ok(_shp, _cand, _W3)
+            _rm3 = map_data.grid_room(_shp, [pt for pt, _ in _ok3], _W3)
+            r["nodes"] |= {(_bi, _c, map_data.on_grid(pt)) for pt, _ in _cand}
+            r["spots"] += _cnt.get("spots", 0)
+            _pts3 += [(pt, None, map_data.room_m(q), _c) for _, pt, q in _sp]
+            _pts3 += [(pt, g, d, _c) for (pt, g), d in zip(_ok3, _rm3)]
+            if audit:
+                if len(_ok3) != len(_cand):
+                    r["rule"].append(("grid_ok dropped", len(_cand) - len(_ok3)))
+                _pr = [(s[0], *_pl3_proj(s[0])) for s in _shp]
+                for (pt, g), d in zip(_ok3, _rm3):
+                    best, inside, fine, why = 0, False, False, None
+                    for poly, pm, kx in _pr:
+                        x, y = pt[0] * kx, pt[1] * _ky
+                        if map_data._sdist(x, y, pm) <= 0:
+                            continue
+                        inside = True
+                        out = map_data._sdist(x, y, pm[:1])
+                        holes = [(-map_data._sdist(x, y, [h]), map_data.PUB_GRID_HOLE_M if map_data._open_hole(hl, _L3)
+                                  else map_data.PUB_GRID_LAND_M) for h, hl in zip(pm[1:], poly[1:])]
+                        if out < map_data.PUB_GRID_MIN_M - .5 or any(hd < need - .5 for hd, need in holes):
+                            why = (_bi, pt, round(out), [round(h) for h, _ in holes if h < 300])
+                        else:
+                            fine = True   # the tile-clipped extract has overlapping pieces: one that holds it suffices
+                        best = max(best, min([out] + [hd for hd, _ in holes] + [map_data.ROOM_MAX_M]))
+                    shore = map_data.shore_m(_W3, *pt, 10 ** 4)
+                    if inside and not fine:
+                        r["rule"].append(why)
+                    if not inside or shore < map_data.PUB_GRID_HOLE_M:
+                        r["rule"].append((_bi, pt, "outside" if not inside else f"shore {shore:.0f}"))
+                    want = math.floor(best)
+                    if want:
+                        want = max(0, min(want, math.floor(map_data.shore_m(_W3, pt[0], pt[1], want))))
+                    if d != want:
+                        r["room"].append((_bi, pt, d, want))
+        _lat3 = (_y0 + _y1) / 2
+        _k3 = 111320 * math.cos(math.radians(_lat3))
+        _rx, _ry = 25 / _k3, 25 / _ky
+        _nx, _ny = int((_x1 - _x0) / _rx) + 1, int((_y1 - _y0) / _ry) + 1
+        _pub = _pl3_fill(_all, _x0, _y0, _rx, _ry, _nx, _ny)
+        r["km2"] += len(_pub) * 625 / 1e6
+        _dry = _pub - _pl3_fill(_wat, _x0, _y0, _rx, _ry, _nx, _ny)
+        for _zh in (13, 13.5, 14, 14.5, 15):
+            _vis = [(pt, g) for pt, g, d, c in _pts3 if (g is None or g >= _lblg(_zh)) and _fits(d, pt[1], _zh, _pl3_txt[c])]
+            _sx, _sy = map_data.PUB_GRID_DLON * 2 ** _lblg(_zh), map_data.PUB_GRID_DLAT * 2 ** _lblg(_zh)
+            for _z in ((_zh, _zh + .49) if _zh < 15 else (15,)):
+                _mpp = 78271.517 * math.cos(math.radians(_lat3)) / 2 ** _z
+                _w, _h = 390 * _mpp / _k3, 844 * _mpp / _ky
+                _a = _x0 + 1000 / _k3
+                while _a + _w <= _x1 - 1000 / _k3:
+                    _b = _y0 + 1000 / _ky
+                    while _b + _h <= _y1 - 1000 / _ky:
+                        if sum((int((_a + _w * (i + .5) / 6 - _x0) / _rx), int((_b + _h * (j + .5) / 12 - _y0) / _ry)) in _dry
+                               for i in range(6) for j in range(12)) >= .7 * 72:
+                            _n3 = [g for pt, g in _vis if _a <= pt[0] <= _a + _w and _b <= pt[1] <= _b + _h]
+                            r["n"] += 1
+                            if not _n3:
+                                r["miss"].append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4)))
+                            elif sum(g is not None for g in _n3) > (math.floor(_w / _sx + _rch) + 1) * (math.floor(_h / _sy + _rch) + 1):
+                                r["pile"].append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4), len(_n3)))
+                        _b += 250 / _ky
+                    _a += 250 / _k3
+    return r
+
+
+_t0 = time.time()
+_pl3_r = _pl3_cover(True)
+_t1 = time.time() - _t0
+_saved_reach = map_data.PUB_GRID_OFFS
+map_data.PUB_GRID_OFFS = []   # mutant: only each node's own spot (exact room alone still leaves views empty)
+try:
+    _pl3_m = _pl3_cover()
+finally:
+    map_data.PUB_GRID_OFFS = _saved_reach
+check(not _pl3_r["miss"] and not _pl3_r["pile"] and _pl3_r["n"] == 6370 and len(_pl3_m["miss"]) > 50
+      and _pl3_m["nodes"] <= _pl3_r["nodes"] and len(_pl3_r["nodes"]) > len(_pl3_m["nodes"]),
+      f"map_data.public_grid (PL3): every mostly-public phone view at z13-15 on real Vilas geometry holds a public label, "
+      f"none more than the lattice gives: {_pl3_r['n']} views (pinned: 6370), {len(_pl3_r['miss'])} without, first "
+      f"{_pl3_r['miss'][:3]}; {len(_pl3_r['pile'])} crowded, first {_pl3_r['pile'][:3]}; without the sub-lattice moves "
+      f"{len(_pl3_m['miss'])} without, its nodes a subset: {_pl3_m['nodes'] <= _pl3_r['nodes']} ({_t1:.1f} s)")
+check(not _pl3_r["rule"] and not _pl3_r["room"],
+      f"map_data.public_grid / grid_room (PL3): on the fixture every grid point keeps public_grid's own rules (PUB_GRID_MIN_M "
+      f"from the outer edge, PUB_GRID_HOLE_M / PUB_GRID_LAND_M from open / land holes, off the water and its shore, grid_ok "
+      f"keeps all) and grid_room equals the brute-force max over the polygons holding it (shore-capped): {_pl3_r['rule'][:3]} "
+      f"{_pl3_r['room'][:3]}")
+# Headroom: the sub-lattice spots this lake country needs per km2 of public land, times the largest county (Marathon,
+# ~4,100 km2 of land: an upper bound of any county's public land), stays under PUB_GRID_MOVES (per county).
+_pl3_dens = _pl3_r["spots"] / max(_pl3_r["km2"], 1)
+check(_pl3_r["km2"] > 50 and _pl3_r["spots"] > 0 and _pl3_dens * 4100 < map_data.PUB_GRID_MOVES,
+      f"map_data.PUB_GRID_MOVES (PL3): {_pl3_dens:.0f} spots / km2 of public land x 4,100 km2 = {_pl3_dens * 4100:.0f} < "
+      f"{map_data.PUB_GRID_MOVES}")
+# The move budget (PUB_GRID_MOVES, per county; public_grid's default is one county's worth): past it a polygon's nodes
+# use the coarse ring, past that they stay put, counted (cnt) for ownership()'s warning; never more than one point per
+# node, never off the node's reach. The budget dict is shared: two groups' calls both count it down.
+_b0 = _pl3['boxes'][0]
+_shp0 = [[[_pl3_ring(q) for q in p]] for p in _b0['public']['state']]
+_W0 = map_data.water_from([[_pl3_ring(q) for q in p] for p in _b0['water']])
+_mv = {}
+for _lim in (None, 0, 'coarse'):
+    _c0, _saved_mv = {}, map_data.PUB_GRID_MOVES
+    try:
+        if _lim is not None:
+            map_data.PUB_GRID_MOVES = 0 if _lim == 0 else 8 * _mv[0][1]['unmoved']   # 8 spots a node, not 48
+        _g0 = map_data.public_grid(_shp0, [], None, _W0, _c0)
+    finally:
+        map_data.PUB_GRID_MOVES = _saved_mv
+    _mv[_lim] = (_g0, _c0)
+_off = lambda pt: (round(pt[0] / map_data.PUB_GRID_DLON * 8) % 8, round(pt[1] / map_data.PUB_GRID_DLAT * 8) % 8)
+_bud, _bc1, _bc2 = {"left": 10 ** 7}, {}, {}
+map_data.public_grid(_shp0, [], None, _W0, _bc1, _bud)
+_bl1 = _bud["left"]
+map_data.public_grid(_shp0, [], None, _W0, _bc2, _bud)
+check(not _mv[None][1].get('unmoved') and not _mv[None][1].get('coarse') and _mv[0][1].get('unmoved', 0) > 0
+      and not _mv[0][1].get('coarse') and all(_off(pt) == (0, 0) for pt, _ in _mv[0][0])
+      and _mv['coarse'][1].get('coarse', 0) > 0 and any(_off(pt) != (0, 0) for pt, _ in _mv['coarse'][0])
+      and len(_mv[0][0]) < len(_mv['coarse'][0]) <= len(_mv[None][0])
+      and all(len({map_data.on_grid(pt) for pt, _ in g}) == len(g) and all(map_data.on_grid(pt) for pt, _ in g) for g, _ in _mv.values())
+      and _bc1["spots"] > 0 and _bl1 == 10 ** 7 - _bc1["spots"] and _bud["left"] == _bl1 - _bc2["spots"],
+      f"map_data.public_grid (PL3): past PUB_GRID_MOVES the coarse ring, then no moves, counted; a shared budget counts "
+      f"down across calls: {[(len(g), c) for g, c in _mv.values()]} {_bl1} {_bud}")
+# No water index (its read failed): no moves at all (a lake inside a tax parcel isn't a hole); each node's own spot as
+# before PL3. ownership() passes moves=False then.
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []
+try:
+    _nomv = map_data.public_grid(_shp0, [])
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
+check(map_data.public_grid(_shp0, [], moves=False) == _nomv and len(map_data.public_grid(_shp0, [])) > len(_nomv)
+      and "moves=water is not None" in _mdsrc,
+      "map_data.public_grid (PL3): moves=False (no water index) places each node on its own spot only")
+# grid_ok re-checks public_grid's shore rule (a moved spot 30 m from a lake that isn't a hole is dropped, PL3).
+_ok_n = (math.ceil(-89.70 / map_data.PUB_GRID_DLON), math.ceil(46.0 / map_data.PUB_GRID_DLAT))
+_ok_pt = map_data.grid_node(*_ok_n)
+_okk = 111320 * math.cos(math.radians(46.0))
+_ok_blk = [[[_ok_pt[0] - 2000 / _okk, _ok_pt[1] - 2000 / _ky], [_ok_pt[0] + 2000 / _okk, _ok_pt[1] - 2000 / _ky],
+            [_ok_pt[0] + 2000 / _okk, _ok_pt[1] + 2000 / _ky], [_ok_pt[0] - 2000 / _okk, _ok_pt[1] + 2000 / _ky],
+            [_ok_pt[0] - 2000 / _okk, _ok_pt[1] - 2000 / _ky]]]
+_ok_lake = [[[_ok_pt[0] - 130 / _okk, _ok_pt[1] - 50 / _ky], [_ok_pt[0] - 30 / _okk, _ok_pt[1] - 50 / _ky],
+             [_ok_pt[0] - 30 / _okk, _ok_pt[1] + 50 / _ky], [_ok_pt[0] - 130 / _okk, _ok_pt[1] + 50 / _ky],
+             [_ok_pt[0] - 130 / _okk, _ok_pt[1] - 50 / _ky]]]
+_ok_c = [(_ok_pt, map_data.grid_level(*_ok_n))]
+check(map_data.grid_ok([[_ok_blk]], _ok_c) == _ok_c and map_data.grid_ok([[_ok_blk]], _ok_c, map_data.water_from([_ok_lake])) == [],
+      "map_data.grid_ok (PL3): a grid point 30 m from a lake shore (not a hole) is dropped, as public_grid's shore rule")
+# grid_room takes the largest room over the shapes holding a point (overlapping raw parcels when the union failed),
+# whichever comes first (PL3 review: the first one's 150 m was kept).
+_ov_small = [[[_ok_pt[0] - 150 / _okk, _ok_pt[1] - 150 / _ky], [_ok_pt[0] + 150 / _okk, _ok_pt[1] - 150 / _ky],
+              [_ok_pt[0] + 150 / _okk, _ok_pt[1] + 150 / _ky], [_ok_pt[0] - 150 / _okk, _ok_pt[1] + 150 / _ky],
+              [_ok_pt[0] - 150 / _okk, _ok_pt[1] - 150 / _ky]]]
+_ov = [map_data.grid_room(sh, [_ok_pt]) for sh in ([[_ov_small], [_ok_blk]], [[_ok_blk], [_ov_small]], [[_ov_small, _ok_blk]])]
+check(all(1990 <= v[0] <= 2000 for v in _ov), f"map_data.grid_room (PL3): overlapping shapes give the largest room: {_ov}")
+# Synthetic block too: the nodes found without moves are a subset of those found with them.
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []
+try:
+    _gnm = {map_data.on_grid(p) for p, _ in map_data.public_grid([[_blk], [_strip]], _gpole)}
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
+check(_gnm and _gnm < {map_data.on_grid(p) for p, _ in _grid},
+      f"map_data.public_grid (PL3): moves only add nodes: {len(_gnm)} without, {len(_grid)} with")
+check('public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget,' in _mdsrc and "over PUB_GRID_MOVES" in _mdsrc,
+      "map_data.ownership: the PL3 move counts reach a ::warning::")
 # A huge polygon looks at only every 2nd (4th, ...) node, so those points all have g >= 1; a detailed outline stays fast.
 _saved_cand, map_data.PUB_GRID_CAND = map_data.PUB_GRID_CAND, 100
 try:
@@ -3481,7 +3765,11 @@ for _k in range(40):
     _r = _rng.uniform(3000, 15000)
     _star.append([-90.7 + _r * math.cos(_k / 40 * 2 * math.pi) / _kx, 44.3 + _r * math.sin(_k / 40 * 2 * math.pi) / _ky])
 _star = [_star + [_star[0]], [[-90.7, 44.3], [-90.7, 44.31], [-90.69, 44.31], [-90.69, 44.3], [-90.7, 44.3]]]
-_sgot = {tuple(p) for p, _ in map_data.public_grid([[_star]], [])}
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []   # each node's own spot only (PL3 moves: below)
+try:
+    _sgot = {tuple(p) for p, _ in map_data.public_grid([[_star]], [])}
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
 _skx = 111320 * math.cos(math.radians((min(p[1] for p in _star[0]) + max(p[1] for p in _star[0])) / 2))   # as public_grid
 _sm = [[[x * _skx, y * _ky] for x, y in r] for r in _star]
 _swant = {tuple(map_data.grid_node(i, j)) for i in range(math.ceil(-90.95 / map_data.PUB_GRID_DLON), math.floor(-90.45 / map_data.PUB_GRID_DLON) + 1)
@@ -3517,13 +3805,15 @@ _vholes = [_lake(*map_data.grid_node(*_vwet))] + [
           map_data.grid_node(i, j)[1]) for i, j in _vnodes if (i, j) != _vwet]
 _vpoly = [_vout] + _vholes
 _vpm = [[[x * _vkx, y * _ky] for x, y in r] for r in _vpoly]
-_saved_hole = map_data.PUB_GRID_HOLE_M
-map_data.PUB_GRID_HOLE_M = map_data.PUB_GRID_MIN_M
+_vmoved = map_data.public_grid([[_vpoly]], [])   # PL3: with the sub-lattice moves (checked below)
+_saved_hole, _saved_offs = map_data.PUB_GRID_HOLE_M, map_data.PUB_GRID_OFFS
+map_data.PUB_GRID_HOLE_M, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_MIN_M, []   # the node rules: each node's own spot
 try:
     _vold = map_data.public_grid([[_vpoly]], [])
-finally:
     map_data.PUB_GRID_HOLE_M = _saved_hole
-_vgrid = map_data.public_grid([[_vpoly]], [])
+    _vgrid = map_data.public_grid([[_vpoly]], [])
+finally:
+    map_data.PUB_GRID_HOLE_M, map_data.PUB_GRID_OFFS = _saved_hole, _saved_offs
 _vxy = [(p[0] * _vkx, p[1] * _ky) for p, _ in _vgrid]
 check(len(_vnodes) >= 20 and not _vold and len(_vgrid) == len(_vnodes) - 1
       and tuple(map_data.grid_node(*_vwet)) not in {tuple(p) for p, _ in _vgrid}
@@ -3549,9 +3839,25 @@ _vpriv = map_data.land_points([(f"125P{k}", None) for k in range(len(_vctr))] + 
 _vwater = map_data.land_points([("125LAKE", None), ("125DEEDED ROW", None)] * (len(_vctr) // 2 + 1),
                                [_vsq(*c) for c in _vctr])
 _vin = map_data.land_points([(f"125P{k}", None) for k in range(len(_vctr) // 2)], [_vsq(*c) for c in _vctr[:len(_vctr) // 2]])
-_vg_priv = map_data.public_grid([[_vpoly]], [], _vpriv)
-_vg_water = map_data.public_grid([[_vpoly]], [], _vwater)
-_vg_half = map_data.public_grid([[_vpoly]], [], _vin)
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []
+try:
+    _vg_priv = map_data.public_grid([[_vpoly]], [], _vpriv)
+    _vg_water = map_data.public_grid([[_vpoly]], [], _vwater)
+    _vg_half = map_data.public_grid([[_vpoly]], [], _vin)
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
+_vm_priv = map_data.public_grid([[_vpoly]], [], _vpriv)
+_vmxy = [(p[0] * _vkx, p[1] * _ky) for p, _ in _vmoved]
+# PL3: the moved spots keep every rule (PUB_GRID_HOLE_M from each lake, PUB_GRID_MIN_M from the outer edge and from a
+# private inholding, never on the water), each node once, and the wet node gets a spot beside its lake.
+check(len(_vmoved) >= len(_vgrid) and _vwet in {map_data.on_grid(p) for p, _ in _vmoved}
+      and len({map_data.on_grid(p) for p, _ in _vmoved}) == len(_vmoved)
+      and all(map_data._sdist(x, y, [h]) <= -(map_data.PUB_GRID_HOLE_M - 1) for x, y in _vmxy for h in _vpm[1:])
+      and all(map_data._sdist(x, y, _vpm[:1]) >= map_data.PUB_GRID_MIN_M - 1 for x, y in _vmxy)
+      and len(map_data.grid_ok([[_vpoly]], _vmoved)) == len(_vmoved)
+      and all(map_data._sdist(p[0] * _vkx, p[1] * _ky, [h]) <= -(map_data.PUB_GRID_LAND_M - 1) for p, _ in _vm_priv for h in _vpm[1:]),
+      f"map_data.public_grid (PL3): moved spots keep the PL2v hole / edge / inholding rules: {len(_vmoved)} vs {len(_vgrid)} "
+      f"node spots, {len(_vm_priv)} with private holes")
 check(not _vg_priv and _vg_water == _vgrid and 0 < len(_vg_half) < len(_vgrid)
       and sum(len(v) for v in _vpriv.values()) == len(_vctr) + 1 and not _vwater,
       f"map_data.public_grid (PL2v): holes with a private parcel keep PUB_GRID_MIN_M (no point), lake / road placeholders "
@@ -3585,7 +3891,7 @@ check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDE
       and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
       f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
       f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
-check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water)" in _mdsrc,
+check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget," in _mdsrc,
       "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
 # PL2w (QA 2026-12-05, Vilas): phone views at z14.5-15 had no public label (lattice nodes ~150-170 m from the shape's
 # edge, under the old 200 m rule, or on a lake), and a pole label sat ~135 m into a lake that's inside the state tax
@@ -3714,7 +4020,8 @@ if _W is not None:
     # of the lake's center is ~1000 m from the block's edge but ~300 m from the shore; on the lake it's 0.
     _wr = [[_wpole[0] + 1000 / _wkx, _wpole[1]], [_wpole[0] + 300 / _wkx, _wpole[1]]]
     _wrr, _wrd = map_data.grid_room([[_wblk]], _wr), map_data.grid_room([[_wblk]], _wr, _W)
-    check(_wrr[0] >= 800 and _wrd == [280, 0], f"map_data.grid_room: room capped by basemap water (OL1): {_wrr} {_wrd}")
+    check(_wrr[0] >= 800 and 290 <= _wrd[0] <= 300 and _wrd[1] == 0 and all(type(v) is int for v in _wrd),
+          f"map_data.grid_room: room capped by basemap water (OL1, PL3: exact): {_wrr} {_wrd}")
     # The pole: off the water (on the island it would have 80 m; the shore beats it), still inside the block.
     _wsp = map_data.group_spots([[_wblk]])
     _wdry = map_data.dry_spots([[_wblk]], _wsp, _W)
@@ -3775,9 +4082,11 @@ if _W is not None:
     check(_wg and _wwet and not any(map_data.in_water(_W, *p) for p, _ in _wg)
           and all(abs(map_data._sdist(p[0] * _wkx, p[1] * _ky, _wlk)) >= map_data.PUB_GRID_HOLE_M - 1 for p, _ in _wg)
           and len(_wg) < len(_wg0)
-          and len(map_data.grid_ok([[_wblk]], _wg0, _W)) == len(_wg0) - len(_wwet)
+          and map_data.grid_ok([[_wblk]], _wg0, _W) == [q for q in _wg0 if map_data.shore_m(_W, *q[0]) >= map_data.PUB_GRID_HOLE_M]
+          and len(map_data.grid_ok([[_wblk]], _wg0, _W)) <= len(_wg0) - len(_wwet)
           and len(map_data.grid_ok([[_wblk]], _wg, _W)) == len(_wg),
-          f"map_data.public_grid / grid_ok (PL2w): no grid point on basemap water or within PUB_GRID_HOLE_M of its shore: "
+          f"map_data.public_grid / grid_ok (PL2w, PL3: grid_ok drops near-shore points too): no grid point on basemap water "
+          f"or within PUB_GRID_HOLE_M of its shore: "
           f"{len(_wg)} of {len(_wg0)} nodes, {len(_wwet)} wet without the water index")
 # The narrow strip: a 360 m wide public strip centred on a lattice column, 6 km long. Under the old 200 m rule no node;
 # now one every ~500 m, so a portrait phone view (390 x 700 px) at z14.5 and z15 centred anywhere on the strip holds a
@@ -11860,6 +12169,10 @@ def check_s77():
     check(all("${{" not in r for r in run_blocks(ly)) and "WHAT: ${{ inputs.what }}" in b and "AREA: ${{ inputs.area }}" in b
           and "WHAT: ${{ inputs.what }}" in p,
           "S77: layers.yml inputs reach scripts only through env: (no ${{ }} in run:)")
+    check(re.search(r"^      replace_statewide:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
+          and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
+          and "replace_statewide" not in b,
+          "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
@@ -12241,6 +12554,96 @@ def check_s77():
         got, _ = quiet(L.off, B, D, fo3)
         check(isinstance(got, L.Fail) and IX not in fo3.objs and "already in S3" in str(got),
               "S77 review: off with a failed invalidation is red and says the delete is already done")
+        # LY3c: a narrower run (area=test after area=all) or a stub never replaces the live statewide / real entry
+        # unless replace_statewide; the publish reads the live index itself (before any upload, and again before the
+        # index write) and an unreadable one stops it.
+        def as_real(src, dst):
+            _sh.rmtree(dst, ignore_errors=True)
+            _sh.copytree(src, dst)
+            j = json.loads((dst / "layer.json").read_text(encoding="utf-8"))
+            j["stub"] = j["entry"]["stub"] = False
+            (dst / "layer.json").write_text(json.dumps(j), encoding="utf-8")
+            return j
+        quiet(L.build, "dem", "all", td / "sall", env={})
+        r_test, r_all = as_real(td / "dem", td / "rtest"), as_real(td / "sall", td / "rall")
+        e_test, e_all, e_stub_all = r_test["entry"], r_all["entry"], json.loads((td / "sall" / "layer.json").read_text(
+            encoding="utf-8"))["entry"]
+        e_pilot = dict(e_test, area="pilot")
+        for live, new, ov, want, why in (
+                (e_all, e_test, False, L.Fail, "all -> test refused"),
+                (e_all, e_pilot, False, L.Fail, "all -> pilot refused (any area that isn't all)"),
+                (e_all, e_stub_all, False, L.Fail, "a stub over a real statewide entry refused"),
+                (e_test, e_test, False, "ok", "test -> test allowed"),
+                (e_all, e_all, False, "ok", "all -> all allowed"),
+                (e_test, e_all, False, "ok", "test -> all allowed"),
+                (dict(e_test, stub=True), e_test, False, "ok", "real over a stub allowed"),
+                (None, e_test, False, "new", "no live entry: allowed"),
+                (e_all, e_test, True, "override", "all -> test with replace_statewide: allowed, with a warning")):
+            got, log = quiet(L.may_replace, "dem", live, new, ov)
+            ok = isinstance(got, want) if isinstance(want, type) else got == want
+            if want is L.Fail:
+                ok = ok and "replace_statewide" in str(got) and "Nothing published" in str(got)
+            if want == "override":
+                ok = ok and log.startswith("::warning::")
+            check(ok, f"LY3c: may_replace: {why} (got {got!r})")
+        live_all = json.dumps({"v": 1, "dem": e_all}).encode()
+        fa = Fake({IX: obj(live_all)})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        check(isinstance(got, L.Fail) and fa.puts() == [] and not fa.inval() and fa.objs[IX][0] == live_all
+              and "area test" in str(got) and B not in str(got) and D not in str(got),
+              f"LY3c: publish refuses area=test over a live area=all dem entry, before any upload (no put, no "
+              f"invalidation, index untouched): {got}")
+        fa = Fake({IX: obj(live_all)})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fa, area="test", override=True)
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_test and "::warning::" in log,
+              "LY3c: replace_statewide lets area=test replace the statewide entry on purpose (with a ::warning::)")
+        fa = Fake({IX: obj(live_all)})
+        got, _ = quiet(L.publish, td / "rall", "dem", B, D, fa, area="all")
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_all and fa.puts()[-1] == "index.json",
+              "LY3c: publish allows area=all over a live area=all entry")
+        fa = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test}).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa, area="test")
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_test,
+              "LY3c: publish allows area=test over a live area=test entry")
+        nl_files = {L.PREFIX + r["file"]: obj(b"n") for r in L.entry_refs("naip", nl["entry"])}
+        fa = Fake({IX: obj(json.dumps({"v": 1, "naip": nl["entry"]}).encode()), **nl_files})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        idx = json.loads(fa.objs[IX][0])
+        check(got == "published" and idx["dem"] == e_test and idx["naip"] == nl["entry"],
+              "LY3c: no live dem entry (only naip): area=test publishes and keeps naip")
+        fa = Fake({IX: obj(json.dumps({"v": 1, "naip": dict(nl["entry"], area="all")}).encode()), **nl_files})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        check(got == "published", "LY3c: the guard is per kind (a statewide naip entry doesn't block a dem test)")
+        for name_, fk in (("a denied read", Fake({IX: obj(live_all)}, deny=("get-object",))),
+                          ("not JSON", Fake({IX: obj(b"<html>")})),
+                          ("a failed listing", Fake({IX: obj(live_all)}, deny=("list-objects-v2",)))):
+            got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, area="test", override=True)
+            check(isinstance(got, L.Fail) and fk.puts() == [] and not fk.inval(),
+                  f"LY3c: an unreadable live index ({name_}) stops the publish before any upload, even with the "
+                  f"override (fail closed): {got}")
+
+        class Flip(Fake):   # the statewide entry lands while the archives upload: the second read refuses
+            def __call__(self, cmd, timeout=None):
+                r = super().__call__(cmd, timeout)
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith(".pmtiles"):
+                    self.objs[IX] = obj(live_all)
+                return r
+        fl = Flip()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and fl.objs[IX][0] == live_all
+              and not fl.inval(), "LY3c: the guard runs again on a fresh read just before the index write")
+        fm = Fake()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fm, area="all")
+        check(isinstance(got, L.Fail) and fm.calls == [] and "area all" in str(got),
+              "LY3c: publish --area must match the build's layer.json area (no AWS call otherwise)")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--area", "all", "--dry-run"]) == 1
+                  and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--area", "test",
+                              "--dry-run"]) == 0
+                  and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run",
+                              "--replace-statewide"]) == 0,
+                  "LY3c: layers_s3 main: --area mismatch exits 1; --area / --replace-statewide parse")
+
         buf = _io.StringIO()
         with _cl.redirect_stdout(buf):
             L.mask("sv=2026&sig=abc")
@@ -12257,6 +12660,16 @@ def check_s77():
         r2 = run_bash(bash, gate, env={**env, "ROLE": "r", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d"})
         check(gate and r.returncode == 1 and "::error::" in r.stdout and r2.returncode == 0,
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
+        pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
+        stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
+        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt"}
+        outs = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": v}) for v in ("true", "false", "")}
+        want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
+        check(pub and all(o.returncode == 0 for o in outs.values())
+              and outs["true"].stdout.strip() == want + " --replace-statewide"
+              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want,
+              f"LY3c: layers.yml publish passes --area and adds --replace-statewide only when the input is true: "
+              f"{[o.stdout.strip() for o in outs.values()]}")
 
 
 timed(check_s77)
