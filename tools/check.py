@@ -190,6 +190,35 @@ def check(ok, msg):
     if not ok:
         fails.append(msg)
 
+
+class _AnnotGuard:
+    """MD14b: the tests drive code that prints GitHub workflow commands (::warning:: / ::error:: / ::notice::); one that
+    reaches the real stdout becomes a fake annotation on the Actions run. Every test captures them
+    (contextlib.redirect_stdout) and asserts on the captured text. A line that still leaks is shown with a prefix (so
+    GitHub doesn't read it as a command) and fails the run at the end; check.py itself prints no annotations."""
+    CMDS = ("::warning", "::error", "::notice")
+
+    def __init__(self, out):
+        self._out, self._bol, self.leaked = out, True, []
+
+    def write(self, s):
+        parts = s.splitlines(keepends=True)
+        for i, p in enumerate(parts):
+            if (self._bol or i) and p.lstrip().startswith(self.CMDS):
+                self.leaked.append(p.strip()[:120])
+                p = "check.py, leaked test output: " + p
+            parts[i] = p
+        if s:
+            self._bol = s.endswith("\n")
+        return self._out.write("".join(parts))
+
+    def __getattr__(self, k):
+        return getattr(self._out, k)
+
+
+_ANNOT = _AnnotGuard(sys.stdout)
+sys.stdout = _ANNOT
+
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
 D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
@@ -1194,14 +1223,41 @@ def _fake_site(names_key=None, corrupt=None, kind="all", legacy=False):
     return site
 
 
+_DROP_WARN = re.compile(r"^::warning::map data: dropped (\d+) names index\(es\) from the last good copy; ", re.M)
+
+
+def _drop_warned(log, want, what):
+    """MD14b: a restore's counts-only "dropped N names index(es)" warning, captured instead of printed (a fake annotation
+    otherwise), is there exactly when an ids file went and gives that count."""
+    got = [int(n) for n in _DROP_WARN.findall(log)]
+    check(got == ([want] if want else []), f"{what}: dropped {want} ids file(s), warned {got}")
+
+
 def _restore(site, key):
+    """map_data.restore() on a fake deployed site: (status, files, manifest bytes, out folder, captured log)."""
     d = Path(_tf.mkdtemp()) / "data"
+    log = io.StringIO()
     try:
-        st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}))
-        return st, sorted(p.name for p in d.iterdir()), (d / "manifest.json").read_bytes(), d
+        with contextlib.redirect_stdout(log):
+            st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}))
+        before = json.loads(site["L/manifest.json"])["counties"]
+        after = json.loads((d / "manifest.json").read_bytes())["counties"]
+        _drop_warned(log.getvalue(), sum(1 for a, b in zip(before, after) if a.get("ids") and not b.get("ids")),
+                     "map_data.restore")
+        return st, sorted(p.name for p in d.iterdir()), (d / "manifest.json").read_bytes(), d, log.getvalue()
     except map_data.Fail as e:
         check(not re.search(r"FAKE|ALPHA", str(e)), "map_data.Fail messages must not quote IDs or names")
-        return str(e), [], b"", d
+        return str(e), [], b"", d, log.getvalue()
+
+
+def _restore_county(m, url, out, cfg, names_key, fetch=None):
+    """map_data.restore_county() with its output captured (MD14b): (entry, status, captured log)."""
+    log = io.StringIO()
+    with contextlib.redirect_stdout(log):
+        e, st = map_data.restore_county(m, url, out, cfg, names_key, fetch=fetch)
+    c = next((c for c in (m or {}).get("counties", []) if c.get("fips") == cfg["fips"] and c.get("status") != "none"), {})
+    _drop_warned(log.getvalue(), 1 if c.get("ids") and not e.get("ids") else 0, "map_data.restore_county")
+    return e, st, log.getvalue()
 
 
 _site = _fake_site()
@@ -5697,7 +5753,7 @@ def check_mbc1b_matrix():
           f"map_data.restore (NA7bc): a pre-NA7bc names file is dropped next to a kept names API marker: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
     s5 = _fake_site("K1", kind=None)
-    e, st = map_data.restore_county(json.loads(s5["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "",
+    e, st, _ = _restore_county(json.loads(s5["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "",
                                     fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and e["ids"] is None and e["names"] is None and "api" not in e and e["own"] is None,
           f"map_data.restore_county: a names index is dropped with the names API marker: {e}")
@@ -5728,17 +5784,17 @@ def check_mbc1b_matrix():
     check(r[0] == "restored-no-names" and "ids-053.json" not in r[1] and json.loads(r[2])["counties"][0]["ids"] is None,
           f"map_data.restore: a pre-ids_kind names index goes with its names file: {r[:2]}")
     cfg = {"fips": "053", "name": "Jackson", "bbox": lc["bbox"]}
-    e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
+    e, st, _ = _restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
     check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e and not e.get("names") and not e.get("own"),
           f"map_data.restore_county (NA7a, NA7bc, S46): a pre-ids_kind names index is dropped, its names file too: {e.get('ids_kind')}")
     for kind in ("named", "all"):
         lm = json.loads(lsite["L/manifest.json"])
         lm["counties"][0]["ids_kind"] = kind
-        e, st = map_data.restore_county(lm, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
+        e, st, _ = _restore_county(lm, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lf)
         check(st == "restored-no-names" and not e.get("names") and "api" not in e
               and (e["ids"] == "ids-053.json") == (kind == "all") and e.get("ids_kind") == (kind if kind == "all" else None),
               f"map_data.restore_county (NA7a): an ids_kind {kind} index is {'kept' if kind == 'all' else 'dropped'}: {e.get('ids')}")
-    e, st = map_data.restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K2", fetch=lf)
+    e, st, _ = _restore_county(json.loads(lsite["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K2", fetch=lf)
     check(st == "restored-no-names" and e["ids"] is None and "ids_kind" not in e,
           "map_data.restore_county: a pre-ids_kind names index goes with its names file")
     # Reuse (merger nit): an earlier attempt's fragment that doesn't depend on the removal list (tiles-only county: no
@@ -6586,9 +6642,8 @@ def check_na7a():
     rm["counties"][0].update(ids_kind="named")
     rm["counties"].append({"fips": "081", "name": "Monroe", "status": "none", "ids": None, "ids_kind": "named"})
     rs["L/manifest.json"] = json.dumps(rm).encode()
-    log = io.StringIO()
-    with contextlib.redirect_stdout(log):
-        r = _restore(rs, "")
+    r = _restore(rs, "")
+    log = io.StringIO(r[4])
     rc = json.loads(r[2])["counties"]
     gok = True
     try:
@@ -6754,7 +6809,7 @@ def check_s46():
                 gok_ = True
             except md.Fail:
                 gok_ = False
-            e, stc = md.restore_county(json.loads(st_["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1",
+            e, stc, _ = _restore_county(json.loads(st_["L/manifest.json"]), "L/", Path(_tf.mkdtemp()), cfg, "K1",
                                        fetch=lambda u, s_=st_: (s_[u], {}))
         finally:
             md.IDS_MIN = saved
@@ -12485,9 +12540,9 @@ def check_na6_prep():
     m5 = json.loads(s5["L/manifest.json"])
     m5["counties"][0]["names_api"] = API
     cfg = {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}
-    e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "", fetch=lambda u: (s5[u], {}))
+    e, st, _ = _restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "", fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and "names_api" not in e, f"NA6 prep: restore_county() drops names_api with the names: {st}")
-    e, st = map_data.restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lambda u: (s5[u], {}))
+    e, st, _ = _restore_county(m5, "L/", Path(_tf.mkdtemp()), cfg, "K1", fetch=lambda u: (s5[u], {}))
     check(st == "restored-no-names" and not e.get("names") and "names_api" not in e and "api" not in e,
           f"NA6 prep: restore_county() drops it and the names API marker even under the same list version (a restored "
           f"county isn't in the API staging): {st}")
@@ -17677,6 +17732,18 @@ def check_pl4g():
 timed(check_pl4g)
 
 
+_g = _AnnotGuard(io.StringIO())
+print("plain line", file=_g)
+print("::warning::x", file=_g)
+print("a\n  ::error::y\nb", end="", file=_g)
+print("::notice::z mid-line", file=_g)
+print("::warning::w", file=_g)
+check(_g.leaked == ["::warning::x", "::error::y", "::warning::w"]
+      and not re.search(r"^\s*::", _g._out.getvalue(), re.M) and "::notice::z mid-line" in _g._out.getvalue(),
+      f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
+check(not _ANNOT.leaked,
+      f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
+      f"capture them with contextlib.redirect_stdout and assert on the captured text. First: {_ANNOT.leaked[:1]}")
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
       + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
