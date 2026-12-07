@@ -9500,10 +9500,65 @@ def check_na4():
                     os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
             _fs = _ro.read_text(encoding="utf-8")
             check(_rrc == 0 and _rs.splitlines() == ["refused=true"] and _frc == 0 and "refused" not in _fs
-                  and "switched" not in _fs,
-                  f"NS1b: a stage refused by a newer control exits 0 with refused=true only (a refused flip sets none): "
-                  f"{_rrc} {_rs!r} {_frc} {_fs!r}")
+                  and _fs.splitlines() == ["switched=false"],
+                  f"NS1b: a stage refused by a newer control exits 0 with refused=true only (a refused flip outputs "
+                  f"switched=false only, round 4): {_rrc} {_rs!r} {_frc} {_fs!r}")
             store.pop("names/123-2/sections.json", None)
+
+            # Round 4 (NS1c review): main --flip outputs switched=false only when the flip certainly didn't write control
+            # (refused above, failed before the write, or its conditional write refused); an unknown write outputs
+            # neither (names-served-alert holds on anything but false); a written switch outputs switched=true only.
+            _saved_store = dict(store)
+
+            def _staged():   # an older run is live; this run's stage is complete (sections + one shard + marker)
+                store.clear()
+                put("control.json", npub.control_bytes(True, "100-1", "2026-11-30T12:00:00Z", ["053"]))
+                put("names/123-2/sections.json", b"{}")
+                put("names/123-2/053/1-1.json", b"{}")
+                put("names/123-2/_staged-2", b"")
+
+            def _race(cmd):   # a names-off lands between the flip's read and its conditional write
+                if "put-object" in cmd and "control.json" in cmd:
+                    put("control.json", npub.control_bytes(False, "123-2", "2026-12-07T12:00:00Z", []))
+                return aws_(cmd)
+
+            def _lost(cmd):   # the write fails some other way: it may have landed
+                if "put-object" in cmd and "control.json" in cmd:
+                    return types.SimpleNamespace(returncode=255, stdout="", stderr="An error occurred (InternalError) x")
+                return aws_(cmd)
+
+            def _mflip(runner, setup, env_=None):
+                setup()
+                _ro.write_text("", encoding="utf-8")
+                fe_ = {**_fe, **(env_ or {})}
+                old_ = {k: os.environ.get(k) for k in fe_}
+                os.environ.update(fe_)
+                pause_ = npub.FLIP_PAUSE
+                npub.FLIP_PAUSE = 0
+                try:
+                    with contextlib.redirect_stdout(plog):
+                        rc_ = npub.main(["--flip"], run=runner)
+                finally:
+                    npub.FLIP_PAUSE = pause_
+                    for k, v in old_.items():
+                        os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+                return rc_, _ro.read_text(encoding="utf-8").splitlines()
+
+            def _nomark():
+                _staged()
+                store.pop("names/123-2/_staged-2")
+
+            for name_, runner_, setup_, env_, want_rc, want_out in (
+                    ("written", aws_, _staged, None, 0, ["switched=true"]),
+                    ("conditional write refused (a names-off won)", _race, _staged, None, 1, ["switched=false"]),
+                    ("write failed some other way (unknown)", _lost, _staged, None, 1, []),
+                    ("failed before the write (no stage marker)", aws_, _nomark, None, 1, ["switched=false"]),
+                    ("not this run's stage", aws_, _staged, {"API_RUN": "999-1"}, 1, ["switched=false"])):
+                got_ = _mflip(runner_, setup_, env_)
+                check(got_ == (want_rc, want_out),
+                      f"round 4: names_publish --flip, {name_}: exit {want_rc} with outputs {want_out}, got {got_}")
+            store.clear()
+            store.update(_saved_store)
             # This run's own names-off (same run tag) also beats its publish.
             check(npub.stand_down({"live": False, "run": "123-2"}, "123-2") and not npub.stand_down({"live": True, "run": "123-1"}, "123-2")
                   and npub.stand_down({"live": True, "run": "124-1"}, "123-2") and not npub.stand_down(None, "123-2"),
@@ -10238,7 +10293,7 @@ def check_na4():
                   "S92f: the step Build issue lookup (after map data ok, !cancelled()) turns map-alert red with an ::error::")
             _old_lookup = 'if ! n=$(blist) && { sleep "$hwait"; ! n=$(blist); }; then'
             for old, new, why in (('{ sleep "$hwait"; ! n=$(blist); }', "true", "no retry of the build lookup"),
-                                  ('echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"', ":", "no bfail output"),
+                                  ('echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"\n', ":\n", "no bfail output"),
                                   (_old_lookup, 'n=$(blist); if false; then',
                                    "a bare n=$(...) under bash -e"),
                                   ('blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title',
@@ -10516,12 +10571,21 @@ def check_ns1_served_cancel():
         # names-served-alert: runs whatever names-served or the run ended with (not when names-served was skipped).
         _ah = nsa.split("steps:", 1)[0]
         _ac = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _ah)
+
+        def ah_ok(h):   # round 4: every env the alert reads, in this job's own header (not anywhere in pages.yml)
+            return all(f"\n      {k}: ${{{{ {v} }}}}\n" in h for k, v in (
+                ("NSRES", "needs.names-served.result"), ("NSERVED", "needs.names-served.outputs.served"),
+                ("NSERVEDN", "needs.names-served.outputs.served_n"), ("NSWITCH", "needs.map.outputs.names_switch"),
+                ("NAPIGATE", "needs.map.outputs.names_api_gate"), ("NSWITCHED", "needs.map.outputs.names_switched"),
+                ("NREPOINT", "needs.map.outputs.names_repoint"), ("NREPOINTW", "needs.map.outputs.names_repoint_word"),
+                ("NREPOINTON", "needs.map.outputs.names_repoint_on")))
         check(bool(_ac) and re.search(r"^    needs: \[map, names-served\]$", _ah, re.M) is not None
-              and re.search(r"timeout-minutes: [1-5]\n", _ah) is not None
-              and all(f"{k}: ${{{{ {v} }}}}" in _ah for k, v in (
-                  ("NSRES", "needs.names-served.result"), ("NSERVED", "needs.names-served.outputs.served"),
-                  ("NSERVEDN", "needs.names-served.outputs.served_n"), ("NSWITCH", "needs.map.outputs.names_switch"))),
-              "NS1: names-served-alert needs map + names-served, a short timeout, and reads only their result / outputs")
+              and re.search(r"timeout-minutes: [1-5]\n", _ah) is not None and ah_ok(_ah),
+              "NS1: names-served-alert needs map + names-served, a short timeout, and reads only their result / outputs "
+              "(NS1d / round 4: the map's names_api_gate, names_switched and names_repoint* too, in its own env)")
+        _ahm = re.sub(r"\n      NSWITCHED: [^\n]*", "", _ah, count=1)
+        check(_ahm != _ah and not ah_ok(_ahm),
+              "round 4: the names-served-alert env mutant (no NSWITCHED line) must fail the env check")
 
         def alert_runs(cond, nsres, run_cancelled):
             e_ = (cond.replace("needs.names-served.result", repr(nsres)).replace("!cancelled()", "(not RC)")
@@ -10595,8 +10659,11 @@ def check_ns1_served_cancel():
              "Names control had moved on", "Re-run"),
             ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "off", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"],
              "(pointer after the flip: success, off): left open. Names control had moved on", "Re-run"),
-            # round 3: a refused flip (it never wrote control) never holds or asks for a re-run, as map-alert
-            ({**okc, "NAPIGATE": "off", "NSWITCHED": "", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None, "Re-run"),
+            # round 3 / 4: a refused flip (names-publish says switched=false) never holds or asks for a re-run; an empty
+            # or unknown switched may have written control, so it holds (fail closed)
+            ({**okc, "NAPIGATE": "off", "NSWITCHED": "false", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None, "Re-run"),
+            ({**okc, "NAPIGATE": "off", "NSWITCHED": "", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "left open"),
+            ({**okc, "NAPIGATE": "off", "NSWITCHED": "maybe", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "left open"),
             ({**okc, "NAPIGATE": "off", "NSWITCHED": "false", "NREPOINT": "skipped", "OPEN": "7 238\\n"}, 0,
              ["GH issue close 7"], None, "Re-run"),
             ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "on", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0,
@@ -10641,7 +10708,8 @@ def check_ns1_served_cancel():
                               ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
                               ('ok) if [ "$NSWITCH" = "flip-success" ]; then', "ok) if true; then", "closed while names are still off"),
                               ("else act=hold; fi", "else act=close; fi", "NS1d: closed while the map's switch is still off"),
-                              ('[ "$NSWITCHED" != "true" ] || ', "", "round 3: a refused flip holds"),
+                              ('[ "$NSWITCHED" = "false" ] || ', "", "round 3: a refused flip holds"),
+                              ('[ "$NSWITCHED" = "false" ]', '[ "$NSWITCHED" != "true" ]', "round 4: an empty switched closes"),
                               ('success) next="Names control', 'nope) next="Names control', "round 3: re-run asked after a success"),
                               ('*) next="Re-run failed jobs of that run." ;;', '*) next="" ;;', "round 3: no re-run asked after a failure"),
                               ('[ "$NAPIGATE" != "off" ] || ', "true || ", "NS1d: the restore never checked"),
@@ -10685,15 +10753,21 @@ def check_ns1_served_cancel():
         # github-actions with or without gh's "app/" prefix. Each also counts every author's issues with the title and
         # warns when there are more (a squatter, or gh changed its author format). The e48 withdrawn title is the one
         # names-served-alert creates.
-        _B = '.author.is_bot and (.author.login | sub("^app/";"")) == "github-actions"'
-        _BQ = _B.replace('"', '\\"')
+        _B = '.author.is_bot and (.author.login | sub("^app/";"") | sub("\\\\[bot\\\\]$";"")) == "github-actions"'
+        # round 4: a canary in the same jq: an author that isn't {is_bot: boolean, login: string} fails the lookup
+        _CAN = ('(if any(.[]; (.author | type) != "object" or (.author.is_bot | type) != "boolean" or (.author.login | type) '
+                '!= "string") then error("author format changed") else . end) | ')
+        _BQ = _B.replace("\\", "\\\\").replace('"', '\\"')
+        _CANQ = _CAN.replace("\\", "\\\\").replace('"', '\\"')
         _ch, _mal = pj.get("changes", ""), (run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):]) or [""])[0]
         _off = (run_blocks(pj.get("names-off-alert", "")) or [""])[0]
         _nt = re.search(r'^t="([^"]+)"', ascript, re.M)
-        check(_ch.count(f"(map(select({_B}))) as $b") == 1 and "--json title,author" in _ch
-              and ascript.count(_B) == 1 and "--json number,title,body,author" in ascript
-              and _mal.count(_BQ) == 2 and _mal.count("--json number,title,author") == 2
-              and _off.count(_BQ) == 1 and "--json number,title,author" in _off
+        check(_ch.count(f"--jq '{_CAN}(map(select({_B}))) as $b") == 1 and "--json title,author" in _ch
+              and ascript.count(_B) == 1 and ascript.count(f"--jq '{_CAN}map(select(") == 1
+              and "--json number,title,body,author" in ascript
+              and _mal.count(_BQ) == 2 and _mal.count(f'--jq "{_CANQ}map(select(') == 2
+              and _mal.count("--json number,title,author") == 2
+              and _off.count(_BQ) == 1 and _off.count(f'--jq "{_CANQ}map(select(') == 1
               and ".author.login ==" not in pages_yml
               and _nt is not None and _nt.group(1) == "Map data: names withdrawn"
               and f'select(.title == "{_nt.group(1)}")' in _ch,
@@ -10739,18 +10813,66 @@ def check_ns1_served_cancel():
                 if not ok_:
                     bad.append(f"names-served-alert SQUAT={sq}: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
             return bad
+        # Round 4: a malformed count line is a failed lookup in every alert (red: bfail / hfail + lookup / nfail),
+        # never "no issue". BADB / BADH: the build / health lookup prints a line whose bot count isn't a number.
+        _stub_bad = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
+                     'case "$*" in *"ames health"*) [ -z "$BADH" ] || { echo "1 x 5"; return 0; }; set -- $HOPEN ;; '
+                     '*) [ -z "$BADB" ] || { printf "1 x 7\\n7 238\\n"; return 0; }; set -- $OPEN ;; esac; '
+                     'echo "$# $# $*"; fi; return 0; }\n')
+
+        def bad_count_bad(mal, off, nsa_):
+            bad = []
+            r_ = sh(_stub_bad + mal, {**_mab, "OPEN": "7", "HOPEN": "5", "BADB": "1"})
+            if r_[0] != 0 or "bfail=1" not in r_[2] or re.search(r"GH issue (close|edit) [1x7] ", r_[3]) \
+                    or "the open-issue lookup gave no count line" not in r_[1]:
+                bad.append(f"map-alert build: exit {r_[0]} {r_[2]!r} {r_[3]!r}")
+            r_ = sh(_stub_bad + mal, {**_mab, "OPEN": "7", "HOPEN": "5", "BADH": "1"})
+            if r_[0] != 0 or "hfail=1" not in r_[2] or "hcall=lookup" not in r_[2] or "GH issue edit 5" in r_[3] \
+                    or "issue create -R o/r --title Map data: names health" in r_[3] or "bfail=1" in r_[2]:
+                bad.append(f"map-alert health: exit {r_[0]} {r_[2]!r} {r_[3]!r}")
+            r_ = sh(_stub_bad + off, {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
+                                      "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "NAMESOFF": "failure", "RAN": "true",
+                                      "OPEN": "7", "HWAIT": "0", "BADB": "1"})
+            if r_[0] != 1 or "::error::names kill switch alert: the lookup" not in r_[1] or "GH issue create" not in r_[3] \
+                    or re.search(r"GH issue edit ", r_[3]):
+                bad.append(f"names-off-alert: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
+            r_ = sh(_stub_bad + nsa_, {**ab, "NSERVED": "withdrawn", "OPEN": "7", "BADB": "1"})
+            if r_[0] != 1 or "::error::names withdrawn alert: the lookup" not in r_[1] or "GH issue create" not in r_[3] \
+                    or "GH issue edit" in r_[3]:
+                bad.append(f"names-served-alert: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
+            return bad
+        _bcb = bad_count_bad(_mal, _off, ascript)
+        check(not _bcb, f"round 4: a malformed issue count line turns each alert's lookup red, never 'no issue': {_bcb}")
+        for which, old, new, why in (
+                ("mal", '*[!0-9:]*|:*|*:) bot_rest=""; return 1 ;;', '*[!0-9:]*|:*|*:) bot_rest="" ;;',
+                 "map-alert reads a malformed count line as no issue"),
+                ("mal", 'echo "bfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"   # round 4', ':   # round 4',
+                 "a malformed build count line stays green"),
+                ("off", "nfail=1   # round 4", ":   # round 4", "names-off-alert: a malformed count line stays green"),
+                ("nsa", "nfail=1   # round 4", ":   # round 4", "names-served-alert: a malformed count line stays green"),
+                ("mal", 'elif [ "$hok" = true ] && ! botn "$ht" "$hn"; then', 'elif false; then',
+                 "a malformed health count line stays green"),
+                ("off", 'case "$nall:$nbot" in', 'case "0:0" in', "names-off-alert reads a malformed count line as no issue"),
+                ("nsa", 'case "$nall:$nbot" in', 'case "0:0" in', "names-served-alert reads a malformed count line as no issue")):
+            srcs = {"mal": _mal, "off": _off, "nsa": ascript}
+            if srcs[which].count(old) != 1:
+                _mv = "drift"
+            else:
+                srcs[which] = srcs[which].replace(old, new)
+                _mv = bad_count_bad(srcs["mal"], srcs["off"], srcs["nsa"])
+            check(_mv != "drift" and bool(_mv), f"round 4: the count-line mutant ({why}) must fail the tests: {_mv}")
         _qb = squat_bad(_mal, _off, ascript)
         check(not _qb, f"S111 round 3: every issue lookup warns when someone other than the Actions bot opened an issue "
                        f"with its title, and still uses only the bot's issue numbers: {_qb}")
-        _sqm = 'if ! [ "${all:-x}" -le "${bot:-x}" ] 2>/dev/null; then'
+        _sqm = 'if [ "$all" -gt "$bot" ]; then'
         for which, old, new, why in (
                 ("mal", _sqm, "if false; then", "map-alert never warns"),
-                ("mal", 'else botn "$t" "$n"; n="$bot_rest"', "else :", "the build lookup's counts read as issue numbers"),
-                ("mal", 'botn "$ht" "$hn"; hn="$bot_rest"', ":", "the health lookup's counts read as an issue number"),
-                ("off", 'if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then', "if false; then", "names-off-alert never warns"),
+                ("mal", 'else n="$bot_rest"', "else :", "the build lookup's counts read as issue numbers"),
+                ("mal", 'elif [ "$hok" = true ]; then hn="$bot_rest"', 'elif [ "$hok" = true ]; then :',
+                 "the health lookup's counts read as an issue number"),
+                ("off", '*) if [ "$nall" -gt "$nbot" ]; then', "*) if false; then", "names-off-alert never warns"),
                 ("off", 'read -r nall nbot n <<< "$n" || true', ":", "names-off-alert's counts read as issue numbers"),
-                ("nsa", 'if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then', "if false; then",
-                 "names-served-alert never warns"),
+                ("nsa", '*) if [ "$nall" -gt "$nbot" ]; then', "*) if false; then", "names-served-alert never warns"),
                 ("nsa", "got=$(printf '%s\\n' \"$got\" | tail -n +2)", ":", "names-served-alert's count line read as an issue")):
             srcs = {"mal": _mal, "off": _off, "nsa": ascript}
             txt = srcs[which]
@@ -10764,18 +10886,20 @@ def check_ns1_served_cancel():
         if jq:
             bot = {"author": {"login": "app/github-actions", "is_bot": True}}
             bot2 = {"author": {"login": "github-actions", "is_bot": True}}
+            bot3 = {"author": {"login": "github-actions[bot]", "is_bot": True}}   # round 4: the REST-style login
             hum = {"author": {"login": "someone", "is_bot": False}}
             fake = {"author": {"login": "app/github-actions", "is_bot": False}}
             other = {"author": {"login": "app/dependabot", "is_bot": True}}
             B, W, H, K = "Map data build failing", "Map data: names withdrawn", "Map data: names health", "Names API kill switch failing"
 
-            def s111_bad(ch, mal, off):
+            def s111_bad(ch, mal, off, nsa_src=ascript):
                 bad = []
                 m_ = re.search(r"--json title,author \\\n\s*--jq '(.+?)'\); then", ch)
                 if not m_:
                     return ["no e48 filter"]
                 for issues, want in (([{"title": B, **bot}], "1 0 1 0"), ([{"title": W, **bot}], "0 1 0 1"), ([], "0 0 0 0"),
                                      ([{"title": B, **bot2}, {"title": W, **bot2}], "1 1 1 1"),
+                                     ([{"title": B, **bot3}, {"title": W, **bot3}, {"title": W, **bot}], "1 2 1 2"),
                                      ([{"title": B, **hum}, {"title": W, **hum}], "0 0 1 1"),
                                      ([{"title": B, **fake}, {"title": W, **other}], "0 0 1 1"),
                                      ([{"title": W, **bot}, {"title": B, **bot}, {"title": B, **hum}], "1 1 2 1")):
@@ -10784,25 +10908,58 @@ def check_ns1_served_cancel():
                     r_ = subprocess.run([jq, "-r", m_.group(1), str(f_)], capture_output=True, text=True)
                     if r_.returncode or r_.stdout.strip() != want:
                         bad.append(f"e48 {issues} -> {want}: {r_.stdout!r} {r_.stderr[-120:]!r}")
+                # round 4 canary: any issue whose author shape changed fails the lookup (e48 then builds), whatever its title
+                for au in ({"login": "github-actions"}, {"is_bot": True}, {"login": "x", "is_bot": "true"},
+                           {"login": None, "is_bot": True}, "app/github-actions", None):
+                    f_ = Path(td) / "e48.json"
+                    f_.write_text(json.dumps([{"title": B, **bot}, {"title": "other", "author": au}]), encoding="utf-8")
+                    r_ = subprocess.run([jq, "-r", m_.group(1), str(f_)], capture_output=True, text=True)
+                    if r_.returncode == 0 or "author format changed" not in r_.stderr and au is not None:
+                        bad.append(f"e48 canary {au!r}: exit {r_.returncode} {r_.stdout!r}")
                 fxm = Path(td) / "ma.json"
                 fxm.write_text(json.dumps([{"number": 6, "title": B, **hum}, {"number": 5, "title": B, **bot},
                                            {"number": 4, "title": B, **bot2}, {"number": 3, "title": B, **fake},
                                            {"number": 7, "title": H, **hum}, {"number": 8, "title": H, **bot},
                                            {"number": 2, "title": H, **other},
                                            {"number": 12, "title": K, **fake}, {"number": 13, "title": K, **bot2},
-                                           {"number": 14, "title": K, **bot}]), encoding="utf-8")
+                                           {"number": 14, "title": K, **bot}, {"number": 15, "title": K, **bot3}]),
+                               encoding="utf-8")
                 fns = "".join(m.group(0) for m in re.finditer(r"^ *[bh]list\(\) \{.*?\}\n(?: .*\}\n)?", mal, re.M | re.S))
                 r_ = sh(stub_ji + f't="{B}"\nht="{H}"\n' + fns + 'echo "b=$(blist)"\necho "h=$(hlist)"\n', {**ab, "FXI": str(fxm)})
                 if r_[0] != 0 or r_[1].split("\n")[:2] != ["b=4 2 5 4", "h=3 1 8"]:
                     bad.append(f"map-alert lookups -> b=4 2 5 4 h=3 1 8: {r_[1]!r}")
                 _o = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", off, re.M | re.S)
                 r_ = sh(stub_ji + f't="{K}"\n' + (_o.group(0) if _o else "") + 'echo "k=$(nlist)"\n', {**ab, "FXI": str(fxm)})
-                if r_[0] != 0 or r_[1].split("\n")[:1] != ["k=3 2 13 14"]:
-                    bad.append(f"names-off-alert lookup -> k=3 2 13 14: {r_[1]!r}")
+                if r_[0] != 0 or r_[1].split("\n")[:1] != ["k=4 3 13 14 15"]:
+                    bad.append(f"names-off-alert lookup -> k=4 3 13 14 15: {r_[1]!r}")
+                # round 4 canary: a changed author shape fails every alert lookup (non-zero: their red path)
+                fxc = Path(td) / "canary.json"
+                fxc.write_text(json.dumps([{"number": 5, "title": B, **bot}, {"number": 6, "title": H, **bot},
+                                           {"number": 7, "title": K, **bot}, {"number": 8, "title": W, **bot, "body": ""},
+                                           {"number": 9, "title": "other", "author": {"login": "github-actions"}}]),
+                               encoding="utf-8")
+                _nsl = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", nsa_src, re.M | re.S)
+                for nm_, fn_, tt in (("blist", fns, f't="{B}"\nht="{H}"\n'), ("hlist", fns, f't="{B}"\nht="{H}"\n'),
+                                     ("nlist", _o.group(0) if _o else "", f't="{K}"\n'),
+                                     ("nlist", _nsl.group(0) if _nsl else "", "")):
+                    r_ = sh(stub_ji + tt + fn_ + f'if {nm_} >/dev/null 2>&1; then echo passed; else echo failed; fi\n',
+                            {**ab, "FXI": str(fxc)})
+                    if "failed" not in r_[1]:
+                        bad.append(f"canary: {nm_} took a changed author shape: {r_[1]!r}")
                 return bad
             _sb = s111_bad(_ch, _mal, _off)
             check(not _sb, f"S111: the issue lookups' jq filters count only the Actions bot's issues: {_sb}")
             for src_, old, new, why in (
+                    ("ch", _CAN, "", "round 4: no canary in e48"),
+                    ("mal", _CANQ + 'map(select(.title == \\"$t\\"))', 'map(select(.title == \\"$t\\"))',
+                     "round 4: no canary in the build lookup"),
+                    ("mal", _CANQ + 'map(select(.title == \\"$ht\\"))', 'map(select(.title == \\"$ht\\"))',
+                     "round 4: no canary in the health lookup"),
+                    ("nsa", "--jq '" + _CAN, "--jq '", "round 4: no canary in names-served-alert"),
+                    ("nsa", '| sub("\\\\[bot\\\\]$";"")', "", "round 4: names-served-alert misses github-actions[bot]"),
+                    ("off", _CANQ, "", "round 4: no canary in names-off-alert"),
+                    ("ch", '| sub("\\\\[bot\\\\]$";"")', "", "round 4: e48 misses github-actions[bot]"),
+                    ("off", '| sub(\\"\\\\\\\\[bot\\\\\\\\]$\\";\\"\\")', "", "round 4: names-off-alert misses github-actions[bot]"),
                     ("ch", f"(map(select({_B}))) as $b | [$b, .]", "(map(select(true))) as $b | [$b, .]", "e48 counts anyone's issue"),
                     ("ch", f"(map(select({_B}))) as $b | [$b, .]", '(map(select(.author.login == "app/github-actions"))) as $b | [$b, .]',
                      "e48 needs gh's app/ prefix"),
@@ -10816,13 +10973,13 @@ def check_ns1_served_cancel():
                     ("off", f"(map(select({_BQ})))", "(map(select(true)))", "names-off-alert takes anyone's issue"),
                     ("off", f"(map(select({_BQ})))", '(map(select(.author.login == \\"app/github-actions\\")))',
                      "names-off-alert needs gh's app/ prefix")):
-                srcs = {"ch": _ch, "mal": _mal, "off": _off}
+                srcs = {"ch": _ch, "mal": _mal, "off": _off, "nsa": ascript}
                 txt = srcs[src_]
                 if txt.count(old) != 1:
                     _mv = "drift"
                 else:
                     srcs[src_] = txt.replace(old, new)
-                    _mv = s111_bad(srcs["ch"], srcs["mal"], srcs["off"])
+                    _mv = s111_bad(srcs["ch"], srcs["mal"], srcs["off"], srcs["nsa"])
                 check(_mv != "drift" and bool(_mv), f"S111: the lookup mutant ({why}) must fail the tests: {_mv}")
             _mn = ascript.replace(f"(map(select({_B})))", "(map(select(true)))")
             _nl2 = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", _mn, re.M | re.S)
@@ -12889,7 +13046,9 @@ def check_na6():
           and "run: python3 tools/mapdata_s3.py --names-control" in n2
           and "switched: ${{ steps.sw.outputs.switched }}" in npj
           and "value: ${{ jobs.names-publish.outputs.switched }}" in wfs["map-data.yml"]
-          and "NSWITCHED: ${{ needs.map.outputs.names_switched }}" in wfs["pages.yml"]
+          # round 4: scoped to each job's own env (a whole-file search passed on map-alert's line alone)
+          and "\n      NSWITCHED: ${{ needs.map.outputs.names_switched }}\n" in pj["map-alert"].split("steps:", 1)[0]
+          and "\n      NSWITCHED: ${{ needs.map.outputs.names_switched }}\n" in pj["names-served-alert"].split("steps:", 1)[0]
           and "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in c2 and "unset-current-credentials: true" in c2
           and "mask-aws-account-id: true" in c2
           and "steps.pcreds2.outcome == 'success'" in r2 and "--point-names-api --after-flip" in r2
