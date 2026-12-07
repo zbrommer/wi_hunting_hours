@@ -154,7 +154,8 @@ jobs:
           fi
           if [ "$WHAT" = "off" ]; then
             # R2: off never refuses; revoke (if any) is merged into the off index (bad names: a warning only)
-            if [ -n "$REVOKE" ]; then set -- --revoke "$REVOKE"; else set --; fi
+            # --revoke=VALUE (one argument): a value starting with - can't stop argparse before off runs (S107)
+            if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off "$@"
           else
             # LY3c: the publish reads the live index itself and refuses a narrower area (or a stub) over a statewide
@@ -164,6 +165,6 @@ jobs:
             # R2: a kind listed off is turned back on only on purpose
             if [ "$SWITCH_ON" = "true" ]; then set -- "$@" --switch-on; fi
             # LY4b: revoked sets (checked by layers_s3.py: set names only)
-            if [ -n "$REVOKE" ]; then set -- "$@" --revoke "$REVOKE"; fi
+            if [ -n "$REVOKE" ]; then set -- "$@" "--revoke=$REVOKE"; fi
             python3 tools/layers_s3.py --publish --kind "$WHAT" --dir "$RUNNER_TEMP/layer" --area "$AREA" "$@"
           fi
