@@ -604,6 +604,7 @@ jobs:
       NREPOINT: ${{ needs.map.outputs.names_repoint }}
       NREPOINTW: ${{ needs.map.outputs.names_repoint_word }}
       NREPOINTON: ${{ needs.map.outputs.names_repoint_on }}
+      NSWITCHED: ${{ needs.map.outputs.names_switched }}
       NDROP: ${{ needs.map.outputs.names_drop }}
       NAMESLIVE: ${{ vars.NAMES_LIVE }}
       NSERVED: ${{ needs.names-served.outputs.served }}
@@ -698,7 +699,7 @@ jobs:
           # (NAPIGATE off); names-publish then sets it after its flip. Open until the switch is back on (or a later run
           # owns the manifest: left).
           restored=""
-          if [ "$NAPIGATE" = "off" ] && { [ "$NSWITCH" = "flip-success" ] || [ "$NSWITCH" = "flip-cleanup" ]; }; then
+          if [ "$NAPIGATE" = "off" ] && [ "$NSWITCHED" = "true" ]; then   # the flip wrote control (a refused flip doesn't)
             if [ "$NREPOINT" = "success" ] && { [ "$NREPOINTON" = "1" ] || [ "$NREPOINTW" = "left" ]; }; then restored=1
             else names="$names Names API switch not restored after the flip (NS1c): this run switched names control to its own names, but the map manifest's names_api switch wasn't turned back on afterwards (pointer after the flip: ${NREPOINT:-not run}${NREPOINTW:+, $NREPOINTW}), so maps show no owner names until a later build. See the names-publish log (step Point the map at this run's names API after the flip); re-run all jobs."; fi
           elif [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi

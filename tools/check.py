@@ -12621,7 +12621,11 @@ def check_na6():
     r2 = next((s_ for s_ in nsteps if "id: repoint" in s_), "")
     need = ("!cancelled()", "steps.gate.outputs.ready == 'true'", "steps.mode.outputs.mode == 'flip'",
             "steps.sw.outputs.switched == 'true'", "env.API_GATE == 'off'")
-    check(all(x in n2 for x in need) and all(x in c2 for x in need) and "run: python3 tools/mapdata_s3.py --names-control" in n2
+    check(all(x in n2 for x in need) and "steps.nctl2.outcome == 'success'" in c2 and "!cancelled()" in c2
+          and "run: python3 tools/mapdata_s3.py --names-control" in n2
+          and "switched: ${{ steps.sw.outputs.switched }}" in npj
+          and "value: ${{ jobs.names-publish.outputs.switched }}" in wfs["map-data.yml"]
+          and "NSWITCHED: ${{ needs.map.outputs.names_switched }}" in wfs["pages.yml"]
           and "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in c2 and "unset-current-credentials: true" in c2
           and "mask-aws-account-id: true" in c2
           and "steps.pcreds2.outcome == 'success'" in r2 and "--point-names-api --after-flip" in r2
@@ -12650,7 +12654,7 @@ def check_na6():
         script = run_blocks(wfs["pages.yml"][wfs["pages.yml"].index("\n  map-alert:"):])[0]
         stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
         with tempfile.TemporaryDirectory() as td:
-            back = {"NAPIGATE": "off", "NSWITCH": "flip-success", "NAPIOFFCTL": "1", "NREPOINT": "success"}
+            back = {"NAPIGATE": "off", "NSWITCH": "flip-success", "NSWITCHED": "true", "NAPIOFFCTL": "1", "NREPOINT": "success"}
             nr = "Names API switch not restored after the flip (NS1c)"
             acases = (({"NAPIOFF": "2"}, "Names API: 2 county(ies) marked for the names API weren't staged", None),
                       ({"NCARRY": "failed"}, "published without names_api", None),
@@ -12671,8 +12675,10 @@ def check_na6():
                       ({**back, "NREPOINTW": "off"}, nr, None),
                       ({**back, "NREPOINTON": "1", "NREPOINT": "failure"}, nr, None),
                       ({**back, "NAPIOFFCTL": "", "NREPOINT": "failure"}, nr, None),   # no switch before: still restored
-                      ({**back, "NSWITCH": "flip-failure"}, "names control.json was off or missing", nr),
-                      ({**back, "NSWITCH": "nothing-success", "NREPOINT": ""}, "names control.json was off or missing", nr))
+                      ({**back, "NSWITCH": "flip-failure", "NSWITCHED": ""}, "names control.json was off or missing", nr),
+                      # a refused flip (newer run / names-off own control) exits 0 as flip-success but never switched
+                      ({**back, "NSWITCHED": "", "NREPOINT": "skipped"}, "names control.json was off or missing", nr),
+                      ({**back, "NSWITCH": "nothing-success", "NSWITCHED": "", "NREPOINT": ""}, "names control.json was off or missing", nr))
 
             def alert_bad(src):
                 bad = []
@@ -12697,8 +12703,9 @@ def check_na6():
             check(not _ab, f"NA6 follow-ups / NS1c: map-alert names API switch lines: {_ab}")
             for old, new, why in (('if [ "$NREPOINT" = "success" ] && { [ "$NREPOINTON" = "1" ] || [ "$NREPOINTW" = "left" ]; }; then restored=1',
                                    'if true; then restored=1', "any repoint result counts as restored"),
-                                  ('if [ "$NAPIGATE" = "off" ] && {', 'if false && {', "the restore never checked"),
-                                  ('[ "$NSWITCH" = "flip-success" ] || [ "$NSWITCH" = "flip-cleanup" ]', 'true', "restore expected without a flip"),
+                                  ('if [ "$NAPIGATE" = "off" ] && [ "$NSWITCHED"', 'if false && [ "$NSWITCHED"', "the restore never checked"),
+                                  ('[ "$NAPIGATE" = "off" ] && [ "$NSWITCHED" = "true" ]', '[ "$NAPIGATE" = "off" ] && true',
+                                   "restore expected after a refused flip"),
                                   ('[ "$NAPION" != "1" ] && [ -z "$restored" ] && [ "$NCARRY" = "failed" ]',
                                    '[ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]', "carry line after a restore")):
                 _mv = alert_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"

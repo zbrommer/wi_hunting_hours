@@ -163,6 +163,9 @@ on:
       names_repoint_on:
         description: NS1c - "1" when that pointer left the switch on for this run ("" otherwise).
         value: ${{ jobs.names-publish.outputs.repoint_on }}
+      names_switched:
+        description: NS1c - "true" when names-publish's flip wrote control to this run (a refused flip leaves it "").
+        value: ${{ jobs.names-publish.outputs.switched }}
       names_drop:
         description: NA6 - "failed" when, with NAMES_API_CLIENT unset and no map data, the live switch couldn't be removed.
         value: ${{ jobs.assemble.outputs.names_drop }}
@@ -723,6 +726,7 @@ jobs:
       repoint: ${{ steps.nctl2.outcome == 'failure' && 'failure' || steps.pcreds2.outcome == 'failure' && 'failure' || steps.repoint.outcome }}
       repoint_word: ${{ steps.repoint.outputs.pointer }}
       repoint_on: ${{ steps.repoint.outputs.api_on }}
+      switched: ${{ steps.sw.outputs.switched }}
     permissions:
       contents: read
       id-token: write   # OIDC token for the names publish role, then (NS1c) the map-data role (no environment: here, see above)
@@ -785,9 +789,7 @@ jobs:
         name: Read names control after the flip (words only)
         id: nctl2
         run: python3 tools/mapdata_s3.py --names-control
-      - if: >-
-          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.mode.outputs.mode == 'flip'
-          && steps.sw.outputs.switched == 'true' && env.API_GATE == 'off' }}
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.nctl2.outcome == 'success' }}
         id: pcreds2
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
