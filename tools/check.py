@@ -194,41 +194,62 @@ def check(ok, msg):
 class _AnnotGuard:
     """MD14b: the tests drive code that prints GitHub workflow commands (::warning::, ::error::, ::add-mask::, ...); one
     that reaches the real stdout becomes a fake annotation (or masks / stops later output) on the Actions run. Every test
-    captures them (contextlib.redirect_stdout) and asserts on the captured text. A command line (any ::name at a line
-    start, any case, lines split on \n as the runner does) that still reaches check.py's own sys.stdout is shown with a
-    prefix (so GitHub doesn't read it as a command) and fails the run at the end; check.py itself prints no commands.
-    Not covered: child processes writing straight to the inherited stdout / stderr, and sys.stderr."""
-    CMD = re.compile(r"\s*::[A-Za-z][A-Za-z-]*(::| )")
+    captures them (contextlib.redirect_stdout) and asserts on the captured text. A command line (any ::name or ##[name]
+    at a line start, any case; a line ends at CR LF, CR or LF, as the runner reads it) that still reaches check.py's own
+    sys.stdout (write, writelines, print) is shown with a prefix (so GitHub doesn't read it as a command) and fails the
+    run at the end; check.py itself prints no commands. A line start that could still become a command is held until
+    the line ends, flush() or exit (then checked and written). Not covered: sys.stdout.buffer / fileno() (forwarded),
+    child processes writing straight to the inherited stdout / stderr, sys.stderr, and a command split across a flush."""
+    CMD = re.compile(r"\s*(::[A-Za-z][A-Za-z-]*(::| )|##\[[A-Za-z-]+\])")
+    EOL = re.compile(r"(\r\n|\r|\n)")
 
     def __init__(self, out):
         import threading
         self._out, self._hold, self._mid, self.leaked = out, "", False, []
         self._lock = threading.Lock()
 
+    def _defuse(self, ln):
+        if not self._mid and self.CMD.match(ln):
+            self.leaked.append(ln.strip()[:120])
+            return "check.py, leaked test output: " + ln
+        return ln
+
     def write(self, s):
         with self._lock:
             text, emit = self._hold + s, []
             self._hold = ""
-            *lines, tail = text.split(chr(10))
-            for ln in lines:
-                if not self._mid and self.CMD.match(ln):
-                    self.leaked.append(ln.strip()[:120])
-                    ln = "check.py, leaked test output: " + ln
-                emit.append(ln + chr(10))
+            # A trailing CR may be the first half of CR LF: keep it with the held text so the pair stays one line end.
+            cr = text.endswith("\r")
+            parts = self.EOL.split(text[:-1] if cr else text)
+            tail = parts.pop()
+            for ln, end in zip(parts[::2], parts[1::2]):
+                emit.append(self._defuse(ln) + end)
                 self._mid = False
-            # A line start that could still become a command waits for more text; any other text goes out now.
-            if tail and not self._mid and (not tail.strip() or tail.lstrip().startswith(":")) and not self.CMD.match(tail):
-                self._hold = tail
+            if cr:
+                emit.append(self._defuse(tail))
+                self._mid = False
+                self._hold = "\r"   # a line end already; an LF after it just completes CR LF
+            elif tail and not self._mid and (not tail.strip() or tail.lstrip().startswith((":", "#"))) \
+                    and not self.CMD.match(tail):
+                self._hold = tail   # a line start that could still become a command
             elif tail:
-                if not self._mid and self.CMD.match(tail):
-                    self.leaked.append(tail.strip()[:120])
-                    tail = "check.py, leaked test output: " + tail
-                emit.append(tail)
+                emit.append(self._defuse(tail))
                 self._mid = True
             self._out.write("".join(emit))
         return len(s)
 
+    def writelines(self, lines):
+        for ln in lines:
+            self.write(ln)
+
     def flush(self):
+        with self._lock:
+            if self._hold:
+                h, self._hold = self._hold, ""
+                if h != "\r":
+                    h = self._defuse(h)
+                    self._mid = True
+                self._out.write(h)
         self._out.flush()
 
     def __getattr__(self, k):
@@ -237,6 +258,7 @@ class _AnnotGuard:
 
 _ANNOT = _AnnotGuard(sys.stdout)
 sys.stdout = _ANNOT
+__import__("atexit").register(_ANNOT.flush)   # held text is written (after its check) at exit
 
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
@@ -17762,9 +17784,23 @@ print("::add-mask::secret", file=_g)
 print("x\x0c::warning::not a line start for the runner", file=_g)
 print("::1 is not a command", file=_g)
 _gn = _g.write("::warning::w\n")
-check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mask::secret", "::warning::w"]
-      and _gn == len("::warning::w\n") and not re.search(r"^\s*::[A-Za-z]", _g._out.getvalue(), re.M)
-      and "b::notice::z mid-line" in _g._out.getvalue() and "::1 is not a command" in _g._out.getvalue(),
+_g.write("x\r::warning::y\n")            # CR ends a line for the runner (progress output)
+_g.write("x\x0c::warning::ff\n")         # form feed doesn't
+_g.write("p\r")
+_g.write("::error::cr2\n")               # CR at the end of one write, the command in the next
+_g.write("q\r")
+_g.write("\nr\n")                        # CR LF split across writes is one line end
+_g.write("s\r\n##[error]e\n")
+_g.writelines(["ok\n", "::warning::wl\n"])
+_g.write(":")
+_g.flush()                               # held text goes out at flush (checked first)
+_g.write(" held colon\n")
+_gl = _AnnotGuard.EOL.split(_g._out.getvalue())[::2]
+check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mask::secret", "::warning::w",
+                    "::warning::y", "::error::cr2", "##[error]e", "::warning::wl"]
+      and _gn == len("::warning::w\n") and not any(_AnnotGuard.CMD.match(ln) for ln in _gl)
+      and "b::notice::z mid-line" in _gl and "::1 is not a command" in _gl and "x\x0c::warning::ff" in _gl
+      and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
