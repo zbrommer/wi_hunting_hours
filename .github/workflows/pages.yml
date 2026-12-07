@@ -318,11 +318,14 @@ jobs:
             echo "names served check: the cancelled map job $([ -n "$self" ] && echo "reached its assemble or names publish job" || echo "couldn't be shown to have stopped early (this job isn't in the list)"): running the full check"
             exit 0
           fi
-          # Replaced, not just cancelled: a newer Map data run (higher run number) whose map job hasn't finished, so its
-          # own map build and served check follow. A cancel with none waiting runs the full check (fail closed).
+          # Replaced, not just cancelled: a newer Map data run on main (higher run number; not a branch dispatch, which
+          # shares the pages group but can't publish or prove anything) whose map job hasn't finished, so its own map
+          # build and served check follow. A cancel with none waiting runs the full check (fail closed). Of the newest 30
+          # runs (any status), only unfinished ones count.
           newer=""
           if runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/pages.yml/runs?per_page=30" \
-                      --jq '.workflow_runs[] | select(.status != "completed") | "\(.id) \(.run_number)"'); then
+                      --jq '.workflow_runs[] | select(.status != "completed" and .head_branch == "main" and .event != "pull_request")
+                            | "\(.id) \(.run_number)"'); then
             while read -r id num; do
               case "$id$num" in ''|*[!0-9]*) continue ;; esac
               [ "$num" -gt "$GITHUB_RUN_NUMBER" ] || continue
@@ -466,7 +469,7 @@ jobs:
   # (served ok, names_switch flip-success). untouched / left / skip / misconfigured / unconfigured leave it as it is.
   # needs map only for names_switch (names-served already waits for it). No concurrency group: a pending job in a group
   # is cancelled by a newer one, which could drop a withdraw alert; two overlapping runs may at worst open the issue
-  # twice (the lookup edits the first; a close closes every copy).
+  # twice (the lookup edits the first; a close closes every copy whose withdrawal marker is at most this run's number).
   names-served-alert:
     needs: [map, names-served]
     if: ${{ always() && needs.names-served.result != 'skipped' }}
@@ -498,28 +501,51 @@ jobs:
           echo "names served check: job ${NSRES}, verdict ${NSERVED:-none}"
           [ -n "$act" ] || { echo "nothing to open or close"; exit 0; }
           # Same lookup as names-off-alert (S92f): a plain list with the exact title, tried twice; a lookup that still
-          # fails carries on with n='' (a withdraw still gets an issue, maybe a second one) and turns the job red.
-          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
-                      --jq "map(select(.title == \"$t\")) | map(.number | tostring) | join(\" \")"; }
-          nfail=""
-          if ! n=$(nlist) && { sleep "${HWAIT:-5}"; ! n=$(nlist); }; then
-            n=""
+          # fails carries on with none (a withdraw still gets an issue, maybe a second one) and turns the job red. Each
+          # line is "<issue number> <marker>": the run number in the body's "withdrawal marker run: N" (round 2: a run
+          # closes only an issue whose marker is <= its own run number, so an older run's flip never closes a newer
+          # withdraw's issue; no marker = left open).
+          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,body \
+                      --jq '.[] | select(.title == "Map data: names withdrawn") | "\(.number) \((.body | capture("withdrawal marker run: (?<n>[0-9]+)") | .n) // "")"'; }
+          # Every issue write is tried twice too; one that still fails turns the job red (wfail).
+          wgh() { "$@" || { sleep "${HWAIT:-5}"; "$@"; }; }
+          nfail=""; wfail=""
+          if ! got=$(nlist) && { sleep "${HWAIT:-5}"; ! got=$(nlist); }; then
+            got=""
             nfail=1
             echo "::warning::names withdrawn alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number"
           fi
-          if [ "$act" = "close" ]; then
-            for k in $n; do gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API serves a proven run again ($run)"; done
-          else
-            body=$(printf '%s\n\nNames served check job: %s. Last run: %s (updated %s UTC). Counts only; see the names served job log. This issue closes itself on the next run whose names served check passes after it switched names on.' \
-              "$what" "$NSRES" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+          me="$GITHUB_RUN_NUMBER"
+          case "$me" in ''|*[!0-9]*) me=0 ;; esac
+          first=""; mark="$me"
+          while read -r k m; do
+            case "$k" in ''|*[!0-9]*) continue ;; esac
+            case "$m" in *[!0-9]*) m="" ;; esac
+            if [ "$act" = "close" ]; then
+              if [ -n "$m" ] && [ "$me" -gt 0 ] && [ "$m" -le "$me" ]; then
+                wgh gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API serves a proven run again ($run)" || wfail=1
+              else
+                wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Names were switched on and proven in run ${me} ($run), but this issue is from a newer withdrawal (run ${m:-unknown}): left open." || wfail=1
+              fi
+            elif [ -z "$first" ]; then
+              first="$k"
+              if [ -n "$m" ] && [ "$m" -gt "$mark" ]; then mark="$m"; fi   # an older run's withdraw keeps the newer marker
+            fi
+          done <<< "$got"
+          if [ "$act" != "close" ]; then
+            body=$(printf '%s\n\nNames served check job: %s. Last run: %s (updated %s UTC; withdrawal marker run: %s). Counts only; see the names served job log. This issue closes itself on the next run whose names served check passes after it switched names on.' \
+              "$what" "$NSRES" "$run" "$(date -u +%Y-%m-%dT%H:%M)" "$mark")
             echo "::error::${what%%:*}"
-            if [ -n "$n" ]; then gh issue edit "${n%% *}" -R "$GITHUB_REPOSITORY" --body "$body"
-            else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
+            if [ -n "$first" ]; then wgh gh issue edit "$first" -R "$GITHUB_REPOSITORY" --body "$body" || wfail=1
+            else wgh gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body" || wfail=1; fi
+          fi
+          if [ -n "$wfail" ]; then
+            echo "::error::names withdrawn alert: the \"$t\" issue couldn't be written (GitHub's issue API failed twice), so this run's $([ "$act" = "close" ] && echo "close" || echo "withdraw alert") isn't in the issue. Re-run this job."
           fi
           if [ -n "$nfail" ]; then
             echo "::error::names withdrawn alert: the lookup of the open \"$t\" issue failed twice (GitHub's issue API), so this run couldn't $([ "$act" = "close" ] && echo "close it" || echo "update it (it may have opened a second one)"). Re-run this job."
-            exit 1
           fi
+          [ -z "$nfail$wfail" ] || exit 1
 
   # The map never blocks the hours site (site.yml), so its failures surface here: one open issue "Map data build failing"
   # (created once, then only its body is updated; status words only, never the list, IDs or names), closed by the
