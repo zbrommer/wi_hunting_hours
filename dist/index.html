@@ -183,7 +183,14 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .fine a{color:var(--blazeInk)}
 .flinks{margin-top:4px}.flinks a{display:inline-flex;align-items:center;min-height:44px}
 /* Rules + FAQ text at the bottom (crawlable copy): plain reading text, same tokens so night mode works */
-.about{margin-top:32px;padding-top:4px;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
+/* HP1: both blocks start closed (<details>, like #adjust) so the bottom of the page stays short; the text stays in the HTML for search */
+.about{margin-top:32px;border-top:1px solid var(--line);font-size:15px;line-height:1.55}
+.about details{border-bottom:1px solid var(--line)}.about details[open]{padding-bottom:6px}
+.about summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;cursor:pointer;list-style:none}
+.about summary::-webkit-details-marker{display:none}
+.about summary h2{font:600 16px/1.3 var(--sans);color:var(--blazeInk);margin:0}
+.about summary::after{content:"";flex:none;width:8px;height:8px;margin:0 6px 4px 0;border:solid var(--mute);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.about details[open]>summary::after{margin-bottom:-4px;transform:rotate(-135deg)}
 .about p,.about li{margin:0 0 10px}.about ul{padding-left:20px;margin:0 0 10px}.about a{color:var(--blazeInk)}
 .about h3{font:600 16px/1.3 var(--sans);margin:16px 0 4px}
 /* "Your spot" header + its settings live in one card; open = blaze outline, so it's clear which fields belong to it */
@@ -386,18 +393,19 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <p class="note" id="livest" hidden></p>
 <!-- Plain-text rules and FAQ, below everything else: what search engines read (the times above are drawn by script).
      FAQ entries come from src/seo.json (same text goes into the FAQPage JSON-LD). Keep the Northern county list = NORTH (tools/check.py). -->
-<section class="about" aria-labelledby="abouth">
-<h2 id="abouth">How Wisconsin shooting hours work</h2>
+<section class="about">
+<details><summary><h2 id="abouth">How Wisconsin shooting hours work</h2></summary>
 <p>Wisconsin's legal shooting hours follow sunrise and sunset, so they change every day. The Wisconsin DNR publishes them each year as charts for two areas, the <b>Northern area</b> and the <b>Southern area</b> (many hunters call them the Northern zone and Southern zone). This page shows the times from the DNR's 2026 charts in big, easy-to-read type.</p>
 <ul>
 <li><b>Deer, bear, small game and fall turkey:</b> 30 minutes before sunrise to 20 minutes after sunset.</li>
 <li><b>Waterfowl and spring turkey:</b> 30 minutes before sunrise to sunset, 20 minutes earlier than deer hours. Early teal season is sunrise to sunset.</li>
-<li><b>Zones A–F by longitude:</b> the charts are for Zone A, east of 88° W. Add 4 minutes to both the opening and closing time for each zone west: Zone B (88–89° W) +4, Zone C (89–90° W) +8, Zone D (90–91° W) +12, Zone E (91–92° W) +16 and Zone F (west of 92° W) +20 minutes.</li>
+<li><b>Zones A–F by longitude:</b> the charts are for Zone A, east of 88° W. Add 4 minutes to both the opening and closing time for each zone west: Zone B (88–89° W) +4, Zone C (89–90° W) +8, Zone D (90–91° W) +12, Zone E (91–92° W) +16 and Zone F (west of 92° W) +20 minutes. Town search uses ZIP-code town centers, so it's approximate: if you hunt near a zone or area line, check the DNR's zone map.</li>
 <li><b>Clock time:</b> all times are local Central time, with daylight saving already included.</li>
 </ul>
 <p><b>Northern area (Northern zone) counties:</b> Ashland, Barron, Bayfield, Burnett, Chippewa, Clark, Door, Douglas, Dunn, Eau Claire, Florence, Forest, Iron, Langlade, Lincoln, Marathon, Marinette, Menominee, Oconto, Oneida, Pierce, Polk, Price, Rusk, Sawyer, Shawano, St. Croix, Taylor, Vilas and Washburn. Every other county is in the Southern area (Southern zone).</p>
 <p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. The times card also lists the next season openers for your hunt type from the DNR's season dates, with a note where opening day starts at 9 a.m. instead of legal light. Other special opening-day hours aren't covered, so always check the regulations.</p>
-<h2>Questions</h2>
+</details>
+<details><summary><h2 id="faqh">Questions</h2></summary>
 <h3>What time is shooting time today in Wisconsin?</h3><p>For deer, bear, small game and fall turkey, 30 minutes before sunrise to 20 minutes after sunset. For waterfowl and spring turkey, 30 minutes before sunrise to sunset. The exact minutes depend on your area and zone. Pick your spot above to see today&#x27;s times and a live countdown.</p>
 <h3>What time does hunting close tonight?</h3><p>Deer, bear, small game and fall turkey hours end 20 minutes after sunset. Waterfowl and spring turkey hours end at sunset. The exact minute depends on your area and zone. Pick your spot above: the bar at the top counts down to legal light, then to the end of today&#x27;s hours, and after they end the times switch to tomorrow.</p>
 <h3>What are the shooting hours tomorrow?</h3><p>Use the arrows on the times card or tap the date to pick any day. The 14-day table lists the coming days. After today&#x27;s hours end, the card switches to tomorrow on its own.</p>
@@ -409,9 +417,10 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 <h3>What are the waterfowl shooting hours in Wisconsin?</h3><p>30 minutes before sunrise to sunset, the same rule as spring turkey. Waterfowl hours open at the same time as deer hours and close 20 minutes earlier every day. Under &quot;Hunting for&quot; above, pick &quot;Waterfowl&quot; to see them for your zone.</p>
 <h3>What are the early teal shooting hours?</h3><p>During the early teal season (usually September 1–9; check that year&#x27;s regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates.</p>
 <h3>Are the 2026 and 2027 shooting hours here? Is there a zone map?</h3><p>The 2026 times come from the DNR&#x27;s 2026 charts. 2027 and 2028 are calculated from sunrise and sunset and marked &quot;Estimated&quot; until the DNR publishes its charts, and then they&#x27;re replaced. When you pick a spot, a small map shows it with the Northern/Southern line and the zone lines. The DNR&#x27;s regulations have the official zone map.</p>
+</details>
 </section>
-<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 Northern and Southern Area shooting-hours charts: deer, bear, small game and fall turkey (30 minutes before sunrise to 20 minutes after sunset), and waterfowl and spring turkey (30 minutes before sunrise to sunset), with each zone's added minutes applied. They're local clock time, daylight saving included. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Zones are set by longitude; town lookup uses ZIP-code town centers, so it's approximate — if you hunt near a line, check the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">official DNR charts and zone map</a>. Some seasons and opening days have their own special hours; early teal (sunrise to sunset) is shown as a note on its dates in waterfowl mode. Always confirm season dates and rules in the current regulations. <span class="webonly">Visits and taps are counted with GoatCounter: no cookies, no personal data, location only to country and US state.</span><span class="apponly">The app sends no analytics and loads no outside fonts.</span></p>
-<p class="fine flinks"><a href="privacy.html">Privacy</a> · Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+<p class="fine"><b>Not an official Wisconsin DNR tool.</b> Times come from the DNR's 2026 shooting-hours charts, with each zone's minutes added; town search is approximate near zone lines. Dates in 2027–2028, before the DNR publishes those charts, are estimated from sunrise and sunset (they matched the 2026 charts to within a minute) and are marked “Estimated”. Always confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>.</p>
+<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span><span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
 </main>
 <script>
 {
