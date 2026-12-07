@@ -106,9 +106,10 @@ jobs:
           # map build stages and switches names again; else they return only at the weekly run).
           if [ -z "$why" ]; then
             # The plain open-issue list, no search query: the search index can lag behind a just-opened issue.
-            # One line: "<open build-failing issues> <open names-withdrawn issues>".
-            if ! open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 \
-                          --json title --jq '"\(map(select(.title == "Map data build failing")) | length) \(map(select(.title == "Map data: names withdrawn")) | length)"'); then
+            # One line: "<open build-failing issues> <open names-withdrawn issues>", only issues the Actions bot opened
+            # (S111: anyone can open a public issue with that title; it must not force a statewide build on every push).
+            if ! open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json title,author \
+                          --jq 'map(select(.author.login == "app/github-actions")) | "\(map(select(.title == "Map data build failing")) | length) \(map(select(.title == "Map data: names withdrawn")) | length)"'); then
               why="couldn't read the map alert issues: builds"
             else
               read -r nbuild nwd _ <<< "$open" || true
@@ -494,6 +495,12 @@ jobs:
       NSERVED: ${{ needs.names-served.outputs.served }}
       NSERVEDN: ${{ needs.names-served.outputs.served_n }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
+      # NS1d: names come back only once the map's names_api switch is back too (NS1c's pointer after the flip)
+      NAPIGATE: ${{ needs.map.outputs.names_api_gate }}
+      NSWITCHED: ${{ needs.map.outputs.names_switched }}
+      NREPOINT: ${{ needs.map.outputs.names_repoint }}
+      NREPOINTW: ${{ needs.map.outputs.names_repoint_word }}
+      NREPOINTON: ${{ needs.map.outputs.names_repoint_on }}
     steps:
       - run: |
           t="Map data: names withdrawn"
@@ -504,7 +511,12 @@ jobs:
           case "$NSERVED" in
             withdrawn) act=open; what="NAMES API WITHDRAWN (fail closed): the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven), so it switched the names API off and deleted its names objects. Every parcel reads Private until a run stages and switches names again: re-run all jobs of the latest Map data run (or start one: gh workflow run pages.yml)." ;;
             failed) act=open; what="NAMES API NOT WITHDRAWN: the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven) and switching it off failed, so it may still serve names built with an older removal list. Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md." ;;
-            ok) if [ "$NSWITCH" = "flip-success" ]; then act=close; fi ;;
+            # NS1d: close only once the map's switch is back (no repoint needed, or it set the switch, or a later run owns
+            # the manifest); else a comment and the issue stays open.
+            ok) if [ "$NSWITCH" = "flip-success" ]; then
+                  if [ "$NAPIGATE" != "off" ] || [ "$NREPOINTON" = "1" ] || { [ "$NREPOINT" = "success" ] && [ "$NREPOINTW" = "left" ]; }; then act=close
+                  else act=hold; fi
+                fi ;;
             "") if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then
                   act=open; what="NAMES SERVED CHECK GAVE NO RESULT: the names served check ended $NSRES before it gave a verdict, so a withdraw may have been cut short (some names objects deleted, control maybe still live) or the check never ran. Re-run the run now; if it fails again the owner switches names off (NAMES_LIVE false)."
                 fi ;;
@@ -516,8 +528,8 @@ jobs:
           # line is "<issue number> <marker>": the run number in the body's "withdrawal marker run: N" (round 2: a run
           # closes only an issue whose marker is <= its own run number, so an older run's flip never closes a newer
           # withdraw's issue; no marker = left open).
-          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,body \
-                      --jq '.[] | select(.title == "Map data: names withdrawn") | "\(.number) \((.body | capture("withdrawal marker run: (?<n>[0-9]+)") | .n) // "")"'; }
+          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,body,author \
+                      --jq '.[] | select(.title == "Map data: names withdrawn" and .author.login == "app/github-actions") | "\(.number) \((.body | capture("withdrawal marker run: (?<n>[0-9]+)") | .n) // "")"'; }
           # Every issue write is tried twice too; one that still fails turns the job red (wfail).
           wgh() { "$@" || { sleep "${HWAIT:-5}"; "$@"; }; }
           nfail=""; wfail=""
@@ -538,12 +550,14 @@ jobs:
               else
                 wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Names were switched on and proven in run ${me} ($run), but this issue is from a newer withdrawal (run ${m:-unknown}): left open." || wfail=1
               fi
+            elif [ "$act" = "hold" ]; then
+              wgh gh issue comment "$k" -R "$GITHUB_REPOSITORY" --body "Names were switched on and proven in run ${me} ($run), but the map's names switch wasn't restored after the flip (pointer after the flip: ${NREPOINT:-not run}): left open. Re-run failed jobs of that run." || wfail=1
             elif [ -z "$first" ]; then
               first="$k"
               if [ -n "$m" ] && [ "$m" -gt "$mark" ]; then mark="$m"; fi   # an older run's withdraw keeps the newer marker
             fi
           done <<< "$got"
-          if [ "$act" != "close" ]; then
+          if [ "$act" = "open" ]; then
             body=$(printf '%s\n\nNames served check job: %s. Last run: %s (updated %s UTC; withdrawal marker run: %s). Counts only; see the names served job log. This issue closes itself on the next run whose names served check passes after it switched names on.' \
               "$what" "$NSRES" "$run" "$(date -u +%Y-%m-%dT%H:%M)" "$mark")
             echo "::error::${what%%:*}"
@@ -605,6 +619,7 @@ jobs:
       NREPOINTW: ${{ needs.map.outputs.names_repoint_word }}
       NREPOINTON: ${{ needs.map.outputs.names_repoint_on }}
       NSWITCHED: ${{ needs.map.outputs.names_switched }}
+      NREPOINTCDN: ${{ needs.map.outputs.names_repoint_cdn }}
       NDROP: ${{ needs.map.outputs.names_drop }}
       NAMESLIVE: ${{ vars.NAMES_LIVE }}
       NSERVED: ${{ needs.names-served.outputs.served }}
@@ -625,8 +640,8 @@ jobs:
           # second one; an ok run can't close the open one) and sets bfail, so the step "Build issue lookup" turns the
           # job red after "map data ok". n is every open issue with the title: an ok run closes them all (a second copy
           # never stays open), a failing run edits the first.
-          blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
-                      --jq "map(select(.title == \"$t\")) | map(.number | tostring) | join(\" \")"; }
+          blist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+                      --jq "map(select(.title == \"$t\" and .author.login == \"app/github-actions\")) | map(.number | tostring) | join(\" \")"; }
           if ! n=$(blist) && { sleep "$hwait"; ! n=$(blist); }; then
             n=""
             echo "::warning::map data alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number, the job goes red at the end"
@@ -665,8 +680,8 @@ jobs:
                && ! { [ "$STATUS" = "ok" ] && [ "$MAPJOB" = "success" ] && [ "$NAMESLIVE" = "true" ]; }; then
             hok=false   # nothing to open, edit or close this run: no lookup
           fi
-          hlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
-                      --jq "map(select(.title == \"$ht\")) | .[0].number // empty"; }
+          hlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+                      --jq "map(select(.title == \"$ht\" and .author.login == \"app/github-actions\")) | .[0].number // empty"; }
           hgh() { "$@" || { sleep "$hwait"; "$@"; }; }
           if [ "$hok" = true ] && ! hn=$(hlist) && { sleep "$hwait"; ! hn=$(hlist); }; then
             hok=false
@@ -701,7 +716,10 @@ jobs:
           restored=""
           if [ "$NAPIGATE" = "off" ] && [ "$NSWITCHED" = "true" ]; then   # the flip wrote control (a refused flip doesn't)
             if [ "$NREPOINT" = "success" ] && { [ "$NREPOINTON" = "1" ] || [ "$NREPOINTW" = "left" ]; }; then restored=1
-            else names="$names Names API switch not restored after the flip (NS1c): this run switched names control to its own names, but the map manifest's names_api switch wasn't turned back on afterwards (pointer after the flip: ${NREPOINT:-not run}${NREPOINTW:+, $NREPOINTW}), so maps show no owner names until a later build. See the names-publish log (step Point the map at this run's names API after the flip); re-run all jobs."; fi
+            elif [ "$NREPOINTON" = "1" ] && [ "$NREPOINTCDN" = "failed" ]; then
+              restored=1
+              names="$names Names API switch set after the flip, but its CDN invalidation failed (NS1c): the map manifest on S3 names this run's names again, but CloudFront may keep serving the copy without the switch (maps there show no owner names) until its cache expires. See the names-publish log (step Point the map at this run's names API after the flip); re-run failed jobs."
+            else names="$names Names API switch not restored after the flip (NS1c): this run switched names control to its own names, but the map manifest's names_api switch wasn't turned back on afterwards (pointer after the flip: ${NREPOINT:-not run}${NREPOINTW:+, $NREPOINTW}), so maps show no owner names until a later build. See the names-publish log (step Point the map at this run's names API after the flip); re-run failed jobs."; fi
           elif [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
           # PR 85 review, fail closed: the names API never keeps serving an older removal list's names.
           case "$NSERVED" in

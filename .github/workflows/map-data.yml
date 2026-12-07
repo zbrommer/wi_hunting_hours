@@ -163,6 +163,9 @@ on:
       names_repoint_on:
         description: NS1c - "1" when that pointer left the switch on for this run ("" otherwise).
         value: ${{ jobs.names-publish.outputs.repoint_on }}
+      names_repoint_cdn:
+        description: NS1c - "failed" when that pointer wrote the switch but its CloudFront invalidation failed ("" otherwise).
+        value: ${{ jobs.names-publish.outputs.repoint_cdn }}
       names_switched:
         description: NS1c - "true" when names-publish's flip wrote control to this run (a refused flip leaves it "").
         value: ${{ jobs.names-publish.outputs.switched }}
@@ -726,6 +729,7 @@ jobs:
       repoint: ${{ steps.nctl2.outcome == 'failure' && 'failure' || steps.pcreds2.outcome == 'failure' && 'failure' || steps.repoint.outcome }}
       repoint_word: ${{ steps.repoint.outputs.pointer }}
       repoint_on: ${{ steps.repoint.outputs.api_on }}
+      repoint_cdn: ${{ steps.repoint.outputs.cdn }}
       switched: ${{ steps.sw.outputs.switched }}
     permissions:
       contents: read
@@ -740,10 +744,8 @@ jobs:
       API_BUILT: ${{ needs.assemble.outputs.names_built }}
       API_COUNTIES: ${{ needs.assemble.outputs.names_counties }}
       API_GATE: ${{ needs.assemble.outputs.names_api_gate }}
-      # NS1c: for the pointer after the flip (the map-data role, the live manifest, its invalidation). NAMES_API_CLIENT is
-      # checked in Python (exactly "true"), as in the assemble job.
-      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
-      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      # NS1c: for the pointer after the flip. NAMES_API_CLIENT is checked in Python (exactly "true"), as in the assemble
+      # job; the site bucket and distribution go only to that step (S112).
       NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}
     steps:
       - name: Names API configured?
@@ -804,6 +806,8 @@ jobs:
         env:
           CONTROL: ${{ steps.nctl2.outputs.control }}
           CONTROL_RUN: ${{ steps.nctl2.outputs.control_run }}
+          SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+          SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
         run: |
           python3 tools/mapdata_s3.py --point-names-api --after-flip --names-live "${NAMES_LIVE:-false}" \
             --names-api-client "${NAMES_API_CLIENT:-false}"

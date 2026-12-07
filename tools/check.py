@@ -9487,7 +9487,8 @@ def check_na4():
                 for k, v in _fold.items():
                     os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
             _fs = _ro.read_text(encoding="utf-8")
-            check(_rrc == 0 and _rs.splitlines() == ["refused=true"] and _frc == 0 and "refused" not in _fs,
+            check(_rrc == 0 and _rs.splitlines() == ["refused=true"] and _frc == 0 and "refused" not in _fs
+                  and "switched" not in _fs,
                   f"NS1b: a stage refused by a newer control exits 0 with refused=true only (a refused flip sets none): "
                   f"{_rrc} {_rs!r} {_frc} {_fs!r}")
             store.pop("names/123-2/sections.json", None)
@@ -10529,9 +10530,11 @@ def check_ns1_served_cancel():
                   'if [ -n "$WFAIL" ]; then echo "GHFAIL" >> "$LOG"; return 1; fi; return 0; }\n')
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x",
               "GITHUB_RUN_NUMBER": "240", "NSRES": "failure", "NSERVED": "", "NSERVEDN": "", "NSWITCH": "", "OPEN": "",
-              "NFAIL": "", "NFLAKY": "", "WFAIL": "", "WFLAKY": "", "HWAIT": "0"}
+              "NFAIL": "", "NFLAKY": "", "WFAIL": "", "WFLAKY": "", "HWAIT": "0",
+              "NAPIGATE": "", "NSWITCHED": "", "NREPOINT": "", "NREPOINTW": "", "NREPOINTON": ""}
         t_ = "--title Map data: names withdrawn"
         okc = {"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success"}
+        rp = {"NAPIGATE": "off", "NSWITCHED": "true"}   # NS1d: the assemble pointer kept the switch off, the flip wrote control
         acases = (  # env, exit, the write calls wanted in order (None = no gh call at all), text wanted
             ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, [f"GH issue create -R o/r {t_}"], "NAMES API WITHDRAWN (fail closed)"),
             ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, ["GH issue create"], "72 marked county(ies) not proven"),
@@ -10563,7 +10566,18 @@ def check_ns1_served_cancel():
             ({"NSERVED": "withdrawn", "WFAIL": "1"}, 1, ["GH issue create", "GH issue create"], "NAMES API WITHDRAWN"),
             ({"NSERVED": "withdrawn", "WFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue edit 7", "GH issue edit 7"], None),
             ({**okc, "WFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue close 7", "GH issue close 7"], None),
-            ({**okc, "WFLAKY": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7", "GH issue close 7"], None))
+            ({**okc, "WFLAKY": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7", "GH issue close 7"], None),
+            # NS1d (SF M2): after a withdrawal the issue closes only once the map's names switch is back too
+            ({**okc, **rp, "NREPOINT": "failure", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "wasn't restored after the flip"),
+            ({**okc, **rp, "NREPOINT": "skipped", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "(pointer after the flip: skipped)"),
+            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "unchanged", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], None),
+            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "on", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0,
+             ["GH issue close 7"], "Fixed: the names API serves"),
+            ({**okc, **rp, "NREPOINT": "failure", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None),   # set; CDN lag
+            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "left", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None),
+            ({**okc, **rp, "NREPOINT": "failure"}, 0, [], None),   # nothing open: nothing to hold
+            ({**okc, **rp, "NREPOINT": "failure", "NREPOINTW": "left", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], None),
+            ({**okc, **rp, "NREPOINT": "failure", "WFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue comment 7", "GH issue comment 7"], None))
 
         def alert_bad(src):
             bad = []
@@ -10597,7 +10611,11 @@ def check_ns1_served_cancel():
         for old, new, why in (("withdrawn) act=open;", "withdrawn) act=;", "a withdraw doesn't alert"),
                               ("failed) act=open;", "failed) act=;", "a failed withdraw doesn't alert"),
                               ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
-                              ('if [ "$NSWITCH" = "flip-success" ]; then act=close; fi', "act=close", "closed while names are still off"),
+                              ('ok) if [ "$NSWITCH" = "flip-success" ]; then', "ok) if true; then", "closed while names are still off"),
+                              ("else act=hold; fi", "else act=close; fi", "NS1d: closed while the map's switch is still off"),
+                              ('[ "$NAPIGATE" != "off" ] || ', "true || ", "NS1d: the restore never checked"),
+                              ('[ "$NREPOINT" = "success" ] && [ "$NREPOINTW" = "left" ]', '[ "$NREPOINTW" = "left" ]',
+                               "NS1d: a failed repoint's word trusted"),
                               ('{ sleep "${HWAIT:-5}"; ! got=$(nlist); }', "true", "no lookup retry"),
                               ("nfail=1\n", "", "no red end on the lookup"),
                               ("''|*[!0-9]*) cnt=\"an unknown number of\" ;; ", "", "count not validated"),
@@ -10607,17 +10625,79 @@ def check_ns1_served_cancel():
                               ('[ -z "$nfail$wfail" ] || exit 1', '[ -z "$nfail" ] || exit 1', "a failed write stays green")):
             _mv = alert_bad(ascript.replace(old, new, 1)) if ascript.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1: the names-served-alert mutant ({why}) must fail the tests: {_mv}")
+        _bot = {"author": {"id": "MDM6Qm90NDE4OTgyODI=", "is_bot": True, "login": "app/github-actions", "name": ""}}   # gh's shape
         if jq:   # the lookup's jq on issue-list shaped JSON: number + marker, exact title only
             fxi = Path(td) / "issues.json"
             fxi.write_text(json.dumps([
-                {"number": 7, "title": "Map data: names withdrawn", "body": "x (updated 2026; withdrawal marker run: 238). y"},
-                {"number": 8, "title": "Map data: names withdrawn", "body": "old body without a marker. Last run: https://e/runs/5"},
-                {"number": 9, "title": "Map data build failing", "body": "withdrawal marker run: 1"}]), encoding="utf-8")
+                {"number": 7, "title": "Map data: names withdrawn", "body": "x (updated 2026; withdrawal marker run: 238). y", **_bot},
+                {"number": 8, "title": "Map data: names withdrawn", "body": "old body without a marker. Last run: https://e/runs/5", **_bot},
+                # S111: anyone can open a public issue with the title; only the Actions bot's count
+                {"number": 6, "title": "Map data: names withdrawn", "body": "withdrawal marker run: 1",
+                 "author": {"login": "someone", "is_bot": False}},
+                {"number": 9, "title": "Map data build failing", "body": "withdrawal marker run: 1", **_bot}]), encoding="utf-8")
             stub_ji = ('gh() { q=""; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; jq -r "$q" "$FXI"; }\n')
             _nl = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", ascript, re.M | re.S)
             r_ = sh(stub_ji + (_nl.group(0) if _nl else "nlist() { :; }\n") + 'nlist\n', {**ab, "FXI": str(fxi)})
-            check(r_[0] == 0 and r_[1].split("\n")[:2] == ["7 238", "8 "],
-                  f"NS1: the names withdrawn lookup's jq gives '<number> <marker>' for the exact title only: {r_[1]!r}")
+            check(r_[0] == 0 and r_[1].split("\n")[:3] == ["7 238", "8 ", ""],
+                  f"NS1: the names withdrawn lookup's jq gives '<number> <marker>' for the exact title only, and only "
+                  f"the Actions bot's issues (S111): {r_[1]!r}")
+
+        # S111 (SecOps): anyone can open a public issue titled like ours. Every lookup that gates a build (e48 changes) or
+        # opens / edits / closes our issues (names-served-alert, map-alert's build and names health lookups) counts only
+        # issues the Actions bot opened (gh issue list --json author: login "app/github-actions"). The e48 withdrawn title
+        # is the one names-served-alert creates.
+        _ch, _mal = pj.get("changes", ""), (run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):]) or [""])[0]
+        _nt = re.search(r'^t="([^"]+)"', ascript, re.M)
+        check(_ch.count('select(.author.login == "app/github-actions")') == 1 and "--json title,author" in _ch
+              and ascript.count('.author.login == "app/github-actions"') == 1 and "--json number,title,body,author" in ascript
+              and _mal.count('.author.login == \\"app/github-actions\\"') == 2 and _mal.count("--json number,title,author") == 2
+              and _nt is not None and _nt.group(1) == "Map data: names withdrawn"
+              and f'select(.title == "{_nt.group(1)}")' in _ch,
+              "S111: the e48 issue lookup, names-served-alert's and map-alert's lookups count only the Actions bot's issues; "
+              "e48's withdrawn title is names-served-alert's")
+        if jq:
+            bot = {"author": {"login": "app/github-actions", "is_bot": True}}
+            hum = {"author": {"login": "someone", "is_bot": False}}
+            B, W, H = "Map data build failing", "Map data: names withdrawn", "Map data: names health"
+
+            def s111_bad(ch, mal):
+                bad = []
+                m_ = re.search(r"--json title,author \\\n\s*--jq '(.+?)'\); then", ch)
+                if not m_:
+                    return ["no e48 filter"]
+                for issues, want in (([{"title": B, **bot}], "1 0"), ([{"title": W, **bot}], "0 1"), ([], "0 0"),
+                                     ([{"title": B, **hum}, {"title": W, **hum}], "0 0"),
+                                     ([{"title": W, **bot}, {"title": B, **bot}, {"title": B, **hum}], "1 1")):
+                    f_ = Path(td) / "e48.json"
+                    f_.write_text(json.dumps(issues), encoding="utf-8")
+                    r_ = subprocess.run([jq, "-r", m_.group(1), str(f_)], capture_output=True, text=True)
+                    if r_.returncode or r_.stdout.strip() != want:
+                        bad.append(f"e48 {issues} -> {want}: {r_.stdout!r} {r_.stderr[-120:]!r}")
+                fxm = Path(td) / "ma.json"
+                fxm.write_text(json.dumps([{"number": 6, "title": B, **hum}, {"number": 5, "title": B, **bot},
+                                           {"number": 7, "title": H, **hum}, {"number": 8, "title": H, **bot}]), encoding="utf-8")
+                fns = "".join(m.group(0) for m in re.finditer(r"^ *[bh]list\(\) \{.*?\}\n(?: .*\}\n)?", mal, re.M | re.S))
+                r_ = sh(stub_ji + f't="{B}"\nht="{H}"\n' + fns + 'echo "b=$(blist)"\necho "h=$(hlist)"\n', {**ab, "FXI": str(fxm)})
+                if r_[0] != 0 or r_[1].split("\n")[:2] != ["b=5", "h=8"]:
+                    bad.append(f"map-alert lookups -> b=5 h=8: {r_[1]!r}")
+                return bad
+            _sb = s111_bad(_ch, _mal)
+            check(not _sb, f"S111: the issue lookups' jq filters count only the Actions bot's issues: {_sb}")
+            for src_, old, new, why in (
+                    ("ch", 'map(select(.author.login == "app/github-actions")) | ', "", "e48 counts anyone's issue"),
+                    ("mal", ' and .author.login == \\"app/github-actions\\")) | map(.number', ")) | map(.number",
+                     "the build issue lookup takes anyone's issue"),
+                    ("mal", ' and .author.login == \\"app/github-actions\\")) | .[0]', ")) | .[0]",
+                     "the names health lookup takes anyone's issue")):
+                txt = _ch if src_ == "ch" else _mal
+                _mv = (s111_bad(txt.replace(old, new), _mal) if src_ == "ch" else s111_bad(_ch, txt.replace(old, new))) \
+                    if txt.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"S111: the lookup mutant ({why}) must fail the tests: {_mv}")
+            _mn = ascript.replace(' and .author.login == "app/github-actions"', "")
+            _nl2 = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", _mn, re.M | re.S)
+            r_ = sh(stub_ji + (_nl2.group(0) if _nl2 else "") + "nlist\n", {**ab, "FXI": str(fxi)})
+            check(r_[1].split("\n")[:3] != ["7 238", "8 ", ""],
+                  f"S111: the names withdrawn lookup mutant (anyone's issue) must fail the test: {r_[1]!r}")
 
 timed(check_ns1_served_cancel)
 
@@ -11154,7 +11234,7 @@ def check_s92c():
     _wf = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml")))
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
-                "api_gate", "pointer"}   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
+                "api_gate", "pointer", "cdn"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
                "matrix", "hfail", "hcall", "bfail", "touched"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
@@ -12037,7 +12117,11 @@ def check_na6():
                 state["objs"].pop(key, None)
                 return ok
             if op == "create-invalidation":
-                state["inval"].append(json.loads(cmd[cmd.index("--invalidation-batch") + 1])["Paths"]["Items"])
+                if state.get("invalfail"):
+                    return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (TooManyInvalidationsInProgress)")
+                batch = json.loads(cmd[cmd.index("--invalidation-batch") + 1])
+                state["inval"].append(batch["Paths"]["Items"])
+                state.setdefault("refs", []).append(batch["CallerReference"])
                 return ok
             return ok
         return run
@@ -12051,7 +12135,8 @@ def check_na6():
 
     NA6_FNS = ("names_on", "names_api_value", "carry_api", "point_names_api", "set_carry", "read_live_retry", "unstaged",
                "named_fips", "strip_unstaged",
-               "drop_live_api", "_drop_live_api", "control_gate", "read_names_control", "publish", "emit_out")
+               "drop_live_api", "_drop_live_api", "control_gate", "read_names_control", "publish", "emit_out", "invalidate",
+               "main")
 
     def outs(fn, keep=None):
         """(fn(), the $GITHUB_OUTPUT lines it wrote as a dict); also put into keep, even when fn raises."""
@@ -12248,6 +12333,48 @@ def check_na6():
                 ok_ = ok_ and "api_on" not in s["out"]
             if not ok_:
                 bad.append(f"point after the flip (NS1c): {why} -> {want} / write {put}, got {r} / {got} {s['out']}")
+        # Round 2: a missing or unreadable live manifest is red (nothing written); a later write in between wins (left,
+        # nothing invalidated); the invalidation's CallerReference differs from the assemble pointer's (same run, attempt
+        # and paths: CloudFront would answer the earlier batch and invalidate nothing, SF M1); a failed invalidation after
+        # the write says so (cdn=failed, api_on=1: the switch is set).
+        for why, kw, want in (("no live manifest", dict(objs={}), "fail"), ("live manifest unreadable", dict(getfail=True), "fail"),
+                              ("If-Match conflict", dict(putfail="PreconditionFailed"), "left")):
+            r, s = go(man(True), after_flip=True, control=("live", TAG), **kw)
+            if not (r == want and not s["puts"] and not s["inval"] and "api_on" not in s["out"]):
+                bad.append(f"point after the flip (NS1c): {why} -> {want}, nothing written or invalidated: {r} {s['out']}")
+        r1, s1 = go(man(True, OLD))
+        r2, s2 = go(man(True), after_flip=True, control=("live", TAG))
+        if not (r1 == "on" and r2 == "on" and s1["inval"] == s2["inval"] and len(s1.get("refs", [])) == 1
+                and len(s2.get("refs", [])) == 1 and s1["refs"][0] != s2["refs"][0] and "-repoint-" in s2["refs"][0]):
+            bad.append(f"point after the flip (SF M1): its own CloudFront CallerReference: {s1.get('refs')} {s2.get('refs')}")
+        r, s = go(man(True), after_flip=True, control=("live", TAG), invalfail=True)
+        if not (r == "fail" and s["puts"] and s["out"].get("cdn") == "failed" and s["out"].get("api_on") == "1"):
+            bad.append(f"point after the flip: a failed invalidation after the write -> red, cdn=failed, api_on=1: {r} {s['out']}")
+        r, s = go(man(True, OLD), invalfail=True)
+        if not (r == "fail" and "cdn" not in s["out"]):
+            bad.append(f"point (assemble): cdn=failed is only the after-flip pointer's: {r} {s['out']}")
+        # Round 2: mapdata_s3.main(--point-names-api --after-flip) end to end (env as the names-publish step sets it).
+        menv = {"STAGED": "true", "API_RUN": TAG, "API_COUNTIES": "053", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d",
+                "STAGE_FAILED": "", "LIST_KEY_FILE": ""}
+        for why, ctl, want_rc, want_out, put in (
+                ("control live at an older tag", ("live", OLD["run"]), 0, {"api_gate": "off", "pointer": "unchanged"}, False),
+                ("control live at this run", ("live", TAG), 0, {"api_on": "1", "pointer": "on"}, True),
+                ("control unreadable", ("unreadable", ""), 1, {}, False)):
+            s = st(man(True))
+            s["out"] = {}
+            old_env = {k: os.environ.get(k) for k in list(menv) + ["CONTROL", "CONTROL_RUN"]}
+            os.environ.update(menv, CONTROL=ctl[0], CONTROL_RUN=ctl[1])
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    rc, _ = outs(lambda: ns["main"](["--point-names-api", "--after-flip", "--names-live", "true",
+                                                      "--names-api-client", "true"], run=fake(s)), s["out"])
+            finally:
+                for k, v in old_env.items():
+                    os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+            got = {k: v for k, v in s["out"].items() if k not in ("marked", "list_stale")}
+            if not (rc == want_rc and got == want_out and bool(s["puts"]) == put):
+                bad.append(f"main --point-names-api --after-flip ({why}): exit {want_rc}, outputs {want_out}, write {put}: "
+                           f"got {rc} {got} {len(s['puts'])}")
         r, s = go(man(True, OLD), client=False)
         if "api_off" in s.get("out", {}):
             bad.append("point: NAMES_API_CLIENT off removes the switch without an unstaged-county alert")
@@ -12530,7 +12657,13 @@ def check_na6():
              '            emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))\n            return "unchanged"'),
             ("point_names_api", 'if gate == "ok" and after_flip and (control[1] != str(tag) or control[0] != "live"):',
              "if False:"),
-            ("point_names_api", "    if after_flip and (failed or not staged):", "    if False:"))
+            ("point_names_api", "    if after_flip and (failed or not staged):", "    if False:"),
+            # round 2: the after-flip purpose in the CallerReference, its cdn output, and main passing --after-flip
+            ("point_names_api", '"repoint" if after_flip else ""', '""'),
+            ("invalidate", 'f"{purpose}-" if purpose else ""', '""'),
+            ("point_names_api", '            emit_out(cdn="failed")', "            pass"),
+            ("point_names_api", "        if after_flip:   # NS1c: the switch is written", "        if True:   # NS1c: the switch is written"),
+            ("main", "after_flip=a.after_flip, run=run)", "run=run)"))
         # Verdicts as for NA5: killed only when the tests ran to the end and named a failure; a mutant that doesn't
         # compile or makes a test raise (anything but the Fail the tests expect) proves nothing: crashed, and red.
         killed, alive, drift, crashed = 0, [], [], []
@@ -12629,7 +12762,12 @@ def check_na6():
           and "role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}" in c2 and "unset-current-credentials: true" in c2
           and "mask-aws-account-id: true" in c2
           and "steps.pcreds2.outcome == 'success'" in r2 and "--point-names-api --after-flip" in r2
-          and '--names-api-client "${NAMES_API_CLIENT:-false}"' in r2
+          and '--names-api-client "${NAMES_API_CLIENT:-false}"' in r2 and '--names-live "${NAMES_LIVE:-false}"' in r2
+          and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in r2 and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in r2
+          and "SITE_" not in npj.split("steps:", 1)[0]   # S112: the site bucket / distribution only in the repoint step
+          and "repoint_cdn: ${{ steps.repoint.outputs.cdn }}" in npj
+          and "value: ${{ jobs.names-publish.outputs.repoint_cdn }}" in wfs["map-data.yml"]
+          and "NREPOINTCDN: ${{ needs.map.outputs.names_repoint_cdn }}" in wfs["pages.yml"]
           and "CONTROL: ${{ steps.nctl2.outputs.control }}" in r2 and "CONTROL_RUN: ${{ steps.nctl2.outputs.control_run }}" in r2
           and "continue-on-error" not in n2 + c2 + r2
           and npj.count("role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}") == 1
@@ -12637,7 +12775,6 @@ def check_na6():
           and npj.index("names_publish.py") < npj.index("MAPDATA_ROLE_ARN }}\n")
           and "API_GATE: ${{ needs.assemble.outputs.names_api_gate }}" in npj
           and "names_api_gate: ${{ steps.pointer.outputs.api_gate }}" in asm
-          and "SITE_BUCKET: ${{ secrets.SITE_BUCKET }}" in npj and "SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}" in npj
           and "NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}" in npj
           and "repoint: ${{ steps.nctl2.outcome == 'failure' && 'failure' || steps.pcreds2.outcome == 'failure' && 'failure' || steps.repoint.outcome }}" in npj
           and "repoint_word: ${{ steps.repoint.outputs.pointer }}" in npj and "repoint_on: ${{ steps.repoint.outputs.api_on }}" in npj
@@ -12669,6 +12806,11 @@ def check_na6():
                       ({**back, "NSWITCH": "flip-cleanup", "NREPOINTW": "on", "NREPOINTON": "1"}, "Names API switched to this run, but", nr),
                       ({**back, "NREPOINTW": "left"}, None, None),
                       ({**back, "NREPOINT": "failure"}, nr, "was off or missing when"),
+                      ({**back, "NREPOINT": "failure"}, "re-run failed jobs.", "re-run all jobs"),   # SF M4
+                      # SF M3c: the switch was written, only the CDN invalidation failed: its own words, not "not restored"
+                      ({**back, "NREPOINT": "failure", "NREPOINTON": "1", "NREPOINTCDN": "failed"},
+                       "switch set after the flip, but its CDN invalidation failed", nr),
+                      ({**back, "NREPOINT": "failure", "NREPOINTCDN": "failed"}, nr, "CDN invalidation failed"),
                       ({**back, "NREPOINT": "skipped"}, nr, None),
                       ({**back, "NREPOINT": ""}, nr, None),
                       ({**back, "NREPOINTW": "unchanged"}, nr, None),
@@ -12706,6 +12848,8 @@ def check_na6():
                                   ('if [ "$NAPIGATE" = "off" ] && [ "$NSWITCHED"', 'if false && [ "$NSWITCHED"', "the restore never checked"),
                                   ('[ "$NAPIGATE" = "off" ] && [ "$NSWITCHED" = "true" ]', '[ "$NAPIGATE" = "off" ] && true',
                                    "restore expected after a refused flip"),
+                                  ('elif [ "$NREPOINTON" = "1" ] && [ "$NREPOINTCDN" = "failed" ]; then', 'elif false; then',
+                                   "a CDN failure reads as not restored"),
                                   ('[ "$NAPION" != "1" ] && [ -z "$restored" ] && [ "$NCARRY" = "failed" ]',
                                    '[ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]', "carry line after a restore")):
                 _mv = alert_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
