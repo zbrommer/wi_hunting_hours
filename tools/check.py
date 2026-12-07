@@ -895,10 +895,11 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert", "names-served"}
+check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert", "names-served",
+                  "names-served-alert"}
       and set(mj) == {"counties", "county", "assemble", "names-publish"},
-      f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert/names-served (no Pages deploy, card H7; names API kill "
-      f"switch NA4; names served check, PR 85) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
+      f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert/names-served/names-served-alert (no Pages deploy, card H7; names API kill "
+      f"switch NA4; names served check, PR 85; its withdraw alert, NS1) and map-data.yml counties/county/assemble (mbC1b matrix)/names-publish (NA4), got {sorted(pj)} / {sorted(mj)}")
 # H7: GitHub Pages no longer deploys anything; site.yml + map-data.yml's S3 publish are the deploys.
 _wfs_all = "".join(f.read_text(encoding="utf-8") for f in (ROOT / ".github" / "workflows").glob("*.yml"))
 check(not re.search(r"deploy-pages|configure-pages|upload-pages-artifact|pages: write|name: github-pages", _wfs_all),
@@ -1102,17 +1103,19 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 
 # The map never blocks the hours deploy (source failure -> last good map data from the live site; removal-list failure
 # -> names layer withheld only). Fake files and a fake fetch only; no network.
-# Only the alert jobs (map-alert, names-off-alert) may write issues (NA4 v3); each writes its one deduped issue inside its
-# own concurrency group (never cancel-in-progress), so two overlapping runs can't create it twice.
+# Only the alert jobs (map-alert, names-off-alert, names-served-alert) may write issues (NA4 v3, NS1); each writes its one
+# deduped issue inside its own concurrency group (never cancel-in-progress), so two overlapping runs can't create it twice.
 _issue_jobs = sorted(k for w in (pj, mj) for k, j in w.items() if re.search(r"issues:\s*write", j))
-check(_issue_jobs == ["map-alert", "names-off-alert"] and "issues:" not in map_yml
+_alert_jobs = [pj.get(k, "") for k in ("map-alert", "names-off-alert", "names-served-alert")]
+check(_issue_jobs == ["map-alert", "names-off-alert", "names-served-alert"] and "issues:" not in map_yml
       and all(re.search(r"^      [a-z-]+: write$", j, re.M) is None or re.findall(r"^      ([a-z-]+): write$", j, re.M) == ["issues"]
-              for j in (pj["map-alert"], pj.get("names-off-alert", "")))
+              for j in _alert_jobs)
       and "concurrency:\n      group: issue-map-data\n      cancel-in-progress: false" in pj["map-alert"]
       and "concurrency:\n      group: issue-names-kill-switch\n      cancel-in-progress: false" in pj.get("names-off-alert", "")
-      and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j for j in (pj["map-alert"], pj.get("names-off-alert", ""))),
-      f"pages.yml: only map-alert and names-off-alert have issues: write (and nothing else to write), each in its own "
-      f"issue concurrency group (no duplicate issues): {_issue_jobs}")
+      and "concurrency:\n      group: issue-names-withdrawn\n      cancel-in-progress: false" in pj.get("names-served-alert", "")
+      and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j and "id-token" not in j for j in _alert_jobs),
+      f"pages.yml: only map-alert, names-off-alert and names-served-alert have issues: write (and nothing else to write), "
+      f"each in its own issue concurrency group (no duplicate issues): {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"]
       and re.search(r"^    needs: \[map, names-served\]$", pj["map-alert"], re.M)
@@ -7314,8 +7317,8 @@ def check_mapdata_s3():
     # rule and the no-proof status.
     pa = pages_yml[pages_yml.index("\n  map-alert:"):] if "\n  map-alert:" in pages_yml else ""
     check("actions: read" in asm and "actions: read" not in cty and map_yml.count("actions: read") == 1
-          and sorted(k for k, j in jobs_of(pages_yml).items() if "actions: read" in j) == ["changes", "map"]   # e48: changes reads past runs
-          and pages_yml.count("actions: read") == 2 and "actions: read" in pages_yml.split("\n  map:", 1)[1].split("uses:", 1)[0]
+          and sorted(k for k, j in jobs_of(pages_yml).items() if "actions: read" in j) == ["changes", "map", "names-served"]   # e48: changes reads past runs; NS1: names-served its own run
+          and pages_yml.count("actions: read") == 3 and "actions: read" in pages_yml.split("\n  map:", 1)[1].split("uses:", 1)[0]
           and "/attempts/$GITHUB_RUN_ATTEMPT/jobs" in asm and "select(.run_attempt ==" in asm
           and '--ran-file "$RUNNER_TEMP/ran.txt"' in asm and asm.index("ran.txt") < asm.index("id: map")
           and "--check-lifecycle" in asm and "id: lifecycle" in asm and "steps.creds.outcome == 'success'" in asm
@@ -10221,6 +10224,245 @@ def check_na4():
 
 
 timed(check_na4)
+
+
+def check_ns1_served_cancel():
+    """NS1 (Dec 7 2026, run 47779692233): a map job replaced while it waited in the pages group (cancelled, no outputs)
+    made names-served withdraw the names API with no alert. Now (1) names-served withdraws nothing when this run's map
+    job was cancelled before any assemble / names-publish job started (the step `touched`, from this run's job list);
+    anything it can't show still runs the full fail-closed check; (2) every withdraw raises the "Map data: names
+    withdrawn" issue from names-served-alert, which runs with always() (map cancelled or not). Each test has mutants."""
+    nsj, nsa = pj.get("names-served", ""), pj.get("names-served-alert", "")
+    steps_ = re.split(r"\n      - ", nsj.split("steps:", 1)[-1])[1:]
+    tstep = next((s for s in steps_ if "id: touched" in s), "")
+    bash = shutil.which("bash")
+
+    # Wiring: the touched step comes after the gate and before checkout / role / check, and every one of those skips
+    # on touched=no only; a crash of touched (continue-on-error, empty output) still runs the check (fail closed).
+    def struct_bad(job):
+        bad = []
+        st = re.split(r"\n      - ", job.split("steps:", 1)[-1])[1:]
+        ids = [("gate" if "id: gate" in s else "touched" if "id: touched" in s else "checkout" if "actions/checkout@" in s
+                else "creds" if "configure-aws-credentials@" in s else "served" if "id: served" in s else "?") for s in st]
+        if ids != ["gate", "touched", "checkout", "creds", "served"]:
+            bad.append(f"step order {ids}")
+        ts = next((s for s in st if "id: touched" in s), "")
+        if "continue-on-error: true" not in ts or "MAPJOB: ${{ needs.map.result }}" not in ts \
+                or "GH_TOKEN: ${{ github.token }}" not in ts or "steps.gate.outputs.ready == 'true'" not in ts:
+            bad.append("touched step env / continue-on-error / gate")
+        for s, k in zip(st, ids):
+            if k in ("checkout", "creds", "served") and not re.search(
+                    r"^(?:\s*#.*\n)*\s*if: steps\.gate\.outputs\.ready == 'true' && steps\.touched\.outputs\.touched != 'no'\n", s):
+                bad.append(f"{k} not gated on touched != 'no'")
+        if "served: ${{ steps.served.outputs.served || steps.touched.outputs.served || steps.gate.outputs.served }}" not in job:
+            bad.append("served output")
+        if not re.search(r"^      actions: read\b", job, re.M) or "issues:" in job:
+            bad.append("permissions")
+        return bad
+    _sb = struct_bad(nsj)
+    check(not _sb, f"NS1: names-served's touched step gates the check only on touched=no (fail closed otherwise): {_sb}")
+    for old, new, why in (("        continue-on-error: true\n", "", "touched not continue-on-error"),
+                          (" || steps.touched.outputs.served", "", "untouched not reported"),
+                          ("      - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched != 'no'\n        name: Fail closed",
+                           "      - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched == 'yes'\n        name: Fail closed",
+                           "check runs only on yes (unknown / crash would skip it)")):
+        _mv = struct_bad(nsj.replace(old, new, 1)) if old in nsj else "drift"
+        check(_mv != "drift" and bool(_mv), f"NS1: the names-served wiring mutant ({why}) must fail the tests: {_mv}")
+
+    # Step ifs and the served output, evaluated: touched=no skips checkout / role / check and reports untouched; any
+    # other touched value (yes, unknown, empty after a crash) runs them.
+    def step_runs(s, outs):
+        m = re.search(r"^(?:\s*#.*\n)*\s*if: (.+)$", s, re.M)
+        e_ = m.group(1) if m else "success()"
+        e_ = re.sub(r"steps\.(\w+)\.outputs\.(\w+)", lambda mm: repr(outs.get(f"{mm.group(1)}.{mm.group(2)}", "")), e_)
+        e_ = e_.replace("&&", " and ").replace("||", " or ").replace("success()", "True")
+        check(re.fullmatch(r"[\w' =!.()-]*", e_) is not None, f"NS1: names-served step if parses: {e_}")
+        return eval(e_, {})
+    for tv, want in (("no", False), ("yes", True), ("unknown", True), ("", True)):
+        outs = {"gate.ready": "true", "touched.touched": tv}
+        runs = [step_runs(s, outs) for s in steps_ if "id: gate" not in s and "id: touched" not in s]
+        check(len(runs) == 3 and all(r is want for r in runs),
+              f"NS1: with touched={tv or '(crashed)'} names-served's checkout / role / check run={want}: {runs}")
+    _so = re.search(r"served: \$\{\{ (.+) \}\}", nsj)
+    _sv = (_so.group(1) if _so else "").split(" || ")
+    check([{"steps.served.outputs.served": "", "steps.touched.outputs.served": "untouched",
+            "steps.gate.outputs.served": ""}.get(k, "?") for k in _sv] == ["", "untouched", ""],
+          f"NS1: an untouched run's served output is 'untouched' (not empty: map-alert would read no verdict): {_sv}")
+
+    # map-data.yml: the names the touched step looks for are the real job names ("map / <job key>", no name: override),
+    # and only assemble / names-publish can write live map data or the names bucket (county only pushes fragments).
+    _mjn = {k: re.search(r"^    name: (.+)$", v, re.M) for k, v in mj.items()}
+    _cty_s3 = re.findall(r"mapdata_s3\.py (--[\w-]+)", mj.get("county", ""))
+    check("\n  map:\n" in pages_yml and "assemble" in mj and "names-publish" in mj
+          and _mjn["assemble"] is None and _mjn["names-publish"] is None
+          and '.name == "map / assemble"' in tstep and '.name == "map / names-publish"' in tstep
+          and '.name == "names-served"' in tstep and not re.search(r"^    name: ", nsj, re.M)
+          and _cty_s3 == ["--push-fragment"] and "names_publish.py" not in mj.get("county", "") + mj.get("counties", ""),
+          f"NS1: the touched step's job names match map-data.yml, and only assemble / names-publish publish (county: {_cty_s3})")
+
+    if not bash:
+        check(not os.environ.get("CI"), "NS1: bash is needed for the names-served / names-served-alert script tests")
+        return
+    tscript = (run_blocks(tstep) or ["exit 1"])[0]
+    with tempfile.TemporaryDirectory() as td:
+        log_ = Path(td) / "log"
+
+        def sh(script, env):
+            out = Path(td) / "out"
+            out.unlink(missing_ok=True)
+            log_.unlink(missing_ok=True)
+            r = run_bash(bash, script, {**os.environ, "GITHUB_OUTPUT": str(out), "LOG": str(log_), **env})
+            return (r.returncode, r.stdout + r.stderr, out.read_text() if out.exists() else "",
+                    log_.read_text() if log_.exists() else "")
+        base = {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x", "MAPJOB": "cancelled", "STAGE_RESULT": "",
+                "FAILCLOSED": "", "MARKED": "", "LIST_STALE": "", "SWITCH": "", "JOBS": "", "GHFAIL": ""}
+        stub = ('gh() { echo "GH $*" >> "$LOG"; [ -z "$GHFAIL" ] || return 1; printf "%b" "$JOBS"; return 0; }\n')
+        ns, asm_ = "names-served|4|GitHub Actions 2\\n", "map / assemble"
+        cases = (  # env, touched word, gh called?
+            ({"JOBS": ns}, "no", True),                                              # run 47779692233: no assemble at all
+            ({"JOBS": ns + f"{asm_}|0|\\nmap / names-publish|0|\\n"}, "no", True),   # skipped / cancelled while queued
+            ({"JOBS": ns + f"{asm_}|5|\\n"}, "yes", True),                           # assemble ran steps
+            ({"JOBS": ns + f"{asm_}|0|GitHub Actions 7\\n"}, "yes", True),           # assemble got a runner
+            ({"JOBS": ns + f"{asm_}|null|\\n"}, "yes", True),                        # unknown steps
+            ({"JOBS": ns + "map / names-publish|3|\\n"}, "yes", True),              # the flip job ran
+            ({"JOBS": f"{asm_}|0|\\n"}, "yes", True),                                # not a real list (no names-served)
+            ({"JOBS": "", "GHFAIL": "1"}, "unknown", True),                          # job list unreadable
+            ({"JOBS": ns, "MAPJOB": "failure"}, "yes", False),                       # only a cancelled map job can skip
+            ({"JOBS": ns, "MAPJOB": "success"}, "yes", False),
+            ({"JOBS": ns, "MARKED": "none"}, "yes", False),                          # outputs = the map job got far
+            ({"JOBS": ns, "SWITCH": "flip-cancelled"}, "yes", False),
+            ({"JOBS": ns, "STAGE_RESULT": "not-run"}, "yes", False))
+
+        def touched_bad(src):
+            bad = []
+            for env_, word, called in cases:
+                r_ = sh(stub + src, {**base, **env_})
+                calls = [ln for ln in r_[3].splitlines() if ln.startswith("GH ")]
+                good = (r_[0] == 0 and f"touched={word}" in r_[2].split() and r_[2].count("touched=") == 1
+                        and (("served=untouched" in r_[2]) == (word == "no")) and bool(calls) == called
+                        and all("actions/runs/9/jobs?filter=all&per_page=100" in c and "--paginate" in c for c in calls))
+                if not good:
+                    bad.append(f"{env_} -> {r_[2].split()} calls={len(calls)} exit {r_[0]}")
+            return bad
+        _tb = touched_bad(tscript)
+        check(not _tb, f"NS1: names-served's touched step says no only for a cancelled map job that never reached "
+                       f"assemble / names-publish (else yes, or unknown when the job list can't be read): {_tb}")
+        for old, new, why in (('[ "$MAPJOB" != "cancelled" ] || ', "", "any map result can skip"),
+                              ('[ -n "$STAGE_RESULT$FAILCLOSED$MARKED$LIST_STALE$SWITCH" ]', "false", "outputs ignored"),
+                              ('if [ -n "$self" ] && [ -z "$ran" ]', 'if [ -z "$ran" ]', "the list needn't show this job"),
+                              ('[ "$steps" != "0" ] || ', "", "steps ignored"),
+                              (' || [ -n "$runner" ]', "", "runner ignored"),
+                              ('echo "touched=unknown"', 'echo "touched=no"', "unreadable list counts as untouched"),
+                              ("filter=all&", "", "latest attempt only")):
+            _mv = touched_bad(tscript.replace(old, new, 1)) if tscript.count(old) == 1 else "drift"
+            check(_mv != "drift" and bool(_mv), f"NS1: the touched-step mutant ({why}) must fail the tests: {_mv}")
+
+        # The jq filter itself, on Actions API shaped JSON (jq is on the GitHub runners; required there).
+        jq = shutil.which("jq")
+        check(jq or not os.environ.get("CI"), "NS1: jq is needed in CI to test the touched step's job-list filter")
+        if jq:
+            fx = Path(td) / "jobs.json"
+            stub_jq = ('gh() { q=""; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; '
+                       'jq -r "$q" "$FX"; }\n')
+            me = {"name": "names-served", "steps": [{"name": "Set up job"}], "runner_name": "GitHub Actions 2"}
+            for jobs, word in (([me, {"name": "map / counties", "steps": [], "runner_name": None}], "no"),
+                               ([me, {"name": "map / assemble", "steps": [], "runner_name": None}], "no"),
+                               ([me, {"name": "map / assemble", "steps": [], "runner_name": ""}], "no"),
+                               ([me, {"name": "map / assemble", "steps": [{"name": "Set up job"}], "runner_name": None}], "yes"),
+                               ([me, {"name": "map / assemble", "steps": None, "runner_name": None}], "yes"),
+                               ([me, {"name": "map / assemble", "steps": [], "runner_name": "GitHub Actions 5"}], "yes"),
+                               ([me, {"name": "map / names-publish", "steps": [{"name": "x"}], "runner_name": "r"}], "yes"),
+                               ([{"name": "map / assemble", "steps": [], "runner_name": None}], "yes")):
+                fx.write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
+                r_ = sh(stub_jq + tscript, {**base, "FX": str(fx)})
+                check(f"touched={word}" in r_[2].split(), f"NS1: the job-list filter on {jobs} -> touched={word}: {r_[2]} {r_[1][-200:]}")
+
+        # names-served-alert: runs whatever names-served or the run ended with (not when names-served was skipped).
+        _ah = nsa.split("steps:", 1)[0]
+        _ac = re.search(r"\n    if: \$\{\{ (.+) \}\}\n", _ah)
+        check(bool(_ac) and re.search(r"^    needs: \[map, names-served\]$", _ah, re.M) is not None
+              and re.search(r"timeout-minutes: [1-5]\n", _ah) is not None
+              and all(f"{k}: ${{{{ {v} }}}}" in _ah for k, v in (
+                  ("NSRES", "needs.names-served.result"), ("NSERVED", "needs.names-served.outputs.served"),
+                  ("NSERVEDN", "needs.names-served.outputs.served_n"), ("NSWITCH", "needs.map.outputs.names_switch"))),
+              "NS1: names-served-alert needs map + names-served, a short timeout, and reads only their result / outputs")
+
+        def alert_runs(cond, nsres, run_cancelled):
+            e_ = (cond.replace("needs.names-served.result", repr(nsres)).replace("!cancelled()", "(not RC)")
+                  .replace("cancelled()", "RC").replace("always()", "True").replace("&&", " and ").replace("||", " or "))
+            check(re.fullmatch(r"[\w'() =!-]*", e_) is not None, f"NS1: names-served-alert if parses: {e_}")
+            return eval(e_, {"RC": run_cancelled})
+        if _ac:
+            for nr, rc_, want in (("failure", False, True), ("failure", True, True), ("cancelled", True, True),
+                                  ("success", False, True), ("skipped", False, False), ("skipped", True, False)):
+                check(alert_runs(_ac.group(1), nr, rc_) is want,
+                      f"NS1: names-served-alert runs={want} when names-served={nr}, run cancelled={rc_}")
+        ascript = (run_blocks(nsa) or ["exit 1"])[0]
+        stub_a = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
+                  'if [ -n "$NFLAKY" ] && [ ! -e "$LOG.fl" ]; then : > "$LOG.fl"; return 1; fi; '
+                  '[ -z "$NFAIL" ] || return 1; echo "$OPEN"; fi; return 0; }\n')
+        ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x",
+              "NSRES": "failure", "NSERVED": "", "NSERVEDN": "", "NSWITCH": "", "OPEN": "", "NFAIL": "", "NFLAKY": "",
+              "HWAIT": "0"}
+        t_ = "--title Map data: names withdrawn"
+        acases = (  # env, exit, the one write call wanted (None = no gh call at all), text wanted
+            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, f"GH issue create -R o/r {t_}", "NAMES API WITHDRAWN (fail closed)"),
+            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, None, "72 marked county(ies) not proven"),
+            ({"NSERVED": "withdrawn", "NSERVEDN": "3", "OPEN": "7 9"}, 0, "GH issue edit 7 ", "NAMES API WITHDRAWN"),
+            ({"NSERVED": "withdrawn", "NSERVEDN": "1,2"}, 0, "GH issue create", "an unknown number of marked"),
+            ({"NSERVED": "withdrawn", "NSRES": "cancelled"}, 0, "GH issue create", "Names served check job: cancelled."),
+            ({"NSERVED": "failed", "NSERVEDN": "2"}, 0, "GH issue create", "NAMES API NOT WITHDRAWN"),
+            ({"NSERVED": "", "NSRES": "failure"}, 0, "GH issue create", "NAMES SERVED CHECK GAVE NO RESULT"),
+            ({"NSERVED": "", "NSRES": "cancelled"}, 0, "GH issue create", "ended cancelled before"),
+            ({"NSERVED": "", "NSRES": "weird$(x)"}, 0, None, None),
+            ({"NSERVED": "", "NSRES": "success"}, 0, None, None),
+            ({"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success", "OPEN": "7 9"}, 0, "GH issue close 7", None),
+            ({"NSERVED": "ok", "NSRES": "success", "NSWITCH": "nothing-success", "OPEN": "7"}, 0, None, None),
+            ({"NSERVED": "untouched", "NSRES": "success", "OPEN": "7"}, 0, None, None),
+            ({"NSERVED": "left", "NSRES": "success", "OPEN": "7"}, 0, None, None),
+            ({"NSERVED": "misconfigured", "OPEN": "7"}, 0, None, None),
+            ({"NSERVED": "unconfigured", "NSRES": "success", "OPEN": "7"}, 0, None, None),
+            ({"NSERVED": "withdrawn", "NFAIL": "1", "OPEN": "7"}, 1, "GH issue create", "NAMES API WITHDRAWN"),
+            ({"NSERVED": "withdrawn", "NFLAKY": "1", "OPEN": "7"}, 0, "GH issue edit 7", "NAMES API WITHDRAWN"))
+
+        def alert_bad(src):
+            bad = []
+            for env_, rc, want, text in acases:
+                for fl in Path(td).glob("log.fl"):
+                    fl.unlink()
+                r_ = sh(stub_a + src, {**ab, **env_})
+                writes = [ln for ln in r_[3].splitlines() if ln.startswith("GH ") and not ln.startswith("GH issue list")]
+                lists = [ln for ln in r_[3].splitlines() if ln.startswith("GH issue list")]
+                good = r_[0] == rc and (text is None or text in r_[3])
+                if want is None and text is None:
+                    good = good and r_[3] == ""   # nothing to report: no gh call at all
+                elif want is not None:
+                    good = good and len(writes) == (2 if "close" in want and "9" in env_.get("OPEN", "") else 1) \
+                        and writes[0].startswith(want)
+                if lists and any("--search" in ln or "--limit 200" not in ln for ln in lists):
+                    good = False
+                if rc == 1 and "::error::names withdrawn alert: the lookup" not in r_[1]:
+                    good = False
+                if "weird" in r_[3] or "$(x)" in r_[3]:
+                    good = False
+                if not good:
+                    bad.append(f"{env_}: exit {r_[0]} {writes} {r_[1][-160:]!r}")
+            return bad
+        _ab = alert_bad(ascript)
+        check(not _ab, f"NS1: names-served-alert opens / edits 'Map data: names withdrawn' on every withdraw (and a failed "
+                       f"or missing verdict), closes it only after a proven switch, and stays quiet otherwise: {_ab}")
+        for old, new, why in (("withdrawn) act=open;", "withdrawn) act=;", "a withdraw doesn't alert"),
+                              ("failed) act=open;", "failed) act=;", "a failed withdraw doesn't alert"),
+                              ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
+                              ('if [ "$NSWITCH" = "flip-success" ]; then act=close; fi', "act=close", "closed while names are still off"),
+                              ('{ sleep "${HWAIT:-5}"; ! n=$(nlist); }', "true", "no retry"),
+                              ("nfail=1\n", "", "no red end"),
+                              ("''|*[!0-9]*) cnt=\"an unknown number of\" ;; ", "", "count not validated")):
+            _mv = alert_bad(ascript.replace(old, new, 1)) if ascript.count(old) == 1 else "drift"
+            check(_mv != "drift" and bool(_mv), f"NS1: the names-served-alert mutant ({why}) must fail the tests: {_mv}")
+
+
+timed(check_ns1_served_cancel)
 
 
 def _s94_keys(md3, wf):

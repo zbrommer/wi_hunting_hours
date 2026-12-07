@@ -25,7 +25,7 @@ on:
     - cron: "7 12 * * 1"   # weekly, Monday 12:07 UTC = 06:07 CST (07:07 CDT): the weekly map update with removals
 
 # Least privilege per job (SecOps S8): id-token only where OIDC is used; issues: write only in the alert jobs (map-alert,
-# names-off-alert).
+# names-off-alert, names-served-alert).
 permissions:
   contents: read
 
@@ -243,17 +243,25 @@ jobs:
   # role) and only this run's own outputs (names_marked / names_list_stale; never a CDN read: no output = no proof);
   # anything it can't prove withdraws the names API (names_publish off: control off, names objects deleted except a
   # newer run's staging, S68). A newer run's control is left alone. No concurrency group (a pending job in a group can
-  # be cancelled by a newer one). Counts only; red on withdrawn / failed; map-alert reports it.
+  # be cancelled by a newer one). Counts only; red on withdrawn / failed; names-served-alert (and map-alert, when the map job
+# wasn't cancelled) reports it.
+# NS1: a map job cancelled before it published anything (a pending map job replaced by a newer run's in the pages group,
+# or a cancel before the assemble job started) touched neither the live map data nor the names bucket, so there is
+# nothing new to prove: the step `touched` reads this run's job list (every attempt) and, only when the map job was
+# cancelled, gave no outputs, and no assemble / names-publish job ever got a runner or ran a step, says touched=no and
+# the job ends green with served=untouched (the names API keeps what earlier runs proved; the lookup Lambda's 8-day
+# MaxAge still applies, as for a run that never starts). Anything else, an unreadable job list included, runs the check.
   names-served:
     needs: map
     if: ${{ always() && vars.NAMES_LIVE == 'true' && needs.map.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      served: ${{ steps.served.outputs.served || steps.gate.outputs.served }}
+      served: ${{ steps.served.outputs.served || steps.touched.outputs.served || steps.gate.outputs.served }}
       served_n: ${{ steps.served.outputs.served_n }}
     permissions:
       contents: read
+      actions: read     # NS1: this run's job list (did the map job ever reach assemble / names-publish?)
       id-token: write   # OIDC token for the names publish role (no environment:)
     env:
       NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
@@ -276,18 +284,54 @@ jobs:
             echo "::error::names API: the repo variable NAMES_API is 'configured' but the NAMES_BUCKET / NAMES_PUBLISH_ROLE_ARN secrets are empty: the names served check did NOT run"
             exit 1
           else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "served=unconfigured" >> "$GITHUB_OUTPUT"; echo "::notice::names API: not set up: no served check"; fi
+      # NS1: continue-on-error, so a crash here leaves touched empty and the full check below still runs (fail closed).
       - if: steps.gate.outputs.ready == 'true'
+        name: Did this run's map job publish anything? (job list only)
+        id: touched
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAPJOB: ${{ needs.map.result }}
+        run: |
+          if [ "$MAPJOB" != "cancelled" ] || [ -n "$STAGE_RESULT$FAILCLOSED$MARKED$LIST_STALE$SWITCH" ]; then
+            echo "touched=yes" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Every attempt (filter=all): a re-run whose map job was cancelled early can't hide an earlier attempt's publish.
+          if ! jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" \
+                        --jq '.jobs[] | select(.name == "names-served" or .name == "map / assemble" or .name == "map / names-publish")
+                              | "\(.name)|\(if .steps == null then "null" else (.steps | length) end)|\(.runner_name // "")"'); then
+            echo "touched=unknown" >> "$GITHUB_OUTPUT"
+            echo "::warning::names served check: couldn't list this run's jobs, so it can't show that the cancelled map job published nothing; running the full check (fail closed)"
+            exit 0
+          fi
+          self=""; ran=""
+          while IFS='|' read -r name steps runner; do
+            case "$name" in
+              names-served) self=1 ;;
+              "map / assemble"|"map / names-publish") if [ "$steps" != "0" ] || [ -n "$runner" ]; then ran=1; fi ;;
+            esac
+          done <<< "$jobs"
+          # The list must show this job itself (a real list), and no assemble / names-publish job that ever started.
+          if [ -n "$self" ] && [ -z "$ran" ]; then
+            echo "touched=no" >> "$GITHUB_OUTPUT"
+            echo "served=untouched" >> "$GITHUB_OUTPUT"
+            echo "::notice::names served check: the map job was cancelled before it published anything (neither its assemble nor its names publish job ran), so this run changed neither the map data nor the names API: nothing withdrawn"
+          else
+            echo "touched=yes" >> "$GITHUB_OUTPUT"
+            echo "names served check: the cancelled map job $([ -n "$self" ] && echo "reached its assemble or names publish job" || echo "couldn't be shown to have stopped early (this job isn't in the list)"): running the full check"
+          fi
+      - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched != 'no'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - if: steps.gate.outputs.ready == 'true'
+      - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched != 'no'
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
           aws-region: us-east-1
           mask-aws-account-id: true
           retry-max-attempts: 2
-      - if: steps.gate.outputs.ready == 'true'
+      - if: steps.gate.outputs.ready == 'true' && steps.touched.outputs.touched != 'no'
         name: Fail closed unless the names API serves this run's removal list (counts only)
         id: served
         run: python3 tools/mapdata_s3.py --check-served --names-live "${NAMES_LIVE:-false}"
@@ -392,6 +436,69 @@ jobs:
           fi
           if [ -n "$nfail" ]; then
             echo "::error::names kill switch alert: the lookup of the open \"$t\" issue failed twice (GitHub's issue API), so this run couldn't $([ "$NAMESOFF" = "success" ] && echo "close it" || echo "update it (it may have opened a second one)"). Re-run this job."
+            exit 1
+          fi
+
+  # Names withdrawn alert (NS1): every withdraw by names-served raises its own deduped issue "Map data: names withdrawn"
+  # (fixed words plus a count, never a name, ID or county), also when the map job or the whole run was cancelled (map-alert
+  # skips those). Opened or edited when names-served withdrew the names API, failed to (served=failed), or ended failed /
+  # cancelled with no verdict; closed only by a run whose served check passed after its own switch to names landed
+  # (served ok, names_switch flip-success). untouched / left / skip / misconfigured / unconfigured leave it as it is.
+  # needs map only for names_switch (names-served already waits for it). Own concurrency group, never cancel-in-progress.
+  names-served-alert:
+    needs: [map, names-served]
+    if: ${{ always() && needs.names-served.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: issue-names-withdrawn
+      cancel-in-progress: false
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NSRES: ${{ needs.names-served.result }}
+      NSERVED: ${{ needs.names-served.outputs.served }}
+      NSERVEDN: ${{ needs.names-served.outputs.served_n }}
+      NSWITCH: ${{ needs.map.outputs.names_switch }}
+    steps:
+      - run: |
+          t="Map data: names withdrawn"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          case "$NSERVEDN" in ''|*[!0-9]*) cnt="an unknown number of" ;; *) cnt="$NSERVEDN" ;; esac
+          case "$NSRES" in success|failure|cancelled|skipped) ;; *) NSRES="unknown" ;; esac
+          act=""; what=""
+          case "$NSERVED" in
+            withdrawn) act=open; what="NAMES API WITHDRAWN (fail closed): the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven), so it switched the names API off and deleted its names objects. Every parcel reads Private until a run stages and switches names again: re-run all jobs of the latest Map data run (or start one: gh workflow run pages.yml)." ;;
+            failed) act=open; what="NAMES API NOT WITHDRAWN: the names served check couldn't show that the names API serves this run's removal list ($cnt marked county(ies) not proven) and switching it off failed, so it may still serve names built with an older removal list. Re-run the run now; if it fails again the owner uses the break-glass command in removal-drill.md." ;;
+            ok) if [ "$NSWITCH" = "flip-success" ]; then act=close; fi ;;
+            "") if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then
+                  act=open; what="NAMES SERVED CHECK GAVE NO RESULT: the names served check ended $NSRES before it gave a verdict, so a withdraw may have been cut short (some names objects deleted, control maybe still live) or the check never ran. Re-run the run now; if it fails again the owner switches names off (NAMES_LIVE false)."
+                fi ;;
+          esac
+          echo "names served check: job ${NSRES}, verdict ${NSERVED:-none}"
+          [ -n "$act" ] || { echo "nothing to open or close"; exit 0; }
+          # Same lookup as names-off-alert (S92f): a plain list with the exact title, tried twice; a lookup that still
+          # fails carries on with n='' (a withdraw still gets an issue, maybe a second one) and turns the job red.
+          nlist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title \
+                      --jq "map(select(.title == \"$t\")) | map(.number | tostring) | join(\" \")"; }
+          nfail=""
+          if ! n=$(nlist) && { sleep "${HWAIT:-5}"; ! n=$(nlist); }; then
+            n=""
+            nfail=1
+            echo "::warning::names withdrawn alert: couldn't read the open issues (GitHub's issue API failed twice); carrying on without the \"$t\" issue's number"
+          fi
+          if [ "$act" = "close" ]; then
+            for k in $n; do gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the names API serves a proven run again ($run)"; done
+          else
+            body=$(printf '%s\n\nNames served check job: %s. Last run: %s (updated %s UTC). Counts only; see the names served job log. This issue closes itself on the next run whose names served check passes after it switched names on.' \
+              "$what" "$NSRES" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+            echo "::error::${what%%:*}"
+            if [ -n "$n" ]; then gh issue edit "${n%% *}" -R "$GITHUB_REPOSITORY" --body "$body"
+            else gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; fi
+          fi
+          if [ -n "$nfail" ]; then
+            echo "::error::names withdrawn alert: the lookup of the open \"$t\" issue failed twice (GitHub's issue API), so this run couldn't $([ "$act" = "close" ] && echo "close it" || echo "update it (it may have opened a second one)"). Re-run this job."
             exit 1
           fi
 
