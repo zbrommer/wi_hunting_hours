@@ -532,7 +532,10 @@ def parse_stats(stdout):
 def box_src(s, p):
     """Source no-data pixels in the county boxes' z12 tiles (from the per-tile src_tiles list)."""
     in_boxes = {(x, y) for pr in p["packs"].values() for x, y in tiles_in(pr)}
-    return sum(n for x, y, n in s.get("src_tiles", []) if (x, y) in in_boxes)
+    lst = s.get("src_tiles")
+    return sum(t[2] for t in (lst if isinstance(lst, list) else [])   # tolerant: check_fill judges the shape
+               if isinstance(t, list) and len(t) == 3 and all(isinstance(c, int) for c in t)
+               and (t[0], t[1]) in in_boxes)
 
 
 def stats_line(s, p=None):
@@ -665,8 +668,9 @@ def check_fill(s, p):
     quietly). z12, in the county boxes: lake-level fill where no source covers the pixel at most FILL_GAP_MAX_PX in all;
     3DEP's own no-data at most FILL_SRC_TILE_MAX_PX per tile and FILL_SRC_MAX_PX in all (baseline 0; no lake-shore
     exemption). z5-11: edge-extended exactly the pixels outside the z12 rectangle, the measured step across its edge
-    exactly 0 over every boundary pixel, no lake fill beyond it (fill_gap 0), and no more no-data inside it than z12's
-    no-data allows (an averaged pixel is no-data only if all 4^(12-z) z12 pixels under it are)."""
+    exactly 0 over every boundary pixel, no lake fill beyond it (fill_gap 0: an absent cell on the edge would need this
+    rule changed), and no more no-data inside it than z12's no-data of both kinds allows (an averaged pixel is no-data
+    only if all 4^(12-z) z12 pixels under it are)."""
     z = s.get("zooms")
     keys = {"tiles", "fill_src", "fill_gap", "edge", "oor", "edge_seen"}
     if not isinstance(z, dict):
@@ -702,12 +706,14 @@ def check_fill(s, p):
         raise Fail(f"{oor} pixel(s) outside {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: a broken or misread source (not clipped)")
     for k in range(ZMIN, ZMAX):
         if z[k]["fill_gap"]:
-            raise Fail(f"z{k}: {z[k]['fill_gap']} pixel(s) beyond the z12 rectangle set to lake level (the edge pixel "
-                       f"they copy is no-data)")
-        cap = z[ZMAX]["fill_src"] // 4 ** (ZMAX - k)
+            raise Fail(f"z{k}: {z[k]['fill_gap']} pixel(s) beyond the z12 rectangle set to lake level: the edge pixel "
+                       f"they copy is no-data. Likely an absent (open-lake) cell on the rectangle's edge, which this "
+                       f"check doesn't allow yet (docs/layers.md, Absent cells), or a broken edge copy / inner_px")
+        # an averaged pixel is no-data only if every z12 pixel under it is, of either kind (3DEP no-data or no source)
+        cap = (z[ZMAX]["fill_src"] + z[ZMAX]["fill_gap"]) // 4 ** (ZMAX - k)
         if z[k]["fill_src"] > cap:
             raise Fail(f"z{k}: {z[k]['fill_src']} no-data pixel(s) inside the z12 rectangle, more than z12's no-data "
-                       f"allows ({cap})")
+                       f"allows ({cap}): the average from z{k + 1} lost data (a GDAL or nodata-setting problem)")
     in_boxes = {(x, y) for pr in p["packs"].values() for x, y in tiles_in(pr)}
     gap = sum(n for x, y, n in lists["gap_tiles"] if (x, y) in in_boxes)
     if gap > FILL_GAP_MAX_PX:
@@ -957,8 +963,10 @@ def build(area, out, env=os.environ, counties=None, now=None):
     if gone:
         raise Fail(f"{len(gone)} tile(s) of the rectangle weren't written (holes)")
     stats = parse_stats(tout)
-    log(stats_line(stats, p))
-    check_fill(stats, p)
+    try:
+        check_fill(stats, p)
+    finally:   # the counts are logged either way (stats_line can't raise on a malformed report)
+        log(stats_line(stats, p))
     for z in range(ZMIN, ZMAX + 1):
         if z != ZMAX:
             Path(work / f"z{z}.tif").unlink(missing_ok=True)
