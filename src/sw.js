@@ -12,8 +12,9 @@
 // The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
 // Owner-name lookups (/api/, card NA5) pass straight through too: never stored, never answered from a cache.
 // wi-v6 drops anything a v5 worker could have stored for /api/ before this rule.
-// Map layers (/map/layers/, LY4) pass straight through as well; wi-v7 drops anything a v6 worker stored there.
-const CACHE = 'wi-v7';
+// Map layers (/map/layers/, LY4) pass straight through as well, with no CACHE bump: no page asked for them before, and a
+// bump would delete the cached map page and vendor files that let a hunter open saved counties offline.
+const CACHE = 'wi-v6';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
