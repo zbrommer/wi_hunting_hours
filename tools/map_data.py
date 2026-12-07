@@ -2206,9 +2206,10 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
                     and (p["c"], p["f"]) in public and geo.get("type") == "Point"):
                 node = on_grid(geo.get("coordinates") or [])
                 g = p["g"]
-                if (node is None or type(g) is not int or grid_level(*node) != g or d_ < GRID_OK_M
-                        or (p["c"], p["f"]) + node in grid):
+                if node is None or type(g) is not int or grid_level(*node) != g or (p["c"], p["f"]) + node in grid:
                     raise Fail("ownership check: a public label grid point isn't on its own lattice node, once")
+                if d_ < GRID_OK_M:   # PL3b: its own message (the room rule, not the lattice one)
+                    raise Fail("ownership check: a public label grid point has less room d than GRID_OK_M")
                 grid.add((p["c"], p["f"]) + node)
                 per[(p["c"], p["f"])] = per.get((p["c"], p["f"]), 0) + 1
                 if per[(p["c"], p["f"])] > PUB_GRID_MAX:
@@ -4396,13 +4397,15 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             have_base = True
         except Exception as e:
             say_free(f"::warning::map data:{label} basemap fetch failed before the ownership build ({where(e)}); public "
-                     "land labels not checked against water, the basemap is tried again below")
+                     "land labels not checked against water and label grid moves off this build (each grid label at its "
+                     "own node, so some views may hold no public label, even if the basemap retry below works)")
         if have_base:
             try:
                 water = water_index(out / r_base, cfg["bbox"])
             except Exception as e:   # never fails the county: labels are just not water-checked this build
                 say_free(f"::warning::map data:{label} basemap water not read ({where(e)}); public land labels not "
-                         "checked against water this build")
+                         "checked against water and label grid moves off this build (each grid label at its own node, so "
+                         "some views may hold no public label)")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
                                            pub_cache, water))
