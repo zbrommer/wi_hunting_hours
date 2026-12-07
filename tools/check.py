@@ -12363,6 +12363,9 @@ def check_s77():
           and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
           and "replace_statewide" not in b,
           "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
+    check(re.search(r"^      switch_on:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
+          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and "switch_on" not in b,
+          "R2: layers.yml input switch_on is a boolean, default false, read only by publish (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
@@ -12445,8 +12448,13 @@ def check_s77():
                 if key not in self.objs:
                     return R(254, err="An error occurred (AccessDenied) when calling the GetObject operation: Access Denied")
                 Path(a[-1]).write_bytes(self.objs[key][0])
-                return R(out="{}")
+                return R(out=json.dumps({"ETag": self.etag(key)}))
             if op == "put-object":
+                im, inm = arg("--if-match"), arg("--if-none-match")   # R2: conditional writes, like S3
+                if (im is not None and (key not in self.objs or im != self.etag(key))) or (inm == "*" and key in self.objs):
+                    self.calls.pop()   # not taken: puts() lists only writes S3 took; self.refused counts these
+                    self.refused = getattr(self, "refused", 0) + 1
+                    return R(254, err="An error occurred (PreconditionFailed) when calling the PutObject operation: x")
                 body = Path(arg("--body")).read_bytes()
                 import base64 as _b64
                 if arg("--checksum-sha256") != _b64.b64encode(hashlib.sha256(body).digest()).decode():
@@ -12461,6 +12469,9 @@ def check_s77():
             if op == "create-invalidation":
                 return R(out="{}")
             return R(255, err="unknown")
+
+        def etag(self, key):
+            return '"' + hashlib.md5(self.objs[key][0]).hexdigest() + '"'
 
         def puts(self):
             return [c[c.index("--key") + 1][len(L.PREFIX):] for c in self.calls if c[2] == "put-object"]
@@ -12570,11 +12581,16 @@ def check_s77():
               "S77: an archive already there with the same size and sha256 is skipped (never re-uploaded)")
         # off, then publish again (LY3d: off writes the off index; S82: a missing index.json must not fail either)
         got_off, _ = quiet(L.off, B, D, f)
+        n0 = len(f.calls)
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        check(got_off == "off" and isinstance(got, L.Fail) and "switch_on=true" in str(got) and "built " in str(got)
+              and not any(c[2] == "put-object" for c in f.calls[n0:]),
+              f"R2: a publish never quietly switches a kind back on: refused before any upload without switch_on: {got}")
+        got, log = quiet(L.publish, td / "naip", "naip", B, D, f, switch_on=True)
         idx = json.loads(f.objs[IX][0])
-        check(got_off == "off" and got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip", "off"}
-              and idx["off"] == ["dem"],
-              f"LY3d: off, then a naip publish: a new index with naip, and only dem still listed off: {sorted(idx)}")
+        check(got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip", "off"}
+              and idx["off"] == ["dem"] and "::warning::" in log,
+              f"LY3d/R2: off, then a naip publish with switch_on: naip back, only dem still listed off: {sorted(idx)}")
         quiet(L.off, B, D, f)
         f.objs.pop(IX)
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
@@ -12582,8 +12598,8 @@ def check_s77():
         check(got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip"},
               "S82: no index.json listed: a publish starts a new index (not listed = missing, not a 403 failure)")
         quiet(L.off, B, D, f)
-        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
-        got2, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f, switch_on=True)
+        got2, _ = quiet(L.publish, td / "dem", "dem", B, D, f, switch_on=True)
         idx = json.loads(f.objs[IX][0])
         check(got == got2 == "published" and "off" not in idx and idx.get("dem") == lay["entry"]
               and idx.get("naip") == nl["entry"],
@@ -12858,7 +12874,7 @@ def check_s77():
                   f"LY3c: an unreadable live index ({name_}) stops the publish before any upload, even with the "
                   f"override (fail closed): {got}")
         _real_gi = L.guarded_index
-        L.guarded_index = lambda *a, **k: {} if len(a) < 7 and "uploaded" not in k else _real_gi(*a, **k)
+        L.guarded_index = lambda *a, **k: ({}, None) if len(a) < 7 and "uploaded" not in k else _real_gi(*a, **k)
         try:
             for name_, mk in cases:
                 fk = mk()
@@ -12889,14 +12905,71 @@ def check_s77():
                     self.objs[IX] = obj(json.dumps(L.off_index()).encode())
                 return r
         fl = OffMid()
-        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, override=True)
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, override=True, switch_on=True)
         check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and json.loads(fl.objs[IX][0]).get("off")
-              and not fl.inval() and "switched off" in str(got) and "1 archive(s)" in str(got),
-              f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override): {got}")
+              and not fl.inval() and "what=off" in str(got) and "1 archive(s)" in str(got),
+              f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override and "
+              f"switch_on): {got}")
         fl = Fake({IX: obj(json.dumps(L.off_index()).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and fl.puts() == [] and "switch_on=true" in str(got),
+              f"R2: a build that started before an off landed is refused before any upload: {got}")
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, switch_on=True)
         check(got == "published" and json.loads(fl.objs[IX][0]).get("off") == ["naip"],
-              "LY3d: a publish that starts after off switches its kind back on")
+              "R2: with switch_on, a publish after off switches its kind back on")
+        # R2: off -> publish(switch_on) -> a second off lands during the uploads (another built): refused
+        T1, T2 = (dt.datetime(2026, 12, 7, 10, 0, s_, tzinfo=dt.timezone.utc) for s_ in (0, 5))
+
+        class OffAgain(Fake):
+            def __call__(self, cmd, timeout=None):
+                r = super().__call__(cmd, timeout)
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith(".pmtiles"):
+                    self.objs[IX] = obj(json.dumps(L.off_index(T2)).encode())
+                return r
+        fl = OffAgain({IX: obj(json.dumps(L.off_index(T1)).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, switch_on=True)
+        check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and json.loads(fl.objs[IX][0])["built"].endswith("05Z")
+              and "new what=off" in str(got) and not fl.inval(),
+              f"R2: a switch_on publish stops when a new off (other built) lands during its uploads: {got}")
+        # R2: the index write is conditional: a change between the second read and the write stops it (nothing
+        # published); with no index listed, the write is If-None-Match *
+        class Race(Fake):
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1] == IX:
+                    self.objs[IX] = obj(json.dumps({"v": 1, "naip": None}).encode())
+                return super().__call__(cmd, timeout)
+        for start, cond in (({IX: obj(json.dumps({"v": 1, "naip": None}).encode() + b" ")}, "--if-match"), ({}, "--if-none-match")):
+            fl = Race(start)
+            got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+            check(isinstance(got, L.Fail) and "nothing published" in str(got) and getattr(fl, "refused", 0) == 1
+                  and json.loads(fl.objs[IX][0]) == {"v": 1, "naip": None} and not fl.inval(),
+                  f"R2: publish writes index.json only {cond} the index it read; a change in between stops it red: {got}")
+        fp = Fake({IX: obj(b'{"v":1}')})
+        quiet(L.publish, td / "rtest", "dem", B, D, fp)
+        ixput = [c for c in fp.calls if c[2] == "put-object" and c[c.index("--key") + 1] == IX]
+        check(len(ixput) == 1 and "--if-match" in ixput[0], "R2: the publish's index.json put carries --if-match")
+        # off: conditional too; a change in between: re-read once and retry; changing again or unreadable: still goes off
+        class OffRace(Fake):
+            n = 0
+
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1] == IX and self.n < self.races:
+                    self.n += 1
+                    self.objs[IX] = obj(json.dumps({"v": 1, "naip": None, "built": f"2026-12-07T00:00:0{self.n}Z"}).encode())
+                return super().__call__(cmd, timeout)
+        for races, want_got, why in ((1, "off", "a change between read and write: re-read once and retried"),
+                                     (5, L.Fail, "it keeps changing: written anyway, then red")):
+            fo = OffRace({IX: obj(b'{"v":1}')})
+            fo.races = races
+            got, log = quiet(L.off, B, D, fo)
+            ok = isinstance(got, want_got) if isinstance(want_got, type) else got == want_got
+            check(ok and json.loads(fo.objs[IX][0]).get("off") == ["dem", "naip"] and fo.inval() == [["/map/layers/index.json"]]
+                  and getattr(fo, "refused", 0) == min(races, 2) and (races == 1 or "off is in place" in str(got)),
+                  f"R2: off writes conditionally; {why}: {got}")
+        fo = Fake({IX: obj(b"<html>")})
+        got, log = quiet(L.off, B, D, fo)
+        check(got == "off" and json.loads(fo.objs[IX][0]).get("off") and "::warning::" in log and fo.inval(),
+              "R2: off on an unreadable live index still writes the off index (with a ::warning::)")
         fl = Fake({IX: obj(json.dumps({"v": 1, "off": None}).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
         check(got == "published" and "off" not in json.loads(fl.objs[IX][0]),
@@ -12946,12 +13019,15 @@ def check_s77():
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
         pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
         stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
-        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt"}
+        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt", "SWITCH_ON": ""}
         outs = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": v}) for v in ("true", "false", "")}
+        swo = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": "", "SWITCH_ON": v}) for v in ("true", "false", "")}
         want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
         check(pub and all(o.returncode == 0 for o in outs.values())
               and outs["true"].stdout.strip() == want + " --replace-statewide"
-              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want,
+              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want
+              and swo["true"].stdout.strip() == want + " --switch-on" and swo["false"].stdout.strip() == want
+              and swo[""].stdout.strip() == want,
               f"LY3c: layers.yml publish passes --area and adds --replace-statewide only when the input is true: "
               f"{[o.stdout.strip() for o in outs.values()]}")
 
