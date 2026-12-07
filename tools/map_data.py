@@ -3762,7 +3762,7 @@ TRIM_PUBLIC = ("state", "county", "fed", "cfl")  # the page's PUBLIC_LBL
 TRIM_CELL = 0.02          # degrees: the unit-piece box index cell
 TRIM_UNIT_MAX = 60000     # candidate parcels per unit at most (more: that unit is left as drawn this build, counted)
 TRIM_MAX = 400000         # candidate parcel rows per layer at most (the units with the most go first, counted)
-TRIM_SECS = 300           # each GDAL run's time limit (repair, cut); 2 layers x 2 runs = 20 min at worst per county
+TRIM_SECS = 300           # each GDAL run's time limit (repair, cut): 4 trim runs + 2 self-test runs = ~30 min at worst per county
 TRIM_MIN_M2 = 1.0         # a unit that loses less than this keeps its own shape (rounding only)
 # Shares below are of a unit's parcel-covered area (cov: the unit under any land parcel), not its whole area, so water and
 # parcel gaps don't dilute them (PR 138 review). TRIM_BIG: "lost over N%", reported to the DNR by map-data (warned).
@@ -3781,7 +3781,8 @@ TRIM_LAYER_MIN_M2 = 50000
 TRIM_LAYER_CAPPED = {"dnr": 5, "cfl": 1}
 TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
 TRIM_CUT, TRIM_KEEP, TRIM_PUB = 1, 2, 3   # trim_land's row kinds r (0 = the unit)
-TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "failed")
+TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "held_m2", "held_units",
+              "failed")
 _PID_PH = re.compile(r"\d{3}\s*([A-Z][A-Z .&/'’-]*)", re.I)   # the page's pidKind / phKind placeholder test
 _PID_RAIL = re.compile(r"\bRAIL|\bRR\b")
 _PID_ROW = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET")
@@ -4098,7 +4099,9 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS):
         st["m2"] += round(loss)
     if new and (pub_m2 <= 0 or st["capped"] > TRIM_LAYER_CAPPED[name]
                 or (st["m2"] > TRIM_LAYER_SHARE[name] * st["cov"] and st["m2"] > TRIM_LAYER_MIN_M2)):
-        st["held"] = 1   # the layer guard: likely a county-wide class problem; the whole layer stays as drawn
+        # the layer guard: likely a county-wide class problem; the whole layer stays as drawn, so nothing counts as trimmed
+        # (the would-be numbers in held_m2 / held_units)
+        st.update(held=1, held_m2=st["m2"], held_units=st["trimmed"], trimmed=0, m2=0, big=0)
         return src, st
     if not new:
         return src, st
@@ -4170,7 +4173,8 @@ def trim_warn(name, d):
     w = "DNR land" if name == "dnr" else "county forest"
     return (f"::warning::land trim: {w}: {d['big']} units lost over {round(TRIM_BIG[name] * 100)}% of their parcel-covered "
             f"area, {d['capped']} capped and {d['skipped']} skipped (left as drawn)"
-            + (", the whole layer held as drawn (layer guard)" if d["held"] else "")
+            + (f", {d['held']} layer(s) held as drawn (layer guard; would have cut {d['held_m2'] / 10000:.1f} ha in "
+               f"{d['held_units']} units)" if d["held"] else "")
             + (f", {d['failed']} county layer(s) not trimmed at all (an error)" if d["failed"] else "")
             + "; map-data: check the classes or report the offset units to the DNR")
 
@@ -4182,7 +4186,8 @@ def trim_line(name, d):
             f"non-public tax parcels ({d['m2'] / 10000:.1f} ha, {pct(d['m2'])} of the parcel-covered area sent), "
             f"{d['big']} lost over {round(TRIM_BIG[name] * 100)}%; {d['capped']} over the {round(TRIM_CAP[name] * 100)}% "
             f"cap left as drawn (would lose {d['cap_m2'] / 10000:.1f} ha, {pct(d['m2'] + d['cap_m2'])} in all); "
-            f"{d['skipped']} skipped" + ("; HELD: the whole layer left as drawn (layer guard)" if d["held"] else "")
+            f"{d['skipped']} skipped" + (f"; HELD: whole layer left as drawn (would have cut {d['held_m2'] / 10000:.1f} ha "
+                                         f"in {d['held_units']} units)" if d["held"] else "")
             + (f"; {d['failed']} not trimmed (an error)" if d["failed"] else ""))
 
 

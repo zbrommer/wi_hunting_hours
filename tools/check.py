@@ -16766,6 +16766,7 @@ PL4G_MUTANTS = (
     ("trim_land", "if tot <= TRIM_MAX:", "if True:"),
     ("trim_land", "after = area_m2(polys, lat0[u]) if polys else 0.0", "after = area_m2(polys) if polys else 0.0"),
     ("trim_land", "if new and (pub_m2 <= 0 or ", "if new and ("),
+    ("trim_land", "held_units=st[\"trimmed\"], trimmed=0, m2=0, big=0)", "held_units=st[\"trimmed\"])"),
     ("trim_land", "or st[\"capped\"] > TRIM_LAYER_CAPPED[name]", "or False"),
     ("trim_land", "(st[\"m2\"] > TRIM_LAYER_SHARE[name] * st[\"cov\"] and st[\"m2\"] > TRIM_LAYER_MIN_M2)", "False"),
     ("ph_kind", "if k in (\"row\", \"water\", \"pub\"):", "if k in (\"row\", \"pub\"):"),
@@ -17028,7 +17029,12 @@ def _pl4g_cases(ns):
         sh2, st2, out2, _, _ = _pl4g_run(ns, None, (layer,), fx)
         whole = {k: v for k, v in (sh2.get(layer) or {}).items()}
         drawn = {k: box(*b) for k, _, b in fx[0][layer]}
-        t(f"layer held as drawn, warned: {label}", whole == drawn and (st2.get(layer) or {}).get("held") == 1)
+        x = st2.get(layer) or {}
+        t(f"layer held as drawn, warned: {label}", whole == drawn and x.get("held") == 1
+          and "HELD: whole layer left as drawn (would have cut" in map_data.trim_line(layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x})
+          and "1 layer(s) held as drawn" in map_data.trim_warn(layer, {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
+        t(f"a held layer counts nothing as trimmed, would-be numbers kept: {label}",
+          (x.get("trimmed"), x.get("m2"), x.get("big")) == (0, 0, 0) and x.get("held_units", 0) >= 1 and x.get("held_m2", 0) > 0)
     return bad
 
 
@@ -17045,8 +17051,8 @@ def check_pl4g():
           "PL4g: map_data.TRIM_NOTOWN is the page's DNR_NOTOWN")
     check(map_data.TRIM_CAP["cfl"] <= 0.25 and map_data.TRIM_CAP["dnr"] <= 0.5
           and all(map_data.TRIM_BIG[k] < map_data.TRIM_CAP[k] for k in map_data.TRIM)
-          and map_data.TRIM_SECS * 4 <= 30 * 60,
-          "PL4g: per-unit cap at most 25% (county forest) / 50% (DNR), TRIM_BIG under it, 4 GDAL runs within 30 min")
+          and map_data.TRIM_SECS * 6 <= 30 * 60,
+          "PL4g: per-unit cap at most 25% (county forest) / 50% (DNR), TRIM_BIG under it, 4 trim + 2 self-test GDAL runs within 30 min")
     check(t("035000000001", "exempt", "dnr") and t("035000000001", "exempt", "cfl") and t("035000000001", None, "cfl")
           and t("035000000001", "mfl-open", "dnr") and not t("035000000001", "mfl-open", "cfl")
           and t("035000000001", "mfl-closed", "cfl")
