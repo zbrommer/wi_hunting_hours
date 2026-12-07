@@ -1402,11 +1402,12 @@ check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-op
 # Attribution always visible: the credits line (design section 6; LM1 compact form, MapLibre credited too) as plain text
 # over the map; MapLibre's collapsible one is off. LM1 measures its bar (#cbar) only to place things above it.
 _cr = re.search(r'<p class="credits" id="credits">(.*?)</p>', mp_src)
-check(bool(_cr) and re.sub(r"<[^>]+>", "", _cr.group(1)) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS"
-      and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1)
+check(bool(_cr) and re.sub(r"<[^>]+>", "", _cr.group(1)) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
+      and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1) and _cr.group(1).endswith(' · <a href="../privacy.html">Privacy</a>')
       and "attributionControl:false" in mp_src and not re.search(r"\.(credits|cbar)\{[^}]*(display:none|visibility:hidden)", mp_src) and "$('credits')" not in mp_src
-      and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','cbar','mbot'\]\)", "", mp_src).count("'cbar'") == 0,
-      "map page: the credits line with 'MapLibre', 'Protomaps © OpenStreetMap' (linked), the parcels and the land sources must always be shown")
+      and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','cbar','mbot','lcol'\]\)", "", mp_src).count("'cbar'") == 0,
+      "map page: the credits line with 'MapLibre', 'Protomaps © OpenStreetMap' (linked), the parcels and the land sources, and "
+      "the Privacy link (one tap from the map) must always be shown")
 # Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
 check('role="region" aria-label="Land map' in mp_src and 'id="panel" aria-live="polite"' in mp_src and 'id="check" aria-pressed="false"' in mp_src
       and "e.key==='Enter'" in mp_src and "checkCenter()" in mp_src, "map page: labelled region, aria-live panel and keyboard Check a spot")
@@ -1603,9 +1604,9 @@ check("card(`Likely open MFL land (DNR ${esc(yr)} list)`,[`On foot only: ${MFL_R
       and not re.search(r"MFL[^<`'\n]{0,25}\bOpen\b|\bOpen\b[^<`'\n]{0,25}MFL|['\">`]Open['\"<`]", mp_src),
       "map page: MFL is labelled 'Likely open MFL land (DNR <year> list)' + 'On foot only: ...', never plain 'Open'")
 check("THAP: turkey only" in mp_src and "VPA (rules per property)" in mp_src and "don't contact the landowner" in mp_src
-      and "Not a survey" in mp_src and "<summary>" in mp_src and "Signs and postings on the ground override this map" in mp_src
       and "<details><summary>Not a survey; signs on the ground override this map.<span>More</span></summary>" in mp_src,
-      "map page: THAP / VPA labels and the disclaimer short form + More (design section 6)")
+      "map page: THAP / VPA labels and every tap result's disclaimer short form + More (design section 6); the as-of "
+      "disclaimer's 'Signs and postings…' sentence is checked in the menu sheet by check_lm1")
 check("names-" not in mp_src.replace("/^names-/.test(k)", "").replace("'names-file-delete'", "") and "if(!c.names||!m.files[c.names]){if(db)" in mp_src
       and "NAME_DAYS=30" in mp_src and "if(!NAMES_FILES||!(window.crypto&&crypto.subtle))return;" in mp_src,
       "map page: the names file is loaded only when the manifest lists one (else any saved copy is deleted), only with a "
@@ -6482,8 +6483,13 @@ def check_mbc1_client():
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check(not re.search(r"pilot", mp_src, re.I) and not re.search(r"pilot", pv, re.I) and "pilot" not in html.split('class="webonly maplink"')[1][:80],
           "map page / privacy.html / the home page's map link: no 'pilot' wording (the land map grows county by county, mbC1)")
+    _mm = re.search(r'<section [^>]*id="menusheet"[^>]*>.*?</section>', mp_src, re.S)
     check("<title>Land map · WI Shooting Hours</title>" in mp_src and 'aria-label="Land map of Wisconsin"' in mp_src
-          and '<small id="cov">' in mp_src, "map page: title, region label and header name Wisconsin, with the counties that have data")
+          and '<h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>' in mp_src
+          and bool(_mm) and '<p class="fine" id="covm"></p>' in _mm.group(0)
+          and "$('covm').textContent=$('cov').textContent+'.';" in mp_src,
+          "map page: title and region label; the page title (visually hidden h1) names Wisconsin and #cov the counties with data, "
+          "and the menu sheet's #covm shows that same line to sighted users (LM1)")
     check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
           and "catch(e){REMOTE.clear();return false}" in mp_src,
           "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
@@ -10205,7 +10211,7 @@ def _na5_js(src, contract):
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
     return (NODE_CLOCK + "const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
-            + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';\n"
+            + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';let spotGen=0;\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
             + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
@@ -13204,10 +13210,21 @@ def check_lm1():
           and "top:calc(var(--st) + 8px)" in rule(".toprow") and "calc(var(--sb) + 2px)" in rule(".credits")
           and "right:calc(var(--sr) + 8px)" in rule(".col") and "left:calc(var(--sl) + 8px)" in rule(".toprow"),
           "LM1: every floating control uses the safe-area insets; a dark status-bar band (--night) sits under the status bar")
-    cb, zs = rule(".cbar"), [zi(rule(s)) for s in (".sheet", ".dlg", ".backdrop", ".col", ".toprow", ".mbot", ".lcol")]
-    check(cb.startswith("position:fixed;") and "bottom:var(--sheeth)" in cb and zi(cb) > max(zs) and min(zs) > 0
+    # Every z-index rule (media blocks included) whose selector names the credits bar vs any sheet, backdrop or floating
+    # control: the credits must sit above all of them in every layout.
+    _zr = [(sel, int(z)) for sel, body_ in re.findall(r"([^{}]+)\{([^{}]*)\}", css) for z in re.findall(r"z-index:(\d+)", body_)]
+    _zc = [z for sel, z in _zr if ".cbar" in sel]
+    _zo = [(sel.strip()[-40:], z) for sel, z in _zr if ".cbar" not in sel and re.search(r"\.(sheet|dlg|backdrop|col|toprow|mbot|lcol|fab|maphelp|lblnote|mstat|zoomhint)\b", sel)]
+    cb = rule(".cbar")
+    check(cb.startswith("position:fixed;") and "bottom:var(--sheeth)" in cb and _zc and len(_zo) >= 7 and min(_zc) > max(z for _, z in _zo)
           and "font-size:11px" in rule(".credits") and '<div class="cbar" id="cbar"><p class="credits" id="credits">' in body,
-          f"LM1: the credits strip is fixed at the bottom, rides on an open tap sheet and is above every sheet and backdrop (z {zi(cb)} vs {zs})")
+          f"LM1: the credits strip is fixed at the bottom, rides on an open tap sheet and every z-index rule puts it above every "
+          f"sheet, backdrop and floating control (credits {_zc} vs {_zo})")
+    check("max-height:calc(100dvh - var(--st) - 64px - var(--credh) - var(--lcolh))" in rule(".sheet.full")
+          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px')" in mp_src and "ro.observe" in mp_src and "'lcol'" in mp_src
+          and "document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'))" in mp_src,
+          "LM1: a full tap sheet leaves room under the top row for the status line / Try again / zoom hint (--lcolh), so neither "
+          "the credits nor the sheet covers them, and .spot-full holds only while the tap sheet shows (not under a dialog)")
     fab, rnd = rule(".fab"), rule(".fab.round")
     check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44
           and px(rule(".zoomhint"), "min-height") >= 44 and "box-shadow:none" in rule(".night .fab,.night .toprow select")
@@ -13234,77 +13251,127 @@ def check_lm1():
           "aria-live #panel with × and More (45dvh peek); the county picker and ‹ Hours sit in the top row")
     a, b = mp_src.index("// ---- LM1: full-screen layout"), mp_src.index("// County picker: every county")
     blk = mp_src[a:b]
+    men = sec("menusheet")
+    _asof = re.search(r'<p class="fine" id="asof">(.*?)</p>', men)
+    check(bool(_asof) and "Signs and postings on the ground override this map." in _asof.group(1)
+          and "Private land needs the owner's permission." in _asof.group(1) and 'id="asofd"' in _asof.group(1),
+          "LM1: the as-of disclaimer (#asof, in the menu sheet, one tap from the map) keeps its dates and says signs and postings "
+          "on the ground override the map and private land needs the owner's permission")
     _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
+    _sw = re.search(r"\nfunction show\(lat,lng,why\)\{spotGen\+\+;\n.*?\n\}\n", mp_src, re.S)
+    _ph = re.search(r"\n\$\('panel'\)\.addEventListener\('click',e=>\{.*?\}\}\);\n(?=function zoomHint)", mp_src, re.S)
+    _lc = re.search(r"\n\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);\n", mp_src, re.S)
+    _onm = re.search(r"map\.on\('resize',mapResized\);map\.on\('movestart',e=>\{[^{}]*\}\);", mp_src)
+    _on = _onm.group(0) if _onm else ""
     check(not re.search(r"countEv|localStorage|sessionStorage|fetch\(|indexedDB", blk)
           and len(re.findall(r"map\.(?:jumpTo|easeTo|flyTo|fitBounds)\(", blk)) == 2 and blk.count("{lm1:true})") == 2
           and "map.on('moveend',e=>{SECN=4;" in mp_src and "drawSave();if(!e.lm1)countCounty()});" in mp_src
           and "else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}" in mp_src
-          and "const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};" in mp_src
-          and "map.once('idle',()=>{if(g===spotGen)show(la,ln,w)})" in mp_src and bool(_sc),
-          "LM1: the sheet code stores, sends and counts nothing; its camera moves carry {lm1:true} and moveend never counts a county "
-          "for them; a re-show the panel queued (Zoom in here, Show it on the map) is dropped once the sheet is closed")
-    if not node or not _sc:
+          and bool(_on and _sc and _sw and _ph and _lc),
+          "LM1: the sheet code stores, sends and counts nothing; its camera moves carry {lm1:true} and moveend never counts a "
+          "county for them; the map's resize and a hunter's own move are hooked (the Node test runs show(), the panel and "
+          "location handlers and these hooks as written)")
+    if not node or not (_on and _sc and _sw and _ph and _lc):
         return
-    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+    js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));let NOW=1e12;Date.now=()=>NOW;
+(async()=>{
 const cls=()=>{const s=new Set();return {add:k=>s.add(k),remove:k=>s.delete(k),contains:k=>s.has(k),toggle:(k,f)=>{const on=f===undefined?!s.has(k):!!f;on?s.add(k):s.delete(k);return on}}};
-const vars={},docH={},J=[],E=[],HL=[];let MO=null,WIDE_ON=false;
-const document={activeElement:null,documentElement:{style:{setProperty:(k,v)=>{vars[k]=v}},classList:cls()},addEventListener:(k,f)=>{docH[k]=f}};
+const vars={},docH={},J=[],E=[],HL=[],GEO=[];let MO=null,MOQ=false,WIDE_ON=false;
+const document={activeElement:null,documentElement:{style:{setProperty:(k,v)=>{vars[k]=v}},classList:cls()},addEventListener:(k,f)=>{docH[k]=f},
+  createElement:()=>({setAttribute(){}})};
 const window={};const addEventListener=()=>{};const matchMedia=()=>({get matches(){return WIDE_ON},addEventListener:()=>{}});
+// Like the real one: callbacks batched and run after the current task's writes (a microtask), not inside them.
 class MutationObserver{constructor(f){MO=f}observe(){}}
 const EL={};const mk=(id,o={})=>EL[id]=Object.assign({id,hidden:false,_h:{},_a:{},textContent:'',classList:cls(),h:0,w:0,offsetHeight:0,
   setAttribute(k,v){this._a[k]=String(v)},getAttribute(k){return this._a[k]},addEventListener(k,f){this._h[k]=f},focus(){document.activeElement=this},
   contains(x){return x===this||(this.kids||[]).includes(x)},getBoundingClientRect(){return {height:this.h,right:this.w,bottom:this.b||0}},getClientRects(){return this.hidden?[]:[1]}},o);
 const $=id=>EL[id]||mk(id);
-for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','nightrow','cross','checkgo'])mk(id);
+for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','nightrow','cross','checkgo','lcol'])mk(id);
 EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});EL.laysheet=mk('laysheet',{hidden:true});EL.menusheet=mk('menusheet',{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
-const panel=mk('panel',{childNodes:[]});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO)MO()},get(){return this.childNodes.join('')}});
+const panel=mk('panel',{childNodes:[]});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
-const canvas=mk('canvas');
-// A fake map whose easeTo moves the view (DX / DY) so the target lands on the padded center, with isMoving and
-// once('moveend') for the padding that waits for a move to end.
-let DX=0,DY=0,MOVING=false,ONCE=[];
-let map={getContainer:()=>({clientWidth:390,clientHeight:844}),unproject:([x,y])=>({x:x+DX,y:y+DY}),project:p=>({x:p.x-DX,y:p.y-DY}),
-  jumpTo:(o,e)=>J.push([o,e]),easeTo:(o,e)=>{E.push([o,e]);const q=map.project(o.center);DX+=q.x-195;DY+=q.y-(844-(padNow?padNow.bottom:0))/2},
-  getCanvas:()=>canvas,isMoving:()=>MOVING,once:(k,f)=>{if(k==='moveend')ONCE.push(f)}};
-let pin=null,lastShow=null,checking=false,landTok=0;const highlight=h=>HL.push(h);
-const mkPin=(x,y)=>{pin={getLngLat:()=>({x,y}),remove(){pin.gone=true}};return pin};
-const show=(x,y)=>{if(!pin)mkPin(x,y);DX=DY=0;lastShow=[x,y];panel.innerHTML='<p>spot</p>'};
+// The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
+// padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
+let DX=0,DY=0,MOVING=false,CW=390,CH=844,VW=390,VH=844,PEND=null;const ONCE={moveend:[],idle:[]},ON={};
+const canvas=mk('canvas');Object.defineProperties(canvas,{clientWidth:{get:()=>VW},clientHeight:{get:()=>VH}});
+const ll=c=>Array.isArray(c)?{lng:c[0],lat:c[1]}:c;
+let map={getContainer:()=>({clientWidth:CW,clientHeight:CH}),getCanvas:()=>canvas,getZoom:()=>13,isMoving:()=>MOVING,
+  unproject:([x,y])=>({lng:x+DX,lat:y+DY}),project:p=>({x:p.lng-DX,y:p.lat-DY}),
+  jumpTo:(o,e)=>{J.push([o,e]);if(MOVING&&e&&e.lm1)r.push('an LM1 padding jump stopped a move');MOVING=false;PEND=null},
+  easeTo:(o,e)=>{E.push([o,e]);MOVING=true;PEND=ll(o.center)},
+  once:(k,f)=>{if(ONCE[k])ONCE[k].push(f)},on:(k,f)=>{ON[k]=f}};
+const settle=()=>{if(PEND){const pd=padNow||{bottom:0,left:0},q=map.project(PEND);DX+=q.x-(CW+pd.left)/2;DY+=q.y-(CH-pd.bottom)/2;PEND=null}
+  MOVING=false;for(const k of ['moveend','idle'])ONCE[k].splice(0).forEach(f=>f())};
+const resized=()=>{VW=CW;VH=CH;ON.resize()};
+const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){this.p={lng,lat};return this}addTo(){return this}getLngLat(){return this.p}remove(){this.gone=true}}};
+let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0;const highlight=h=>HL.push(h);
+// show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
+const inState=()=>false,countEv=()=>{},CWD=null,countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
+const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
+// A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
+const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
+const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-""" + _sc.group(0) + blk + r"""
-// A tap: the sheet opens, padding under it (sheet + credits) keeps the view still, the pin under it is eased up, nothing else moves.
-show(195,700);
+const ro=()=>{fitSheet();panPin()};
+const pclick=sel=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:{}}:null}});
+""" + _sw.group(0) + _ph.group(0) + _lc.group(0) + _sc.group(0) + blk + _on + r"""
+// A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
+// it is eased up, nothing else moves.
+tap(195,700);await tick();
 t('sheet open',!EL.spot.hidden&&document.documentElement.classList.contains('spot-open')&&EL.maphelp.classList.contains('used'));
 t('vars',vars['--sheeth']==='380px'&&vars['--credh']==='34px'&&vars['--padb']==='414px'&&vars['--padl']==='0px');
-t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===414&&J[0][0].center.x===195&&J[0][0].center.y===215&&J[0][1].lm1===true);
-t('pin under the sheet eased up',E.length===1&&E[0][0].center.y===700&&E[0][1].lm1===true);
-// The land section arriving (same show) doesn't re-ease a visible pin; More opens it full; the same spot shown again (Zoom in
-// here) keeps it full; a new spot opens at peek.
-panel.innerHTML='<p>spot + land</p>';t('same show: no second ease',E.length===1&&J.length===1);
+t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===414&&J[0][0].center.lng===195&&J[0][0].center.lat===215&&J[0][1].lm1===true);
+t('pin under the sheet eased up',E.length===1&&E[0][0].center.lat===700&&E[0][1].lm1===true&&MOVING);
+// The sheet grows mid-ease (the land section): the padding waits for the move to end (one listener), then applies; the
+// pin, now at the old padded center, is still clear, so no second ease.
+EL.spot.h=420;ro();ro();t('mid-ease: no jump yet',J.length===1&&ONCE.moveend.length===1);
+settle();t('after the ease: padding applied',J.length===2&&J[1][0].padding.bottom===454&&vars['--padb']==='454px'&&E.length===1);
+// More opens it full; "Zoom in here" re-shows the same spot (real panel handler): it stays full.
 EL.spotmore._h.click();t('more: full',EL.spot.classList.contains('full')&&document.documentElement.classList.contains('spot-full')&&EL.spotmore._a['aria-expanded']==='true');
-lastShow=[195,700,''];panel.innerHTML='<p>again</p>';t('same spot re-shown: still full',EL.spot.classList.contains('full'));
-pin=null;show(195,100);t('new spot: peek again, visible pin not moved',!EL.spot.classList.contains('full')&&EL.spotmore._a['aria-expanded']==='false'&&E.length===1);
-pin=null;show(195,40);t('pin under the top row eased down',E.length===2&&E[1][0].center.y===40);
+pclick('[data-zoomin]');t('zoom in queued',E.length===2&&ONCE.idle.length===1);settle();await tick();
+t('same spot re-shown: still full',lastShow&&lastShow[0]===700&&EL.spot.classList.contains('full'));
+// HIGH 1: a newer tap during the Zoom in ease wins: the queued re-show is dropped and nothing eases back.
+pclick('[data-zoomin]');const e1=E.length,wB=tap(195,300);await tick();settle();await tick();
+t('queued re-show dropped after a newer tap',at(wB)&&E.length===e1&&!EL.spot.classList.contains('full'));
+// A dialog over a full sheet drops spot-full (no hidden buttons or z-order games under it).
+EL.spotmore._h.click();EL.laybtn._h.click({currentTarget:EL.laybtn});
+t('dialog: spot-full off',!document.documentElement.classList.contains('spot-full')&&!document.documentElement.classList.contains('spot-open'));
+key('Escape');t('dialog closed: spot-full back',document.documentElement.classList.contains('spot-full'));
+// Status line / zoom hint showing: --lcolh reserves its height above a full sheet.
+EL.lcol.offsetHeight=48;ro();t('lcol headroom',vars['--lcolh']==='56px');EL.lcol.offsetHeight=0;ro();t('no lcol, no headroom',vars['--lcolh']==='0px');
 // Esc closes the sheet: no panel, pin or highlight; padding back to none.
-document.activeElement=EL.spotx;const p0=pin,g0=spotGen;let e=key('Escape');
+document.activeElement=EL.spotx;const p0=pin,g0=spotGen;let e=key('Escape');await tick();
 t('esc closes the spot',e.defaultPrevented&&EL.spot.hidden&&panel.childNodes.length===0&&p0.gone&&pin===null&&lastShow===null
-  &&JSON.stringify(HL[HL.length-1])==='{}'&&landTok===1&&spotGen===g0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
-t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&vars['--sheeth']==='0px');
-// A move in progress isn't cut short: neither the padding nor the pin ease (pin off the bottom) runs during it; the padding
-// waits for its moveend (one listener), then the pin is checked.
-MOVING=true;const j0=J.length,e0=E.length;pin=null;show(195,835);panel.innerHTML='<p>spot + land</p>';
-t('moving: padding waits',J.length===j0&&E.length===e0&&ONCE.length===1&&vars['--padb']==='0px');
-MOVING=false;ONCE.shift()();t('after moveend: padding, then the pin',J.length===j0+1&&J[j0][0].padding.bottom===414&&vars['--padb']==='414px'&&E.length===e0+1);
+  &&JSON.stringify(HL[HL.length-1])==='{}'&&spotGen===g0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
+t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&!document.documentElement.classList.contains('spot-full')&&vars['--sheeth']==='0px');
+// MEDIUM 3: a location fix after × (or after a newer tap) is dropped: no reopen, no map jump; on time it shows.
+EL.loc._h.click();await tick();t('locating: sheet open',!EL.spot.hidden&&GEO.length===1);
+EL.spotx._h.click();await tick();const j1=J.length;GEO[0][0]({coords:{latitude:500,longitude:150}});await tick();
+t('late fix after × dropped',EL.spot.hidden&&lastShow===null&&J.length===j1);
+EL.loc._h.click();const wT=tap(100,300);await tick();GEO[1][0]({coords:{latitude:500,longitude:150}});GEO[1][1]();await tick();
+t('late fix after a tap dropped',at(wT)&&panel.textContent==='That spot is outside Wisconsin.');
+EL.loc._h.click();await tick();GEO[2][0]({coords:{latitude:400,longitude:150}});await tick();
+t('fix on time shows',lastShow&&lastShow[0]===400&&lastShow[2]==='your location');
+// A hunter's own drag ends the pin window: the sheet growing afterwards doesn't pull the map back.
+settle();EL.spot.h=380;ro();pin=null;tap(195,380);await tick();settle();const e2=E.length;
+ON.movestart({originalEvent:{}});EL.spot.h=500;ro();settle();t('own drag: no pull back',E.length===e2&&J[J.length-1][0].padding.bottom===534);
+// MEDIUM 4: rotation to landscape with the sheet open: nothing moves until MapLibre has resized; then the docked card's
+// padding applies and the pin under the card is eased out (the pin window reopens, even 5 s after the tap).
+EL.spot.h=380;ro();pin=null;tap(100,200);await tick();settle();const j2=J.length,e3=E.length;
+NOW+=5000;CW=844;CH=390;WIDE_ON=true;ro();t('rotate: waits for the map resize',J.length===j2&&E.length===e3);
+resized();t('after the map resize: left padding, pin eased out',J.length===j2+1&&J[j2][0].padding.left===388&&J[j2][0].padding.bottom===0&&E.length===e3+1);
+settle();CW=390;CH=844;WIDE_ON=false;resized();settle();
 // Check a spot: Esc ends it (the map region's handler marks the key as handled); with only its instructions showing the
 // sheet closes too, with a result it stays; × ends it and closes.
-EL.spotx._h.click();setChecking(true);t('check on: instructions',!EL.spot.hidden&&panel.textContent===CHECK_MSG&&document.activeElement===canvas);
-e=key('Escape');t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.check);
-setChecking(true);show(195,300);e=key('Escape');t('esc ends Check a spot, a result stays',!checking&&!EL.spot.hidden);
-setChecking(true);EL.spotx._h.click();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
-show(195,300);key('Escape',{defaultPrevented:true});t('an Esc another handler took leaves the sheet open',!EL.spot.hidden);
+EL.spotx._h.click();await tick();setChecking(true);await tick();t('check on: instructions',!EL.spot.hidden&&panel.textContent===CHECK_MSG&&document.activeElement===canvas);
+e=key('Escape');await tick();t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.check);
+setChecking(true);tap(195,300);await tick();e=key('Escape');await tick();t('esc ends Check a spot, a result stays',!checking&&!EL.spot.hidden);
+setChecking(true);EL.spotx._h.click();await tick();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
+tap(195,300);await tick();key('Escape',{defaultPrevented:true});await tick();t('an Esc another handler took leaves the sheet open',!EL.spot.hidden);
 // Dialogs: focus to the title, Tab stays inside, Esc closes and gives focus back; one sheet at a time.
-show(195,300);EL.laybtn._h.click({currentTarget:EL.laybtn});
+EL.laybtn._h.click({currentTarget:EL.laybtn});
 t('layers open',!EL.laysheet.hidden&&!EL.backdrop.hidden&&EL.laybtn._a['aria-expanded']==='true'&&document.activeElement===EL.laysheeth2
   &&document.documentElement.classList.contains('dlg-open')&&!document.documentElement.classList.contains('spot-open')&&vars['--padb']==='0px');
 document.activeElement=EL.laysheety;e=key('Tab');t('tab wraps',e.defaultPrevented&&document.activeElement===EL.laysheetx);
@@ -13314,12 +13381,10 @@ e=key('Escape');t('esc closes the dialog, focus back',EL.menusheet.hidden&&EL.ba
   &&!document.documentElement.classList.contains('dlg-open')&&!EL.spot.hidden&&vars['--padb']==='414px');
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.backdrop._h.click();t('backdrop closes',EL.laysheet.hidden);
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.laysheet._h.click({target:{closest:s=>s==='[data-close]'?{}:null}});t('× closes',EL.laysheet.hidden);
-// Tablet / desktop: the sheet docks on the left; padding on the left, nothing under it.
-WIDE_ON=true;fitSheet();t('wide: padding left',vars['--padl']==='388px'&&vars['--sheeth']==='0px'&&J[J.length-1][0].padding.left===388&&J[J.length-1][0].padding.bottom===0);
-console.log(JSON.stringify(r));""")
+console.log(JSON.stringify(r));
+})().catch(x=>{console.log(JSON.stringify(['threw '+x.stack]))});""")
     (rc, so, se), = node_many(node, [js])
     check(rc == 0 and so == "[]", f"LM1: land map sheet tests failed: {so[:500]} {se[:300]}")
-
 
 timed(check_lm1)
 
