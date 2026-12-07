@@ -117,8 +117,8 @@ a{color:var(--blazeInk)}
 }
 /* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
    zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
-@media (max-width:767px){.spot-full .col.low,.spot-full .mbot{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
-@media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}}
+@media (max-width:767px){.spot-full .col.low,.spot-full .mbot{display:none}.spot-full .lcol{z-index:27}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
+@media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp{border-color:ButtonText}}
 .panel{padding:0 0 6px}
@@ -1321,13 +1321,14 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){countEv('cwd-show','CWD show on map');const go=()=>show(cq.y,cq.x,'CWD station');map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
     if(map.isMoving())map.once('moveend',go);else go()}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>show(la,ln,w))}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
-function setChecking(on){checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
-  if(on&&map){map.getCanvas().focus();$('panel').innerHTML='<p>Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.</p>'}}
+function setChecking(on){if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
+  if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
+const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
 $('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','Map check a spot');setChecking(!checking)});
 $('checkgo').addEventListener('click',checkCenter);
@@ -1372,22 +1373,26 @@ drawToggles();drawNight();
 // open, back to the button on close, Tab stays inside, Esc / × / backdrop close); one sheet at a time: a dialog hides
 // the tap sheet until it closes. Nothing here is stored or counted.
 const WIDE=matchMedia('(min-width:768px)'),RS=document.documentElement.style;
-let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null;
+let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,spotGen=0,padWait=false;
 function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches;
   document.documentElement.classList.toggle('spot-open',open);
   const r=open?sp.getBoundingClientRect():null,sh=open&&!wide?Math.ceil(r.height):0,pl=open&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
-  const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');
-  if(!map)return;if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
+  const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
+  if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
+  if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
+  // A jump would stop a move in progress (the pin ease, "Show it on the map", a drag): wait for its moveend (one listener).
+  if(map.isMoving()){if(!padWait){padWait=true;map.once('moveend',()=>{padWait=false;fitSheet();panPin()})}return}
   const c=map.getContainer(),at=map.unproject([(c.clientWidth+p.left-p.right)/2,(c.clientHeight+p.top-p.bottom)/2]);
-  padNow=p;map.jumpTo({center:at,padding:p},{lm1:true})}
-// A newly shown spot (show() set a new lastShow) whose pin is under the sheet, the top row or off screen is eased into the
-// clear part: at most once per show, and only within 3 s of it (the sheet grows when the land section arrives), so a map
-// the hunter moved afterwards is left alone.
-function panPin(){if(!pinDue||Date.now()-pinDue>3000||!map||!pin||$('spot').hidden||dlg)return;
+  padNow=p;RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');map.jumpTo({center:at,padding:p},{lm1:true})}
+// A newly shown spot (show() at new coordinates) whose pin is under the sheet, the top row or off screen is eased into the
+// clear part: only within 3 s of the show (the sheet grows when the land section arrives) and never during a move, so a
+// map the hunter moved afterwards is left alone.
+function panPin(){if(!pinDue||Date.now()-pinDue>3000||!map||!pin||$('spot').hidden||dlg||map.isMoving())return;
   const c=map.getContainer(),q=map.project(pin.getLngLat()),pd=padNow||{top:0,right:0,bottom:0,left:0};
-  if(q.x<pd.left+24||q.x>c.clientWidth-pd.right-24||q.y<$('toprow').getBoundingClientRect().bottom+16||q.y>c.clientHeight-pd.bottom-24){pinDue=0;map.easeTo({center:pin.getLngLat()},{lm1:true})}}
-function spotSync(){const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&lastShow!==seen;if(has)seen=lastShow;
+  if(q.x<pd.left+24||q.x>c.clientWidth-pd.right-24||q.y<$('toprow').getBoundingClientRect().bottom+16||q.y>c.clientHeight-pd.bottom-24)map.easeTo({center:pin.getLngLat()},{lm1:true})}
+function spotSync(){const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
+  if(has&&lastShow)seen=lastShow;if(!has)seen=null;
   if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
   if(!has)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
 new MutationObserver(spotSync).observe($('panel'),{childList:true});
@@ -1398,8 +1403,9 @@ function spotFull(f){$('spot').classList.toggle('full',f);document.documentEleme
   $('spotmore').setAttribute('aria-expanded',f);$('spotmore').textContent=f?'Show less ▾':'More about this spot ▴'}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
-function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);landTok++;lastShow=null;
-  $('panel').innerHTML='';if(pin){pin.remove();pin=null}if(map)highlight({});if(inSheet)(map?map.getCanvas():$('check')).focus()}
+// spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
+function clearSpot(){landTok++;spotGen++;lastShow=null;$('panel').innerHTML='';if(pin){pin.remove();pin=null}if(map)highlight({})}
+function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('check')).focus()}
 $('spotx').addEventListener('click',closeSpot);
 function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
   document.documentElement.classList.add('dlg-open');fitSheet();dlg.querySelector('h2').focus()}
