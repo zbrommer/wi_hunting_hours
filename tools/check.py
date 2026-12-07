@@ -12758,9 +12758,30 @@ def check_s77():
         for start in ({IX: obj(b'{"v":1}')}, {}):
             fo = NoCond(start)
             got, log = quiet(L.off, B, D, fo)
-            check(isinstance(got, L.Fail) and "off is in place" in str(got) and json.loads(fo.objs[IX][0]).get("off")
+            ixp = [("--if-match" in c or "--if-none-match" in c) for c in fo.calls
+                   if c[2] == "put-object" and c[c.index("--key") + 1] == IX]
+            check(isinstance(got, L.Fail) and "off is in place" in str(got) and "conditional write failed" in str(got)
+                  and json.loads(fo.objs[IX][0]).get("off") and ixp == [True] * L.TRIES + [False]
                   and fo.inval() == [["/map/layers/index.json"]] and "::warning::" in log,
-                  f"R3 M2: a conditional off write that fails (not a precondition) falls back and lands, then red: {got}")
+                  f"R3 M2 / R4 MED-3: a conditional off write that fails (not a precondition; retried {L.TRIES} times "
+                  f"as an unknown error) falls back to one unconditional put, lands, then red: {ixp} {got}")
+        # R4 H1: a 412, then the lost-answer check can't be read (head-object answers <html>): off still lands, red
+        class Pf(Fake):
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and ("--if-match" in cmd or "--if-none-match" in cmd):
+                    self.calls.append(cmd)
+                    return R(254, err="An error occurred (PreconditionFailed) when calling the PutObject operation: x")
+                return super().__call__(cmd, timeout)
+        fo = Pf({IX: obj(b'{"v":1}')}, bad_json=("head-object",))
+        got, log = quiet(L.off, B, D, fo)
+        check(isinstance(got, L.Fail) and "off is in place" in str(got) and json.loads(fo.objs[IX][0]).get("off")
+              and fo.inval() == [["/map/layers/index.json"]],
+              f"R4 H1: a 412 then an unreadable lost-answer check: off still writes and invalidates, then red: {got}")
+        fl = Pf({IX: obj(b'{"v":1}')}, bad_json=("head-object",))
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and "may or may not hold" in str(got) and "curl -s" in str(got)
+              and "1 archive(s)" in str(got) and not fl.inval(),
+              f"R4 MED-1: publish says index.json may or may not hold its index when the lost-answer check fails: {got}")
         fl = Fake({IX: obj(json.dumps(L.off_index()).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
         check(isinstance(got, L.Fail) and fl.puts() == [] and "switch_on=true" in str(got),
