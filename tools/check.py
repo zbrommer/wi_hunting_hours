@@ -612,9 +612,9 @@ def check_hp1_short_bottom():
     words = len(re.sub(r"<[^>]+>", " ", fine.replace("__EST_NOTE__", " ")).split())
     check(words <= 60, f"HP1: the home fine print is {words} words; keep it at most 60 (besides __EST_NOTE__)")
     check(fine.startswith("<b>Not an official Wisconsin DNR tool.</b>") and "the DNR's __YEAR__ shooting-hours charts" in fine
-          and "zone's minutes" in fine and fine.count("__EST_NOTE__") == 1
-          and 'confirm rules and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>' in fine,
-          "HP1: the fine print says not official, the DNR __YEAR__ charts + zone minutes, __EST_NOTE__, and to confirm in the DNR regulations (link)")
+          and "zone's minutes added; town search is approximate near zone lines.__EST_NOTE__" in fine and fine.count("__EST_NOTE__") == 1
+          and 'confirm rules, special opening-day hours and season dates in the official <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">DNR regulations</a>' in fine,
+          "HP1: the fine print says not official, the DNR __YEAR__ charts + zone minutes, town search approximate near zone lines, __EST_NOTE__, and to confirm rules, special opening-day hours and dates in the DNR regulations (link)")
     check("GoatCounter" not in fine and "GoatCounter" not in "".join(re.findall(r'<span class="apponly">(.*?)</span>', tp)),
           "HP1: the footer doesn't name GoatCounter (the app never mentions it; privacy.html has the detail)")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
@@ -7616,7 +7616,7 @@ def check_h8_support():
             check(m == mt, f"src/{p}: the only static mailto is the support link, subject only (H8)")
         check("'mailto:" not in pages[p] and "`mailto:" not in pages[p], f"src/{p}: no script-built mailto (H8)")
     tp, pv = pages["template.html"], pages["privacy.html"]
-    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies, visits and taps counted as totals · </span>'
+    check(f'<p class="fine flinks"><a href="privacy.html">Privacy</a> · <span class="webonly">No cookies; visits and taps counted only as totals · </span>'
           f'<span class="apponly">No analytics in the app · </span>Suggest a feature or report a problem: '
           f'<a href="{mt}">support@wishootinghours.com</a></p>' in tp
           and ".flinks a{display:inline-flex;align-items:center;min-height:44px}" in tp,
