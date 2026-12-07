@@ -10946,6 +10946,13 @@ def check_ns1_served_cancel():
                             {**ab, "FXI": str(fxc)})
                     if "failed" not in r_[1]:
                         bad.append(f"canary: {nm_} took a changed author shape: {r_[1]!r}")
+                # round 4: names-served-alert's lookup takes the REST-style github-actions[bot] login too
+                fxw = Path(td) / "bot3.json"
+                fxw.write_text(json.dumps([{"number": 21, "title": W, "body": "withdrawal marker run: 5", **bot3},
+                                           {"number": 22, "title": W, "body": "", **hum}]), encoding="utf-8")
+                r_ = sh(stub_ji + (_nsl.group(0) if _nsl else "") + "nlist\n", {**ab, "FXI": str(fxw)})
+                if r_[0] != 0 or r_[1].split("\n")[:3] != ["2 1", "21 5", ""]:
+                    bad.append(f"names-served-alert lookup with github-actions[bot] -> 2 1 / 21 5: {r_[1]!r}")
                 return bad
             _sb = s111_bad(_ch, _mal, _off)
             check(not _sb, f"S111: the issue lookups' jq filters count only the Actions bot's issues: {_sb}")
