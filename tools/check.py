@@ -1939,7 +1939,7 @@ check("else say(savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fr
       and "for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);" in mp_src
       and "flatMap(c=>[c.base,c.overlays,c.own,c.names])" in mp_src and r"(/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k)" in mp_src
       and "const kdb=db&&keepNames(c)?db:null;" in mp_src and "+(namesOf(c)?MAN.files[c.names].bytes:0)" in mp_src
-      and "if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf]" in mp_src,
+      and "if(!nk&&nf&&DB)try{await getFile(DB,nf,MAN.files[nf]" in mp_src,
       "map page: offline status from saved counties (QC1); names file saved with its county, removed with it, counted in its size (QC2)")
 if node:
     _js = re.search(r"const savedMsg=.*?\n.*?\n", mp_src).group(0) + r"""
@@ -15795,13 +15795,13 @@ def check_ly4():
           and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
           and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
           and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);let kept=false;\n  try{\n" in _save.group(0)
-          and "setSaved(s);kept=true;say(" in _save.group(0)
-          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){console.warn('Save failed:',e);if(kept)return true;say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
+          and "setSaved(s);if(!savedSet().has(c.fips))nk=new Error('notlisted')}" in _save.group(0) and "  kept=true;say(" in _save.group(0)
+          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){if(kept){console.warn('Save finished with an error:',e);try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}\n    console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
           and "if(c&&SAVING){say('A save is already running.');return}\n  if(c){SAVING=true;countEv('map-save','Map county saved');" in mp_src
           and ".catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});" in mp_src
-          and "try{await openPacks(c,pct,SAVE_STALL)}" in _save.group(0) and "n=>pct(packs+n),undefined,SAVE_STALL)" in _save.group(0)
+          and "try{await openPacks(c,pct,SAVE_STALL,kp)}" in _save.group(0) and "n=>pct(packs+n),undefined,SAVE_STALL)" in _save.group(0)
           and "onp,LYR+p.file,SAVE_STALL);" in mp_src and "const SAVE_STALL=30e3;" in mp_src
-          and "},undefined,stall);" in mp_src and "async function openPacks(c,onp,stall){" in mp_src,
+          and "},undefined,stall,keep);" in mp_src and "async function openPacks(c,onp,stall,keep){" in mp_src,
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
           "layers/ keys; Remove drops the county's packs; LY4c: from the first progress line every end (an unexpected error "
           "too, said) runs demLate in a finally, and one Save runs at a time (a bug fix: a second tap raced the first)")
@@ -15829,7 +15829,10 @@ EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
 const FETCH=[],FILES={};let IXR=()=>{throw new Error('net')};
 const resp=(status,body)=>({status,ok:status>=200&&status<300,body:null,text:async()=>body,arrayBuffer:async()=>typeof body==='string'?new TextEncoder().encode(body).buffer:new Uint8Array(body).buffer});
-globalThis.fetch=async(u,o)=>{FETCH.push(u);if(u.endsWith('/index.json'))return IXR();if(FILES[u])return FILES[u]();throw new TypeError('net')};
+// Like a browser's, the fake fetch honours its signal: an abort rejects it with the signal's reason (SV2).
+globalThis.fetch=async(u,o)=>{FETCH.push(u);const sg=o&&o.signal;if(sg&&sg.aborted)throw sg.reason;
+  const go=(async()=>{if(u.endsWith('/index.json'))return IXR();if(FILES[u])return FILES[u]();throw new TypeError('net')})();
+  return sg?Promise.race([go,new Promise((_,no)=>sg.addEventListener('abort',()=>no(sg.reason)))]):go};
 const PMT=[];let RDATA=async()=>undefined,PACK=()=>undefined;
 const pmtiles={PMTiles:class{constructor(src){this.src=src;PMT.push(src)}async getZxy(z,x,y,sig){return typeof this.src==='string'?RDATA(z,x,y,sig):PACK(this.src,z,x,y)}},
   FileSource:class{constructor(f){this.name=f.name}}};
@@ -15984,8 +15987,10 @@ await saveCounty({fips:'999',name:'Test'},false);SVD=SV0;RDATA=R0;
 t('LY4c: an unexpected error in Save is said (never a stuck Downloading), the waiting fallback after it',WARN.some(w=>w.startsWith('Save failed: TypeError'))&&!DEMLATE&&MSTAT.textContent==='Couldn’t save the Test County map. Try again. '+DEMNOTE&&WARN.some(w=>w.startsWith('Save failed:')));
 pickS('topo');say('');
 // LY4c round 3: an error after the county is saved (retile / drawSave) only logs: the saved line stays, Save returns true.
-retile=()=>{throw new Error('rt')};WARN.length=0;const okR=await saveCounty({fips:'998',name:'Kept'},false);retile=()=>{};
-t('LY4c: an error after the save keeps the saved line',okR===true&&MSTAT.textContent==='Kept County map saved on this device (0.0 MB).'&&SVD.has('998')&&WARN.some(w=>w.startsWith('Save failed: Error: rt')));
+retile=()=>{throw new Error('rt')};WARN.length=0;EL.saved.innerHTML='stale';const okR=await saveCounty({fips:'998',name:'Kept'},false);retile=()=>{};
+t('LY4c: an error after the save keeps the saved line',okR===true&&MSTAT.textContent==='Kept County map saved on this device (0.0 MB).'&&SVD.has('998')
+  &&WARN.some(w=>w.startsWith('Save finished with an error: Error: rt'))&&!WARN.some(w=>w.startsWith('Save failed')));
+t('SV2: retile throwing after the save still redraws the saved list',EL.saved.innerHTML!=='stale');
 SVD.delete('998');say('');
 // The stall watchdog (SAVE_STALL, 60 ms here): no answer, or a body that stops, ends the download; steady chunks don't.
 const hung={read:()=>new Promise(()=>{}),cancel:async()=>{HC++}};let HC=0;
@@ -16121,6 +16126,140 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 
 timed(check_ly4)
+
+
+# SV1 (Dec 7): Save says "saved on this device" only when the device kept every county file. Node runs the real getFile,
+# openPacks, savedSet / setSaved, keepWhy, dropUnkept and saveCounty against a fake IndexedDB (failing put, a read-back
+# that doesn't match), a failing localStorage and a fake fetch; then one mutant per rule must fail those tests. SV2 parts
+# folded in: the stall abort carries its reason (fetch honours the signal) and an error after "saved" redraws the list.
+def check_sv1():
+    _sv = mp_src
+    def _grab(src):
+        a = src.index("// stall (LY4c, Save only: SAVE_STALL)")
+        b = src.index("let MAN=null,DB=null,RANGE=false,GEN=0;")
+        c = src.index("const filesOf=c=>")
+        d = src.index("// QC2: a county's names file stays")
+        e = src.index("async function openPacks(c,onp,stall,keep){")
+        f = src.index("// One tile for MapLibre", e)
+        g = src.index("const SAVE_STALL=30e3;let SAVING=false;")
+        h = src.index("async function removeCounty(c)")
+        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*"))
+        return pick + "\n" + src[a:b] + "\n" + src[c:d] + "\n" + src[e:f] + "\n" + src[g:h] + "\n"
+    check("const kp={stop:!auto};\n  try{await openPacks(c,pct,SAVE_STALL,kp)}" in _sv and _sv.count("openPacks(") == 3
+          and "if(sv.has(c.fips))try{await openPacks(c)}catch(e){}" in _sv,
+          "SV1: only Save's openPacks passes keep (the start-up openPacks stays best-effort)")
+    if not node:
+        return
+    sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
+    pre = r"""globalThis.window=globalThis;const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const LS=new Map();let LSFAIL=false;globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>{if(LSFAIL)throw Object.assign(new Error('ls'),{name:'QuotaExceededError'});LS.set(k,String(v))},removeItem:k=>LS.delete(k)};
+let EST=async()=>({quota:1e12,usage:0});
+Object.defineProperty(globalThis,'navigator',{value:{onLine:true,storage:{estimate:()=>EST(),persist:async()=>true}},configurable:true,writable:true});
+const SHA='""" + sha + r"""',DATA='https://wishootinghours.com/map/data/';
+let MAN={files:{'b1.pmtiles':{bytes:4,sha256:SHA},'o1.pmtiles':{bytes:4,sha256:SHA}},counties:[{fips:'053',name:'Jackson',base:'b1.pmtiles',overlays:'o1.pmtiles'}]};
+const C=MAN.counties[0];let DB='db';const STORE=new Map();let PUTFAIL=null,ONFAIL=null,GETMOD=null,PUTDROP=null;
+const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.get(k)}),
+  put:v=>{const e=PUTFAIL&&PUTFAIL(v.file);if(e){if(ONFAIL)ONFAIL();throw e}if(!(PUTDROP&&PUTDROP(v.file)))STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
+  getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
+const FETCH=[],FILES={};
+const resp=b=>({status:200,ok:true,body:null,arrayBuffer:async()=>new Uint8Array(b).buffer});
+FILES[DATA+'b1.pmtiles']=()=>resp([1,2,3,4]);FILES[DATA+'o1.pmtiles']=()=>resp([1,2,3,4]);
+// Like a browser's, the fake fetch honours its signal: an abort rejects it with the signal's reason (SV2).
+globalThis.fetch=async(u,o)=>{FETCH.push(u);const sg=o&&o.signal;if(sg&&sg.aborted)throw sg.reason;
+  const go=(async()=>{if(FILES[u])return FILES[u]();throw new TypeError('net')})();
+  return sg?Promise.race([go,new Promise((_,no)=>sg.addEventListener('abort',()=>no(sg.reason)))]):go};
+const pmtiles={PMTiles:class{constructor(s){this.s=s}},FileSource:class{constructor(f){this.name=f.name}}};
+const PACKS=new Map(),SAY=[],WARN=[];const say=x=>SAY.push(x),last=()=>SAY[SAY.length-1];console.warn=(...a)=>WARN.push(a.map(String).join(' '));
+let RT=0,DS=0,RTFAIL=false;const retile=()=>{RT++;if(RTFAIL)throw new Error('rt')},drawSave=()=>{DS++};
+const demNeed=()=>null,demLate=()=>{},demWhy=()=>'',demSave=async()=>{};
+const reset=()=>{STORE.clear();PACKS.clear();LS.clear();FETCH.length=0;SAY.length=0;WARN.length=0;PUTFAIL=ONFAIL=GETMOD=PUTDROP=null;LSFAIL=false;DB='db';RT=DS=0;RTFAIL=false;
+  EST=async()=>({quota:1e12,usage:0})};
+const QUOTA=()=>Object.assign(new Error('q'),{name:'QuotaExceededError'});
+const low=()=>{EST=async()=>({quota:1e12,usage:1e12-12e6})};
+const both=()=>STORE.has('b1.pmtiles')||STORE.has('o1.pmtiles');
+"""
+    js = r"""
+(async()=>{
+reset();let ok=await saveCounty(C,false);
+t('a good Save: saved, both files kept, recorded',ok===true&&last()==='Jackson County map saved on this device (0.0 MB).'&&STORE.has('b1.pmtiles')&&STORE.has('o1.pmtiles')
+  &&LS.get('wiMapSaved')==='["053"]'&&PACKS.size===2);
+// Rule 1: the write isn't swallowed; rule 3: the cause is named (room, with MB free from the estimate).
+reset();PUTFAIL=f=>f==='o1.pmtiles'&&QUOTA();ONFAIL=low;ok=await saveCounty(C,false);
+t('quota on a file: not saved, room named with MB free ('+last()+')',ok===false&&last()==='Couldn’t save the Jackson County map: there isn’t enough room on this device (12.0 MB free).'
+  &&!LS.has('wiMapSaved')&&WARN.some(w=>w.startsWith('Save: not kept on this device: QuotaExceededError')));
+// Rule 5: partial files are removed, and this open stops reading them.
+t('quota on a file: the file already written is removed, none read from memory',!both()&&PACKS.size===0);
+reset();PUTFAIL=f=>f==='o1.pmtiles'&&QUOTA();let n=0;EST=async()=>{if(n++)throw new Error('est');return {quota:1e12,usage:0}};
+await saveCounty(C,false);t('quota, no estimate at the failure: room named without a number ('+last()+')',last()==='Couldn’t save the Jackson County map: there isn’t enough room on this device.');
+// Rule 4: a hunter's Save stops at the first file the device didn't keep.
+reset();PUTFAIL=f=>f==='b1.pmtiles'&&QUOTA();await saveCounty(C,false);
+t('quota on the first file: the second isn’t downloaded',FETCH.length===1&&!both()&&!LS.has('wiMapSaved'));
+// Rule 2: the record is read back (version, then size).
+for(const [k,m] of [['version',{version:'x',blob:new Blob([new Uint8Array(4)])}],['size',{version:SHA,blob:new Blob([new Uint8Array(3)])}],['missing',null]]){
+  reset();if(m)GETMOD=f=>f==='o1.pmtiles'&&STORE.has(f)?m:null;else PUTDROP=f=>f==='o1.pmtiles';
+  ok=await saveCounty(C,false);
+  t('read-back '+k+' wrong: not saved, the browser named ('+last()+')',ok===false&&last()==='Couldn’t save the Jackson County map: this browser won’t keep it offline.'&&!LS.has('wiMapSaved')&&!both())}
+// Rule 6: the saved list must read back with the county.
+reset();LSFAIL=true;ok=await saveCounty(C,false);
+t('localStorage write fails: not saved, the browser named, files removed ('+last()+')',ok===false&&last()==='Couldn’t save the Jackson County map: this browser won’t keep it offline.'&&!both()&&PACKS.size===0);
+// No IndexedDB: nothing downloaded.
+reset();DB=null;ok=await saveCounty(C,false);
+t('no IndexedDB: nothing downloaded, the browser named',ok===false&&FETCH.length===0&&last()==='Couldn’t save the Jackson County map: this browser won’t keep it offline.');
+// Rule 7: a county already saved (only its Topo asked) keeps its record and its files when a refetch isn't kept.
+reset();LS.set('wiMapSaved','["053"]');STORE.set('b1.pmtiles',{file:'b1.pmtiles',version:SHA,blob:new Blob([new Uint8Array(4)])});PUTFAIL=f=>f==='o1.pmtiles'&&QUOTA();
+await saveCounty(C,false);t('saved county: its record and files stay',LS.get('wiMapSaved')==='["053"]'&&STORE.has('b1.pmtiles')&&last().startsWith('Couldn’t save the Jackson County map: there isn’t enough room'));
+// Rule 8: the whole-file fallback (auto) downloads everything, shows it this open, says it isn't saved and why.
+reset();PUTFAIL=f=>f==='b1.pmtiles'&&QUOTA();ONFAIL=low;ok=await saveCounty(C,true);
+t('auto: shown for this open, not saved, room named ('+last()+')',ok===true&&PACKS.size===2&&FETCH.length===2&&!both()&&!LS.has('wiMapSaved')&&RT===1
+  &&last()==='Showing the Jackson County map, but it isn’t saved for offline use: there isn’t enough room on this device (12.0 MB free).');
+reset();DB=null;ok=await saveCounty(C,true);t('auto, no IndexedDB: shown, not saved',ok===true&&PACKS.size===2&&last()==='Showing the Jackson County map, but it isn’t saved for offline use: this browser won’t keep it offline.');
+reset();ok=await saveCounty(C,true);t('auto, all kept: saved as before',ok===true&&last()==='Jackson County map saved on this device (0.0 MB).'&&LS.get('wiMapSaved')==='["053"]');
+// Rule 9: other callers stay best-effort (the start-up openPacks, a names file): a failed write neither throws nor stops.
+reset();PUTFAIL=()=>QUOTA();let thr=null;try{await openPacks(C)}catch(e){thr=e}
+t('start-up openPacks: a failed write is ignored as before',!thr&&PACKS.size===2&&FETCH.length===2);
+reset();PUTFAIL=()=>QUOTA();const b=await getFile('db','b1.pmtiles',MAN.files['b1.pmtiles'],()=>{}).catch(e=>e);t('getFile without keep: a failed write still returns the file',b instanceof Blob&&b.size===4);
+// A download failure is still the signal line.
+reset();FILES[DATA+'o1.pmtiles']=()=>{throw new TypeError('net')};ok=await saveCounty(C,false);FILES[DATA+'o1.pmtiles']=()=>resp([1,2,3,4]);
+t('network failure: the signal line',ok===false&&last()==='Couldn’t download the Jackson County map. Check your signal and try again.');
+// Rule 10 (SV2): the stall abort carries its reason, so the fetch itself rejects with it (not an AbortError).
+reset();let FE=null;FILES['https://x/hang']=()=>new Promise(()=>{});const f0=globalThis.fetch;globalThis.fetch=(u,o)=>{const p=f0(u,o);p.catch(e=>{FE=e});return p};
+const eS=await getFile(null,'hf',{bytes:4,sha256:SHA},()=>{},'https://x/hang',40).catch(e=>e);globalThis.fetch=f0;await new Promise(f=>setTimeout(f,0));
+t('stall: the download ends with the stall error, the fetch rejected with it too',eS&&eS.message==='hf stall'&&FE&&FE.message==='hf stall');
+// Rule 11 (SV2): an error after the county is saved is logged as such and the saved list is still redrawn.
+reset();RTFAIL=true;ok=await saveCounty(C,false);
+t('retile throws after saved: saved line kept, labelled log, list redrawn',ok===true&&last()==='Jackson County map saved on this device (0.0 MB).'&&DS===1
+  &&WARN.some(w=>w.startsWith('Save finished with an error: Error: rt'))&&!WARN.some(w=>w.startsWith('Save failed')));
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    muts = {
+        "write swallowed": ("await tx(db,'readwrite',s=>s.put(rec));const back", "await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});const back"),
+        "no read-back": ("if(!back||back.version!==info.sha256||!back.blob||back.blob.size!==info.bytes)throw new Error('readback')", ""),
+        "cause not named": ("if(!(e&&/quota/i.test(e.name||'')))", "if(true)"),
+        "no MB free": ("+(f>=0?` (${MB(f)} free)`:'')", ""),
+        "no stop": ("if(keep&&keep.err&&keep.stop)throw keep.err", ""),
+        "no cleanup": ("async function dropUnkept(c,auto){if(savedSet().has(c.fips))return;", "async function dropUnkept(c,auto){return;"),
+        "cleanup of a saved county": ("async function dropUnkept(c,auto){if(savedSet().has(c.fips))return;", "async function dropUnkept(c,auto){"),
+        "saved list not read back": ("setSaved(s);if(!savedSet().has(c.fips))nk=new Error('notlisted')}", "setSaved(s)}"),
+        "no-IndexedDB download": ("if(keep&&keep.stop&&!DB)throw keep.err=new Error('nodb');", ""),
+        "auto stops early": ("const kp={stop:!auto};", "const kp={stop:true};"),
+        "auto fails": ("return auto}", "return false}"),
+        "best-effort write throws": ("if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}", "if(db)await tx(db,'readwrite',s=>s.put(rec));return blob}"),
+        "abort without reason": ("ac.abort(new Error(name+' stall'))", "ac.abort()"),
+        "no redraw after kept": ("try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}", "return true}"),
+        "old log label": ("console.warn('Save finished with an error:',e)", "console.warn('Save failed:',e)"),
+    }
+    srcs = [("real", _sv)]
+    for k, (a, b) in muts.items():
+        check(_sv.count(a) == 1, f"SV1: mutant '{k}' no longer applies (update it)")
+        srcs.append((k, _sv.replace(a, b, 1)))
+    res = node_many(node, [pre + _grab(s_) + js for _, s_ in srcs])
+    for (k, _), (rc, so, se) in zip(srcs, res):
+        if k == "real":
+            check(rc == 0 and so == "[]", f"SV1: Save keep tests failed: {so[:700]} {se[:300]}")
+        else:
+            check(rc == 0 and so.startswith("[") and so != "[]", f"SV1: mutant '{k}' passed the Save keep tests: {so[:200]} {se[:200]}")
+
+
+timed(check_sv1)
 
 
 # PL4a (QA Dec 7, Eau Claire DNR office at 44.7953,-91.5234): a DNR polygon 30-45 m off the tax parcels put "DNR lists this
