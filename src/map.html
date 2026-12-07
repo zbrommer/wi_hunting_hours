@@ -140,6 +140,9 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
 .layers button[aria-pressed=true]{border-color:var(--ink)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
+/* LY4 (flag ?styles=1): the Map / Topo choice at the top of the Layers sheet; hidden unless the flag is on and the DEM is usable. */
+.stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
+.seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote{margin:0 0 12px}
 .fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
 .panel h3{margin:12px 0 4px;font:700 17px/1.2 var(--cond)}.panel .lc{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--line)}
@@ -172,7 +175,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <button type="button" class="fab round" id="menubtn" aria-label="Save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 </div>
 <div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
-<div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · <a href="../privacy.html">Privacy</a></p></div>
+<div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span> · <a href="../privacy.html">Privacy</a></p></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
   <div class="shead"><button type="button" class="fab" id="spotmore" aria-expanded="false" aria-controls="panel">More about this spot ▴</button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
@@ -181,6 +184,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <section class="sheet dlg" id="laysheet" role="dialog" aria-modal="true" aria-labelledby="layh" hidden>
   <div class="shead"><h2 id="layh" tabindex="-1">Layers and legend</h2><button type="button" class="fab round x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
+    <div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden><span id="stylelbl">Map style</span><span class="seg"><button type="button" class="btn" data-style="map" aria-pressed="true">Map</button><button type="button" class="btn" data-style="topo" aria-pressed="false">Topo</button></span></div>
+    <p class="fine" id="stylenote" hidden></p>
     <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
     <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
   </div>
@@ -240,10 +245,10 @@ async function manifest(db){
     m.fresh=true;return m}
   catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(()=>null);if(have)return JSON.parse(await have.blob.text());throw e}
 }
-async function getFile(db,name,info,onp){
+async function getFile(db,name,info,onp,url){
   const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
   if(have&&have.version===info.sha256)return have.blob;
-  const r=await fetch(DATA+name,{cache:'no-store'});if(!r.ok)throw new Error(name+' '+r.status);
+  const r=await fetch(url||DATA+name,{cache:'no-store'});if(!r.ok)throw new Error(name+' '+r.status);
   const parts=[];let got=0;
   if(r.body&&r.body.getReader){const rd=r.body.getReader();for(;;){const {done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;onp(got)}}
   else parts.push(await r.arrayBuffer());
@@ -292,7 +297,8 @@ const lowOf=m=>{const l=m&&m.low;return l&&typeof l==='object'&&Number.isInteger
 const tileUrl=k=>`wi://${k}/{z}/{x}/{y}?g=${GEN}`;
 const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;return [lon(x),lat(y+1),lon(x+1),lat(y)]};
 const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
-async function wiTile(p,ac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
+async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac);
+  const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
   const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   if(sb)try{const r=await PACKS.get(sb.base).getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e}
@@ -339,7 +345,9 @@ function retile(){GEN++;if(map)for(const k of ['base','ov','own']){const s=map.g
 const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // Save a county for offline use: its files whole into IndexedDB. Checks the free space first (warns under 100 MB left)
 // and asks the browser to keep the site's storage (persist). auto = the whole-file fallback (no range requests).
-async function saveCounty(c,auto){const tot=sizeOf(c);
+// LY4 (flag ?styles=1 only): a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
+// the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave).
+async function saveCounty(c,auto){const dp=auto?null:demNeed(c),tot=sizeOf(c)+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
@@ -351,21 +359,25 @@ async function saveCounty(c,auto){const tot=sizeOf(c);
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=tot-(nf?MAN.files[nf].bytes:0);
   if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
-  const s=savedSet();s.add(c.fips);setSaved(s);say(`${c.name} County map saved on this device (${MB(tot)}).`);retile();drawSave();return true}
+  let dok=true;if(dp)try{await demSave(c,dp,n=>pct(sizeOf(c)+n))}catch(e){dok=false;console.warn('Topo pack not saved',e)}
+  const s=savedSet();s.add(c.fips);setSaved(s);say(dok?`${c.name} County map saved on this device (${MB(tot)}).`:
+    `${c.name} County map saved on this device, but its Topo didn’t download. Check your signal and press Save again.`);retile();drawSave();return true}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
+  await demDrop(c.fips);
   say(`${c.name} County map removed from this device.`);retile();drawSave()}
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
-function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet();
-  b.hidden=!c||sv.has(c.fips);if(c&&!b.hidden){b.dataset.f=c.fips;b.textContent=RANGE?`Save ${c.name} County offline (${MB(sizeOf(c))})`:`Download ${c.name} County to see its land (${MB(sizeOf(c))})`}
+function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&RANGE&&sv.has(c.fips)?demNeed(c):null;
+  b.hidden=!c||sv.has(c.fips)&&!dm;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0);
+    b.textContent=dm?`Save Topo for ${c.name} County offline (${MB(dm.size)})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
   const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
   // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
   if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secKm(SECN,ce.lat)} km square)`;
-  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x))}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x))}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
       return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secKm(q.n,la)} km square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
@@ -388,12 +400,16 @@ $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a'},
+  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
+  hsShadow:'#5c5346',hsHigh:'#ffffff',hsAccent:'#8c8577'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466'}};
+  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
+  hsShadow:'#000000',hsHigh:'#2a0500',hsAccent:'#140200'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
+// hs*: the Topo hillshade (LY4, flag ?styles=1): shadow / highlight / accent; at night near-black reds only, so the
+// relief stays dim and the red lines and labels keep their contrast on the night land.
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
@@ -545,7 +561,7 @@ function style(){
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:15,...(BOUNDS?{bounds:BOUNDS}:{})});
   return {version:8,glyphs:GLYPHS,
-    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),
+    sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
@@ -553,6 +569,8 @@ function style(){
       // Satellite slot (future raster layer) goes here, above the earth fill.
       {id:'landcover',type:'fill',source:'base','source-layer':'landcover',filter:kindIs('forest','wood'),paint:{'fill-color':C.forest}},
       {id:'landuse',type:'fill',source:'base','source-layer':'landuse',filter:kindIs('forest','wood','nature_reserve','park','protected_area'),paint:{'fill-color':C.forest,'fill-opacity':.6}},
+      // Topo (LY4, flag ?styles=1 only): hillshade from our own DEM over the land fills, under water, land and lines.
+      ...demLayer(C),
       {id:'water',type:'fill',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':C.water}},
       {id:'water-edge',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'line-color':C.waterEdge,'line-width':1}},
       {id:'water-line',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':C.waterEdge,'line-width':['interpolate',['linear'],['zoom'],10,.6,15,2]}},
@@ -1372,6 +1390,88 @@ function toggleNight(){const n=!night();if(n)countEv('map-night','Map night mode
 $('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
 drawToggles();drawNight();
 
+// ---- LY4: map styles (Map / Topo), only with the flag ?styles=1 ----
+// ?styles=1 turns the choice on for this tab (sessionStorage wiStyles), ?styles=0 off. Without it none of this runs: no
+// request to /map/layers/, no dem source or hillshade layer, the choice and its credit stay hidden, Save is unchanged.
+// Topo = client hillshade from our own statewide DEM (USGS 3DEP, Terrarium WebP 512 px, docs/layers.md) listed in
+// /map/layers/index.json (same domain as the map data; no-cache, read in the background, never blocking the map). Only a
+// usable entry shows Topo (demOf: v1, not a stub, area all, the file names and hashes as layers_s3 writes them); a missing
+// (404, the kill switch what=off), stub, test-area or unreadable index means "Map" only. A fresh index is kept in
+// IndexedDB (layers/index.json) for offline opens; a 404 deletes it and every saved Topo pack.
+// Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
+// statewide file when range reads work. If every DEM tile of a Topo attempt fails and none is pending (offline outside the
+// saved counties, a host error), demFail goes back to Map once with a note; the base map draws either way, never blank.
+// Save (saveCounty) adds the county's pack (IndexedDB layers/<file>, size + sha256 checked by getFile); Remove deletes it.
+// The choice is kept on this device (localStorage wiMapStyle). Nothing here is counted or sent anywhere.
+const STYLES=(()=>{try{const q=new URLSearchParams(location.search).get('styles');if(q==='1')sessionStorage.setItem('wiStyles','1');
+  else if(q==='0')sessionStorage.removeItem('wiStyles');return sessionStorage.getItem('wiStyles')==='1'}catch(e){return false}})();
+const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/;
+let DEM=null,DEMR=null,DEMGEN=0,DEMGOOD=0,DEMBAD=0,DEMPEND=0,TOPO='map';
+const DEMP=new Map();
+if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}catch(e){}
+const topoOn=()=>STYLES&&!!DEM&&TOPO==='topo';
+// One file reference of the index entry: inside the entry's own set folder, named <...>-<sha12>.pmtiles like layers_s3.
+const demRef=(f,set,re)=>!!f&&typeof f==='object'&&typeof f.file==='string'&&re.test(f.file)&&f.file.startsWith(set+'/')&&Number.isInteger(f.size)&&f.size>0
+  &&typeof f.sha256==='string'&&HEX64.test(f.sha256)&&f.file.endsWith('-'+f.sha256.slice(0,12)+'.pmtiles');
+function demOf(ix){const d=ix&&typeof ix==='object'&&ix.v===1?ix.dem:null;
+  if(!d||typeof d!=='object'||d.stub!==false||d.area!=='all'||d.encoding!=='terrarium'||d.tile!==512||d.credit!=='Elevation: USGS 3DEP'
+    ||typeof d.set!=='string'||!/^dem-[0-9a-f]{12}$/.test(d.set)||!Number.isInteger(d.min)||!Number.isInteger(d.max)||d.min<0||d.min>d.max||d.max>14
+    ||!demRef(d,d.set,/^dem-[0-9a-f]{12}\/dem-[0-9a-f]{12}\.pmtiles$/))return null;
+  const packs={};if(d.packs&&typeof d.packs==='object')for(const [k,v] of Object.entries(d.packs))
+    if(/^\d{3}$/.test(k)&&demRef(v,d.set,/^dem-[0-9a-f]{12}\/pack-\d{3}-[0-9a-f]{12}\.pmtiles$/)&&v.file.includes('/pack-'+k+'-'))packs[k]={file:v.file,size:v.size,sha256:v.sha256};
+  return {set:d.set,file:d.file,size:d.size,sha256:d.sha256,min:d.min,max:d.max,packs}}
+const demOpen=(p,blob)=>new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],p.file.split('/').pop())));
+async function demSetup(sv){if(!STYLES)return;
+  try{let ix=null,sure=false,gone=false;
+    try{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),8000);
+      const r=await fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal}).finally(()=>clearTimeout(to));
+      if(r.status===404||r.status===403){sure=gone=true;if(DB)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(()=>{})}
+      else if(r.ok){const text=await r.text();sure=true;try{ix=JSON.parse(text)}catch(e){ix=null}
+        if(ix&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{})}}
+    catch(e){}
+    // Offline or a server error: the copy from the last good read.
+    if(!sure){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);if(have)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}}
+    DEM=demOf(ix);DEMR=null;DEMP.clear();
+    if(DEM&&DB)for(const f of sv){const p=DEM.packs[f];if(!p)continue;const have=await tx(DB,'readonly',s=>s.get('layers/'+p.file)).catch(()=>null);
+      if(have&&have.version===p.sha256)DEMP.set(f,demOpen(p,have.blob))}
+    // Saved packs the index no longer lists, or of counties no longer saved (only with a definite answer: a 404 or a v1 index).
+    if(DB&&(gone||ix&&typeof ix==='object'&&ix.v===1)){const keep=new Set([...DEMP.keys()].map(f=>'layers/'+DEM.packs[f].file));
+      for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)&&k!==LIXK&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(()=>{})}}
+  catch(e){console.warn('Topo: the layers index could not be used',e);DEM=null;DEMP.clear()}}
+// After the map exists (start): show the choice, the Save size, and Topo if it was picked before.
+function demShow(){if(!STYLES)return;drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}
+const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
+  minzoom:RANGE?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
+const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
+  'hillshade-accent-color':C.hsAccent,'hillshade-exaggeration':night()?.3:.45}}]:[];
+async function demTile(z,x,y,sig){if(!DEM||!MAN)throw new Error('dem-miss');
+  if(z>=8){const bb=tileBox(z,x,y);for(const [f,pm] of DEMP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
+    try{const r=await pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){if(sig&&sig.aborted)throw e}}}
+  if(RANGE){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);const r=await DEMR.getZxy(z,x,y,sig);if(r&&r.data)return r.data}
+  throw new Error('dem-miss')}
+// Counts this attempt's tiles (DEMGEN in the URL; an older attempt's answers don't count). Aborted reads (the map moved)
+// count neither way. All settled, none good, at least one failed: back to Map (once per attempt).
+async function demFetch(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)$/.exec(p.url),g=m?+m[4]:-1,sig=ac&&ac.signal,mine=()=>g===DEMGEN;
+  if(mine())DEMPEND++;
+  try{if(!m)throw new Error('dem-url');const d=await demTile(+m[1],+m[2],+m[3],sig);if(mine())DEMGOOD++;return {data:new Uint8Array(d)}}
+  catch(e){if(mine()&&!(sig&&sig.aborted))DEMBAD++;throw e}
+  finally{if(mine()){DEMPEND--;if(!DEMPEND&&DEMBAD&&!DEMGOOD)demFail()}}}
+const DEM_NOTE='Topo couldn’t load here, so the map is showing Map. Try Topo again when you have a signal.';
+function demFail(){if(!topoOn())return;TOPO='map';DEMGEN++;DEMPEND=0;$('stylenote').textContent=DEM_NOTE;$('stylenote').hidden=false;say(DEM_NOTE);
+  drawStyles();if(map)map.setStyle(style())}
+// Save: the county's pack when Topo is available and it isn't saved yet; its size for the saved list.
+const demNeed=c=>STYLES&&DEM&&c&&DEM.packs[c.fips]&&!DEMP.has(c.fips)?DEM.packs[c.fips]:null;
+const demHave=c=>DEM&&DEMP.has(c.fips)&&DEM.packs[c.fips]?DEM.packs[c.fips].size:0;
+async function demSave(c,p,onp){const blob=await getFile(DB,'layers/'+p.file,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file);DEMP.set(c.fips,demOpen(p,blob))}
+async function demDrop(f){const p=DEM&&DEM.packs[f];DEMP.delete(f);if(DB&&p)await tx(DB,'readwrite',s=>s.delete('layers/'+p.file)).catch(()=>{})}
+function drawStyles(){$('stylepick').hidden=!(STYLES&&DEM);$('demcr').hidden=!topoOn();if(!DEM)$('stylenote').hidden=true;
+  for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
+// A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
+$('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!DEM)return;const t=b.dataset.style==='topo'?'topo':'map';
+  if(t===TOPO)return;TOPO=t;try{localStorage.setItem('wiMapStyle',t)}catch(e){}
+  if(t==='topo'){DEMGEN++;DEMGOOD=DEMBAD=DEMPEND=0;DEMR=null}
+  $('stylenote').hidden=true;drawStyles();if(map)map.setStyle(style())});
+
 // ---- LM1: full-screen layout (UI/UX spec 2026-12-06) ----
 // The tap sheet #spot is shown while #panel has content (every writer of #panel sets its innerHTML; a MutationObserver
 // watches it) and closed by ×, Esc or emptying it. While it is open the map gets padding under (phones) or beside
@@ -1461,7 +1561,8 @@ async function start(){
   // Drop saved files the manifest no longer lists, and map files of counties that aren't saved.
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
-  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
+  // LY4: with ?styles=1, saved Topo packs (layers/…) are kept here and swept by demSetup against the layers index.
+  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!(STYLES&&/^layers\//.test(k))&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
   // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
@@ -1473,6 +1574,8 @@ async function start(){
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
   $('asofd').textContent=asofLine(have);$('covm').textContent=$('cov').textContent+'.';
   drawPicker(have);
+  // LY4: the layers index is read in the background (flag ?styles=1 only); the map never waits for it.
+  const demReady=demSetup(sv);
   for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
   RANGE=await probeRange();
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
@@ -1509,6 +1612,7 @@ async function start(){
   fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
   drawSave();secRefreshAll().catch(()=>{});
+  demReady.then(demShow);
   $('iosnote').hidden=!(/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone);
   countEv('map-open','Map opened');
 }
