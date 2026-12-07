@@ -102,13 +102,24 @@ jobs:
               *) why="$left: builds (its S3 publish deletes them)" ;;
             esac
           fi
-          # (2) A failed map is retried by the next push.
+          # (2) A failed map is retried by the next push. NS1b: so is a names withdrawal while names are live (only a
+          # map build stages and switches names again; else they return only at the weekly run).
           if [ -z "$why" ]; then
             # The plain open-issue list, no search query: the search index can lag behind a just-opened issue.
+            # One line: "<open build-failing issues> <open names-withdrawn issues>".
             if ! open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 \
-                          --json title --jq 'map(select(.title == "Map data build failing")) | length'); then
-              why="couldn't read the map alert issue: builds"
-            elif [ "$open" != "0" ]; then why="the last map build failed (issue open): retry"; fi
+                          --json title --jq '"\(map(select(.title == "Map data build failing")) | length) \(map(select(.title == "Map data: names withdrawn")) | length)"'); then
+              why="couldn't read the map alert issues: builds"
+            else
+              read -r nbuild nwd _ <<< "$open" || true
+              live=$(printf '%s' "$NAMES_LIVE" | tr '[:upper:]' '[:lower:]')   # as map-data.yml reads it (GitHub's == ignores case)
+              case "$nbuild:$nwd" in
+                *[!0-9:]*|:*|*:) why="the map alert issues are unreadable: builds" ;;
+                0:0) ;;
+                0:*) [ "$live" != "true" ] || why="names were withdrawn (issue open) and NAMES_LIVE is true: build, so names come back" ;;
+                *) why="the last map build failed (issue open): retry" ;;
+              esac
+            fi
           fi
           # (3) A map input changed since the last fresh map build: the newest run whose assemble and map-s3 jobs and
           # map-alert's "map data ok" step all succeeded (a restored / names-withheld / no-proof run or a drill isn't
@@ -589,6 +600,10 @@ jobs:
       NCARRY: ${{ needs.map.outputs.names_carry }}
       NAPION: ${{ needs.map.outputs.names_api_on }}
       NAPIOFFCTL: ${{ needs.map.outputs.names_api_off_control }}
+      NAPIGATE: ${{ needs.map.outputs.names_api_gate }}
+      NREPOINT: ${{ needs.map.outputs.names_repoint }}
+      NREPOINTW: ${{ needs.map.outputs.names_repoint_word }}
+      NREPOINTON: ${{ needs.map.outputs.names_repoint_on }}
       NDROP: ${{ needs.map.outputs.names_drop }}
       NAMESLIVE: ${{ vars.NAMES_LIVE }}
       NSERVED: ${{ needs.names-served.outputs.served }}
@@ -626,6 +641,7 @@ jobs:
             failure) names="$names Names API stage failed: this run's owner names didn't reach the names bucket, so the names API still serves the previous run (it stops answering 8 days after that build). Re-run all jobs." ;;
             not-run) names="$names Names API stage didn't run (the map data publish didn't succeed): the names API still serves the previous run." ;;
             misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
+            refused) names="$names Names API stage refused (NS1b): names control.json already named a newer run's names or a names-off when this run tried to stage, so this run's owner names weren't staged or switched; whatever control names stays as it is. Expected when two runs overlap or names were just switched off; otherwise check control.json in the names bucket and re-run the latest run." ;;
           esac
           if [ -n "$NMISS" ] && [ "$NMISS" != "0" ]; then names="$names Names API: $NMISS county(ies) in NAMES_COUNTIES got no names API shards this run (shards failed a check, the county was restored from its last good copy, or nothing could be staged), so the names API answers nothing there until a later run. Their parcels read Private (there are no names files any more); see the map / assemble log."; fi
           # S92e: a NAMES_COUNTIES county whose raw roll names no parcel at all is a broken names build: the build issue
@@ -678,7 +694,14 @@ jobs:
           esac
           if [ "$NPOINT" = "failure" ]; then names="$names Names API pointer failed: the map manifest's names_api switch wasn't updated to this run (it still names the run it named before, or none; maps keep asking that run, or show no names); see the assemble log (step Point the map at this run's names API)."; fi
           if [ -n "$NAPIOFF" ] && [ "$NAPIOFF" != "0" ]; then names="$names Names API: $NAPIOFF county(ies) marked for the names API weren't staged, so the pointer removed their marker and their parcels read Private (the other counties keep their names). See the map / assemble log for why those counties got no names API shards; the next run that stages them brings their names back."; fi
-          if [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
+          # NS1c: after a withdrawal the assemble pointer sees control off (the flip comes later) and keeps the switch off
+          # (NAPIGATE off); names-publish then sets it after its flip. Open until the switch is back on (or a later run
+          # owns the manifest: left).
+          restored=""
+          if [ "$NAPIGATE" = "off" ] && { [ "$NSWITCH" = "flip-success" ] || [ "$NSWITCH" = "flip-cleanup" ]; }; then
+            if [ "$NREPOINT" = "success" ] && { [ "$NREPOINTON" = "1" ] || [ "$NREPOINTW" = "left" ]; }; then restored=1
+            else names="$names Names API switch not restored after the flip (NS1c): this run switched names control to its own names, but the map manifest's names_api switch wasn't turned back on afterwards (pointer after the flip: ${NREPOINT:-not run}${NREPOINTW:+, $NREPOINTW}), so maps show no owner names until a later build. See the names-publish log (step Point the map at this run's names API after the flip); re-run all jobs."; fi
+          elif [ "$NAPIOFFCTL" = "1" ]; then names="$names Names API switch turned off: names control.json was off or missing when the pointer ran, so maps show no owner names and delete their saved owner-name areas. Expected after a names-off; otherwise check control.json in the names bucket."; fi
           # PR 85 review, fail closed: the names API never keeps serving an older removal list's names.
           case "$NSERVED" in
             withdrawn) names="$names NAMES API WITHDRAWN (fail closed): the names API couldn't be shown to serve this run's removal list (the names stage or switch failed, no proof of the live manifest, a marker from an older removal list, or ${NSERVEDN:-0} county(ies) not served from the run that marked them), so it was switched off and every parcel reads Private. Re-run all jobs; a good run stages and switches names again." ;;
@@ -692,7 +715,7 @@ jobs:
           if [ -n "$NUNMARK" ] && [ "$NUNMARK" != "0" ]; then names="$names Names API stage failed, fail closed: the pointer removed $NUNMARK county marker(s) and the switch from the live map manifest, so those parcels read Private."; fi
           if [ "$NFAILCLOSED" = "1" ]; then names="$names Names API plan couldn't be written: this run's map data was published without names API markers (every parcel reads Private) and the names API is withdrawn."; fi
           if [ "$NDROP" = "failed" ]; then names="$names Names API switch not removed: the names API client variable is unset but the live map manifest's names_api couldn't be removed (no map data this run). Maps keep asking the names API; the next run with map data drops it."; fi
-          if [ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps show no owner names until it's back, and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
+          if [ "$NAPION" != "1" ] && [ -z "$restored" ] && [ "$NCARRY" = "failed" ]; then names="$names Names API switch dropped: the live map manifest couldn't be read (3 tries), so this run's map data was published without names_api (maps show no owner names until it's back, and delete their saved owner-name areas). The pointer step sets it again once this run's names are staged; if it also failed, the next run does."; fi
           if [ "$NSWITCH" = "misconfigured" ] && [ "$NSTAGE" != "misconfigured" ]; then names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty."; fi
           # IN2: the CWD station layer never blocks the map; a list that couldn't be refreshed (and no copy <= 7 days old),
           # or an unexpected error in its build, keeps this issue open.

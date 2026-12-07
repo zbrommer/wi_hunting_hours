@@ -110,7 +110,7 @@ on:
         description: ok, missing or unverified (the bucket rule that expires build/runs/), "" when not checked.
         value: ${{ jobs.assemble.outputs.lifecycle }}
       names_stage:
-        description: Names API staging (NA4) - off, unconfigured, misconfigured, not-run, failure, staged or nothing.
+        description: Names API staging (NA4) - off, unconfigured, misconfigured, not-run, failure, refused (NS1b - a newer run's names or a names-off own control), staged or nothing.
         value: ${{ jobs.assemble.outputs.names_result }}
       names_missing:
         description: Names API (NA4) - how many NAMES_COUNTIES counties got no shards this run ("" or 0 = none missing).
@@ -151,6 +151,18 @@ on:
       names_api_off_control:
         description: NA6 - "1" when the pointer turned a switch off because names control was off or missing.
         value: ${{ jobs.assemble.outputs.names_api_off_control }}
+      names_api_gate:
+        description: NS1c - "off" when the assemble pointer kept the switch off only because names control was off or missing ("" otherwise).
+        value: ${{ jobs.assemble.outputs.names_api_gate }}
+      names_repoint:
+        description: NS1c - the pointer after the flip (names-publish) - success, failure, skipped or "" (not needed).
+        value: ${{ jobs.names-publish.outputs.repoint }}
+      names_repoint_word:
+        description: NS1c - what that pointer did (on, off, unchanged, left; "" = didn't run or failed).
+        value: ${{ jobs.names-publish.outputs.repoint_word }}
+      names_repoint_on:
+        description: NS1c - "1" when that pointer left the switch on for this run ("" otherwise).
+        value: ${{ jobs.names-publish.outputs.repoint_on }}
       names_drop:
         description: NA6 - "failed" when, with NAMES_API_CLIENT unset and no map data, the live switch couldn't be removed.
         value: ${{ jobs.assemble.outputs.names_drop }}
@@ -395,6 +407,7 @@ jobs:
       names_carry: ${{ steps.s3.outputs.api_carry }}
       names_api_on: ${{ steps.pointer.outputs.api_on }}
       names_api_off_control: ${{ steps.pointer.outputs.api_off_control }}
+      names_api_gate: ${{ steps.pointer.outputs.api_gate }}
       names_drop: ${{ steps.s3.outputs.api_drop }}
       ids_gate: ${{ steps.liveids.outputs.ids_gate }}
       ids_gate_step: ${{ steps.liveids.outcome }}
@@ -612,7 +625,9 @@ jobs:
       # assume included) is reported by map-alert. First, still on the names role, read control.json (words only): the
       # pointer never turns the switch on unless control is live and serves this run or an older one (off / missing ->
       # off, a newer run -> left, unreadable -> red). A switch turned off because a county with names wasn't staged is
-      # reported by map-alert ("Names API switch turned off").
+      # reported by map-alert ("Names API switch turned off"). NS1c: after a withdrawal control is still off here (the
+      # flip comes later, in names-publish), so this pointer keeps the switch off (output api_gate=off) and names-publish
+      # sets it after its flip.
       - if: >-
           ${{ !cancelled() && steps.gate.outputs.ready == 'true' && vars.NAMES_LIVE == 'true' && vars.NAMES_API_CLIENT != ''
           && steps.s3.outcome == 'success' && steps.nstage.outputs.staged == 'true' }}
@@ -670,12 +685,14 @@ jobs:
           CREDS: ${{ steps.ncreds.outcome }}
           STAGE: ${{ steps.nstage.outcome }}
           STAGED: ${{ steps.nstage.outputs.staged }}
+          REFUSED: ${{ steps.nstage.outputs.refused }}
         run: |
           if [ "${NAMES_LIVE:-false}" != "true" ]; then r=off
           elif [ "$NGATE" = "failure" ]; then r=misconfigured
           elif [ "$NREADY" != "true" ]; then r=unconfigured
           elif [ "$GATE" != "true" ] || [ "$S3OUT" != "success" ]; then r=not-run
           elif [ "$CREDS" != "success" ] || [ "$STAGE" != "success" ]; then r=failure
+          elif [ "$REFUSED" = "true" ]; then r=refused   # NS1b: a newer run's names (or a names-off) own control
           elif [ "$STAGED" = "true" ]; then r=staged
           else r=nothing; fi
           echo "names_stage=$r" >> "$GITHUB_OUTPUT"
@@ -689,6 +706,10 @@ jobs:
   # NAMES_LIVE not true it's the kill switch (control off, every names/ object deleted). Its own short job so the
   # concurrency group only holds two publishes apart for a minute or two (never pages.yml's names-off, which must not
   # wait or be cancelled as a pending job: it relies on the If-Match and run order instead).
+  # NS1c: when the assemble pointer kept the manifest's names_api switch off only because control was off or missing
+  # (a restore after a withdrawal: the flip comes after it) and this job's flip landed, the pointer runs again here:
+  # control re-read (names role), then the map-data role, If-Match, only over this run's manifest, on only while control
+  # is live and names exactly this run. A failure is red and map-alert says so.
   names-publish:
     needs: assemble
     if: ${{ !cancelled() }}
@@ -699,9 +720,12 @@ jobs:
       cancel-in-progress: false
     outputs:
       result: ${{ steps.res.outputs.result }}
+      repoint: ${{ steps.nctl2.outcome == 'failure' && 'failure' || steps.pcreds2.outcome == 'failure' && 'failure' || steps.repoint.outcome }}
+      repoint_word: ${{ steps.repoint.outputs.pointer }}
+      repoint_on: ${{ steps.repoint.outputs.api_on }}
     permissions:
       contents: read
-      id-token: write   # OIDC token for the names publish role (no environment: here, see above)
+      id-token: write   # OIDC token for the names publish role, then (NS1c) the map-data role (no environment: here, see above)
     env:
       NAMES_ROLE: ${{ secrets.NAMES_PUBLISH_ROLE_ARN }}
       NAMES_BUCKET: ${{ secrets.NAMES_BUCKET }}
@@ -711,6 +735,12 @@ jobs:
       API_RUN: ${{ needs.assemble.outputs.names_run }}
       API_BUILT: ${{ needs.assemble.outputs.names_built }}
       API_COUNTIES: ${{ needs.assemble.outputs.names_counties }}
+      API_GATE: ${{ needs.assemble.outputs.names_api_gate }}
+      # NS1c: for the pointer after the flip (the map-data role, the live manifest, its invalidation). NAMES_API_CLIENT is
+      # checked in Python (exactly "true"), as in the assemble job.
+      SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
+      SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
+      NAMES_API_CLIENT: ${{ vars.NAMES_API_CLIENT }}
     steps:
       - name: Names API configured?
         id: gate
@@ -745,6 +775,36 @@ jobs:
         env:
           MODE: ${{ steps.mode.outputs.mode }}
         run: python3 tools/names_publish.py "--$MODE"
+      # NS1c: names came back in this run (the flip wrote control: switched=true) but the assemble pointer kept the switch
+      # off because control was off or missing then. The same pointer after the flip: control re-read here (names role,
+      # words only), then the map-data role. No continue-on-error: a failed read, role or write turns the job red (output
+      # repoint) and map-alert says the switch wasn't restored. Never on unless control serves exactly this run.
+      - if: >-
+          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.mode.outputs.mode == 'flip'
+          && steps.sw.outputs.switched == 'true' && env.API_GATE == 'off' }}
+        name: Read names control after the flip (words only)
+        id: nctl2
+        run: python3 tools/mapdata_s3.py --names-control
+      - if: >-
+          ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.mode.outputs.mode == 'flip'
+          && steps.sw.outputs.switched == 'true' && env.API_GATE == 'off' }}
+        id: pcreds2
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.MAPDATA_ROLE_ARN }}
+          aws-region: us-east-1
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+          unset-current-credentials: true   # drop the names role's keys first
+      - if: ${{ !cancelled() && steps.gate.outputs.ready == 'true' && steps.pcreds2.outcome == 'success' }}
+        name: Point the map at this run's names API after the flip (counts only)
+        id: repoint
+        env:
+          CONTROL: ${{ steps.nctl2.outputs.control }}
+          CONTROL_RUN: ${{ steps.nctl2.outputs.control_run }}
+        run: |
+          python3 tools/mapdata_s3.py --point-names-api --after-flip --names-live "${NAMES_LIVE:-false}" \
+            --names-api-client "${NAMES_API_CLIENT:-false}"
       # For pages.yml map-alert (output names_switch): misconfigured, error / off-error (checkout or credentials failed;
       # off-error = with names off, so the kill switch didn't run), skipped, flip-cleanup (control was switched to this
       # run, then re-reading it or deleting older runs failed or timed out), or <off|flip|nothing>-<outcome>.

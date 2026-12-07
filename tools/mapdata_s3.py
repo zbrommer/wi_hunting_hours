@@ -707,7 +707,7 @@ def read_names_control(bucket, run=_run):
 
 
 def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, run=_run, control=None, failed=False,
-                    list_key=""):
+                    list_key="", after_flip=False):
     """Step 2 above, after the names stage: rewrite the live manifest's switch to names_api_value() for this run's stage,
     only while that manifest is this run's (run= metadata) and with If-Match on the ETag read (a later run's or a
     kill-switch rewrite in between wins). Before turning it on, control.json as read just before (control, see
@@ -717,16 +717,24 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
     write isn't seen: the Lambda then answers off and that names-off run's publish scrubs the switch). NA7bc: a county
     with the names API marker that isn't in the staged plan loses its marker (api_off=N, loud; it reads "Private" until
     a run stages it) while the switch stays on for the others; a switch removed because control is off or missing is
-    reported (api_off_control=1). Outputs are written only after the manifest
+    reported (api_off_control=1); api_gate=off whenever control turned it off (switch there before or not), so
+    names-publish knows to set it after its flip (NS1c). Outputs are written only after the manifest
     write went through; api_on=1 when the switch is on for this run (map-alert then skips the publish's carry lines).
     failed (PR 85 review, fail closed): this run's names stage failed (or its role couldn't be assumed) while names are
     live, so the names API still serves an older run, built with an older removal list: every county's marker (and own
     file) and the switch are removed from this run's manifest, so its counties read Private (output api_failclosed=N;
     pages.yml names-served then withdraws the names API itself, see served_verdict()). No control gate: turning off needs none.
+    after_flip (NS1c, names-publish job, right after its flip landed, control re-read just before): the same pointer
+    for a run whose assemble pointer turned the switch off only because control was off or missing (a restore after a
+    withdrawal). Stricter: only for a staged plan, and on only while control is live and names exactly this run's tag
+    (control_gate() "ok" also allows an older run; after this run's flip anything else means a names-off or another
+    run since, so the switch stays off and map-alert says so).
     Returns "on", "off", "unchanged" or "left"."""
     rid = this_run()
     if failed:
         staged = False
+    if after_flip and (failed or not staged):
+        raise Fail("the pointer after the flip needs this run's staged plan")
     if staged and (not map_data.names_api_ok({"v": 1, "run": str(tag)}) or str(tag).split("-")[0] != str(rid)):
         raise Fail("the staged names API run isn't this run's")
     with tempfile.TemporaryDirectory() as tmp:
@@ -755,9 +763,13 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
                 return "left"
             if gate == "unknown":
                 raise Fail("names control couldn't be read, so the switch isn't turned on (left as it is)")
+            if gate == "ok" and after_flip and (control[1] != str(tag) or control[0] != "live"):
+                gate = "off"   # NS1c: after this run's flip only control serving exactly this run turns it on
+                print("names API switch: names control no longer serves this run's flip: the switch stays off")
             if gate == "off":
                 print("names API switch: names control is off (or missing): the switch goes off, never on")
                 val = None
+                outs["api_gate"] = "off"
                 if had:
                     outs["api_off_control"] = 1
         new.pop("names_api", None)
@@ -765,7 +777,7 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
             new["names_api"] = val
         if new == m:
             print(f"names API switch: unchanged ({'on' if val else 'off'})")
-            emit_out(**marked_outs(new, list_key), **({"api_on": 1} if val else {}))
+            emit_out(**outs, **marked_outs(new, list_key), **({"api_on": 1} if val else {}))
             return "unchanged"
         if not etag:
             raise Fail("the live manifest has no ETag; the switch can't be written conditionally")
@@ -1340,6 +1352,8 @@ def main(argv=None):
     ap.add_argument("--names-api-client", default="false")
     # NA6, assemble job after the names stage: set the manifest's names API switch (env STAGED, API_RUN, API_COUNTIES).
     ap.add_argument("--point-names-api", action="store_true")
+    # NS1c, names-publish job after a flip that landed: the pointer again, on only while control serves exactly this run.
+    ap.add_argument("--after-flip", action="store_true")
     # NA6, assemble job, names role, right before the pointer: read names control.json -> outputs control / control_run.
     ap.add_argument("--names-control", action="store_true")
     # S46, assemble job after the S3 publish (map-data role): run map_data.ids_gate() on the live manifest.
@@ -1368,13 +1382,15 @@ def main(argv=None):
             print("::error::SITE_BUCKET and SITE_DISTRIBUTION_ID must be set")
             return 1
         try:
-            point_names_api(bucket, dist_id, api_client, names_live, os.environ.get("STAGED", "") == "true",
-                            os.environ.get("API_RUN", ""), [c for c in os.environ.get("API_COUNTIES", "").split(",") if c],
-                            control=(os.environ.get("CONTROL", ""), os.environ.get("CONTROL_RUN", "")),
-                            failed=names_live and os.environ.get("STAGE_FAILED", "") == "true", list_key=list_key_env())
+            got = point_names_api(bucket, dist_id, api_client, names_live, os.environ.get("STAGED", "") == "true",
+                                  os.environ.get("API_RUN", ""), [c for c in os.environ.get("API_COUNTIES", "").split(",") if c],
+                                  control=(os.environ.get("CONTROL", ""), os.environ.get("CONTROL_RUN", "")),
+                                  failed=names_live and os.environ.get("STAGE_FAILED", "") == "true", list_key=list_key_env(),
+                                  after_flip=a.after_flip)
         except Fail as e:
             print(f"::error::names API switch: {e}")
             return 1
+        emit_out(pointer=got)   # NS1c: on / off / unchanged / left, for map-alert (after the write it reports)
         return 0
     if a.check_live_ids:
         if not bucket:
