@@ -370,7 +370,7 @@ async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);a
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
-function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&RANGE&&sv.has(c.fips)?demNeed(c):null;
+function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null;
   b.hidden=!c||sv.has(c.fips)&&!dm;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0);
     b.textContent=dm?`${DEMP.has(c.fips)?'Update':'Save'} Topo for ${c.name} County offline (${MB(dm.size)})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
   const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
@@ -1392,10 +1392,11 @@ $('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListen
 drawToggles();drawNight();
 
 // ---- LY4: map styles (Map / Topo), only with the flag ?styles=1 ----
-// ?styles=1 turns the choice on for this browser (localStorage wiStyles, so a tester's Home Screen icon and new tabs keep
-// it), ?styles=0 turns it off and removes the saved Topo files. Without the flag nothing here runs: no request to
-// /map/layers/, no dem source or hillshade layer, the choice and its credit stay hidden, Save is unchanged, and saved Topo
-// files (IndexedDB layers/…) are left alone (the start-up sweep skips them).
+// ?styles=1 turns the choice on for this browser (localStorage wiStyles, so new tabs of that browser keep it; an iPhone /
+// iPad Home Screen web app has its own storage, so Safari's flag doesn't reach it), ?styles=0 turns it off and removes the
+// saved Topo files. Without the flag nothing here runs: no request to /map/layers/, no dem source or hillshade layer, the
+// choice and its credit stay hidden, Save is unchanged, and the start-up sweep skips saved Topo files (IndexedDB layers/…);
+// Remove still deletes that county's Topo files (demDrop), flag or not.
 // Topo = client hillshade from our own statewide DEM (USGS 3DEP, Terrarium WebP 512 px, docs/layers.md) listed in
 // /map/layers/index.json (same domain as the map data; no-cache, read in the background, never blocking the map). Only a
 // usable entry shows Topo (demOf: v1, not a stub, area all, the file names and hashes as layers_s3 writes them); a stub,
@@ -1415,7 +1416,8 @@ const STYLES=(()=>{try{if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');el
   return localStorage.getItem('wiStyles')==='1'}catch(e){return false}})();
 const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/,LIX_DAYS=30,
   PACKK=/^layers\/dem-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/;
-let DEM=null,DEMFRESH=false,DEMR=null,DEMGEN=0,AGOOD=0,ABAD=0,APEND=0,AK='',VE=0,VGOOD=0,VBAD=0,VPEND=0,VK='',DEMNOTE='',TOPO='map';
+// DEMMSG: what demPurge removed, shown by demShow after start() has written its own status line (which would wipe it).
+let DEMMSG='',DEM=null,DEMFRESH=false,DEMR=null,DEMGEN=0,AGOOD=0,ABAD=0,APEND=0,AK='',VE=0,VGOOD=0,VBAD=0,VPEND=0,VK='',DEMNOTE='',TOPO='map';
 // fips -> {pm, file, size} of the saved pack drawn for that county (the index's pack, or an older set's until updated).
 let DEMP=new Map();
 if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}catch(e){}
@@ -1438,7 +1440,7 @@ const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.versi
 // Every saved Topo file off this device (?styles=0, or the kill switch seen twice); says so when packs went.
 async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();if(!DB)return;let n=0;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){if(PACKK.test(k))n++;await tx(DB,'readwrite',s=>s.delete(k))}
-  if(n)say(`${why==='off'?'Topo is off':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`)}
+  if(n)DEMMSG=`${why==='off'?'Topo is off':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 async function demSetup(sv){
   if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}catch(e){console.warn('Topo: saved files not removed:',e&&e.name)}return}
   try{let ix=null,fresh=false,gone=false;
@@ -1467,8 +1469,9 @@ async function demSetup(sv){
       for(const k of keys)if(PACKK.test(k)&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name))}
     DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open}
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map()}}
-// After the map exists (start): show the choice, the Save size, and Topo if it was picked before; views start on movestart.
-function demShow(){if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}
+// After the map exists (start, after its last status line): a removal message first (flag on or off), then the choice,
+// the Save size, and Topo if it was picked before; views start on movestart.
+function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=0;VK=''};
 const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
