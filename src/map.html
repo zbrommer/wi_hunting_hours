@@ -346,8 +346,9 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // Save a county for offline use: its files whole into IndexedDB. Checks the free space first (warns under 100 MB left)
 // and asks the browser to keep the site's storage (persist). auto = the whole-file fallback (no range requests).
 // LY4 (flag ?styles=1 only): a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
-// the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave).
-async function saveCounty(c,auto){const dp=auto?null:demNeed(c),tot=sizeOf(c)+(dp?dp.size:0);
+// the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave). For a
+// county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
+async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
@@ -357,10 +358,10 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),tot=sizeOf(c)+(d
   try{await openPacks(c,pct)}
   catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
-  const nf=namesOf(c),packs=tot-(nf?MAN.files[nf].bytes:0);
+  const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
   if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
-  let dok=true;if(dp)try{await demSave(c,dp,n=>pct(sizeOf(c)+n))}catch(e){dok=false;console.warn('Topo pack not saved',e)}
-  const s=savedSet();s.add(c.fips);setSaved(s);say(dok?`${c.name} County map saved on this device (${MB(tot)}).`:
+  let dok=true;if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dok=false;console.warn('Topo pack not saved',e)}
+  const s=savedSet();s.add(c.fips);setSaved(s);say(dok?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
     `${c.name} County map saved on this device, but its Topo didn’t download. Check your signal and press Save again.`);retile();drawSave();return true}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
@@ -1396,7 +1397,7 @@ drawToggles();drawNight();
 // Topo = client hillshade from our own statewide DEM (USGS 3DEP, Terrarium WebP 512 px, docs/layers.md) listed in
 // /map/layers/index.json (same domain as the map data; no-cache, read in the background, never blocking the map). Only a
 // usable entry shows Topo (demOf: v1, not a stub, area all, the file names and hashes as layers_s3 writes them); a missing
-// (404, the kill switch what=off), stub, test-area or unreadable index means "Map" only. A fresh index is kept in
+// (404, the kill switch what=off; a 403 is only an error), stub, test-area or unreadable index means "Map" only. A fresh index is kept in
 // IndexedDB (layers/index.json) for offline opens; a 404 deletes it and every saved Topo pack.
 // Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
 // statewide file when range reads work. If every DEM tile of a Topo attempt fails and none is pending (offline outside the
@@ -1425,18 +1426,20 @@ async function demSetup(sv){if(!STYLES)return;
   try{let ix=null,sure=false,gone=false;
     try{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),8000);
       const r=await fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal}).finally(()=>clearTimeout(to));
-      if(r.status===404||r.status===403){sure=gone=true;if(DB)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(()=>{})}
+      if(r.status===404){sure=gone=true;if(DB)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(()=>{})}
       else if(r.ok){const text=await r.text();sure=true;try{ix=JSON.parse(text)}catch(e){ix=null}
         if(ix&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{})}}
     catch(e){}
     // Offline or a server error: the copy from the last good read.
     if(!sure){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);if(have)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}}
-    DEM=demOf(ix);DEMR=null;DEMP.clear();
-    if(DEM&&DB)for(const f of sv){const p=DEM.packs[f];if(!p)continue;const have=await tx(DB,'readonly',s=>s.get('layers/'+p.file)).catch(()=>null);
-      if(have&&have.version===p.sha256)DEMP.set(f,demOpen(p,have.blob))}
+    // DEM and DEMP are set only after the sweep, so Save can't offer (and the sweep can't then delete) a pack mid-setup.
+    const dem=demOf(ix),open=new Map();
+    if(dem&&DB)for(const f of sv){const p=dem.packs[f];if(!p)continue;const have=await tx(DB,'readonly',s=>s.get('layers/'+p.file)).catch(()=>null);
+      if(have&&have.version===p.sha256)open.set(f,demOpen(p,have.blob))}
     // Saved packs the index no longer lists, or of counties no longer saved (only with a definite answer: a 404 or a v1 index).
-    if(DB&&(gone||ix&&typeof ix==='object'&&ix.v===1)){const keep=new Set([...DEMP.keys()].map(f=>'layers/'+DEM.packs[f].file));
-      for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)&&k!==LIXK&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(()=>{})}}
+    if(DB&&(gone||ix&&typeof ix==='object'&&ix.v===1)){const keep=new Set([...open.keys()].map(f=>'layers/'+dem.packs[f].file));
+      for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)&&k!==LIXK&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(()=>{})}
+    DEM=dem;DEMR=null;DEMP.clear();for(const [f,pm] of open)DEMP.set(f,pm)}
   catch(e){console.warn('Topo: the layers index could not be used',e);DEM=null;DEMP.clear()}}
 // After the map exists (start): show the choice, the Save size, and Topo if it was picked before.
 function demShow(){if(!STYLES)return;drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}

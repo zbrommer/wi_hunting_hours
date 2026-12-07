@@ -14041,9 +14041,10 @@ def check_ly4():
           "the LY4 block; it counts and sends nothing; wiTile hands wi://dem tiles to it")
     check("if(k!=='manifest.json'&&!(STYLES&&/^layers\\//.test(k))&&(!MAN.files[k]||" in mp_src and "const demReady=demSetup(sv);" in mp_src
           and "demReady.then(demShow);" in mp_src
-          and "async function saveCounty(c,auto){const dp=auto?null:demNeed(c),tot=sizeOf(c)+(dp?dp.size:0);" in mp_src
-          and "let dok=true;if(dp)try{await demSave(c,dp,n=>pct(sizeOf(c)+n))}catch(e){dok=false;" in mp_src
-          and "say(dok?`${c.name} County map saved on this device (${MB(tot)}).`:" in mp_src
+          and "async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in mp_src
+          and "const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);" in mp_src
+          and "let dok=true;if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dok=false;" in mp_src
+          and ":`${c.name} County map saved on this device (${MB(tot)}).`):" in mp_src
           and "dm=c&&RANGE&&sv.has(c.fips)?demNeed(c):null;\n  b.hidden=!c||sv.has(c.fips)&&!dm;" in mp_src
           and "${MB(sizeOf(x)+demHave(x))}" in mp_src and "  await demDrop(c.fips);\n" in mp_src,
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag, so the size, button and message are "
@@ -14155,6 +14156,11 @@ t('offline: the stored copy',!!(await run(()=>{throw new Error('net')}))&&DEMP.h
 t('server error: the stored copy',!!(await run(()=>resp(503,'')))&&DEMP.has('081'));
 t('404 (kill switch): Map only, index copy and packs deleted',(await run(()=>resp(404,'<html>')))===null&&!STORE.has('layers/index.json')&&!STORE.has('layers/'+P81.file)&&STORE.has('b1'));
 t('offline after a 404: Map only',(await run(()=>{throw new Error('net')}))===null);
+put();await run(()=>resp(200,IX()));t('403 is not the kill switch: stored copy, packs kept',!!(await run(()=>resp(403,'')))&&STORE.has('layers/'+P81.file)&&STORE.has('layers/index.json'));
+// DEM (and so Save's pack) only after the sweep: mid-setup it is still the previous answer.
+IXR=()=>resp(404,'');await run(IXR);put();IXR=()=>resp(200,IX());const g0=STORE.get.bind(STORE);let seen='unread';
+STORE.get=k=>{if(k==='layers/'+P81.file&&seen==='unread')seen=[DEM,demNeed({fips:'081'})];return g0(k)};await demSetup(new Set(['081']));STORE.get=g0;
+t('mid-setup (pack reads): no DEM, no Save pack yet',Array.isArray(seen)&&seen[0]===null&&seen[1]===null);t('after setup: DEM and the pack',!!DEM&&DEMP.has('081'));
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     scripts = [pre + cases["off"] + "\n" + blk + off_js, pre + cases["off0"] + "\n" + blk + off_js, pre + cases["on"] + "\n" + blk + on_js]
     for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):
