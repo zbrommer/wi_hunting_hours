@@ -7977,7 +7977,7 @@ def check_workflow_bash():
     pages = (wf / "pages.yml").read_text(encoding="utf-8")
     alert = pages[pages.index("\n  map-alert:"):]
     script = run_blocks(alert)[0]
-    stub = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n')
+    stub = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n')
     base = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
             "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success",
             "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh"}
@@ -8142,7 +8142,7 @@ def check_e48_map_paths():
         def ago(days):
             return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
-        def run(event, after, runs, ok="9", issue="0 0", src=None, **env):
+        def run(event, after, runs, ok="9", issue="0 0 0 0", src=None, **env):
             own = Path(tempfile.mkdtemp(dir=td))   # dx-v: cases run in parallel, each with its own output files
             out, summ = own / "out", own / "sum"
             for f in (out, summ):
@@ -8166,7 +8166,7 @@ def check_e48_map_paths():
                  ("NA12: build.py only", dict(event=P, after=c5, runs=f"9 {c4}"), "false"),
                  ("NA12: check.py + requirements.txt only", dict(event=P, after=c6, runs=f"9 {c5}"), "false"),
                  ("NA12: check.py + a map input", dict(event=P, after=c7, runs=f"9 {c6}"), "true"),
-                 ("NA12: check.py only, alert issue open: retry", dict(event=P, after=c6, runs=f"9 {c5}", issue="1 0"), "true"),
+                 ("NA12: check.py only, alert issue open: retry", dict(event=P, after=c6, runs=f"9 {c5}", issue="1 0 1 0"), "true"),
                  ("NA12: check.py only, manual run", dict(event="workflow_dispatch", after=c6, runs="fail"), "true"),
                  ("newer map build cancelled / failed: diff from the last one that published",
                   dict(event=P, after=c3, runs=f"11 {c2}\n10 {c0}", ok="10"), "true"),
@@ -8175,7 +8175,7 @@ def check_e48_map_paths():
                  ("no run that published", dict(event=P, after=c1, runs=f"9 {c0}", ok=""), "true"),
                  ("run list unreadable", dict(event=P, after=c1, runs="fail"), "true"),
                  ("base commit unknown (force-push)", dict(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345"), "true"),
-                 ("map alert issue open: retry", dict(event=P, after=c1, runs=f"9 {c0}", issue="1 0"), "true"),
+                 ("map alert issue open: retry", dict(event=P, after=c1, runs=f"9 {c0}", issue="1 0 1 0"), "true"),
                  ("map alert issue unreadable", dict(event=P, after=c1, runs=f"9 {c0}", issue="fail"), "true"),
                  ("names off, names files still live: kill switch",
                   dict(event=P, after=c1, runs=f"9 {c0}", NAMES_LIVE="false", MANIFEST=named_m), "true"),
@@ -8223,28 +8223,40 @@ def check_e48_map_paths():
             check(code == 0 and got == [want], f"e48: changes job, {name}: build={want} (got exit {code}, {got}) {log[-300:]}")
         # NS1b: an open "Map data: names withdrawn" issue builds while names are live (names come back on the next push,
         # not only at the weekly run); the issue lookup's two counts must both parse, else it builds.
-        ns1b = [("names withdrawn open, names live", dict(issue="0 1"), "true"),
-                ("names withdrawn open, NAMES_LIVE 'True' (GitHub's == ignores case)", dict(issue="0 1", NAMES_LIVE="True"), "true"),
-                ("names withdrawn open, names off, map clean", dict(issue="0 1", NAMES_LIVE="false"), "false"),
-                ("both issues open", dict(issue="1 1"), "true"),
-                ("no issue open", dict(issue="0 0"), "false"),
-                ("issue counts: one number only", dict(issue="0"), "true"),
-                ("issue counts: one number only, names off", dict(issue="0", NAMES_LIVE="false"), "true"),
-                ("issue counts: empty", dict(issue=""), "true"),
-                ("issue counts: not numbers", dict(issue="x 0"), "true"),
-                ("issue counts: negative", dict(issue="0 -1"), "true")]
+        # Round 3 (S111 drift): the lookup also counts every author's issues; more than the bot's is a ::warning:: (a
+        # squatter, or gh changed its author format), never a build by itself.
+        ns1b = [("names withdrawn open, names live", dict(issue="0 1 0 1"), "true", False),
+                ("names withdrawn open, NAMES_LIVE 'True' (GitHub's == ignores case)", dict(issue="0 1 0 1", NAMES_LIVE="True"), "true", False),
+                ("names withdrawn open, names off, map clean", dict(issue="0 1 0 1", NAMES_LIVE="false"), "false", False),
+                ("both issues open", dict(issue="1 1 1 1"), "true", False),
+                ("no issue open", dict(issue="0 0 0 0"), "false", False),
+                ("a squatter's build-failing issue only", dict(issue="0 0 1 0"), "false", True),
+                ("a squatter's names-withdrawn issue only", dict(issue="0 0 0 2"), "false", True),
+                ("the bot's issue and a squatter's", dict(issue="1 0 2 0"), "true", True),
+                ("issue counts: old two-number line", dict(issue="0 0"), "true", False),
+                ("issue counts: three numbers", dict(issue="0 0 0"), "true", False),
+                ("issue counts: one number only", dict(issue="0"), "true", False),
+                ("issue counts: one number only, names off", dict(issue="0", NAMES_LIVE="false"), "true", False),
+                ("issue counts: empty", dict(issue=""), "true", False),
+                ("issue counts: not numbers", dict(issue="x 0 0 0"), "true", False),
+                ("issue counts: all not numbers", dict(issue="0 0 x 0"), "true", False),
+                ("issue counts: negative", dict(issue="0 -1 0 -1"), "true", False)]
+        _sq = "::warning::e48: open map alert issues not opened by the Actions bot"
 
         def ns1b_bad(src):
             res = par_map(lambda c: run(event=P, after=c1, runs=f"9 {c0}", src=src, **c[1]), ns1b)
-            return [f"{n}: want {w}, got exit {code} {got}" for (n, _, w), (code, got, _) in zip(ns1b, res)
-                    if not (code == 0 and got == [w])]
+            return [f"{n}: want {w} warn={wn}, got exit {code} {got} {log[-160:]!r}"
+                    for (n, _, w, wn), (code, got, log) in zip(ns1b, res)
+                    if not (code == 0 and got == [w] and (_sq in log) == wn)]
         _nb = ns1b_bad(script)
         check(not _nb, f"NS1b: the changes job builds while names are withdrawn (names live): {_nb}")
         for old, new, why in (
                 ('0:*) [ "$live" != "true" ] || why=', '0:*) [ "$live" = "$live" ] || why=', "names withdrawn ignored"),
                 ("live=$(printf '%s' \"$NAMES_LIVE\" | tr '[:upper:]' '[:lower:]')", 'live="$NAMES_LIVE"', "exact case"),
-                ('*[!0-9:]*|:*|*:) why=', '*[!0-9:]*) why=', "a missing count reads as none"),
-                ('0:0) ;;', '0:*|0:0) ;;', "the withdrawn count never read")):
+                ('0:0) ;;', '0:*|0:0) ;;', "the withdrawn count never read"),
+                ('*[!0-9:]*|:*|*:|*::*) why=', '*[!0-9:]*) why=', "a missing count reads as none (the four-count check; the two-count one behind it is a backstop)"),
+                ('if [ "$abuild" -gt "$nbuild" ] || [ "$awd" -gt "$nwd" ]; then', 'if false; then', "no drift warning"),
+                ('[ "$awd" -gt "$nwd" ]', 'false', "no drift warning for names withdrawn")):
             _mv = ns1b_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1b: the changes-job mutant ({why}) must fail the tests: {_mv}")
         code, got, log = run(event=P, after=c1, runs="9 " + "1234567" * 5 + "12345")
@@ -8252,7 +8264,7 @@ def check_e48_map_paths():
               f"e48: a failed compare logs git diff's exit code and first error line: {log[-200:]}")
         # map-alert's "map data ok" step: its output only for a fresh, fully published build, never a drill.
         alert = run_blocks(pj["map-alert"])[0]
-        stub_gh = 'gh() { if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        stub_gh = 'gh() { if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n'
         base_env = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
                     "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success",
                     "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh"}
@@ -9041,7 +9053,7 @@ console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
                 pages = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
                 script = run_blocks(pages[pages.index("\n  map-alert:"):])[0]
                 glog = Path(tmp) / "gh.log"
-                stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+                stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n'
                 env = {**os.environ, "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
                        "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success",
                        "S3": "failure", "PULL": "success", "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok",
@@ -10057,7 +10069,7 @@ def check_na4():
             r_ = sh(sres, {"READY": "", "MODE": "", "SW": "", "SWITCHED": "", "NAMES_LIVE": "false", **env_})
             check(f"result={word}" in r_[2], f"NA4: the switch result {env_} -> {word}: got {r_[2]}")
         alert = run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):])[0]
-        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n'
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", "GH_TOKEN": "x",
               "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success", "LIFECYCLE": "ok",
               "REFUSED": "", "STATUS": "ok", "NMISS": "", "NSTAGE": "", "NSWITCH": ""}
@@ -10093,11 +10105,11 @@ def check_na4():
             # each kind (a retry then succeeds).
             stub_h = ('gh() { echo "GH $*" >> "$LOG"; case "$*" in *"ames health"*) '
                       'if [ -n "$HFLAKY" ] && [ ! -e "$LOG.fl.$2" ]; then : > "$LOG.fl.$2"; return 1; fi; '
-                      'if [ "$1 $2" = "issue list" ]; then [ -z "$HFAIL" ] || return 1; echo "$HOPEN"; '
+                      'if [ "$1 $2" = "issue list" ]; then [ -z "$HFAIL" ] || return 1; set -- $HOPEN; echo "$(($# + ${SQUAT:-0})) $# $*"; '
                       'else [ -z "$HFAILW" ] || return 1; fi ;; '
                       '*) if [ "$1 $2" = "issue list" ]; then '
                       'if [ -n "$MFLAKY" ] && [ ! -e "$LOG.fl.mbuild" ]; then : > "$LOG.fl.mbuild"; return 1; fi; '
-                      '[ -z "$MFAIL" ] || return 1; echo "$MOPEN"; fi ;; esac; return 0; }\n')
+                      '[ -z "$MFAIL" ] || return 1; set -- $MOPEN; echo "$(($# + ${SQUAT:-0})) $# $*"; fi ;; esac; return 0; }\n')
             hb_ = {**ab, "CWD": "fresh", "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NSERVED": "ok",
                    "NAMESLIVE": "true", "HWAIT": "0"}
             hstep = (run_blocks(_ma[_ma.index("- name: Names health issue"):]) or ["exit 0"])[0]
@@ -10243,7 +10255,8 @@ def check_na4():
                                           ("success", "", None, "true"), ("skipped", "7", None, ""),
                                           ("success", "7", None, "false")):   # green but not set up: proves nothing
                 log_.unlink(missing_ok=True)
-                stub_n = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "$OPEN"; fi; return 0; }\n')
+                stub_n = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then set -- $OPEN; '
+                          'echo "$(($# + ${SQUAT:-0})) $# $*"; fi; return 0; }\n')
                 r_ = sh(stub_n + nalert, {**nb, "NAMESOFF": nf, "OPEN": open_, "RAN": ran_, "LOG": str(log_)})
                 got = log_.read_text() if log_.exists() else ""
                 calls = [ln for ln in got.splitlines() if ln.startswith("GH ") and not ln.startswith("GH issue list")]
@@ -10260,7 +10273,7 @@ def check_na4():
                 bad = []
                 stub_nf = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
                            'if [ -n "$NFLAKY" ] && [ ! -e "$LOG.fl.noa" ]; then : > "$LOG.fl.noa"; return 1; fi; '
-                           '[ -z "$NFAIL" ] || return 1; echo "$OPEN"; fi; return 0; }\n')
+                           '[ -z "$NFAIL" ] || return 1; set -- $OPEN; echo "$(($# + ${SQUAT:-0})) $# $*"; fi; return 0; }\n')
                 for nf, env_, rc, want, nowant in (("failure", {"NFAIL": "1", "OPEN": "7"}, 1, "GH issue create", "issue edit 7"),
                                                    ("success", {"NFAIL": "1", "OPEN": "7"}, 1, None, "issue close"),
                                                    ("failure", {"NFLAKY": "1", "OPEN": "7"}, 0, "GH issue edit 7", "issue create"),
@@ -10521,11 +10534,14 @@ def check_ns1_served_cancel():
                 check(alert_runs(_ac.group(1), nr, rc_) is want,
                       f"NS1: names-served-alert runs={want} when names-served={nr}, run cancelled={rc_}")
         ascript = (run_blocks(nsa) or ["exit 1"])[0]
-        # Fake gh: the open-issue lookup prints OPEN ("<number> <marker>" lines); NFLAKY / NFAIL fail the lookup once /
+        # Fake gh: the open-issue lookup prints "<all> <bot>" (SQUAT: issues someone else opened), then OPEN ("<number>
+        # <marker>" lines, the bot's); NFLAKY / NFAIL fail the lookup once /
         # always; WFLAKY / WFAIL fail each issue write (create / edit / close / comment) once / always.
         stub_a = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
                   'if [ -n "$NFLAKY" ] && [ ! -e "$LOG.fl" ]; then : > "$LOG.fl"; return 1; fi; '
-                  '[ -z "$NFAIL" ] || return 1; printf "%b" "$OPEN"; return 0; fi; '
+                  '[ -z "$NFAIL" ] || return 1; o=$(printf "%b" "$OPEN"); n=0; '
+                  'while IFS= read -r l; do [ -z "$l" ] || n=$((n + 1)); done <<< "$o"; '
+                  'echo "$((n + ${SQUAT:-0})) $n"; printf "%s" "$o"; return 0; fi; '
                   'if [ -n "$WFLAKY" ] && [ ! -e "$LOG.wf.$2.$3" ]; then : > "$LOG.wf.$2.$3"; echo "GHFAIL" >> "$LOG"; return 1; fi; '
                   'if [ -n "$WFAIL" ]; then echo "GHFAIL" >> "$LOG"; return 1; fi; return 0; }\n')
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x",
@@ -10569,8 +10585,20 @@ def check_ns1_served_cancel():
             ({**okc, "WFLAKY": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7", "GH issue close 7"], None),
             # NS1d (SF M2): after a withdrawal the issue closes only once the map's names switch is back too
             ({**okc, **rp, "NREPOINT": "failure", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "wasn't restored after the flip"),
+            ({**okc, **rp, "NREPOINT": "failure", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "Re-run failed jobs of that run.",
+             "had moved on"),
             ({**okc, **rp, "NREPOINT": "skipped", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "(pointer after the flip: skipped)"),
-            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "unchanged", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], None),
+            ({**okc, **rp, "NREPOINT": "skipped", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "Re-run failed jobs", "had moved on"),
+            ({**okc, **rp, "NREPOINT": "", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"], "Re-run failed jobs", "had moved on"),
+            # round 3: the pointer ran but control had moved on (a newer run or a names-off): no "re-run" ask
+            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "unchanged", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"],
+             "Names control had moved on", "Re-run"),
+            ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "off", "OPEN": "7 238\\n"}, 0, ["GH issue comment 7"],
+             "(pointer after the flip: success, off): left open. Names control had moved on", "Re-run"),
+            # round 3: a refused flip (it never wrote control) never holds or asks for a re-run, as map-alert
+            ({**okc, "NAPIGATE": "off", "NSWITCHED": "", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None, "Re-run"),
+            ({**okc, "NAPIGATE": "off", "NSWITCHED": "false", "NREPOINT": "skipped", "OPEN": "7 238\\n"}, 0,
+             ["GH issue close 7"], None, "Re-run"),
             ({**okc, **rp, "NREPOINT": "success", "NREPOINTW": "on", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0,
              ["GH issue close 7"], "Fixed: the names API serves"),
             ({**okc, **rp, "NREPOINT": "failure", "NREPOINTON": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7"], None),   # set; CDN lag
@@ -10581,7 +10609,7 @@ def check_ns1_served_cancel():
 
         def alert_bad(src):
             bad = []
-            for env_, rc, want, text in acases:
+            for env_, rc, want, text, *nottext in acases:
                 for fl in list(Path(td).glob("log.fl")) + list(Path(td).glob("log.wf.*")):
                     fl.unlink()
                 r_ = sh(stub_a + src, {**ab, **env_})
@@ -10599,7 +10627,7 @@ def check_ns1_served_cancel():
                     good = False
                 if env_.get("WFAIL") and "::error::names withdrawn alert: the \"Map data: names withdrawn\" issue couldn't be written" not in r_[1]:
                     good = False
-                if "weird" in r_[3] or "$(x)" in r_[3]:
+                if "weird" in r_[3] or "$(x)" in r_[3] or any(x in r_[3] for x in nottext):
                     good = False
                 if not good:
                     bad.append(f"{env_}: exit {r_[0]} {writes} {r_[1][-160:]!r}")
@@ -10613,6 +10641,9 @@ def check_ns1_served_cancel():
                               ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
                               ('ok) if [ "$NSWITCH" = "flip-success" ]; then', "ok) if true; then", "closed while names are still off"),
                               ("else act=hold; fi", "else act=close; fi", "NS1d: closed while the map's switch is still off"),
+                              ('[ "$NSWITCHED" != "true" ] || ', "", "round 3: a refused flip holds"),
+                              ('success) next="Names control', 'nope) next="Names control', "round 3: re-run asked after a success"),
+                              ('*) next="Re-run failed jobs of that run." ;;', '*) next="" ;;', "round 3: no re-run asked after a failure"),
                               ('[ "$NAPIGATE" != "off" ] || ', "true || ", "NS1d: the restore never checked"),
                               ('[ "$NREPOINT" = "success" ] && [ "$NREPOINTW" = "left" ]', '[ "$NREPOINTW" = "left" ]',
                                "NS1d: a failed repoint's word trusted"),
@@ -10626,7 +10657,8 @@ def check_ns1_served_cancel():
             _mv = alert_bad(ascript.replace(old, new, 1)) if ascript.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1: the names-served-alert mutant ({why}) must fail the tests: {_mv}")
         _bot = {"author": {"id": "MDM6Qm90NDE4OTgyODI=", "is_bot": True, "login": "app/github-actions", "name": ""}}   # gh's shape
-        if jq:   # the lookup's jq on issue-list shaped JSON: number + marker, exact title only
+        _bot2 = {"author": {"is_bot": True, "login": "github-actions"}}   # the same bot without gh's "app/" prefix (round 3)
+        if jq:   # the lookup's jq on issue-list shaped JSON: "<all> <bot>", then number + marker, exact title only
             fxi = Path(td) / "issues.json"
             fxi.write_text(json.dumps([
                 {"number": 7, "title": "Map data: names withdrawn", "body": "x (updated 2026; withdrawal marker run: 238). y", **_bot},
@@ -10634,40 +10666,119 @@ def check_ns1_served_cancel():
                 # S111: anyone can open a public issue with the title; only the Actions bot's count
                 {"number": 6, "title": "Map data: names withdrawn", "body": "withdrawal marker run: 1",
                  "author": {"login": "someone", "is_bot": False}},
+                {"number": 10, "title": "Map data: names withdrawn", "body": "withdrawal marker run: 239", **_bot2},
+                {"number": 11, "title": "Map data: names withdrawn", "body": "withdrawal marker run: 2",
+                 "author": {"login": "app/github-actions", "is_bot": False}},
+                {"number": 12, "title": "Map data: names withdrawn", "body": "withdrawal marker run: 3",
+                 "author": {"login": "app/dependabot", "is_bot": True}},
                 {"number": 9, "title": "Map data build failing", "body": "withdrawal marker run: 1", **_bot}]), encoding="utf-8")
             stub_ji = ('gh() { q=""; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; jq -r "$q" "$FXI"; }\n')
             _nl = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", ascript, re.M | re.S)
             r_ = sh(stub_ji + (_nl.group(0) if _nl else "nlist() { :; }\n") + 'nlist\n', {**ab, "FXI": str(fxi)})
-            check(r_[0] == 0 and r_[1].split("\n")[:3] == ["7 238", "8 ", ""],
-                  f"NS1: the names withdrawn lookup's jq gives '<number> <marker>' for the exact title only, and only "
-                  f"the Actions bot's issues (S111): {r_[1]!r}")
+            check(r_[0] == 0 and r_[1].split("\n")[:5] == ["6 3", "7 238", "8 ", "10 239", ""],
+                  f"NS1: the names withdrawn lookup's jq gives '<all> <bot>', then '<number> <marker>' for the exact title "
+                  f"only, and only the Actions bot's issues, login with or without 'app/' (S111): {r_[1]!r}")
 
         # S111 (SecOps): anyone can open a public issue titled like ours. Every lookup that gates a build (e48 changes) or
-        # opens / edits / closes our issues (names-served-alert, map-alert's build and names health lookups) counts only
-        # issues the Actions bot opened (gh issue list --json author: login "app/github-actions"). The e48 withdrawn title
-        # is the one names-served-alert creates.
+        # opens / edits / closes our issues (names-served-alert, map-alert's build and names health lookups, round 3:
+        # names-off-alert's kill switch lookup) counts only issues the Actions bot opened: is_bot and login
+        # github-actions with or without gh's "app/" prefix. Each also counts every author's issues with the title and
+        # warns when there are more (a squatter, or gh changed its author format). The e48 withdrawn title is the one
+        # names-served-alert creates.
+        _B = '.author.is_bot and (.author.login | sub("^app/";"")) == "github-actions"'
+        _BQ = _B.replace('"', '\\"')
         _ch, _mal = pj.get("changes", ""), (run_blocks(pages_yml[pages_yml.index("\n  map-alert:"):]) or [""])[0]
+        _off = (run_blocks(pj.get("names-off-alert", "")) or [""])[0]
         _nt = re.search(r'^t="([^"]+)"', ascript, re.M)
-        check(_ch.count('select(.author.login == "app/github-actions")') == 1 and "--json title,author" in _ch
-              and ascript.count('.author.login == "app/github-actions"') == 1 and "--json number,title,body,author" in ascript
-              and _mal.count('.author.login == \\"app/github-actions\\"') == 2 and _mal.count("--json number,title,author") == 2
+        check(_ch.count(f"(map(select({_B}))) as $b") == 1 and "--json title,author" in _ch
+              and ascript.count(_B) == 1 and "--json number,title,body,author" in ascript
+              and _mal.count(_BQ) == 2 and _mal.count("--json number,title,author") == 2
+              and _off.count(_BQ) == 1 and "--json number,title,author" in _off
+              and ".author.login ==" not in pages_yml
               and _nt is not None and _nt.group(1) == "Map data: names withdrawn"
               and f'select(.title == "{_nt.group(1)}")' in _ch,
-              "S111: the e48 issue lookup, names-served-alert's and map-alert's lookups count only the Actions bot's issues; "
-              "e48's withdrawn title is names-served-alert's")
+              "S111: the e48 issue lookup and names-served-alert's, map-alert's and names-off-alert's lookups count only "
+              "the Actions bot's issues (is_bot, login github-actions with or without app/); e48's withdrawn title is "
+              "names-served-alert's")
+
+        # Round 3: the drift / squatter warning and the bot's issue numbers, with a fake gh printing "<all> <bot> ...".
+        _stub_sq = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
+                    'case "$*" in *"ames health"*) set -- $HOPEN ;; *) set -- $OPEN ;; esac; '
+                    'echo "$(($# + ${SQUAT:-0})) $# $*"; fi; return 0; }\n')
+        _mab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1",
+                "GH_TOKEN": "x", "SIMULATED": "", "MAPJOB": "success", "SWEEP": "success", "S3": "success", "PULL": "success",
+                "LIFECYCLE": "ok", "REFUSED": "", "STATUS": "ok", "CWD": "fresh", "NSERVED": "ok", "NAMESLIVE": "true",
+                "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "2", "HWAIT": "0"}
+
+        def squat_bad(mal, off, nsa_):
+            bad = []
+            for sq in ("0", "2"):
+                w = sq != "0"
+                r_ = sh(_stub_sq + mal, {**_mab, "OPEN": "7", "HOPEN": "5", "SQUAT": sq})
+                ok_ = r_[0] == 0 and "GH issue close 7 " in r_[3] and "GH issue edit 5 " in r_[3] \
+                    and not re.search(r"GH issue (close|edit) [12] ", r_[3]) \
+                    and ('::warning::map data alert: open "Map data build failing" issues not opened by the Actions bot '
+                         f'({1 + int(sq)} with the title, 1 the bot' in r_[1]) == w \
+                    and ('::warning::map data alert: open "Map data: names health" issues not opened by the Actions bot'
+                         in r_[1]) == w
+                if not ok_:
+                    bad.append(f"map-alert SQUAT={sq}: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
+                r_ = sh(_stub_sq + off, {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r",
+                                         "GITHUB_RUN_ID": "1", "GH_TOKEN": "x", "NAMESOFF": "failure", "RAN": "true",
+                                         "OPEN": "7", "HWAIT": "0", "SQUAT": sq})
+                ok_ = r_[0] == 0 and "GH issue edit 7 " in r_[3] and "issue create" not in r_[3] \
+                    and not re.search(r"GH issue edit [12] ", r_[3]) \
+                    and ('::warning::names kill switch alert: open "Names API kill switch failing" issues not opened by '
+                         'the Actions bot' in r_[1]) == w
+                if not ok_:
+                    bad.append(f"names-off-alert SQUAT={sq}: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
+                r_ = sh(stub_a + nsa_, {**ab, "NSERVED": "withdrawn", "OPEN": "7 238\\n", "SQUAT": sq})
+                ok_ = r_[0] == 0 and "GH issue edit 7 " in r_[3] and "issue create" not in r_[3] \
+                    and ('::warning::names withdrawn alert: open "Map data: names withdrawn" issues not opened by the '
+                         'Actions bot' in r_[1]) == w
+                if not ok_:
+                    bad.append(f"names-served-alert SQUAT={sq}: exit {r_[0]} {r_[3]!r} {r_[1][-200:]!r}")
+            return bad
+        _qb = squat_bad(_mal, _off, ascript)
+        check(not _qb, f"S111 round 3: every issue lookup warns when someone other than the Actions bot opened an issue "
+                       f"with its title, and still uses only the bot's issue numbers: {_qb}")
+        _sqm = 'if ! [ "${all:-x}" -le "${bot:-x}" ] 2>/dev/null; then'
+        for which, old, new, why in (
+                ("mal", _sqm, "if false; then", "map-alert never warns"),
+                ("mal", 'else botn "$t" "$n"; n="$bot_rest"', "else :", "the build lookup's counts read as issue numbers"),
+                ("mal", 'botn "$ht" "$hn"; hn="$bot_rest"', ":", "the health lookup's counts read as an issue number"),
+                ("off", 'if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then', "if false; then", "names-off-alert never warns"),
+                ("off", 'read -r nall nbot n <<< "$n" || true', ":", "names-off-alert's counts read as issue numbers"),
+                ("nsa", 'if ! [ "${nall:-x}" -le "${nbot:-x}" ] 2>/dev/null; then', "if false; then",
+                 "names-served-alert never warns"),
+                ("nsa", "got=$(printf '%s\\n' \"$got\" | tail -n +2)", ":", "names-served-alert's count line read as an issue")):
+            srcs = {"mal": _mal, "off": _off, "nsa": ascript}
+            txt = srcs[which]
+            if txt.count(old) != 1:
+                _mv = "drift"
+            else:
+                srcs[which] = txt.replace(old, new)
+                _mv = squat_bad(srcs["mal"], srcs["off"], srcs["nsa"])
+            check(_mv != "drift" and bool(_mv), f"S111 round 3: the lookup mutant ({why}) must fail the tests: {_mv}")
+
         if jq:
             bot = {"author": {"login": "app/github-actions", "is_bot": True}}
+            bot2 = {"author": {"login": "github-actions", "is_bot": True}}
             hum = {"author": {"login": "someone", "is_bot": False}}
-            B, W, H = "Map data build failing", "Map data: names withdrawn", "Map data: names health"
+            fake = {"author": {"login": "app/github-actions", "is_bot": False}}
+            other = {"author": {"login": "app/dependabot", "is_bot": True}}
+            B, W, H, K = "Map data build failing", "Map data: names withdrawn", "Map data: names health", "Names API kill switch failing"
 
-            def s111_bad(ch, mal):
+            def s111_bad(ch, mal, off):
                 bad = []
                 m_ = re.search(r"--json title,author \\\n\s*--jq '(.+?)'\); then", ch)
                 if not m_:
                     return ["no e48 filter"]
-                for issues, want in (([{"title": B, **bot}], "1 0"), ([{"title": W, **bot}], "0 1"), ([], "0 0"),
-                                     ([{"title": B, **hum}, {"title": W, **hum}], "0 0"),
-                                     ([{"title": W, **bot}, {"title": B, **bot}, {"title": B, **hum}], "1 1")):
+                for issues, want in (([{"title": B, **bot}], "1 0 1 0"), ([{"title": W, **bot}], "0 1 0 1"), ([], "0 0 0 0"),
+                                     ([{"title": B, **bot2}, {"title": W, **bot2}], "1 1 1 1"),
+                                     ([{"title": B, **hum}, {"title": W, **hum}], "0 0 1 1"),
+                                     ([{"title": B, **fake}, {"title": W, **other}], "0 0 1 1"),
+                                     ([{"title": W, **bot}, {"title": B, **bot}, {"title": B, **hum}], "1 1 2 1")):
                     f_ = Path(td) / "e48.json"
                     f_.write_text(json.dumps(issues), encoding="utf-8")
                     r_ = subprocess.run([jq, "-r", m_.group(1), str(f_)], capture_output=True, text=True)
@@ -10675,28 +10786,48 @@ def check_ns1_served_cancel():
                         bad.append(f"e48 {issues} -> {want}: {r_.stdout!r} {r_.stderr[-120:]!r}")
                 fxm = Path(td) / "ma.json"
                 fxm.write_text(json.dumps([{"number": 6, "title": B, **hum}, {"number": 5, "title": B, **bot},
-                                           {"number": 7, "title": H, **hum}, {"number": 8, "title": H, **bot}]), encoding="utf-8")
+                                           {"number": 4, "title": B, **bot2}, {"number": 3, "title": B, **fake},
+                                           {"number": 7, "title": H, **hum}, {"number": 8, "title": H, **bot},
+                                           {"number": 2, "title": H, **other},
+                                           {"number": 12, "title": K, **fake}, {"number": 13, "title": K, **bot2},
+                                           {"number": 14, "title": K, **bot}]), encoding="utf-8")
                 fns = "".join(m.group(0) for m in re.finditer(r"^ *[bh]list\(\) \{.*?\}\n(?: .*\}\n)?", mal, re.M | re.S))
                 r_ = sh(stub_ji + f't="{B}"\nht="{H}"\n' + fns + 'echo "b=$(blist)"\necho "h=$(hlist)"\n', {**ab, "FXI": str(fxm)})
-                if r_[0] != 0 or r_[1].split("\n")[:2] != ["b=5", "h=8"]:
-                    bad.append(f"map-alert lookups -> b=5 h=8: {r_[1]!r}")
+                if r_[0] != 0 or r_[1].split("\n")[:2] != ["b=4 2 5 4", "h=3 1 8"]:
+                    bad.append(f"map-alert lookups -> b=4 2 5 4 h=3 1 8: {r_[1]!r}")
+                _o = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", off, re.M | re.S)
+                r_ = sh(stub_ji + f't="{K}"\n' + (_o.group(0) if _o else "") + 'echo "k=$(nlist)"\n', {**ab, "FXI": str(fxm)})
+                if r_[0] != 0 or r_[1].split("\n")[:1] != ["k=3 2 13 14"]:
+                    bad.append(f"names-off-alert lookup -> k=3 2 13 14: {r_[1]!r}")
                 return bad
-            _sb = s111_bad(_ch, _mal)
+            _sb = s111_bad(_ch, _mal, _off)
             check(not _sb, f"S111: the issue lookups' jq filters count only the Actions bot's issues: {_sb}")
             for src_, old, new, why in (
-                    ("ch", 'map(select(.author.login == "app/github-actions")) | ', "", "e48 counts anyone's issue"),
-                    ("mal", ' and .author.login == \\"app/github-actions\\")) | map(.number', ")) | map(.number",
+                    ("ch", f"(map(select({_B}))) as $b | [$b, .]", "(map(select(true))) as $b | [$b, .]", "e48 counts anyone's issue"),
+                    ("ch", f"(map(select({_B}))) as $b | [$b, .]", '(map(select(.author.login == "app/github-actions"))) as $b | [$b, .]',
+                     "e48 needs gh's app/ prefix"),
+                    ("ch", '| [$b, .] |', '| [$b, $b] |', "e48's all-author counts are the bot's"),
+                    ("mal", f"(map(select({_BQ}))) as \\$b | \\\"\\\\(length) \\\\(\\$b | length) \\\\(\\$b | map(",
+                     "(map(select(true))) as \\$b | \\\"\\\\(length) \\\\(\\$b | length) \\\\(\\$b | map(",
                      "the build issue lookup takes anyone's issue"),
-                    ("mal", ' and .author.login == \\"app/github-actions\\")) | .[0]', ")) | .[0]",
-                     "the names health lookup takes anyone's issue")):
-                txt = _ch if src_ == "ch" else _mal
-                _mv = (s111_bad(txt.replace(old, new), _mal) if src_ == "ch" else s111_bad(_ch, txt.replace(old, new))) \
-                    if txt.count(old) == 1 else "drift"
+                    ("mal", f"(map(select({_BQ}))) as \\$b | \\\"\\\\(length) \\\\(\\$b | length) \\\\(\\$b | .[0]",
+                     "(map(select(.author.is_bot))) as \\$b | \\\"\\\\(length) \\\\(\\$b | length) \\\\(\\$b | .[0]",
+                     "the names health lookup takes any bot's issue"),
+                    ("off", f"(map(select({_BQ})))", "(map(select(true)))", "names-off-alert takes anyone's issue"),
+                    ("off", f"(map(select({_BQ})))", '(map(select(.author.login == \\"app/github-actions\\")))',
+                     "names-off-alert needs gh's app/ prefix")):
+                srcs = {"ch": _ch, "mal": _mal, "off": _off}
+                txt = srcs[src_]
+                if txt.count(old) != 1:
+                    _mv = "drift"
+                else:
+                    srcs[src_] = txt.replace(old, new)
+                    _mv = s111_bad(srcs["ch"], srcs["mal"], srcs["off"])
                 check(_mv != "drift" and bool(_mv), f"S111: the lookup mutant ({why}) must fail the tests: {_mv}")
-            _mn = ascript.replace(' and .author.login == "app/github-actions"', "")
+            _mn = ascript.replace(f"(map(select({_B})))", "(map(select(true)))")
             _nl2 = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", _mn, re.M | re.S)
             r_ = sh(stub_ji + (_nl2.group(0) if _nl2 else "") + "nlist\n", {**ab, "FXI": str(fxi)})
-            check(r_[1].split("\n")[:3] != ["7 238", "8 ", ""],
+            check(_mn != ascript and r_[1].split("\n")[:5] != ["6 3", "7 238", "8 ", "10 239", ""],
                   f"S111: the names withdrawn lookup mutant (anyone's issue) must fail the test: {r_[1]!r}")
 
 timed(check_ns1_served_cancel)
@@ -12789,7 +12920,7 @@ def check_na6():
     bash = shutil.which("bash")
     if bash:
         script = run_blocks(wfs["pages.yml"][wfs["pages.yml"].index("\n  map-alert:"):])[0]
-        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo ""; fi; return 0; }\n'
+        stub = 'gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then echo "0 0"; fi; return 0; }\n'
         with tempfile.TemporaryDirectory() as td:
             back = {"NAPIGATE": "off", "NSWITCH": "flip-success", "NSWITCHED": "true", "NAPIOFFCTL": "1", "NREPOINT": "success"}
             nr = "Names API switch not restored after the flip (NS1c)"
@@ -12812,9 +12943,15 @@ def check_na6():
                        "switch set after the flip, but its CDN invalidation failed", nr),
                       ({**back, "NREPOINT": "failure", "NREPOINTCDN": "failed"}, nr, "CDN invalidation failed"),
                       ({**back, "NREPOINT": "skipped"}, nr, None),
+                      ({**back, "NREPOINT": "skipped"}, "re-run failed jobs.", "had moved on"),
                       ({**back, "NREPOINT": ""}, nr, None),
-                      ({**back, "NREPOINTW": "unchanged"}, nr, None),
-                      ({**back, "NREPOINTW": "off"}, nr, None),
+                      ({**back, "NREPOINT": ""}, "re-run failed jobs.", "had moved on"),
+                      ({**back, "NREPOINT": "failure"}, nr, "had moved on"),
+                      # round 3: it ran and left the switch off (control moved on): no re-run ask
+                      ({**back, "NREPOINTW": "unchanged"}, nr, "re-run failed jobs"),
+                      ({**back, "NREPOINTW": "unchanged"}, "Names control had moved on (a newer run or a names-off)", None),
+                      ({**back, "NREPOINTW": "off"}, "(pointer after the flip: success, off), so maps", "re-run failed jobs"),
+                      ({**back, "NREPOINTW": "off"}, "a newer run's build sets it and closes this issue.", None),
                       ({**back, "NREPOINTON": "1", "NREPOINT": "failure"}, nr, None),
                       ({**back, "NAPIOFFCTL": "", "NREPOINT": "failure"}, nr, None),   # no switch before: still restored
                       ({**back, "NSWITCH": "flip-failure", "NSWITCHED": ""}, "names control.json was off or missing", nr),
@@ -12851,7 +12988,11 @@ def check_na6():
                                   ('elif [ "$NREPOINTON" = "1" ] && [ "$NREPOINTCDN" = "failed" ]; then', 'elif false; then',
                                    "a CDN failure reads as not restored"),
                                   ('[ "$NAPION" != "1" ] && [ -z "$restored" ] && [ "$NCARRY" = "failed" ]',
-                                   '[ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]', "carry line after a restore")):
+                                   '[ "$NAPION" != "1" ] && [ "$NCARRY" = "failed" ]', "carry line after a restore"),
+                                  ('if [ "$NREPOINT" = "success" ]; then   # it ran', 'if false; then   # it ran',
+                                   "round 3: re-run asked after a success"),
+                                  ('if [ "$NREPOINT" = "success" ]; then   # it ran', 'if true; then   # it ran',
+                                   "round 3: no re-run asked after a failure")):
                 _mv = alert_bad(script.replace(old, new)) if script.count(old) == 1 else "drift"
                 check(_mv != "drift" and bool(_mv), f"NS1c: the map-alert mutant ({why}) must fail the tests: {_mv}")
 
