@@ -10,6 +10,9 @@
 # - publish: the only job with id-token: write. Assumes the wi-site-layers role (secret LAYERS_ROLE_ARN; it trusts only
 #   this file on main, and can only reach site/map/layers/*) and runs tools/layers_s3.py: content-hashed archives
 #   (immutable), then index.json (no-cache) last, one invalidation. what=off deletes index.json instead (kill switch).
+#   LY3c: it reads the live index.json from S3 itself (unreadable = red) and refuses, red, before any upload, when the
+#   run's area isn't all and the live entry of that kind is area all (or the build is a stub and the live one real);
+#   input replace_statewide=true overrides on purpose.
 #   Fails closed: a missing secret or a role it can't assume turns it red; nothing is published.
 #
 # Public repo, public logs: counts and /map/layers/ paths only. No environment: (the role trusts the plain main subject).
@@ -31,6 +34,11 @@ on:
         type: string
         default: "test"
         required: true
+      replace_statewide:
+        description: "Let an area other than all (or a stub) replace the live statewide / real entry (LY3c; normally off)"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -100,6 +108,8 @@ jobs:
       id-token: write   # OIDC token for the wi-site-layers role (no environment:, see above)
     env:
       WHAT: ${{ inputs.what }}
+      AREA: ${{ inputs.area }}
+      REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}
       ROLE: ${{ secrets.LAYERS_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
@@ -133,5 +143,9 @@ jobs:
           if [ "$WHAT" = "off" ]; then
             python3 tools/layers_s3.py --off
           else
-            python3 tools/layers_s3.py --publish --kind "$WHAT" --dir "$RUNNER_TEMP/layer"
+            # LY3c: the publish reads the live index itself and refuses a narrower area (or a stub) over a statewide
+            # (real) entry unless replace_statewide is true; --area must match the build's layer.json
+            set --
+            if [ "$REPLACE_STATEWIDE" = "true" ]; then set -- --replace-statewide; fi
+            python3 tools/layers_s3.py --publish --kind "$WHAT" --dir "$RUNNER_TEMP/layer" --area "$AREA" "$@"
           fi

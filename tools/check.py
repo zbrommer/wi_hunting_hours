@@ -11858,6 +11858,10 @@ def check_s77():
     check(all("${{" not in r for r in run_blocks(ly)) and "WHAT: ${{ inputs.what }}" in b and "AREA: ${{ inputs.area }}" in b
           and "WHAT: ${{ inputs.what }}" in p,
           "S77: layers.yml inputs reach scripts only through env: (no ${{ }} in run:)")
+    check(re.search(r"^      replace_statewide:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
+          and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
+          and "replace_statewide" not in b,
+          "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
@@ -12239,6 +12243,96 @@ def check_s77():
         got, _ = quiet(L.off, B, D, fo3)
         check(isinstance(got, L.Fail) and IX not in fo3.objs and "already in S3" in str(got),
               "S77 review: off with a failed invalidation is red and says the delete is already done")
+        # LY3c: a narrower run (area=test after area=all) or a stub never replaces the live statewide / real entry
+        # unless replace_statewide; the publish reads the live index itself (before any upload, and again before the
+        # index write) and an unreadable one stops it.
+        def as_real(src, dst):
+            _sh.rmtree(dst, ignore_errors=True)
+            _sh.copytree(src, dst)
+            j = json.loads((dst / "layer.json").read_text(encoding="utf-8"))
+            j["stub"] = j["entry"]["stub"] = False
+            (dst / "layer.json").write_text(json.dumps(j), encoding="utf-8")
+            return j
+        quiet(L.build, "dem", "all", td / "sall", env={})
+        r_test, r_all = as_real(td / "dem", td / "rtest"), as_real(td / "sall", td / "rall")
+        e_test, e_all, e_stub_all = r_test["entry"], r_all["entry"], json.loads((td / "sall" / "layer.json").read_text(
+            encoding="utf-8"))["entry"]
+        e_pilot = dict(e_test, area="pilot")
+        for live, new, ov, want, why in (
+                (e_all, e_test, False, L.Fail, "all -> test refused"),
+                (e_all, e_pilot, False, L.Fail, "all -> pilot refused (any area that isn't all)"),
+                (e_all, e_stub_all, False, L.Fail, "a stub over a real statewide entry refused"),
+                (e_test, e_test, False, "ok", "test -> test allowed"),
+                (e_all, e_all, False, "ok", "all -> all allowed"),
+                (e_test, e_all, False, "ok", "test -> all allowed"),
+                (dict(e_test, stub=True), e_test, False, "ok", "real over a stub allowed"),
+                (None, e_test, False, "new", "no live entry: allowed"),
+                (e_all, e_test, True, "override", "all -> test with replace_statewide: allowed, with a warning")):
+            got, log = quiet(L.may_replace, "dem", live, new, ov)
+            ok = isinstance(got, want) if isinstance(want, type) else got == want
+            if want is L.Fail:
+                ok = ok and "replace_statewide" in str(got) and "Nothing published" in str(got)
+            if want == "override":
+                ok = ok and log.startswith("::warning::")
+            check(ok, f"LY3c: may_replace: {why} (got {got!r})")
+        live_all = json.dumps({"v": 1, "dem": e_all}).encode()
+        fa = Fake({IX: obj(live_all)})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        check(isinstance(got, L.Fail) and fa.puts() == [] and not fa.inval() and fa.objs[IX][0] == live_all
+              and "area test" in str(got) and B not in str(got) and D not in str(got),
+              f"LY3c: publish refuses area=test over a live area=all dem entry, before any upload (no put, no "
+              f"invalidation, index untouched): {got}")
+        fa = Fake({IX: obj(live_all)})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fa, area="test", override=True)
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_test and "::warning::" in log,
+              "LY3c: replace_statewide lets area=test replace the statewide entry on purpose (with a ::warning::)")
+        fa = Fake({IX: obj(live_all)})
+        got, _ = quiet(L.publish, td / "rall", "dem", B, D, fa, area="all")
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_all and fa.puts()[-1] == "index.json",
+              "LY3c: publish allows area=all over a live area=all entry")
+        fa = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test}).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa, area="test")
+        check(got == "published" and json.loads(fa.objs[IX][0])["dem"] == e_test,
+              "LY3c: publish allows area=test over a live area=test entry")
+        nl_files = {L.PREFIX + r["file"]: obj(b"n") for r in L.entry_refs("naip", nl["entry"])}
+        fa = Fake({IX: obj(json.dumps({"v": 1, "naip": nl["entry"]}).encode()), **nl_files})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        idx = json.loads(fa.objs[IX][0])
+        check(got == "published" and idx["dem"] == e_test and idx["naip"] == nl["entry"],
+              "LY3c: no live dem entry (only naip): area=test publishes and keeps naip")
+        fa = Fake({IX: obj(json.dumps({"v": 1, "naip": dict(nl["entry"], area="all")}).encode()), **nl_files})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
+        check(got == "published", "LY3c: the guard is per kind (a statewide naip entry doesn't block a dem test)")
+        for name_, fk in (("a denied read", Fake({IX: obj(live_all)}, deny=("get-object",))),
+                          ("not JSON", Fake({IX: obj(b"<html>")})),
+                          ("a failed listing", Fake({IX: obj(live_all)}, deny=("list-objects-v2",)))):
+            got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, area="test", override=True)
+            check(isinstance(got, L.Fail) and fk.puts() == [] and not fk.inval(),
+                  f"LY3c: an unreadable live index ({name_}) stops the publish before any upload, even with the "
+                  f"override (fail closed): {got}")
+
+        class Flip(Fake):   # the statewide entry lands while the archives upload: the second read refuses
+            def __call__(self, cmd, timeout=None):
+                r = super().__call__(cmd, timeout)
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith(".pmtiles"):
+                    self.objs[IX] = obj(live_all)
+                return r
+        fl = Flip()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and fl.objs[IX][0] == live_all
+              and not fl.inval(), "LY3c: the guard runs again on a fresh read just before the index write")
+        fm = Fake()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fm, area="all")
+        check(isinstance(got, L.Fail) and fm.calls == [] and "area all" in str(got),
+              "LY3c: publish --area must match the build's layer.json area (no AWS call otherwise)")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--area", "all", "--dry-run"]) == 1
+                  and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--area", "test",
+                              "--dry-run"]) == 0
+                  and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run",
+                              "--replace-statewide"]) == 0,
+                  "LY3c: layers_s3 main: --area mismatch exits 1; --area / --replace-statewide parse")
+
         buf = _io.StringIO()
         with _cl.redirect_stdout(buf):
             L.mask("sv=2026&sig=abc")
@@ -12255,6 +12349,16 @@ def check_s77():
         r2 = run_bash(bash, gate, env={**env, "ROLE": "r", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d"})
         check(gate and r.returncode == 1 and "::error::" in r.stdout and r2.returncode == 0,
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
+        pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
+        stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
+        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt"}
+        outs = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": v}) for v in ("true", "false", "")}
+        want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
+        check(pub and all(o.returncode == 0 for o in outs.values())
+              and outs["true"].stdout.strip() == want + " --replace-statewide"
+              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want,
+              f"LY3c: layers.yml publish passes --area and adds --replace-statewide only when the input is true: "
+              f"{[o.stdout.strip() for o in outs.values()]}")
 
 
 timed(check_s77)
