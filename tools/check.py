@@ -2755,7 +2755,8 @@ try:
     # Synthetic IDs and names only.
     import inspect
     _OWN_LOG_FIELDS_PIN = ("parcels", "pubpoints", "pubgrid", "pub", "pubmulti", "publoose", "gridfail", "polemove",
-                           "poledrop", "polenobudget", "roomfail", "nofit", "exempt", "placeholder")
+                           "poledrop", "polenobudget", "roomfail", "nofit", "gridcoarse", "gridunmoved", "exempt",
+                           "placeholder")
     _s92_fx = _ofx + [("053F10", None, ["WHITE W"], (4, 0)), ("053F11", None, ["GRAY G"], (6, 0)),
                       ("053F12", None, ["GRAY G"], (7, 0)), ("053F13", None, ["GRAY G"], (8, 0))]
     _s92_rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _s92_fx]
@@ -3205,6 +3206,40 @@ try:
           f"map_data.ownership: grid points that fail grid_ok (repeat, wrong level, outside the group, off the lattice, "
           f"boolean level) are dropped and counted, the rest ship: "
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'), _r[2])}")
+    # PL3 end to end: build_own with the moves on (a water index: none read, so moves stay off; an empty one, moves on)
+    # and PUB_GRID_MOVES 0: the public grid nodes it can't move are counted (gridunmoved, removal-free), warned in the
+    # county log, carried in the log line and totalled by print_lines with a warning, also when totals are withheld.
+    _saved_mv3, map_data.PUB_GRID_MOVES, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_MOVES, 0, _GRID_REAL[2]
+    _e2e = {}
+    try:
+        for _wx3 in (None, map_data.water_from([])):
+            _said3, _nums3, _lt3 = [], {}, Path(_tf.mkdtemp())
+            _sv3, map_data.run = map_data.run, _box_run
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    _ln3 = map_data.build_own(_opf, _onames, _orows, "JACKSON", _osupp, _lt3, nums=_nums3, fips="053",
+                                              say=_said3.append, water=_wx3)[2]
+            finally:
+                map_data.run = _sv3
+                shutil.rmtree(_lt3, ignore_errors=True)
+            _e2e[_wx3 is None] = (_nums3, _said3, _ln3)
+    finally:
+        map_data.PUB_GRID_MOVES, map_data.PUB_GRID_OFFS = _saved_mv3, []
+    _pl3o = {}
+    for _tot in (True, False):
+        _o3 = io.StringIO()
+        with contextlib.redirect_stdout(_o3):
+            map_data.print_lines([{"lines": [{"k": "own", **_e2e[False][0]}]}] * 2, totals=_tot)
+        _pl3o[_tot] = _o3.getvalue()
+    _un3 = _e2e[False][0].get("gridunmoved", 0)
+    check(_un3 > 0 and not _e2e[True][0].get("gridunmoved") and not _e2e[True][0].get("gridcoarse")
+          and any("over PUB_GRID_MOVES" in x for x in _e2e[False][1]) and not any("PUB_GRID_MOVES" in x for x in _e2e[True][1])
+          and f"{_un3} public label grid nodes not moved" in _e2e[False][2]
+          and all(f"::warning::public land label grid: 0 nodes moved on the coarse ring only and {2 * _un3} not moved" in v
+                  for v in _pl3o.values()) and "ownership lines" not in _pl3o[False],
+          f"map_data.build_own / print_lines (PL3): nodes over the move budget are counted (gridunmoved), warned per county "
+          f"and in the totals (with or without numeric totals); no water index, no moves: {_e2e[False][0].get('gridunmoved')} "
+          f"{_e2e[False][1]} {_pl3o}")
     _pl = io.StringIO()
     with contextlib.redirect_stdout(_pl):
         map_data.print_lines([{"lines": [{"k": "own", **_r[3]}]}, {"lines": [{"k": "own", **_r[3]}]}])
@@ -3375,26 +3410,80 @@ _rch = 2 * map_data.PUB_GRID_REACH / map_data.PUB_GRID_SUB   # spots move up to 
 _pl3_txt = {'state': 'State of Wisconsin', 'fed': 'United States', 'county': 'Vilas County', 'cfl': 'Vilas County Forest'}
 
 
-def _pl3_cover():
-    """(views checked, views without a label, crowded views) on the fixture, built as ownership() builds it."""
-    miss, pile, n = [], [], 0
-    for _bx in _pl3['boxes']:
+def _pl3_land(pts):
+    """The fixture's land points (one inside each hole holding a land parcel) as a land_points() index."""
+    idx = {}
+    for x, y in pts:
+        idx.setdefault((math.floor(x / map_data.PUB_LAND_CELL), math.floor(y / map_data.PUB_LAND_CELL)), []).append((x, y))
+    return idx
+
+
+def _pl3_proj(poly):
+    """poly in public_grid's / grid_room's plane (its own mid-latitude), with that kx."""
+    ys = [p[1] for p in poly[0]]
+    kx = 111320 * math.cos(math.radians((min(ys) + max(ys)) / 2))
+    return [[[p[0] * kx, p[1] * _ky] for p in r] for r in poly], kx
+
+
+def _pl3_cover(audit=False):
+    """Builds the fixture as ownership() builds a public group, then replays the page over every mostly-public phone
+    view: {n: views, miss / pile: views without a label / over their lattice nodes, nodes: grid nodes found, and with
+    audit: rule: grid points breaking public_grid's own rules, room: grid_room != brute force, spots / km2: the
+    sub-lattice spots looked at and the public area}."""
+    r = {"n": 0, "miss": [], "pile": [], "nodes": set(), "rule": [], "room": [], "spots": 0, "km2": 0.0}
+    for _bi, _bx in enumerate(_pl3['boxes']):
         _x0, _y0, _x1, _y1 = _bx['box']
-        _wat = [[_pl3_ring(r) for r in p] for p in _bx['water']]
-        _W3 = map_data.water_from(_wat)
+        _wat = [[_pl3_ring(q) for q in p] for p in _bx['water']]
+        _W3, _L3 = map_data.water_from(_wat), _pl3_land(_bx['land'])
         _pts3, _all = [], []
         for _c, _ps in sorted(_bx['public'].items()):
-            _shp = [[[_pl3_ring(r) for r in p]] for p in _ps]
+            _shp = [[[_pl3_ring(q) for q in p]] for p in _ps]
             _all += [s[0] for s in _shp]
             _sp = map_data.dry_spots(_shp, map_data.group_spots(_shp), _W3, {"left": map_data.DRY_WORK}, {})
-            _ok3 = map_data.grid_ok(_shp, map_data.public_grid(_shp, [s[1] for s in _sp], None, _W3), _W3)
-            _pts3 += [(pt, None, map_data.room_m(r), _c) for _, pt, r in _sp]
-            _pts3 += [(pt, g, d, _c) for (pt, g), d in zip(_ok3, map_data.grid_room(_shp, [pt for pt, _ in _ok3], _W3))]
+            _cnt = {}
+            _cand = map_data.public_grid(_shp, [s[1] for s in _sp], _L3, _W3, _cnt)
+            _ok3 = map_data.grid_ok(_shp, _cand, _W3)
+            _rm3 = map_data.grid_room(_shp, [pt for pt, _ in _ok3], _W3)
+            r["nodes"] |= {(_bi, _c, map_data.on_grid(pt)) for pt, _ in _cand}
+            r["spots"] += _cnt.get("spots", 0)
+            _pts3 += [(pt, None, map_data.room_m(q), _c) for _, pt, q in _sp]
+            _pts3 += [(pt, g, d, _c) for (pt, g), d in zip(_ok3, _rm3)]
+            if audit:
+                if len(_ok3) != len(_cand):
+                    r["rule"].append(("grid_ok dropped", len(_cand) - len(_ok3)))
+                _pr = [(s[0], *_pl3_proj(s[0])) for s in _shp]
+                for (pt, g), d in zip(_ok3, _rm3):
+                    best, inside, fine, why = 0, False, False, None
+                    for poly, pm, kx in _pr:
+                        x, y = pt[0] * kx, pt[1] * _ky
+                        if map_data._sdist(x, y, pm) <= 0:
+                            continue
+                        inside = True
+                        out = map_data._sdist(x, y, pm[:1])
+                        holes = [(-map_data._sdist(x, y, [h]), map_data.PUB_GRID_HOLE_M if map_data._open_hole(hl, _L3)
+                                  else map_data.PUB_GRID_LAND_M) for h, hl in zip(pm[1:], poly[1:])]
+                        if out < map_data.PUB_GRID_MIN_M - .5 or any(hd < need - .5 for hd, need in holes):
+                            why = (_bi, pt, round(out), [round(h) for h, _ in holes if h < 300])
+                        else:
+                            fine = True   # the tile-clipped extract has overlapping pieces: one that holds it suffices
+                        best = max(best, min([out] + [hd for hd, _ in holes] + [map_data.ROOM_MAX_M]))
+                    shore = map_data.shore_m(_W3, *pt, 10 ** 4)
+                    if inside and not fine:
+                        r["rule"].append(why)
+                    if not inside or shore < map_data.PUB_GRID_HOLE_M:
+                        r["rule"].append((_bi, pt, "outside" if not inside else f"shore {shore:.0f}"))
+                    want = math.floor(best)
+                    if want:
+                        want = max(0, min(want, math.floor(map_data.shore_m(_W3, pt[0], pt[1], want))))
+                    if d != want:
+                        r["room"].append((_bi, pt, d, want))
         _lat3 = (_y0 + _y1) / 2
         _k3 = 111320 * math.cos(math.radians(_lat3))
         _rx, _ry = 25 / _k3, 25 / _ky
         _nx, _ny = int((_x1 - _x0) / _rx) + 1, int((_y1 - _y0) / _ry) + 1
-        _dry = _pl3_fill(_all, _x0, _y0, _rx, _ry, _nx, _ny) - _pl3_fill(_wat, _x0, _y0, _rx, _ry, _nx, _ny)
+        _pub = _pl3_fill(_all, _x0, _y0, _rx, _ry, _nx, _ny)
+        r["km2"] += len(_pub) * 625 / 1e6
+        _dry = _pub - _pl3_fill(_wat, _x0, _y0, _rx, _ry, _nx, _ny)
         for _zh in (13, 13.5, 14, 14.5, 15):
             _vis = [(pt, g) for pt, g, d, c in _pts3 if (g is None or g >= _lblg(_zh)) and _fits(d, pt[1], _zh, _pl3_txt[c])]
             _sx, _sy = map_data.PUB_GRID_DLON * 2 ** _lblg(_zh), map_data.PUB_GRID_DLAT * 2 ** _lblg(_zh)
@@ -3408,34 +3497,48 @@ def _pl3_cover():
                         if sum((int((_a + _w * (i + .5) / 6 - _x0) / _rx), int((_b + _h * (j + .5) / 12 - _y0) / _ry)) in _dry
                                for i in range(6) for j in range(12)) >= .7 * 72:
                             _n3 = [g for pt, g in _vis if _a <= pt[0] <= _a + _w and _b <= pt[1] <= _b + _h]
-                            n += 1
+                            r["n"] += 1
                             if not _n3:
-                                miss.append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4)))
+                                r["miss"].append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4)))
                             elif sum(g is not None for g in _n3) > (math.floor(_w / _sx + _rch) + 1) * (math.floor(_h / _sy + _rch) + 1):
-                                pile.append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4), len(_n3)))
+                                r["pile"].append((_z, round(_a + _w / 2, 4), round(_b + _h / 2, 4), len(_n3)))
                         _b += 250 / _ky
                     _a += 250 / _k3
-    return n, miss, pile
+    return r
 
 
 _t0 = time.time()
-_pl3_n, _pl3_miss, _pl3_pile = _pl3_cover()
+_pl3_r = _pl3_cover(True)
 _t1 = time.time() - _t0
 _saved_reach = map_data.PUB_GRID_OFFS
 map_data.PUB_GRID_OFFS = []   # mutant: only each node's own spot (exact room alone still leaves views empty)
 try:
-    _pl3_mut = _pl3_cover()[1]
+    _pl3_m = _pl3_cover()
 finally:
     map_data.PUB_GRID_OFFS = _saved_reach
-check(not _pl3_miss and not _pl3_pile and _pl3_n > 3000 and len(_pl3_mut) > 50,
+check(not _pl3_r["miss"] and not _pl3_r["pile"] and _pl3_r["n"] == 6370 and len(_pl3_m["miss"]) > 50
+      and _pl3_m["nodes"] <= _pl3_r["nodes"] and len(_pl3_r["nodes"]) > len(_pl3_m["nodes"]),
       f"map_data.public_grid (PL3): every mostly-public phone view at z13-15 on real Vilas geometry holds a public label, "
-      f"none more than the lattice gives: {_pl3_n} views, {len(_pl3_miss)} without, first {_pl3_miss[:3]}; "
-      f"{len(_pl3_pile)} crowded, first {_pl3_pile[:3]}; without the sub-lattice moves {len(_pl3_mut)} without ({_t1:.1f} s)")
-# The move budget (PUB_GRID_MOVES, per group): past it a polygon's nodes use the coarse ring, past that they stay put,
-# counted (cnt) for ownership()'s warning; never more than one point per node, never off the node's reach.
+      f"none more than the lattice gives: {_pl3_r['n']} views (pinned: 6370), {len(_pl3_r['miss'])} without, first "
+      f"{_pl3_r['miss'][:3]}; {len(_pl3_r['pile'])} crowded, first {_pl3_r['pile'][:3]}; without the sub-lattice moves "
+      f"{len(_pl3_m['miss'])} without, its nodes a subset: {_pl3_m['nodes'] <= _pl3_r['nodes']} ({_t1:.1f} s)")
+check(not _pl3_r["rule"] and not _pl3_r["room"],
+      f"map_data.public_grid / grid_room (PL3): on the fixture every grid point keeps public_grid's own rules (PUB_GRID_MIN_M "
+      f"from the outer edge, PUB_GRID_HOLE_M / PUB_GRID_LAND_M from open / land holes, off the water and its shore, grid_ok "
+      f"keeps all) and grid_room equals the brute-force max over the polygons holding it (shore-capped): {_pl3_r['rule'][:3]} "
+      f"{_pl3_r['room'][:3]}")
+# Headroom: the sub-lattice spots this lake country needs per km2 of public land, times the largest county (Marathon,
+# ~4,100 km2 of land: an upper bound of any county's public land), stays under PUB_GRID_MOVES (per county).
+_pl3_dens = _pl3_r["spots"] / max(_pl3_r["km2"], 1)
+check(_pl3_r["km2"] > 50 and _pl3_r["spots"] > 0 and _pl3_dens * 4100 < map_data.PUB_GRID_MOVES,
+      f"map_data.PUB_GRID_MOVES (PL3): {_pl3_dens:.0f} spots / km2 of public land x 4,100 km2 = {_pl3_dens * 4100:.0f} < "
+      f"{map_data.PUB_GRID_MOVES}")
+# The move budget (PUB_GRID_MOVES, per county; public_grid's default is one county's worth): past it a polygon's nodes
+# use the coarse ring, past that they stay put, counted (cnt) for ownership()'s warning; never more than one point per
+# node, never off the node's reach. The budget dict is shared: two groups' calls both count it down.
 _b0 = _pl3['boxes'][0]
-_shp0 = [[[_pl3_ring(r) for r in p]] for p in _b0['public']['state']]
-_W0 = map_data.water_from([[_pl3_ring(r) for r in p] for p in _b0['water']])
+_shp0 = [[[_pl3_ring(q) for q in p]] for p in _b0['public']['state']]
+_W0 = map_data.water_from([[_pl3_ring(q) for q in p] for p in _b0['water']])
 _mv = {}
 for _lim in (None, 0, 'coarse'):
     _c0, _saved_mv = {}, map_data.PUB_GRID_MOVES
@@ -3447,14 +3550,57 @@ for _lim in (None, 0, 'coarse'):
         map_data.PUB_GRID_MOVES = _saved_mv
     _mv[_lim] = (_g0, _c0)
 _off = lambda pt: (round(pt[0] / map_data.PUB_GRID_DLON * 8) % 8, round(pt[1] / map_data.PUB_GRID_DLAT * 8) % 8)
-check(not _mv[None][1] and _mv[0][1].get('unmoved', 0) > 0 and not _mv[0][1].get('coarse')
-      and all(_off(pt) == (0, 0) for pt, _ in _mv[0][0])
+_bud, _bc1, _bc2 = {"left": 10 ** 7}, {}, {}
+map_data.public_grid(_shp0, [], None, _W0, _bc1, _bud)
+_bl1 = _bud["left"]
+map_data.public_grid(_shp0, [], None, _W0, _bc2, _bud)
+check(not _mv[None][1].get('unmoved') and not _mv[None][1].get('coarse') and _mv[0][1].get('unmoved', 0) > 0
+      and not _mv[0][1].get('coarse') and all(_off(pt) == (0, 0) for pt, _ in _mv[0][0])
       and _mv['coarse'][1].get('coarse', 0) > 0 and any(_off(pt) != (0, 0) for pt, _ in _mv['coarse'][0])
       and len(_mv[0][0]) < len(_mv['coarse'][0]) <= len(_mv[None][0])
-      and all(len({map_data.on_grid(pt) for pt, _ in g}) == len(g) and all(map_data.on_grid(pt) for pt, _ in g) for g, _ in _mv.values()),
-      f"map_data.public_grid (PL3): past PUB_GRID_MOVES the coarse ring, then no moves, counted: "
-      f"{[(len(g), c) for g, c in _mv.values()]}")
-check('public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget)' in _mdsrc and "over PUB_GRID_MOVES" in _mdsrc,
+      and all(len({map_data.on_grid(pt) for pt, _ in g}) == len(g) and all(map_data.on_grid(pt) for pt, _ in g) for g, _ in _mv.values())
+      and _bc1["spots"] > 0 and _bl1 == 10 ** 7 - _bc1["spots"] and _bud["left"] == _bl1 - _bc2["spots"],
+      f"map_data.public_grid (PL3): past PUB_GRID_MOVES the coarse ring, then no moves, counted; a shared budget counts "
+      f"down across calls: {[(len(g), c) for g, c in _mv.values()]} {_bl1} {_bud}")
+# No water index (its read failed): no moves at all (a lake inside a tax parcel isn't a hole); each node's own spot as
+# before PL3. ownership() passes moves=False then.
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []
+try:
+    _nomv = map_data.public_grid(_shp0, [])
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
+check(map_data.public_grid(_shp0, [], moves=False) == _nomv and len(map_data.public_grid(_shp0, [])) > len(_nomv)
+      and "moves=water is not None" in _mdsrc,
+      "map_data.public_grid (PL3): moves=False (no water index) places each node on its own spot only")
+# grid_ok re-checks public_grid's shore rule (a moved spot 30 m from a lake that isn't a hole is dropped, PL3).
+_ok_n = (math.ceil(-89.70 / map_data.PUB_GRID_DLON), math.ceil(46.0 / map_data.PUB_GRID_DLAT))
+_ok_pt = map_data.grid_node(*_ok_n)
+_okk = 111320 * math.cos(math.radians(46.0))
+_ok_blk = [[[_ok_pt[0] - 2000 / _okk, _ok_pt[1] - 2000 / _ky], [_ok_pt[0] + 2000 / _okk, _ok_pt[1] - 2000 / _ky],
+            [_ok_pt[0] + 2000 / _okk, _ok_pt[1] + 2000 / _ky], [_ok_pt[0] - 2000 / _okk, _ok_pt[1] + 2000 / _ky],
+            [_ok_pt[0] - 2000 / _okk, _ok_pt[1] - 2000 / _ky]]]
+_ok_lake = [[[_ok_pt[0] - 130 / _okk, _ok_pt[1] - 50 / _ky], [_ok_pt[0] - 30 / _okk, _ok_pt[1] - 50 / _ky],
+             [_ok_pt[0] - 30 / _okk, _ok_pt[1] + 50 / _ky], [_ok_pt[0] - 130 / _okk, _ok_pt[1] + 50 / _ky],
+             [_ok_pt[0] - 130 / _okk, _ok_pt[1] - 50 / _ky]]]
+_ok_c = [(_ok_pt, map_data.grid_level(*_ok_n))]
+check(map_data.grid_ok([[_ok_blk]], _ok_c) == _ok_c and map_data.grid_ok([[_ok_blk]], _ok_c, map_data.water_from([_ok_lake])) == [],
+      "map_data.grid_ok (PL3): a grid point 30 m from a lake shore (not a hole) is dropped, as public_grid's shore rule")
+# grid_room takes the largest room over the shapes holding a point (overlapping raw parcels when the union failed),
+# whichever comes first (PL3 review: the first one's 150 m was kept).
+_ov_small = [[[_ok_pt[0] - 150 / _okk, _ok_pt[1] - 150 / _ky], [_ok_pt[0] + 150 / _okk, _ok_pt[1] - 150 / _ky],
+              [_ok_pt[0] + 150 / _okk, _ok_pt[1] + 150 / _ky], [_ok_pt[0] - 150 / _okk, _ok_pt[1] + 150 / _ky],
+              [_ok_pt[0] - 150 / _okk, _ok_pt[1] - 150 / _ky]]]
+_ov = [map_data.grid_room(sh, [_ok_pt]) for sh in ([[_ov_small], [_ok_blk]], [[_ok_blk], [_ov_small]], [[_ov_small, _ok_blk]])]
+check(all(1990 <= v[0] <= 2000 for v in _ov), f"map_data.grid_room (PL3): overlapping shapes give the largest room: {_ov}")
+# Synthetic block too: the nodes found without moves are a subset of those found with them.
+_saved_offs, map_data.PUB_GRID_OFFS = map_data.PUB_GRID_OFFS, []
+try:
+    _gnm = {map_data.on_grid(p) for p, _ in map_data.public_grid([[_blk], [_strip]], _gpole)}
+finally:
+    map_data.PUB_GRID_OFFS = _saved_offs
+check(_gnm and _gnm < {map_data.on_grid(p) for p, _ in _grid},
+      f"map_data.public_grid (PL3): moves only add nodes: {len(_gnm)} without, {len(_grid)} with")
+check('public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget,' in _mdsrc and "over PUB_GRID_MOVES" in _mdsrc,
       "map_data.ownership: the PL3 move counts reach a ::warning::")
 # A huge polygon looks at only every 2nd (4th, ...) node, so those points all have g >= 1; a detailed outline stays fast.
 _saved_cand, map_data.PUB_GRID_CAND = map_data.PUB_GRID_CAND, 100
@@ -3602,7 +3748,7 @@ check(not _lbad and map_data.open_pid("125LAKE") and map_data.open_pid("053DEEDE
       and not map_data.open_pid("053123456789") and not map_data.open_pid(""),
       f"map_data.land_points (PL2v): an L-shaped inholding (box center outside it) and an UNIDENTIFIED placeholder keep "
       f"the full distance; only water / right-of-way placeholders are open: {_lbad[:3]}")
-check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget)" in _mdsrc,
+check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget," in _mdsrc,
       "map_data.ownership (PL2v): the label grid gets the county's land parcels (inholdings keep the full distance)")
 # PL2w (QA 2026-12-05, Vilas): phone views at z14.5-15 had no public label (lattice nodes ~150-170 m from the shape's
 # edge, under the old 200 m rule, or on a lake), and a pole label sat ~135 m into a lake that's inside the state tax
@@ -3793,9 +3939,11 @@ if _W is not None:
     check(_wg and _wwet and not any(map_data.in_water(_W, *p) for p, _ in _wg)
           and all(abs(map_data._sdist(p[0] * _wkx, p[1] * _ky, _wlk)) >= map_data.PUB_GRID_HOLE_M - 1 for p, _ in _wg)
           and len(_wg) < len(_wg0)
-          and len(map_data.grid_ok([[_wblk]], _wg0, _W)) == len(_wg0) - len(_wwet)
+          and map_data.grid_ok([[_wblk]], _wg0, _W) == [q for q in _wg0 if map_data.shore_m(_W, *q[0]) >= map_data.PUB_GRID_HOLE_M]
+          and len(map_data.grid_ok([[_wblk]], _wg0, _W)) <= len(_wg0) - len(_wwet)
           and len(map_data.grid_ok([[_wblk]], _wg, _W)) == len(_wg),
-          f"map_data.public_grid / grid_ok (PL2w): no grid point on basemap water or within PUB_GRID_HOLE_M of its shore: "
+          f"map_data.public_grid / grid_ok (PL2w, PL3: grid_ok drops near-shore points too): no grid point on basemap water "
+          f"or within PUB_GRID_HOLE_M of its shore: "
           f"{len(_wg)} of {len(_wg0)} nodes, {len(_wwet)} wet without the water index")
 # The narrow strip: a 360 m wide public strip centred on a lattice column, 6 km long. Under the old 200 m rule no node;
 # now one every ~500 m, so a portrait phone view (390 x 700 px) at z14.5 and z15 centred anywhere on the strip holds a
