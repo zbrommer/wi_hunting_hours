@@ -267,6 +267,8 @@ struct HuntLiveActivitySmall: Widget {
     }
 }
 
+// Keep the two bundles in step: the same widgets in the same order, apart from the Live Activity type
+// (HuntLiveActivity / HuntLiveActivitySmall). check.py checks it; a widget added to one only is missing on the other iOS.
 struct WIHoursBundle: WidgetBundle {
     var body: some Widget {
         WIHoursWidget()
@@ -274,6 +276,7 @@ struct WIHoursBundle: WidgetBundle {
     }
 }
 
+// Keep in step with WIHoursBundle (see above).
 @available(iOS 18.0, *)
 struct WIHoursBundleSmall: WidgetBundle {
     var body: some Widget {

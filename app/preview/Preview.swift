@@ -27,6 +27,7 @@ struct LA {
 }
 
 let eauClaire = HuntAttributes(spot: "Northern Zone E · Deer & small game", place: "Eau Claire", zone: "E", area: "N", kind: "big")
+let horicon = HuntAttributes(spot: "Southern Zone B · Waterfowl & spring turkey", place: "Horicon", zone: "B", area: "S", kind: "bird")
 let activities: [LA] = [
     LA(name: "pre", now: t(11, 30, 5, 41, 48), a: eauClaire,
        s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
@@ -43,9 +44,16 @@ let activities: [LA] = [
                 endedToday: t(11, 30, 16, 41))),
     LA(name: "closed", now: t(11, 30, 16, 52), a: eauClaire,
        s: .init(started: t(11, 30, 16, 20), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
-    LA(name: "teal", now: t(9, 5, 5, 20), a: HuntAttributes(spot: "Southern Zone B · Waterfowl & spring turkey",
-                                                            place: "Horicon", zone: "B", area: "S", kind: "bird"),
+    LA(name: "teal", now: t(9, 5, 5, 20), a: horicon,
        s: .init(started: t(9, 5, 5, 0), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27))),
+    // Teal day after teal start, after close, and the night before a teal morning (small activity hides "Teal from").
+    LA(name: "teal-legal", now: t(9, 5, 9, 15), a: horicon,
+       s: .init(started: t(9, 5, 9, 0), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27))),
+    LA(name: "teal-after", now: t(9, 5, 19, 31), a: horicon,
+       s: .init(started: t(9, 5, 18, 0), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27)), stale: true),
+    LA(name: "teal-tomorrow", now: t(9, 4, 21, 0), a: horicon,
+       s: .init(started: t(9, 4, 20, 59), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27),
+                tomorrow: true, endedToday: t(9, 4, 19, 22))),
     // Long-name worst case for the brand row (place truncates before the brand) and GPS place text.
     LA(name: "longplace", now: t(11, 30, 5, 41, 48),
        a: HuntAttributes(spot: "Northern Zone E · Deer & small game", place: "Near Lac du Flambeau Reservation", zone: "E", area: "N", kind: "big"),
@@ -275,6 +283,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             for n in ["legal", "teal"] {
                 await shot("type-\(tag)-small-car-\(n)", by[n]!.now, dark: true, in: w,
                            smallShot(by[n]!, dark: true, size: carSlot).environment(\.dynamicTypeSize, size))
+                await shot("type-\(tag)-small-watch-\(n)", by[n]!.now, dark: true, in: w,
+                           smallShot(by[n]!, dark: true, size: watchSlot).environment(\.dynamicTypeSize, size))
             }
             for (n, m) in widgetStates where n == "pre" || n == "legal" {
                 await shot("type-\(tag)-widget-small-\(n)", m.date, dark: false, in: w,

@@ -1450,7 +1450,7 @@ check(views.count(".system(size:") == 1 and "func scaledFont(" in views,
 calls = re.findall(r"scaledFont\(\d+, \.\w+, (.*)", views)
 check(calls and all(c.startswith("min(dts, TypeCap.") for c in calls),
       "scaledFont calls must pass min(dts, TypeCap.x): a view's own dynamicTypeSize is read before its cap")
-for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact"):
+for cap in ("TypeCap.banner", "TypeCap.widget", "TypeCap.island", "TypeCap.compact", "TypeCap.small"):
     check(f".dynamicTypeSize(...{cap})" in views, f"HuntViews.swift: apply .dynamicTypeSize(...{cap})")
 wv0 = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
 cd = re.search(r"struct Countdown: View \{.*?\n\}\n", views, re.S)
@@ -1464,6 +1464,20 @@ check(labels and not any(re.search(r"Text\(|style:|timerInterval", a) for a in l
 check("style: .relative" not in views and "spokenLeft(range.upperBound, frozen: nil)" not in views,
       "widget views: no Text(date, style: .relative) (it went into accessibility labels; board q9)")
 wv = (ROOT / "app" / "widget" / "WIHoursWidget.swift").read_text(encoding="utf-8")
+# CP1: the extension's entry point picks one of two bundles (iOS 18+ adds the small Live Activity family for CarPlay
+# and the Apple Watch). Exactly one @main, on WIHoursExtension, calling both bundles; the bundles list the same widgets
+# apart from the Live Activity type, so a widget added to one isn't silently missing on the other iOS version.
+check(len(re.findall(r"^\s*@main\b", wv, re.M)) == 1, "WIHoursWidget.swift: exactly one @main (the bundle picker)")
+_entry = re.search(r"@main\s*\n\s*enum WIHoursExtension\s*\{(.*?)\n\}", wv, re.S)
+check(bool(_entry) and "WIHoursBundleSmall.main()" in _entry.group(1) and "WIHoursBundle.main()" in _entry.group(1),
+      "WIHoursWidget.swift: @main must be enum WIHoursExtension, calling WIHoursBundleSmall.main() and WIHoursBundle.main()")
+def _bundle_widgets(name):
+    m = re.search(rf"struct {name}: WidgetBundle \{{\s*var body: some Widget \{{(.*?)\n    \}}", wv, re.S)
+    return re.findall(r"^\s*(\w+)\(\)\s*$", m.group(1), re.M) if m else None
+_b17, _b18 = _bundle_widgets("WIHoursBundle"), _bundle_widgets("WIHoursBundleSmall")
+check(bool(_b17) and bool(_b18) and "HuntLiveActivity" in _b17 and "HuntLiveActivitySmall" in _b18
+      and [x for x in _b17 if x != "HuntLiveActivity"] == [x for x in _b18 if x != "HuntLiveActivitySmall"],
+      f"WIHoursWidget.swift: WIHoursBundle {_b17} and WIHoursBundleSmall {_b18} must list the same widgets apart from the Live Activity")
 check("showsWidgetContainerBackground" in wv and "widgetRenderingMode" in wv and "look: look" in wv,
       "WIHoursView must pass the widget look (container background shown / rendering mode) to WidgetFaceView")
 
