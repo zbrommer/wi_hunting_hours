@@ -610,7 +610,7 @@ function style(){
 
 // The tapped (or cross-hair) spot: area (real area line), zone (longitude), today's hours for both hunt types, line warnings.
 // lon is degrees west (positive), like the home page. tolKm = how far off a tap can be at this zoom (8 screen pixels).
-// spotGen: bumped by every show() and by closing the sheet; a queued re-show (Zoom in here, Show it on the map) or a
+// spotGen: bumped by every show(), a My location request and closing the sheet; a queued re-show (Zoom in here, Show it on the map) or a
 // location fix that arrives after a newer spot or a close is dropped (LM1).
 let map=null,pin=null,checking=false,lastShow=null,spotGen=0;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
@@ -1343,7 +1343,7 @@ $('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','M
 $('checkgo').addEventListener('click',checkCenter);
 $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}});
 $('loc').addEventListener('click',()=>{countEv('map-locate','Map my location');if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
-  $('panel').innerHTML='<p>Finding your location…</p>';const gen=spotGen;
+  $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
   navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const {latitude:lat,longitude:lng}=g.coords;
     // AN2: the county you're in is never counted (marked as already counted before the map moves there).
     {const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
