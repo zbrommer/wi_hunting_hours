@@ -1317,7 +1317,9 @@ const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Huntin
 // gap-like placeholder (GAP, ISLAND, MARSH, LEVEE) or a no-FIPS ID. Verdicts, in order:
 //  'load'  nothing under the tap and the source not loaded yet (never open);
 //  'priv'  any tax parcel under the tap isn't public (private, no class, MFL closed, exempt, tribal, unknown): "treat as
-//          private" ('mfl' when all of them are open MFL and the MFL card is shown: the MFL card has the rules);
+//          private" ('mfl' when all of them are open MFL and the MFL card is shown: the MFL card has the rules; PL4k:
+//          'exempt' when all of them are exempt under an owned DNR unit (DNR_AGREE only; county forest still hedges):
+//          several counties code state land X4, and the build keeps exempt under the DNR fill, so the card matches it);
 //  'county' / 'fed' / 'pub' / 'phpub'  only public parcels, none in agree (state or county forest for DNR land; a 'pub'
 //          placeholder counts by its own class when it has one, else by its words: phCls);
 //  'row' / 'water'  only road / water placeholders under the tap; 'near'  no tax parcel under it but a non-public one
@@ -1338,7 +1340,7 @@ const phCls=(x,agree)=>phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()
 function dnrVerdict(q,under,near,ok,mfl,agree=DNR_AGREE){const own=!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()),u=under||[],
     tx=u.filter(x=>['tax','pub'].includes(phKind(x.pid))),ec=tx.map(x=>phCls(x,agree)),np=tx.filter((x,i)=>!PUBLIC_LBL.includes(ec[i])&&ec[i]!=='phpub');
   if(!u.length&&!ok)return 'load';
-  if(tx.length){if(!own)return false;if(np.length)return mfl&&np.every(x=>x.cls==='mfl-open')?'mfl':'priv';
+  if(tx.length){if(!own)return false;if(np.length)return mfl&&np.every(x=>x.cls==='mfl-open')?'mfl':agree===DNR_AGREE&&np.every(x=>phCls(x,agree)==='exempt')?'exempt':'priv';
     if(ec.some(c=>agree.includes(c)))return false;const c=new Set(ec);return c.size===1&&c.has('county')?'county':c.size===1&&c.has('fed')?'fed':c.has('phpub')?'phpub':'pub'}
   if(u.some(x=>phKind(x.pid)==='row'))return 'row';if(u.some(x=>phKind(x.pid)==='water'))return 'water';
   if(!own)return false;
@@ -1351,6 +1353,7 @@ const DNR_SOFT={county:'On the tax roll as county land, not DNR. Check before hu
   row:"On a road right-of-way here, not a DNR parcel. Road shooting rules apply; check posted signs before you hunt.",
   water:'On water here (not a tax parcel). Check posted signs and the rules for this water before you hunt.',
   phpub:'Listed on the tax map as public land, but not as DNR land. Check who manages it before hunting.',
+  exempt:'The county tax map lists this as tax-exempt land; DNR maps show it as DNR land. Check posted signs before you hunt.',
   near:'DNR lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
   gap:"The county tax map has no real parcel here, so this can't be checked against it. Check posted signs.",
   load:'The property lines here are still loading, so this can\'t be checked against the tax map yet. Check posted signs, or tap the spot again in a moment.'};
