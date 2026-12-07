@@ -8210,10 +8210,11 @@ def check_e48_map_paths():
     check("- name: map data ok\n        if: steps.alert.outputs.ok == 'true'\n" in pj["map-alert"] and "id: alert" in pj["map-alert"]
           and '.name == "map data ok" and .conclusion == "success"' in ch and '[ "$ok" = "3" ]' in ch
           and "--search" not in ch and "--limit 200" in ch and "per_page=100" in ch and "6 * 86400" in ch
-          and [x.split("\n")[0] for x in ok_step.split("\n      - ")[1:]] == ["name: Names health issue"],
+          and [x.split("\n")[0] for x in ok_step.split("\n      - ")[1:]] == ["name: Names health issue",
+                                                                         "name: Build issue lookup"],
           "e48: the changes job's base needs assemble + map-s3 + map-alert's 'map data ok' step (followed only by S92e's "
-          "'Names health issue', which can turn the job red but not that step); the issue check lists open issues (no "
-          "search index); 100 runs; 6-day cutoff")
+          "'Names health issue' and S92f's 'Build issue lookup', which can turn the job red but not that step); the issue "
+          "check lists open issues (no search index); 100 runs; 6-day cutoff")
 
 
 def check_h8_support():
