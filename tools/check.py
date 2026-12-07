@@ -15813,7 +15813,9 @@ def check_ly4():
     gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
     pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const MB=[^\n]*"))
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
-    pre = (r"""globalThis.window=globalThis;let WARMS=0;const ctrWarm=()=>{WARMS++};const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
+    _cs = re.search(r"const ctrSaid=[^\n]*", mp_src)
+    check(bool(_cs), "LY10: ctrSaid (the Save line's contour addition) not found")
+    pre = ((_cs.group(0) + "\n" if _cs else "") + r"""globalThis.window=globalThis;let WARMS=0,WARMV=true;const ctrWarm=async()=>{WARMS++;return WARMV};const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
 const SS=new Map(),LS=new Map();const _dn=Date.now;let DOFF=0;Date.now=()=>_dn()+DOFF;
 globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
 Object.defineProperty(globalThis,'navigator',{value:{onLine:true,storage:{estimate:async()=>({quota:1e12,usage:0}),persist:async()=>true}},configurable:true,writable:true});
@@ -15921,6 +15923,18 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   t('LY10: a contour read waiting on a shared read still ends on its own abort',e4==='own'&&RN===6);demNote('');
   const st=STORE.size;TOPO='map';const e2=await demFetch({url:'wi://dem/7/32/45?c=1'}).catch(e=>e);TOPO='topo';
   t('LY10: off Topo a contour read fails at once',e2 instanceof Error&&RN===6&&STORE.size===st);
+  // A shared buffer MapLibre already handed to a worker (detached): the contour read reads the tile itself.
+  RDATA=async()=>{RN++;return {data:new Uint8Array([4,4,4]).buffer}};const a5=await demFetch({url:'wi://dem/7/32/51?g=0'});structuredClone(a5.data.buffer,{transfer:[a5.data.buffer]});
+  const c5=await demFetch({url:'wi://dem/7/32/51?c=1'});t('LY10: a detached shared buffer: the contour read reads itself',a5.data.byteLength===0&&c5.data.length===3&&RN===8);
+  // M4: the contour worker's own reads are shared too (two workers asking for one neighbour: one download).
+  RDATA=async()=>{RN++;await tick();return {data:new Uint8Array([6]).buffer}};
+  const [c6,c7]=await Promise.all([demFetch({url:'wi://dem/7/32/52?c=1'}),demFetch({url:'wi://dem/7/32/52?c=1'})]);t('LY10: contour reads of one tile share one download',RN===9&&c6.data[0]===6&&c7.data[0]===6);
+  // H2: a neighbour the archive doesn't have (outside the statewide rectangle) gets the nearest tile that exists, so the
+  // edge contour tile still draws; with none around it stays absent; a failed read (server) is never replaced.
+  RDATA=async(z,x,y)=>{RN++;return x===40&&y===60?undefined:x===39&&y===60?{data:new Uint8Array([3,9]).buffer}:undefined};
+  const c8=await demFetch({url:'wi://dem/7/40/60?c=1'}).catch(e=>e);t('LY10: an absent neighbour: the nearest tile instead',!!c8&&!!c8.data&&c8.data.length===2&&c8.data[1]===9);
+  RDATA=async()=>{RN++;return undefined};const e9=await demFetch({url:'wi://dem/7/40/70?c=1'}).catch(e=>e);t('LY10: nothing around it: still absent',e9&&e9.k==='absent');
+  RDATA=async()=>{RN++;throw new Error('500')};const n0=RN,e10=await demFetch({url:'wi://dem/7/40/80?c=1'}).catch(e=>e);t('LY10: a failed read is not replaced',e10&&e10.k==='server'&&RN===n0+1);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
@@ -16000,7 +16014,9 @@ FILES[LYR+P81.file]=()=>{throw new TypeError('net')};SVD=new Set(['053']);await 
 t('network: check your signal',SAY[SAY.length-1]==='Monroe County map saved on this device, but its Topo didn’t save: check your signal and press Save again.');
 const db0=DB;DB=null;SVD=new Set(['053']);FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);const f0=FETCH.length;await saveCounty(MAN.counties[1],false);DB=db0;
 t('no IndexedDB: not saved, no download',!DEMP.has('081')&&FETCH.length===f0&&SAY[SAY.length-1]==='Monroe County map saved on this device, but its Topo didn’t save: this browser won’t let the map keep it offline.');
-SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);t('full save with pack (LY10: the contour script fetched for offline)',WARMS>0&&DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
+SVD=new Set(['053']);WARMS=0;await saveCounty(MAN.counties[1],false);t('full save with pack (LY10: the contour script fetched for offline)',WARMS===1&&DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
+await demDrop('081');WARMV=false;SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);WARMV=true;
+t('LY10: the contour script not cached: the Save line says so ('+SAY[SAY.length-1]+')',DEMP.has('081')&&SAY[SAY.length-1].endsWith(' (0.0 MB); contour lines need a signal until the map is opened online once.'));
 // LY4c: a fallback while the real saveCounty downloads waits, then follows its final line (finally: demLate).
 await demDrop('081');if(!topoOn())pickS('topo');const R0=RDATA;RDATA=async()=>{throw new Error('500')};
 FILES[LYR+P81.file]=async()=>{await demFetch({url:`wi://dem/6/16/12?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
@@ -16079,6 +16095,7 @@ t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file
 // Kill switch: one 404 hides Topo and keeps everything; a second flagged open in a row removes the files and says so; a 200 resets.
 const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
+MSTAT.textContent='';demShow();t('LY10: Topo picked but not available: said on the map too (#mstat), not only in the sheet',MSTAT.textContent==='Topo isn’t on the site right now; showing Map. Try again later.'&&DEMNK==='fail');demNote('');MSTAT.textContent='';
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));const kA=nk();
 // LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; the old count format
 // starts again; LY4c: any second 404 GONE_MIN or more after the first purges (no upper limit), and a 404 marks the stored
@@ -16149,20 +16166,26 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):
         check(rc == 0 and so == "[]", f"LY4 ({name}): Topo / Save tests failed: {so[:700]} {se[:300]}")
     # LY10 mutants of the contour DEM path: each must fail the flag-on run on its LY10 test.
-    _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)"),
-           ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", ""),
-           ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw"),
-           ("no copy of a shared read", "new Uint8Array(b).slice()", "new Uint8Array(b)"),
-           ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)"),
-           ("a failed shared read is downloaded again", "if(sig&&sig.aborted||e&&e.k)throw e}", "if(sig&&sig.aborted)throw e}"),
-           ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race("),
-           ("Save doesn't fetch the contour script", "ctrWarm();drawNote()}", "drawNote()}")]
-    for _n, x, _y in _cm:
+    _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)", ""),
+           ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", "", "dem-server"),
+           ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
+           ("no copy of a shared read", "return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(", "return {data:new Uint8Array(b)}}catch(e){if(sig&&sig.aborted)throw e;if(", ""),
+           ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)", ""),
+           ("unavailable Topo said only in the sheet", "else if(TOPO==='topo'&&!demAvail()&&pickNote())demNote(pickNote(),'fail');", "else 0;", ""),
+           ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
+           ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race(", ""),
+           ("Save doesn't fetch the contour script", "const cw=await ctrWarm();drawNote();return cw}", "drawNote();return true}", ""),
+           ("contour's own reads not shared (M4)", "await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig))", "await demTile(z,x,y,sig)", ""),
+           ("an absent neighbour fails the tile (H2)", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){throw e}", ""),
+           ("a failed read replaced like an absent one", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){if(sig&&sig.aborted||!e)throw e}", "")]
+    for _n, x, _y, _c in _cm:
         check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
-    _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y in _cm])
-    for (_n, _x, _y), (rc, so, se) in zip(_cm, _mr):
-        # A failing LY10 test, or a throw from the unrouted contour read (the main run above passed, so it comes from the mutant).
-        check("LY10" in so or (so.startswith('["threw') and "demFetch" in so), f"LY10: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
+    _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
+    for (_n, _x, _y, _c), (rc, so, se) in zip(_cm, _mr):
+        # A named LY10 test must fail; a crash counts only where it is the expected one (_c: the unrouted contour read
+        # throwing dem-server from demFetch), so a mutant can't pass by breaking the run some other way.
+        ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and "LY10" in so)
+        check(ok, f"LY10: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
 
 
 timed(check_ly4)
@@ -16240,7 +16263,7 @@ const pmtiles={PMTiles:class{constructor(s){this.s=s}},FileSource:class{construc
 const PACKS=new Map(),NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set(),SAY=[],WARN=[];let NEEDSAID='';
 const lowOf=()=>null,remote=()=>null,mergeMVT=a=>a[0],demFetch=async()=>({}),LOWBAD=0,PZ=12;const say=x=>SAY.push(x),last=()=>SAY[SAY.length-1];console.warn=(...a)=>WARN.push(a.map(String).join(' '));
 let RT=0,DS=0,RTFAIL=false;const retile=()=>{RT++;if(RTFAIL)throw new Error('rt')},drawSave=()=>{DS++};
-let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d')};
+let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d');return true},ctrSaid=ok=>ok?'':' (contour script not cached)';
 const EL={mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}},$=id=>EL[id];
 const focusCounty=()=>C,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],DEMP=new Map(),demHave=()=>0,map=null;
 const reset=()=>{STORE.clear();PACKS.clear();NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';LS.clear();FETCH.length=0;SAY.length=0;WARN.length=0;PUTFAIL=ONFAIL=GETMOD=PUTDROP=PUTNULL=AFTERPUT=DELFAIL=null;
@@ -16449,7 +16472,8 @@ def check_ly10():
     """LY10: contour lines on Topo (flag ?styles=1 only). maplibre-contour 0.2.0's add-protocol-worker.js is vendored
     (map-vendor.yml: npm integrity; VENDOR above pins its sha256) and runs in MapLibre's workers; its DEM reads come back
     through wiTile (wi://dem/z/x/y?c=1 -> demCont, tested in check_ly4). Feet, the interval table and the index line are
-    measured through the library's own option parser and isoline code; mutants must fail."""
+    measured through the library's own option parser and isoline code; the load (timeout, app, OffscreenCanvas), failed
+    tile bursts and the offline warm-up run in Node against fakes; mutants must fail on a named test, not by crashing."""
     a, b = mp_src.index("// ---- LY10: contour lines on Topo"), mp_src.index("// ---- LY4: map styles")
     blk = mp_src[a:b]
     _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
@@ -16466,19 +16490,26 @@ def check_ly10():
           "parcels; the label is the lowest label layer")
     check("const ctrSrc=()=>{if(!topoOn())return {};" in blk and "const ctrLayers=C=>CTR===2&&topoOn()?[" in blk and "const ctrLabel=C=>CTR===2&&topoOn()?[" in blk
           and not re.search(r"https?://|countEv|sendBeacon|XMLHttpRequest|importScripts\(|LYR|map/layers", blk)
-          and len(re.findall(r"fetch\(", blk)) == 2 and "await (await fetch(CTR_JS)).blob()" in blk and "const ctrWarm=()=>{fetch(CTR_JS).then(" in blk
-          and "ctrWarm();drawNote()}" in mp_src
+          and len(re.findall(r"fetch\(", blk)) == 2 and "if(ctrApp()){const r=await fetch(CTR_JS);if(!r.ok)throw" in blk
+          and "async function ctrWarm(){try{const r=await fetch(CTR_JS);" in blk
+          and "CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3," in blk and "timeoutMs:CTR_TILE_MS" in blk
+          and "const cw=await ctrWarm();drawNote();return cw}" in mp_src and mp_src.count("${ctrSaid(cw)}.`") == 2
+          and "let dr='',cw=true;if(dp)try{cw=await demSave(" in mp_src and "if(DEMP.size)ctrWarm()}" in mp_src
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src
           and "async function demFetch(p,ac){if(/\\?c=1$/.test(p.url))return demCont(p,ac);" in mp_src,
           "LY10: contours only with the flag and Topo showing (topoOn); the worker script is our own /map/vendor/ file and its "
-          "DEM reads go through wiTile (wi://dem ?c=1); nothing is counted or sent elsewhere")
-    if _co:
+          "DEM reads go through wiTile (wi://dem ?c=1); Save and start warm it for offline and the Save line says when it "
+          "isn't cached; the load times out after 15 s and a worker DEM read after 20 s; nothing is counted or sent elsewhere")
+    check(bool(_co), "LY10: COLORS not found, so the contour contrast can't be checked")
+    _io = re.search(r"id:'contour-index'.*?'line-opacity':([.\d]+)", blk, re.S)
+    check(bool(_io), "LY10: the index contour layer's line-opacity not found, so its contrast can't be checked")
+    if _co and _io:
         for mode, body in (("day", _co.group(1)), ("night", _co.group(2))):
             c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
             _bl = lambda f, g, o: "#" + "".join(f"{round(int(f[i:i + 2], 16) * o + int(g[i:i + 2], 16) * (1 - o)):02x}" for i in (1, 3, 5))
-            _io = float(re.search(r"id:'contour-index'.*?'line-opacity':([.\d]+)", blk, re.S).group(1))
-            check("ctr" in c and "ctrText" in c and all(ratio(_bl(c["ctr"], c[g], _io), c[g]) >= 3 for g in ("earth", "forest"))
+            check(all(k in c for k in ("ctr", "ctrText", "earth", "forest", "halo"))
+                  and all(ratio(_bl(c["ctr"], c[g], float(_io.group(1))), c[g]) >= 3 for g in ("earth", "forest"))
                   and ratio(c["ctrText"], c["halo"]) >= 4.5,
                   f"LY10 map {mode}: index contour lines (at their opacity) >= 3:1 on land and forest, labels >= 4.5:1 on the halo "
                   "(minor lines are lighter on purpose)")
@@ -16486,13 +16517,19 @@ def check_ly10():
         return
     lib = (ROOT / "src" / "map" / "vendor" / "add-protocol-worker.js").read_text(encoding="utf-8")
     pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<30;i++)await new Promise(f=>setImmediate(f))};
-globalThis.location={href:'https://wishootinghours.com/map/?styles=1',protocol:'https:'};
-let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,FETCHED=[];const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
-const topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++}};
-const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));
-globalThis.fetch=async u=>{FETCHED.push(u);return {ok:true,blob:async()=>'B'}};const WARMN=()=>WARN.filter(w=>w.includes('contour script not kept')).length;URL.createObjectURL=b=>b==='B'?'blob:x':'';
+const wait=ms=>new Promise(f=>setTimeout(f,ms));
+globalThis.location={href:'https://wishootinghours.com/map/?styles=1',protocol:'https:'};globalThis.OffscreenCanvas=class{getContext(){return null}};
+let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,IMPHANG=null,FETCHED=[],FOK=true,CACHED=true,REVOKED=[],TILES=[],ERRS=[];
+const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
+let DEMNOTE='',DEMNK='';const demNote=(t,k)=>{DEMNOTE=t;DEMNK=t?k||'view':''};
+const ON={},topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++},on(k,f){ON[k]=f},getSource:k=>k==='contours'?{setTiles(t){TILES.push(t[0])}}:null};
+const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));console.error=(...a)=>ERRS.push(a.map(String).join(' '));
+const W=s=>WARN.filter(w=>w.includes(s)).length;
+globalThis.fetch=async u=>{FETCHED.push(u);if(FOK==='throw')throw new TypeError('net');return {ok:FOK,status:FOK?200:404,blob:async()=>'B',arrayBuffer:async()=>new ArrayBuffer(1)}};
+globalThis.caches={match:async k=>{CK.push(k);return CACHED?{}:undefined}};const CK=[];
+URL.createObjectURL=b=>b==='B'?'blob:x':'';URL.revokeObjectURL=u=>REVOKED.push(u);
 const D={registerMessageHandler(k,f){H[k]=f},broadcast:async(k,v)=>{BC.push([k,v])}};
-const maplibregl={getGlobalDispatcher:()=>D,importScriptInWorkers:async u=>{IMP.push(u);if(IMPFAIL)throw IMPFAIL}};
+const maplibregl={getGlobalDispatcher:()=>D,importScriptInWorkers:async u=>{IMP.push(u);if(IMPHANG)return IMPHANG;if(IMPFAIL)throw IMPFAIL}};
 """
     tests = r"""
 const LIB=(new Function('self',LIBSRC+'\nreturn {decodeOptions,getOptionsForZoom,HeightTile,generateIsolines};'))({worker:{actor:{registerMessageHandler(){},sendAsync(){}}},addProtocol(){}});
@@ -16500,21 +16537,26 @@ const LIB=(new Function('self',LIBSRC+'\nreturn {decodeOptions,getOptionsForZoom
 t('Map: no contour source or layers, nothing loaded',JSON.stringify(ctrSrc())==='{}'&&IMP.length===0&&ctrLayers({}).length===0&&ctrLabel({}).length===0);
 TOP=true;IMPFAIL=new Error('offline');
 t('first Topo style: no source yet, the worker script asked once',JSON.stringify(ctrSrc())==='{}'&&IMP.length===1);ctrSrc();t('one load at a time',IMP.length===1);
-await tick();t('failed load: logged, no restyle (no loop), hillshade only',CTR===0&&SETS===0&&WARN.some(w=>w.includes('contour lines not loaded'))&&ctrLayers({}).length===0&&BC.length===0);
-IMPFAIL=null;ctrSrc();t('the next restyle tries again',IMP.length===2);await tick();
-t('loaded: our own vendor file, DEM through wi://dem ?c=1, restyled once',CTR===2&&SETS===1&&IMP[1]==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&FETCHED.length===0
-  &&BC.length===1&&BC[0][0]==='contour-worker'&&BC[0][1].demUrlPattern==='wi://dem/{z}/{x}/{y}?c=1'&&BC[0][1].encoding==='terrarium'&&BC[0][1].maxzoom===12
-  &&typeof H['contour-worker']==='function');
-const S=ctrSrc().contours;
-t('vector source from z11 inside the DEM bounds',!!S&&S.type==='vector'&&S.minzoom===11&&S.maxzoom>=14&&S.bounds===BOUNDS&&S.tiles.length===1&&S.tiles[0].startsWith('dem-contour://{z}/{x}/{y}?')&&IMP.length===2);
-const O=LIB.decodeOptions(S.tiles[0]),lv=z=>LIB.getOptionsForZoom(O,z).levels.join('/');
+await tick();t('failed load: logged, no restyle (no loop), hillshade only',CTR===0&&SETS===0&&W('contour lines not loaded')===1&&ctrLayers({}).length===0&&BC.length===0);
+// A load that never answers: given up after CTR_LOAD_MS (shortened in this run), logged; a late answer changes nothing.
+IMPFAIL=null;let late;IMPHANG=new Promise(f=>{late=f});ctrSrc();await wait(120);
+t('a load that hangs times out: logged, retried by the next restyle',CTR===0&&W('timed out')===1&&SETS===0);IMPHANG=null;late();await tick();
+t('a late answer after the timeout is ignored',CTR===0&&SETS===0);
+ctrSrc();t('the next restyle tries again',IMP.length===3);await tick();
+t('loaded: our own vendor file, DEM through wi://dem ?c=1, 20 s per worker read, restyled once',CTR===2&&SETS===1&&IMP[2]==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&FETCHED.length===0
+  &&BC.length>=1&&BC.every(b=>b[0]==='contour-worker'&&b[1].demUrlPattern==='wi://dem/{z}/{x}/{y}?c=1'&&b[1].encoding==='terrarium'&&b[1].maxzoom===12
+  &&b[1].timeoutMs===20000)&&typeof H['contour-worker']==='function'&&typeof ON.error==='function'&&typeof ON.movestart==='function');
+const S=ctrSrc().contours||{tiles:['']},SRC=()=>(ctrSrc().contours||{tiles:['']}).tiles[0];
+t('vector source from z11 inside the DEM bounds',!!S&&S.type==='vector'&&S.minzoom===11&&S.maxzoom>=14&&S.bounds===BOUNDS&&S.tiles.length===1&&S.tiles[0].startsWith('dem-contour://{z}/{x}/{y}?')&&IMP.length===3);
+const O=LIB.decodeOptions(S.tiles[0]),lv=z=>{try{return LIB.getOptionsForZoom(O,z).levels.join('/')}catch(e){return 'x'}};
 t('intervals by zoom, read by the library: none below z11, 40 ft z11, 20 ft z12-13, 10 ft z14+, index = every fifth',
   lv(10)===''&&lv(11)==='40/200'&&lv(12)==='20/100'&&lv(13)==='20/100'&&lv(14)==='10/50'&&lv(17)==='10/50');
 t('meters to feet',Math.abs(O.multiplier-1/0.3048)<1e-4&&O.contourLayer==='contours'&&O.elevationKey==='ele'&&O.levelKey==='level');
 // Feet measured: a 200-263 m slope through the library's own isolines at z12 gives lines at 20 ft steps in 656-863 ft.
-const lvl=LIB.getOptionsForZoom(O,12).levels,T=new LIB.HeightTile(64,64,(x,y)=>200+y).scaleElevation(O.multiplier).materialize(1);
+const lvl=lv(12)==='x'?[1]:LIB.getOptionsForZoom(O,12).levels,T=new LIB.HeightTile(64,64,(x,y)=>200+y).scaleElevation(O.multiplier).materialize(1);
 const iso=Object.keys(LIB.generateIsolines(lvl[0],T,4096,1)).map(Number),idx=iso.filter(e=>Math.max(...lvl.map((l,i)=>e%l===0?i:0))===1);
 t('isolines in feet: '+iso.join(','),iso.length>=9&&iso.every(e=>e%20===0&&e>=656&&e<=863)&&idx.join()==='700,800');
+// A missing neighbour is NaN in the library's own combine (H2 answers absent neighbours with a real tile instead).
 const C={ctr:'#c',ctrText:'#t',halo:'#h'},L=ctrLayers(C),LB=ctrLabel(C),w=(l,i)=>l.paint['line-width'][i];
 t('minor and index lines, the index bolder',L.length===2&&L.every(l=>l.type==='line'&&l.source==='contours'&&l['source-layer']==='contours'&&l.paint['line-color']==='#c')
   &&JSON.stringify(L[0].filter)==='["!=",["get","level"],1]'&&JSON.stringify(L[1].filter)==='["==",["get","level"],1]'&&w(L[1],4)>w(L[0],4)&&w(L[1],6)>w(L[0],6)
@@ -16523,29 +16565,66 @@ t('index lines labelled in feet along the line (noto glyphs)',LB.length===1&&LB[
   &&LB[0].layout['symbol-placement']==='line'&&JSON.stringify(LB[0].layout['text-field'])==='["concat",["to-string",["get","ele"]]," ft"]'
   &&JSON.stringify(LB[0].layout['text-font'])==='["noto-regular"]'&&LB[0].paint['text-color']==='#t'&&LB[0].paint['text-halo-color']==='#h');
 NIGHT=true;t('night: the same layers from the night colors',ctrLayers(C).length===2);NIGHT=false;
-TOP=false;t('back on Map (or the flag off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===2);
-FETCHED=[];ctrWarm();await tick();t('Save fetches the worker script once for offline',FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js');
-globalThis.fetch=async()=>{throw new TypeError('net')};ctrWarm();await tick();t('a failed warm-up is logged',WARMN()===1);globalThis.fetch=async u=>{FETCHED.push(u);return {ok:true,blob:async()=>'B'}};FETCHED=[];
-TOP=true;CTR=0;location.protocol='capacitor:';ctrSrc();await tick();t('the app gets a blob: copy of the same file',IMP[2]==='blob:x'&&FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&CTR===2);
+// H1: failed contour tiles (a worker timeout reaches the map as an error event of the contours source).
+const err=()=>ON.error&&ON.error({sourceId:'contours',error:new Error('Fetching DEM tile timed out')});
+err();err();t('two failed tiles: nothing yet',TILES.length===0&&!DEMNOTE);err();
+t('a burst: the source asked again once, with a new URL',TILES.length===1&&TILES[0]===SRC()&&TILES[0].endsWith('&r=1')&&!DEMNOTE&&W('asking for them again')===1);
+err();err();err();t('another burst in that view: the note (kind ctr), no second reload',TILES.length===1&&DEMNOTE==='Contour lines aren’t available for this view.'&&DEMNK==='ctr');
+err();err();err();t('more failures: still one reload',TILES.length===1);
+ON.movestart&&ON.movestart();t('a move clears the note and the counts',!DEMNOTE&&!DEMNK);err();err();err();t('a new view may reload once again',TILES.length===2&&TILES[1].endsWith('&r=2'));
+ON.movestart&&ON.movestart();DEMNOTE='other';DEMNK='view';err();err();err();err();err();err();t('another Topo note is never replaced',DEMNOTE==='other'&&DEMNK==='view'&&TILES.length===3);DEMNOTE='';DEMNK='';
+ON.error&&ON.error({sourceId:'base',error:new Error('x')});t('other map errors are still logged',ERRS.length===1&&ERRS[0].includes('x'));
+TOP=false;t('back on Map (or the flag off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===3);
+err();err();err();err();err();err();t('off Topo, failures are ignored',TILES.length===3&&!DEMNOTE);
+// H3: the real ctrWarm: true only when the fetch is 200 and the service worker's cache has the file.
+FETCHED=[];CK.length=0;t('warm-up: fetched and found in the cache',(await ctrWarm())===true&&FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&CK[0]==='/map/vendor/add-protocol-worker.js');
+FOK='throw';t('warm-up: a failed fetch fails it, logged',(await ctrWarm())===false&&W('contour script not kept')===1);
+FOK=false;t('warm-up: a 404 fails it',(await ctrWarm())===false&&W('HTTP 404')===1);FOK=true;
+CACHED=false;t('warm-up: a 200 the cache didn\'t keep fails it',(await ctrWarm())===false&&W('not in the cache')===1);CACHED=true;
+const _c=globalThis.caches;delete globalThis.caches;t('warm-up: no Cache Storage fails it',(await ctrWarm())===false&&W('no Cache Storage')===1);globalThis.caches=_c;
+t('the Save line\'s addition',ctrSaid(true)===''&&ctrSaid(false)==='; contour lines need a signal until the map is opened online once');
+// M2: the app gets a blob: copy, revoked after the import; a non-200 turns contours off for the session (no retry).
+TOP=true;CTR=0;FETCHED=[];location.protocol='capacitor:';ctrSrc();await tick();
+t('the app gets a blob: copy of the same file, revoked after',IMP[3]==='blob:x'&&FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&CTR===2&&REVOKED.join()==='blob:x');
+CTR=0;FOK=false;ctrSrc();await tick();t('the app: a non-200 fetch turns contours off, logged, no import',CTR===3&&IMP.length===4&&W('HTTP 404')===2);
+ctrSrc();await tick();t('the app: no retry after that',IMP.length===4&&FETCHED.length===2);FOK=true;location.protocol='https:';
+// M3: no OffscreenCanvas (older iOS): contours off, logged once, nothing loaded.
+CTR=0;delete globalThis.OffscreenCanvas;ctrSrc();ctrSrc();await tick();t('no OffscreenCanvas: off, logged once',CTR===3&&IMP.length===4&&W('OffscreenCanvas')===1&&JSON.stringify(ctrSrc())==='{}');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     lib_js = "const LIBSRC=" + json.dumps(lib) + ";\n"
+    blk_t = blk.replace("CTR_LOAD_MS=15e3", "CTR_LOAD_MS=60")   # the load timeout, shortened for the Node run only
     muts = [("no flag / Topo gate on the source", "const ctrSrc=()=>{if(!topoOn())return {};", "const ctrSrc=()=>{if(false)return {};"),
             ("no gate on the layers", "const ctrLayers=C=>CTR===2&&topoOn()?[", "const ctrLayers=C=>CTR===2?["),
             ("meters, not feet", "CTR_M=3.28084", "CTR_M=1"),
             ("10 ft from z13", "CTR_FT={11:40,12:20,14:10}", "CTR_FT={11:40,12:20,13:10}"),
             ("index every fourth line", "`${z}*${f}*${f*5}`", "`${z}*${f}*${f*4}`"),
-            ("a failed load restyles (a loop)", "e=>{CTR=0;", "e=>{CTR=0;if(map)map.setStyle(style());"),
-            ("a failed load never retries", "e=>{CTR=0;", "e=>{CTR=-1;"),
+            ("a failed load restyles (a loop)", "CTR=ctrApp()?3:0;", "CTR=ctrApp()?3:0;if(map)map.setStyle(style());"),
+            ("a failed load never retries", "CTR=ctrApp()?3:0;", "CTR=3;"),
             ("DEM reads not marked as contour reads", "demUrlPattern:'wi://dem/{z}/{x}/{y}?c=1'", "demUrlPattern:'wi://dem/{z}/{x}/{y}'"),
-            ("index lines not labelled in feet", "' ft']", "'']")]
+            ("index lines not labelled in feet", "' ft']", "'']"),
+            ("no load timeout", "new Promise((_,no)=>{to=setTimeout(()=>no(new Error('timed out')),CTR_LOAD_MS)})", "new Promise(()=>{})"),
+            ("worker read timeout 10 s", "CTR_TILE_MS=20e3", "CTR_TILE_MS=10e3"),
+            ("a failed tile burst never reloads", "if(!CREL){CREL=1;", "if(false){CREL=1;"),
+            ("reloads every burst", "if(!CREL){CREL=1;", "if(true){CREL=1;"),
+            ("no note after a second burst", "demNote(CTR_NOTE,'ctr')", "0"),
+            ("the note over another Topo note", "else if(!DEMNOTE){", "else{"),
+            ("a move keeps the note", "if(DEMNK==='ctr')demNote('')", "0"),
+            ("other map errors swallowed", "{console.error(e&&e.error||e);return}", "{return}"),
+            ("warm-up trusts the fetch", "if(await caches.match(new URL(CTR_JS).pathname))return true;", "return true;"),
+            ("warm-up ignores a non-200", "if(!r.ok)throw new Error('HTTP '+r.status);await r.arrayBuffer();", "await r.arrayBuffer();"),
+            ("app: no r.ok check", "if(!r.ok)throw new Error('HTTP '+r.status);u=", "u="),
+            ("app: blob URL never revoked", "if(u)URL.revokeObjectURL(u)", "0"),
+            ("app: retries", "CTR=ctrApp()?3:0;", "CTR=0;"),
+            ("no OffscreenCanvas check", "if(typeof OffscreenCanvas==='undefined'){", "if(false){")]
     for _n, x, _y in muts:
-        check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
-    scripts = [pre + lib_js + blk + tests] + [pre + lib_js + blk.replace(x, y) + tests for _n, x, y in muts]
+        check(blk_t.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
+    scripts = [pre + lib_js + blk_t + tests] + [pre + lib_js + blk_t.replace(x, y) + tests for _n, x, y in muts]
     res = node_many(node, scripts)
     rc, so, se = res[0]
     check(rc == 0 and so == "[]", f"LY10: contour tests failed: {so[:700]} {se[:300]}")
     for (_n, _x, _y), (rc, so, se) in zip(muts, res[1:]):
-        check(rc == 0 and so.startswith("[") and so != "[]", f"LY10: mutant '{_n}' passed the contour tests (they don't catch it): {so[:200]} {se[:200]}")
+        # A named test must fail: a crash ("threw ...") or no output would pass a mutant for the wrong reason.
+        check(rc == 0 and so.startswith('["') and not so.startswith('["threw'), f"LY10: mutant '{_n}' passed the contour tests (they don't catch it): {so[:200]} {se[:200]}")
 
 
 timed(check_ly10)
