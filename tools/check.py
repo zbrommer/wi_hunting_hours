@@ -16769,7 +16769,7 @@ const MX='073000000001';
 {const [l,o]=tap([D(),PA('exempt')]);t('DNR + exempt in an unlisted county (035): hedged',PRIV(l)&&o.startsWith(ownerHtml('035000000001','exempt',false)))}
 for(const pid of ['073RAILROAD','073 SOO LINE RR','073PRIVATE ISLAND','073ROW PVT','073STATE','073 DNR LAND','073UNKNOWN',' 073 ','x073000000001']){
   const [l,o]=tap([D(),PA('exempt',pid)]);t('DNR + '+JSON.stringify(pid)+' class exempt: hedged',PRIV(l)&&!(OPEN.test(l)&&/>Private</.test(o)))}
-for(const pid of [' 073000000001 ','095-001-0001','091000000001','141000000001','071000000001','093000000001','109000000001']){
+for(const pid of [' 073000000001 ','095-001-0001','091000000001','141000000001','071000000001','093000000001','109000000001','087000000001','101000000001']){
   const [l]=tap([D(),PA('exempt',pid)]);t('DNR + '+JSON.stringify(pid)+' class exempt: soft exempt',SOFT(l,'exempt'))}
 {const [l]=tap([D(),PA('exempt',MX),PA('state','073000000002')]);t('DNR + listed exempt and state stacked: soft exempt',SOFT(l,'exempt'))}
 {const [l]=tap([D(),PA('exempt',MX),PA('exempt','035000000002')]);t('DNR + listed and unlisted exempt stacked: hedged',PRIV(l))}
@@ -17070,7 +17070,8 @@ PL4G_MUTANTS = (
     ("exempt_state", "TRIM_EXEMPT_STATE.get(layer, ())", "TRIM_EXEMPT_STATE.get(\"dnr\", ())"),
     ("trim_row", " or (cls == \"exempt\" and exempt_state(pid, layer))", ""),
     ("trim_land", "if not polys:   # nothing left but under the cap", "if False:   # nothing left but under the cap"),
-    ("trim_land", "if st[\"capped\"] > TRIM_GAP_CAPPED:", "if False:"),
+    ("trim_land", "if st[\"capped\"] > TRIM_GAP_CAPPED and st[\"capped\"] > TRIM_GAP_SHARE * answered:", "if False:"),
+    ("trim_land", "        answered += 1   # PL4k", "        answered += 0   # PL4k"),
     ("trim_land", "if like and not st[\"trails\"]:", "if False:"),
     ("trim_warn", "or d.get(\"trailmiss\"))", ")"),
     ("trim_line", "if d.get(\"listed\") else \"\")", "if False else \"\")"),
@@ -17470,7 +17471,8 @@ def _pl4g_cases_run(ns, bad):
     t(f"listed county: kept exempt goes to GDAL as public (r 3) {seen2.get('dnr')}",
       sorted((seen2.get("dnr") or {}).get(1, [])) == [0, 1, 3] and sorted((seen2.get("dnr") or {}).get(2, [])) == [0, 1, 1, 3])
     t("listed county: county forest over exempt is cut", cc.get("K") == box(1, 20, 20, 30) and xc.get("trimmed") == 1)
-    # PL4k: a partial class gap the area guard can't see: more than TRIM_GAP_CAPPED capped units warns (counts only), not held.
+    # PL4k: a partial class gap the area guard can't see: more than TRIM_GAP_CAPPED capped units, over a third of the
+    # answered ones, warns (counts only), not held; Burnett's baseline (9 capped islands of ~60 answered) stays quiet.
     gf = ({"dnr": [(f"P{i}", {"name": f"P{i}", "tt": 1}, (10 * i, 0, 10 * i + 1, 1)) for i in range(6)]
            + [(f"Q{i}", {"name": f"Q{i}", "tt": 1}, (100 + 20 * i, 0, 110 + 20 * i, 1)) for i in range(4)]
            + [("Y", {"name": "Y", "tt": 1}, (200, 0, 230, 30))]},
@@ -17487,6 +17489,18 @@ def _pl4g_cases_run(ns, bad):
       and "possible partial class gap" in ns["trim_warn"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
     _, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr",), ({"dnr": gf[0]["dnr"][1:]}, gf[1]))
     t("5 capped: no class-gap warning", "possible partial class gap" not in out2 and not (st2.get("dnr") or {}).get("gaps"))
+    qf = ({"dnr": [(f"P{i}", {"name": f"P{i}", "tt": 1}, (10 * i, 0, 10 * i + 1, 1)) for i in range(9)]
+           + [(f"Q{i}", {"name": f"Q{i}", "tt": 1}, (100 + 20 * i, 0, 110 + 20 * i, 1)) for i in range(51)]
+           + [("Y", {"name": "Y", "tt": 1}, (2000, 0, 2030, 30))]},
+          [(f"0350000007{i:02d}", None, (10 * i, 0, 10 * i + 1, 1)) for i in range(9)]
+          + [p for i in range(51) for p in ((f"035000008{i:03d}", None, (100 + 20 * i, 0, 101 + 20 * i, 1)),
+                                           (f"035000009{i:03d}", "state", (101 + 20 * i, 0, 110 + 20 * i, 1)))]
+          + [("035000000730", "state", (2000, 0, 2030, 29)), ("035000000731", "state", (2000, 29, 2029, 30)),
+             ("035000000732", None, (2029, 29, 2030, 30))])
+    _, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr",), qf)
+    x = st2.get("dnr") or {}
+    t("9 capped small units of 61 answered (Burnett's baseline): no class-gap warning", "possible partial class gap" not in out2
+      and not x.get("gaps") and x.get("capped") == 9 and x.get("trimmed") == 52 and not x.get("held"))
 
 
 def check_pl4g():
@@ -17635,9 +17649,10 @@ def check_pl4g():
     ex = map_data.TRIM_EXEMPT_STATE
     pg = re.search(r"const DNR_EXEMPT_STATE=\[([^\]]*)\]", mp_src)
     names = {c.get("fips"): c.get("name") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
-    check(set(ex) == {"dnr"} and {names.get(f) for f in ex["dnr"]} == {"Marathon", "Polk", "Pepin", "Wood", "Manitowoc", "Pierce", "St. Croix"}
+    check(set(ex) == {"dnr"} and {names.get(f) for f in ex["dnr"]} == {"Marathon", "Polk", "Pepin", "Wood", "Manitowoc", "Pierce", "St. Croix", "Outagamie", "Racine"}
+          and len(ex["dnr"]) == 9
           and pg and set(re.findall(r"'([^']*)'", pg.group(1))) == ex["dnr"] and len(re.findall(r"'([^']*)'", pg.group(1))) == len(ex["dnr"]),
-          "PL4k: TRIM_EXEMPT_STATE (DNR land only) is Marathon, Polk, Pepin, Wood, Manitowoc, Pierce, St. Croix by data/map-counties.json "
+          "PL4k: TRIM_EXEMPT_STATE (DNR land only) is Marathon, Polk, Pepin, Wood, Manitowoc, Pierce, St. Croix, Outagamie, Racine by data/map-counties.json "
           "FIPS, and the page's DNR_EXEMPT_STATE is the same list")
     lay = next((x for x in map_data.LAYERS if x[0] == "dnr"), None)
     check(lay and lay[3].get("adm") == "ADMIN_CODE" and lay[3].get("name") == "PROP_NAME_LABEL"
@@ -17647,7 +17662,7 @@ def check_pl4g():
     for k, v in (("TRIM_TRAIL", re.compile(r"TRAIL", re.I)), ("TRIM_TRAIL", re.compile(r"TRAIL|SIATA", re.I)),
                  ("TRIM_TRAIL", re.compile(r"\bSTATE\b", re.I)), ("TRIM_TRAIL", re.compile(r"\bSTATE\s+TRAIL\b")),
                  ("TRIM_TRAIL_LIKE", re.compile(r"NEVERMATCH")), ("TRIM_TRAIL_LIKE", re.compile(r"TRAIL", re.I)),
-                 ("TRIM_GAP_CAPPED", 6), ("TRIM_GAP_CAPPED", 4),
+                 ("TRIM_GAP_CAPPED", 6), ("TRIM_GAP_CAPPED", 4), ("TRIM_GAP_SHARE", 0), ("TRIM_GAP_SHARE", 0.6),
                  ("TRIM_EXEMPT_STATE", {"dnr": set()}), ("TRIM_EXEMPT_STATE", {"dnr": map_data.TRIM_EXEMPT_STATE["dnr"] | {"035"}}),
                  ("TRIM_EXEMPT_STATE", {"dnr": map_data.TRIM_EXEMPT_STATE["dnr"], "cfl": map_data.TRIM_EXEMPT_STATE["dnr"]}),
                  ("TRIM_HOLD", {"dnr": set()}), ("TRIM_HOLD", {"dnr": {"025"}, "cfl": {"025"}})):
