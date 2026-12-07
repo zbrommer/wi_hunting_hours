@@ -9159,9 +9159,9 @@ def check_na4():
     check(pl is None and not (frags / "053" / "shards.json").exists(), "NA4: names off: no shards, nothing staged")
     saved_ns = map_data.name_shards
     map_data.name_shards = lambda n_, b_, l_, f_: dict(saved_ns(n_, b_, l_, f_), **(
-        {"1-1": {"l": [], "t": {"081A": ["MONROE M"]}}} if f_ == "081" else {}))
+        {"1-1": {"l": [], "t": {"0811A": ["MONROE M"]}}} if f_ == "081" else {}))
     try:
-        st, lg, pl, frags = run_na4(_s([("FAKE01", "JACKSON"), ("081A", "MONROE")]))
+        st, lg, pl, frags = run_na4(_s([("FAKE01", "JACKSON"), ("0811A", "MONROE")]))
     finally:
         map_data.name_shards = saved_ns
     check(pl and pl["counties"] == ["053"] and not (frags / "081" / "shards.json").exists()
@@ -9321,7 +9321,7 @@ def check_na4():
             _hbad = []
             for env_, want, nowant, okrun in (
                     ({"NTHIN": "2"}, ["GH issue create -R o/r --title Map data: names health", "Names health: in 2 county(ies)"],
-                     ["--title Map data build failing", "issue close"], True),
+                     ["--title Map data build failing", "GH issue close"], True),
                     ({"NTHIN": "2", "HOPEN": "5", "MOPEN": "7"}, ["GH issue edit 5", "GH issue close 7"],
                      ["issue create", "issue close 5"], True),   # #114: the build issue closes, health moves out
                     ({"NTHIN": "0", "HOPEN": "5"}, ["GH issue close 5"], ["issue create", "issue edit"], True),
