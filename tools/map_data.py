@@ -3783,13 +3783,26 @@ TRIM_LAYER_MIN_M2 = 50000
 # and the guard's no-public test can't see a partial gap. Revisit after V13 (June 2027) or a Dane LIO fix.
 TRIM_HOLD = {"dnr": {"025"}}
 # State trails (PL4k): rail corridors sit inside neighbouring tax parcels or as blank-class strips on many rolls, and
-# trimming cut 13 trails into dashes (27-53% lost). An owned DNR unit managed by Parks (ADMIN_CODE PR) whose name says
-# State Trail, SIATA or Ice Age Trail is left as drawn (counted in "trails"). Live names (Dec 7): every one is PR.
-TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b|\bSIATA\b|\bICE\s+AGE\s+TRAIL\b", re.I)
+# trimming cut 13 trails into dashes (27-53% lost). An owned DNR unit managed by Parks (ADMIN_CODE PR) named "... State
+# Trail" is left as drawn (counted in "trails"); every such name on the live layer is PR (Dec 7). Not skipped: SIATA and
+# "State Ice Age Trail Area" units (land blocks open to hunting, not rail strips) and North Country Trail Areas.
+# TRIM_TRAIL_LIKE: owned units named with TRAIL but not a "Trail Area" or SIATA block or the National Scenic Trail; if a county has some and none is
+# skipped as a state trail (ADMIN_CODE or the names changed), trim_land warns (counts only).
+TRIM_TRAIL = re.compile(r"\bSTATE\s+TRAIL\b", re.I)
+TRIM_TRAIL_LIKE = re.compile(r"(?<!SCENIC )\bTRAIL\b(?!\s+AREA\b)", re.I)   # not the National Scenic Trail
+# Exempt (X4) kept under owned DNR land only in these counties (PL4k, map-data's sample Dec 7: they code state DNR land X4;
+# 121 of 146 Polk cut points, Pepin 26/27, Wood 28/30, Manitowoc 58/58, Pierce 46/51, St. Croix 9/9 on state-agency
+# parcels; Marathon: Mead WA). Elsewhere X4 is a church, school, town park or cemetery as often as not (TL2), so it is cut.
+# Only a real tax parcel (not a placeholder: a RAILROAD or PRIVATE ISLAND coded X4 is still cut) whose STATEID starts with
+# a listed FIPS. The page's DNR_EXEMPT_STATE is the same list (check.py).
+TRIM_EXEMPT_STATE = {"dnr": {"073", "095", "091", "141", "071", "093", "109"}}
+# A layer with more capped units than this gets a counts-only "possible partial class gap" warning (not held: Burnett,
+# Polk and Washburn each had 6-9 capped islands and landings with a 1.5-4.5% would-be loss).
+TRIM_GAP_CAPPED = 5
 TRIM_ERR, TRIM_EMPTY, TRIM_NONE = "ERR", "EMPTY", "NONE"   # trim_sql's gj when it has no shape to give
 TRIM_CUT, TRIM_KEEP, TRIM_PUB = 1, 2, 3   # trim_land's row kinds r (0 = the unit)
 TRIM_STATS = ("units", "area", "cov", "trimmed", "big", "m2", "capped", "cap_m2", "skipped", "held", "held_m2", "held_units",
-              "failed", "trails", "listed", "listed_m2", "listed_units")
+              "failed", "trails", "listed", "listed_m2", "listed_units", "gaps", "trailmiss")
 _PID_PH = re.compile(r"\d{3}\s*([A-Z][A-Z .&/'’-]*)", re.I)   # the page's pidKind / phKind placeholder test
 _PID_RAIL = re.compile(r"\bRAIL|\bRR\b")
 _PID_ROW = re.compile(r"\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET")
@@ -3832,13 +3845,20 @@ def trim_parcel(pid, cls, layer="dnr"):
     ('pub') with a class of its own (not blank) outside PUBLIC_LBL; a blank-class 'pub' placeholder counts as public.
     Under county forest (layer "cfl") open MFL (W5 / W7) is kept too: map-data's class check (Dec 7) found real county
     forest parcels W4 / X3 almost everywhere, except Adams, whose stale roll codes ~80% of its forest as open MFL; blank,
-    exempt (X4, rare there) and closed MFL are cut. Under owned DNR land (layer "dnr") exempt (X4) is kept (PL4k: Marathon
-    (Mead WA), Polk, Pepin, Wood, Manitowoc, Pierce and St. Croix code state land X4; the page's dnrVerdict gives it the
-    soft 'exempt' line, not the private hedge)."""
+    exempt (X4, rare there) and closed MFL are cut. Under owned DNR land exempt (X4) is kept only on a real tax parcel in
+    a TRIM_EXEMPT_STATE county (exempt_state, PL4k; the page's dnrVerdict gives it the cautious 'exempt' line)."""
     k = ph_kind(pid)
     np = k == "tax" or (k == "pub" and cls is not None and str(cls).strip() != "")
     return (np and cls not in TRIM_PUBLIC and not (cls == "mfl-open" and layer == "cfl")
-            and not (cls == "exempt" and layer == "dnr"))
+            and not (cls == "exempt" and exempt_state(pid, layer)))
+
+
+def exempt_state(pid, layer):
+    """Pure (PL4k): an exempt parcel kept under this layer: a real tax parcel (three FIPS digits then a digit or '-', never
+    a FIPS + letters placeholder such as RAILROAD or PRIVATE ISLAND) of a county in TRIM_EXEMPT_STATE[layer]. The page's
+    exemptState."""
+    s = str("" if pid is None else pid).strip()
+    return s[:3] in TRIM_EXEMPT_STATE.get(layer, ()) and bool(re.match(r"\d{3}[\d-]", s)) and not no_fips(s)
 
 
 def dnr_owned(props):
@@ -3898,13 +3918,14 @@ def _box(polys):
 def trim_row(pid, cls, layer):
     """Pure (PL4g): a parcel's row kind in trim_land's GDAL input, or None (not sent): TRIM_CUT (r 1) cut out
     (trim_parcel); TRIM_PUB (r 3) a public class (PUBLIC_LBL); TRIM_KEEP (r 2) any other land parcel (open MFL under
-    county forest, exempt under DNR land, a blank-class public-word placeholder). Road / water / gap-like / no-FIPS
+    county forest, a blank-class public-word placeholder); a kept exempt parcel (exempt_state) is TRIM_PUB. Road / water / gap-like / no-FIPS
     placeholders aren't land: not sent, so they count in no area."""
     if trim_parcel(pid, cls, layer):
         return TRIM_CUT
     if ph_kind(pid) not in ("tax", "pub"):
         return None
-    return TRIM_PUB if cls in TRIM_PUBLIC else TRIM_KEEP
+    # PL4k: a kept exempt parcel counts as public for the guard (else a listed county's layer would always be held)
+    return TRIM_PUB if cls in TRIM_PUBLIC or (cls == "exempt" and exempt_state(pid, layer)) else TRIM_KEEP
 
 
 def trim_sql(table):
@@ -3954,8 +3975,13 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
     units = [i for i, ft in enumerate(feats) if trim_unit(name, ft.get("properties")) and polygons(ft.get("geometry"))]
     st["units"] = len(units)
     if name == "dnr":
-        st["trails"] = sum(1 for ft in feats if dnr_owned(ft.get("properties")) and trim_trail(ft.get("properties"))
-                           and polygons(ft.get("geometry")))
+        own = [ft.get("properties") for ft in feats if dnr_owned(ft.get("properties")) and polygons(ft.get("geometry"))]
+        st["trails"] = sum(1 for p in own if trim_trail(p))
+        like = sum(1 for p in own if TRIM_TRAIL_LIKE.search(str((p or {}).get("name") or "")))
+        if like and not st["trails"]:   # the state trail skip may have stopped matching (ADMIN_CODE or names changed)
+            st["trailmiss"] = 1
+            print(f"::warning::land trim: {like} trail-named DNR units, none skipped as a state trail (check ADMIN_CODE "
+                  "and the names; trails may be cut into dashes)")
     if not units:
         return src, st
     lat0 = {}
@@ -4079,7 +4105,7 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
         print(f"::warning::map data: couldn't trim the {name} land to the tax parcels ({where(e)}); it's drawn as the DNR "
               "mapped it this build")
         st.update(dict.fromkeys(TRIM_STATS, 0), units=st["units"], area=st["area"], skipped=st["units"], failed=1,
-                  trails=st["trails"])
+                  trails=st["trails"], trailmiss=st["trailmiss"])
         return src, st
     finally:
         for t in (tmp_in, fixed, tmp_out):
@@ -4122,10 +4148,16 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
             st["capped"] += 1
             st["cap_m2"] += round(loss)
             continue
+        if not polys:   # nothing left but under the cap (a tiny cover): no shape to draw, so as drawn (PL4k)
+            st["skipped"] += 1
+            continue
         new[u] = polys
         st["trimmed"] += 1
         st["big"] += loss > TRIM_BIG[name] * cov_m2
         st["m2"] += round(loss)
+    if st["capped"] > TRIM_GAP_CAPPED:   # PL4k: a count signal next to the area guard (counts only, not held)
+        st["gaps"] = 1
+        print(f"::warning::land trim: possible partial class gap ({st['capped']} capped)")
     if new and fips is not None and fips in TRIM_HOLD.get(name, ()):
         # listed (PL4k): this county's layer stays as drawn whatever the guard says; nothing counts as trimmed (the
         # would-be numbers in listed_m2 / listed_units)
@@ -4202,7 +4234,7 @@ def trim_selftest(work):
 
 def trim_warn(name, d):
     """The ::warning:: for a trim result worth a look (counts only), or ''."""
-    if not (d["capped"] or d["big"] or d["skipped"] or d["held"] or d["failed"]):
+    if not (d["capped"] or d["big"] or d["skipped"] or d["held"] or d["failed"] or d.get("trailmiss")):
         return ""
     w = "DNR land" if name == "dnr" else "county forest"
     return (f"::warning::land trim: {w}: {d['big']} units lost over {round(TRIM_BIG[name] * 100)}% of their parcel-covered "
@@ -4210,6 +4242,8 @@ def trim_warn(name, d):
             + (f", {d['held']} layer(s) held as drawn (layer guard; would have cut {d['held_m2'] / 10000:.1f} ha in "
                f"{d['held_units']} units)" if d["held"] else "")
             + (f", {d['failed']} county layer(s) not trimmed at all (an error)" if d["failed"] else "")
+            + (f", {d['gaps']} layer(s) with a possible partial class gap (over {TRIM_GAP_CAPPED} capped)" if d.get("gaps") else "")
+            + (f", {d['trailmiss']} layer(s) with trail-named units but none skipped as a state trail" if d.get("trailmiss") else "")
             + "; map-data: check the classes or report the offset units to the DNR")
 
 
