@@ -11870,14 +11870,20 @@ def check_ly3():
               "LY3 review: verify_archive walks every directory and stops on an entry past the tile data; "
               "pmtiles verify output with 'Invalid' fails even when it exits 0")
 
-        # HIGH 1 / M4: the tile job's fill + range report, and check_fill's verdicts
+        # HIGH 1 / M4 + LY3b: the tile job's fill + range report, and check_fill's verdicts
         tp = LD.plan("test", cos, pin)
+        e_exp = LD.edge_expected(tp)
 
-        def rep(gap_tiles=(), oor=0, drop=None):
-            zs = {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 999, "fill_gap": 0, "oor": 0}
+        def rep(gap_tiles=(), oor=0, drop=None, src_tiles=(), fix=None):
+            zs = {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0, "edge": e_exp[z], "oor": 0}
                   for z, r in tp["rects"].items() if z != drop}
             zs["12"]["oor"] = oor
-            return LD.STATS + json.dumps({"zooms": zs, "gap_tiles": [list(g) for g in gap_tiles]})
+            zs["12"]["fill_gap"] = sum(g[2] for g in gap_tiles)
+            zs["12"]["fill_src"] = sum(g[2] for g in src_tiles)
+            body = {"zooms": zs, "gap_tiles": [list(g) for g in gap_tiles], "src_tiles": [list(g) for g in src_tiles]}
+            if fix:
+                fix(body)
+            return LD.STATS + json.dumps(body)
         x0, y0 = tp["packs"]["091"][:2]
         outside = (tp["rect12"][0] - 1, tp["rect12"][1])   # a z12 tile outside every county box
         verdict = []
@@ -11889,10 +11895,133 @@ def check_ly3():
             except LD.Fail:
                 verdict.append("fail")
         check(outside not in set(LD.tiles_in(tp["packs"]["091"]))
-              and verdict == ["ok", "ok", "ok", "fail", "fail", "fail", "fail", "fail"]
+              and verdict == ["ok", "ok", "fail", "fail", "fail", "fail", "fail", "fail"]
               and "fill (no-data" in LD.stats_line(LD.parse_stats(rep())),
               "LY3 review HIGH 1 / M4: source no-data fill is allowed; fill with no source in the county boxes over "
-              "FILL_GAP_MAX_PX, any elevation outside 50-800 m, a missing zoom or an unreadable report stops the build")
+              "FILL_GAP_MAX_PX, a listed tile outside the z12 rectangle, any elevation outside 50-800 m, a missing zoom "
+              "or an unreadable report stops the build")
+
+        # LY3b items 2, 4, 5: per-zoom tile count, the z12 lists against their totals, edge counts, inland source holes
+        def _set(path, v):
+            def f(body):
+                d = body
+                for k in path[:-1]:
+                    d = d[k]
+                d[path[-1]] = v
+            return f
+
+        def _del(k):
+            return lambda body: body.pop(k)
+        allp_ = LD.plan("all", cos, pin)
+        door = next((x, y) for x, y in LD.tiles_in(allp_["packs"]["029"]) if LD.near_lake(x, y))
+        inland_t = (x0, y0)
+        cases = {
+            "ok": rep(),
+            "src near cap": rep(src_tiles=[(x0, y0, LD.FILL_SRC_TILE_MAX_PX)]),
+            "tiles +1": rep(fix=_set(["zooms", "11", "tiles"], len(LD.tiles_in(tp["rects"][11])) + 1)),
+            "tiles -1 z12": rep(fix=_set(["zooms", "12", "tiles"], len(LD.tiles_in(tp["rects"][12])) - 1)),
+            "no gap_tiles": rep(fix=_del("gap_tiles")),
+            "no src_tiles": rep(fix=_del("src_tiles")),
+            "gap sum off": rep(fix=_set(["zooms", "12", "fill_gap"], 5)),
+            "src sum off": rep(src_tiles=[(x0, y0, 10)], fix=_set(["zooms", "12", "fill_src"], 11)),
+            "no edge key": rep(fix=lambda b: b["zooms"]["9"].pop("edge")),
+            "edge short": rep(fix=_set(["zooms", "9", "edge"], e_exp[9] - 1)),
+            "src inland": rep(src_tiles=[(inland_t[0], inland_t[1], LD.FILL_SRC_TILE_MAX_PX + 1)]),
+            "extra zoom": rep(fix=lambda b: b["zooms"].update({"4": dict(b["zooms"]["5"])})),
+            "zero px entry": rep(fix=lambda b: b["src_tiles"].append([x0, y0, 0])),
+            "dict list": rep(fix=_set(["gap_tiles"], {})),
+        }
+        got = {}
+        for k, out in cases.items():
+            try:
+                LD.check_fill(LD.parse_stats(out), tp)
+                got[k] = "ok"
+            except LD.Fail:
+                got[k] = "fail"
+        rep_door = {"zooms": {str(z): {"tiles": len(LD.tiles_in(r)), "fill_src": 0, "fill_gap": 0,
+                                       "edge": LD.edge_expected(allp_)[z], "oor": 0} for z, r in allp_["rects"].items()},
+                    "gap_tiles": [], "src_tiles": [[door[0], door[1], 200000]]}
+        rep_door["zooms"]["12"]["fill_src"] = 200000
+        try:
+            LD.check_fill(rep_door | {"zooms": {int(z): v for z, v in rep_door["zooms"].items()}}, allp_)
+            got["src lake"] = "ok"
+        except LD.Fail:
+            got["src lake"] = "fail"
+        want = {k: ("ok" if k in ("ok", "src near cap", "src lake") else "fail") for k in got}
+        check(got == want and not LD.near_lake(*inland_t),
+              "LY3b: check_fill stops on a wrong per-zoom tile count, a missing gap_tiles / src_tiles list or one that "
+              "doesn't add up to its z12 total, a wrong or missing edge count, an extra zoom, and an inland z12 tile "
+              f"with more than FILL_SRC_TILE_MAX_PX source no-data pixels (lake shore tiles may hold any): {got}")
+
+        # LY3b items 1 + 5: the tile job's split and edge extension (pure helpers _encode_rows uses)
+        sp = []
+        for args in ((40, 0, 0, 0, [[0, 0, 6, 10], [4, 0, 8, 5]], None), (20, 0, 0, 0, [[0, 0, 6, 10], [4, 0, 8, 5]], None),
+                     (12, 10, 0, 0, None, [5, 0, 20, 10]), (70, 10, 0, 0, None, [5, 0, 20, 10]),
+                     (3, 3, 30, 0, None, [5, 0, 20, 10])):
+            nb, bi, c, r_, cov, inn = args
+            try:
+                sp.append(LD.split_fill(nb, bi, c, r_, cov, inn or [0, 0, 100, 100], n=10))
+            except ValueError:
+                sp.append("err")
+        enc = src[src.index("def _encode_rows"):src.index("def tiles_main")]
+        r12t = tp["rect12"]
+        inner12 = LD.inner_px(12, tp["rects"][12], r12t)
+        inner11 = LD.inner_px(11, tp["rects"][11], r12t)
+        # a synthetic z11 raster: land at 350 m inside the z12 footprint, no-data outside (the averaged raster)
+        W, H = (tp["rects"][11][2] - tp["rects"][11][0] + 1) * 512, (tp["rects"][11][3] - tp["rects"][11][1] + 1) * 512
+        val = lambda c, r: 350.0 if inner11[0] <= c < inner11[2] and inner11[1] <= r < inner11[3] else None
+        steps = {}
+        lake_v = LD.fill_for(11, tp["rects"][11][1])
+        r_mid, c_mid = (inner11[1] + inner11[3]) // 2, (inner11[0] + inner11[2]) // 2
+        for mode in ("lake", "edge"):
+            lines = []
+            for line in ([(c, r_mid) for c in range(W)], [(c_mid, r) for r in range(H)]):   # middle row and column
+                px_ = []
+                for c, r in line:
+                    if mode == "edge":
+                        c = LD.clamp_index(c, 1, inner11[0], inner11[2])[0]
+                        r = LD.clamp_index(r, 1, inner11[1], inner11[3])[0]
+                    v = val(c, r)
+                    px_.append(lake_v if v is None else v)
+                lines.append(max(abs(a2 - b2) for a2, b2 in zip(px_, px_[1:])))
+            steps[mode] = max(lines)
+        check(sp == [(10, 30, 0), "err", (10, 2, 50), "err", "err"]
+              and LD.clamp_index(-3, 6, 0, 2) == [0, 0, 0, 0, 1, 1] and LD.union_px(0, 0, [[0, 0, 6, 10], [4, 0, 8, 5]], 10) == 70
+              and inner12 == [0, 0, (r12t[2] - r12t[0] + 1) * 512, (r12t[3] - r12t[1] + 1) * 512]
+              and LD.local_box(0, 0, [5, 0, 20, 10], 10) == [5, 0, 10, 10] and LD.local_box(30, 0, [5, 0, 20, 10], 10) is None
+              and steps["lake"] > 150 and steps["edge"] == 0
+              and "clamp_index(col" in enc and "split_fill(" in enc and '"src_tiles"' in enc
+              and '"inner": inner_px(z' in src and LD.RECIPE.get("edge") == "nearest",
+              "LY3b: the tile job splits fill into source no-data / no source / edge (z12 no source = pixels no piece "
+              "covers; impossible counts raise), and z5-11 pixels outside the z12 rectangle repeat its nearest edge "
+              f"pixel: the step at the rectangle's edge is {steps['edge']} m, not {steps.get('lake')} m (lake level)")
+
+        # LY3b item 3: GDAL ERROR lines fail at exit 0; Warning lines only log
+        gr = []
+        for rc, err in ((0, "ok"), (0, "Warning 1: x"), (0, "ERROR 1: TIFFReadEncodedTile() failed"), (1, "boom")):
+            try:
+                with _cl.redirect_stdout(_io.StringIO()):
+                    gr.append(LD.gdal_result("gdalwarp", _R(rc, out="out", err=err)))
+            except LD.Fail:
+                gr.append("fail")
+        dk = src[src.index("def _docker"):src.index("def gdal_result")]
+        check(gr == ["out", "out", "fail", "fail"] and "gdal_result(" in dk,
+              "LY3b: a GDAL call that prints an ERROR line fails even at exit 0 (Warning lines are logged)")
+
+        # LY3b item 6: verify_archive checks the distinct contents count and the metadata section's place
+        va = []
+        for off, delta in ((88, 1), (32, 5), (88, 0)):
+            t = bytearray(raw)
+            struct.pack_into("<Q", t, off, struct.unpack("<Q", raw[off:off + 8])[0] + delta)
+            (td / "t.pmtiles").write_bytes(bytes(t))
+            try:
+                LD.verify_archive(td / "t.pmtiles")
+                va.append("ok")
+            except LD.Fail:
+                va.append("fail")
+        check(va == ["fail", "fail", "ok"],
+              "LY3b: verify_archive stops on a header whose contents count (nc) isn't the directories' distinct tiles, "
+              "or whose metadata runs into the leaf section (mo + ml > lo)")
         check(LD.px_rect(LD.rect_merc((10, 20, 11, 21), 12), LD.rect_merc((10, 20, 13, 23), 12)) == [0, 0, 1024, 1024]
               and LD.vrt_sources('<VRTDataset><ComplexSource>a</ComplexSource><SimpleSource>b</SimpleSource>'
                                  '</VRTDataset>') == 2
@@ -11982,20 +12111,39 @@ def check_ly3():
     box = LD.cell_bbox("n48w087")
     pin_box = (box[0] + 0.1, box[1] + 0.1, box[2] - 0.1, box[3] - 0.1)   # exactly one cell: n48w087 (all lake)
     pv = []
+    _rev = LD.REVIEWED_ABSENT
     with tempfile.TemporaryDirectory() as td2:
-        for fetch in (lambda u: lst(tif("n48w087")), lambda u: lst(tif("n48w087"), "true"), lambda u: lst(other),
-                      lambda u: lst("")):
+        for fetch, reviewed in ((lambda u: lst(tif("n48w087")), _rev), (lambda u: lst(tif("n48w087"), "true"), _rev),
+                                (lambda u: lst(other), _rev), (lambda u: lst(""), frozenset({"n48w087"})),
+                                (lambda u: lst(""), frozenset())):
+            LD.REVIEWED_ABSENT = reviewed
             try:
                 pp = LD.make_pin(Path(td2) / "p.json", pin_box, fetch=fetch)
                 pv.append(("ok", len(pp["tiles"]), pp["absent"]))
             except LD.Fail:
                 pv.append("fail")
+            finally:
+                LD.REVIEWED_ABSENT = _rev
+        pf = Path(td2) / "absent.json"
+        pf.write_text(json.dumps({**pin, "tiles": [t for t in pin["tiles"] if t["id"] != "n48w087"],
+                                  "absent": ["n48w087"]}), encoding="utf-8")
+        try:
+            LD.load_pin(pf)
+            unreviewed_load = "ok"
+        except LD.Fail:
+            unreviewed_load = "fail"
         try:
             LD.make_pin(Path(td2) / "q.json", LD.cell_bbox("n47w090"), fetch=lambda u: lst(""))
             land_absent = "ok"
         except LD.Fail:
             land_absent = "fail"
-    check(pv == [("ok", 1, []), "fail", "fail", ("ok", 0, ["n48w087"])] and land_absent == "fail"
+    in_lake = [pt for pt in LD.LAND_POINTS if any(LD.in_poly(pt[0], pt[1], poly) for poly in LD.LAKES.values())]
+    check(not in_lake and (-85.96, 47.73) in LD.LAND_POINTS and unreviewed_load == "fail" and pv[4] == "fail"
+          and set(pin["absent"]) <= LD.REVIEWED_ABSENT,
+          "LY3b: no island or shore point in LAND_POINTS (Michipicoten, Manitou, Keweenaw, Apostles, Door ...) lies in an "
+          "open-lake polygon (superior-east stops at -85.99), and a cell is pinned absent only once it is in "
+          f"REVIEWED_ABSENT (checked by hand, docs/layers.md): {len(in_lake)} land point(s) in a lake polygon")
+    check(pv[:4] == [("ok", 1, []), "fail", "fail", ("ok", 0, ["n48w087"])] and land_absent == "fail"
           and all(LD.lake_only(a) for a in pin["absent"]) and LD.lake_only("n48w087")
           and not any(LD.lake_only(c) for c in ("n47w090", "n44w087", "n45w088", "n48w088")),
           "LY3 review M7: make_pin stops on a truncated listing or files with no dated tile; a cell may be absent only "

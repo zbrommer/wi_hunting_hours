@@ -43,7 +43,7 @@ concurrency:
 
 env:
   # Pins (bump on purpose, with the matching card). Empty set pins = not pinned yet: the build makes a stub.
-  DEM_SET: "b20bdbaed68d"   # LY3: python3 tools/layers_dem.py --set (sources + recipe in data/layers-dem.json; check.py)
+  DEM_SET: "83de132745d5"   # LY3: python3 tools/layers_dem.py --set (sources + recipe in data/layers-dem.json; check.py)
   NAIP_SET: ""           # LY5: sha256 of the sorted NAIP 2024 STAC item ids
   # LY3: GDAL 3.13.3 (ubuntu-small: WEBP driver, Python bindings, numpy), multi-arch index digest
   GDAL_IMAGE: "ghcr.io/osgeo/gdal:ubuntu-small-3.13.3@sha256:64250faf833c06d4b21afce4c27190039ba7ab58d70f0eebc87cf77d929c0b40"

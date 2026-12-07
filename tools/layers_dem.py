@@ -9,7 +9,8 @@ Called by tools/layers_s3.py --build --kind dem when DEM_SET (layers.yml env) is
   2. The build rectangle: the z12 tiles covering the area's county boxes (data/map-counties.json) plus one tile on
      every side; every lower zoom is exactly their parent tiles. Every tile in it is written (no holes: maplibre-contour
      fails a contour tile when a neighbour DEM tile is missing, and a 404 may not survive MapLibre's worker hand-off,
-     LY2). Pixels with no source (open lake, outside the pinned tiles) get the nearest Great Lake's surface (fill_for).
+     LY2). At z5-11, pixels outside the z12 rectangle repeat its nearest edge pixel (LY3b: no false cliff); other pixels
+     with no data (open lake) get the nearest Great Lake's surface (fill_for).
   3. Each source is downloaded over plain HTTPS (no AWS rights; size and ETag checked against the pin), warped to Web
      Mercator on the z12 pixel grid (bilinear) and deleted; z11..z5 are averaged from the zoom above. GDAL runs in the
      pinned container (GDAL_IMAGE, by digest) with --network none.
@@ -18,8 +19,9 @@ Called by tools/layers_s3.py --build --kind dem when DEM_SET (layers.yml env) is
   5. PMTiles v3 (written here, stdlib: Hilbert tile ids, run-length + deduplicated tiles, gzip directories with leaf
      directories when the root is too big), then our own directory walk (verify_archive: every entry inside the tile
      data) and the pinned `pmtiles verify`, whose output is read too (it can print "Invalid" and exit 0).
-  The tile job reports fill and range counts (DEMSTATS); check_fill stops on out-of-range elevations or lake-level
-  fill where no source covers a county box (fill is fine only where 3DEP itself is no-data: lake water).
+  The tile job reports fill, edge and range counts (DEMSTATS); check_fill stops on a report that doesn't add up,
+  out-of-range elevations, lake-level fill where no source covers a county box, or inland source no-data holes (fill
+  is fine only where 3DEP itself is no-data near the Great Lakes: lake water). A GDAL ERROR line fails even at exit 0.
 Logs: counts, sizes, timings and public USGS tile ids only.
 
     python3 tools/layers_dem.py --pin data/layers-dem.json      # refresh the pin from the bucket listing (maintainers)
@@ -39,10 +41,11 @@ FILL_M = 176.0           # Lake Michigan's surface (m): no-data pixels (open lak
 FILL_SUPERIOR = 183.0    # Lake Superior's surface (m): no-data north of SPLIT_LAT (no ~7 m step against USGS lake values)
 SPLIT_LAT = 46.3         # between Lake Michigan's north end (~46.1) and Superior's south shore (~46.4)
 NODATA = -99999.0
-RECIPE = {"v": 1, "encoding": "terrarium", "format": "webp-lossless", "tile": TILE, "min": ZMIN, "max": ZMAX,
+RECIPE = {"v": 2, "encoding": "terrarium", "format": "webp-lossless", "tile": TILE, "min": ZMIN, "max": ZMAX,
           "pack_min": PACK_ZMIN, "quantum_m": {"5-10": 1.0, "11-12": 0.25},
           "fill_m": {"michigan": FILL_M, "superior": FILL_SUPERIOR, "split_lat": SPLIT_LAT},
-          "resampling": {"12": "bilinear", "5-11": "average"}, "margin_z12_tiles": 1}
+          "resampling": {"12": "bilinear", "5-11": "average"}, "margin_z12_tiles": 1,
+          "edge": "nearest"}   # z5-11 pixels outside the z12 rectangle repeat its nearest edge pixel (LY3b)
 AREAS = {"test": ["091"]}  # test: Pepin (small, Driftless bluffs on the Mississippi); all: every county in the list
 IMAGE_RE = re.compile(r"[a-z0-9.-]+(?:/[a-z0-9._-]+)+:[\w.-]+@sha256:[0-9a-f]{64}")
 CELL_RE = re.compile(r"n(\d{2})w(\d{3})")
@@ -128,10 +131,27 @@ def cells_for(bbox):
 LAKES = {
     "superior-west": [(-91.8, 46.8), (-91.3, 47.0), (-91.0, 47.15), (-90.3, 47.15), (-90.0, 46.8), (-89.4, 47.0),
                       (-88.9, 47.25), (-89.0, 47.6), (-89.8, 47.6), (-90.6, 47.4), (-91.3, 47.1), (-91.8, 46.85)],
-    "superior-east": [(-87.4, 46.9), (-85.9, 46.9), (-85.9, 48.3), (-87.4, 48.3)],
+    # east edge -85.99: just past n48w087's -86.0 edge, clear of Michipicoten Island (west tip ~-85.96, LY3b)
+    "superior-east": [(-87.4, 46.9), (-85.99, 46.9), (-85.99, 48.3), (-87.4, 48.3)],
     "michigan": [(-87.5, 42.3), (-86.8, 42.3), (-86.5, 43.0), (-86.55, 44.2), (-86.4, 44.9), (-86.75, 45.25),
                  (-86.95, 45.2), (-87.0, 44.9), (-87.35, 44.4), (-87.6, 43.5), (-87.7, 42.9)],
 }
+
+
+# Island and shore points (lon, lat; approximate, from public maps) that must lie outside every LAKES polygon (check.py).
+# An open-lake polygon that swallows one of them could let a cell with land be pinned "absent" (filled at lake level).
+LAND_POINTS = [(-85.96, 47.73), (-85.82, 47.36), (-87.58, 47.42), (-87.88, 47.46), (-88.45, 47.90), (-89.20, 47.85),
+               (-90.42, 47.07), (-90.73, 47.08), (-90.43, 46.88), (-86.90, 45.37), (-86.83, 45.42), (-86.00, 45.12),
+               (-86.12, 45.02), (-87.39, 46.55), (-85.98, 46.67), (-87.90, 43.04), (-87.82, 42.58)]
+# Cells a maintainer has checked by hand (docs/layers.md, "Absent cells") before they may be pinned "absent": all
+# open lake on a basemap, and the USGS listing really empty. lake_only alone isn't enough (LAKES is hand-drawn).
+REVIEWED_ABSENT = frozenset()
+# Great Lakes water for the source no-data rule (check_fill): LAKES plus Green Bay, which 3DEP may leave as no-data too.
+GREEN_BAY = [(-88.05, 44.5), (-87.85, 44.55), (-87.55, 44.85), (-87.3, 45.1), (-87.0, 45.35), (-86.6, 45.6),
+             (-86.9, 45.75), (-87.3, 45.55), (-87.6, 45.2), (-87.85, 44.95), (-88.05, 44.7)]
+NEAR_LAKE_DEG = 0.1      # a z12 tile within this (~1 tile) of Great Lakes water may hold any source no-data fill
+                         # (the Dec 6 statewide build had none at z12: 3DEP covers the lakes near shore)
+FILL_SRC_TILE_MAX_PX = 2048   # elsewhere in the county boxes, at most this much source no-data fill per z12 tile
 
 
 def in_poly(lon, lat, poly):
@@ -148,6 +168,16 @@ def lake_only(cid, step=0.05):
     k = int(round(1 / step))
     pts = [(w + i * step, s + j * step) for i in range(k + 1) for j in range(k + 1)]
     return any(all(in_poly(x, y, poly) for x, y in pts) for poly in LAKES.values())
+
+
+def near_lake(x, y, z=12, deg=NEAR_LAKE_DEG, step=0.05):
+    """True if a tile's box grown by `deg` reaches Great Lakes water (LAKES or GREEN_BAY), sampled every `step`."""
+    w, s_, e, n = rect_lonlat((x, y, x, y), z)
+    w, s_, e, n = w - deg, s_ - deg, e + deg, n + deg
+    nx, ny = int(math.ceil((e - w) / step)), int(math.ceil((n - s_) / step))
+    polys = list(LAKES.values()) + [GREEN_BAY]
+    return any(in_poly(w + i * (e - w) / nx, s_ + j * (n - s_) / ny, poly)
+               for i in range(nx + 1) for j in range(ny + 1) for poly in polys)
 
 
 def cell_bbox(cid):
@@ -386,6 +416,9 @@ def load_pin(path=PIN_FILE):
         raise Fail("data/layers-dem.json: absent cells malformed or also listed as tiles")
     if any(not lake_only(a) for a in absent):
         raise Fail("data/layers-dem.json: an absent cell isn't all open lake (LAKES); only lake cells may lack a tile")
+    if any(a not in REVIEWED_ABSENT for a in absent):
+        raise Fail("data/layers-dem.json: an absent cell isn't in REVIEWED_ABSENT (docs/layers.md, Absent cells: "
+                   "check it by hand first)")
     return pin
 
 
@@ -419,6 +452,9 @@ def make_pin(dest, bbox, fetch=None):
         else:
             if not lake_only(cid):
                 raise Fail(f"{cid}: no USGS tile, but the cell isn't all open lake (LAKES); can't pin it as absent")
+            if cid not in REVIEWED_ABSENT:
+                raise Fail(f"{cid}: no USGS tile; before pinning it absent, check it by hand and add it to "
+                           f"REVIEWED_ABSENT (docs/layers.md, Absent cells)")
             absent.append(cid)
     old = json.loads(Path(dest).read_text(encoding="utf-8")) if Path(dest).exists() else {}
     pin = {"_doc": old.get("_doc", ""), "base": BASE, "recipe": RECIPE, "tiles": tiles, "absent": absent}
@@ -492,7 +528,8 @@ def vrt_sources(xml):
 
 
 def parse_stats(stdout):
-    """The --tiles job's STATS line -> {"zooms": {z: {tiles, fill_src, fill_gap, oor}}, "gap_tiles": [[x, y, px]]}."""
+    """The --tiles job's STATS line -> {"zooms": {z: {tiles, fill_src, fill_gap, edge, oor}}, "gap_tiles": [[x, y, px]],
+    "src_tiles": [[x, y, px]]} (the two lists: z12 tiles only)."""
     lines = [ln[len(STATS):] for ln in stdout.splitlines() if ln.startswith(STATS)]
     if len(lines) != 1:
         raise Fail("the tile job didn't report its fill / range counts")
@@ -507,26 +544,129 @@ def parse_stats(stdout):
 def stats_line(s):
     z = s["zooms"]
     return ("fill (no-data pixels set to lake level): " + ", ".join(
-        f"z{k} {v['fill_src']} source no-data + {v['fill_gap']} no source" for k, v in sorted(z.items()))
+        f"z{k} {v['fill_src']} source no-data + {v['fill_gap']} no source"
+        + (f" ({v['edge']} edge-extended)" if v.get("edge") else "") for k, v in sorted(z.items()))
         + f"; out of {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: {sum(v['oor'] for v in z.values())} pixel(s)")
 
 
+# ---------- pure: the tile job's pixel geometry (the --tiles job uses these; check.py tests them) ----------
+
+def inner_px(z, rect, r12):
+    """The z12 rectangle's footprint in zoom z's raster pixels [c0, r0, c1, r1) (origin = rect's top-left). The zooms
+    nest, so it falls on whole pixels (TILE >> (12 - z) pixels per z12 tile)."""
+    k = TILE >> (ZMAX - z)
+    return [r12[0] * k - rect[0] * TILE, r12[1] * k - rect[1] * TILE,
+            (r12[2] + 1) * k - rect[0] * TILE, (r12[3] + 1) * k - rect[1] * TILE]
+
+
+def clamp_index(start, n, lo, hi):
+    """Pixel indices start..start+n-1 clamped into [lo, hi): outside the footprint, the nearest edge pixel (edge fill)."""
+    return [min(max(i, lo), hi - 1) for i in range(start, start + n)]
+
+
+def local_box(col, row, box, n=TILE):
+    """box [c0, r0, c1, r1) as [a0, b0, a1, b1) inside the n x n tile at (col, row), or None if they don't meet."""
+    a0, a1 = max(box[0] - col, 0), min(box[2] - col, n)
+    b0, b1 = max(box[1] - row, 0), min(box[3] - row, n)
+    return [a0, b0, a1, b1] if a0 < a1 and b0 < b1 else None
+
+
+def union_px(col, row, boxes, n=TILE):
+    """Pixels of the n x n tile at (col, row) covered by the union of boxes (coordinate compression; exact)."""
+    loc = [b for b in (local_box(col, row, bx, n) for bx in boxes) if b]
+    if not loc:
+        return 0
+    xs = sorted({v for b in loc for v in (b[0], b[2])})
+    area = 0
+    for xa, xb in zip(xs, xs[1:]):
+        ys = sorted((b[1], b[3]) for b in loc if b[0] <= xa and b[2] >= xb)
+        cov, cur = 0, None
+        for y0, y1 in ys:
+            if cur is None or y0 > cur[1]:
+                cov += (cur[1] - cur[0]) if cur else 0
+                cur = [y0, y1]
+            else:
+                cur[1] = max(cur[1], y1)
+        cov += (cur[1] - cur[0]) if cur else 0
+        area += (xb - xa) * cov
+    return area
+
+
+def split_fill(nbad, bad_inside, col, row, covered, inner, n=TILE):
+    """One tile's fill split -> (fill_src, fill_gap, edge). nbad: no-data pixels after edge extension; bad_inside: those
+    inside the footprint `inner`. z12 (covered = the warped pieces' pixel boxes): no source = pixels no piece covers
+    (the VRT is no-data there, so they are always no-data). z5-11 (covered None): edge = pixels outside the footprint
+    (they repeat its nearest edge pixel); no source = those still no-data (the edge pixel itself was), set to lake
+    level. Raises if the counts can't be (a broken split must not pass quietly)."""
+    ib = local_box(col, row, inner, n)
+    inside = (ib[2] - ib[0]) * (ib[3] - ib[1]) if ib else 0
+    edge = n * n - inside
+    if covered is not None:
+        gap = n * n - union_px(col, row, covered, n)
+        if gap > nbad or edge:
+            raise ValueError(f"fill split: {gap} uncovered pixel(s) but {nbad} no-data, edge {edge}")
+        return nbad - gap, gap, 0
+    if not 0 <= bad_inside <= nbad or bad_inside > inside or nbad - bad_inside > edge:
+        raise ValueError(f"fill split: {nbad} no-data, {bad_inside} inside {inside}, edge {edge}")
+    return bad_inside, nbad - bad_inside, edge
+
+
+def edge_expected(p):
+    """{z: pixels outside the z12 footprint} for a plan: what the tile job must report as edge-extended."""
+    r12 = p["rect12"]
+    out = {}
+    for z, r in p["rects"].items():
+        k = TILE >> (ZMAX - z)
+        out[z] = len(tiles_in(r)) * TILE * TILE - (r12[2] - r12[0] + 1) * k * (r12[3] - r12[1] + 1) * k
+    return out
+
+
 def check_fill(s, p):
-    """Fail closed on what the tiles say. Every zoom reported with every tile; no elevation outside ELEV_MIN..ELEV_MAX
-    (never clipped quietly); in the county boxes' z12 tiles, lake-level fill is allowed only where the 3DEP source
-    itself is no-data (lake water), not where no source covers the pixel (more than FILL_GAP_MAX_PX pixels)."""
-    z = s["zooms"]
+    """Fail closed on what the tiles say. Every zoom reported with every tile and every count; the per-tile z12 lists
+    add up to the z12 totals; z5-11 edge-extended exactly the pixels outside the z12 rectangle; no elevation outside
+    ELEV_MIN..ELEV_MAX (never clipped quietly); in the county boxes' z12 tiles, lake-level fill where no source covers
+    the pixel is at most FILL_GAP_MAX_PX in all (every listed tile inside the z12 rectangle), and source no-data fill (3DEP lake water) is unbounded only near Great
+    Lakes water (near_lake), else at most FILL_SRC_TILE_MAX_PX per tile."""
+    z = s.get("zooms")
+    keys = {"tiles", "fill_src", "fill_gap", "edge", "oor"}
+    if not isinstance(z, dict):
+        raise Fail("the tile job's report has no zooms")
+    want_edge = edge_expected(p)
     for k, r in p["rects"].items():
-        if k not in z or z[k].get("tiles") != len(tiles_in(r)):
-            raise Fail(f"the tile job's report doesn't cover every z{k} tile")
+        v = z.get(k)
+        if not isinstance(v, dict) or not keys <= set(v) or not all(isinstance(v[c], int) for c in keys):
+            raise Fail(f"the tile job's report is missing z{k} or one of its counts")
+        if v["tiles"] != len(tiles_in(r)):
+            raise Fail(f"the tile job's report doesn't cover every z{k} tile ({v['tiles']} of {len(tiles_in(r))})")
+        if v["edge"] != want_edge[k]:
+            raise Fail(f"z{k}: {v['edge']} edge-extended pixel(s), not the {want_edge[k]} outside the z12 rectangle")
+    if set(z) != set(p["rects"]):
+        raise Fail("the tile job's report has a zoom the plan doesn't")
+    lists, r12 = {}, p["rect12"]
+    for name, total in (("gap_tiles", "fill_gap"), ("src_tiles", "fill_src")):
+        lst = s.get(name)
+        if not isinstance(lst, list) or not all(isinstance(t, list) and len(t) == 3 and all(isinstance(c, int) for c in t)
+                                                and t[2] > 0 for t in lst):
+            raise Fail(f"the tile job's report has no readable {name}")
+        if sum(t[2] for t in lst) != z[ZMAX][total] or len({(t[0], t[1]) for t in lst}) != len(lst):
+            raise Fail(f"the tile job's {name} don't add up to its z12 {total}")
+        if not all(r12[0] <= t[0] <= r12[2] and r12[1] <= t[1] <= r12[3] for t in lst):
+            raise Fail(f"the tile job's {name} name a tile outside the z12 rectangle")
+        lists[name] = lst
     oor = sum(v["oor"] for v in z.values())
     if oor:
         raise Fail(f"{oor} pixel(s) outside {ELEV_MIN:.0f}-{ELEV_MAX:.0f} m: a broken or misread source (not clipped)")
     in_boxes = {(x, y) for pr in p["packs"].values() for x, y in tiles_in(pr)}
-    gap = sum(n for x, y, n in s.get("gap_tiles", []) if (x, y) in in_boxes)
+    gap = sum(n for x, y, n in lists["gap_tiles"] if (x, y) in in_boxes)
     if gap > FILL_GAP_MAX_PX:
         raise Fail(f"{gap} pixel(s) in the county boxes have no source tile at all (filled at lake level); "
                    f"only 3DEP's own no-data (lake water) may be filled there")
+    inland = [(x, y, n) for x, y, n in lists["src_tiles"]
+              if (x, y) in in_boxes and n > FILL_SRC_TILE_MAX_PX and not near_lake(x, y)]
+    if inland:
+        raise Fail(f"{len(inland)} z12 tile(s) in the county boxes, away from the Great Lakes, have more than "
+                   f"{FILL_SRC_TILE_MAX_PX} source no-data pixel(s) each (most {max(n for _, _, n in inland)}): a hole "
+                   f"in a 3DEP source, not lake water")
 
 
 # ---------- the build (CI: host Python + docker GDAL) ----------
@@ -535,13 +675,21 @@ def _docker(image, work, args, check_out=False):
     cmd = ["docker", "run", "--rm", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
            "-e", "GDAL_PAM_ENABLED=NO", "-e", "GDAL_NUM_THREADS=ALL_CPUS", "-e", "GDAL_CACHEMAX=2048",
            "-v", f"{work}:/work", "-v", f"{Path(__file__).resolve().parent}:/tools:ro", image, *args]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    return gdal_result(args[0], subprocess.run(cmd, capture_output=True, text=True))
+
+
+def gdal_result(name, r):
+    """A finished GDAL call: red on a non-zero exit, and on any ERROR line even at exit 0 (GDAL can print an error and
+    still exit 0, e.g. a failed block read in a warp); Warning lines are logged (count + first three). Returns stdout."""
     if r.returncode != 0:
         tail = (r.stderr or r.stdout or "").strip().splitlines()[-5:]
-        raise Fail(f"{args[0]} failed (exit {r.returncode}): " + " | ".join(t[:200] for t in tail))
+        raise Fail(f"{name} failed (exit {r.returncode}): " + " | ".join(t[:200] for t in tail))
     noisy = gdal_noise((r.stderr or "") + "\n" + (r.stdout or ""))
+    errors = [t for t in noisy if re.search(r"\bERROR\b", t)]
+    if errors:
+        raise Fail(f"{name} printed {len(errors)} ERROR line(s) (exit 0): " + " | ".join(t[:200] for t in errors[:3]))
     if noisy:
-        log(f"{args[0]}: {len(noisy)} Warning/ERROR line(s), first: " + " | ".join(t[:200] for t in noisy[:3]))
+        log(f"{name}: {len(noisy)} Warning line(s), first: " + " | ".join(t[:200] for t in noisy[:3]))
     return r.stdout
 
 
@@ -584,15 +732,15 @@ def download(t, dest, tries=4, opener=None, pause=time.sleep):
 
 def verify_archive(path):
     """Our own check of a written archive (go-pmtiles verify can log "Invalid" and still exit 0): walks every directory
-    and leaf, and every tile entry must lie inside the tile data section, ids must increase, and the header's counts
-    must match. Reads only the header and directories. Returns the number of addressed tiles."""
+    and leaf, and every tile entry must lie inside the tile data section, ids must increase, the header's sections must
+    be in order (root, metadata, leaves, data) and its counts (tiles, entries, distinct contents) must match. Reads only the header and directories. Returns the number of addressed tiles."""
     with open(path, "rb") as f:
         hdr = f.read(127)
         if len(hdr) < 127 or hdr[:7] != b"PMTiles" or hdr[7] != 3:
             raise Fail(f"{Path(path).name}: not a PMTiles v3 archive")
         ro, rl, mo, ml, lo, ll, do, dl, na, ne, nc = struct.unpack("<QQQQQQQQQQQ", hdr[8:96])
         size = os.fstat(f.fileno()).st_size
-        if do + dl != size or lo + ll > do or ro + rl > mo:
+        if do + dl != size or ro < 127 or ro + rl > mo or mo + ml > lo or lo + ll > do:
             raise Fail(f"{Path(path).name}: header sections don't add up to the file")
         f.seek(ro)
         root = f.read(rl)
@@ -600,7 +748,7 @@ def verify_archive(path):
         leaves = f.read(ll)
     addressed = entries = 0
     last_id = -1
-    bad = []
+    bad, contents = [], set()
 
     def walk(raw, depth):
         nonlocal addressed, entries, last_id
@@ -616,12 +764,13 @@ def verify_archive(path):
             last_id = tid + run - 1
             addressed += run
             entries += 1
+            contents.add(off)
     walk(root, 0)
     if bad:
         raise Fail(f"{Path(path).name}: {len(bad)} bad directory entr(y/ies), first: {bad[0]}")
-    if addressed != na or entries != ne:
-        raise Fail(f"{Path(path).name}: the header counts ({na} tiles, {ne} entries) don't match the directories "
-                   f"({addressed}, {entries})")
+    if addressed != na or entries != ne or len(contents) != nc:
+        raise Fail(f"{Path(path).name}: the header counts ({na} tiles, {ne} entries, {nc} contents) don't match the "
+                   f"directories ({addressed}, {entries}, {len(contents)})")
     return addressed
 
 
@@ -736,7 +885,8 @@ def build(area, out, env=os.environ, counties=None, now=None):
     # 3. tiles (in the container: numpy + GDAL's WEBP driver)
     tplan = {"out": "/work/tiles", "covered": covered,
              "zooms": {str(z): {"raster": rasters[z], "rect": list(p["rects"][z]),
-                                "origin": list(rect_merc(p["rects"][z], z)[::3])} for z in p["rects"]}}
+                                "origin": list(rect_merc(p["rects"][z], z)[::3]),
+                                "inner": inner_px(z, p["rects"][z], p["rect12"])} for z in p["rects"]}}
     (work / "plan.json").write_text(json.dumps(tplan), encoding="utf-8")
     tout = _docker(image, work, ["python3", "/tools/layers_dem.py", "--tiles", "/work/plan.json"])
     log("\n".join(ln for ln in tout.strip().splitlines() if not ln.startswith(STATS)))
@@ -794,7 +944,7 @@ def _encode_rows(job):
     import numpy as np
     from osgeo import gdal
     gdal.UseExceptions()
-    z, raster, rect, origin, y, out, covered = job
+    z, raster, rect, origin, y, out, covered, inner = job
     ds = gdal.Open(raster)
     gt = ds.GetGeoTransform()
     band = ds.GetRasterBand(1)
@@ -803,32 +953,36 @@ def _encode_rows(job):
     mem = gdal.GetDriverByName("MEM")
     webp = gdal.GetDriverByName("WEBP")
     first = None
-    st = {"tiles": 0, "fill_src": 0, "fill_gap": 0, "oor": 0, "gap_tiles": []}
+    st = {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0, "gap_tiles": [], "src_tiles": []}
     for x in range(rect[0], rect[2] + 1):
         tx0 = origin[0] + (x - rect[0]) * TILE * gt[1]
         ty0 = origin[1] - (y - rect[1]) * TILE * abs(gt[5])
         col = int(round((tx0 - gt[0]) / gt[1]))
         row = int(round((gt[3] - ty0) / abs(gt[5])))
-        a = band.ReadAsArray(col, row, TILE, TILE).astype(np.float64)
+        # edge fill (LY3b): pixels outside the z12 rectangle's footprint repeat its nearest edge pixel, never lake level
+        # (lake level there drew a 120-240 m false cliff against the land beyond the rectangle at z5-11)
+        cols, rows = clamp_index(col, TILE, inner[0], inner[2]), clamp_index(row, TILE, inner[1], inner[3])
+        if cols[0] == col and cols[-1] == col + TILE - 1 and rows[0] == row and rows[-1] == row + TILE - 1:
+            a = band.ReadAsArray(col, row, TILE, TILE).astype(np.float64)
+        else:
+            win = band.ReadAsArray(cols[0], rows[0], cols[-1] - cols[0] + 1, rows[-1] - rows[0] + 1)
+            a = win.astype(np.float64)[np.ix_(np.array(rows) - rows[0], np.array(cols) - cols[0])]
         bad = ~np.isfinite(a) | (a <= -9999)
         if nd is not None:
             bad |= a == nd
-        st["oor"] += int(np.count_nonzero(~bad & ((a < ELEV_MIN) | (a > ELEV_MAX))))
         nbad = int(np.count_nonzero(bad))
-        if nbad and covered is not None:   # z12: split the fill into source no-data vs no source at all
-            cov = np.zeros((TILE, TILE), dtype=bool)
-            for c0, r0, c1, r1 in covered:
-                a0, a1 = max(c0 - col, 0), min(c1 - col, TILE)
-                b0, b1 = max(r0 - row, 0), min(r1 - row, TILE)
-                if a0 < a1 and b0 < b1:
-                    cov[b0:b1, a0:a1] = True
-            gap = int(np.count_nonzero(bad & ~cov))
-            st["fill_gap"] += gap
-            st["fill_src"] += nbad - gap
-            if gap:
-                st["gap_tiles"].append([x, y, gap])
-        else:
-            st["fill_src"] += nbad
+        ib = local_box(col, row, inner)
+        bad_in = int(np.count_nonzero(bad[ib[1]:ib[3], ib[0]:ib[2]])) if ib else 0
+        oor = ~bad & ((a < ELEV_MIN) | (a > ELEV_MAX))
+        st["oor"] += int(np.count_nonzero(oor[ib[1]:ib[3], ib[0]:ib[2]])) if ib else 0   # edge pixels are copies
+        src, gap, edge = split_fill(nbad, bad_in, col, row, covered, inner)
+        st["fill_src"] += src
+        st["fill_gap"] += gap
+        st["edge"] += edge
+        if covered is not None and gap:
+            st["gap_tiles"].append([x, y, gap])
+        if covered is not None and src:
+            st["src_tiles"].append([x, y, src])
         a[bad] = fill_for(z, y)
         v = np.clip(np.round(a / q) * q + 32768.0, 0, 65535.99)
         fl = np.floor(v)
@@ -859,8 +1013,8 @@ def _encode_rows(job):
 
 
 def tiles_main(plan_path):
-    """The container side: every tile of every zoom, then one STATS line (per-zoom tile / fill / range counts and the
-    z12 tiles with fill where no source covers the pixel) that build() parses and checks."""
+    """The container side: every tile of every zoom, then one STATS line (per-zoom tile / fill / edge / range counts and
+    the z12 tiles with fill, split by kind) that build() parses and checks."""
     import multiprocessing
     tp = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     jobs = []
@@ -868,16 +1022,18 @@ def tiles_main(plan_path):
         r = zp["rect"]
         for y in range(r[1], r[3] + 1):
             jobs.append((int(z), zp["raster"], r, zp["origin"], y, tp["out"],
-                         tp["covered"] if int(z) == ZMAX else None))
-    zooms, gap_tiles = {}, []
+                         tp["covered"] if int(z) == ZMAX else None, zp["inner"]))
+    zooms, gap_tiles, src_tiles = {}, [], []
     with multiprocessing.Pool(os.cpu_count() or 2) as pool:
         for z, st in pool.imap_unordered(_encode_rows, jobs):
-            agg = zooms.setdefault(str(z), {"tiles": 0, "fill_src": 0, "fill_gap": 0, "oor": 0})
+            agg = zooms.setdefault(str(z), {"tiles": 0, "fill_src": 0, "fill_gap": 0, "edge": 0, "oor": 0})
             for k in agg:
                 agg[k] += st[k]
             gap_tiles += st["gap_tiles"]
+            src_tiles += st["src_tiles"]
     print(f"{sum(v['tiles'] for v in zooms.values())} Terrarium WebP tiles written over {len(zooms)} zooms")
-    print(STATS + json.dumps({"zooms": zooms, "gap_tiles": sorted(gap_tiles)}, separators=(",", ":")))
+    print(STATS + json.dumps({"zooms": zooms, "gap_tiles": sorted(gap_tiles), "src_tiles": sorted(src_tiles)},
+                             separators=(",", ":")))
 
 
 def main(argv=None):
