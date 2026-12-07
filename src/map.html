@@ -1237,20 +1237,42 @@ function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<di
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
 const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
-// PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data). A DNR unit
-// the DNR owns (or of unknown type) over a tax parcel whose class isn't public (private, MFL, exempt, missing or unknown) is a
-// disagreement: dnrCard leads with the hedge and never reads open. Public = PUBLIC_LBL (the tax-roll classes with a public
-// owner; exempt isn't one: churches, schools, towns). Every tax parcel at the tap counts (stacked or sliver parcels): one
-// public parcel agrees. Easements and leases (TRANS_TYPE 2, 5, 7, 9) sit on land the DNR doesn't own, so a private parcel
-// under them agrees. Right-of-way / water placeholders aren't tax parcels, and with no parcel at the tap there's nothing to
-// disagree with: both stay as they were. Returns false, 'mfl' (open MFL: the MFL card below has the rules) or 'priv'.
-const DNR_NOTOWN=['2','5','7','9'];
-function dnrClash(q,parcels){const tx=(parcels||[]).filter(x=>{const pk=pidKind(x.pid);return pk!=='row'&&pk!=='water'});
-  if(!tx.length||tx.some(x=>PUBLIC_LBL.includes(x.cls))||DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()))return false;
-  return tx.every(x=>x.cls==='mfl-open')?'mfl':'priv'}
+// PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data), so the
+// DNR card is judged against the tax parcels at the tap before it can read open. dnrVerdict(q, under, near, ok) per DNR unit:
+// under = the parcels under the tap (in the panel's order), near = the parcels within NEAR_M of it, ok = parcel data is
+// loaded there (landHtml: zoom >= PZ, the overlay source loaded, and the tap's tile has parcels). phKind(pid) sorts IDs like
+// map_data's placeholder_id: county FIPS + letters only, or no county FIPS code, isn't a tax parcel ('row', 'water' or 'ph':
+// GAP, ISLAND, STATE, NWR, MARSH, UNKNOWN, 999, ...), except a private road (PVT / PRIVATE) and a railroad (RAIL / RR), which
+// are private tax parcels ('tax'). Verdicts:
+//  'tile'  nothing under the tap and parcel data not there: can't be checked (never open);
+//  'priv'  any tax parcel under the tap isn't public (private, no class, MFL closed, exempt, tribal, unknown): "treat as
+//          private" ('mfl' when all of them are open MFL: the MFL card below has the rules);
+//  'county' / 'fed' / 'pub'  only county / federal public parcels (only state and county forest agree with DNR land);
+//  'row' / 'water'  only road / water placeholders under the tap; 'near'  no tax parcel under it but a non-public one within
+//          NEAR_M (the offset size); false: the card as it was (agreeing parcels, or a lake well inside DNR land).
+// Easements and leases (TRANS_TYPE 2, 5, 7, 9) are the DNR's rights on land it doesn't own, so a parcel of any class under
+// them agrees ('tile' and 'row' / 'water' still apply). The owner block is untouched (ownerHtml, the one names path).
+const DNR_NOTOWN=['2','5','7','9'],DNR_AGREE=['state','cfl'],NEAR_M=45,NEAR_PX=400;
+function phKind(pid){const id=String(pid==null?'':pid).trim();if(noFips(id))return 'ph';const m=/^\d{3}\s*([A-Z][A-Z .&\/'\u2019-]*)$/i.exec(id);if(!m)return 'tax';
+  const t=m[1].toUpperCase();return /\bPVT\b|\bPRIVATE\b|\bRAIL|\bRR\b/.test(t)?'tax':/\bR\.?O\.?W\b|RIGHT[ -]?OF[ -]?WAY|\bROAD|\bHWY|HIGHWAY|\bSTREET/.test(t)?'row'
+    :/WATER|HYDRO|LAKE|RIVER|\b(?:CREEKS?|SPRINGS?|FLOWAGES?|PONDS?|CHANNELS?|BOGS?)\b/.test(t)?'water':'ph'}
+function dnrVerdict(q,under,near,ok){const own=!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim()),u=under||[],
+    tx=u.filter(x=>phKind(x.pid)==='tax'),np=tx.filter(x=>!PUBLIC_LBL.includes(x.cls));
+  if(!u.length&&!ok)return 'tile';
+  if(tx.length){if(!own)return false;if(np.length)return np.every(x=>x.cls==='mfl-open')?'mfl':'priv';
+    if(tx.some(x=>DNR_AGREE.includes(x.cls)))return false;const c=new Set(tx.map(x=>x.cls));return c.size===1&&c.has('county')?'county':c.size===1&&c.has('fed')?'fed':'pub'}
+  if(u.some(x=>phKind(x.pid)==='row'))return 'row';if(u.some(x=>phKind(x.pid)==='water'))return 'water';
+  return own&&(near||[]).some(x=>phKind(x.pid)==='tax'&&!PUBLIC_LBL.includes(x.cls))?'near':false}
 const CLASH_LEAD={priv:"The DNR's map shows DNR land here, but the county tax map shows a parcel that isn't public land. Treat it as private until you check.",
   mfl:"The DNR's map shows DNR land here, but the county tax map shows private Managed Forest Law land. Go by the MFL rules below, not the DNR's."};
-function dnrCard(q,cz,clash){const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner's permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+// The cautious line that replaces the access line when the tax map doesn't back the DNR's (the card stays a DNR card).
+const DNR_SOFT={county:'On the tax roll as county land, not DNR. Check before hunting.',fed:'On the tax roll as federal land, not DNR. Check before hunting.',
+  pub:'On the tax roll as county or federal land, not DNR. Check before hunting.',
+  row:"On a road right-of-way here, not a DNR parcel. Road shooting rules apply; check posted signs before you hunt.",
+  water:'On water here (not a tax parcel). Check posted signs and the rules for this water before you hunt.',
+  near:'DNR lines can be off by a few dozen yards here, and private land is close. Check posted signs.',
+  tile:"The property lines for this spot didn't load, so this can't be checked against the tax map. Zoom in or try again, and check posted signs."};
+function dnrCard(q,cz,clash){const soft=DNR_SOFT[clash];const [k0,t0]=easeLine(q.ease),[k,t]=cz&&CZ_LINE[cz]&&k0!=='no'?['no',CZ_LINE[cz]]:[k0,t0],adm=String(q.adm||'').trim().toUpperCase(),tt=String(q.tt==null?'':q.tt).trim();if(clash&&!soft)return `<div class="lc stop"><p><b>${clash==='mfl'?'Maps disagree: not DNR land':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(CLASH_LEAD[clash]||CLASH_LEAD.priv)),k==='no'?warnTxt(esc(t)):'',`On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}, managed by ${esc(DNR_ADM[adm]||'Wisconsin DNR')}.`,'Lines on both maps can be off by many feet. '+(clash==='mfl'?'Check posted signs. ':"Ask the owner's permission, or check with the DNR and posted signs. ")+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';return `<div class="lc${k==='open'&&!soft?'':' stop'}"><p><b>DNR land: ${esc(val(q.name)?q.name:'DNR property')}</b></p>`+[soft&&k!=='no'?warnTxt(esc(soft)):k==='open'?esc(t):warnTxt(esc(t)),DNR_TT[tt]?esc(DNR_TT[tt]):'','Managed by '+esc(DNR_ADM[adm]||'Wisconsin DNR'),adm==='PR'&&k==='open'&&!soft?'State park: hunting only in open areas and set seasons. Check the park\'s hunting map. <a href="https://dnr.wisconsin.gov/topic/parks/hunt" target="_blank" rel="noopener">State park hunting (DNR)</a>':'','Closed areas, refuges and posted signs still apply. '+PAL].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
@@ -1286,6 +1308,22 @@ function mflLines(pts,dist){const seen=new Set(),out=[];
         y?'order ends '+y[0]:'',acres(q.acres)?acres(q.acres)+' listed open':''].filter(Boolean).join(' · ');
     if(seen.has(k)||seen.has(t))continue;seen.add(k);seen.add(t);out.push(t)}
   return out}
+// PL4a: parcel evidence around a tap with a DNR unit. near = the parcels in a box of NEAR_M around the tap (at least 2 px, at
+// most NEAR_PX, so a low zoom never queries the whole screen); ok = parcel data is there: zoom >= PZ, the overlay source
+// loaded, and the tap's tile (z = the zoom, at most 15, the tiles' max) has at least one parcel on screen. With a tax parcel
+// under the tap, ok is true and nothing more is queried.
+function parcelEvidence(p,lat,lng,hit){if(hit)return {near:[],ok:true};
+  const z=map.getZoom(),mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*2**z),r=Math.min(NEAR_PX,Math.max(2,NEAR_M/mpp)),
+    qp=b=>map.queryRenderedFeatures(b,{layers:['hit-parcel']}).map(f=>f.properties||{}),
+    near=qp([[p.x-r,p.y-r],[p.x+r,p.y+r]]);
+  let sl=false;try{sl=map.isSourceLoaded('ov')}catch(e){}  // no 'ov' source (a style switch): not loaded, so 'tile'
+  if(z<PZ||!sl)return {near,ok:false};
+  if(near.length)return {near,ok:true};
+  const tz=Math.min(15,Math.floor(z)),n=2**tz,tx=Math.floor((lng+180)/360*n),la=lat*Math.PI/180,
+    ty=Math.floor((1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n),bb=tileBox(tz,tx,ty),a=map.project([bb[0],bb[3]]),b=map.project([bb[2],bb[1]]),
+    c=map.getCanvas(),w=c.clientWidth||c.width||0,hh=c.clientHeight||c.height||0,
+    box=[[Math.max(0,Math.min(a.x,b.x)),Math.max(0,Math.min(a.y,b.y))],[Math.min(w,Math.max(a.x,b.x)),Math.min(hh,Math.max(a.y,b.y))]];
+  return {near,ok:box[1][0]>box[0][0]&&box[1][1]>box[0][1]&&qp(box).length>0}}
 // Everything that applies at the spot, from the hit layers (so it doesn't depend on which layers are switched on).
 function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
@@ -1307,7 +1345,9 @@ function landHtml(lat,lng){
   const dmu=by('dmu').map(q=>card(`Deer unit ${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
   let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
-  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrClash(q,by('parcel'))))}
+  // PL4a: the parcels under the tap (by: in the panel's order), within NEAR_M of it, and whether parcel data is there at all.
+  const dn=by('dnr'),under=by('parcel'),pv=dn.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
+  for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of by('cfl')){if(h.cfl==null)h.cfl=q.name;
@@ -1373,8 +1413,10 @@ const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
   const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];if(NAPI.on&&!mine)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    if(tok===landTok&&$('land')){LANDK=null;$('land').innerHTML=landHtml(lat,lng);
-      if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK)}};
+    // PL4a: tiles can start loading again during the owner lookup; draw after they settle (once: landHtml then judges what's there).
+    const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;$('land').innerHTML=landHtml(lat,lng);
+      if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK)};
+    if(tok===landTok&&$('land')){if(map.areTilesLoaded())draw();else map.once('idle',draw)}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
