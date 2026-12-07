@@ -10391,29 +10391,47 @@ def check_ns1_served_cancel():
                        '*) f="$FXN" ;; esac; jq -r "$q" "$f"; }\n')
             me = {"name": "names-served", "steps": [{"name": "Set up job"}], "runner_id": 7, "runner_name": "GitHub Actions 2"}
             q0 = {"name": "map / assemble", "steps": [], "runner_id": 0, "runner_name": ""}   # run 47779692233's shape
-            runs_ok = [{"id": 50, "run_number": 239, "status": "queued"}, {"id": 30, "run_number": 240, "status": "completed"}]
+            r239 = {"id": 50, "run_number": 239, "status": "queued", "head_branch": "main", "event": "push"}
+            runs_ok = [r239, {"id": 30, "run_number": 240, "status": "completed", "head_branch": "main", "event": "push"}]
             new_ok = [{"name": "changes", "status": "completed"}, {"name": "map / counties", "status": "pending"}]
-            for jobs, runs, newj, word in (
-                    ([me, {"name": "map / counties", "steps": [], "runner_id": 0, "runner_name": ""}], runs_ok, new_ok, "no"),
-                    ([me, q0], runs_ok, new_ok, "no"),
-                    ([me, {**q0, "runner_id": None, "runner_name": None}], runs_ok, new_ok, "no"),
-                    ([me, {**q0, "steps": [{"name": "Set up job"}]}], runs_ok, new_ok, "yes"),
-                    ([me, {**q0, "steps": None}], runs_ok, new_ok, "yes"),
-                    ([me, {**q0, "runner_name": "GitHub Actions 5"}], runs_ok, new_ok, "yes"),
-                    ([me, {**q0, "runner_id": 12}], runs_ok, new_ok, "yes"),
-                    ([me, {"name": "map / names-publish", "steps": [{"name": "x"}], "runner_id": 3, "runner_name": "r"}],
-                     runs_ok, new_ok, "yes"),
-                    ([q0], runs_ok, new_ok, "yes"),
-                    ([me, q0], [{"id": 50, "run_number": 239, "status": "completed"}], new_ok, "yes"),
-                    ([me, q0], [{"id": 50, "run_number": 237, "status": "in_progress"}], new_ok, "yes"),
-                    ([me, q0], runs_ok, [{"name": "map / counties", "status": "completed"},
-                                         {"name": "changes", "status": "in_progress"}], "yes")):
-                fx.write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
-                fxr.write_text(json.dumps({"total_count": len(runs), "workflow_runs": runs}), encoding="utf-8")
-                fxn.write_text(json.dumps({"total_count": len(newj), "jobs": newj}), encoding="utf-8")
-                r_ = sh(stub_jq + tscript, {**base, "FX": str(fx), "FXR": str(fxr), "FXN": str(fxn)})
-                check(f"touched={word}" in r_[2].split(),
-                      f"NS1: the job-list filters on {jobs} / {runs} / {newj} -> touched={word}: {r_[2]} {r_[1][-200:]}")
+            jq_cases = (
+                ([me, {"name": "map / counties", "steps": [], "runner_id": 0, "runner_name": ""}], runs_ok, new_ok, "no"),
+                ([me, q0], runs_ok, new_ok, "no"),
+                ([me, {**q0, "runner_id": None, "runner_name": None}], runs_ok, new_ok, "no"),
+                ([me, {**q0, "steps": [{"name": "Set up job"}]}], runs_ok, new_ok, "yes"),
+                ([me, {**q0, "steps": None}], runs_ok, new_ok, "yes"),
+                ([me, {**q0, "runner_name": "GitHub Actions 5"}], runs_ok, new_ok, "yes"),
+                ([me, {**q0, "runner_id": 12}], runs_ok, new_ok, "yes"),
+                ([me, {"name": "map / names-publish", "steps": [{"name": "x"}], "runner_id": 3, "runner_name": "r"}],
+                 runs_ok, new_ok, "yes"),
+                ([q0], runs_ok, new_ok, "yes"),
+                ([me, q0], [{**r239, "status": "completed"}], new_ok, "yes"),
+                ([me, q0], [{**r239, "run_number": 237, "status": "in_progress"}], new_ok, "yes"),
+                # round 2 (S110): a newer unfinished run on another branch (a branch dispatch shares the pages group but
+                # can't publish or prove anything), or a pull_request run, never counts.
+                ([me, q0], [{**r239, "head_branch": "eng/x-y", "event": "workflow_dispatch"}], new_ok, "yes"),
+                ([me, q0], [{**r239, "event": "pull_request"}], new_ok, "yes"),
+                ([me, q0], [{**r239, "event": "workflow_dispatch"}], new_ok, "no"),   # a manual run on main counts
+                ([me, q0], runs_ok, [{"name": "map / counties", "status": "completed"},
+                                     {"name": "changes", "status": "in_progress"}], "yes"))
+
+            def jq_bad(src):
+                bad = []
+                for jobs, runs, newj, word in jq_cases:
+                    fx.write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
+                    fxr.write_text(json.dumps({"total_count": len(runs), "workflow_runs": runs}), encoding="utf-8")
+                    fxn.write_text(json.dumps({"total_count": len(newj), "jobs": newj}), encoding="utf-8")
+                    r_ = sh(stub_jq + src, {**base, "FX": str(fx), "FXR": str(fxr), "FXN": str(fxn)})
+                    if f"touched={word}" not in r_[2].split():
+                        bad.append(f"{jobs} / {runs} / {newj} -> want {word}: {r_[2]} {r_[1][-200:]}")
+                return bad
+            _jb = jq_bad(tscript)
+            check(not _jb, f"NS1: the touched step's job-list / run-list jq filters: {_jb}")
+            for old, new, why in ((' and .head_branch == "main"', "", "any branch counts"),
+                                  (' and .event != "pull_request"', "", "pull_request runs count"),
+                                  ('select(.status != "completed" and ', "select(", "finished runs count")):
+                _mv = jq_bad(tscript.replace(old, new, 1)) if tscript.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"NS1: the run-list filter mutant ({why}) must fail the tests: {_mv}")
 
         # names-served-alert: runs whatever names-served or the run ended with (not when names-served was skipped).
         _ah = nsa.split("steps:", 1)[0]
@@ -10436,50 +10454,70 @@ def check_ns1_served_cancel():
                 check(alert_runs(_ac.group(1), nr, rc_) is want,
                       f"NS1: names-served-alert runs={want} when names-served={nr}, run cancelled={rc_}")
         ascript = (run_blocks(nsa) or ["exit 1"])[0]
+        # Fake gh: the open-issue lookup prints OPEN ("<number> <marker>" lines); NFLAKY / NFAIL fail the lookup once /
+        # always; WFLAKY / WFAIL fail each issue write (create / edit / close / comment) once / always.
         stub_a = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
                   'if [ -n "$NFLAKY" ] && [ ! -e "$LOG.fl" ]; then : > "$LOG.fl"; return 1; fi; '
-                  '[ -z "$NFAIL" ] || return 1; echo "$OPEN"; fi; return 0; }\n')
+                  '[ -z "$NFAIL" ] || return 1; printf "%b" "$OPEN"; return 0; fi; '
+                  'if [ -n "$WFLAKY" ] && [ ! -e "$LOG.wf.$2.$3" ]; then : > "$LOG.wf.$2.$3"; echo "GHFAIL" >> "$LOG"; return 1; fi; '
+                  'if [ -n "$WFAIL" ]; then echo "GHFAIL" >> "$LOG"; return 1; fi; return 0; }\n')
         ab = {"GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x",
-              "NSRES": "failure", "NSERVED": "", "NSERVEDN": "", "NSWITCH": "", "OPEN": "", "NFAIL": "", "NFLAKY": "",
-              "HWAIT": "0"}
+              "GITHUB_RUN_NUMBER": "240", "NSRES": "failure", "NSERVED": "", "NSERVEDN": "", "NSWITCH": "", "OPEN": "",
+              "NFAIL": "", "NFLAKY": "", "WFAIL": "", "WFLAKY": "", "HWAIT": "0"}
         t_ = "--title Map data: names withdrawn"
-        acases = (  # env, exit, the one write call wanted (None = no gh call at all), text wanted
-            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, f"GH issue create -R o/r {t_}", "NAMES API WITHDRAWN (fail closed)"),
-            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, None, "72 marked county(ies) not proven"),
-            ({"NSERVED": "withdrawn", "NSERVEDN": "3", "OPEN": "7 9"}, 0, "GH issue edit 7 ", "NAMES API WITHDRAWN"),
-            ({"NSERVED": "withdrawn", "NSERVEDN": "1,2"}, 0, "GH issue create", "an unknown number of marked"),
-            ({"NSERVED": "withdrawn", "NSRES": "cancelled"}, 0, "GH issue create", "Names served check job: cancelled."),
-            ({"NSERVED": "failed", "NSERVEDN": "2"}, 0, "GH issue create", "NAMES API NOT WITHDRAWN"),
-            ({"NSERVED": "", "NSRES": "failure"}, 0, "GH issue create", "NAMES SERVED CHECK GAVE NO RESULT"),
-            ({"NSERVED": "", "NSRES": "cancelled"}, 0, "GH issue create", "ended cancelled before"),
+        okc = {"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success"}
+        acases = (  # env, exit, the write calls wanted in order (None = no gh call at all), text wanted
+            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, [f"GH issue create -R o/r {t_}"], "NAMES API WITHDRAWN (fail closed)"),
+            ({"NSERVED": "withdrawn", "NSERVEDN": "72"}, 0, ["GH issue create"], "72 marked county(ies) not proven"),
+            ({"NSERVED": "withdrawn"}, 0, ["GH issue create"], "withdrawal marker run: 240)"),
+            ({"NSERVED": "withdrawn", "NSERVEDN": "3", "OPEN": "7 238\\n9 239\\n"}, 0, ["GH issue edit 7 "], "withdrawal marker run: 240)"),
+            ({"NSERVED": "withdrawn", "OPEN": "7 245\\n"}, 0, ["GH issue edit 7 "], "withdrawal marker run: 245)"),   # keeps the newer
+            ({"NSERVED": "withdrawn", "NSERVEDN": "1,2"}, 0, ["GH issue create"], "an unknown number of marked"),
+            ({"NSERVED": "withdrawn", "NSRES": "cancelled"}, 0, ["GH issue create"], "Names served check job: cancelled."),
+            ({"NSERVED": "failed", "NSERVEDN": "2"}, 0, ["GH issue create"], "NAMES API NOT WITHDRAWN"),
+            ({"NSERVED": "", "NSRES": "failure"}, 0, ["GH issue create"], "NAMES SERVED CHECK GAVE NO RESULT"),
+            ({"NSERVED": "", "NSRES": "cancelled"}, 0, ["GH issue create"], "ended cancelled before"),
             ({"NSERVED": "", "NSRES": "weird$(x)"}, 0, None, None),
             ({"NSERVED": "", "NSRES": "success"}, 0, None, None),
-            ({"NSERVED": "ok", "NSRES": "success", "NSWITCH": "flip-success", "OPEN": "7 9"}, 0, "GH issue close 7", None),
-            ({"NSERVED": "ok", "NSRES": "success", "NSWITCH": "nothing-success", "OPEN": "7"}, 0, None, None),
-            ({"NSERVED": "untouched", "NSRES": "success", "OPEN": "7"}, 0, None, None),
-            ({"NSERVED": "left", "NSRES": "success", "OPEN": "7"}, 0, None, None),
-            ({"NSERVED": "misconfigured", "OPEN": "7"}, 0, None, None),
-            ({"NSERVED": "unconfigured", "NSRES": "success", "OPEN": "7"}, 0, None, None),
-            ({"NSERVED": "withdrawn", "NFAIL": "1", "OPEN": "7"}, 1, "GH issue create", "NAMES API WITHDRAWN"),
-            ({"NSERVED": "withdrawn", "NFLAKY": "1", "OPEN": "7"}, 0, "GH issue edit 7", "NAMES API WITHDRAWN"))
+            ({**okc, "OPEN": "7 238\\n9 240\\n"}, 0, ["GH issue close 7", "GH issue close 9"], "Fixed: the names API serves"),
+            # round 2: an older run's flip never closes a newer withdraw's issue (or one without a marker): a comment only
+            ({**okc, "OPEN": "7 241\\n"}, 0, ["GH issue comment 7"], "newer withdrawal (run 241)"),
+            ({**okc, "OPEN": "7 238\\n9 241\\n"}, 0, ["GH issue close 7", "GH issue comment 9"], None),
+            ({**okc, "OPEN": "7 \\n"}, 0, ["GH issue comment 7"], "newer withdrawal (run unknown)"),
+            ({**okc, "OPEN": "7 238\\n", "GITHUB_RUN_NUMBER": ""}, 0, ["GH issue comment 7"], None),
+            ({"NSERVED": "ok", "NSRES": "success", "NSWITCH": "nothing-success", "OPEN": "7 238\\n"}, 0, None, None),
+            ({"NSERVED": "untouched", "NSRES": "success", "OPEN": "7 238\\n"}, 0, None, None),
+            ({"NSERVED": "left", "NSRES": "success", "OPEN": "7 238\\n"}, 0, None, None),
+            ({"NSERVED": "misconfigured", "OPEN": "7 238\\n"}, 0, None, None),
+            ({"NSERVED": "unconfigured", "NSRES": "success", "OPEN": "7 238\\n"}, 0, None, None),
+            ({"NSERVED": "withdrawn", "NFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue create"], "NAMES API WITHDRAWN"),
+            ({"NSERVED": "withdrawn", "NFLAKY": "1", "OPEN": "7 238\\n"}, 0, ["GH issue edit 7"], "NAMES API WITHDRAWN"),
+            # round 2: every write is tried twice; one that still fails turns the job red with its own error
+            ({"NSERVED": "withdrawn", "WFLAKY": "1"}, 0, ["GH issue create", "GH issue create"], "NAMES API WITHDRAWN"),
+            ({"NSERVED": "withdrawn", "WFAIL": "1"}, 1, ["GH issue create", "GH issue create"], "NAMES API WITHDRAWN"),
+            ({"NSERVED": "withdrawn", "WFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue edit 7", "GH issue edit 7"], None),
+            ({**okc, "WFAIL": "1", "OPEN": "7 238\\n"}, 1, ["GH issue close 7", "GH issue close 7"], None),
+            ({**okc, "WFLAKY": "1", "OPEN": "7 238\\n"}, 0, ["GH issue close 7", "GH issue close 7"], None))
 
         def alert_bad(src):
             bad = []
             for env_, rc, want, text in acases:
-                for fl in Path(td).glob("log.fl"):
+                for fl in list(Path(td).glob("log.fl")) + list(Path(td).glob("log.wf.*")):
                     fl.unlink()
                 r_ = sh(stub_a + src, {**ab, **env_})
-                writes = [ln for ln in r_[3].splitlines() if ln.startswith("GH ") and not ln.startswith("GH issue list")]
-                lists = [ln for ln in r_[3].splitlines() if ln.startswith("GH issue list")]
+                lines_ = r_[3].splitlines()
+                writes = [ln for ln in lines_ if ln.startswith("GH ") and not ln.startswith("GH issue list")]
+                lists = [ln for ln in lines_ if ln.startswith("GH issue list")]
                 good = r_[0] == rc and (text is None or text in r_[3])
-                if want is None and text is None:
+                if want is None:
                     good = good and r_[3] == ""   # nothing to report: no gh call at all
-                elif want is not None:
-                    good = good and len(writes) == (2 if "close" in want and "9" in env_.get("OPEN", "") else 1) \
-                        and writes[0].startswith(want)
+                else:
+                    good = good and len(writes) == len(want) and all(w.startswith(x) for w, x in zip(writes, want))
                 if lists and any("--search" in ln or "--limit 200" not in ln for ln in lists):
                     good = False
-                if rc == 1 and "::error::names withdrawn alert: the lookup" not in r_[1]:
+                if env_.get("NFAIL") and "::error::names withdrawn alert: the lookup" not in r_[1]:
+                    good = False
+                if env_.get("WFAIL") and "::error::names withdrawn alert: the \"Map data: names withdrawn\" issue couldn't be written" not in r_[1]:
                     good = False
                 if "weird" in r_[3] or "$(x)" in r_[3]:
                     good = False
@@ -10488,17 +10526,32 @@ def check_ns1_served_cancel():
             return bad
         _ab = alert_bad(ascript)
         check(not _ab, f"NS1: names-served-alert opens / edits 'Map data: names withdrawn' on every withdraw (and a failed "
-                       f"or missing verdict), closes it only after a proven switch, and stays quiet otherwise: {_ab}")
+                       f"or missing verdict) with its run marker, closes only its own or older withdraws' issues after a "
+                       f"proven switch, retries every write, and stays quiet otherwise: {_ab}")
         for old, new, why in (("withdrawn) act=open;", "withdrawn) act=;", "a withdraw doesn't alert"),
                               ("failed) act=open;", "failed) act=;", "a failed withdraw doesn't alert"),
                               ('if [ "$NSRES" = "failure" ] || [ "$NSRES" = "cancelled" ]; then', "if false; then", "no verdict ignored"),
                               ('if [ "$NSWITCH" = "flip-success" ]; then act=close; fi', "act=close", "closed while names are still off"),
-                              ('{ sleep "${HWAIT:-5}"; ! n=$(nlist); }', "true", "no retry"),
-                              ("nfail=1\n", "", "no red end"),
-                              ("''|*[!0-9]*) cnt=\"an unknown number of\" ;; ", "", "count not validated")):
+                              ('{ sleep "${HWAIT:-5}"; ! got=$(nlist); }', "true", "no lookup retry"),
+                              ("nfail=1\n", "", "no red end on the lookup"),
+                              ("''|*[!0-9]*) cnt=\"an unknown number of\" ;; ", "", "count not validated"),
+                              ('[ -n "$m" ] && [ "$me" -gt 0 ] && [ "$m" -le "$me" ]', "true", "any marker closes"),
+                              ('if [ -n "$m" ] && [ "$m" -gt "$mark" ]; then mark="$m"; fi', ":", "an older withdraw lowers the marker"),
+                              ('wgh() { "$@" || { sleep "${HWAIT:-5}"; "$@"; }; }', 'wgh() { "$@"; }', "no write retry"),
+                              ('[ -z "$nfail$wfail" ] || exit 1', '[ -z "$nfail" ] || exit 1', "a failed write stays green")):
             _mv = alert_bad(ascript.replace(old, new, 1)) if ascript.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1: the names-served-alert mutant ({why}) must fail the tests: {_mv}")
-
+        if jq:   # the lookup's jq on issue-list shaped JSON: number + marker, exact title only
+            fxi = Path(td) / "issues.json"
+            fxi.write_text(json.dumps([
+                {"number": 7, "title": "Map data: names withdrawn", "body": "x (updated 2026; withdrawal marker run: 238). y"},
+                {"number": 8, "title": "Map data: names withdrawn", "body": "old body without a marker. Last run: https://e/runs/5"},
+                {"number": 9, "title": "Map data build failing", "body": "withdrawal marker run: 1"}]), encoding="utf-8")
+            stub_ji = ('gh() { q=""; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; jq -r "$q" "$FXI"; }\n')
+            _nl = re.search(r"^ *nlist\(\) \{.*?\}\n(?: .*\}\n)?", ascript, re.M | re.S)
+            r_ = sh(stub_ji + (_nl.group(0) if _nl else "nlist() { :; }\n") + 'nlist\n', {**ab, "FXI": str(fxi)})
+            check(r_[0] == 0 and r_[1].split("\n")[:2] == ["7 238", "8 "],
+                  f"NS1: the names withdrawn lookup's jq gives '<number> <marker>' for the exact title only: {r_[1]!r}")
 
 timed(check_ns1_served_cancel)
 
