@@ -2297,7 +2297,7 @@ check("const cn=countyAt(lat,lng);" in _lh and "if(!COVER.has(cn)&&" in _lh and 
       and "COVER=new Set(have.map(x=>x.name))" in mp_src
       and "${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps." in mp_src,
       "map page: a tap outside the counties with land data says 'No land data for X County yet' before anything else (QA MB1, mbC1)")
-check("L.push(dnrCard(q,cz))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
+check("L.push(dnrCard(q,cz,dnrClash(q,parcel)))" in _lh and "const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k" in _lh
       and _lh.index("by('closed')") < _lh.index("by('dnr')"),
       "map page: the strongest closed-area state at the spot goes into dnrCard (QA MB2)")
 check("map.getZoom()<12?'<p class=\"warn\">Zoom in to check exact boundaries.</p>" in _lh and "own=ownerHtml(pid,cls,trl)" in _lh,
@@ -16099,6 +16099,103 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 
 timed(check_ly4)
+
+
+# PL4a (QA Dec 7, Eau Claire DNR office at 44.7953,-91.5234): a DNR polygon 30-45 m off the tax parcels put "DNR lists this
+# parcel open to hunting" above a private owner. The real landHtml runs in Node with a fake map (hit layers in, card HTML out):
+# a DNR unit the DNR owns (or of unknown type) over a parcel whose class isn't public (private, MFL, exempt, missing, unknown)
+# leads with the hedge and never reads open; DNR + public parcel, easements / leases over private, right-of-way / water
+# placeholders and DNR with no parcel are byte-for-byte the cards they were. Each mutant of the rule must fail the cases.
+PL4A_MUTANTS = {
+    "never hedge": ("function dnrClash(q,parcel){if(!parcel)return false;", "function dnrClash(q,parcel){return false;"),
+    "class via publicOwner": ("return !PUB_CLS.includes(parcel.cls)&&", "return !publicOwner(parcel.cls)&&"),
+    "only a null class hedges": ("return !PUB_CLS.includes(parcel.cls)&&", "return parcel.cls==null&&"),
+    "hedge easements too": ("&&!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim())}", "}"),
+    "missing tt agrees": ("!DNR_NOTOWN.includes(String(q.tt==null?'':q.tt).trim())}", "!DNR_NOTOWN.includes(String(q.tt==null?'2':q.tt).trim())}"),
+    "hedge row / water": ("if(pk==='row'||pk==='water')return false;", ""),
+    "hedge with no parcel": ("function dnrClash(q,parcel){if(!parcel)return false;", "function dnrClash(q,parcel){if(!parcel)return true;"),
+    "not wired": ("L.push(dnrCard(q,cz,dnrClash(q,parcel)))", "L.push(dnrCard(q,cz))"),
+    "hedge keeps the open line": ("k==='no'?warnTxt(esc(t)):''", "warnTxt(esc(t))"),
+    "hedge drops the no-hunting line": ("k==='no'?warnTxt(esc(t)):''", "''"),
+    "hedge drops the DNR name": ("On the DNR's map: ${esc(val(q.name)?q.name:'DNR property')}", "On the DNR's map"),
+}
+
+
+def _pl4a_js(src):
+    pick = "\n".join(re.search(p, src).group(0) for p in (
+        r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*"))
+    return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
+            "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={counties:[{fips:'035',name:'Eau Claire',api:1}],files:{}};\n"
+            "const COVER=new Set(['Eau Claire']),EDGE_KM=.3,countyAt=()=>'Eau Claire',coverKm=()=>0,"
+            "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>null,HL={};\n"
+            "let HITS=[];const map={getZoom:()=>16.5,project:()=>({x:0,y:0}),getLayer:()=>false,setFilter:()=>{},"
+            "queryRenderedFeatures:(p,o)=>HITS.filter(f=>o.layers.includes(f.layer.id))};\n"
+            + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n" + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const hit=(l,p)=>({layer:{id:'hit-'+l},properties:p}),strip=h=>h.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').replace(/[^\x20-\x7e]/g,'?');
+const OPEN=/open to hunting|lists this parcel open|Easement open/i,HEDGE='Maps disagree: treat as private';
+// The Land section (cards only, before the Owner block) and the Owner block for hit layers hs.
+const tap=hs=>{HITS=hs;const h=landHtml(44.7953,-91.5234),i=h.indexOf('<h3>Land</h3>'),j=h.indexOf('<h3>Owner</h3>');return [h.slice(i,j),h.slice(j)]};
+const HQ={name:'Test HQ',code:6779,ease:'1111',adm:'ZZ',tt:1},P=(cls,pid='035000000001')=>{const q={pid};if(cls!==undefined)q.cls=cls;return q};
+// 1. DNR + public parcel (state, county, federal, county forest): unchanged, the open DNR card exactly as before.
+for(const c of ['state','county','fed','cfl']){const [l]=tap([hit('dnr',HQ),hit('parcel',P(c))]);
+  t('DNR + '+c+': unchanged open card',l.includes(dnrCard(HQ,''))&&OPEN.test(l)&&!l.includes(HEDGE)&&!l.includes(CLASH_LEAD))}
+// 2 + 4. DNR + private / MFL / exempt / missing / unknown class: hedged, lead first, never open, DNR name kept as secondary.
+for(const c of [null,undefined,'','mfl-open','mfl-closed','exempt','private','weird','constructor','toString','STATE']){
+  const [l,o]=tap([hit('dnr',HQ),hit('parcel',P(c))]),s=strip(l),k=JSON.stringify(c===undefined?'(missing)':c);
+  t('DNR + class '+k+': hedged ('+s.slice(0,160)+')',l.includes(HEDGE)&&s.includes(strip(CLASH_LEAD))&&!OPEN.test(l)&&l.includes('class="lc stop"')
+    &&s.indexOf(HEDGE)<s.indexOf(strip(CLASH_LEAD))&&s.indexOf(strip(CLASH_LEAD))<s.indexOf('Test HQ')&&s.includes('Wisconsin DNR')
+    &&!s.includes('DNR land: Test HQ')&&!s.includes('Owned by the DNR'));
+  t('DNR + class '+k+': owner block is ownerHtml as before',o.startsWith(ownerHtml('035000000001',c===undefined?undefined:c,false)))}
+// The hedge card comes first in Land (no other card before it for a private parcel).
+{const [l]=tap([hit('dnr',HQ),hit('parcel',P(null))]);t('hedge is the first land card',strip(l).replace(/^ ?Land /,'').startsWith(HEDGE))}
+// Unknown or missing DNR transaction type over private: hedged too (fail toward caution); a string tt like the tiles' too.
+for(const tt of [undefined,null,'',3,'1',' 1 ','x']){const q=Object.assign({},HQ);if(tt===undefined)delete q.tt;else q.tt=tt;
+  const [l]=tap([hit('dnr',q),hit('parcel',P(null))]);t('tt '+JSON.stringify(tt===undefined?'(missing)':tt)+' over private: hedged',l.includes(HEDGE)&&!OPEN.test(l))}
+// Easements / leases (the DNR's rights on land it doesn't own): a private parcel under them agrees, card unchanged.
+for(const tt of [2,'2',5,7,'9']){const q=Object.assign({},HQ,{ease:'2111',tt});const [l]=tap([hit('dnr',q),hit('parcel',P(null))]);
+  t('tt '+tt+' over private: unchanged',l.includes(dnrCard(q,''))&&!l.includes(HEDGE))}
+// Right-of-way / water placeholders aren't tax parcels: unchanged.
+for(const pid of ['035DEEDED ROW','035WATER']){const [l]=tap([hit('dnr',HQ),hit('parcel',P(null,pid))]);
+  t(pid+' under DNR: unchanged',l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE))}
+// 3. DNR + no parcel (today's behaviour, kept): the open DNR card, and the Owner block says there's no parcel.
+{const [l,o]=tap([hit('dnr',HQ)]);t('DNR + no parcel: unchanged open card, no-parcel owner line',l.includes(dnrCard(HQ,''))&&!l.includes(HEDGE)
+  &&o.includes('No parcel here in the Eau Claire County parcel map.'))}
+// A closed area or a no-hunting code keeps its no-hunting line inside the hedge; never open.
+{const [l]=tap([hit('closed',{name:'Refuge',entry:'N'}),hit('dnr',HQ),hit('parcel',P(null))]);
+  t('closed area + hedge: no-hunting line kept',l.includes(HEDGE)&&l.includes(CZ_LINE.no)&&!OPEN.test(l))}
+{const q=Object.assign({},HQ,{ease:'1122'}),[l]=tap([hit('dnr',q),hit('parcel',P(null))]);
+  t('no-hunting code + hedge: line kept',l.includes(HEDGE)&&l.includes(EASE['1122'][1])&&!/open to hunting/i.test(l))}
+// Two DNR units at the spot: the owned one is hedged, the easement one stays as it was.
+{const e=Object.assign({},HQ,{name:'Test Easement',ease:'2111',tt:2}),[l]=tap([hit('dnr',e),hit('dnr',HQ),hit('parcel',P(null))]);
+  t('easement + owned unit over private: easement unchanged, owned hedged',l.includes(dnrCard(e,''))&&l.includes(HEDGE)&&!l.includes('DNR land: Test HQ'))}
+// Names are escaped in the hedge.
+{const q=Object.assign({},HQ,{name:'<b>x</b>'}),[l]=tap([hit('dnr',q),hit('parcel',P(null))]);t('hedge escapes the DNR name',l.includes('&lt;b&gt;x')&&!l.includes('<b>x</b>'))}
+console.log(JSON.stringify(r));""")
+
+
+def check_pl4a():
+    check("L.push(dnrCard(q,cz,dnrClash(q,parcel)))" in mp_src and mp_src.count("dnrClash(") == 2,
+          "PL4a: landHtml passes dnrClash(q, parcel) into every DNR card (the hedge over a non-public tax parcel)")
+    if not node:
+        check(False, "PL4a: Node is needed for the DNR / tax-map disagreement tests")
+        return
+    muts = []
+    for k, (a, b) in PL4A_MUTANTS.items():
+        muts.append((k, mp_src.replace(a, b, 1) if a in mp_src else None))
+    runs = node_many(node, [_pl4a_js(mp_src)] + [_pl4a_js(s) for _, s in muts if s is not None])
+    rc, so, se = runs[0]
+    check(rc == 0 and so == "[]", f"PL4a: DNR / tax-map disagreement tests failed: {so[:700]} {se[:300]}")
+    it = iter(runs[1:])
+    for k, s in muts:
+        if s is None:
+            check(False, f"PL4a mutant '{k}' no longer applies (update it)")
+            continue
+        mrc, mso, _ = next(it)
+        check(not (mrc == 0 and mso == "[]"), f"PL4a mutant '{k}' passed the tests")
+
+
+timed(check_pl4a)
 
 
 _tot = time.perf_counter() - T_START
