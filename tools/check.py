@@ -1531,7 +1531,7 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
 check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
-      and "fetch(DATA+name,{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
+      and "fetch(url||DATA+name,{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
 check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-open'" in mp_src and "countEv('map-layer-'+l.key," in mp_src
@@ -1539,7 +1539,9 @@ check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-op
 # Attribution always visible: the credits line (design section 6; LM1 compact form, MapLibre credited too) as plain text
 # over the map; MapLibre's collapsible one is off. LM1 measures its bar (#cbar) only to place things above it.
 _cr = re.search(r'<p class="credits" id="credits">(.*?)</p>', mp_src)
-check(bool(_cr) and re.sub(r"<[^>]+>", "", _cr.group(1)) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
+# LY4: the Topo credit is one hidden span (shown only while Topo draws, check_ly4); without it the line is exactly this.
+_crx = '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>'
+check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr.group(1).replace(_crx, "")) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
       and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1) and _cr.group(1).endswith(' · <a href="../privacy.html">Privacy</a>')
       and "attributionControl:false" in mp_src and not re.search(r"\.(credits|cbar)\{[^}]*(display:none|visibility:hidden)", mp_src) and "$('credits')" not in mp_src
       and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','cbar','mbot','lcol'\]\)", "", mp_src).count("'cbar'") == 0,
@@ -14000,6 +14002,166 @@ console.log(JSON.stringify(r));
     check(rc == 0 and so == "[]", f"LM1: land map sheet tests failed: {so[:500]} {se[:300]}")
 
 timed(check_lm1)
+
+
+# LY4 (flag ?styles=1): the Map / Topo choice in the Layers sheet, hillshade from our own DEM (/map/layers/index.json),
+# the DEM pack in Save. Without the flag nothing changes: no /map/layers/ request, no dem source or layer, the choice and its
+# credit stay hidden, Save / Remove / the start-up sweep are as before (static pins + a Node run of the real block with the
+# flag off). With it: only a usable index entry shows Topo (stub, test area, bad names, bad JSON, 404 = Map only), a 404
+# deletes the stored index and saved packs, offline uses the stored copy, saved packs are read first, a failed attempt
+# goes back to Map once (all settled, none good; aborted reads don't count; no loop), and Save checks size + sha256.
+def check_ly4():
+    a, b = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LM1: full-screen layout")
+    blk = mp_src[a:b]
+    rest = mp_src[:a] + mp_src[b:]
+    css = mp_src[:mp_src.index("</style>")]
+    body = mp_src[mp_src.index("<body>"):mp_src.index('<script src="vendor/maplibre-gl.js">')]
+    _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
+    check('<div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden>' in body
+          and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
+          and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
+          and body.index('id="stylepick"') < body.index('id="layers"') and body.index('id="laysheet"') < body.index('id="stylepick"') < body.index('id="menusheet"'),
+          "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note and the USGS credit, is hidden in the markup")
+    check("const STYLES=(()=>{try{const q=new URLSearchParams(location.search).get('styles');if(q==='1')sessionStorage.setItem('wiStyles','1');\n"
+          "  else if(q==='0')sessionStorage.removeItem('wiStyles');return sessionStorage.getItem('wiStyles')==='1'}catch(e){return false}})();" in blk
+          and "const topoOn=()=>STYLES&&!!DEM&&TOPO==='topo';" in blk and "async function demSetup(sv){if(!STYLES)return;" in blk
+          and "function demShow(){if(!STYLES)return;" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "const demNeed=c=>STYLES&&DEM&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
+          "LY4: everything Topo does is gated on the ?styles=1 flag (STYLES): the index read, the style's dem source and layer, the "
+          "Save pack and the stored choice")
+    check(_st.count("...demSrc()") == 1 and _st.count("...demLayer(C)") == 1
+          and _st.index("id:'landuse'") < _st.index("...demLayer(C)") < _st.index("{id:'water',"),
+          "LY4: style() adds the dem source and the hillshade (over the land fills, under water) only through demSrc / demLayer")
+    check(not re.search(r"\bLYR\b|map/layers|['`]layers/|\.\./layers", rest)
+          and len(re.findall(r"fetch\(", blk)) == 1 and "fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal})" in blk
+          and "const LYR=new URL('../layers/',DATA).href" in blk
+          and not re.search(r"countEv|sendBeacon|XMLHttpRequest|https?://|importScripts|importScriptInWorkers|localStorage\.setItem\('wiMap(?!Style)", blk)
+          and rest.count("wi:\\/\\/dem") == 1 and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in rest,
+          "LY4: the layers index and DEM files come only from our own domain's /map/layers/ (next to the map data), read only by "
+          "the LY4 block; it counts and sends nothing; wiTile hands wi://dem tiles to it")
+    check("if(k!=='manifest.json'&&!(STYLES&&/^layers\\//.test(k))&&(!MAN.files[k]||" in mp_src and "const demReady=demSetup(sv);" in mp_src
+          and "demReady.then(demShow);" in mp_src
+          and "async function saveCounty(c,auto){const dp=auto?null:demNeed(c),tot=sizeOf(c)+(dp?dp.size:0);" in mp_src
+          and "let dok=true;if(dp)try{await demSave(c,dp,n=>pct(sizeOf(c)+n))}catch(e){dok=false;" in mp_src
+          and "say(dok?`${c.name} County map saved on this device (${MB(tot)}).`:" in mp_src
+          and "dm=c&&RANGE&&sv.has(c.fips)?demNeed(c):null;\n  b.hidden=!c||sv.has(c.fips)&&!dm;" in mp_src
+          and "${MB(sizeOf(x)+demHave(x))}" in mp_src and "  await demDrop(c.fips);\n" in mp_src,
+          "LY4: Save adds the county's Topo pack only through demNeed (null without the flag, so the size, button and message are "
+          "as before); the start-up sweep keeps layers/ keys only with the flag; Remove drops the pack")
+    if not node:
+        return
+    gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
+    pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*"))
+    sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
+    pre = (r"""globalThis.window=globalThis;const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
+const SS=new Map(),LS=new Map();
+globalThis.sessionStorage={getItem:k=>SS.has(k)?SS.get(k):null,setItem:(k,v)=>SS.set(k,String(v)),removeItem:k=>SS.delete(k)};
+globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
+LS.set('wiMapStyle','topo');
+const DATA='https://wishootinghours.com/map/data/';
+let MAN={counties:[{fips:'053',bbox:[-91.2,44.04,-90.27,44.62]},{fips:'081',bbox:[-90.99,43.71,-90.27,44.2]}]},RANGE=true,BOUNDS=[-91.2,43.71,-90.27,44.62],NIGHT=false,DB='db';
+const night=()=>NIGHT;const STORE=new Map();
+const tx=(db,mode,fn)=>{const s={get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},
+  getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)};
+const SAY=[];const say=x=>SAY.push(x);let SETS=0;let map={setStyle:()=>{SETS++}};const style=()=>({});const drawSave=()=>{};
+const EL={};for(const id of ['stylepick','stylenote','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
+const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
+EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
+const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
+const FETCH=[],FILES={};let IXR=()=>{throw new Error('net')};
+const resp=(status,body)=>({status,ok:status>=200&&status<300,body:null,text:async()=>body,arrayBuffer:async()=>typeof body==='string'?new TextEncoder().encode(body).buffer:new Uint8Array(body).buffer});
+globalThis.fetch=async(u,o)=>{FETCH.push(u);if(u.endsWith('/index.json'))return IXR();if(FILES[u])return FILES[u]();throw new Error('net')};
+const PMT=[];let RDATA=async()=>undefined,PACK=()=>undefined;
+const pmtiles={PMTiles:class{constructor(src){this.src=src;PMT.push(src)}async getZxy(z,x,y,sig){return typeof this.src==='string'?RDATA(z,x,y,sig):PACK(this.src,z,x,y)}},
+  FileSource:class{constructor(f){this.name=f.name}}};
+const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
+const H=c=>c.repeat(64),SET='dem-83de132745d5',SHA='""" + sha + r"""';
+const P53={file:SET+'/pack-053-'+'b'.repeat(12)+'.pmtiles',size:4,sha256:H('b')},P81={file:SET+'/pack-081-'+SHA.slice(0,12)+'.pmtiles',size:4,sha256:SHA};
+const ENT=(o={})=>Object.assign({set:SET,credit:'Elevation: USGS 3DEP',encoding:'terrarium',tile:512,min:5,max:12,
+  file:SET+'/dem-'+'a'.repeat(12)+'.pmtiles',size:100,sha256:H('a'),area:'all',stub:false,packs:{'053':P53,'081':P81}},o);
+const IX=(o={},top={})=>JSON.stringify(Object.assign({v:1,built:'2026-12-07T04:19:33Z',dem:ENT(o)},top));
+""" + pick + "\n" + gf + "\n")
+    cases = {
+        "off": "const location={search:''};",
+        "off0": "const location={search:'?styles=0'};SS.set('wiStyles','1');",
+        "on": "const location={search:'?styles=1'};",
+    }
+    off_js = r"""
+(async()=>{STORE.set('b1',{file:'b1',version:'x'});STORE.set('layers/'+P53.file,{file:'layers/'+P53.file,version:H('b'),blob:new Blob([new Uint8Array([9])])});
+IXR=()=>resp(200,IX());await demSetup(new Set(['053']));demShow();pickS('topo');
+t('flag off: STYLES',STYLES===false&&!SS.has('wiStyles'));
+t('flag off: no request at all',FETCH.length===0&&PMT.length===0);
+t('flag off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
+t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
+t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo'&&SAY.length===0);
+t('flag off: storage untouched',STORE.size===2);
+await demDrop('053');t('flag off: Remove touches no layers key',STORE.has('layers/'+P53.file));
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    on_js = r"""
+(async()=>{
+t('flag on',STYLES===true&&SS.get('wiStyles')==='1'&&LYR==='https://wishootinghours.com/map/layers/');
+// A good index: Topo shows; the saved 053 pack opens; a stale pack and the 081 pack's absence; county files untouched.
+STORE.set('b1',{file:'b1',version:'x'});STORE.set('layers/'+P53.file,{file:'layers/'+P53.file,version:H('b'),blob:new Blob([new Uint8Array([9])])});
+STORE.set('layers/dem-000000000000/pack-053-'+'d'.repeat(12)+'.pmtiles',{file:'x',version:H('d')});
+IXR=()=>resp(200,IX());await demSetup(new Set(['053']));
+t('index read from our domain',FETCH.length===1&&FETCH[0]==='https://wishootinghours.com/map/layers/index.json');
+t('good index: Topo available',!!DEM&&Object.keys(DEM.packs).sort().join()==='053,081'&&DEM.file===SET+'/dem-'+'a'.repeat(12)+'.pmtiles');
+t('saved pack opened, stale pack swept, map files kept',DEMP.has('053')&&!DEMP.has('081')&&STORE.has('b1')&&STORE.has('layers/'+P53.file)
+  &&!STORE.has('layers/dem-000000000000/pack-053-'+'d'.repeat(12)+'.pmtiles')&&STORE.has('layers/index.json'));
+demShow();t('shown: choice, Topo picked before, credit',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&BTN.map._a['aria-pressed']==='false');
+const S=demSrc().dem;
+t('dem source',S&&S.type==='raster-dem'&&S.tiles[0]==='wi://dem/{z}/{x}/{y}?g=0'&&S.tileSize===512&&S.encoding==='terrarium'&&S.minzoom===5&&S.maxzoom===12&&S.bounds===BOUNDS);
+RANGE=false;t('no range reads: from z8 (saved packs only)',demSrc().dem.minzoom===8);RANGE=true;
+const C={hsShadow:'#1',hsHigh:'#2',hsAccent:'#3'},L=demLayer(C)[0];NIGHT=true;const LN=demLayer(C)[0];NIGHT=false;
+t('hillshade layer',L.type==='hillshade'&&L.source==='dem'&&L.paint['hillshade-shadow-color']==='#1'&&L.paint['hillshade-exaggeration']===.45&&LN.paint['hillshade-exaggeration']===.3);
+t('save needs only the unsaved pack',demNeed({fips:'053'})===null&&demNeed({fips:'081'}).file===P81.file&&demHave({fips:'053'})===4&&demHave({fips:'081'})===0);
+// Tiles: a saved pack first (z8+ inside its county box), else a range read of the statewide file on our domain.
+const [px,py]=xy(10,44.3,-90.8);PACK=(s,z,x,y)=>({data:new Uint8Array([7,7]).buffer});RDATA=async()=>({data:new Uint8Array([5]).buffer});
+let d=await demFetch({url:`wi://dem/10/${px}/${py}?g=0`});t('pack tile',d.data.length===2&&PMT.filter(x=>typeof x==='string').length===0);
+d=await demFetch({url:`wi://dem/6/16/22?g=0`});t('range tile below z8',d.data.length===1&&PMT.filter(x=>typeof x==='string').join()==='https://wishootinghours.com/map/layers/'+SET+'/dem-'+'a'.repeat(12)+'.pmtiles');
+// Fallback: a new attempt where every tile fails (no range reads, no pack): back to Map once, with the note.
+pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden);
+pickS('topo');t('pick topo: new attempt',topoOn()&&DEMGEN===1&&SETS===3);pickS('topo');t('same pick: no restyle',SETS===3);
+await demDrop('053');t('remove drops the pack',!DEMP.has('053')&&!STORE.has('layers/'+P53.file));
+RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
+t('all failed: back to Map once',!topoOn()&&TOPO==='map'&&SETS===4&&!EL.stylenote.hidden&&EL.stylenote.textContent===DEM_NOTE&&SAY[SAY.length-1]===DEM_NOTE&&EL.demcr.hidden&&BTN.map._a['aria-pressed']==='true');
+await demFetch({url:`wi://dem/6/16/30?g=1`}).catch(e=>e);t('a late failure of that attempt: no second restyle',SETS===4&&LS.get('wiMapStyle')==='topo');
+// Pending: a failure while another read of the attempt is still out doesn't fall back; a success ends it for good.
+RANGE=true;pickS('topo');t('picked again: note gone',topoOn()&&EL.stylenote.hidden&&DEMGEN===3);
+let rel;RDATA=(z,x,y)=>y===1?new Promise(f=>{rel=f}):Promise.resolve(undefined);
+const pa=demFetch({url:'wi://dem/6/16/1?g=3'}),pb=demFetch({url:'wi://dem/6/16/2?g=3'}).catch(e=>e),pc=demFetch({url:'wi://dem/6/16/3?g=3'}).catch(e=>e);
+await pb;await pc;await tick();t('one read pending: no fallback yet',topoOn()&&SETS===5);
+rel({data:new Uint8Array([1]).buffer});await pa;await demFetch({url:'wi://dem/6/16/4?g=3'}).catch(e=>e);t('one good tile: no fallback',topoOn()&&SETS===5);
+// Aborted reads count neither way.
+pickS('map');pickS('topo');const ac={signal:{aborted:true}};RDATA=async()=>{throw new Error('abort')};
+await demFetch({url:`wi://dem/6/16/5?g=${DEMGEN}`},ac).catch(e=>e);t('aborted: no fallback',topoOn()&&DEMBAD===0&&DEMPEND===0);
+// Save: the pack from our domain, size + sha256 checked, kept under layers/<file>.
+FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);await demSave({fips:'081'},P81,()=>{});
+t('pack saved',DEMP.has('081')&&STORE.get('layers/'+P81.file).version===SHA&&FETCH[FETCH.length-1]===LYR+P81.file);
+FILES[LYR+P53.file]=()=>resp(200,[1,2,3,4]);let bad=false;try{await demSave({fips:'053'},P53,()=>{})}catch(e){bad=true}
+t('bad sha256: not saved',bad&&!DEMP.has('053')&&!STORE.has('layers/'+P53.file));
+// Index variants.
+const put=()=>{STORE.set('layers/'+P81.file,{file:'layers/'+P81.file,version:SHA,blob:new Blob([new Uint8Array([1,2,3,4])])})};
+const run=async(f,sv=['081'])=>{IXR=f;await demSetup(new Set(sv));drawStyles();return DEM};
+for(const [n,o,top] of [['stub',{stub:true}],['test area',{area:'test'}],['credit',{credit:'x'}],['encoding',{encoding:'mapbox'}],['tile 256',{tile:256}],
+  ['file outside set',{file:'dem-111111111111/dem-'+'a'.repeat(12)+'.pmtiles'}],['name hash',{file:SET+'/dem-'+'b'.repeat(12)+'.pmtiles'}],['zooms',{min:9,max:5}],
+  ['no dem',{},{dem:null}],['v2',{},{v:2}]]){put();t('index '+n+': Map only',(await run(()=>resp(200,IX(o,top||{}))))===null&&EL.stylepick.hidden&&!topoOn()&&EL.demcr.hidden&&JSON.stringify(demSrc())==='{}');
+  t('index '+n+': saved packs '+(n==='v2'?'kept':'swept'),STORE.has('layers/'+P81.file)===(n==='v2'))}
+const s0=SETS;pickS('topo');t('no DEM: a pick does nothing',SETS===s0);
+put();t('bad pack names dropped',Object.keys((await run(()=>resp(200,IX({packs:{'053':P53,'081':{...P81,file:SET+'/pack-053-'+SHA.slice(0,12)+'.pmtiles'},'1x2':P53}})))).packs).join()==='053');
+put();await run(()=>resp(200,IX()));t('good again: pack open',DEMP.has('081'));
+put();t('bad JSON: Map only, stored copy unused, packs kept',(await run(()=>resp(200,'<html>')))===null&&STORE.has('layers/'+P81.file)&&STORE.has('layers/index.json'));
+t('offline: the stored copy',!!(await run(()=>{throw new Error('net')}))&&DEMP.has('081'));
+t('server error: the stored copy',!!(await run(()=>resp(503,'')))&&DEMP.has('081'));
+t('404 (kill switch): Map only, index copy and packs deleted',(await run(()=>resp(404,'<html>')))===null&&!STORE.has('layers/index.json')&&!STORE.has('layers/'+P81.file)&&STORE.has('b1'));
+t('offline after a 404: Map only',(await run(()=>{throw new Error('net')}))===null);
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    scripts = [pre + cases["off"] + "\n" + blk + off_js, pre + cases["off0"] + "\n" + blk + off_js, pre + cases["on"] + "\n" + blk + on_js]
+    for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):
+        check(rc == 0 and so == "[]", f"LY4 ({name}): Topo / Save tests failed: {so[:600]} {se[:300]}")
+
+
+timed(check_ly4)
 
 
 _tot = time.perf_counter() - T_START
