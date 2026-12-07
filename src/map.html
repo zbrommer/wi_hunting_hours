@@ -357,13 +357,13 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&saved
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
   const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
   try{await openPacks(c,pct)}
-  catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
+  catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);demLate();return false}
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
   if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n))}catch(e){}
   let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
   const s=savedSet();s.add(c.fips);setSaved(s);say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
-    only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
+    only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);demLate();retile();drawSave();return true}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   await demDrop(c.fips);
@@ -1404,14 +1404,15 @@ drawToggles();drawNight();
 // test-area, rejected or unreadable index means "Map" only and never removes anything. A fresh v1 index is kept in
 // IndexedDB (layers/index.json); offline or after a server error that copy (at most LIX_DAYS old) only opens saved packs:
 // range reads (DEMR) need a fresh answer (DEMFRESH). Kill switch (layers.yml what=off writes the off index, LY3d: v1, no
-// entries, "off" lists dem): a fresh off index removes the saved Topo files at once (deliberate); a 404 hides Topo, and
-// removes them only when a later flagged open, GONE_MIN to GONE_MAX after the first 404 (wiTopoGone = its time), gets a
-// 404 again (LY4b: two quick reloads during an outage don't count). The hunter is told either way. Purge and ?styles=0
-// clear wiTopoGone. Revoked sets (index "revoked", layers.yml revoke): their saved packs are deleted on a fresh read and
+// entries, "off" lists dem): a fresh off index removes the saved Topo files at once (deliberate); a 404 hides Topo, marks
+// the stored index copy gone (LY4c: offline / 5xx opens show Map until a fresh 200), and removes the files only when a
+// later flagged open, at least GONE_MIN after the first 404 (wiTopoGone = its time, never restarted by a later 404),
+// gets a 404 again (LY4b: two quick reloads during an outage don't count). The hunter is told either way. Purge and
+// ?styles=0 clear wiTopoGone. Revoked sets (index "revoked", layers.yml revoke): their saved packs are deleted on a fresh read and
 // not drawn when the index read lists them (offline since before the revoke: drawn from the stored copy, <= LIX_DAYS). Why Topo isn't fresh (DEMWHY: offline, server, gone, old) names the tile error and the note under the
 // picker (pickNote: also "from an older update"). Notes live only in #stylenote: a view note never touches #mstat (Save
-// progress lives there); the fallback note goes to #mstat unless Save progress is showing, and leaves once Topo loads
-// again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle. "Topo test on · turn off" (#stylestest)
+// progress lives there); the fallback note goes to #mstat (during Save progress: added after the Save's final line,
+// LY4c), and leaves once Topo loads again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle. "Topo test on · turn off" (#stylestest)
 // shows while the flag is set.
 // Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
 // statewide file. Per Topo attempt: if every tile has settled, none loaded and some failed, back to Map once with a note
@@ -1423,10 +1424,10 @@ drawToggles();drawNight();
 const STYLES_Q=(()=>{try{return new URLSearchParams(location.search).get('styles')}catch(e){return null}})();
 const STYLES=(()=>{try{if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}
   return localStorage.getItem('wiStyles')==='1'}catch(e){return false}})();
-const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/,LIX_DAYS=30,GONE_MIN=10*6e4,GONE_MAX=14*864e5,DSET=/^dem-[0-9a-f]{12}$/,
+const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/,LIX_DAYS=30,GONE_MIN=10*6e4,DSET=/^dem-[0-9a-f]{12}$/,
   PACKK=/^layers\/dem-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/;
 // DEMMSG: what demPurge removed, shown by demShow after start() has written its own status line (which would wipe it).
-let DEMMSG='',DEM=null,DEMFRESH=false,DEMR=null,DEMGEN=0,AGOOD=0,ABAD=0,APEND=0,AK='',VE=0,VGOOD=0,VBAD=0,VPEND=0,VN=0,VK='',DEMNOTE='',DEMNK='',DEMSAID='',DEMWHY='',TOPO='map';
+let DEMMSG='',DEM=null,DEMFRESH=false,DEMR=null,DEMGEN=0,AGOOD=0,ABAD=0,APEND=0,AK='',VE=0,VGOOD=0,VBAD=0,VPEND=0,VN=0,VK='',DEMNOTE='',DEMNK='',DEMSAID='',DEMSB='',DEMLATE=false,DEMWHY='',TOPO='map';
 // fips -> {pm, file, size} of the saved pack drawn for that county (the index's pack, or an older set's until updated).
 let DEMP=new Map();
 if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}catch(e){}
@@ -1457,20 +1458,29 @@ async function demSetup(sv){
       const r=await fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal}).finally(()=>clearTimeout(to));
       if(r.status===404)gone=true;
       else if(r.ok){const text=await r.text();fresh=true;try{ix=JSON.parse(text)}catch(e){ix=null}
-        if(ix&&typeof ix==='object'&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(e=>console.warn('Topo: index copy not kept:',e&&e.name))}
+        if(ix&&typeof ix==='object'&&ix.v===1&&DB)await tx(DB,'readwrite',s=>s.put({file:LIXK,version:'',blob:new Blob([text]),fetched:Date.now()})).catch(async e=>{console.warn('Topo: index copy not kept:',e&&e.name);
+          // LY4c: a copy still marked gone would show Map offline although the index is back: it goes.
+          const old=await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);if(old&&old.gone)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(()=>{})})}
       else{why='server';console.warn('Topo: layers index HTTP',r.status)}}
     catch(e){why=demOff()?'offline':'server';console.warn('Topo: layers index not read:',e&&e.name)}
-    // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs a second flagged open GONE_MIN to
-    // GONE_MAX after the first (a one-off access fault or quick reloads must not wipe saved packs); a first 404 sooner
-    // keeps its time, one older (or a clock that went back, or the old count format) starts again.
+    // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs a second flagged open at least GONE_MIN
+    // after the first (a one-off access fault or quick reloads must not wipe saved packs; LY4c: no upper limit, so a device
+    // opened less often than every 14 days still purges); a first 404 sooner keeps its time, a missing one (or a clock
+    // that went back, or the old count format) starts it now. LY4c: a 404 that doesn't purge marks the stored index copy
+    // gone (packs kept): offline and 5xx opens then show Map until a fresh 200 replaces it; if the mark can't be written
+    // the copy goes instead (Map offline either way; never the stale copy).
     const offd=fresh&&!!ix&&typeof ix==='object'&&ix.v===1&&Array.isArray(ix.off)&&ix.off.includes('dem');
-    let purge=offd;try{const t0=+localStorage.getItem('wiTopoGone')||0,now=Date.now(),d=now-t0;
-      if(gone){if(t0>1e12&&d>=GONE_MIN&&d<=GONE_MAX)purge=true;else if(!(t0>1e12&&d>=0&&d<GONE_MIN))localStorage.setItem('wiTopoGone',String(now))}
+    let purge=offd,g0=Date.now();try{const t0=+localStorage.getItem('wiTopoGone')||0,d=g0-t0;
+      if(gone){if(t0>1e12&&d>=GONE_MIN)purge=true;else if(t0>1e12&&d>=0)g0=t0;else localStorage.setItem('wiTopoGone',String(g0))}
       else if(fresh)localStorage.removeItem('wiTopoGone')}catch(e){}
+    if(gone&&!purge&&DB)try{const have=await tx(DB,'readonly',s=>s.get(LIXK));if(have&&!have.gone)await tx(DB,'readwrite',s=>s.put({...have,gone:g0}))}
+      catch(e){console.warn('Topo: index copy not marked gone; removing it:',e&&e.name);await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(e=>console.warn('Topo: index copy not removed:',e&&e.name))}
     if(gone||offd){if(purge)await demPurge('gone');else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMWHY='gone'}return}
-    // Offline or a server error: the copy from the last good read, if it isn't too old (it only opens saved packs).
+    // Offline or a server error: the copy from the last good read, if it isn't too old (it only opens saved packs);
+    // a copy marked gone (a 404 since, LY4c) opens nothing.
     if(!fresh){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);
-      if(have&&Date.now()-(have.fetched||0)<=LIX_DAYS*864e5)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}
+      if(have&&have.gone)why='gone';
+      else if(have&&Date.now()-(have.fetched||0)<=LIX_DAYS*864e5)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}
       else if(have)why='old'}
     // Revoked sets (LY4b): not drawn when listed; their saved packs go on a fresh read, and the hunter is told.
     const rev=new Set(ix&&typeof ix==='object'&&ix.v===1&&Array.isArray(ix.revoked)?ix.revoked.filter(x=>typeof x==='string'&&DSET.test(x)):[]);
@@ -1514,11 +1524,15 @@ async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');
 const DEM_WHY={offline:'you’re offline and Topo for this area isn’t saved on this device',norange:'this connection can’t stream Topo; save the county offline to keep it',
   server:'the Topo files couldn’t be read right now; try again later'};
 // k: 'view' (this view's tiles) or 'fail' (the attempt fell back to Map). Notes go to #stylenote; only the fallback also
-// goes to #mstat, unless Save progress is showing there; it leaves #mstat on any later note or once Topo loads again.
-function demNote(t,k){DEMNOTE=t;DEMNK=t?k||'view':'';
-  if(DEMSAID&&$('mstat').textContent===DEMSAID)say('');DEMSAID='';
-  if(t&&k==='fail'&&!$('mstat').textContent.startsWith('Downloading ')){say(t);DEMSAID=t}
+// goes to #mstat; while Save progress is showing there it waits (DEMLATE, LY4c) and saveCounty's demLate adds it after
+// the Save's final status line. It leaves #mstat (back to that line, DEMSB) on any later note or once Topo loads again.
+function demNote(t,k){DEMNOTE=t;DEMNK=t?k||'view':'';DEMLATE=false;
+  if(DEMSAID&&$('mstat').textContent===DEMSAID)say(DEMSB);DEMSAID=DEMSB='';
+  if(t&&k==='fail'){if($('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}
   drawNote()}
+// After a Save's final status line (saveCounty, flag or not): a fallback that waited during the Save is added to it.
+function demLate(){if(!DEMLATE)return;DEMLATE=false;if(DEMNK!=='fail'||!DEMNOTE)return;
+  const b=$('mstat').textContent,t=b?b+' '+DEMNOTE:DEMNOTE;say(t);DEMSAID=t;DEMSB=b}
 // Why Topo isn't fresh, under the picker (or alone, when Topo was picked but can't draw); and counties on an older set.
 const STALE={offline:'You’re offline: Topo shows only for counties saved on this device.',
   server:'Topo’s file list couldn’t be read right now: Topo shows only for counties saved on this device.'};
@@ -1536,7 +1550,7 @@ async function demFetch(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)
   if(mine()){APEND++;VPEND++;VN++}
   try{if(!m)throw demErr('server');const d=await demTile(+m[1],+m[2],+m[3],sig);res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
-  finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say('');DEMSAID=''}
+  finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
     if(mine()){APEND--;if(res==='good')AGOOD++;else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}

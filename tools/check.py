@@ -13446,15 +13446,35 @@ def check_s77():
         fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": [BAD]}).encode())})
         got, log = quiet(L.off, B, D, fk, revoke=[BAD2, "x;rm", BAD2])
         oj = json.loads(fk.objs[IX][0])
-        check(got == "off" and oj.get("revoked") == [BAD, BAD2] and "::warning::" in log and fk.inval(),
-              "R2: off with a revoke input never refuses: valid sets merged with the live list, bad names a ::warning::")
+        check(isinstance(got, L.Fail) and oj.get("revoked") == [BAD, BAD2] and oj.get("off") == ["dem", "naip"]
+              and "::warning::" in log and fk.inval() and "off is in place, but 1 revoke name(s) weren't set names" in str(got)
+              and "revoke=" in str(got) and "switch_on=true" in str(got) and "x;rm" not in str(got) + log
+              and "to stay off, run off again" in str(got) and "-f what=off -f revoke=" in str(got),
+              f"R2 / LY4c: off with a bad revoke name still lands (valid sets merged with the live list, invalidated), then "
+              f"ends red saying how many names weren't set names (never echoing them): {got}")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": [BAD]}).encode())})
+        got, log = quiet(L.off, B, D, fk, revoke=[BAD2])
+        check(got == "off" and json.loads(fk.objs[IX][0]).get("revoked") == [BAD, BAD2],
+              f"LY4c: off with only good revoke names under the cap stays green: {got}")
         fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": many}).encode())})
         got, log = quiet(L.off, B, D, fk, revoke=[BAD2])
         oj = json.loads(fk.objs[IX][0])
-        check(got == "off" and len(oj["revoked"]) == 100 and BAD2 in oj["revoked"] and "::warning::" in log,
-              "R2: off over 100 revoked sets keeps 100 (the input's first) with a ::warning::, never refuses")
+        check(isinstance(got, L.Fail) and len(oj["revoked"]) == 100 and BAD2 in oj["revoked"] and "::warning::" in log
+              and fk.inval() and "off is in place, but 1 set(s) were dropped" in str(got),
+              f"R2 / LY4c: off over 100 revoked sets keeps 100 (the input's first) and lands, then ends red with how many "
+              f"were dropped: {got}")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": many}).encode())})
+        got, log = quiet(L.off, B, D, fk, revoke=[BAD2, "x"])
+        check(isinstance(got, L.Fail) and "1 revoke name(s) weren't set names / 1 set(s) were dropped" in str(got)
+              and fk.inval(), f"LY4c: bad names and dropped sets are both named in one red line: {got}")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": [BAD]}).encode())}, deny=("create-invalidation",))
+        got, log = quiet(L.off, B, D, fk, revoke=["x"])
+        check(isinstance(got, L.Fail) and "weren't set names" in str(got) and json.loads(fk.objs[IX][0]).get("off") == ["dem", "naip"],
+              f"LY4c review: a failed invalidation still names the revoke problem: {got}")
         with _cl.redirect_stdout(_io.StringIO()):
-            check(L.main(["--off", "--dry-run", "--revoke", "x;rm"]) == 0, "R2: main --off --revoke with bad names: still 0")
+            check(L.main(["--off", "--dry-run", "--revoke", "x;rm"]) == 1 and L.main(["--off", "--dry-run"]) == 0
+                  and L.main(["--off", "--dry-run", "--revoke", BAD]) == 0,
+                  "LY4c: main --off --dry-run with a bad revoke name is red (a real run would end red); without one, 0")
         with _cl.redirect_stdout(_io.StringIO()):
             check(L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", BAD]) == 0
                   and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", "x;rm"]) == 1,
@@ -13500,8 +13520,9 @@ def check_s77():
         check(offd.stdout.strip() == "ARGS:tools/layers_s3.py --off --revoke=--dry-run",
               f"R3 S107: layers.yml passes revoke as one --revoke=VALUE argument (a leading - stays a value): {offd.stdout!r}")
         with _cl.redirect_stdout(_io.StringIO()):
-            check(L.main(["--off", "--dry-run", "--revoke=-h"]) == 0 and L.main(["--off", "--dry-run", "--revoke=--x"]) == 0,
-                  "R3 S107: layers_s3 --off --revoke=<value starting with -> still runs off (no argparse exit 2)")
+            check(L.main(["--off", "--dry-run", "--revoke=-h"]) == 1 and L.main(["--off", "--dry-run", "--revoke=--x"]) == 1,
+                  "R3 S107: layers_s3 --off --revoke=<value starting with -> still runs off (no argparse exit 2; LY4c: a dry "
+                  "run with a bad name ends 1 through Fail)")
         check(offr.returncode == 0 and offr.stdout.strip() == "ARGS:tools/layers_s3.py --off --revoke=dem-" + "c" * 12 + ",x y"
               and offo.returncode == 0 and offo.stdout.strip() == "ARGS:tools/layers_s3.py --off",
               "R2: layers.yml what=off never refuses: a revoke input goes to --off (merged into the off index), off alone runs --off")
@@ -14872,9 +14893,10 @@ def check_ly4():
           "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note, the LY4b test line and the USGS "
           "credit, is hidden in the markup")
     # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
-    check(blk.count("say(") == 4 and "if(t&&k==='fail'&&!$('mstat').textContent.startsWith('Downloading ')){say(t);DEMSAID=t}" in blk
-          and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}" in blk,
-          "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty)")
+    check(blk.count("say(") == 5 and "if(t&&k==='fail'){if($('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
+          and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}" in blk and "function demLate(){if(!DEMLATE)return;" in blk,
+          "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty; "
+          "LY4c: during Save progress it waits for demLate)")
     check("if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
@@ -14906,9 +14928,11 @@ def check_ly4():
     check(bool(_sweep) and "&&!/^layers\\//.test(k)&&" in _sweep.group(0) and bool(_save) and "const demReady=demSetup(sv);" in mp_src
           and "demReady.then(demShow);" in mp_src
           and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
-          and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src,
+          and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
+          and _save.group(0).count("demLate();") == 2 and "Check your signal and try again.`);demLate();return false}" in _save.group(0)
+          and "didn’t save: ${dr}.`);demLate();retile();drawSave();return true}" in _save.group(0),
           "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
-          "layers/ keys; Remove drops the county's packs")
+          "layers/ keys; Remove drops the county's packs; LY4c: both end lines after the download starts call demLate")
     if not node or not (_sweep and _save and _ds):
         return
     gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
@@ -15043,7 +15067,19 @@ say('Downloading the Monroe County map (4.0 MB): 10%');RDATA=async()=>{throw new
 await demFetch({url:`wi://dem/6/16/8?g=${DEMGEN}`}).catch(e=>e);
 t('LY4b: the fallback never overwrites Save progress (note under the picker only)',!topoOn()&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%'&&DEMNOTE.endsWith('Showing Map.'));
 RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`});
-t('LY4b: a good tile leaves Save progress alone',MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%');say('');pickS('topo');
+t('LY4b: a good tile leaves Save progress alone',MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%');
+// LY4c: a fallback during Save progress waits (DEMLATE) and is added after the Save's final line (demLate).
+pickS('topo');say('Downloading the Monroe County map (4.0 MB): 20%');RDATA=async()=>{throw new Error('500')};await demFetch({url:`wi://dem/6/16/10?g=${DEMGEN}`}).catch(e=>e);
+t('LY4c: the fallback during Save progress waits',!topoOn()&&DEMLATE===true&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 20%');
+say('Monroe County map saved on this device (4.0 MB).');demLate();
+t('LY4c: after the Save’s final line the waiting fallback is added to it',DEMLATE===false&&MSTAT.textContent==='Monroe County map saved on this device (4.0 MB). '+DEMNOTE&&DEMNOTE.endsWith('Showing Map.'));
+pickS('topo');t('LY4c: a pick takes the fallback off, the Save line stays',topoOn()&&MSTAT.textContent==='Monroe County map saved on this device (4.0 MB).'&&!DEMNOTE);
+demLate();t('LY4c: demLate with nothing waiting: no change',MSTAT.textContent==='Monroe County map saved on this device (4.0 MB).');
+say('Downloading the Monroe County map (4.0 MB): 30%');await demFetch({url:`wi://dem/6/16/11?g=${DEMGEN}`}).catch(e=>e);
+t('LY4c: a second fallback during Save progress waits too',!topoOn()&&DEMLATE===true&&MSTAT.textContent.startsWith('Downloading '));
+pickS('topo');say('Monroe County map saved on this device (4.0 MB).');demLate();
+t('LY4c: a fallback taken back (pick) before the Save ends: not added',MSTAT.textContent==='Monroe County map saved on this device (4.0 MB).'&&!DEMLATE);
+say('');
 // Save (the real saveCounty): an update replaces the older set's pack, read back first; failures by cause.
 FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);SVD=new Set(['053','081']);RANGE=false;FC=MAN.counties[1];drawSave();
 t('no range reads: Update Topo offered for a saved county (real drawSave)',!EL.save.hidden&&EL.save.textContent==='Update Topo for Monroe County offline (0.0 MB)'&&EL.save.dataset.f==='081');
@@ -15099,15 +15135,35 @@ t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file
 const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));const kA=nk();
-// LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; a second 404 more than
-// GONE_MAX later starts again; the old count format starts again; GONE_MIN..GONE_MAX apart purges.
+// LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; the old count format
+// starts again; LY4c: any second 404 GONE_MIN or more after the first purges (no upper limit), and a 404 marks the stored
+// index copy gone, so offline / 5xx opens show Map (packs kept) until a fresh 200.
 await run(()=>resp(404,''));const g0=LS.get('wiTopoGone');DOFF+=60e3;await run(()=>resp(404,''));
 t('LY4b: 404 twice a minute apart: kept, first time kept',nk()===kA&&LS.get('wiTopoGone')===g0);
-DOFF+=15*864e5;await run(()=>resp(404,''));t('LY4b: a 404 over 14 days after the first: kept, starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
+t('LY4c: a 404 marks the stored index copy gone (its first time), packs kept',STORE.has('layers/index.json')&&STORE.get('layers/index.json').gone===+g0&&nk()===kA);
+navigator.onLine=false;t('LY4c: offline after a 404: Map only, nothing drawn from the stored copy, packs kept',(await run(()=>{throw new TypeError('net')}))===null&&DEMP.size===0&&!topoOn()&&nk()===kA&&DEMWHY==='gone');
+TOPO='topo';demNote('');t('LY4c: offline after a 404: the reason under the picker',EL.stylepick.hidden&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');navigator.onLine=true;
+t('LY4c: 5xx after a 404: Map only too',(await run(()=>resp(503,'')))===null&&DEMP.size===0&&DEMWHY==='gone'&&nk()===kA);
+t('LY4c: a bad 200 after a 404 (not v1): Map only, the mark stays',(await run(()=>resp(200,'<html>')))===null&&!!STORE.get('layers/index.json').gone&&!LS.has('wiTopoGone'));
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('LY4c: a fresh 200 replaces the marked copy',!STORE.get('layers/index.json').gone&&!LS.has('wiTopoGone'));
+navigator.onLine=false;t('LY4c: offline after that 200: saved packs draw again',!!(await run(()=>{throw new TypeError('net')}))&&DEMP.size>0);navigator.onLine=true;
+await run(()=>resp(404,''));PUTFAIL=new Error('q');await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));PUTFAIL=null;
+t('LY4c review: a fresh 200 whose copy can’t be written: the gone-marked copy goes (not Map offline for a live index)',!STORE.has('layers/index.json')&&nk()===kA);
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));
+PUTFAIL=new Error('w');await run(()=>resp(404,''));PUTFAIL=null;
+t('LY4c: the gone mark can’t be written: the stored copy goes instead, packs kept',!STORE.has('layers/index.json')&&nk()===kA);
+navigator.onLine=false;t('LY4c: then offline: Map only',(await run(()=>{throw new TypeError('net')}))===null&&DEMP.size===0);navigator.onLine=true;
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('a 200 again: copy back, timer reset',STORE.has('layers/index.json')&&!LS.has('wiTopoGone')&&nk()===kA);
 LS.set('wiTopoGone','1');await run(()=>resp(404,''));t('LY4b: the old count format: kept, starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4b: a first 404 in the future (clock went back): starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
+const gM=STORE.get('layers/index.json').gone;DOFF+=60e3;await run(()=>resp(404,''));t('LY4c: a later 404 never moves the mark',STORE.get('layers/index.json').gone===gM);
 DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
 t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
+// LY4c: a device opened less often than every 14 days: the second 404 weeks after the first still purges.
+putP(D2.packs['053'].file,SHA);await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));const k4=nk();await run(()=>resp(404,''));
+navigator.onLine=false;await run(()=>{throw new TypeError('net')});navigator.onLine=true;DOFF+=20*864e5;await run(()=>resp(404,''));say('');demShow();
+t('LY4c: a 404 over 14 days after the first (offline opens between): removed, said',k4>0&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
+  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k4} ${k4===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
 t('LY4b: purge clears the 404 timer',!LS.has('wiTopoGone'));
 LS.set('wiTopoGone','7');t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='7');
