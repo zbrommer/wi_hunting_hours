@@ -3192,7 +3192,7 @@ try:
           f"{_r if isinstance(_r, Exception) else (sum('g' in q for q in _r[0]), _r[3].get('gridfail'))}")
 
 
-    def _grid_bad(shapes, poles, land=None, water=None):
+    def _grid_bad(shapes, poles, land=None, water=None, cnt=None, budget=None):
         good = _real_grid(shapes, poles)
         n = map_data.on_grid(good[0][0])
         return good + [(good[0][0], good[0][1]), (map_data.grid_node(n[0] + 1, n[1]), 9), (map_data.grid_node(-400, -400), 0),
