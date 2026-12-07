@@ -14907,7 +14907,8 @@ def check_ly4():
           "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note, the LY4b test line and the USGS "
           "credit, is hidden in the markup")
     # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
-    check(blk.count("say(") == 5 and "if(t&&k==='fail'){if($('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
+    check(blk.count("say(") == 5 and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
+          and mp_src.index("const SAVE_STALL=30e3;let SAVING=false;") < mp_src.index("async function saveCounty(c,auto)") < mp_src.index("// ---- LY4: map styles")
           and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}" in blk and "function demLate(){if(!DEMLATE)return;" in blk,
           "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty; "
           "LY4c: during Save progress it waits for demLate)")
@@ -14994,7 +14995,10 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
 """ + pick + "\n" + gf + "\n")
     sweep_js = ("async function startSweep(){const have=MAN.counties,sv=new Set(['053']),keep=new Set(['b1']),nm=new Set();\n  "
                 + _sweep.group(0) + "}\n")
-    save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60;const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
+    _clk = re.search(r"\$\('save'\)\.addEventListener\('click',.*?\}\}\);\n", mp_src, re.S)
+    save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60,SAVING=false;const countEv=()=>{};EL.save.addEventListener=(k,f)=>{EL.save._click=f};\n"
+               + (_clk.group(0) if _clk else "") + "\n"
+               + "const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
                "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
     cases = {"off": "const location={search:''};LS.set('wiTopoGone','123');",
@@ -15143,13 +15147,22 @@ t('LY4c: a fetch that never answers: stopped',eF&&eF.message==='hf stall'&&Date.
 let nC=0;FILES['https://x/slow']=()=>({status:200,ok:true,body:{getReader:()=>({read:()=>new Promise(f=>setTimeout(()=>f(nC<4?{done:false,value:new Uint8Array([++nC])}:{done:true}),35)),cancel:async()=>{}})}});
 const gS=await getFile(null,'sl',{bytes:4,sha256:SHA},()=>{},'https://x/slow',60).catch(e=>e);
 t('LY4c: chunks within the stall time each: not stopped (the timer restarts per chunk)',gS instanceof Blob&&gS.size===4);
+let nC2=0;FILES['https://x/slow2']=()=>({status:200,ok:true,body:{getReader:()=>({read:()=>new Promise(f=>setTimeout(()=>f(nC2<4?{done:false,value:new Uint8Array([++nC2])}:{done:true}),90)),cancel:async()=>{}})}});
 const gN=await getFile(null,'nn',{bytes:4,sha256:SHA},()=>{},'https://x/slow2').catch(e=>e);
-t('LY4c: without stall (other callers): unchanged',gN instanceof TypeError);
+t('LY4c: without stall (other callers): a body pausing 90 ms between chunks still finishes',gN instanceof Blob&&gN.size===4&&nC2===4);
 // Through the real Save: a Topo pack whose download hangs ends in the "check your signal" line; the map is saved.
 await demDrop('081');FILES[LYR+P81.file]=()=>({status:200,ok:true,body:{getReader:()=>hung}});
 const okH=await saveCounty(MAN.counties[1],false);
 t('LY4c: a hung Topo download in the real Save ends (check your signal), Save released',okH===true&&!DEMP.has('081')&&MSTAT.textContent==='Topo for Monroe County didn’t save: check your signal and press Save again.');
 FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);await saveCounty(MAN.counties[1],false);say('');
+// LY4c round 4: a tap during a Save ("A save is already running.") replaces the Downloading line; a fallback then still
+// waits (SAVING) and follows the Save's final line. Through the real click handler.
+await demDrop('081');if(!topoOn())pickS('topo');const R1=RDATA;RDATA=async()=>{throw new Error('500')};let TAP='';
+FILES[LYR+P81.file]=async()=>{EL.save._click();TAP=MSTAT.textContent;await demFetch({url:`wi://dem/6/16/14?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
+EL.save.dataset.f='081';EL.save._click();for(let i=0;i<200&&SAVING;i++)await tick();RDATA=R1;
+t('LY4c: a tap during a Save is told, and the fallback after it waits for the Save’s final line',typeof EL.save._click==='function'&&TAP==='A save is already running.'
+  &&!SAVING&&!DEMLATE&&DEMNOTE.endsWith('Showing Map.')&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE);
+pickS('topo');say('');
 // Index variants: a rejected or unreadable v1 index is Map only and removes nothing.
 const sv2=['053','081'],run=async(f,sv=sv2)=>{IXR=f;await demSetup(new Set(sv));drawStyles();return DEM};
 const nk=()=>[...STORE.keys()].filter(k=>/^layers\/.*pack-/.test(k)).length,k0=nk();
