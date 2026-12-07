@@ -15451,10 +15451,11 @@ def check_w1w2():
     check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
           "W1/W2: privacy.html says Here / Use my location are never sent or saved and how the # link to the land map works (privacy review 2026-12-06, exact wording)")
     # PR 139: the apps link the land map on purpose, so the privacy page says the app's map loads from our domain.
-    check('Its land map loads its map files and owner-name lookups from wishootinghours.com, our own domain (served by Amazon CloudFront), just as the website does; the app still sends no analytics.' in _pvw
-          and 'The land map (on the website and in the apps, county by county' in _pvw and 'The land map (on the website, county' not in _pvw,
-          "W1: privacy.html must say the iPhone app's land map loads map files and owner-name lookups from wishootinghours.com "
-          "(CloudFront) with no analytics, and that the land map is on the website and in the apps (PR 139)")
+    check('The iPhone app has the pages built in; its land map loads map files and owner-name lookups from wishootinghours.com, our own domain, as the website does (see “The land map”), and counts nothing.' in _pvw
+          and 'The land map (on the website and in the iPhone app, county by county' in _pvw and 'The land map (on the website, county' not in _pvw
+          and 'serves the site and the iPhone app’s land map (Amazon CloudFront)' in _pvw,
+          "W1: privacy.html must say the iPhone app's land map loads map files and owner-name lookups from wishootinghours.com and counts "
+          "nothing, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;" in _st and "\nlet HASHV;\n" in mp_src
