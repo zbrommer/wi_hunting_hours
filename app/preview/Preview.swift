@@ -144,12 +144,12 @@ func expandedShot(_ x: LA) -> some View {
     .background(Wallpaper(dark: true))
 }
 
-/// The small activity (CarPlay, Apple Watch Smart Stack) on its own platter. The slot sizes are approximations:
-/// "car" a CarPlay Live Activity slot, "watch" a Smart Stack row; content margins as WidgetKit's default 12 pt-ish.
+/// The small activity (CarPlay, Apple Watch Smart Stack) on its own platter. No padding is added around the view:
+/// CarPlay gives the small family no content margins (IOS-CP1: the harness used to add 12 pt here, which hid the
+/// owner's "text hugs the left edge" bug), so SmallActivityView has to inset itself.
 func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
     let scheme: ColorScheme = dark ? .dark : .light
     return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
-        .padding(12)
         .frame(width: size.width, height: size.height)
         .background(SmallActivityView.background(scheme))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
@@ -157,7 +157,57 @@ func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
         .background(dark ? Color.black : Color(red: 0.88, green: 0.89, blue: 0.91))
 }
 
-let carSlot = CGSize(width: 180, height: 120), watchSlot = CGSize(width: 184, height: 96)
+/// The bare slot for the margin probe: square, clipped to the slot (overflow shows as ink on the edge), nothing around.
+func slotShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
+    SmallActivityView(a: x.a, s: x.s, phase: x.phase)
+        .frame(width: size.width, height: size.height)
+        .background(SmallActivityView.background(dark ? .dark : .light))
+        .clipped()
+}
+
+/// Slot sizes from Apple's HIG (Live Activities, Specifications): CarPlay 240x100, 240x78, 170x78; the watch row
+/// is the 45 mm Smart Stack size (184x80.5). CarPlay may scale these to the car's screen.
+let carSlots: [(String, CGSize)] = [("240x100", CGSize(width: 240, height: 100)), ("240x78", CGSize(width: 240, height: 78)),
+                                    ("170x78", CGSize(width: 170, height: 78))]
+let carSlot = carSlots[0].1, watchSlot = CGSize(width: 184, height: 80.5)
+
+/// Where the ink sits in a rendered slot: the distance (pt) from each edge to the nearest pixel that differs clearly
+/// from the background (the most common pixel). nil if the image is blank or can't be read.
+struct InkMargins { let left, right, top, bottom: CGFloat }
+func inkMargins(_ img: UIImage) -> InkMargins? {
+    guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+    let w = cg.width, h = cg.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn: Bool = px.withUnsafeMutableBytes { buf in
+        guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    guard drawn, w > 0, h > 0 else { return nil }
+    var count: [UInt32: Int] = [:]
+    for i in stride(from: 0, to: px.count, by: 4) {
+        count[UInt32(px[i]) << 16 | UInt32(px[i + 1]) << 8 | UInt32(px[i + 2]), default: 0] += 1
+    }
+    guard let bg = count.max(by: { $0.value < $1.value })?.key else { return nil }
+    let br = Int(bg >> 16 & 0xFF), bgG = Int(bg >> 8 & 0xFF), bb = Int(bg & 0xFF)
+    var minX = w, maxX = -1, minY = h, maxY = -1
+    for y in 0..<h {
+        for x in 0..<w {
+            let i = (y * w + x) * 4
+            let d = max(abs(Int(px[i]) - br), abs(Int(px[i + 1]) - bgG), abs(Int(px[i + 2]) - bb))
+            if d > 48 { minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y) }
+        }
+    }
+    guard maxX >= 0 else { return nil }
+    let s = img.scale
+    return InkMargins(left: CGFloat(minX) / s, right: CGFloat(w - 1 - maxX) / s,
+                      top: CGFloat(minY) / s, bottom: CGFloat(h - 1 - maxY) / s)
+}
+
+/// IOS-CP1 floors: text clear of CarPlay's rounded card on every side (glyph tops sit ~3 pt below a line's top, so
+/// 6 pt of ink margin means a real inset, not the line's own leading).
+let minSideInk: CGFloat = 10, minEndInk: CGFloat = 6
 
 func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLook = .filled) -> some View {
     let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
@@ -209,7 +259,8 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         return true
     }
 
-    @MainActor func shot<V: View>(_ name: String, _ now: Date, dark: Bool, in w: UIWindow, _ v: V) async {
+    @discardableResult
+    @MainActor func shot<V: View>(_ name: String, _ now: Date, dark: Bool, in w: UIWindow, _ v: V) async -> UIImage {
         let root = v.environment(\.frozenNow, now).environment(\.colorScheme, dark ? .dark : .light).fixedSize()
         let host = UIHostingController(rootView: root)
         host.overrideUserInterfaceStyle = dark ? .dark : .light
@@ -234,6 +285,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         host.view.removeFromSuperview()
         host.removeFromParent()
         print("wrote \(name).png \(Int(size.width))x\(Int(size.height))")
+        return img
     }
 
     @MainActor func renderAll(_ w: UIWindow) async {
@@ -262,13 +314,39 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             await shot("widget-small-\(n)-standby", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .bare))
             await shot("widget-small-\(n)-tinted", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .tinted))
         }
-        // Small activity (CarPlay / Apple Watch), every phase, light and dark.
+        // Small activity (CarPlay / Apple Watch), every phase, light and dark, at each CarPlay slot size.
         for x in activities {
             for dark in [true, false] {
                 let mode = dark ? "dark" : "light"
-                await shot("small-car-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: carSlot))
+                for (tag, size) in carSlots {
+                    await shot("small-car-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: size))
+                }
                 await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
             }
+        }
+        // IOS-CP1 margin probe: every phase in every slot, bare (CarPlay adds no margins), at the default size and
+        // at AX3 (capped). Writes small-margins.txt; any slot under the floors also writes small-margins-fail.txt,
+        // which fails the workflow.
+        var report: [String] = [], failed = 0
+        for x in activities {
+            for (tag, size) in carSlots + [("watch", watchSlot)] {
+                for (tt, type) in [("default", DynamicTypeSize.large), ("ax3", .accessibility3)] as [(String, DynamicTypeSize)] {
+                    let img = await shot("probe-\(tag)-\(x.name)-\(tt)", x.now, dark: true, in: w,
+                                         slotShot(x, dark: true, size: size).environment(\.dynamicTypeSize, type))
+                    guard let m = inkMargins(img) else {
+                        failed += 1; report.append("FAIL \(tag) \(x.name) \(tt): no ink found"); continue
+                    }
+                    let ok = m.left >= minSideInk && m.right >= minSideInk && m.top >= minEndInk && m.bottom >= minEndInk
+                    if !ok { failed += 1 }
+                    report.append(String(format: "%@ %@ %@ %@ left=%.1f right=%.1f top=%.1f bottom=%.1f", ok ? "ok  " : "FAIL",
+                                         tag, x.name, tt, m.left, m.right, m.top, m.bottom))
+                }
+            }
+        }
+        report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt; \(failed) failing")
+        try? report.joined(separator: "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
+        if failed > 0 {
+            try? "\(failed)".write(to: docs.appendingPathComponent("small-margins-fail.txt"), atomically: true, encoding: .utf8)
         }
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {

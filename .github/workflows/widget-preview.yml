@@ -89,11 +89,16 @@ jobs:
           xcrun simctl install "$DEV" "$RUNNER_TEMP/Preview.app"
           xcrun simctl launch "$DEV" com.wishootinghours.preview
           DOCS="$(xcrun simctl get_app_container "$DEV" com.wishootinghours.preview data)/Documents"
-          for i in $(seq 1 120); do [ -f "$DOCS/done.txt" ] && break; sleep 2; done
+          for i in $(seq 1 360); do [ -f "$DOCS/done.txt" ] && break; sleep 2; done
           mkdir -p previews
           cp "$DOCS"/*.png previews/
           ls previews
           [ -f "$DOCS/done.txt" ] || { echo "renderer didn't finish"; exit 1; }
+          # IOS-CP1: the small activity's text must sit inside every CarPlay / watch slot (CarPlay adds no margins).
+          [ -f "$DOCS/small-margins.txt" ] || { echo "no small-margins.txt from the renderer"; exit 1; }
+          cp "$DOCS/small-margins.txt" previews/
+          cat "$DOCS/small-margins.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ ! -f "$DOCS/small-margins-fail.txt" ] || { echo "::error::small activity text is outside the slot margins (small-margins.txt)"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
