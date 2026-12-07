@@ -274,8 +274,10 @@ const DATA=location.protocol==='capacitor:'||/^(localhost|127\.0\.0\.1)$/.test(l
 const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',2);r.onupgradeneeded=()=>{const d=r.result;
     if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'file'});if(!d.objectStoreNames.contains('sections'))d.createObjectStore('sections',{keyPath:'sec'})};
   r.onblocked=()=>no(new Error('blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
+// A request's error (e.g. a QuotaExceededError on put in WebKit / Firefox) bubbles to onerror while t.error is still null:
+// reject with the request's error, never with null (SV1).
 const tx=(db,mode,fn,st='files')=>new Promise((ok,no)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));
-  t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=()=>no(t.error);t.onabort=()=>no(t.error)});
+  t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=e=>no((e&&e.target&&e.target.error)||t.error||new Error('idb'));t.onabort=()=>no(t.error||new Error('idb abort'))});
 const stx=(db,mode,fn)=>tx(db,mode,fn,'sections');
 const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 const MB=n=>(n/1e6).toFixed(1)+' MB';
@@ -288,26 +290,49 @@ async function manifest(db){
 }
 // stall (LY4c, Save only: SAVE_STALL): the download stops ("stall") after that many ms with no progress (no answer, no
 // chunk); its timer restarts on every chunk, and the fetch is aborted, so a hung Save ends in its "Check your signal" line.
-async function getFile(db,name,info,onp,url,stall){
+// The abort carries the stall error as its reason (SV2), so the fetch and the body read reject with it, not an AbortError.
+// keep (SV1, Save only): an object; the write is not swallowed and the record is read back (version + size). If the device
+// didn't keep the file, keep.err is set (the first such error: a QuotaExceededError, 'nodb' with no IndexedDB, 'readback')
+// and the downloaded file is still returned, for this open only. Without keep the write is best-effort, as before.
+// keep.db: the files returned from the device's own record. keep.stale (the start-up refresh of saved counties only): when
+// a newer version can't be downloaded and checked, the device's older record is returned (keep.old, keep.oldf), so an
+// offline open still shows the saved county; never for a record of the same version (a wrong size is broken, not older)
+// or one that doesn't start like a PMTiles archive.
+// An older record is used only if it still starts like a PMTiles v3 archive (cheap: its first 7 bytes).
+const pmMagic=async b=>{try{return new TextDecoder().decode(await b.slice(0,7).arrayBuffer())==='PMTiles'}catch(e){return false}};
+async function getFile(db,name,info,onp,url,stall,keep){
   const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
-  if(have&&have.version===info.sha256)return have.blob;
+  const own=()=>{(keep.db||(keep.db=new Set())).add(name);return have.blob};
+  if(have&&have.version===info.sha256&&(!keep||have.blob&&have.blob.size===info.bytes))return keep?own():have.blob;
   const ac=stall?new AbortController():null;let tm=0,rd=null;
-  const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
-  const arm=()=>{if(ac){clearTimeout(tm);tm=setTimeout(()=>ac.abort(),stall)}},w=p=>stop?Promise.race([p,stop]):p;
-  const parts=[];let got=0;
+  const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason||new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
+  const arm=()=>{if(ac){clearTimeout(tm);tm=setTimeout(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
+  const parts=[];let got=0,blob;
   try{arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
     if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;parts.push(value);got+=value.length;onp(got)}}
-    else parts.push(await w(r.arrayBuffer()))}
-  catch(e){if(rd&&ac&&ac.signal.aborted)try{rd.cancel().catch(()=>{})}catch(x){}throw e}
+    else parts.push(await w(r.arrayBuffer()));
+    blob=new Blob(parts);
+    if(blob.size!==info.bytes)throw new Error(name+' size');
+    if(window.crypto&&crypto.subtle&&hex(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))!==info.sha256)throw new Error(name+' checksum')}
+  catch(e){if(rd&&ac&&ac.signal.aborted)try{rd.cancel().catch(()=>{})}catch(x){}
+    if(keep&&keep.stale&&have&&have.blob&&have.version!==info.sha256&&await pmMagic(have.blob)){keep.old=true;(keep.oldf||(keep.oldf=new Set())).add(name);
+      console.warn('Saved map: an older copy kept:',e&&e.name);return own()}
+    throw e}
   finally{clearTimeout(tm)}
-  const blob=new Blob(parts);
-  if(blob.size!==info.bytes)throw new Error(name+' size');
-  if(window.crypto&&crypto.subtle&&hex(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))!==info.sha256)throw new Error(name+' checksum');
-  if(db)await tx(db,'readwrite',s=>s.put({file:name,version:info.sha256,blob,fetched:Date.now()})).catch(()=>{});
+  const rec={file:name,version:info.sha256,blob,fetched:Date.now()};
+  if(!keep){if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}
+  try{if(!db)throw new Error('nodb');await tx(db,'readwrite',s=>s.put(rec));const back=await tx(db,'readonly',s=>s.get(name));
+    if(!back||back.version!==info.sha256||!back.blob||back.blob.size!==info.bytes)throw new Error('readback')}
+  catch(e){if(!keep.err)keep.err=e||new Error('write')}
   return blob;
 }
 let MAN=null,DB=null,RANGE=false,GEN=0;
 const PACKS=new Map(),REMOTE=new Map();
+// SV1: saved counties whose saved copy isn't current on this device (a refresh not kept, or an older copy in use);
+// OLDF: file -> county for the older copies in use (wiTile logs once per county when one can't be read: OLDW);
+// NEEDSAID: the not-up-to-date line start() said, kept in front of a later Topo removal message (withNeed).
+const NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set();let NEEDSAID='';
+const withNeed=t=>{const m=$('mstat').textContent;return NEEDSAID&&m.endsWith(NEEDSAID)?m+' '+t:t};
 // A county has land data when the manifest lists its base and overlays files (v1 manifests have no status).
 const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');
 // NA7bc: a county's owner names come only from the names API, and only while its manifest entry has api: 1 (the field the
@@ -319,20 +344,29 @@ const namesOf=c=>'';
 const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
 // Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
 const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
-const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]))}catch(e){}};
+// Returns the write's error (null when written); Remove and the first-run migration ignore it. Save also reads the list
+// back (savedSet) before it says "saved", and names the error's cause (SV1).
+const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]));return null}catch(e){return e||new Error('ls')}};
 // QC2: a county's names file stays in IndexedDB only while that county is saved; streamed counties keep names in memory.
 const keepNames=c=>savedSet().has(c.fips);
 // QC1: the status line when the map opens from saved counties without range streaming (offline, or a host without ranges).
 const savedMsg=(names,fresh)=>(fresh?'Showing':'Offline: showing')+' your '+(names.length===1?`saved ${names[0]} County map.`:
   names.length===2?`saved ${names[0]} and ${names[1]} County maps.`:`${names.length} saved county maps.`);
+const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date on this device. Update it from Save offline in the menu.`
+  :`${n.length} of your saved county maps aren’t up to date on this device. Update them from Save offline in the menu.`;
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
   catch(e){REMOTE.clear();return false}}
-async function openPacks(c,onp,stall){const fs=filesOf(c),done={};
-  for(const f of fs){const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))},undefined,stall);
-    PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))))}}
+// keep (SV1, Save only): see getFile; with keep.stop the first file the device didn't keep ends it (throws keep.err), and
+// with no IndexedDB nothing is downloaded. keep.stale applies only to the base and overlays files (allow-list: never an
+// older ownership file or any other file).
+async function openPacks(c,onp,stall,keep){const fs=filesOf(c),done={};if(keep&&keep.stop&&!DB)throw keep.err=new Error('nodb');
+  for(const f of fs){const k=keep&&keep.stale&&f!==c.base&&f!==c.overlays?Object.assign({},keep,{stale:false}):keep;
+    const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))},undefined,stall,k);
+    if(k!==keep){if(k.err&&!keep.err)keep.err=k.err;if(k.db)keep.db=k.db}
+    PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))));if(keep&&keep.err&&keep.stop)throw keep.err}}
 // One tile for MapLibre (protocol wi://base|ov|own/z/x/y): from every county with data whose box meets the tile, a saved
 // file first, else a range read (when streaming works). Base tiles are the same in every county file (one planet build):
 // the first one wins. Overlay / ownership tiles across a county line are merged (mergeMVT).
@@ -358,7 +392,8 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;
     try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
-    catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e}}
+    catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;const o=PACKS.has(f)&&OLDF.get(f);
+      if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}}}
   return {data:got.length>1?mergeMVT(got):got[0]||new Uint8Array(0)}}
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
@@ -398,26 +433,57 @@ const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
 // LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
 // "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown. Once the
-// county is saved (setSaved), a later error only logs: the saved line stays. Downloads stop after SAVE_STALL with no progress.
+// county is recorded (setSaved, read back), a later error only logs (and says the saved line if it wasn't said yet).
+// Downloads stop after SAVE_STALL with no progress.
 // SAVING: a Save the hunter started is running (the Save button; demNote holds a Topo fallback note until it ends).
+// SV1: "saved" only when every county file was written and read back (getFile keep) and wiMapSaved reads back with the
+// county (recorded before its Topo pack is fetched); else the line names why (keepWhy), the county isn't recorded and
+// the files this Save wrote go (dropUnkept, also after a download failure). With range reads a Save stops at the first
+// file the device didn't keep and stops reading this Save's copies; without them (the automatic fallback and the
+// "Download <County> County to see its land" button) every file is downloaded and the county shows for this open only.
+// Every file is read back again just before the county is recorded (another tab's start-up sweep may have deleted it).
+// A county already saved (a Topo-only Save, or "Update" for one not up to date: NEEDUP) keeps its record and files when
+// its map files can't be brought up to date: "Couldn't update the saved copy …", and it is marked NEEDUP.
 const SAVE_STALL=30e3;let SAVING=false;
-async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
+// mb false: the room line without a number (a full localStorage: the storage estimate says nothing about it).
+const keepWhy=async(e,mb=true)=>{if(!(e&&/quota/i.test(e.name||'')))return 'this browser won’t keep it offline';if(!mb)return 'there isn’t enough room on this device';let f=-1;
+  try{const q=await navigator.storage.estimate();if(q&&q.quota)f=Math.max(0,q.quota-(q.usage||0))}catch(x){}
+  return 'there isn’t enough room on this device'+(f>=0?` (${MB(f)} free)`:'')};
+// A county that isn't saved loses the files this Save wrote (the start-up sweep would remove them at the next open);
+// unless it is shown for this open (show), the copies this Save added to PACKS (not ones there before: had) go too.
+// While it is shown, a file read from the device's own record (kp.db) isn't deleted: WebKit can't read a deleted record's blob.
+async function dropUnkept(c,show,had,kp){if(savedSet().has(c.fips))return;
+  for(const f of filesOf(c)){if(show&&kp&&kp.db&&kp.db.has(f))continue;if(!show&&!had.has(f))PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
+async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);
   if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
     if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
   try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
-  say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);let kept=false;
+  say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);let kept=false,said=false;
   try{
   // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
   const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
-  try{await openPacks(c,pct,SAVE_STALL)}
-  catch(e){say(`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}
+  const was=savedSet().has(c.fips),show=auto||!RANGE,kp={stop:!show},had=new Set(filesOf(c).filter(f=>PACKS.has(f)));
+  try{await openPacks(c,pct,SAVE_STALL,kp)}
+  catch(e){if(!kp.err||e!==kp.err){console.warn('Save download failed:',e&&e.name,e&&e.message);await dropUnkept(c,false,had,kp);
+    say(/ (size|checksum|404|410)$/.test(e&&e.message||'')?`Couldn’t download the ${c.name} County map: its file is being updated; try Save again later.`
+      :`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}}
+  let nk=kp.err,lsErr=null;
   // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
   const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
-  if(nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
+  if(!nk&&nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
+  if(!nk)for(const f of filesOf(c)){const i=MAN.files[f],r=await tx(DB,'readonly',s=>s.get(f)).catch(()=>null);
+    if(!r||r.version!==i.sha256||!r.blob||r.blob.size!==i.bytes){nk=new Error('readback');break}}
+  if(!nk){const s=savedSet();s.add(c.fips);lsErr=setSaved(s);if(savedSet().has(c.fips))kept=true;else nk=lsErr||new Error('notlisted')}
+  if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk,nk!==lsErr);await dropUnkept(c,show,had,kp);if(was)NEEDUP.add(c.fips);
+    say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
+    try{retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return show}
+  NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);
   let dr='';if(dp)try{await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
-  const s=savedSet();s.add(c.fips);setSaved(s);kept=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
+  said=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)}).`:`${c.name} County map saved on this device (${MB(tot)}).`):
     only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
-  catch(e){console.warn('Save failed:',e);if(kept)return true;say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
+  catch(e){if(kept){console.warn('Save finished with an error:',e);if(!said)say(`${c.name} County map saved on this device (${MB(base)}).`);
+      try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}
+    console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
   finally{demLate()}}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
   for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
@@ -426,15 +492,15 @@ async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);a
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
 function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
   return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
-function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null;
-  b.hidden=!c||sv.has(c.fips)&&!dm;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0);
-    b.textContent=dm?`${DEMP.has(c.fips)?'Update':'Save'} Topo for ${c.name} County offline (${MB(dm.size)})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
+function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
+  b.hidden=!c||sv.has(c.fips)&&!dm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0);
+    b.textContent=up?`Update ${c.name} County offline (${MB(n)})`:dm?`${DEMP.has(c.fips)?'Update':'Save'} Topo for ${c.name} County offline (${MB(dm.size)})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
   const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
   // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
   const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
   sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
   if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secKm(SECN,ce.lat)} km square)`;
-  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x))}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
     .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
       return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secKm(q.n,la)} km square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
   $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
@@ -1659,7 +1725,7 @@ async function demSetup(sv){
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map()}}
 // After the map exists (start, after its last status line): a removal message first (flag on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
-function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
+function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
     if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style())}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
@@ -1814,7 +1880,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
 $('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 async function start(){
-  $('retry').hidden=true;say('Opening the land map…');
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';
   if(!DB)try{DB=await idb()}catch(e){}
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
@@ -1831,7 +1897,7 @@ async function start(){
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
   // LY4: saved Topo files (layers/…) are never swept here, flag or not; demSetup keeps or removes them (docs/land-map.md).
-  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!/^layers\//.test(k)&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k))}catch(e){}
+  if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!/^layers\//.test(k)&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))}catch(e){console.warn('Start-up sweep: saved files not listed:',e&&e.name)}
   // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
   COVER=new Set(have.map(x=>x.name));
@@ -1845,7 +1911,11 @@ async function start(){
   drawPicker(have);
   // LY4: the layers index is read in the background (flag ?styles=1 only); the map never waits for it.
   const demReady=demSetup(sv);
-  for(const c of have)if(sv.has(c.fips))try{await openPacks(c)}catch(e){}
+  // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
+  // or one that couldn't be opened marks the county not up to date (NEEDUP: #saved, #mstat, the Save button updates it).
+  for(const c of have)if(sv.has(c.fips)){const kp={stale:true};try{await openPacks(c,null,0,kp)}catch(e){if(!kp.err)kp.err=e||new Error('open')}
+    if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
+    if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
   RANGE=await probeRange();
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
   // IN6 / W1: a link from the hours page (map/#lat,lon[,zoom]) opens there instead of the last view (hashView); the
@@ -1863,6 +1933,7 @@ async function start(){
     if(!await saveCounty(c0,true)){$('retry').hidden=false;return}}
   else if(RANGE)say('');
   else say(savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh));
+  if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
   maplibregl.addProtocol('wi',wiTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],minZoom:7.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
