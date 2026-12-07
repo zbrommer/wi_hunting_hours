@@ -12910,6 +12910,41 @@ def check_s77():
               and not fl.inval() and "what=off" in str(got) and "1 archive(s)" in str(got),
               f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override and "
               f"switch_on): {got}")
+        fl = OffMid()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and "what=off landed during this run" in str(got) and "the off index stays" in str(got)
+              and "Only if dem should come back on" in str(got) and "index.json" not in fl.puts(),
+              f"R3 M4: an off landing during a publish that started with dem on says so (the off stays): {got}")
+        # R3 M1: the index put's answer is lost (S3 stored it, then a 500): the retry's PreconditionFailed is checked
+        # against index.json's sha256 metadata and counts as written
+        class Lost(Fake):
+            lost = 0
+
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1] == IX and not self.lost:
+                    self.lost = 1
+                    super().__call__(cmd, timeout)
+                    return R(254, err="An error occurred (InternalError) when calling the PutObject operation: x")
+                return super().__call__(cmd, timeout)
+        for name_, start in (("If-Match", {IX: obj(b'{"v":1}')}), ("If-None-Match", {})):
+            fl = Lost(start)
+            got, log = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+            check(got == "published" and fl.lost and getattr(fl, "refused", 0) == 1 and fl.inval()
+                  and json.loads(fl.objs[IX][0]).get("dem") == e_test,
+                  f"R3 M1: a lost answer to the {name_} index put isn't reported as 'nothing published': {got}")
+        # R3 M2: the conditional off write fails for another reason (old CLI / NotImplemented): off still lands, then red
+        class NoCond(Fake):
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and ("--if-match" in cmd or "--if-none-match" in cmd):
+                    self.calls.append(cmd)
+                    return R(252, err="aws: error: Unknown options: --if-match (InvalidArgument)")
+                return super().__call__(cmd, timeout)
+        for start in ({IX: obj(b'{"v":1}')}, {}):
+            fo = NoCond(start)
+            got, log = quiet(L.off, B, D, fo)
+            check(isinstance(got, L.Fail) and "off is in place" in str(got) and json.loads(fo.objs[IX][0]).get("off")
+                  and fo.inval() == [["/map/layers/index.json"]] and "::warning::" in log,
+                  f"R3 M2: a conditional off write that fails (not a precondition) falls back and lands, then red: {got}")
         fl = Fake({IX: obj(json.dumps(L.off_index()).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
         check(isinstance(got, L.Fail) and fl.puts() == [] and "switch_on=true" in str(got),
@@ -12946,6 +12981,10 @@ def check_s77():
                   f"R2: publish writes index.json only {cond} the index it read; a change in between stops it red: {got}")
         fp = Fake({IX: obj(b'{"v":1}')})
         quiet(L.publish, td / "rtest", "dem", B, D, fp)
+        ixget = [c for c in fp.calls if c[2] == "get-object" and c[c.index("--key") + 1] == IX]
+        check(ixget and all(c[c.index("--output") + 1] == "json" for c in ixget if "--output" in c)
+              and all("--output" in c for c in ixget),
+              "R3 S108: the index get-object asks for --output json (its ETag is read from that answer)")
         ixput = [c for c in fp.calls if c[2] == "put-object" and c[c.index("--key") + 1] == IX]
         check(len(ixput) == 1 and "--if-match" in ixput[0], "R2: the publish's index.json put carries --if-match")
         # off: conditional too; a change in between: re-read once and retry; changing again or unreadable: still goes off
