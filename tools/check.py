@@ -4245,7 +4245,7 @@ def _site2(monroe=True, key="K1", jackson_names=True):
     if jackson_names:   # NA7bc: names via the names API (api: 1), no names file
         cs[0].update(api=1, api_run="100-1", removals=key)
     if monroe:
-        fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["081A","081B"]',
+        fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["0811A","0811B"]',
                    "own-081.pmtiles": b"MOWN"})
         cs.append({"fips": "081", "name": "Monroe", "status": "ok", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles",
                    "ids": "ids-081.json", "ids_kind": "all", "names": None, "api": 1, "api_run": "100-1", "own": "own-081.pmtiles",
@@ -4269,9 +4269,9 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
 
     def v12(county, work, *_):
         if county in fail:
-            raise OSError("fake network failure 081A")
+            raise OSError("fake network failure 0811A")
         (work / "parcel.geojson").write_text("")
-        rows = list(_rows) if county == "JACKSON" else [("081A", ["MONROE M"]), ("081B", None)]
+        rows = list(_rows) if county == "JACKSON" else [("0811A", ["MONROE M"]), ("0811B", None)]
         return rows, work / "parcel.geojson", "2026-06-17"
 
     def basemap(cfg, cache, build, dest):
@@ -4306,7 +4306,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
     files = sorted(p.name for p in out.iterdir()) if out.exists() else []
     man = json.loads((out / "manifest.json").read_text()) if out.exists() else {}
     lg = log.getvalue()
-    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|081A|MONROE M", lg), "map_data.main (mbC1): the log must not quote IDs or names")
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|0811A|MONROE M", lg), "map_data.main (mbC1): the log must not quote IDs or names")
     check(not re.search(r"in this county", lg), "map_data.main (mbC1): with several counties no per-county removal count is printed")
     by = {c["fips"]: c for c in man.get("counties", [])}
     # The names API staging folder is passed only so handover() can mark counties (NA7bc); its names_missing output is
@@ -4320,7 +4320,7 @@ def check_mbc1_pipeline():
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
     check(st == ["map_status=ok"] and man.get("version") == 2 and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
           and _HANDED.get("053") == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]} and by["053"]["api"] == by["081"]["api"] == 1
-          and _HANDED.get("081") == {"081A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
+          and _HANDED.get("081") == {"0811A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
           and not any(n.startswith("names-") for n in files) and by["053"]["names"] is None
           and by["081"]["removals"] == "K1" and man["base"] is None and "Jackson ok, Monroe ok" in lg
           and "removal list: 1 parcels, 0 pending decoy sets" in lg and "matched" not in lg,
@@ -4337,7 +4337,7 @@ def check_mbc1_pipeline():
               and all(by[f]["status"] == "names-withheld" and by[f]["names"] is None and "api" not in by[f] for f in ("053", "081"))
               and by["053"]["ids"] == "ids-053.json" and by["053"]["ids_kind"] == "all"
               and js(out, "ids-053.json") == ["FAKE01", "FAKE02", "FAKE03", "FAKE04", "FAKE05"]
-              and js(out, "ids-081.json") == ["081A", "081B"] and not map_data.ids_named(man)
+              and js(out, "ids-081.json") == ["0811A", "0811B"] and not map_data.ids_named(man)
               and (out / "overlays-081.pmtiles").read_bytes() == b"NEWTILES",
               f"map_data.main (mbC1): {why} withholds names in every county (fresh all-parcels ids, fresh tiles)")
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2(), fail=("MONROE",))
@@ -4421,9 +4421,9 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
 
     def v12(county, work, *_):
         if county in fail:
-            raise OSError("fake network failure 081A")
+            raise OSError("fake network failure 0811A")
         (work / "parcel.geojson").write_text("")
-        rows = list(_rows) if county == "JACKSON" else [("081A", ["MONROE M"]), ("081B", None)]
+        rows = list(_rows) if county == "JACKSON" else [("0811A", ["MONROE M"]), ("0811B", None)]
         return rows, work / "parcel.geojson", "2026-06-17"
 
     def basemap(cfg, cache, build, dest):
@@ -4462,7 +4462,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
             os.environ.pop(k, None)
         os.environ.update(env)
     lg = log.getvalue()
-    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|081A|MONROE M", lg), "map_data.main (mbC1b): the log must not quote IDs or names")
+    check(not re.search(r"FAKE|ALPHA|BRAVO|DELTA|ECHO|0811A|MONROE M", lg), "map_data.main (mbC1b): the log must not quote IDs or names")
     check(one_job or len(build) == 1 or not re.search(r"in this county", lg),   # one county: its count is the total
           "map_data.main (mbC1b): no per-county removal count is printed")
     st = tmp / "status"
@@ -4516,7 +4516,7 @@ def check_mbc1b_matrix():
     one = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
     check(st == ["map_status=ok"] and files == one[1] and [by[f]["status"] for f in ("053", "081")] == ["ok", "ok"]
           and handed.get("053") == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]} and by["053"]["api"] == by["081"]["api"] == 1
-          and handed.get("081") == {"081A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
+          and handed.get("081") == {"0811A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
           and by["053"]["removals"] == "K1" and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081"
           and "Jackson ok, Monroe ok" in lg and "removal list: 1 parcels, 0 pending decoy sets" in lg and "matched" not in lg
           and all("fragment: built" in c for c in cl.values()),
@@ -4722,7 +4722,7 @@ def check_mbc1b_matrix():
     # against another list version). Jackson re-run (attempt 2), Monroe from attempt 1.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), attempts=["2", "1"], asm_attempt="2")
     check(st == ["map_status=ok"] and by["053"]["status"] == "ok" and by["081"]["status"] == "ok"
-          and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081" and _HANDED.get("081") == {"081A": ["MONROE M"]}
+          and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081" and _HANDED.get("081") == {"0811A": ["MONROE M"]}
           and by["081"]["removals"] == "K1" and by["081"]["api"] == 1,
           f"map_data (mbC1b-2): a re-run reuses an earlier attempt's fragment read under the same removal list: {st}")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), keys=("K2", "K1"), attempts=["2", "1"],
@@ -4839,7 +4839,7 @@ def check_mbc1b_matrix():
                     ({"live": False}, "names off"), ({"supp": None}, "no removal list")):
         supp = kw.pop("supp", _s([("FAKE01", "JACKSON")]))
         st, files, man, out, by, lg, cl, _ = _mbc1b(supp, names=("053",), **kw)
-        check(by["081"]["ids_kind"] == "all" and js(out, by["081"]["ids"]) == ["081A", "081B"]
+        check(by["081"]["ids_kind"] == "all" and js(out, by["081"]["ids"]) == ["0811A", "0811B"]
               and by["053"]["ids_kind"] == "all" and js(out, by["053"]["ids"]) == jall and not map_data.ids_named(man),
               f"map_data (NA7a): every county's ids file lists every parcel ID ({why}): {by['081']} {by['053'].get('ids_kind')}")
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), names=("053",))
@@ -4849,17 +4849,17 @@ def check_mbc1b_matrix():
     # Privacy sign-off (1): a tiles-only county's "all" index is byte-identical whatever the removal list says: none, an
     # unreadable one, removals elsewhere, or a removal in that very county.
     raw = []
-    for supp in (_s([("FAKE01", "JACKSON")]), _s([("FAKE01", "JACKSON"), ("081A", "MONROE")]), _s([]), None):
+    for supp in (_s([("FAKE01", "JACKSON")]), _s([("FAKE01", "JACKSON"), ("0811A", "MONROE")]), _s([]), None):
         st, files, man, out, by, lg, cl, _ = _mbc1b(supp, names=("053",))
         raw.append((out / by["081"]["ids"]).read_bytes() if by["081"].get("ids") else None)
-    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("081A", "MONROE")]), names=("053",), live=False)
+    st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("0811A", "MONROE")]), names=("053",), live=False)
     raw.append((out / by["081"]["ids"]).read_bytes() if by["081"].get("ids") else None)
     check(raw[0] is not None and all(r == raw[0] for r in raw),
           "map_data (mbC1b-2): a tiles-only county's all-parcels ids file is byte-identical with and without a removal "
           "list, with a removal in that county, and with names off")
     # guard (NA7a): a names-kind ids file (or one without a kind) is refused everywhere, names published or not.
     gd = Path(_tf.mkdtemp())
-    (gd / "ids-081.json").write_text('["081A"]')
+    (gd / "ids-081.json").write_text('["0811A"]')
     for kind, ok, nf, want in (("named", False, None, False), ("named", True, {"053"}, False), ("named", True, {"081"}, False),
                                ("named", True, None, False), ("all", False, None, True), ("all", True, {"081"}, True),
                                (None, False, None, False), (None, True, None, False), ("ALL", True, None, False)):
@@ -4985,7 +4985,7 @@ def check_mbc1b_matrix():
     for fips in ("053", "081"):   # names for Jackson only, so Monroe's fragment lists no own / names file
         _mbc1b_run(["--counties", fips, "--fragment", str(tmp3 / fips)], _site2(), _s([("FAKE01", "JACKSON")]), True, ("053",))
     (tmp3 / "081" / "own.pmtiles").write_bytes(b"STALE OWN")
-    (tmp3 / "081" / "names.json").write_bytes(b'{"081A":["STALE"]}')
+    (tmp3 / "081" / "names.json").write_bytes(b'{"0811A":["STALE"]}')
     st, lg = _mbc1b_run(["--assemble", str(tmp3), "--out", str(tmp3 / "out")], _site2(), None, True, ("053",))
     m3 = js(tmp3 / "out", "manifest.json")
     check(st == ["map_status=restored-no-names"] and {c["fips"]: c["status"] for c in m3["counties"]} == {"053": "ok", "081": "restored-no-names"}
@@ -5771,7 +5771,7 @@ def check_na7a():
             f.unlink()
         files = {}
         if name:
-            (gd / name).write_text('["081A"]')
+            (gd / name).write_text('["0811A"]')
             files[name] = {}
         (gd / "manifest.json").write_text(json.dumps({"files": files, "counties": counties}))
         try:
@@ -5854,7 +5854,7 @@ def check_s46():
     d = Path(_tf.mkdtemp())
     try:
         md.IDS_MIN = {"081": 3}
-        ids = ["081A", "081B", "081C", "081D"]
+        ids = ["0811A", "0811B", "0811C", "0811D"]
 
         def folder(ids_v, names_v=None, raw=None):
             for f in d.iterdir():
@@ -5870,12 +5870,12 @@ def check_s46():
         for ids_v, names_v, raw, want in (
                 (ids, None, None, []), (ids, named, None, []),
                 (ids[:2], None, None, ["bad"]),                        # below the county minimum
-                (ids + ["081A"], None, None, ["bad"]),                 # duplicate ID
+                (ids + ["0811A"], None, None, ["bad"]),                 # duplicate ID
                 (ids[:3] + [""], None, None, ["bad"]), (ids[:3] + [7], None, None, ["bad"]),
-                ({"081A": 1}, None, None, ["bad"]), (None, None, "not json", ["bad"]),
+                ({"0811A": 1}, None, None, ["bad"]), (None, None, "not json", ["bad"]),
                 (ids, {k: ["FAKE OWNER"] for k in ids}, None, ["subset"]),           # ids = the names keys exactly
                 (ids, dict(named, **{"081Z": ["FAKE OWNER"]}), None, ["subset"]),    # a name outside the index
-                (ids, ["081A"], None, ["subset"])):
+                (ids, ["0811A"], None, ["subset"])):
             m = folder(ids_v, names_v, raw)
             got = gate(m, d)
             check(got == [md.IDS_GATE_MSG[k].format(n=1) for k in want],
@@ -8099,20 +8099,20 @@ def check_names6():
         check(map_data.owner(v, "") == [v] and not map_data.REDACTED.search(v)
               and map_data.owner("SMITH JANE", v) == ["SMITH JANE", v],
               f"map_data.owner / verify_names: {v!r} stays a name (only the word UNKNOWN and SEE not followed by a letter are dropped)")
-    rows = [("081A1", map_data.owner("SMITH UNKNOWN HEIRS", "")), ("081A2", map_data.owner("SEE 081A3", "")),
-            ("081A3", map_data.owner("ALPHA OWNER", "SEE 081A2")), ("081A4", map_data.owner("BRAVO OWNER", ""))]
+    rows = [("0811A1", map_data.owner("SMITH UNKNOWN HEIRS", "")), ("0811A2", map_data.owner("SEE 0811A3", "")),
+            ("0811A3", map_data.owner("ALPHA OWNER", "SEE 0811A2")), ("0811A4", map_data.owner("BRAVO OWNER", ""))]
     names, st = map_data.plan(rows, "MONROE", _s([]), True)
-    check(names == {"081A3": ["ALPHA OWNER"], "081A4": ["BRAVO OWNER"]} and st["named"] == 2,
+    check(names == {"0811A3": ["ALPHA OWNER"], "0811A4": ["BRAVO OWNER"]} and st["named"] == 2,
           f"map_data.plan: UNKNOWN / SEE rows publish no name: {sorted(names)}")
     check(map_data.verify_names(map_data.names_bytes(names), rows, "MONROE", _s([]))["names"] == 2,
           "map_data.verify_names: the names file without UNKNOWN / SEE values passes")
-    for bad in ("SMITH UNKNOWN HEIRS", "SEE 081A3"):
-        raw = [("081A1", [bad]), ("081A4", ["BRAVO OWNER"])]   # as if owner() had let it through
+    for bad in ("SMITH UNKNOWN HEIRS", "SEE 0811A3"):
+        raw = [("0811A1", [bad]), ("0811A4", ["BRAVO OWNER"])]   # as if owner() had let it through
         try:
-            map_data.verify_names(map_data.names_bytes({"081A1": [bad], "081A4": ["BRAVO OWNER"]}), raw, "MONROE", _s([]))
+            map_data.verify_names(map_data.names_bytes({"0811A1": [bad], "0811A4": ["BRAVO OWNER"]}), raw, "MONROE", _s([]))
             check(False, f"map_data.verify_names must refuse {bad!r} (independent of owner())")
         except map_data.Fail as e:
-            check("redacted" in str(e) and "081A1" not in str(e) and bad not in str(e),
+            check("redacted" in str(e) and "0811A1" not in str(e) and bad not in str(e),
                   "map_data.verify_names: refuses UNKNOWN / SEE values without quoting them")
     # 2. Placeholder IDs: the apostrophe (Vilas) in PLACEHOLDER, and pidKind's water words (Node test in the map checks).
     for pid in ("125O'BRIEN LAKE", "125O\u2019BRIEN LAKE", "125CRYSTAL CREEK", "125BIG SPRING", "125ROUND FLOWAGE",
@@ -9311,6 +9311,44 @@ def check_na4():
             log_.unlink(missing_ok=True)
             r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "0", "LOG": str(log_)})
             check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
+            # S92d: names health has its own issue ("Map data: names health"), opened, edited and closed apart from
+            # "Map data build failing". Fake gh: an open issue's number per title (HOPEN health, MOPEN build).
+            stub_h = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
+                      'case "$*" in *"names health"*) [ -z "$HFAIL" ] || return 1; echo "$HOPEN" ;; *) echo "$MOPEN" ;; '
+                      'esac; fi; return 0; }\n')
+            hb_ = {**ab, "CWD": "fresh", "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NSERVED": "ok",
+                   "NAMESLIVE": "true"}
+            _hbad = []
+            for env_, want, nowant, okrun in (
+                    ({"NTHIN": "2"}, ["GH issue create -R o/r --title Map data: names health", "Names health: in 2 county(ies)"],
+                     ["--title Map data build failing", "issue close"], True),
+                    ({"NTHIN": "2", "HOPEN": "5", "MOPEN": "7"}, ["GH issue edit 5", "GH issue close 7"],
+                     ["issue create", "issue close 5"], True),   # #114: the build issue closes, health moves out
+                    ({"NTHIN": "0", "HOPEN": "5"}, ["GH issue close 5"], ["issue create", "issue edit"], True),
+                    ({"NTHIN": "", "HOPEN": "5"}, ["GH issue close 5"], ["issue create"], True),
+                    ({"NTHIN": "2", "STATUS": "restored"}, ["--title Map data build failing", "--title Map data: names health"],
+                     [], False),
+                    ({"NTHIN": "", "HOPEN": "5", "STATUS": "restored"}, ["--title Map data build failing"],
+                     ["issue close 5", "Names health"], False),   # a restored county's roll wasn't read: proves nothing
+                    ({"NTHIN": "", "HOPEN": "5", "STATUS": "", "MAPJOB": "failure"}, ["--title Map data build failing"],
+                     ["issue close 5"], False),
+                    ({"NTHIN": "", "HOPEN": "5", "NAMESLIVE": "false"}, [], ["issue close 5"], True),   # nothing checked
+                    ({"NTHIN": "2", "MOPEN": "7", "STATUS": "restored"}, ["GH issue edit 7", "--title Map data: names health"],
+                     [], False),   # an open build issue is edited without the health text
+                    ({"NTHIN": "2", "STATUS": "restored", "SIMULATED": "restored"}, ["--title Map data build failing"],
+                     ["names health"], False),   # a drill leaves the health issue alone
+                    ({"NTHIN": "2", "STATUS": "restored", "HFAIL": "1"}, ["--title Map data build failing"],
+                     ["--title Map data: names health"], False)):   # a gh failure never stops the build issue
+                log_.unlink(missing_ok=True)
+                r_ = sh(stub_h + alert, {"HOPEN": "", "MOPEN": "", **hb_, **env_, "LOG": str(log_)})
+                got = log_.read_text() if log_.exists() else ""
+                main_ = [ln for ln in got.splitlines()
+                         if "--title Map data build failing" in ln or ln.startswith("GH issue edit 7")]
+                if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
+                        or ("map data: ok" in r_[1]) != okrun or ("ok=true" in r_[2]) != okrun \
+                        or any("Names health" in ln for ln in main_):
+                    _hbad.append(f"{env_}: exit {r_[0]} ok={okrun} {r_[1][-200:]!r}")
+            check(not _hbad, f"S92d: map-alert keeps names health in its own issue: {_hbad}")
             # names-off-alert with a fake gh: failure / cancelled -> one issue (created, or the open one edited) saying
             # the kill switch is incomplete; success -> the open issue closed; skipped -> no gh call at all.
             nalert = (run_blocks(noa) or ["exit 1"])[0]
@@ -9388,9 +9426,33 @@ def check_s92c():
           and map_data.names_thin(st_(49, 100)) and not map_data.names_thin(st_(50, 100))
           and not map_data.names_thin(st_(50, 120), 20) and map_data.names_thin(st_(50, 120)),
           "S92c: names_thin flags a raw roll naming no parcel or under 50% of its parcel IDs with a county code")
-    check("r[\"thin\"] = names_thin(b, nocode)" in inspect.getsource(map_data.build_county)
-          and "b = plan(rows, county, None, False)[1]" in inspect.getsource(map_data.build_county),
-          "S92c: build_county's thin flag comes from plan(rows, county, None, False) (the raw roll, no removal list)")
+    _bc = inspect.getsource(map_data.build_county)
+    check("tb = thin_stats(rows, county)" in _bc and 'r["thin"] = names_thin(tb)' in _bc
+          and "thin_acked(tb, 0, fips)" in _bc and "b = plan(rows, county, None, False)[1]" in _bc
+          and "county, None, False)[1]" in inspect.getsource(map_data.thin_stats),
+          "S92c / S92d: build_county's thin flag comes from thin_stats: plan(..., county, None, False) on the raw roll "
+          "(no removal list), placeholder IDs left out")
+    # S92d: placeholder IDs (FIPS + letters: gap, road, water; or no county code) are out of both counts. Fake roll: 5 of
+    # 10 real IDs named, plus placeholder IDs (one with owner text): not thin; with the placeholders counted it was.
+    _rows = ([(f"059{k:09d}", "FAKE OWNER" if k < 5 else None) for k in range(10)]
+             + [(f"059 {w}", None) for w in ("GAP", "ROW", "WATER", "RIVER", "ROAD", "LAKE", "HWY", "RR", "STREAM",
+                                            "POND", "CREEK", "MARSH")]
+             + [("059 TOWN ROAD", "FAKE ROAD OWNER"), ("999000000001", None), ("999000000002", None), (None, "FAKE NO ID")])
+    _ts = map_data.thin_stats(_rows, "KENOSHA")
+    _raw = map_data.plan(_rows, "KENOSHA", None, False)[1]
+    check(_ts["ids"] == 10 and _ts["named"] == 5 and not map_data.names_thin(_ts) and map_data.names_thin(_raw, 2)
+          and map_data.thin_stats([], "KENOSHA")["ids"] == 0
+          and map_data.names_thin(map_data.thin_stats([("059 GAP", "FAKE")], "KENOSHA")),
+          f"S92d: thin_stats leaves placeholder IDs out of names_thin's counts: {_ts['ids']} {_ts['named']}")
+    # S92d: Kenosha's own floor (map-data Dec 6 2026: the county redacts most V12 owner fields). At 5% accepted (warned,
+    # not counted); at 3% or with no names, counted.
+    _ks = lambda named: {"named": named, "ids": 100}
+    check(map_data.NAMES_THIN_ACK.get("059") == 0.04
+          and map_data.names_thin(_ks(5)) and map_data.thin_acked(_ks(5), 0, "059")
+          and map_data.names_thin(_ks(3)) and not map_data.thin_acked(_ks(3), 0, "059")
+          and map_data.names_thin(_ks(0)) and not map_data.thin_acked(_ks(0), 0, "059")
+          and not map_data.thin_acked(_ks(5), 0, "053"),
+          "S92d: NAMES_THIN_ACK Kenosha (059) at 0.04: a 5% roll is accepted, 3% or no names is counted")
 
     def thin_run(supp, live=True, dry=False, share=0.55, names=("053", "081")):
         """The matrix with Monroe's fake roll (1 of 2 parcels named) under the floor and Jackson's (3 of 5) above it."""

@@ -383,6 +383,7 @@ jobs:
   # next run whose map data built normally and reached S3 (the only map host since H7). Also runs when the map job
   # itself failed (e.g. the site check), which publishes no new map data. pages.yml's names-off is reported by
   # names-off-alert (within minutes); this job reports map-data.yml's names API stage / switch (its own --off included).
+  # Names health (S92d) has its own issue "Map data: names health", opened and closed apart from the build issue.
   # The concurrency group keeps two runs' alerts from creating the issue twice (never cancel-in-progress).
   # A map build skipped because the push changed no map input (e48) skips this job: the issue is neither opened nor closed.
   map-alert:
@@ -445,8 +446,29 @@ jobs:
             misconfigured) names="$names Names API misconfigured: the NAMES_API variable is 'configured' but the names secrets are empty." ;;
           esac
           if [ -n "$NMISS" ] && [ "$NMISS" != "0" ]; then names="$names Names API: $NMISS county(ies) in NAMES_COUNTIES got no names API shards this run (shards failed a check, the county was restored from its last good copy, or nothing could be staged), so the names API answers nothing there until a later run. Their parcels read Private (there are no names files any more); see the map / assemble log."; fi
-          # S92c: names health from the raw V12 roll only (no removal list), so it says nothing about removals.
-          if [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; then names="$names Names health: in $NTHIN county(ies) in NAMES_COUNTIES the public V12 roll gives an owner name to no parcel or to under half of the parcel IDs, so most parcels there read Private. The assemble log's names health warning names the county FIPS; check that county's V12 owner fields (a changed or blanked roll) before the next rollout step."; fi
+          # S92c / S92d: names health from the raw V12 roll only (no removal list), so it says nothing about removals. It
+          # has its own issue (ht), never this one: a names-health warning alone doesn't make the map build "failing",
+          # and each issue opens and closes on its own. Closed only by a run whose map data built ok (a failed or
+          # restored county's roll wasn't read this run, so its silence proves nothing; with names off no roll is checked,
+          # so it stays open). Best effort: a gh failure here never stops the build issue below. Drills leave it alone.
+          ht="Map data: names health"
+          hok=true
+          if [ -n "$SIMULATED" ] && [ "$SIMULATED" != "none" ]; then hok=false; fi
+          if [ "$hok" = true ] && ! hn=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$ht\" in:title" \
+                 --json number,title --jq "map(select(.title == \"$ht\")) | .[0].number // empty"); then
+            hok=false
+            echo "::warning::names health: couldn't read the names health issue; not updated this run"
+          fi
+          if [ "$hok" != true ]; then :
+          elif [ -n "$NTHIN" ] && [ "$NTHIN" != "0" ]; then
+            hbody=$(printf 'Names health: in %s county(ies) in NAMES_COUNTIES the public V12 roll gives an owner name to no parcel or to under half of the parcel IDs (placeholder IDs left out), so most parcels there read Private. The names health warning in the assemble log names the county FIPS; check the V12 owner fields of that county (a changed or blanked roll) before the next rollout step. A roll map-data has accepted as thin goes in NAMES_THIN_ACK (tools/map_data.py) with its own floor.\n\nThis is not a map build failure (that is the Map data build failing issue). Last run: %s (updated %s UTC). This issue closes itself on the next run whose map data builds ok with no names health warning.' \
+              "$NTHIN" "$run" "$(date -u +%Y-%m-%dT%H:%M)")
+            echo "::warning::names health: $NTHIN county(ies) in NAMES_COUNTIES (see the assemble log)"
+            if [ -n "$hn" ]; then gh issue edit "$hn" -R "$GITHUB_REPOSITORY" --body "$hbody" || echo "::warning::names health issue not updated"
+            else gh issue create -R "$GITHUB_REPOSITORY" --title "$ht" --body "$hbody" || echo "::warning::names health issue not opened"; fi
+          elif [ -n "$hn" ] && [ "$STATUS" = "ok" ] && [ "$MAPJOB" = "success" ] && [ "$NAMESLIVE" = "true" ]; then
+            gh issue close "$hn" -R "$GITHUB_REPOSITORY" --comment "Fixed: no names health warning in $run" || echo "::warning::names health issue not closed"
+          fi
           case "$NSWITCH" in
             flip-success|nothing-success|skipped|misconfigured|off-*|"") ;;
             flip-cleanup) names="$names Names API switched to this run, but afterwards control.json couldn't be re-read or older runs' names objects couldn't be listed or deleted (they aren't served; the names bucket's 14-day expiry removes them). See the names-publish log." ;;
