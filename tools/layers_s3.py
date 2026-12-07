@@ -6,7 +6,7 @@ Run by .github/workflows/layers.yml (workflow_dispatch only):
     python3 tools/layers_s3.py --build --kind dem|naip --area test --out DIR     # job build: no AWS rights
     python3 tools/layers_s3.py --publish --kind dem|naip --dir DIR [--area A] [--replace-statewide] [--dry-run]
                                                                                  # job publish: wi-site-layers role
-    python3 tools/layers_s3.py --off [--dry-run]                                 # job publish: delete index.json
+    python3 tools/layers_s3.py --off [--dry-run]                                 # job publish: write the off index
 Stdlib + the aws CLI. These layers are public-domain USDA / USGS data: no owner data, no removal list, nothing under
 site/map/data/ (the layers role can't reach it, and this script only ever names keys under PREFIX).
 
@@ -29,11 +29,15 @@ fatal. AccessDenied never means "missing".
   index = stop: fix it or run what=off, so the other kind's entry is never dropped). LY3c guard (may_replace), checked
   on that live index before any upload and again just before the index write: a build whose area isn't "all" never
   replaces a live area "all" entry of its kind, and a stub never replaces a real one, unless --replace-statewide
-  (layers.yml input replace_statewide) is given; --area, when given, must equal layer.json's area. Every carried
+  (layers.yml input replace_statewide) is given; the refusal's advice follows its reason (LY3d), and a refusal at the
+  second check says the live index changed mid-run and how many archives this run left in S3 unindexed (harmless), and
+  a what=off that lands during the uploads wins (the second read lists the kind off, the first didn't: stop); --area, when given, must equal layer.json's area. Every carried
   entry's files must still be listed; this kind's entry is replaced and the index written as index-<sha12>.json
   (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
---off: deletes index.json (the page then shows only "Map"; archives and index-<sha12>.json copies stay for a rollback)
-  and invalidates it. Deleting a missing key succeeds, so off can be run any time.
+--off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (LY3d: no entries, so the
+  page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
+  once) and invalidates it. It never reads the live index, so off can be run any time (a missing or broken index too).
+  Archives and index-<sha12>.json copies stay for a rollback. A later publish of one kind takes that kind off the list.
 A failed invalidation after the index changed stops red and says the change is already in S3 (the edge may serve the
 old index until it expires; re-run to invalidate).
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
@@ -51,7 +55,7 @@ SET_RE = {k: re.compile(k + r"(?:\d{4})?-(?:stub-)?[0-9a-f]{12}") for k in KINDS
 FILE_RE = re.compile(r"(?P<set>[a-z]+(?:\d{4})?-(?:stub-)?[0-9a-f]{12})/[a-z0-9]+(?:-[a-z0-9]+)*-(?P<h>[0-9a-f]{12})\.pmtiles")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 BUILT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-INDEX_KEYS = {"v", "built", "dem", "naip", "contours"}
+INDEX_KEYS = {"v", "built", "dem", "naip", "contours", "off"}
 IMMUTABLE = "public, max-age=31536000, immutable"
 INDEX_CC = "no-cache"
 TRIES = 3
@@ -306,6 +310,11 @@ def check_index(idx):
             check_entry(k, idx[k])
     if idx.get("contours") is not None:
         check_contours(idx["contours"])
+    if idx.get("off") is not None:   # LY3d: kinds switched off on purpose (what=off); such a kind has no entry
+        o = idx["off"]
+        if not isinstance(o, list) or not o or not all(k in KINDS for k in o) or len(set(o)) != len(o) \
+                or o != sorted(o) or any(idx.get(k) is not None for k in o):
+            raise Fail("index: off must be a sorted list of kinds that have no entry")
     return idx
 
 
@@ -505,34 +514,69 @@ def put_once(bucket, key, path, size, h, ctype, cc, run):
 STATEWIDE = "all"   # the area of a statewide entry (LY3c: a narrower run never replaces it without the override)
 
 
+class Refused(Fail):
+    """may_replace said no (LY3c); .why is the reason(s), .live the live entry."""
+    def __init__(self, msg, why, live):
+        super().__init__(msg)
+        self.why, self.live = why, live
+
+
 def may_replace(kind, live, new, override=False):
     """LY3c: may this build's entry (new) replace the live index's entry of the same kind (live: a checked entry or
-    None)? Returns "new" (no live entry), "ok" or "override"; Fail when it would shrink coverage: a non-statewide area
-    over a statewide one (e.g. area=test over area=all leaves Topo on Pepin only), or a stub over a real build. The
-    override (layers.yml input replace_statewide) lets it through on purpose, with a ::warning:: line."""
+    None)? Returns "new" (no live entry), "ok" or "override"; Refused when it would shrink coverage: a non-statewide
+    area over a statewide one (e.g. area=test over area=all leaves Topo on Pepin only), or a stub over a real build. The
+    override (layers.yml input replace_statewide) lets it through on purpose, with a ::warning:: line. The advice
+    follows each reason (LY3d): a narrower area -> run area=all; a stub -> its set pin is empty, restore it."""
     if live is None:
         return "new"
-    why = []
+    why, fix = [], []
     if live["area"] == STATEWIDE and new["area"] != STATEWIDE:
         why.append(f"area {new['area']} would replace the statewide (area {STATEWIDE}) entry")
+        fix.append(f"run area={STATEWIDE}")
     if not live["stub"] and new["stub"]:
         why.append("a stub would replace a real build")
+        fix.append(f"restore the {PIN[kind]} pin in layers.yml (an empty pin builds a stub"
+                   + ("; its value: python3 tools/layers_dem.py --set" if kind == "dem" else "") + ") and run again")
     if not why:
         return "ok"
     if override:
         print(f"::warning::map layers: replacing the live {kind} entry (set {live['set']}, area {live['area']}) on "
               f"purpose (replace_statewide): {'; '.join(why)}")
         return "override"
-    raise Fail(f"refused: this {kind} build ({'; '.join(why)}); the live entry is set {live['set']}, area "
-               f"{live['area']}. Nothing published over it. Run area={STATEWIDE} instead, or re-run with "
-               f"-f replace_statewide=true if you mean to shrink it")
+    raise Refused(f"refused: this {kind} build ({'; '.join(why)}); the live entry is set {live['set']}, area "
+                  f"{live['area']}. Nothing published over it. To fix: {'; and '.join(fix)}. Only if you mean to "
+                  f"replace it with this build, re-run with -f replace_statewide=true", why, live)
 
 
-def guarded_index(bucket, kind, layer, override, run, tmp):
+def is_off(idx, kind):
+    return kind in (idx.get("off") or [])
+
+
+def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, was_off=True):
     """The live index (read from S3 here, never the build's view; unreadable = Fail), once may_replace allows this
-    build's entry over it."""
-    idx = read_live_index(bucket, run, tmp)
-    may_replace(kind, idx.get(kind), layer["entry"], override)
+    build's entry over it. uploaded (the second check, after the uploads): how many archives this run put; any Fail
+    then says they are in S3 but not indexed, and a refusal says the live index changed during the run (the first
+    check, on the same build and override, allowed it). was_off: the first read already listed this kind off; if it
+    didn't and the second does, what=off ran during this run and wins (never undone by a publish already under way)."""
+    try:
+        idx = read_live_index(bucket, run, tmp)
+        may_replace(kind, idx.get(kind), layer["entry"], override)
+    except Refused as e:
+        if uploaded is None:
+            raise
+        raise Fail(f"refused: the live {URL}index.json changed during this run: its {kind} entry is now set "
+                   f"{e.live['set']}, area {e.live['area']} ({'; '.join(e.why)}). Nothing published over it. "
+                   f"{uploaded} archive(s) this run uploaded are in S3 but not in the index (harmless: content-hashed, "
+                   f"nothing points at them). Check who published, then run again if this build should win") from None
+    except Fail as e:
+        if uploaded is None:
+            raise
+        e.args = (f"{e} ({uploaded} archive(s) this run uploaded are in S3 but not in the index; harmless)",)
+        raise   # same class (an AwsFail keeps its .code)
+    if uploaded is not None and not was_off and is_off(idx, kind):
+        raise Fail(f"refused: {kind} was switched off (what=off) during this run; the off index stays. "
+                   f"{uploaded} archive(s) this run uploaded are in S3 but not in the index (harmless: content-hashed, "
+                   f"nothing points at them). Run the publish again to switch {kind} back on")
     return idx
 
 
@@ -549,7 +593,7 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
               f"{URL}index-<sha12>.json and {URL}index.json with it, then invalidate {URL}index.json")
         return "dry-run"
     with tempfile.TemporaryDirectory() as tmp:   # LY3c: refuse before uploading anything
-        guarded_index(bucket, kind, layer, override, run, tmp)
+        was_off = is_off(guarded_index(bucket, kind, layer, override, run, tmp), kind)
     up = skip = 0
     for n, s, h in files:
         if put_once(bucket, PREFIX + n, Path(d) / n, s, h, "application/octet-stream", IMMUTABLE, run):
@@ -558,9 +602,12 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             skip += 1
     print(f"archives: {up} uploaded, {skip} already there")
     with tempfile.TemporaryDirectory() as tmp:
-        idx = dict(guarded_index(bucket, kind, layer, override, run, tmp))   # read again: the uploads took a while
+        idx = dict(guarded_index(bucket, kind, layer, override, run, tmp, up, was_off))   # again: the uploads took a while
         idx["v"] = 1
         idx[kind] = layer["entry"]
+        rest = [k for k in (idx.pop("off", None) or []) if k != kind]   # LY3d: publishing a kind switches it back on
+        if rest:
+            idx["off"] = rest
         idx["built"] = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
         check_index(idx)
         for k in KINDS:   # carried entries: every file they name must still be there
@@ -581,13 +628,26 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
     return "published"
 
 
-def off(bucket, dist_id, run=_run, dry=False):
+def off_index(now=None):
+    """LY3d: the index what=off writes: v1, no entries (today's page: Map only, nothing removed), every kind listed off
+    (the page can tell this deliberate switch-off from a 404 or an access fault)."""
+    return check_index({"v": 1, "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime(
+        "%Y-%m-%dT%H:%M:%SZ"), "off": sorted(KINDS)})
+
+
+def off(bucket, dist_id, run=_run, dry=False, now=None):
     if dry:
-        print(f"would delete {URL}index.json and invalidate it (archives and rollback copies stay)")
+        print(f"would write the off index to {URL}index.json (off: {', '.join(sorted(KINDS))}) and invalidate it "
+              f"(archives and rollback copies stay)")
         return "dry-run"
-    aws_retry(["s3api", "delete-object", "--bucket", bucket, "--key", PREFIX + "index.json"], run)
-    print(f"deleted {URL}index.json: the map shows only the Map style (archives and rollback copies stay)")
-    invalidate([URL + "index.json"], dist_id, run, f"the delete of {URL}index.json")
+    body = json.dumps(off_index(now), sort_keys=True, separators=(",", ":")).encode()
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "index.json"
+        p.write_bytes(body)
+        put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
+    print(f"wrote the off index to {URL}index.json: the map shows only the Map style (archives and rollback copies "
+          f"stay)")
+    invalidate([URL + "index.json"], dist_id, run, f"the off index at {URL}index.json")
     return "off"
 
 

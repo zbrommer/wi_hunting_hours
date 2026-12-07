@@ -9,7 +9,8 @@
 #   (Pepin) or all. naip: still the LY1 stub until LY5.
 # - publish: the only job with id-token: write. Assumes the wi-site-layers role (secret LAYERS_ROLE_ARN; it trusts only
 #   this file on main, and can only reach site/map/layers/*) and runs tools/layers_s3.py: content-hashed archives
-#   (immutable), then index.json (no-cache) last, one invalidation. what=off deletes index.json instead (kill switch).
+#   (immutable), then index.json (no-cache) last, one invalidation. what=off writes the off index instead (kill switch,
+#   LY3d: no entries + "off": ["dem", "naip"], so the page knows the switch-off is deliberate; archives stay).
 #   LY3c: it reads the live index.json from S3 itself (unreadable = red) and refuses, red, before any upload, when the
 #   run's area isn't all and the live entry of that kind is area all (or the build is a stub and the live one real);
 #   input replace_statewide=true overrides on purpose.
@@ -24,7 +25,7 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "dem | naip = build + publish that layer; off = delete index.json (the map shows only Map)"
+        description: "dem | naip = build + publish that layer; off = write the off index (the map shows only Map)"
         type: choice
         options: ["dem", "naip", "off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
         default: "dem"

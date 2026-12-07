@@ -12427,7 +12427,7 @@ def check_s77():
             if key is not None:
                 check(key.startswith(L.PREFIX), f"S77: layers_s3 only touches keys under {L.PREFIX}: {key}")
             op = a[1]
-            if op in self.deny:
+            if op in self.deny or (op, key) in self.deny:   # deny an op, or (op, exact key / prefix) only (LY3d)
                 return R(254, err=f"An error occurred (AccessDenied) when calling the {op} operation: Access Denied")
             if self.slow.get(op, 0) > 0:
                 self.slow[op] -= 1
@@ -12568,12 +12568,46 @@ def check_s77():
         got, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
         check(got == "published" and name not in f.puts() and f.puts()[-1] == "index.json",
               "S77: an archive already there with the same size and sha256 is skipped (never re-uploaded)")
-        # off, then publish again (S82: the index is missing after off; that must not fail)
+        # off, then publish again (LY3d: off writes the off index; S82: a missing index.json must not fail either)
         got_off, _ = quiet(L.off, B, D, f)
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
         idx = json.loads(f.objs[IX][0])
-        check(got_off == "off" and got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip"},
-              "S82: off, then a publish starts a new index (index.json not listed = missing, not a 403 failure)")
+        check(got_off == "off" and got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip", "off"}
+              and idx["off"] == ["dem"],
+              f"LY3d: off, then a naip publish: a new index with naip, and only dem still listed off: {sorted(idx)}")
+        quiet(L.off, B, D, f)
+        f.objs.pop(IX)
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        idx = json.loads(f.objs[IX][0])
+        check(got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip"},
+              "S82: no index.json listed: a publish starts a new index (not listed = missing, not a 403 failure)")
+        quiet(L.off, B, D, f)
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        got2, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
+        idx = json.loads(f.objs[IX][0])
+        check(got == got2 == "published" and "off" not in idx and idx.get("dem") == lay["entry"]
+              and idx.get("naip") == nl["entry"],
+              "LY3d: publishing every kind after off drops the off list (no empty list left)")
+        # LY3d: the off marker in the index schema: a sorted list of known kinds, none with an entry
+        for o, ok in ((["dem", "naip"], True), (["dem"], True), ([], False), (["naip", "dem"], False),
+                      (["dem", "dem"], False), (["sat"], False), ("dem", False), ({"dem": True}, False)):
+            try:
+                L.check_index({"v": 1, "off": o})
+                got_ok = True
+            except L.Fail:
+                got_ok = False
+            check(got_ok == ok, f"LY3d: index off list validated: {o!r}")
+        try:
+            L.check_index({"v": 1, "dem": lay["entry"], "off": ["dem"]})
+            ok = False
+        except L.Fail:
+            ok = True
+        check(ok, "LY3d: an index can't list a kind as off and carry its entry")
+        oi = L.off_index()
+        check(oi.get("v") == 1 and oi.get("off") == ["dem", "naip"] and not any(k in oi for k in L.KINDS)
+              and set(oi) == {"v", "built", "off"},
+              "LY3d: the off index is v1 with no dem / naip entry (a page before LY4b reads it as Map only and removes "
+              "nothing) and lists every kind off")
 
         arc_b = arc.read_bytes()
         f2 = Fake({L.PREFIX + name: obj(b"x")})
@@ -12731,19 +12765,24 @@ def check_s77():
         check(tampered(lambda d: not_pm(d, b"PMTiles\x03" + b"\xff" * 300)),
               "S77 review: publish refuses a corrupt PMTiles header with a Fail (no traceback)")
 
-        fo = Fake({IX: obj(b"{}"), L.PREFIX + name: obj(b"a")})
+        fo = Fake({IX: obj(b"{}"), L.PREFIX + name: obj(b"a")}, deny=("get-object", "list-objects-v2"))
         got, log = quiet(L.off, B, D, fo)
-        check(got == "off" and IX not in fo.objs and L.PREFIX + name in fo.objs
+        offj = json.loads(fo.objs[IX][0]) if IX in fo.objs else {}
+        check(got == "off" and offj.get("off") == ["dem", "naip"] and offj.get("v") == 1
+              and not any(k in offj for k in L.KINDS) and fo.objs[IX][1:3] == ("application/json", "no-cache")
+              and L.PREFIX + name in fo.objs and fo.puts() == ["index.json"]
+              and not any(c[2] == "delete-object" for c in fo.calls)
               and fo.inval() == [["/map/layers/index.json"]] and B not in log and D not in log,
-              "S77: off deletes only index.json (archives stay for a rollback) and invalidates it")
+              "LY3d: off replaces only index.json with the off index (no-cache; archives stay for a rollback), without "
+              "reading the live index (works on a broken one), and invalidates it")
         fo2 = Fake()
         check(quiet(L.off, B, D, fo2, dry=True)[0] == "dry-run" and fo2.calls == [], "S77: off --dry-run makes no AWS call")
-        check(quiet(L.off, B, D, Fake(deny=("delete-object",)))[0].__class__ is L.AwsFail,
-              "S77: off fails (red) when the delete is denied")
+        check(quiet(L.off, B, D, Fake(deny=("put-object",)))[0].__class__ is L.AwsFail,
+              "S77: off fails (red) when the index write is denied")
         fo3 = Fake({IX: obj(b"{}")}, deny=("create-invalidation",))
         got, _ = quiet(L.off, B, D, fo3)
-        check(isinstance(got, L.Fail) and IX not in fo3.objs and "already in S3" in str(got),
-              "S77 review: off with a failed invalidation is red and says the delete is already done")
+        check(isinstance(got, L.Fail) and json.loads(fo3.objs[IX][0]).get("off") and "already in S3" in str(got),
+              "S77 review: off with a failed invalidation is red and says the off index is already in S3")
         # LY3c: a narrower run (area=test after area=all) or a stub never replaces the live statewide / real entry
         # unless replace_statewide; the publish reads the live index itself (before any upload, and again before the
         # index write) and an unreadable one stops it.
@@ -12772,7 +12811,10 @@ def check_s77():
             got, log = quiet(L.may_replace, "dem", live, new, ov)
             ok = isinstance(got, want) if isinstance(want, type) else got == want
             if want is L.Fail:
-                ok = ok and "replace_statewide" in str(got) and "Nothing published" in str(got)
+                ok = ok and isinstance(got, L.Refused) and "replace_statewide" in str(got) and "Nothing published" in str(got)
+                # LY3d: the advice follows the reason: a narrower area -> run area=all; a stub -> restore the pin
+                ok = ok and (("run area=all" in str(got)) == (new["area"] != "all")) \
+                    and (("restore the DEM_SET pin" in str(got)) == bool(new["stub"])) and "shrink" not in str(got)
             if want == "override":
                 ok = ok and log.startswith("::warning::")
             check(ok, f"LY3c: may_replace: {why} (got {got!r})")
@@ -12804,13 +12846,28 @@ def check_s77():
         fa = Fake({IX: obj(json.dumps({"v": 1, "naip": dict(nl["entry"], area="all")}).encode()), **nl_files})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
         check(got == "published", "LY3c: the guard is per kind (a statewide naip entry doesn't block a dem test)")
-        for name_, fk in (("a denied read", Fake({IX: obj(live_all)}, deny=("get-object",))),
-                          ("not JSON", Fake({IX: obj(b"<html>")})),
-                          ("a failed listing", Fake({IX: obj(live_all)}, deny=("list-objects-v2",)))):
+        # LY3d: deny only the index's own read / listing, so put_once's archive listings still work and the case
+        # fails without the first guard (the mutant below proves each one would upload an archive).
+        cases = (("a denied read", lambda: Fake({IX: obj(live_all)}, deny=("get-object",))),
+                 ("not JSON", lambda: Fake({IX: obj(b"<html>")})),
+                 ("a failed listing", lambda: Fake({IX: obj(live_all)}, deny=(("list-objects-v2", IX),))))
+        for name_, mk in cases:
+            fk = mk()
             got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, area="test", override=True)
             check(isinstance(got, L.Fail) and fk.puts() == [] and not fk.inval(),
                   f"LY3c: an unreadable live index ({name_}) stops the publish before any upload, even with the "
                   f"override (fail closed): {got}")
+        _real_gi = L.guarded_index
+        L.guarded_index = lambda *a, **k: {} if len(a) < 7 and "uploaded" not in k else _real_gi(*a, **k)
+        try:
+            for name_, mk in cases:
+                fk = mk()
+                got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, area="test", override=True)
+                check(isinstance(got, L.Fail) and fk.puts() != [] and "not in the index" in str(got),
+                      f"LY3d: without the first guard, the {name_} case uploads an archive (so the test above isn't "
+                      f"hollow) and the second read's Fail counts it: {fk.puts()} {got}")
+        finally:
+            L.guarded_index = _real_gi
 
         class Flip(Fake):   # the statewide entry lands while the archives upload: the second read refuses
             def __call__(self, cmd, timeout=None):
@@ -12821,7 +12878,44 @@ def check_s77():
         fl = Flip()
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
         check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and fl.objs[IX][0] == live_all
-              and not fl.inval(), "LY3c: the guard runs again on a fresh read just before the index write")
+              and not fl.inval() and "changed during this run" in str(got)
+              and "1 archive(s) this run uploaded are in S3 but not in the index" in str(got),
+              f"LY3c/LY3d: the guard runs again on a fresh read just before the index write; its refusal says the live "
+              f"index changed mid-run and counts the unindexed archives: {got}")
+        class OffMid(Fake):   # what=off lands while the archives upload: the off index wins (LY3d review)
+            def __call__(self, cmd, timeout=None):
+                r = super().__call__(cmd, timeout)
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith(".pmtiles"):
+                    self.objs[IX] = obj(json.dumps(L.off_index()).encode())
+                return r
+        fl = OffMid()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, override=True)
+        check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and json.loads(fl.objs[IX][0]).get("off")
+              and not fl.inval() and "switched off" in str(got) and "1 archive(s)" in str(got),
+              f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override): {got}")
+        fl = Fake({IX: obj(json.dumps(L.off_index()).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(got == "published" and json.loads(fl.objs[IX][0]).get("off") == ["naip"],
+              "LY3d: a publish that starts after off switches its kind back on")
+        fl = Fake({IX: obj(json.dumps({"v": 1, "off": None}).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(got == "published" and "off" not in json.loads(fl.objs[IX][0]),
+              "LY3d: off: null reads as no off list (like a null entry)")
+
+        class SlowIx(Fake):   # the second read of index.json fails: an AwsFail keeps its class and code, plus the count
+            n = 0
+
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "list-objects-v2" and cmd[cmd.index("--prefix") + 1] == IX:
+                    self.n += 1
+                    if self.n > 1:
+                        return R(254, err="An error occurred (SlowDown) when calling the ListObjectsV2 operation: x")
+                return super().__call__(cmd, timeout)
+        fl = SlowIx()
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.AwsFail) and got.code == "SlowDown" and "not in the index" in str(got)
+              and IX not in fl.objs,
+              f"LY3d: a failed second read keeps its AwsFail class / code and counts the unindexed archives: {got!r}")
         fm = Fake()
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fm, area="all")
         check(isinstance(got, L.Fail) and fm.calls == [] and "area all" in str(got),
@@ -14406,6 +14500,13 @@ await run(()=>resp(404,''));const k2=nk();await run(()=>resp(404,''));say('');de
 t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
 t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='2');
+// LY3d: the off index (what=off: v1, no entries, off lists dem) removes the saved files on the first fresh open and says so;
+// an off list without dem (naip only) is an ordinary index.
+putP(P53.file,H('b'));await run(()=>resp(200,IX()));const k3=nk();await run(()=>resp(200,IX({},{off:['naip']})));
+t('off list without dem: an ordinary index, nothing removed',!!DEM&&nk()===k3&&k3>0&&!LS.has('wiTopoGone'));
+await run(()=>resp(200,JSON.stringify({v:1,built:'2026-12-07T04:19:33Z',off:['dem','naip']})));say('');demShow();
+t('off index: removed at once, said, stored copy gone',DEM===null&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
+  &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js))]
     for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):
