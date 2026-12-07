@@ -11107,6 +11107,11 @@ def check_na5():
     check("if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 6
           and sw.index("startsWith('/api/')) return;") < sw.index("if (url.origin === location.origin) {"),
           "NA5: sw.js passes /api/ (owner-name lookups) straight to the network before any caching (CACHE wi-v6+)")
+    # LY4: map layers (the DEM index, range reads, county packs the page keeps in IndexedDB) pass straight through too, so a
+    # what=off 404 is never answered from Cache Storage and a saved pack isn't stored twice (CACHE wi-v7+ drops old copies).
+    check("if (url.origin === location.origin && url.pathname.includes('/map/layers/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 7
+          and sw.index("includes('/map/layers/')) return;") < sw.index("if (url.origin === location.origin) {"),
+          "LY4: sw.js passes /map/layers/ straight to the network before any caching (CACHE wi-v7+)")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     check("<b>Saved map areas.</b>" in pv and "keeps no record of which places or parcels were looked up" in pv
           and "can’t be turned back into your IP address" in pv and "deleted if they haven’t been updated for 14 days" in pv

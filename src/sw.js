@@ -12,7 +12,8 @@
 // The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
 // Owner-name lookups (/api/, card NA5) pass straight through too: never stored, never answered from a cache.
 // wi-v6 drops anything a v5 worker could have stored for /api/ before this rule.
-const CACHE = 'wi-v6';
+// Map layers (/map/layers/, LY4) pass straight through as well; wi-v7 drops anything a v6 worker stored there.
+const CACHE = 'wi-v7';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
@@ -29,6 +30,9 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   // Map data (owner names, removal-sensitive) is never kept in Cache Storage; the map page stores it itself with expiry.
   if (url.origin === location.origin && url.pathname.includes('/map/data/')) return;
+  // Map layers (/map/layers/, LY4 Topo): range reads of the statewide DEM, and the index and county packs the map page
+  // keeps itself; never stored here, so a what=off 404 is always seen and a saved pack isn't kept twice.
+  if (url.origin === location.origin && url.pathname.includes('/map/layers/')) return;
   if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;
   if (url.origin === location.origin) {
     // The home page under './' (queries ignored), the map page under 'map/'; everything else under its own path.
