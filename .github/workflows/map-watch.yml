@@ -39,24 +39,42 @@ jobs:
           ALERT_S=$(( 7 * 86400 ))   # a day after a dispatch should have fixed it: the issue
           HOLD_S=$(( 12 * 3600 ))    # an unfinished run younger than this that will build: wait for it
           WINDOW_S=$(( 8 * 86400 ))  # runs read: those created in the last 8 days
-          MAXJOBS=150                # at most this many job lookups (a busy week skips the map on most pushes)
+          MAXJOBS=150                # at most this many job lookups (only runs that lasted MINRUN_S or longer)
+          MINRUN_S=600               # a run that published map data took far longer (statewide ~30+ min); most pushes
+                                     # skip the map (e48) and finish in a few minutes: no job lookup for them
           epoch() { python3 -c 'import sys, datetime as d; print(int(d.datetime.strptime(sys.argv[1], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc).timestamp()))' "$1"; }
           iso() { python3 -c 'import sys, datetime as d; print(d.datetime.fromtimestamp(int(sys.argv[1]), d.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))' "$1"; }
           now=$(date -u +%s)
           since=$(iso $(( now - WINDOW_S )))
-          verdict=""; why=""; fresh_t=""; nread=0; nlook=0; hold=""; alert=""
+          verdict=""; why=""; fresh_t=""; nread=0; nlook=0; nshort=0; hold=""; alert=""
           # 1. The newest fresh map build on main among the runs created in the window (newest first), and the unfinished
           #    runs newer than it.
           if ! runs=$(gh api --paginate "repos/$R/actions/workflows/pages.yml/runs?branch=main&per_page=100&created=%3E%3D$since" \
-                        --jq '.workflow_runs[] | "\(.id) \(.status) \(.event) \(.created_at)"'); then
+                        --jq '.workflow_runs[] | "\(.id) \(.status) \(.event) \(.created_at) \(.run_started_at // .created_at) \(.updated_at)"'); then
             verdict=unknown; why="couldn't list pages.yml's runs"
           else
+            # One python3 for every date (a busy week has hundreds of runs): "id status event created started ended" as
+            # epoch seconds; a date it can't read becomes "x" (a failed lookup below).
+            rows=$(printf '%s\n' "$runs" | python3 -c '
+          import sys, datetime as d
+          def e(s):
+              try:
+                  return str(int(d.datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=d.timezone.utc).timestamp()))
+              except ValueError:
+                  return "x"
+          for ln in sys.stdin:
+              f = ln.split()
+              if f:
+                  print(" ".join(f[:3] + [e(x) for x in f[3:6]] + ["x"] * (6 - len(f))))
+          ' | tr -d '\r')
             unfinished=""
-            while read -r id st ev created; do
+            while read -r id st ev t t1 t2; do
               [ -n "$id" ] || continue
               nread=$((nread + 1))
-              if ! t=$(epoch "$created" 2>/dev/null); then verdict=unknown; why="a run's date is unreadable"; break; fi
+              case "$t" in ""|*[!0-9]*) verdict=unknown; why="a run's date is unreadable"; break ;; esac
               if [ "$st" != completed ]; then unfinished="$unfinished $ev:$t"; continue; fi
+              case "$t1:$t2" in *[!0-9:]*|:*|*:) verdict=unknown; why="a run's start or end time is unreadable"; break ;; esac
+              if [ $(( t2 - t1 )) -lt "$MINRUN_S" ]; then nshort=$((nshort + 1)); continue; fi
               if [ "$nlook" -ge "$MAXJOBS" ]; then verdict=unknown; why="no fresh build in the first $MAXJOBS finished runs"; break; fi
               nlook=$((nlook + 1))
               if ! jobs=$(gh api --paginate "repos/$R/actions/runs/$id/jobs?per_page=100" \
@@ -65,7 +83,7 @@ jobs:
                 verdict=unknown; why="couldn't read a run's jobs"; break
               fi
               if [ "$(printf '%s\n' "$jobs" | sort -u | grep -c .)" = "3" ]; then fresh_t=$t; break; fi
-            done <<< "$runs"
+            done <<< "$rows"
           fi
           lookup=ok
           [ "$verdict" != unknown ] || lookup=failed
@@ -99,7 +117,7 @@ jobs:
               for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 sleep 10
                 if new=$(gh api "repos/$R/actions/workflows/pages.yml/runs?branch=main&event=workflow_dispatch&per_page=10" \
-                           --jq '.workflow_runs[] | .created_at'); then
+                           --jq '.workflow_runs[] | select(.actor.login == "github-actions[bot]") | .created_at'); then
                   while read -r c; do
                     [ -n "$c" ] || continue
                     if ct=$(epoch "$c" 2>/dev/null) && [ "$ct" -ge $(( t0 - 10 )) ]; then seen=1; break; fi
@@ -131,7 +149,7 @@ jobs:
             *) echo "::error::map data watchdog: $verdict: $why" ;;
           esac
           {
-            echo "Map data watchdog: **$verdict** (last fresh map build: ${age_h:-none in 8 days} h ago; $nread runs read, $nlook job lookups)"
+            echo "Map data watchdog: **$verdict** (last fresh map build: ${age_h:-none in 8 days} h ago; $nread runs read, $nshort too short to have built, $nlook job lookups)"
             [ -z "$alert" ] || echo "Alert: $alert"
           } >> "$GITHUB_STEP_SUMMARY"
           if [ -n "$alert" ]; then

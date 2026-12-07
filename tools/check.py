@@ -8505,6 +8505,7 @@ def check_cron1_watchdog():
     sel2 = '(.name == "map-alert" and any(.steps[]?; .name == "map data ok" and .conclusion == "success"))'
     check(sel in ck and sel2 in ck and sel in pj["changes"] and sel2 in pj["changes"]
           and '"$(printf \'%s\\n\' "$jobs" | sort -u | grep -c .)" = "3"' in ck
+          and "MINRUN_S=600" in ck and 'select(.actor.login == "github-actions[bot]") | .created_at' in ck
           and "FRESH_S=$(( 6 * 86400 ))" in ck and "ALERT_S=$(( 7 * 86400 ))" in ck
           and "pages.yml/dispatches\" -f ref=main" in ck and 't="Map data build failing"' in al
           and 't="Map data build failing"' in pj["map-alert"],
@@ -8552,8 +8553,15 @@ def check_cron1_watchdog():
         v = re.findall(r"^verdict=(.*)$", o, re.M)
         return (r.returncode, v[-1] if v else None, log.read_text(encoding="utf-8"), r.stdout + r.stderr)
 
-    def rl(*rows):   # (id, status, event, days ago)
-        return "\n".join(f"{i} {s} {e} {ago(d) if isinstance(d, (int, float)) else d}" for i, s, e, d in rows)
+    def rl(*rows):   # (id, status, event, days ago[, minutes it ran: default 40, a map build])
+        out = []
+        for i, s, e, d, *m in rows:
+            if not isinstance(d, (int, float)):
+                out.append(f"{i} {s} {e} {d} {d} {d}")
+                continue
+            mins = m[0] if m else 40
+            out.append(f"{i} {s} {e} {ago(d)} {ago(d)} {ago(d - mins / 1440)}")
+        return "\n".join(out)
     C, P, D = "completed", "push", "workflow_dispatch"
     # (name, env, verdict, posted, exit code, schedule warning)
     cases = [
@@ -8574,6 +8582,10 @@ def check_cron1_watchdog():
         ("not held: a push before the 6-day mark (its map skips)", dict(RUNS=rl((6, "in_progress", P, 0.4), (4, C, P, 6.2)), OKRUNS="4"), "dispatched", True, 0, False),
         ("not held: a manual run 20 h old", dict(RUNS=rl((6, "in_progress", D, 20 / 24), (4, C, P, 6.5)), OKRUNS="4"), "dispatched", True, 0, False),
         ("held at 7.5 days: alert", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 7.5)), OKRUNS="4"), "held", False, 1, False),
+        ("200 short runs (map skipped) before a fresh build: no lookup cap",
+         dict(RUNS=rl(*[(1000 + k, C, P, 0.01 * (k + 1), 1) for k in range(200)], (4, C, P, 2.5)), OKRUNS="4"), "fresh", False, 0, False),
+        ("a short run is never looked up (a 3-day-old fresh-looking 2-minute run)",
+         dict(RUNS=rl((5, C, P, 3, 2), (4, C, P, 6.5)), OKRUNS="5 4"), "dispatched", True, 0, False),
         ("pages.yml cron never fired: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=""), "fresh", False, 0, True),
         ("pages.yml cron 9 days ago: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=ago(9)), "fresh", False, 0, True),
         ("pages.yml schedule list unreadable: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED="fail"), "fresh", False, 0, True)]
@@ -8604,6 +8616,9 @@ def check_cron1_watchdog():
              ("not held: a push before the 6-day mark (its map skips)",)),
             ('if [ -n "$seen" ]; then', 'if true; then', "the new run isn't confirmed", ("start accepted, no run appears",)),
             ('-gt "$ALERT_S" ]', '-gt "$WINDOW_S" ]', "the 7-day alert", ("7.5 days: start + alert",)),
+            ('then nshort=$((nshort + 1)); continue; fi', 'then nshort=$((nshort + 1)); fi', "short runs are looked up too",
+             ("200 short runs (map skipped) before a fresh build: no lookup cap",
+              "a short run is never looked up (a 3-day-old fresh-looking 2-minute run)")),
             ('  exit 1\nfi\n', '  exit 0\nfi\n', "an alert ends green", ("start fails twice",)),
             ('verdict=unknown; why="couldn\'t read a run\'s jobs"; break', 'continue', "a failed jobs lookup is skipped",
              ("jobs unreadable: start + alert",))):
