@@ -40,6 +40,11 @@ on:
         type: boolean
         default: false
         required: false
+      switch_on:
+        description: "Turn a kind that what=off switched off back on with this publish (normally off: such a publish is refused)"
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
@@ -111,6 +116,7 @@ jobs:
       WHAT: ${{ inputs.what }}
       AREA: ${{ inputs.area }}
       REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}
+      SWITCH_ON: ${{ inputs.switch_on }}
       ROLE: ${{ secrets.LAYERS_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
       SITE_DISTRIBUTION_ID: ${{ secrets.SITE_DISTRIBUTION_ID }}
@@ -148,5 +154,7 @@ jobs:
             # (real) entry unless replace_statewide is true; --area must match the build's layer.json
             set --
             if [ "$REPLACE_STATEWIDE" = "true" ]; then set -- --replace-statewide; fi
+            # R2: a kind listed off is turned back on only on purpose
+            if [ "$SWITCH_ON" = "true" ]; then set -- "$@" --switch-on; fi
             python3 tools/layers_s3.py --publish --kind "$WHAT" --dir "$RUNNER_TEMP/layer" --area "$AREA" "$@"
           fi
