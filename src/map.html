@@ -1408,7 +1408,7 @@ drawToggles();drawNight();
 // removes them only when a later flagged open, GONE_MIN to GONE_MAX after the first 404 (wiTopoGone = its time), gets a
 // 404 again (LY4b: two quick reloads during an outage don't count). The hunter is told either way. Purge and ?styles=0
 // clear wiTopoGone. Revoked sets (index "revoked", layers.yml revoke): their saved packs are deleted on a fresh read and
-// never drawn. Why Topo isn't fresh (DEMWHY: offline, server, gone, old) names the tile error and the note under the
+// not drawn when the index read lists them (offline since before the revoke: drawn from the stored copy, <= LIX_DAYS). Why Topo isn't fresh (DEMWHY: offline, server, gone, old) names the tile error and the note under the
 // picker (pickNote: also "from an older update"). Notes live only in #stylenote: a view note never touches #mstat (Save
 // progress lives there); the fallback note goes to #mstat unless Save progress is showing, and leaves once Topo loads
 // again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle. "Topo test on · turn off" (#stylestest)
@@ -1472,7 +1472,7 @@ async function demSetup(sv){
     if(!fresh){const have=DB&&await tx(DB,'readonly',s=>s.get(LIXK)).catch(()=>null);
       if(have&&Date.now()-(have.fetched||0)<=LIX_DAYS*864e5)try{ix=JSON.parse(await have.blob.text())}catch(e){ix=null}
       else if(have)why='old'}
-    // Revoked sets (LY4b): never drawn; their saved packs go on a fresh read, and the hunter is told.
+    // Revoked sets (LY4b): not drawn when listed; their saved packs go on a fresh read, and the hunter is told.
     const rev=new Set(ix&&typeof ix==='object'&&ix.v===1&&Array.isArray(ix.revoked)?ix.revoked.filter(x=>typeof x==='string'&&DSET.test(x)):[]);
     let keys=DB?await tx(DB,'readonly',s=>s.getAllKeys()):[],dem=demOf(ix);if(dem&&rev.has(dem.set))dem=null;
     // Only with a fresh, usable index (a rejected one never removes anything; it has nothing to save again either).

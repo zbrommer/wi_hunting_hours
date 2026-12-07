@@ -40,6 +40,10 @@ on:
         type: boolean
         default: false
         required: false
+      switch_on:
+        description: "Turn a kind that what=off switched off back on with this publish (normally off: such a publish is refused)"
+        type: boolean
+        default: false
       revoke:
         description: "dem | naip: set names to revoke, comma-separated (e.g. dem-<12 hex>); pages drop their saved packs (LY4b)"
         type: string
@@ -116,6 +120,7 @@ jobs:
       WHAT: ${{ inputs.what }}
       AREA: ${{ inputs.area }}
       REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}
+      SWITCH_ON: ${{ inputs.switch_on }}
       REVOKE: ${{ inputs.revoke }}
       ROLE: ${{ secrets.LAYERS_ROLE_ARN }}
       SITE_BUCKET: ${{ secrets.SITE_BUCKET }}
@@ -148,16 +153,16 @@ jobs:
             exit 1
           fi
           if [ "$WHAT" = "off" ]; then
-            if [ -n "$REVOKE" ]; then
-              echo "::error::Map layers: revoke goes with a dem / naip publish, not with off (off keeps the live revoked list). Nothing changed."
-              exit 1
-            fi
-            python3 tools/layers_s3.py --off
+            # R2: off never refuses; revoke (if any) is merged into the off index (bad names: a warning only)
+            if [ -n "$REVOKE" ]; then set -- --revoke "$REVOKE"; else set --; fi
+            python3 tools/layers_s3.py --off "$@"
           else
             # LY3c: the publish reads the live index itself and refuses a narrower area (or a stub) over a statewide
             # (real) entry unless replace_statewide is true; --area must match the build's layer.json
             set --
             if [ "$REPLACE_STATEWIDE" = "true" ]; then set -- --replace-statewide; fi
+            # R2: a kind listed off is turned back on only on purpose
+            if [ "$SWITCH_ON" = "true" ]; then set -- "$@" --switch-on; fi
             # LY4b: revoked sets (checked by layers_s3.py: set names only)
             if [ -n "$REVOKE" ]; then set -- "$@" --revoke "$REVOKE"; fi
             python3 tools/layers_s3.py --publish --kind "$WHAT" --dir "$RUNNER_TEMP/layer" --area "$AREA" "$@"

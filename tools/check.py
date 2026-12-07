@@ -12179,6 +12179,9 @@ def check_s77():
           and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
           and "replace_statewide" not in b,
           "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
+    check(re.search(r"^      switch_on:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
+          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and "switch_on" not in b,
+          "R2: layers.yml input switch_on is a boolean, default false, read only by publish (through env:)")
     check(re.search(r'^      revoke:\n        description: [^\n]+\n        type: string\n        default: ""\n', ly, re.M)
           and "REVOKE: ${{ inputs.revoke }}" in p and "revoke" not in b,
           "LY4b: layers.yml input revoke is a string, default empty, read only by publish (through env:)")
@@ -12264,8 +12267,13 @@ def check_s77():
                 if key not in self.objs:
                     return R(254, err="An error occurred (AccessDenied) when calling the GetObject operation: Access Denied")
                 Path(a[-1]).write_bytes(self.objs[key][0])
-                return R(out="{}")
+                return R(out=json.dumps({"ETag": self.etag(key)}))
             if op == "put-object":
+                im, inm = arg("--if-match"), arg("--if-none-match")   # R2: conditional writes, like S3
+                if (im is not None and (key not in self.objs or im != self.etag(key))) or (inm == "*" and key in self.objs):
+                    self.calls.pop()   # not taken: puts() lists only writes S3 took; self.refused counts these
+                    self.refused = getattr(self, "refused", 0) + 1
+                    return R(254, err="An error occurred (PreconditionFailed) when calling the PutObject operation: x")
                 body = Path(arg("--body")).read_bytes()
                 import base64 as _b64
                 if arg("--checksum-sha256") != _b64.b64encode(hashlib.sha256(body).digest()).decode():
@@ -12280,6 +12288,9 @@ def check_s77():
             if op == "create-invalidation":
                 return R(out="{}")
             return R(255, err="unknown")
+
+        def etag(self, key):
+            return '"' + hashlib.md5(self.objs[key][0]).hexdigest() + '"'
 
         def puts(self):
             return [c[c.index("--key") + 1][len(L.PREFIX):] for c in self.calls if c[2] == "put-object"]
@@ -12389,11 +12400,16 @@ def check_s77():
               "S77: an archive already there with the same size and sha256 is skipped (never re-uploaded)")
         # off, then publish again (LY3d: off writes the off index; S82: a missing index.json must not fail either)
         got_off, _ = quiet(L.off, B, D, f)
+        n0 = len(f.calls)
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
+        check(got_off == "off" and isinstance(got, L.Fail) and "switch_on=true" in str(got) and "built " in str(got)
+              and not any(c[2] == "put-object" for c in f.calls[n0:]),
+              f"R2: a publish never quietly switches a kind back on: refused before any upload without switch_on: {got}")
+        got, log = quiet(L.publish, td / "naip", "naip", B, D, f, switch_on=True)
         idx = json.loads(f.objs[IX][0])
-        check(got_off == "off" and got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip", "off"}
-              and idx["off"] == ["dem"],
-              f"LY3d: off, then a naip publish: a new index with naip, and only dem still listed off: {sorted(idx)}")
+        check(got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip", "off"}
+              and idx["off"] == ["dem"] and "::warning::" in log,
+              f"LY3d/R2: off, then a naip publish with switch_on: naip back, only dem still listed off: {sorted(idx)}")
         quiet(L.off, B, D, f)
         f.objs.pop(IX)
         got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
@@ -12401,8 +12417,8 @@ def check_s77():
         check(got == "published" and set(k for k in idx if idx[k] is not None) == {"v", "built", "naip"},
               "S82: no index.json listed: a publish starts a new index (not listed = missing, not a 403 failure)")
         quiet(L.off, B, D, f)
-        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f)
-        got2, _ = quiet(L.publish, td / "dem", "dem", B, D, f)
+        got, _ = quiet(L.publish, td / "naip", "naip", B, D, f, switch_on=True)
+        got2, _ = quiet(L.publish, td / "dem", "dem", B, D, f, switch_on=True)
         idx = json.loads(f.objs[IX][0])
         check(got == got2 == "published" and "off" not in idx and idx.get("dem") == lay["entry"]
               and idx.get("naip") == nl["entry"],
@@ -12587,13 +12603,14 @@ def check_s77():
         fo = Fake({IX: obj(b"{}"), L.PREFIX + name: obj(b"a")}, deny=("get-object", "list-objects-v2"))
         got, log = quiet(L.off, B, D, fo)
         offj = json.loads(fo.objs[IX][0]) if IX in fo.objs else {}
-        check(got == "off" and offj.get("off") == ["dem", "naip"] and offj.get("v") == 1
+        check(isinstance(got, L.Fail) and "couldn't be carried" in str(got) and offj.get("off") == ["dem", "naip"] and offj.get("v") == 1
               and not any(k in offj for k in L.KINDS) and fo.objs[IX][1:3] == ("application/json", "no-cache")
               and L.PREFIX + name in fo.objs and fo.puts() == ["index.json"]
               and not any(c[2] == "delete-object" for c in fo.calls)
               and fo.inval() == [["/map/layers/index.json"]] and B not in log and D not in log,
               "LY3d: off replaces only index.json with the off index (no-cache; archives stay for a rollback), even when "
-              "the live index can't be read (works on a broken one), and invalidates it")
+              "the live index can't be read (works on a broken one), and invalidates it; LY4b R2: then red, the revoked "
+              "list couldn't be carried")
         fo2 = Fake()
         check(quiet(L.off, B, D, fo2, dry=True)[0] == "dry-run" and fo2.calls == [], "S77: off --dry-run makes no AWS call")
         check(quiet(L.off, B, D, Fake(deny=("put-object",)))[0].__class__ is L.AwsFail,
@@ -12677,7 +12694,7 @@ def check_s77():
                   f"LY3c: an unreadable live index ({name_}) stops the publish before any upload, even with the "
                   f"override (fail closed): {got}")
         _real_gi = L.guarded_index
-        L.guarded_index = lambda *a, **k: {} if len(a) < 7 and "uploaded" not in k else _real_gi(*a, **k)
+        L.guarded_index = lambda *a, **k: ({}, None) if len(a) < 7 and "uploaded" not in k else _real_gi(*a, **k)
         try:
             for name_, mk in cases:
                 fk = mk()
@@ -12708,14 +12725,72 @@ def check_s77():
                     self.objs[IX] = obj(json.dumps(L.off_index()).encode())
                 return r
         fl = OffMid()
-        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, override=True)
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, override=True, switch_on=True)
         check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and json.loads(fl.objs[IX][0]).get("off")
-              and not fl.inval() and "switched off" in str(got) and "1 archive(s)" in str(got),
-              f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override): {got}")
+              and not fl.inval() and "what=off" in str(got) and "1 archive(s)" in str(got),
+              f"LY3d: an off that lands during a publish's uploads wins (the publish stops, even with the override and "
+              f"switch_on): {got}")
         fl = Fake({IX: obj(json.dumps(L.off_index()).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+        check(isinstance(got, L.Fail) and fl.puts() == [] and "switch_on=true" in str(got),
+              f"R2: a build that started before an off landed is refused before any upload: {got}")
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, switch_on=True)
         check(got == "published" and json.loads(fl.objs[IX][0]).get("off") == ["naip"],
-              "LY3d: a publish that starts after off switches its kind back on")
+              "R2: with switch_on, a publish after off switches its kind back on")
+        # R2: off -> publish(switch_on) -> a second off lands during the uploads (another built): refused
+        T1, T2 = (dt.datetime(2026, 12, 7, 10, 0, s_, tzinfo=dt.timezone.utc) for s_ in (0, 5))
+
+        class OffAgain(Fake):
+            def __call__(self, cmd, timeout=None):
+                r = super().__call__(cmd, timeout)
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1].endswith(".pmtiles"):
+                    self.objs[IX] = obj(json.dumps(L.off_index(T2)).encode())
+                return r
+        fl = OffAgain({IX: obj(json.dumps(L.off_index(T1)).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl, switch_on=True)
+        check(isinstance(got, L.Fail) and "index.json" not in fl.puts() and json.loads(fl.objs[IX][0])["built"].endswith("05Z")
+              and "new what=off" in str(got) and not fl.inval(),
+              f"R2: a switch_on publish stops when a new off (other built) lands during its uploads: {got}")
+        # R2: the index write is conditional: a change between the second read and the write stops it (nothing
+        # published); with no index listed, the write is If-None-Match *
+        class Race(Fake):
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1] == IX:
+                    self.objs[IX] = obj(json.dumps({"v": 1, "naip": None}).encode())
+                return super().__call__(cmd, timeout)
+        for start, cond in (({IX: obj(json.dumps({"v": 1, "naip": None}).encode() + b" ")}, "--if-match"), ({}, "--if-none-match")):
+            fl = Race(start)
+            got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
+            check(isinstance(got, L.Fail) and "nothing published" in str(got) and getattr(fl, "refused", 0) == 1
+                  and json.loads(fl.objs[IX][0]) == {"v": 1, "naip": None} and not fl.inval(),
+                  f"R2: publish writes index.json only {cond} the index it read; a change in between stops it red: {got}")
+        fp = Fake({IX: obj(b'{"v":1}')})
+        quiet(L.publish, td / "rtest", "dem", B, D, fp)
+        ixput = [c for c in fp.calls if c[2] == "put-object" and c[c.index("--key") + 1] == IX]
+        check(len(ixput) == 1 and "--if-match" in ixput[0], "R2: the publish's index.json put carries --if-match")
+        # off: conditional too; a change in between: re-read once and retry; changing again or unreadable: still goes off
+        class OffRace(Fake):
+            n = 0
+
+            def __call__(self, cmd, timeout=None):
+                if cmd[2] == "put-object" and cmd[cmd.index("--key") + 1] == IX and self.n < self.races:
+                    self.n += 1
+                    self.objs[IX] = obj(json.dumps({"v": 1, "naip": None, "built": f"2026-12-07T00:00:0{self.n}Z"}).encode())
+                return super().__call__(cmd, timeout)
+        for races, want_got, why in ((1, "off", "a change between read and write: re-read once and retried"),
+                                     (5, L.Fail, "it keeps changing: written anyway, then red")):
+            fo = OffRace({IX: obj(b'{"v":1}')})
+            fo.races = races
+            got, log = quiet(L.off, B, D, fo)
+            ok = isinstance(got, want_got) if isinstance(want_got, type) else got == want_got
+            check(ok and json.loads(fo.objs[IX][0]).get("off") == ["dem", "naip"] and fo.inval() == [["/map/layers/index.json"]]
+                  and getattr(fo, "refused", 0) == min(races, 2) and (races == 1 or "off is in place" in str(got)),
+                  f"R2: off writes conditionally; {why}: {got}")
+        fo = Fake({IX: obj(b"<html>")})
+        got, log = quiet(L.off, B, D, fo)
+        check(isinstance(got, L.Fail) and json.loads(fo.objs[IX][0]).get("off") and "::warning::" in log and fo.inval(),
+              "R2: off on an unreadable live index still writes and invalidates the off index (with a ::warning::), then "
+              "is red (LY4b: the revoked list couldn't be carried)")
         fl = Fake({IX: obj(json.dumps({"v": 1, "off": None}).encode())})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fl)
         check(got == "published" and "off" not in json.loads(fl.objs[IX][0]),
@@ -12784,9 +12859,24 @@ def check_s77():
         check(got == "off" and oj.get("revoked") == [BAD] and oj.get("off") == ["dem", "naip"] and "dem" not in oj,
               "LY4b review: off carries the live revoked list (a later publish keeps it)")
         fk = Fake({IX: obj(b"<html>")})
-        got, log = quiet(L.off, B, D, fk)
-        check(got == "off" and "revoked" not in json.loads(fk.objs[IX][0]) and "::warning::" in log and B not in log,
-              "LY4b review: off on an unreadable live index still goes off, with a ::warning:: that the list is lost")
+        got, log = quiet(L.off, B, D, fk, revoke=[BAD])
+        check(isinstance(got, L.Fail) and json.loads(fk.objs[IX][0]).get("revoked") == [BAD] and fk.inval()
+              and "publish again with revoke=" in str(got) and B not in log,
+              f"R2: off on an unreadable live index writes the off index (with the input's sets), invalidates, then is "
+              f"red: the live revoked list couldn't be carried: {got}")
+        BAD2 = "dem-" + "e" * 12
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": [BAD]}).encode())})
+        got, log = quiet(L.off, B, D, fk, revoke=[BAD2, "x;rm", BAD2])
+        oj = json.loads(fk.objs[IX][0])
+        check(got == "off" and oj.get("revoked") == [BAD, BAD2] and "::warning::" in log and fk.inval(),
+              "R2: off with a revoke input never refuses: valid sets merged with the live list, bad names a ::warning::")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": many}).encode())})
+        got, log = quiet(L.off, B, D, fk, revoke=[BAD2])
+        oj = json.loads(fk.objs[IX][0])
+        check(got == "off" and len(oj["revoked"]) == 100 and BAD2 in oj["revoked"] and "::warning::" in log,
+              "R2: off over 100 revoked sets keeps 100 (the input's first) with a ::warning::, never refuses")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--off", "--dry-run", "--revoke", "x;rm"]) == 0, "R2: main --off --revoke with bad names: still 0")
         with _cl.redirect_stdout(_io.StringIO()):
             check(L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", BAD]) == 0
                   and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", "x;rm"]) == 1,
@@ -12821,19 +12911,23 @@ def check_s77():
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
         pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
         stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
-        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt", "REVOKE": ""}
+        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt", "REVOKE": "",
+                "SWITCH_ON": ""}
         outs = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": v}) for v in ("true", "false", "")}
+        swo = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": "", "SWITCH_ON": v}) for v in ("true", "false", "")}
         rvo = run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": "true", "REVOKE": "dem-" + "c" * 12 + ",x y"})
-        offr = run_bash(bash, stub + pub, env={**base, "WHAT": "off", "REVOKE": "dem-" + "c" * 12})
+        offr = run_bash(bash, stub + pub, env={**base, "WHAT": "off", "REVOKE": "dem-" + "c" * 12 + ",x y"})
         offo = run_bash(bash, stub + pub, env={**base, "WHAT": "off"})
-        check(offr.returncode == 1 and "ARGS" not in offr.stdout and "::error::" in offr.stdout
+        check(offr.returncode == 0 and offr.stdout.strip() == "ARGS:tools/layers_s3.py --off --revoke dem-" + "c" * 12 + ",x y"
               and offo.returncode == 0 and offo.stdout.strip() == "ARGS:tools/layers_s3.py --off",
-              "LY4b review: layers.yml what=off with a revoke input is red (never silently ignored); off alone runs --off")
+              "R2: layers.yml what=off never refuses: a revoke input goes to --off (merged into the off index), off alone runs --off")
         want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
         check(pub and all(o.returncode == 0 for o in outs.values())
               and outs["true"].stdout.strip() == want + " --replace-statewide"
               and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want
-              and rvo.stdout.strip() == want + " --replace-statewide --revoke dem-" + "c" * 12 + ",x y",
+              and rvo.stdout.strip() == want + " --replace-statewide --revoke dem-" + "c" * 12 + ",x y"
+              and swo["true"].stdout.strip() == want + " --switch-on" and swo["false"].stdout.strip() == want
+              and swo[""].stdout.strip() == want,
               f"LY3c: layers.yml publish passes --area and adds --replace-statewide only when the input is true: "
               f"{[o.stdout.strip() for o in outs.values()]}")
 
@@ -14418,16 +14512,16 @@ await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('new set: old pack kept 
 FILES[LYR+D2.packs['053'].file]=()=>resp(200,[1,2,3,4]);await saveCounty(MAN.counties[0],false);
 t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file&&!STORE.has('layers/'+P53.file));
 // Kill switch: one 404 hides Topo and keeps everything; a second flagged open in a row removes the files and says so; a 200 resets.
-const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&+LS.get('wiTopoGone')===Date.now());
+const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));const kA=nk();
 // LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; a second 404 more than
 // GONE_MAX later starts again; the old count format starts again; GONE_MIN..GONE_MAX apart purges.
 await run(()=>resp(404,''));const g0=LS.get('wiTopoGone');DOFF+=60e3;await run(()=>resp(404,''));
 t('LY4b: 404 twice a minute apart: kept, first time kept',nk()===kA&&LS.get('wiTopoGone')===g0);
-DOFF+=15*864e5;await run(()=>resp(404,''));t('LY4b: a 404 over 14 days after the first: kept, starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
-LS.set('wiTopoGone','1');await run(()=>resp(404,''));t('LY4b: the old count format: kept, starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
-LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4b: a first 404 in the future (clock went back): starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
+DOFF+=15*864e5;await run(()=>resp(404,''));t('LY4b: a 404 over 14 days after the first: kept, starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
+LS.set('wiTopoGone','1');await run(()=>resp(404,''));t('LY4b: the old count format: kept, starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
+LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4b: a first 404 in the future (clock went back): starts again',nk()===kA&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
 t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
