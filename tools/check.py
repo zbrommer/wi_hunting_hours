@@ -4456,7 +4456,7 @@ def check_mbc1_pipeline():
           "map-data.yml: the county list comes from data/map-counties.json (no hard-coded county)")
 
 
-_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index), else the defaults below
+_MBC_HOOK = {}   # S92c: check_s92c's fakes for _mbc1b_run (water_index; S92e monroe_rows), else the defaults below
 
 
 def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), key="K1", build=("053", "081"), attempt="1", one_job=False):
@@ -4474,7 +4474,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
         if county in fail:
             raise OSError("fake network failure 0811A")
         (work / "parcel.geojson").write_text("")
-        rows = list(_rows) if county == "JACKSON" else [("0811A", ["MONROE M"]), ("0811B", None)]
+        rows = list(_rows) if county == "JACKSON" else list(_MBC_HOOK.get("monroe_rows") or [("0811A", ["MONROE M"]), ("0811B", None)])
         return rows, work / "parcel.geojson", "2026-06-17"
 
     def basemap(cfg, cache, build, dest):
@@ -4704,7 +4704,7 @@ def check_mbc1b_matrix():
     _nstage = set(re.findall(r"steps\.nstage\.outputs\.(\w+)", _wf92))
     check(_emit_np == {"staged", "run", "built", "counties", "switched"} and _nstage <= {"staged", "run", "built", "counties"}
           and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed",
-                           "names_thin"}   # S92c: a county count from the raw roll only
+                           "names_thin", "names_none"}   # S92c / S92e: county counts from the raw roll only
           and not re.search(r"API_FILES|names_files|nstage\.outputs\.files", _wf92 + _np92)
           and "MARK_RE.fullmatch" in _np92,
           f"S92b: step outputs / env carry no removal-dependent count (pinned output names): {_emit_np} {_nstage} {_emit_md}")
@@ -9238,6 +9238,9 @@ def check_na4():
           and "names_thin: ${{ steps.map.outputs.names_thin }}" in mj["assemble"]   # S92c
           and "value: ${{ jobs.assemble.outputs.names_thin }}" in map_yml
           and "NTHIN: ${{ needs.map.outputs.names_thin }}" in pj["map-alert"]
+          and "names_none: ${{ steps.map.outputs.names_none }}" in mj["assemble"]   # S92e
+          and "value: ${{ jobs.assemble.outputs.names_none }}" in map_yml
+          and "NNONE: ${{ needs.map.outputs.names_none }}" in pj["map-alert"]
           and "SWITCHED: ${{ steps.sw.outputs.switched }}" in mj["names-publish"]
           and 'a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips])' in _md,
           "NA4 v3: names_missing (NAMES_COUNTIES without shards) and switched reach map-alert / the switch result")
@@ -9364,43 +9367,87 @@ def check_na4():
             r_ = sh(stub + alert, {**ab, "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NTHIN": "0", "LOG": str(log_)})
             check(r_[0] == 0 and "map data: ok" in r_[1], "NA4 fix 5: map-alert stays quiet for a good names API run")
             # S92d: names health has its own issue ("Map data: names health"), opened, edited and closed apart from
-            # "Map data build failing". Fake gh: an open issue's number per title (HOPEN health, MOPEN build).
-            stub_h = ('gh() { echo "GH $*" >> "$LOG"; if [ "$1 $2" = "issue list" ]; then '
-                      'case "$*" in *"names health"*) [ -z "$HFAIL" ] || return 1; echo "$HOPEN" ;; *) echo "$MOPEN" ;; '
-                      'esac; fi; return 0; }\n')
+            # "Map data build failing". Fake gh: an open issue's number per title (HOPEN health, MOPEN build). S92e:
+            # HFAIL fails every health lookup, HFAILW every health create / edit / close, HFLAKY only the first call of
+            # each kind (a retry then succeeds).
+            stub_h = ('gh() { echo "GH $*" >> "$LOG"; case "$*" in *"ames health"*) '
+                      'if [ -n "$HFLAKY" ] && [ ! -e "$LOG.fl.$2" ]; then : > "$LOG.fl.$2"; return 1; fi; '
+                      'if [ "$1 $2" = "issue list" ]; then [ -z "$HFAIL" ] || return 1; echo "$HOPEN"; '
+                      'else [ -z "$HFAILW" ] || return 1; fi ;; '
+                      '*) if [ "$1 $2" = "issue list" ]; then echo "$MOPEN"; fi ;; esac; return 0; }\n')
             hb_ = {**ab, "CWD": "fresh", "NSWITCH": "flip-success", "NSTAGE": "staged", "NMISS": "0", "NSERVED": "ok",
-                   "NAMESLIVE": "true"}
-            _hbad = []
-            for env_, want, nowant, okrun in (
-                    ({"NTHIN": "2"}, ["GH issue create -R o/r --title Map data: names health", "Names health: in 2 county(ies)"],
-                     ["--title Map data build failing", "GH issue close"], True),
-                    ({"NTHIN": "2", "HOPEN": "5", "MOPEN": "7"}, ["GH issue edit 5", "GH issue close 7"],
-                     ["issue create", "issue close 5"], True),   # #114: the build issue closes, health moves out
-                    ({"NTHIN": "0", "HOPEN": "5"}, ["GH issue close 5"], ["issue create", "issue edit"], True),
-                    ({"NTHIN": "", "HOPEN": "5"}, ["GH issue close 5"], ["issue create"], True),
-                    ({"NTHIN": "2", "STATUS": "restored"}, ["--title Map data build failing", "--title Map data: names health"],
-                     [], False),
-                    ({"NTHIN": "", "HOPEN": "5", "STATUS": "restored"}, ["--title Map data build failing"],
-                     ["issue close 5", "Names health"], False),   # a restored county's roll wasn't read: proves nothing
-                    ({"NTHIN": "", "HOPEN": "5", "STATUS": "", "MAPJOB": "failure"}, ["--title Map data build failing"],
-                     ["issue close 5"], False),
-                    ({"NTHIN": "", "HOPEN": "5", "NAMESLIVE": "false"}, [], ["issue close 5"], True),   # nothing checked
-                    ({"NTHIN": "2", "MOPEN": "7", "STATUS": "restored"}, ["GH issue edit 7", "--title Map data: names health"],
-                     [], False),   # an open build issue is edited without the health text
-                    ({"NTHIN": "2", "STATUS": "restored", "SIMULATED": "restored"}, ["--title Map data build failing"],
-                     ["names health"], False),   # a drill leaves the health issue alone
-                    ({"NTHIN": "2", "STATUS": "restored", "HFAIL": "1"}, ["--title Map data build failing"],
-                     ["--title Map data: names health"], False)):   # a gh failure never stops the build issue
-                log_.unlink(missing_ok=True)
-                r_ = sh(stub_h + alert, {"HOPEN": "", "MOPEN": "", **hb_, **env_, "LOG": str(log_)})
-                got = log_.read_text() if log_.exists() else ""
-                main_ = [ln for ln in got.splitlines()
-                         if "--title Map data build failing" in ln or ln.startswith("GH issue edit 7")]
-                if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
-                        or ("map data: ok" in r_[1]) != okrun or ("ok=true" in r_[2]) != okrun \
-                        or any("Names health" in ln for ln in main_):
-                    _hbad.append(f"{env_}: exit {r_[0]} ok={okrun} {r_[1][-200:]!r}")
-            check(not _hbad, f"S92d: map-alert keeps names health in its own issue: {_hbad}")
+                   "NAMESLIVE": "true", "HWAIT": "0"}
+            hstep = (run_blocks(_ma[_ma.index("- name: Names health issue"):]) or ["exit 0"])[0]
+
+            def health_bad(alert_src):
+                bad = []
+                for env_, want, nowant, okrun, hf in (
+                        ({"NTHIN": "2"}, ["GH issue create -R o/r --title Map data: names health", "Names health: in 2 county(ies)",
+                                          "--limit 200"],
+                         ["--title Map data build failing", "GH issue close"], True, False),
+                        ({"NTHIN": "2", "HOPEN": "5", "MOPEN": "7"}, ["GH issue edit 5", "GH issue close 7"],
+                         ["issue create", "issue close 5"], True, False),   # #114: the build issue closes, health moves out
+                        ({"NTHIN": "0", "HOPEN": "5"}, ["GH issue close 5"], ["issue create", "issue edit"], True, False),
+                        ({"NTHIN": "", "HOPEN": "5"}, ["GH issue close 5"], ["issue create"], True, False),
+                        ({"NTHIN": "2", "STATUS": "restored"}, ["--title Map data build failing", "--title Map data: names health"],
+                         [], False, False),
+                        ({"NTHIN": "", "HOPEN": "5", "STATUS": "restored"}, ["--title Map data build failing"],
+                         ["issue close 5", "Names health", "--limit 200"], False, False),   # a restored roll proves nothing
+                        ({"NTHIN": "", "HOPEN": "5", "STATUS": "", "MAPJOB": "failure"}, ["--title Map data build failing"],
+                         ["issue close 5"], False, False),
+                        ({"NTHIN": "", "HOPEN": "5", "NAMESLIVE": "false"}, [], ["issue close 5"], True, False),   # nothing checked
+                        ({"NTHIN": "2", "MOPEN": "7", "STATUS": "restored"}, ["GH issue edit 7", "--title Map data: names health"],
+                         [], False, False),   # an open build issue is edited without the health text
+                        ({"NTHIN": "2", "STATUS": "restored", "SIMULATED": "restored"}, ["--title Map data build failing"],
+                         ["names health"], False, False),   # a drill leaves the health issue alone
+                        ({"NTHIN": "2", "STATUS": "restored", "HFAIL": "1"}, ["--title Map data build failing"],
+                         ["--title Map data: names health"], False, True),   # a gh failure never stops the build issue
+                        # S92e: on an otherwise ok run a failed lookup isn't lost: the build issue closes, ok=true (the
+                        # e48 diff base), and hfail=1 makes the step "Names health issue" turn the job red.
+                        ({"NTHIN": "2", "MOPEN": "7", "HFAIL": "1"}, ["GH issue close 7"],
+                         ["--title Map data: names health", "issue create"], True, True),
+                        ({"NTHIN": "2", "HFAILW": "1"}, ["--title Map data: names health"], ["GH issue close"], True, True),
+                        ({"NTHIN": "2", "HOPEN": "5", "HFAILW": "1"}, ["GH issue edit 5"], [], True, True),
+                        ({"NTHIN": "", "HOPEN": "5", "HFAILW": "1"}, ["GH issue close 5"], [], True, True),
+                        ({"NTHIN": "2", "HFLAKY": "1"}, ["--title Map data: names health"], [], True, False),   # retried once
+                        ({"NTHIN": "", "STATUS": "restored", "HFAIL": "1"}, [], ["--limit 200"], False, False),   # no lookup
+                        # S92e: a names county with no names at all goes in the build issue too.
+                        ({"NTHIN": "1", "NNONE": "1"}, ["--title Map data build failing", "NO OWNER NAMES: in 1 county(ies)",
+                                                        "--title Map data: names health"], [], False, False),
+                        ({"NTHIN": "1", "NNONE": "0"}, [], ["NO OWNER NAMES"], True, False)):
+                    log_.unlink(missing_ok=True)
+                    for fl in Path(td).glob("log.fl.*"):
+                        fl.unlink()
+                    r_ = sh(stub_h + alert_src, {"HOPEN": "", "MOPEN": "", **hb_, **env_, "LOG": str(log_)})
+                    got = log_.read_text() if log_.exists() else ""
+                    main_ = [ln for ln in got.splitlines()
+                             if "--title Map data build failing" in ln or ln.startswith("GH issue edit 7")]
+                    hcalls = [ln for ln in got.splitlines() if "ames health" in ln]
+                    tries = {k: sum(ln.startswith(f"GH issue {k}") for ln in hcalls) for k in ("list", "create", "edit", "close")}
+                    if r_[0] != 0 or any(w not in got for w in want) or any(w in got for w in nowant) \
+                            or ("map data: ok" in r_[1]) != okrun or ("ok=true" in r_[2]) != okrun \
+                            or ("hfail=1" in r_[2]) != hf or any("Names health" in ln for ln in main_) \
+                            or any(ln.startswith("GH issue list") and ("--search" in ln or "--limit 200" not in ln) for ln in hcalls) \
+                            or ((env_.get("HFAIL") or env_.get("HFAILW") or env_.get("HFLAKY")) and hcalls
+                                and max(tries.values()) != 2):
+                        bad.append(f"{env_}: exit {r_[0]} ok={okrun} hfail={hf} {tries} {r_[1][-200:]!r}")
+                return bad
+            _hbad = health_bad(alert)
+            check(not _hbad, f"S92d / S92e: map-alert keeps names health in its own issue: {_hbad}")
+            r_ = sh(hstep, {})
+            _hj = _ma.split("\n  names-", 1)[0]
+            check(r_[0] == 1 and "::error::names health" in r_[1]
+                  and "if: ${{ !cancelled() && steps.alert.outputs.hfail == '1' }}" in _hj
+                  and _hj.index("- name: map data ok") < _hj.index("- name: Names health issue"),
+                  "S92e: the step Names health issue (after map data ok, !cancelled()) turns map-alert red with an ::error::")
+            for old, new, why in (('echo "hfail=1" >> "${GITHUB_OUTPUT:-/dev/null}"', ":", "no hfail output"),
+                                  ('hgh() { "$@" || { sleep "$hwait"; "$@"; }; }', 'hgh() { "$@"; }', "no retry of a write"),
+                                  ('{ sleep "$hwait"; ! hn=$(hlist); }', "true", "no retry of the lookup"),
+                                  ("--state open --limit 200 --json number,title",
+                                   "--state open --search \"\\\"$ht\\\" in:title\" --json number,title", "S98: the search index"),
+                                  ('names="$names NO OWNER NAMES:', 'nn="$names NO OWNER NAMES:', "no names left out of the build issue")):
+                _mv = health_bad(alert.replace(old, new)) if alert.count(old) == 1 else "drift"
+                check(_mv != "drift" and bool(_mv), f"S92e: the map-alert mutant ({why}) must fail the tests: {_mv}")
             # names-off-alert with a fake gh: failure / cancelled -> one issue (created, or the open one edited) saying
             # the kill switch is incomplete; success -> the open issue closed; skipped -> no gh call at all.
             nalert = (run_blocks(noa) or ["exit 1"])[0]
@@ -9484,18 +9531,52 @@ def check_s92c():
           and "county, None, False)[1]" in inspect.getsource(map_data.thin_stats),
           "S92c / S92d: build_county's thin flag comes from thin_stats: plan(..., county, None, False) on the raw roll "
           "(no removal list), placeholder IDs left out")
-    # S92d: placeholder IDs (FIPS + letters: gap, road, water; or no county code) are out of both counts. Fake roll: 5 of
-    # 10 real IDs named, plus placeholder IDs (one with owner text): not thin; with the placeholders counted it was.
-    _rows = ([(f"059{k:09d}", "FAKE OWNER" if k < 5 else None) for k in range(10)]
-             + [(f"059 {w}", None) for w in ("GAP", "ROW", "WATER", "RIVER", "ROAD", "LAKE", "HWY", "RR", "STREAM",
-                                            "POND", "CREEK", "MARSH")]
-             + [("059 TOWN ROAD", "FAKE ROAD OWNER"), ("999000000001", None), ("999000000002", None), (None, "FAKE NO ID")])
-    _ts = map_data.thin_stats(_rows, "KENOSHA")
-    _raw = map_data.plan(_rows, "KENOSHA", None, False)[1]
-    check(_ts["ids"] == 10 and _ts["named"] == 5 and not map_data.names_thin(_ts) and map_data.names_thin(_raw, 2)
-          and map_data.thin_stats([], "KENOSHA")["ids"] == 0
-          and map_data.names_thin(map_data.thin_stats([("059 GAP", "FAKE")], "KENOSHA")),
-          f"S92d: thin_stats leaves placeholder IDs out of names_thin's counts: {_ts['ids']} {_ts['named']}")
+    # S92d / S92e: IDs without a county code and water / right-of-way placeholders (thin_skip) are out of both counts;
+    # every other FIPS + letters ID (GAP, UNIDENTIFIED, COMMON, ...) stays in. Fake roll: 5 of 10 real IDs named, plus
+    # open placeholders (one with owner text) and no-code IDs: not thin; with those counted it was.
+    def ph_bad():
+        bad = []
+        rows = ([(f"059{k:09d}", "FAKE OWNER" if k < 5 else None) for k in range(10)]
+                + [(f"059 {w}", None) for w in ("ROW", "WATER", "RIVER", "ROAD", "LAKE", "HWY", "RR", "POND", "CREEK")]
+                + [("059 TOWN ROAD", "FAKE ROAD OWNER"), ("999000000001", None), ("999000000002", None), (None, "FAKE NO ID")])
+        ts, raw = map_data.thin_stats(rows, "KENOSHA"), map_data.plan(rows, "KENOSHA", None, False)[1]
+        if not (ts["ids"] == 10 and ts["named"] == 5 and not map_data.names_thin(ts) and map_data.names_thin(raw, 2)):
+            bad.append(f"open / no-code placeholders not left out: {ts['ids']} {ts['named']}")
+        if map_data.thin_stats([], "KENOSHA")["ids"] != 0 or not map_data.names_thin(map_data.thin_stats([("059 WATER", "FAKE")], "KENOSHA")):
+            bad.append("an empty roll / a roll naming only water isn't thin")
+        # S92e: real parcels turned into FIPS + letters placeholders (UNIDENTIFIED, COMMON, GAP, OVERLAP) still count:
+        # 3 of 4 real IDs named plus 6 unnamed such placeholders is 3 of 10, thin (left out, it read 75%).
+        ph = ([(f"059{k:09d}", "FAKE OWNER" if k < 3 else None) for k in range(4)]
+              + [(f"059{w}", None) for w in ("UNIDENTIFIED", " UNIDENTIFIED B", " COMMON", " COMMON AREA", " GAP", " OVERLAP")])
+        tp = map_data.thin_stats(ph, "KENOSHA")
+        if not (tp["ids"] == 10 and tp["named"] == 3 and map_data.names_thin(tp)):
+            bad.append(f"UNIDENTIFIED / COMMON placeholders left out: {tp['ids']} {tp['named']}")
+        if not map_data.thin_stats([("059 COMMON", "FAKE ASSN")], "KENOSHA")["named"] == 1:
+            bad.append("a named COMMON placeholder isn't counted as named")
+        # Kenosha-like (map-data Dec 6 2026, rounded): ~5% of real IDs named, 14 placeholders (GAP / OVERLAP / ROW /
+        # water / COMMON) unnamed: thin, and accepted at its own 0.04 floor.
+        kr = ([(f"059{k:09d}", "FAKE OWNER" if k < 51 else None) for k in range(1000)]
+              + [(f"059 {w}", None) for w in ("GAP", "GAP A", "OVERLAP", "OVERLAP A", "ROW", "ROW A", "ROAD", "WATER",
+                                             "LAKE", "RIVER", "COMMON", "COMMON A", "POND", "CREEK")])
+        tk = map_data.thin_stats(kr, "KENOSHA")
+        if not (map_data.names_thin(tk) and map_data.thin_acked(tk, 0, "059") and tk["ids"] == 1006):
+            bad.append(f"a Kenosha-like roll isn't thin and accepted at 0.04: {tk['ids']} {tk['named']}")
+        if [map_data.thin_skip(x) for x in ("999000000001", "059 LAKE", "059ROW", "059 ROW PVT", "059UNIDENTIFIED",
+                                             "059 COMMON", "059000000001", None, "")] \
+                != [True, True, True, False, False, False, False, False, False]:
+            bad.append("thin_skip: only no-code IDs and water / right-of-way placeholders")
+        return bad
+    _pb = ph_bad()
+    check(not _pb, f"S92d / S92e: thin_stats leaves out only no-code and water / right-of-way IDs: {_pb}")
+    _tsk = inspect.getsource(map_data.thin_skip)
+    _saved_tsk = map_data.thin_skip
+    exec(_tsk.replace("return no_fips(pid) or open_pid(pid)", "return placeholder_id(pid)"), vars(map_data))
+    try:
+        _mv = ph_bad()
+    finally:
+        map_data.thin_skip = _saved_tsk
+    check(_tsk.count("return no_fips(pid) or open_pid(pid)") == 1 and bool(_mv),
+          f"S92e: the mutant that leaves every placeholder ID out again (S92d) must fail the tests: {_mv}")
     # S92d: Kenosha's own floor (map-data Dec 6 2026: the county redacts most V12 owner fields). At 5% accepted (warned,
     # not counted); at 3% or with no names, counted.
     _ks = lambda named: {"named": named, "ids": 100}
@@ -9591,6 +9672,47 @@ def check_s92c():
                            "a county flagged regardless of its roll")):
         _mv = fin_mutant(old, new, thin_bad)
         check(_mv != "drift" and bool(_mv), f"S92c: the names health mutant ({why}) must fail the tests: {_mv}")
+
+
+    def none_bad():
+        """S92e: a NAMES_COUNTIES county whose raw roll names no parcel (Monroe's fake roll blanked) is counted in
+        names_none (map-alert's build issue) with an ::error:: naming its FIPS only, whatever the removal list or an
+        acknowledgement says; never while names are off or for a county outside NAMES_COUNTIES."""
+        bad = []
+        _MBC_HOOK["monroe_rows"] = [("0811A", None), ("0811B", None)]
+        try:
+            st, lg, cl = thin_run(_s([]), share=0.5)
+            err = [ln for ln in lg.splitlines() if ln.startswith("::error::names health")]
+            if "names_none=1" not in st or "names_thin=1" not in st or len(err) != 1 or "081" not in err[0] \
+                    or re.search(r"\b053\b", err[0]) or any("names health" in c for c in cl.values()):
+                bad.append(f"Monroe (081) with no names: names_none=1, one ::error:: naming 081 only: {st} {err}")
+            st2, lg2, _ = thin_run(_s([("FAKE01", "JACKSON")]), share=0.5)
+            if [x for x in st2 if x.startswith("names_none=")] != [x for x in st if x.startswith("names_none=")] \
+                    or [ln for ln in lg2.splitlines() if ln.startswith("::error::names health")] != err:
+                bad.append("names_none changes with the removal list")
+            map_data.NAMES_THIN_ACK = {"081": 0.0}
+            try:
+                st3, _, _ = thin_run(_s([]), share=0.5)
+            finally:
+                map_data.NAMES_THIN_ACK = {}
+            if "names_none=1" not in st3:
+                bad.append("an acknowledgement hides a county with no names")
+            for kw in ({"live": False}, {"names": ("053",)}):
+                st4, lg4, _ = thin_run(_s([]), share=0.5, **kw)
+                if any(x.startswith("names_none=") for x in st4) or "::error::names health" in lg4:
+                    bad.append(f"names_none counted with {kw}")
+        finally:
+            _MBC_HOOK.pop("monroe_rows", None)
+        st5, lg5, _ = thin_run(_s([]))
+        if any(x.startswith("names_none=") for x in st5) or "::error::names health" in lg5:
+            bad.append("names_none counted for a roll that names parcels (thin only)")
+        return bad
+    _nb = none_bad()
+    check(not _nb, f"S92e: names_none (a names county with no names at all) from the raw roll only: {_nb}")
+    for old, new, why in (('        emit_var("names_none", len(nn))', "        pass", "no names_none output"),
+                          ('and names_live and r["cfg"]["fips"] in names_fips)', ")", "every built county counted")):
+        _mv = fin_mutant(old, new, none_bad)
+        check(_mv != "drift" and bool(_mv), f"S92e: the names_none mutant ({why}) must fail the tests: {_mv}")
 
     # --- Warnings outside the removal-list gate: plain strings always, gated() lines and totals only without a problem. ---
     nums = map_data.own_nums({"pub": 0, "pubmulti": 0, "exempt": 0, "phid": 0}, 3, {})
@@ -9835,7 +9957,7 @@ def check_s92c():
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix"}
+               "matrix", "hfail"}   # S92e hfail: 1 when a names health gh call failed twice (no count)
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""

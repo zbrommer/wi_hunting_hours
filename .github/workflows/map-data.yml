@@ -118,6 +118,9 @@ on:
       names_thin:
         description: S92c names health - how many NAMES_COUNTIES counties' raw V12 roll names no parcel or under half of its parcel IDs ("" or 0 = none; raw roll only, never the removal list).
         value: ${{ jobs.assemble.outputs.names_thin }}
+      names_none:
+        description: S92e names health - how many NAMES_COUNTIES counties' raw V12 roll names no parcel at all ("" or 0 = none; raw roll only, never the removal list). map-alert puts it in the build issue.
+        value: ${{ jobs.assemble.outputs.names_none }}
       names_switch:
         description: Names API switch (NA4) - misconfigured, skipped, flip-cleanup, or off/flip/nothing-<step outcome>.
         value: ${{ jobs.names-publish.outputs.result }}
@@ -382,6 +385,7 @@ jobs:
       names_result: ${{ steps.nresult.outputs.names_stage }}
       names_missing: ${{ steps.map.outputs.names_missing }}
       names_thin: ${{ steps.map.outputs.names_thin }}
+      names_none: ${{ steps.map.outputs.names_none }}
       names_failclosed: ${{ steps.map.outputs.names_failclosed }}
       names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}
       names_list_stale: ${{ steps.pointer.outputs.list_stale || steps.s3.outputs.list_stale }}
