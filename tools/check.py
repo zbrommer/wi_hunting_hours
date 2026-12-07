@@ -1103,8 +1103,10 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 
 # The map never blocks the hours deploy (source failure -> last good map data from the live site; removal-list failure
 # -> names layer withheld only). Fake files and a fake fetch only; no network.
-# Only the alert jobs (map-alert, names-off-alert, names-served-alert) may write issues (NA4 v3, NS1); each writes its one
-# deduped issue inside its own concurrency group (never cancel-in-progress), so two overlapping runs can't create it twice.
+# Only the alert jobs (map-alert, names-off-alert, names-served-alert) may write issues (NA4 v3, NS1); map-alert and
+# names-off-alert write their one deduped issue inside their own concurrency group (never cancel-in-progress), so two
+# overlapping runs can't create it twice; names-served-alert has no group (NS1 review: a pending job in a group is
+# replaced by a newer one, which could drop a withdraw alert; a rare duplicate issue is the lesser harm).
 _issue_jobs = sorted(k for w in (pj, mj) for k, j in w.items() if re.search(r"issues:\s*write", j))
 _alert_jobs = [pj.get(k, "") for k in ("map-alert", "names-off-alert", "names-served-alert")]
 check(_issue_jobs == ["map-alert", "names-off-alert", "names-served-alert"] and "issues:" not in map_yml
@@ -1112,10 +1114,10 @@ check(_issue_jobs == ["map-alert", "names-off-alert", "names-served-alert"] and 
               for j in _alert_jobs)
       and "concurrency:\n      group: issue-map-data\n      cancel-in-progress: false" in pj["map-alert"]
       and "concurrency:\n      group: issue-names-kill-switch\n      cancel-in-progress: false" in pj.get("names-off-alert", "")
-      and "concurrency:\n      group: issue-names-withdrawn\n      cancel-in-progress: false" in pj.get("names-served-alert", "")
+      and "concurrency:" not in pj.get("names-served-alert", "x concurrency:")   # NS1: a pending one could be replaced
       and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j and "id-token" not in j for j in _alert_jobs),
       f"pages.yml: only map-alert, names-off-alert and names-served-alert have issues: write (and nothing else to write), "
-      f"each in its own issue concurrency group (no duplicate issues): {_issue_jobs}")
+      f"map-alert / names-off-alert each in its own issue group, names-served-alert in none: {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"]
       and re.search(r"^    needs: \[map, names-served\]$", pj["map-alert"], re.M)
@@ -10314,19 +10316,34 @@ def check_ns1_served_cancel():
             r = run_bash(bash, script, {**os.environ, "GITHUB_OUTPUT": str(out), "LOG": str(log_), **env})
             return (r.returncode, r.stdout + r.stderr, out.read_text() if out.exists() else "",
                     log_.read_text() if log_.exists() else "")
-        base = {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GH_TOKEN": "x", "MAPJOB": "cancelled", "STAGE_RESULT": "",
-                "FAILCLOSED": "", "MARKED": "", "LIST_STALE": "", "SWITCH": "", "JOBS": "", "GHFAIL": ""}
-        stub = ('gh() { echo "GH $*" >> "$LOG"; [ -z "$GHFAIL" ] || return 1; printf "%b" "$JOBS"; return 0; }\n')
-        ns, asm_ = "names-served|4|GitHub Actions 2\\n", "map / assemble"
+        base = {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "9", "GITHUB_RUN_NUMBER": "238", "GH_TOKEN": "x",
+                "MAPJOB": "cancelled", "STAGE_RESULT": "", "FAILCLOSED": "", "MARKED": "", "LIST_STALE": "", "SWITCH": "",
+                "JOBS": "", "GHFAIL": "", "RUNS": "50 239\\n", "RUNSFAIL": "", "NEWJOBS": "map / counties\\n"}
+        # Fake gh by URL: this run's job list (JOBS), the Map data runs (RUNS: "id run_number" of unfinished runs), and a
+        # newer run's unfinished map jobs (NEWJOBS). The jq filters themselves are tested below with real jq.
+        stub = ('gh() { echo "GH $*" >> "$LOG"; case "$*" in '
+                '*"/runs/9/jobs?filter=all"*) [ -z "$GHFAIL" ] || return 1; printf "%b" "$JOBS" ;; '
+                '*"/workflows/pages.yml/runs"*) [ -z "$RUNSFAIL" ] || return 1; printf "%b" "$RUNS" ;; '
+                '*"/jobs?per_page=100"*) printf "%b" "$NEWJOBS" ;; '
+                '*) return 1 ;; esac; return 0; }\n')
+        ns, asm_ = "names-served|4|7|GitHub Actions 2\\n", "map / assemble"
         cases = (  # env, touched word, gh called?
             ({"JOBS": ns}, "no", True),                                              # run 47779692233: no assemble at all
-            ({"JOBS": ns + f"{asm_}|0|\\nmap / names-publish|0|\\n"}, "no", True),   # skipped / cancelled while queued
-            ({"JOBS": ns + f"{asm_}|5|\\n"}, "yes", True),                           # assemble ran steps
-            ({"JOBS": ns + f"{asm_}|0|GitHub Actions 7\\n"}, "yes", True),           # assemble got a runner
-            ({"JOBS": ns + f"{asm_}|null|\\n"}, "yes", True),                        # unknown steps
-            ({"JOBS": ns + "map / names-publish|3|\\n"}, "yes", True),              # the flip job ran
-            ({"JOBS": f"{asm_}|0|\\n"}, "yes", True),                                # not a real list (no names-served)
+            ({"JOBS": ns + f"{asm_}|0|0|\\nmap / names-publish|0||\\n"}, "no", True),  # skipped / cancelled while queued
+            ({"JOBS": ns + f"{asm_}|5|0|\\n"}, "yes", True),                         # assemble ran steps
+            ({"JOBS": ns + f"{asm_}|0|0|GitHub Actions 7\\n"}, "yes", True),         # assemble got a runner (name)
+            ({"JOBS": ns + f"{asm_}|0|12|\\n"}, "yes", True),                        # assemble got a runner (id)
+            ({"JOBS": ns + f"{asm_}|null|0|\\n"}, "yes", True),                      # unknown steps
+            ({"JOBS": ns + "map / names-publish|3|0|\\n"}, "yes", True),            # the flip job ran
+            ({"JOBS": f"{asm_}|0|0|\\n"}, "yes", True),                              # not a real list (no names-served)
             ({"JOBS": "", "GHFAIL": "1"}, "unknown", True),                          # job list unreadable
+            ({"JOBS": ns, "RUNS": ""}, "yes", True),                                 # cancelled, nothing newer waiting
+            ({"JOBS": ns, "RUNS": "50 237\\n"}, "yes", True),                        # only an older run unfinished
+            ({"JOBS": ns, "RUNS": "50 238\\n"}, "yes", True),                        # this run itself
+            ({"JOBS": ns, "NEWJOBS": ""}, "yes", True),                              # the newer run's map job is done
+            ({"JOBS": ns, "RUNSFAIL": "1"}, "yes", True),                            # runs unreadable
+            ({"JOBS": ns, "RUNS": "x 239\\n50 2x9\\n"}, "yes", True),                # junk
+            ({"JOBS": ns, "RUNS": "40 237\\n50 240\\n"}, "no", True),                # a newer one further down
             ({"JOBS": ns, "MAPJOB": "failure"}, "yes", False),                       # only a cancelled map job can skip
             ({"JOBS": ns, "MAPJOB": "success"}, "yes", False),
             ({"JOBS": ns, "MARKED": "none"}, "yes", False),                          # outputs = the map job got far
@@ -10340,42 +10357,63 @@ def check_ns1_served_cancel():
                 calls = [ln for ln in r_[3].splitlines() if ln.startswith("GH ")]
                 good = (r_[0] == 0 and f"touched={word}" in r_[2].split() and r_[2].count("touched=") == 1
                         and (("served=untouched" in r_[2]) == (word == "no")) and bool(calls) == called
-                        and all("actions/runs/9/jobs?filter=all&per_page=100" in c and "--paginate" in c for c in calls))
+                        and (not calls or ("actions/runs/9/jobs?filter=all&per_page=100" in calls[0]
+                                           and "--paginate" in calls[0])))
                 if not good:
                     bad.append(f"{env_} -> {r_[2].split()} calls={len(calls)} exit {r_[0]}")
             return bad
         _tb = touched_bad(tscript)
         check(not _tb, f"NS1: names-served's touched step says no only for a cancelled map job that never reached "
-                       f"assemble / names-publish (else yes, or unknown when the job list can't be read): {_tb}")
+                       f"assemble / names-publish and was replaced by a newer run's waiting map job (else yes, or "
+                       f"unknown when the job list can't be read): {_tb}")
         for old, new, why in (('[ "$MAPJOB" != "cancelled" ] || ', "", "any map result can skip"),
                               ('[ -n "$STAGE_RESULT$FAILCLOSED$MARKED$LIST_STALE$SWITCH" ]', "false", "outputs ignored"),
-                              ('if [ -n "$self" ] && [ -z "$ran" ]', 'if [ -z "$ran" ]', "the list needn't show this job"),
+                              ('if [ -z "$self" ] || [ -n "$ran" ]', 'if [ -n "$ran" ]', "the list needn't show this job"),
                               ('[ "$steps" != "0" ] || ', "", "steps ignored"),
-                              (' || [ -n "$runner" ]', "", "runner ignored"),
+                              ('{ [ "$rid" != "0" ] && [ -n "$rid" ]; } || ', "", "runner id ignored"),
+                              (' || [ -n "$runner" ]', "", "runner name ignored"),
                               ('echo "touched=unknown"', 'echo "touched=no"', "unreadable list counts as untouched"),
-                              ("filter=all&", "", "latest attempt only")):
+                              ("filter=all&", "", "latest attempt only"),
+                              ('[ "$num" -gt "$GITHUB_RUN_NUMBER" ] || continue', ":", "any unfinished run counts as newer"),
+                              ('&& [ -n "$w" ]', "", "a newer run without a waiting map job counts"),
+                              ('if [ -n "$newer" ]; then', "if true; then", "no newer run needed")):
             _mv = touched_bad(tscript.replace(old, new, 1)) if tscript.count(old) == 1 else "drift"
             check(_mv != "drift" and bool(_mv), f"NS1: the touched-step mutant ({why}) must fail the tests: {_mv}")
 
-        # The jq filter itself, on Actions API shaped JSON (jq is on the GitHub runners; required there).
+        # The jq filters themselves, on Actions API shaped JSON (jq is on the GitHub runners; required there).
         jq = shutil.which("jq")
-        check(jq or not os.environ.get("CI"), "NS1: jq is needed in CI to test the touched step's job-list filter")
+        check(jq or not os.environ.get("CI"), "NS1: jq is needed in CI to test the touched step's job-list filters")
         if jq:
-            fx = Path(td) / "jobs.json"
-            stub_jq = ('gh() { q=""; while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; '
-                       'jq -r "$q" "$FX"; }\n')
-            me = {"name": "names-served", "steps": [{"name": "Set up job"}], "runner_name": "GitHub Actions 2"}
-            for jobs, word in (([me, {"name": "map / counties", "steps": [], "runner_name": None}], "no"),
-                               ([me, {"name": "map / assemble", "steps": [], "runner_name": None}], "no"),
-                               ([me, {"name": "map / assemble", "steps": [], "runner_name": ""}], "no"),
-                               ([me, {"name": "map / assemble", "steps": [{"name": "Set up job"}], "runner_name": None}], "yes"),
-                               ([me, {"name": "map / assemble", "steps": None, "runner_name": None}], "yes"),
-                               ([me, {"name": "map / assemble", "steps": [], "runner_name": "GitHub Actions 5"}], "yes"),
-                               ([me, {"name": "map / names-publish", "steps": [{"name": "x"}], "runner_name": "r"}], "yes"),
-                               ([{"name": "map / assemble", "steps": [], "runner_name": None}], "yes")):
+            fx, fxr, fxn = (Path(td) / f for f in ("jobs.json", "runs.json", "newjobs.json"))
+            stub_jq = ('gh() { q=""; u=""; for a in "$@"; do case "$a" in repos/*) u="$a" ;; esac; done; '
+                       'while [ $# -gt 0 ]; do [ "$1" != "--jq" ] || q="$2"; shift; done; '
+                       'case "$u" in *"/runs/9/jobs?filter=all"*) f="$FX" ;; *"/workflows/pages.yml/runs"*) f="$FXR" ;; '
+                       '*) f="$FXN" ;; esac; jq -r "$q" "$f"; }\n')
+            me = {"name": "names-served", "steps": [{"name": "Set up job"}], "runner_id": 7, "runner_name": "GitHub Actions 2"}
+            q0 = {"name": "map / assemble", "steps": [], "runner_id": 0, "runner_name": ""}   # run 47779692233's shape
+            runs_ok = [{"id": 50, "run_number": 239, "status": "queued"}, {"id": 30, "run_number": 240, "status": "completed"}]
+            new_ok = [{"name": "changes", "status": "completed"}, {"name": "map / counties", "status": "pending"}]
+            for jobs, runs, newj, word in (
+                    ([me, {"name": "map / counties", "steps": [], "runner_id": 0, "runner_name": ""}], runs_ok, new_ok, "no"),
+                    ([me, q0], runs_ok, new_ok, "no"),
+                    ([me, {**q0, "runner_id": None, "runner_name": None}], runs_ok, new_ok, "no"),
+                    ([me, {**q0, "steps": [{"name": "Set up job"}]}], runs_ok, new_ok, "yes"),
+                    ([me, {**q0, "steps": None}], runs_ok, new_ok, "yes"),
+                    ([me, {**q0, "runner_name": "GitHub Actions 5"}], runs_ok, new_ok, "yes"),
+                    ([me, {**q0, "runner_id": 12}], runs_ok, new_ok, "yes"),
+                    ([me, {"name": "map / names-publish", "steps": [{"name": "x"}], "runner_id": 3, "runner_name": "r"}],
+                     runs_ok, new_ok, "yes"),
+                    ([q0], runs_ok, new_ok, "yes"),
+                    ([me, q0], [{"id": 50, "run_number": 239, "status": "completed"}], new_ok, "yes"),
+                    ([me, q0], [{"id": 50, "run_number": 237, "status": "in_progress"}], new_ok, "yes"),
+                    ([me, q0], runs_ok, [{"name": "map / counties", "status": "completed"},
+                                         {"name": "changes", "status": "in_progress"}], "yes")):
                 fx.write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
-                r_ = sh(stub_jq + tscript, {**base, "FX": str(fx)})
-                check(f"touched={word}" in r_[2].split(), f"NS1: the job-list filter on {jobs} -> touched={word}: {r_[2]} {r_[1][-200:]}")
+                fxr.write_text(json.dumps({"total_count": len(runs), "workflow_runs": runs}), encoding="utf-8")
+                fxn.write_text(json.dumps({"total_count": len(newj), "jobs": newj}), encoding="utf-8")
+                r_ = sh(stub_jq + tscript, {**base, "FX": str(fx), "FXR": str(fxr), "FXN": str(fxn)})
+                check(f"touched={word}" in r_[2].split(),
+                      f"NS1: the job-list filters on {jobs} / {runs} / {newj} -> touched={word}: {r_[2]} {r_[1][-200:]}")
 
         # names-served-alert: runs whatever names-served or the run ended with (not when names-served was skipped).
         _ah = nsa.split("steps:", 1)[0]
@@ -10998,8 +11036,9 @@ def check_s92c():
     _S94_MD3 = {"named_left", "ids_gate", "marked", "list_stale", "api_on", "api_off", "api_failclosed", "api_off_control",
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle"}
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix", "hfail", "hcall", "bfail"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
-    # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice
+               "matrix", "hfail", "hcall", "bfail", "touched"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
+    # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
+    # NS1 touched: yes / no / unknown (names-served: did this run's map job publish anything; job states only)
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""
