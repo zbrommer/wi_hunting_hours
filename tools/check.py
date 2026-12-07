@@ -12179,6 +12179,9 @@ def check_s77():
           and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
           and "replace_statewide" not in b,
           "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
+    check(re.search(r'^      revoke:\n        description: [^\n]+\n        type: string\n        default: ""\n', ly, re.M)
+          and "REVOKE: ${{ inputs.revoke }}" in p and "revoke" not in b,
+          "LY4b: layers.yml input revoke is a string, default empty, read only by publish (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
@@ -12589,8 +12592,8 @@ def check_s77():
               and L.PREFIX + name in fo.objs and fo.puts() == ["index.json"]
               and not any(c[2] == "delete-object" for c in fo.calls)
               and fo.inval() == [["/map/layers/index.json"]] and B not in log and D not in log,
-              "LY3d: off replaces only index.json with the off index (no-cache; archives stay for a rollback), without "
-              "reading the live index (works on a broken one), and invalidates it")
+              "LY3d: off replaces only index.json with the off index (no-cache; archives stay for a rollback), even when "
+              "the live index can't be read (works on a broken one), and invalidates it")
         fo2 = Fake()
         check(quiet(L.off, B, D, fo2, dry=True)[0] == "dry-run" and fo2.calls == [], "S77: off --dry-run makes no AWS call")
         check(quiet(L.off, B, D, Fake(deny=("put-object",)))[0].__class__ is L.AwsFail,
@@ -12732,6 +12735,62 @@ def check_s77():
         check(isinstance(got, L.AwsFail) and got.code == "SlowDown" and "not in the index" in str(got)
               and IX not in fl.objs,
               f"LY3d: a failed second read keeps its AwsFail class / code and counts the unindexed archives: {got!r}")
+        # LY4b: revoked sets (pages drop their saved packs on a fresh read)
+        BAD = "dem-" + "c" * 12
+        fr = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test}).encode())})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fr, revoke=[BAD])
+        ix_ = json.loads(fr.objs[IX][0])
+        check(got == "published" and ix_.get("revoked") == [BAD] and "1 revoked set(s)" in log,
+              f"LY4b: --revoke adds the set to the index's revoked list: {got}")
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fr)
+        check(got == "published" and json.loads(fr.objs[IX][0]).get("revoked") == [BAD],
+              "LY4b: a later publish keeps the revoked list")
+        for name_, rk, kw in (("a malformed set name", ["dem-xyz"], {}), ("the set being published", [e_test["set"]], {}),
+                              ("the set being published, override", [e_test["set"]], {"override": True})):
+            fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test}).encode())})
+            got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, revoke=rk, **kw)
+            check(isinstance(got, L.Fail) and fk.puts() == [], f"LY4b: revoke refuses {name_} before any upload: {got}")
+        live_rv = json.dumps({"v": 1, "revoked": [e_test["set"]]}).encode()
+        fk = Fake({IX: obj(live_rv)})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk)
+        check(isinstance(got, L.Fail) and fk.puts() == [] and "revoked" in str(got),
+              f"LY4b: publishing a revoked set stops before any upload: {got}")
+        fk = Fake({IX: obj(live_rv)})
+        got, log = quiet(L.publish, td / "rtest", "dem", B, D, fk, override=True)
+        check(got == "published" and "revoked" not in json.loads(fk.objs[IX][0]) and "::warning::" in log,
+              "LY4b: with the override a revoked set publishes again and leaves the list (with a warning)")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "naip": nl["entry"]}).encode()), **nl_files})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, revoke=[nl["entry"]["set"]])
+        check(isinstance(got, L.Fail) and fk.puts() == [], "LY4b: revoking the other kind's live set stops")
+        for rv_, ok in (([BAD], True), ([], False), ([BAD, BAD], False), (["dem-" + "d" * 12, BAD], False), (["x"], False),
+                        ("dem", False), ([e_test["set"]], None)):
+            ixx = {"v": 1, "revoked": rv_}
+            if ok is None:
+                ixx["dem"], ok = e_test, False
+            try:
+                L.check_index(ixx)
+                got_ok = True
+            except L.Fail:
+                got_ok = False
+            check(got_ok == ok, f"LY4b: index revoked list validated: {rv_!r}")
+        many = sorted("dem-" + format(i, "012x") for i in range(100))
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": many}).encode())})
+        got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fk, revoke=[BAD])
+        check(isinstance(got, L.Fail) and fk.puts() == [] and "max 100" in str(got),
+              f"LY4b review: a revoked list over 100 stops before any upload: {got}")
+        fk = Fake({IX: obj(json.dumps({"v": 1, "dem": e_test, "revoked": [BAD]}).encode())})
+        got, log = quiet(L.off, B, D, fk)
+        oj = json.loads(fk.objs[IX][0])
+        check(got == "off" and oj.get("revoked") == [BAD] and oj.get("off") == ["dem", "naip"] and "dem" not in oj,
+              "LY4b review: off carries the live revoked list (a later publish keeps it)")
+        fk = Fake({IX: obj(b"<html>")})
+        got, log = quiet(L.off, B, D, fk)
+        check(got == "off" and "revoked" not in json.loads(fk.objs[IX][0]) and "::warning::" in log and B not in log,
+              "LY4b review: off on an unreadable live index still goes off, with a ::warning:: that the list is lost")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", BAD]) == 0
+                  and L.main(["--publish", "--kind", "dem", "--dir", str(td / "rtest"), "--dry-run", "--revoke", "x;rm"]) == 1,
+                  "LY4b: layers_s3 main: --revoke parses set names and refuses anything else")
         fm = Fake()
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fm, area="all")
         check(isinstance(got, L.Fail) and fm.calls == [] and "area all" in str(got),
@@ -12762,12 +12821,19 @@ def check_s77():
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
         pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
         stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
-        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt"}
+        base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt", "REVOKE": ""}
         outs = {v: run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": v}) for v in ("true", "false", "")}
+        rvo = run_bash(bash, stub + pub, env={**base, "REPLACE_STATEWIDE": "true", "REVOKE": "dem-" + "c" * 12 + ",x y"})
+        offr = run_bash(bash, stub + pub, env={**base, "WHAT": "off", "REVOKE": "dem-" + "c" * 12})
+        offo = run_bash(bash, stub + pub, env={**base, "WHAT": "off"})
+        check(offr.returncode == 1 and "ARGS" not in offr.stdout and "::error::" in offr.stdout
+              and offo.returncode == 0 and offo.stdout.strip() == "ARGS:tools/layers_s3.py --off",
+              "LY4b review: layers.yml what=off with a revoke input is red (never silently ignored); off alone runs --off")
         want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
         check(pub and all(o.returncode == 0 for o in outs.values())
               and outs["true"].stdout.strip() == want + " --replace-statewide"
-              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want,
+              and outs["false"].stdout.strip() == want and outs[""].stdout.strip() == want
+              and rvo.stdout.strip() == want + " --replace-statewide --revoke dem-" + "c" * 12 + ",x y",
               f"LY3c: layers.yml publish passes --area and adds --replace-statewide only when the input is true: "
               f"{[o.stdout.strip() for o in outs.values()]}")
 
@@ -14121,10 +14187,17 @@ def check_ly4():
           "files that open saved counties offline); change this pin on purpose with the next vendor bump")
     check('<div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden>' in body
           and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
+          and '<p class="fine" id="stylestest" hidden>Topo test on · <a href="?styles=0">turn off</a></p>' in body
+          and body.index('id="stylenote"') < body.index('id="stylestest"') < body.index('id="layers"')
           and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
           and body.index('id="laysheet"') < body.index('id="stylepick"') < body.index('id="layers"') < body.index('id="menusheet"'),
-          "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note and the USGS credit, is hidden in the markup")
-    check("if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0')localStorage.removeItem('wiStyles');" in blk
+          "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note, the LY4b test line and the USGS "
+          "credit, is hidden in the markup")
+    # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
+    check(blk.count("say(") == 4 and "if(t&&k==='fail'&&!$('mstat').textContent.startsWith('Downloading ')){say(t);DEMSAID=t}" in blk
+          and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}" in blk,
+          "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty)")
+    check("if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
           and "function demShow(){if(DEMMSG){say(DEMMSG);DEMMSG=''}if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
@@ -14164,7 +14237,7 @@ def check_ly4():
     pick = "\n".join(re.search(p, mp_src).group(0) for p in (r"const hex=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const MB=[^\n]*"))
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
     pre = (r"""globalThis.window=globalThis;const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=()=>new Promise(f=>setTimeout(f,0));
-const SS=new Map(),LS=new Map();
+const SS=new Map(),LS=new Map();const _dn=Date.now;let DOFF=0;Date.now=()=>_dn()+DOFF;
 globalThis.localStorage={getItem:k=>LS.has(k)?LS.get(k):null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
 Object.defineProperty(globalThis,'navigator',{value:{onLine:true,storage:{estimate:async()=>({quota:1e12,usage:0}),persist:async()=>true}},configurable:true,writable:true});
 LS.set('wiMapStyle','topo');
@@ -14176,7 +14249,7 @@ const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.ge
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});const retile=()=>{};
-const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
+const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylestest','demcr'])EL[id]={id,hidden:true,textContent:'',_h:{},addEventListener(k,f){this._h[k]=f}};
 const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
 EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
@@ -14201,7 +14274,8 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
     save_js = ("let SVD=new Set(['053']),FC=null;const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{};\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
                "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
-    cases = {"off": "const location={search:''};", "off0": "const location={search:'?styles=0'};LS.set('wiStyles','1');",
+    cases = {"off": "const location={search:''};LS.set('wiTopoGone','123');",
+             "off0": "const location={search:'?styles=0'};LS.set('wiStyles','1');LS.set('wiTopoGone','123');",
              "on": "const location={search:'?styles=1'};"}
     off_js = r"""
 (async()=>{STORE.set('b1',{file:'b1'});STORE.set('zz.pmtiles',{file:'zz.pmtiles'});STORE.set('manifest.json',{});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));STORE.set('layers/index.json',rec('index.json',''));
@@ -14212,7 +14286,9 @@ t('flag off: STYLES',STYLES===false&&!LS.has('wiStyles'));
 t('flag off: no request at all',FETCH.length===0&&PMT.length===0);
 t('flag off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
 t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
-t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
+t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylestest.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
+t(off0?'?styles=0: the 404 timer cleared':'flag off: the 404 timer untouched',off0?!LS.has('wiTopoGone'):LS.get('wiTopoGone')==='123');
+t('flag off: no idle hook',!('idle' in ONS)&&!('movestart' in ONS));
 if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
 else t('?styles=0: every saved Topo file removed, said after the status line start writes',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')
   &&MSTAT.textContent==='Topo is off: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
@@ -14229,7 +14305,9 @@ t('good index',!!DEM&&DEMFRESH&&Object.keys(DEM.packs).sort().join()==='053,081'
 t('packs: current, older set kept and drawn, orphan swept',DEMP.get('053').file===P53.file&&DEMP.get('081').file===OLD81&&!STORE.has('layers/'+ORPH)
   &&STORE.has('layers/'+OLD81)&&STORE.has('b1')&&STORE.has('layers/index.json'));
 t('save: nothing for 053, an update for 081',demNeed({fips:'053'})===null&&demNeed({fips:'081'}).file===P81.file&&demHave({fips:'053'})===4);
-demShow();t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function');
+demShow();t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
+t('LY4b: test line shown with the flag',!EL.stylestest.hidden);
+t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
 const S=demSrc().dem;
 t('dem source',S&&S.type==='raster-dem'&&S.tiles[0]==='wi://dem/{z}/{x}/{y}?g=0'&&S.tileSize===512&&S.encoding==='terrarium'&&S.minzoom===5&&S.maxzoom===12&&S.bounds===BOUNDS);
 RANGE=false;t('no range reads: from z8 (saved packs only)',demSrc().dem.minzoom===8);RANGE=true;
@@ -14239,33 +14317,55 @@ t('hillshade layer',L.type==='hillshade'&&L.source==='dem'&&L.paint['hillshade-s
 const [px,py]=xy(10,44.3,-90.8);PACK=()=>({data:new Uint8Array([7,7]).buffer});RDATA=async()=>({data:new Uint8Array([5]).buffer});
 let d=await demFetch({url:`wi://dem/10/${px}/${py}?g=0`});t('pack tile',d.data.length===2&&PMT.filter(x=>typeof x==='string').length===0);
 d=await demFetch({url:`wi://dem/6/16/22?g=0`});t('range tile below z8',d.data.length===1&&PMT.filter(x=>typeof x==='string').join()==='https://wishootinghours.com/map/layers/'+SET+'/dem-'+'a'.repeat(12)+'.pmtiles');
-RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).catch(e=>e);t('absent tile: not counted',e0.k==='absent'&&ABAD===0&&AGOOD===2&&EL.stylenote.hidden);
+RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).catch(e=>e);t('absent tile: not counted',e0.k==='absent'&&ABAD===0&&AGOOD===2&&!DEMNOTE);
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
 // later is a note, not a fallback.
 ONS.movestart();RDATA=async(z,x,y)=>{if(y===1)return {data:new Uint8Array([1]).buffer};throw new Error('500')};
 await demFetch({url:'wi://dem/6/16/1?g=0'});await demFetch({url:'wi://dem/6/16/2?g=0'}).catch(e=>e);
-t('partial view: note by cause',topoOn()&&EL.stylenote.textContent==='Topo isn’t available for part of this view: the Topo files couldn’t be read right now; try again later.'&&!EL.stylenote.hidden&&MSTAT.textContent===EL.stylenote.textContent);
-ONS.movestart();RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:'wi://dem/6/16/3?g=0'});t('clean view clears it',EL.stylenote.hidden&&MSTAT.textContent==='');
+t('partial view: note by cause, in #stylenote only',topoOn()&&DEMNOTE==='Topo isn’t available for part of this view: the Topo files couldn’t be read right now; try again later.'&&EL.stylenote.textContent===DEMNOTE&&!EL.stylenote.hidden&&MSTAT.textContent==='');
+// LY4b: a view whose tiles MapLibre already has (no DEM request) clears the old view's note on idle; one with a request
+// out keeps it until its answer.
+ONS.movestart();ONS.idle();t('LY4b: idle, no DEM request in this view: stale view note cleared',!DEMNOTE&&EL.stylenote.textContent.startsWith('Topo for Monroe'));
+ONS.movestart();RDATA=async(z,x,y)=>{if(y===1)return {data:new Uint8Array([1]).buffer};throw new Error('500')};
+await demFetch({url:'wi://dem/6/16/1?g=0'});await demFetch({url:'wi://dem/6/16/2?g=0'}).catch(e=>e);ONS.idle();
+t('LY4b: idle after a view with requests keeps its note',DEMNOTE.startsWith('Topo isn’t available for part'));
+say('Downloading the Jackson County map (12.0 MB): 40%');ONS.movestart();await demFetch({url:'wi://dem/6/16/1?g=0'});await demFetch({url:'wi://dem/6/16/2?g=0'}).catch(e=>e);
+t('LY4b: a view note never overwrites Save progress',MSTAT.textContent==='Downloading the Jackson County map (12.0 MB): 40%');say('');
+ONS.movestart();RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:'wi://dem/6/16/3?g=0'});t('clean view clears it',!DEMNOTE&&MSTAT.textContent==='');
 ONS.movestart();RDATA=async()=>{throw new Error('500')};navigator.onLine=false;await demFetch({url:'wi://dem/6/16/4?g=0'}).catch(e=>e);navigator.onLine=true;
-t('whole view later: note, no fallback',topoOn()&&SETS===1&&EL.stylenote.textContent==='Topo isn’t available for this view: you’re offline and Topo for this area isn’t saved on this device.');
+t('whole view later: note, no fallback',topoOn()&&SETS===1&&DEMNOTE==='Topo isn’t available for this view: you’re offline and Topo for this area isn’t saved on this device.'&&MSTAT.textContent==='');
 // A tile asked before the view changed doesn't count for the new view.
 ONS.movestart();let rel;RDATA=()=>new Promise((f,no)=>{rel=no});const late=demFetch({url:'wi://dem/6/16/5?g=0'}).catch(e=>e);ONS.movestart();rel(new Error('500'));await late;
 t('old view answer: not this view',VBAD===0&&VPEND===0);
 // Fallback: a new attempt where every tile fails: back to Map once, with the cause.
-pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&EL.stylenote.hidden);
+pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&!DEMNOTE);
 pickS('topo');t('pick topo: new attempt',topoOn()&&DEMGEN===1&&SETS===3);pickS('topo');t('same pick: no restyle',SETS===3);
 RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
 t('all failed: back to Map once, cause named',!topoOn()&&TOPO==='map'&&SETS===4&&!EL.stylenote.hidden
-  &&EL.stylenote.textContent==='Topo couldn’t load: this connection can’t stream Topo; save the county offline to keep it. Showing Map.'&&SAY[SAY.length-1]===EL.stylenote.textContent&&BTN.map._a['aria-pressed']==='true');
+  &&DEMNOTE==='Topo couldn’t load: this connection can’t stream Topo; save the county offline to keep it. Showing Map.'&&EL.stylenote.textContent.startsWith(DEMNOTE)&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');
 await demFetch({url:'wi://dem/6/16/30?g=1'}).catch(e=>e);t('a late failure of that attempt: no second restyle',SETS===4&&LS.get('wiMapStyle')==='topo');
 // Pending: a failure while another read is out doesn't fall back; a success ends it for good. Aborted reads don't count.
-RANGE=true;pickS('topo');t('picked again: note gone',topoOn()&&EL.stylenote.hidden&&DEMGEN===3);
+RANGE=true;pickS('topo');t('picked again: note gone, from #mstat too (QA: "Showing Map" stayed)',topoOn()&&!DEMNOTE&&MSTAT.textContent===''&&DEMGEN===3);
 RDATA=(z,x,y)=>y===1?new Promise(f=>{rel=f}):Promise.reject(new Error('500'));
 const pa=demFetch({url:'wi://dem/6/16/1?g=3'}),pb=demFetch({url:'wi://dem/6/16/2?g=3'}).catch(e=>e),pc=demFetch({url:'wi://dem/6/16/3?g=3'}).catch(e=>e);
 await pb;await pc;await tick();t('one read pending: no fallback yet',topoOn()&&SETS===5);
 rel({data:new Uint8Array([1]).buffer});await pa;t('one good tile: no fallback',topoOn()&&SETS===5);
 pickS('map');pickS('topo');const ac={signal:{aborted:true}};RDATA=async()=>{throw new Error('abort')};
 await demFetch({url:`wi://dem/6/16/5?g=${DEMGEN}`},ac).catch(e=>e);t('aborted: no count',topoOn()&&ABAD===0&&APEND===0);
+// LY4b (QA Dec 7): the fallback note leaves #mstat once Topo loads again (a good tile), even without a pick.
+RDATA=async()=>{throw new Error('500')};await demFetch({url:`wi://dem/6/16/6?g=${DEMGEN}`}).catch(e=>e);
+t('LY4b: fallback said in an empty #mstat',!topoOn()&&MSTAT.textContent.endsWith('Showing Map.'));
+say('Jackson County map saved on this device (12.0 MB).');TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;await demFetch({url:`wi://dem/6/16/6?g=${DEMGEN}`}).catch(e=>e);
+t('LY4b review: the fallback is said over a leftover result line (not hidden in the closed sheet)',!topoOn()&&MSTAT.textContent.endsWith('Showing Map.'));
+const gOld=DEMGEN-1;await demFetch({url:`wi://dem/6/16/6?g=${gOld}`}).catch(e=>e);RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/7?g=${gOld}`});
+t('LY4b review: a late good tile from an older attempt leaves the fallback note',MSTAT.textContent.endsWith('Showing Map.'));RDATA=async()=>{throw new Error('500')};
+TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;ONS.movestart();RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/7?g=${DEMGEN}`});
+t('LY4b: Topo loads again: the fallback note leaves #mstat',MSTAT.textContent==='');
+say('Downloading the Monroe County map (4.0 MB): 10%');RDATA=async()=>{throw new Error('500')};DEMGEN++;AGOOD=ABAD=APEND=0;
+await demFetch({url:`wi://dem/6/16/8?g=${DEMGEN}`}).catch(e=>e);
+t('LY4b: the fallback never overwrites Save progress (note under the picker only)',!topoOn()&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%'&&DEMNOTE.endsWith('Showing Map.'));
+RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`});
+t('LY4b: a good tile leaves Save progress alone',MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%');say('');pickS('topo');
 // Save (the real saveCounty): an update replaces the older set's pack, read back first; failures by cause.
 FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);SVD=new Set(['053','081']);RANGE=false;FC=MAN.counties[1];drawSave();
 t('no range reads: Update Topo offered for a saved county (real drawSave)',!EL.save.hidden&&EL.save.textContent==='Update Topo for Monroe County offline (0.0 MB)'&&EL.save.dataset.f==='081');
@@ -14296,11 +14396,19 @@ t('bad pack names dropped',Object.keys((await run(()=>resp(200,IX({packs:{'053':
 await run(()=>resp(200,IX()));t('good again: packs open',DEMP.has('081')&&DEMP.has('053')&&DEMFRESH);
 t('bad JSON: Map only, stored copy unused, nothing removed',(await run(()=>resp(200,'<html>')))===null&&nk()===k0&&STORE.has('layers/index.json'));
 // Offline / server error: the stored copy opens saved packs only (no range reads, no Save offer).
-t('offline: the stored copy',!!(await run(()=>{throw new TypeError('net')}))&&!DEMFRESH&&DEMP.has('081')&&demSrc().dem.minzoom===8&&demNeed({fips:'081'})===null);
-RANGE=true;RDATA=async()=>({data:new Uint8Array([5]).buffer});const pm0=PMT.length;const e1=await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`}).catch(e=>e);
-t('stored copy: never a range read',e1.k==='norange'&&PMT.length===pm0);
-t('server error: the stored copy',!!(await run(()=>resp(503,'')))&&!DEMFRESH);
+navigator.onLine=false;t('offline: the stored copy',!!(await run(()=>{throw new TypeError('net')}))&&!DEMFRESH&&DEMP.has('081')&&demSrc().dem.minzoom===8&&demNeed({fips:'081'})===null&&DEMWHY==='offline');
+t('LY4b: offline: said under the picker',EL.stylenote.textContent.startsWith('You’re offline: Topo shows only for counties saved on this device.'));
+RANGE=true;RDATA=async()=>({data:new Uint8Array([5]).buffer});const pmS=()=>PMT.filter(x=>typeof x==='string').length,pm0=pmS();let e1=await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`}).catch(e=>e);navigator.onLine=true;
+t('stored copy: never a range read; offline names offline',e1.k==='offline'&&pmS()===pm0);
+t('server error: the stored copy',!!(await run(()=>resp(503,'')))&&!DEMFRESH&&DEMWHY==='server');
+e1=await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`}).catch(e=>e);
+demNote('');
+t('LY4b: index 5xx: a tile error is server, not "can’t stream"',e1.k==='server'&&pmS()===pm0&&EL.stylenote.textContent.startsWith('Topo’s file list couldn’t be read right now'));
+t('LY4b: network error while online: server too',!!(await run(()=>{throw new TypeError('net')}))&&DEMWHY==='server');
+navigator.onLine=false;await run(()=>{throw new TypeError('net')});navigator.onLine=true;drawNote();e1=await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`}).catch(e=>e);
+t('LY4b review: offline at open, online now: not "you’re offline"',DEMWHY==='offline'&&e1.k==='server'&&!EL.stylenote.textContent.includes('You’re offline'));
 STORE.get('layers/index.json').fetched=Date.now()-31*864e5;t('stored copy too old: Map only, nothing removed',(await run(()=>{throw new TypeError('net')}))===null&&nk()===k0);
+TOPO='topo';demNote('');t('LY4b: stored copy too old: the reason under the hidden picker',DEMWHY==='old'&&EL.stylepick.hidden&&!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo needs a signal: this device last checked it over 30 days ago.');
 // No range reads and nothing saved: Topo isn't offered.
 await run(()=>resp(200,IX()),[]);RANGE=false;drawStyles();t('no range reads, no saved packs: no Topo offered',EL.stylepick.hidden&&!topoOn());RANGE=true;drawStyles();t('range reads: offered',!EL.stylepick.hidden);
 t('nothing saved: packs of unsaved counties swept',nk()===0);
@@ -14310,19 +14418,42 @@ await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('new set: old pack kept 
 FILES[LYR+D2.packs['053'].file]=()=>resp(200,[1,2,3,4]);await saveCounty(MAN.counties[0],false);
 t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file&&!STORE.has('layers/'+P53.file));
 // Kill switch: one 404 hides Topo and keeps everything; a second flagged open in a row removes the files and says so; a 200 resets.
-const k1=nk();t('404 once: Map only, kept',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&LS.get('wiTopoGone')==='1');
-await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));
-await run(()=>resp(404,''));const k2=nk();await run(()=>resp(404,''));say('');demShow();
+const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&+LS.get('wiTopoGone')===Date.now());
+TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
+await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('200 resets the count',!LS.has('wiTopoGone'));const kA=nk();
+// LY4b: two 404s close together (reloads during an outage) don't purge; the first time is kept; a second 404 more than
+// GONE_MAX later starts again; the old count format starts again; GONE_MIN..GONE_MAX apart purges.
+await run(()=>resp(404,''));const g0=LS.get('wiTopoGone');DOFF+=60e3;await run(()=>resp(404,''));
+t('LY4b: 404 twice a minute apart: kept, first time kept',nk()===kA&&LS.get('wiTopoGone')===g0);
+DOFF+=15*864e5;await run(()=>resp(404,''));t('LY4b: a 404 over 14 days after the first: kept, starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
+LS.set('wiTopoGone','1');await run(()=>resp(404,''));t('LY4b: the old count format: kept, starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
+LS.set('wiTopoGone',String(Date.now()+864e5));await run(()=>resp(404,''));t('LY4b: a first 404 in the future (clock went back): starts again',nk()===kA&&+LS.get('wiTopoGone')===Date.now());
+DOFF+=11*6e4;const k2=nk();await run(()=>resp(404,''));say('');demShow();
 t('404 twice in a row: removed, said after the status line start writes',k2>0&&nk()===0&&!STORE.has('layers/index.json')&&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k2} ${k2===1?'county':'counties'} from this device.`);
 t('offline after: Map only',(await run(()=>{throw new TypeError('net')}))===null);
-t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='2');
+t('LY4b: purge clears the 404 timer',!LS.has('wiTopoGone'));
+LS.set('wiTopoGone','7');t('403: not the kill switch',(await run(()=>resp(403,'')))===null&&LS.get('wiTopoGone')==='7');
 // LY3d: the off index (what=off: v1, no entries, off lists dem) removes the saved files on the first fresh open and says so;
 // an off list without dem (naip only) is an ordinary index.
 putP(P53.file,H('b'));await run(()=>resp(200,IX()));const k3=nk();await run(()=>resp(200,IX({},{off:['naip']})));
 t('off list without dem: an ordinary index, nothing removed',!!DEM&&nk()===k3&&k3>0&&!LS.has('wiTopoGone'));
 await run(()=>resp(200,JSON.stringify({v:1,built:'2026-12-07T04:19:33Z',off:['dem','naip']})));say('');demShow();
-t('off index: removed at once, said, stored copy gone',DEM===null&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
+t('LY3d off index: removed at once, said, stored copy gone',DEM===null&&nk()===0&&!STORE.has('layers/index.json')&&!LS.has('wiTopoGone')
   &&MSTAT.textContent===`Topo was switched off on this site: removed its saved files for ${k3} ${k3===1?'county':'counties'} from this device.`);
+// LY4b: revoked sets: an older set's saved pack in the revoked list goes on a fresh read (said), and is never drawn;
+// a dem entry whose own set is revoked is Map only.
+putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));MSTAT.textContent='';
+await run(()=>resp(200,IX({},{revoked:['dem-111111111111',OLD]})));say('');demShow();
+t('LY4b: revoked set: its saved pack removed and said, the current one kept',!STORE.has('layers/'+OLD81)&&STORE.has('layers/'+P53.file)&&!DEMP.has('081')&&DEMP.has('053')
+  &&MSTAT.textContent==='Topo was replaced on this site: removed its old saved files for 1 county from this device. Save them again from the menu.');
+putP(OLD81,'e'.repeat(64));IXR=()=>{throw new TypeError('net')};await demSetup(new Set(sv2));
+t('LY4b: revoked set in the stored copy: not drawn, not removed offline',!DEMP.has('081')&&STORE.has('layers/'+OLD81));
+const kR=nk();t('LY4b: the live set revoked: Map only, nothing removed',(await run(()=>resp(200,IX({},{revoked:[SET,OLD]}))))===null&&nk()===kR&&STORE.has('layers/'+OLD81));
+t('LY4b review: a rejected index (test area) never removes revoked packs',(await run(()=>resp(200,IX({area:'test'},{revoked:[OLD]}))))===null&&STORE.has('layers/'+OLD81));
+const OLD81B='dem-222222222222/pack-081-'+'d'.repeat(12)+'.pmtiles';putP(OLD81B,'d'.repeat(64));MSTAT.textContent='';
+await run(()=>resp(200,IX({},{revoked:[OLD,'dem-222222222222']})));say('');demShow();
+t('LY4b review: two revoked sets of one county count as 1 county',!STORE.has('layers/'+OLD81)&&!STORE.has('layers/'+OLD81B)&&MSTAT.textContent.includes('for 1 county from'));
+t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revoked:['../x',7,null]})))));
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js))]
     for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):

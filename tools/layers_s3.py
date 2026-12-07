@@ -4,7 +4,8 @@ the private Architect notes, 2026-12-05-basemaps-terrain.md; docs/layers.md).
 
 Run by .github/workflows/layers.yml (workflow_dispatch only):
     python3 tools/layers_s3.py --build --kind dem|naip --area test --out DIR     # job build: no AWS rights
-    python3 tools/layers_s3.py --publish --kind dem|naip --dir DIR [--area A] [--replace-statewide] [--dry-run]
+    python3 tools/layers_s3.py --publish --kind dem|naip --dir DIR [--area A] [--replace-statewide] [--revoke SETS]
+                               [--dry-run]
                                                                                  # job publish: wi-site-layers role
     python3 tools/layers_s3.py --off [--dry-run]                                 # job publish: write the off index
 Stdlib + the aws CLI. These layers are public-domain USDA / USGS data: no owner data, no removal list, nothing under
@@ -34,12 +35,17 @@ fatal. AccessDenied never means "missing".
   a what=off that lands during the uploads wins (the second read lists the kind off, the first didn't: stop); --area, when given, must equal layer.json's area. Every carried
   entry's files must still be listed; this kind's entry is replaced and the index written as index-<sha12>.json
   (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
---off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (LY3d: no entries, so the
+--off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (+ the live "revoked"
+  list when the live index reads, LY4b; never a failure when it doesn't) (LY3d: no entries, so the
   page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
-  once) and invalidates it. It never reads the live index, so off can be run any time (a missing or broken index too).
+  once) and invalidates it. Off never fails on the live index, so it can be run any time (a missing or broken index too).
   Archives and index-<sha12>.json copies stay for a rollback. A later publish of one kind takes that kind off the list.
 A failed invalidation after the index changed stops red and says the change is already in S3 (the edge may serve the
 old index until it expires; re-run to invalidate).
+--revoke SET[,SET...] (publish, LY4b; layers.yml input revoke): adds set names to the index's "revoked" list (kept by
+  every later publish), so pages delete saved packs of a bad set on their next fresh read instead of drawing them as
+  an "older set". A revoked set can't be a live entry: publishing it again needs --replace-statewide (which takes it
+  off the list, with a warning); revoking the set being published, or the other kind's live set, stops.
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
 """
 import argparse, base64, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, traceback, zlib
@@ -55,7 +61,7 @@ SET_RE = {k: re.compile(k + r"(?:\d{4})?-(?:stub-)?[0-9a-f]{12}") for k in KINDS
 FILE_RE = re.compile(r"(?P<set>[a-z]+(?:\d{4})?-(?:stub-)?[0-9a-f]{12})/[a-z0-9]+(?:-[a-z0-9]+)*-(?P<h>[0-9a-f]{12})\.pmtiles")
 SHA_RE = re.compile(r"[0-9a-f]{64}")
 BUILT_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ")
-INDEX_KEYS = {"v", "built", "dem", "naip", "contours", "off"}
+INDEX_KEYS = {"v", "built", "dem", "naip", "contours", "off", "revoked"}
 IMMUTABLE = "public, max-age=31536000, immutable"
 INDEX_CC = "no-cache"
 TRIES = 3
@@ -315,7 +321,17 @@ def check_index(idx):
         if not isinstance(o, list) or not o or not all(k in KINDS for k in o) or len(set(o)) != len(o) \
                 or o != sorted(o) or any(idx.get(k) is not None for k in o):
             raise Fail("index: off must be a sorted list of kinds that have no entry")
+    if idx.get("revoked") is not None:   # LY4b: bad sets pages drop on a fresh read; never a live entry's set
+        r = idx["revoked"]
+        if not isinstance(r, list) or not r or not all(isinstance(x, str) and valid_set(x) for x in r) \
+                or len(set(r)) != len(r) or r != sorted(r) or len(r) > 100 \
+                or any(isinstance(idx.get(k), dict) and idx[k].get("set") in r for k in KINDS):
+            raise Fail("index: revoked must be a sorted list of up to 100 set names, none of them live")
     return idx
+
+
+def valid_set(name):
+    return any(SET_RE[k].fullmatch(name) for k in KINDS)
 
 
 # ---------- build ----------
@@ -580,20 +596,49 @@ def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, was_of
     return idx
 
 
-def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, override=False):
+def merge_revoked(idx, kind, entry, override, revoke, say):
+    """LY4b: the revoked list after this publish (the live list + revoke). The set being published is taken off it
+    only with the override (a ::warning:: when say); the other kind's live set may never be on it."""
+    rv = sorted(set(idx.get("revoked") or []) | set(revoke))
+    if len(rv) > 100:
+        raise Fail(f"revoke: the revoked list would hold {len(rv)} sets (max 100); nothing published")
+    if entry["set"] in rv:
+        if not override:
+            raise Fail(f"set {entry['set']} is revoked in the live index; nothing published over it. Re-run with "
+                       f"-f replace_statewide=true to publish it again (and take it off the revoked list)")
+        if say:
+            print(f"::warning::map layers: set {entry['set']} was revoked; publishing it again takes it off the list "
+                  f"(replace_statewide)")
+        rv.remove(entry["set"])
+    for k in KINDS:
+        if k != kind and isinstance(idx.get(k), dict) and idx[k].get("set") in rv:
+            raise Fail(f"revoke: set {idx[k]['set']} is the live {k} entry; nothing published")
+    return rv
+
+
+def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, override=False, revoke=()):
     layer, files = check_local(d, kind)
     if area is not None and valid_area(area) != layer["area"]:
         raise Fail(f"the build is for area {layer['area']}, but this run asked for area {area}; nothing published")
+    revoke = sorted(set(revoke))
+    if any(not isinstance(x, str) or not valid_set(x) for x in revoke):
+        raise Fail("revoke: each item must be a set name like dem-<12 hex> (comma-separated); nothing published")
+    if layer["entry"]["set"] in revoke:
+        raise Fail(f"revoke: this run publishes set {layer['entry']['set']}; it can't revoke it too; nothing published")
     print(f"{kind} build for area {layer['area']}{' (stub)' if layer['stub'] else ''}: {len(files)} archive(s), "
           f"{sum(s for _, s, _ in files)} bytes")
     if dry:
         for n, s, _ in files:
             print(f"would upload {URL}{n} ({s} bytes) unless it's already there")
+        if revoke:
+            print(f"would add {len(revoke)} set(s) to the index's revoked list: {', '.join(revoke)}")
         print(f"would check the live {URL}index.json may take this entry (area {layer['area']}), write "
               f"{URL}index-<sha12>.json and {URL}index.json with it, then invalidate {URL}index.json")
         return "dry-run"
     with tempfile.TemporaryDirectory() as tmp:   # LY3c: refuse before uploading anything
-        was_off = is_off(guarded_index(bucket, kind, layer, override, run, tmp), kind)
+        live = guarded_index(bucket, kind, layer, override, run, tmp)
+        was_off = is_off(live, kind)
+        merge_revoked(live, kind, layer["entry"], override, revoke, False)   # LY4b: refuse before uploading too
     up = skip = 0
     for n, s, h in files:
         if put_once(bucket, PREFIX + n, Path(d) / n, s, h, "application/octet-stream", IMMUTABLE, run):
@@ -605,6 +650,10 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
         idx = dict(guarded_index(bucket, kind, layer, override, run, tmp, up, was_off))   # again: the uploads took a while
         idx["v"] = 1
         idx[kind] = layer["entry"]
+        rv = merge_revoked(idx, kind, layer["entry"], override, revoke, True)
+        idx.pop("revoked", None)
+        if rv:
+            idx["revoked"] = rv
         rest = [k for k in (idx.pop("off", None) or []) if k != kind]   # LY3d: publishing a kind switches it back on
         if rest:
             idx["off"] = rest
@@ -622,17 +671,20 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
         p.write_bytes(body)
         put_once(bucket, PREFIX + f"index-{h[:12]}.json", p, len(body), h, "application/json", IMMUTABLE, run)
         put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run, h)   # last: archives first
-    print(f"index: {URL}index.json now lists {', '.join(k for k in KINDS if idx.get(k)) or 'nothing'} "
-          f"(rollback copy {URL}index-{h[:12]}.json)")
+    print(f"index: {URL}index.json now lists {', '.join(k for k in KINDS if idx.get(k)) or 'nothing'}"
+          f"{f', {len(rv)} revoked set(s)' if rv else ''} (rollback copy {URL}index-{h[:12]}.json)")
     invalidate([URL + "index.json"], dist_id, run, f"the new {URL}index.json")
     return "published"
 
 
-def off_index(now=None):
+def off_index(now=None, revoked=()):
     """LY3d: the index what=off writes: v1, no entries (today's page: Map only, nothing removed), every kind listed off
-    (the page can tell this deliberate switch-off from a 404 or an access fault)."""
-    return check_index({"v": 1, "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime(
-        "%Y-%m-%dT%H:%M:%SZ"), "off": sorted(KINDS)})
+    (the page can tell this deliberate switch-off from a 404 or an access fault); LY4b: the live revoked list carried."""
+    idx = {"v": 1, "built": (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+           "off": sorted(KINDS)}
+    if revoked:
+        idx["revoked"] = sorted(revoked)
+    return check_index(idx)
 
 
 def off(bucket, dist_id, run=_run, dry=False, now=None):
@@ -640,8 +692,16 @@ def off(bucket, dist_id, run=_run, dry=False, now=None):
         print(f"would write the off index to {URL}index.json (off: {', '.join(sorted(KINDS))}) and invalidate it "
               f"(archives and rollback copies stay)")
         return "dry-run"
-    body = json.dumps(off_index(now), sort_keys=True, separators=(",", ":")).encode()
     with tempfile.TemporaryDirectory() as tmp:
+        # LY4b: carry the live revoked list, so a later publish keeps it. The kill switch never waits on that read: an
+        # unreadable or invalid live index still goes off, with a ::warning:: (the list is then lost: revoke again).
+        try:
+            rv = read_live_index(bucket, run, tmp).get("revoked") or []
+        except Fail as e:
+            rv = []
+            print(f"::warning::map layers: off: the live index couldn't be read ({e}); the off index carries no revoked "
+                  f"list. Pass the bad set(s) to the next publish's revoke input again")
+        body = json.dumps(off_index(now, rv), sort_keys=True, separators=(",", ":")).encode()
         p = Path(tmp) / "index.json"
         p.write_bytes(body)
         put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
@@ -662,6 +722,7 @@ def main(argv=None):
     ap.add_argument("--out", default="")
     ap.add_argument("--dir", default="")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--revoke", default="", help="publish: comma-separated set names to add to the revoked list (LY4b)")
     ap.add_argument("--replace-statewide", action="store_true",
                     help="publish: let a narrower area or a stub replace the live statewide / real entry (LY3c)")
     a = ap.parse_args(argv)
@@ -682,7 +743,7 @@ def main(argv=None):
             if not a.dir:
                 raise Fail("--dir is required")
             publish(a.dir, a.kind, bucket, dist_id, dry=a.dry_run, area=a.area if a.area_given else None,
-                    override=a.replace_statewide)
+                    override=a.replace_statewide, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
         else:
             off(bucket, dist_id, dry=a.dry_run)
         return 0
