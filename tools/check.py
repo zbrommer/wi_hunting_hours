@@ -13234,12 +13234,16 @@ def check_lm1():
           "aria-live #panel with × and More (45dvh peek); the county picker and ‹ Hours sit in the top row")
     a, b = mp_src.index("// ---- LM1: full-screen layout"), mp_src.index("// County picker: every county")
     blk = mp_src[a:b]
+    _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
     check(not re.search(r"countEv|localStorage|sessionStorage|fetch\(|indexedDB", blk)
           and len(re.findall(r"map\.(?:jumpTo|easeTo|flyTo|fitBounds)\(", blk)) == 2 and blk.count("{lm1:true})") == 2
           and "map.on('moveend',e=>{SECN=4;" in mp_src and "drawSave();if(!e.lm1)countCounty()});" in mp_src
-          and "else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}" in mp_src,
-          "LM1: the sheet code stores, sends and counts nothing; its camera moves carry {lm1:true} and moveend never counts a county for them")
-    if not node:
+          and "else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}" in mp_src
+          and "const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};" in mp_src
+          and "map.once('idle',()=>{if(g===spotGen)show(la,ln,w)})" in mp_src and bool(_sc),
+          "LM1: the sheet code stores, sends and counts nothing; its camera moves carry {lm1:true} and moveend never counts a county "
+          "for them; a re-show the panel queued (Zoom in here, Show it on the map) is dropped once the sheet is closed")
+    if not node or not _sc:
         return
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const cls=()=>{const s=new Set();return {add:k=>s.add(k),remove:k=>s.delete(k),contains:k=>s.has(k),toggle:(k,f)=>{const on=f===undefined?!s.has(k):!!f;on?s.add(k):s.delete(k);return on}}};
@@ -13251,37 +13255,53 @@ const EL={};const mk=(id,o={})=>EL[id]=Object.assign({id,hidden:false,_h:{},_a:{
   setAttribute(k,v){this._a[k]=String(v)},getAttribute(k){return this._a[k]},addEventListener(k,f){this._h[k]=f},focus(){document.activeElement=this},
   contains(x){return x===this||(this.kids||[]).includes(x)},getBoundingClientRect(){return {height:this.h,right:this.w,bottom:this.b||0}},getClientRects(){return this.hidden?[]:[1]}},o);
 const $=id=>EL[id]||mk(id);
-for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','nightrow'])mk(id);
+for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn','menubtn','check','nightbtn','nightrow','cross','checkgo'])mk(id);
 EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});EL.laysheet=mk('laysheet',{hidden:true});EL.menusheet=mk('menusheet',{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
 const panel=mk('panel',{childNodes:[]});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO)MO()},get(){return this.childNodes.join('')}});
+Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
 const canvas=mk('canvas');
-let map={getContainer:()=>({clientWidth:390,clientHeight:844}),unproject:([x,y])=>({x,y}),project:p=>p,jumpTo:(o,e)=>J.push([o,e]),easeTo:(o,e)=>E.push([o,e]),getCanvas:()=>canvas};
-let pin=null,lastShow=null,checking=false,landTok=0;const highlight=h=>HL.push(h);function setChecking(on){checking=on}
+// A fake map whose easeTo moves the view (DX / DY) so the target lands on the padded center, with isMoving and
+// once('moveend') for the padding that waits for a move to end.
+let DX=0,DY=0,MOVING=false,ONCE=[];
+let map={getContainer:()=>({clientWidth:390,clientHeight:844}),unproject:([x,y])=>({x:x+DX,y:y+DY}),project:p=>({x:p.x-DX,y:p.y-DY}),
+  jumpTo:(o,e)=>J.push([o,e]),easeTo:(o,e)=>{E.push([o,e]);const q=map.project(o.center);DX+=q.x-195;DY+=q.y-(844-(padNow?padNow.bottom:0))/2},
+  getCanvas:()=>canvas,isMoving:()=>MOVING,once:(k,f)=>{if(k==='moveend')ONCE.push(f)}};
+let pin=null,lastShow=null,checking=false,landTok=0;const highlight=h=>HL.push(h);
 const mkPin=(x,y)=>{pin={getLngLat:()=>({x,y}),remove(){pin.gone=true}};return pin};
-const show=(x,y)=>{if(!pin)mkPin(x,y);lastShow=[x,y];panel.innerHTML='<p>spot</p>'};
+const show=(x,y)=>{if(!pin)mkPin(x,y);DX=DY=0;lastShow=[x,y];panel.innerHTML='<p>spot</p>'};
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-""" + blk + r"""
+""" + _sc.group(0) + blk + r"""
 // A tap: the sheet opens, padding under it (sheet + credits) keeps the view still, the pin under it is eased up, nothing else moves.
 show(195,700);
 t('sheet open',!EL.spot.hidden&&document.documentElement.classList.contains('spot-open')&&EL.maphelp.classList.contains('used'));
 t('vars',vars['--sheeth']==='380px'&&vars['--credh']==='34px'&&vars['--padb']==='414px'&&vars['--padl']==='0px');
 t('padding jump keeps the view',J.length===1&&J[0][0].padding.bottom===414&&J[0][0].center.x===195&&J[0][0].center.y===215&&J[0][1].lm1===true);
 t('pin under the sheet eased up',E.length===1&&E[0][0].center.y===700&&E[0][1].lm1===true);
-// The land section arriving (same show) neither re-eases nor resets; More opens it full, a new spot opens at peek.
+// The land section arriving (same show) doesn't re-ease a visible pin; More opens it full; the same spot shown again (Zoom in
+// here) keeps it full; a new spot opens at peek.
 panel.innerHTML='<p>spot + land</p>';t('same show: no second ease',E.length===1&&J.length===1);
 EL.spotmore._h.click();t('more: full',EL.spot.classList.contains('full')&&document.documentElement.classList.contains('spot-full')&&EL.spotmore._a['aria-expanded']==='true');
+lastShow=[195,700,''];panel.innerHTML='<p>again</p>';t('same spot re-shown: still full',EL.spot.classList.contains('full'));
 pin=null;show(195,100);t('new spot: peek again, visible pin not moved',!EL.spot.classList.contains('full')&&EL.spotmore._a['aria-expanded']==='false'&&E.length===1);
 pin=null;show(195,40);t('pin under the top row eased down',E.length===2&&E[1][0].center.y===40);
 // Esc closes the sheet: no panel, pin or highlight; padding back to none.
-document.activeElement=EL.spotx;const p0=pin;let e=key('Escape');
+document.activeElement=EL.spotx;const p0=pin,g0=spotGen;let e=key('Escape');
 t('esc closes the spot',e.defaultPrevented&&EL.spot.hidden&&panel.childNodes.length===0&&p0.gone&&pin===null&&lastShow===null
-  &&JSON.stringify(HL[HL.length-1])==='{}'&&landTok===1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
+  &&JSON.stringify(HL[HL.length-1])==='{}'&&landTok===1&&spotGen===g0+1&&J[J.length-1][0].padding.bottom===0&&document.activeElement===canvas);
 t('closed: no spot-open',!document.documentElement.classList.contains('spot-open')&&vars['--sheeth']==='0px');
-// Check a spot: Esc ends it first (the map region's handler marks the key as handled), × ends it too.
-checking=true;panel.innerHTML='<p>Move the map…</p>';e=key('Escape');t('esc ends Check a spot, sheet stays',!checking&&!EL.spot.hidden&&document.activeElement===EL.check);
-checking=true;EL.spotx._h.click();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
+// A move in progress isn't cut short: neither the padding nor the pin ease (pin off the bottom) runs during it; the padding
+// waits for its moveend (one listener), then the pin is checked.
+MOVING=true;const j0=J.length,e0=E.length;pin=null;show(195,835);panel.innerHTML='<p>spot + land</p>';
+t('moving: padding waits',J.length===j0&&E.length===e0&&ONCE.length===1&&vars['--padb']==='0px');
+MOVING=false;ONCE.shift()();t('after moveend: padding, then the pin',J.length===j0+1&&J[j0][0].padding.bottom===414&&vars['--padb']==='414px'&&E.length===e0+1);
+// Check a spot: Esc ends it (the map region's handler marks the key as handled); with only its instructions showing the
+// sheet closes too, with a result it stays; × ends it and closes.
+EL.spotx._h.click();setChecking(true);t('check on: instructions',!EL.spot.hidden&&panel.textContent===CHECK_MSG&&document.activeElement===canvas);
+e=key('Escape');t('esc ends Check a spot, instructions close',!checking&&EL.spot.hidden&&document.activeElement===EL.check);
+setChecking(true);show(195,300);e=key('Escape');t('esc ends Check a spot, a result stays',!checking&&!EL.spot.hidden);
+setChecking(true);EL.spotx._h.click();t('× ends Check a spot and closes',!checking&&EL.spot.hidden);
 show(195,300);key('Escape',{defaultPrevented:true});t('an Esc another handler took leaves the sheet open',!EL.spot.hidden);
 // Dialogs: focus to the title, Tab stays inside, Esc closes and gives focus back; one sheet at a time.
 show(195,300);EL.laybtn._h.click({currentTarget:EL.laybtn});
