@@ -579,6 +579,8 @@ struct SmallActivityView: View {
     let a: HuntAttributes
     let s: HuntAttributes.ContentState
     let phase: HuntPhase
+    /// Preview only (widget-preview's content probe): draw just this ViewThatFits step at its ideal size. nil on the phone.
+    var only: Int? = nil
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isLuminanceReduced) private var dim
     @Environment(\.dynamicTypeSize) private var dts
@@ -599,16 +601,34 @@ struct SmallActivityView: View {
     /// The countdown's size steps for short slots (ViewThatFits in body).
     enum HeroSize { case full, smaller, smallest }
 
+    /// The ViewThatFits steps, longest first (body tries them in order).
+    static let steps = 5
+    @ViewBuilder func step(_ i: Int) -> some View {
+        switch i {
+        case 0: lines(place: true)
+        case 1: lines(place: false)
+        case 2: lines(place: false, tealLine: false)
+        case 3: lines(place: false, tealLine: false, hero: .smaller)
+        default: lines(place: false, tealLine: false, hero: .smallest)
+        }
+    }
+
     var body: some View {
         // When the slot is short the place line goes first, then on teal mornings "Teal from X" takes the open–close
         // row (the countdown's target stays visible), then the countdown drops from 34 to 26 pt, then (78 pt CarPlay
         // slots) to 22 pt with caption-size label and range. The label, the countdown and the target time always stay.
-        ViewThatFits(in: .vertical) {
-            lines(place: true)
-            lines(place: false)
-            lines(place: false, tealLine: false)
-            lines(place: false, tealLine: false, hero: .smaller)
-            lines(place: false, tealLine: false, hero: .smallest)
+        Group {
+            if let i = only {
+                step(i)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    step(0)
+                    step(1)
+                    step(2)
+                    step(3)
+                    step(4)
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(Self.inset)

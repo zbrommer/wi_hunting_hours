@@ -98,7 +98,10 @@ jobs:
           [ -f "$DOCS/small-margins.txt" ] || { echo "no small-margins.txt from the renderer"; exit 1; }
           cp "$DOCS/small-margins.txt" previews/
           cat "$DOCS/small-margins.txt" | tee -a "$GITHUB_STEP_SUMMARY"
-          tail -n 1 "$DOCS/small-margins.txt" | grep -q '; 0 failing$' || { echo "::error::small activity text is outside the slot margins (small-margins.txt)"; exit 1; }
+          # Last line "...; F failing of N": F must be 0 and N at least 12 samples x 5 slots x 2 modes + 3 self-test mutants.
+          N=$(tail -n 1 "$DOCS/small-margins.txt" | sed -n 's/.*; 0 failing of \([0-9][0-9]*\)$/\1/p')
+          [ -n "$N" ] || { echo "::error::small activity probe failed: text outside the slot margins, a row missing or cut, or a self-test mutant not caught (small-margins.txt)"; exit 1; }
+          [ "$N" -ge 123 ] || { echo "::error::small activity probe ran only $N probes (expected at least 123)"; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
