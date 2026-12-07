@@ -57,8 +57,10 @@ old index until it expires; re-run to invalidate).
   every later publish), so pages delete saved packs of a bad set on their next fresh read instead of drawing them as
   an "older set". A revoked set can't be a live entry: publishing it again needs --replace-statewide (which takes it
   off the list, with a warning); revoking the set being published, or the other kind's live set, stops. With --off
-  (what=off + revoke): valid names are merged into the off index's revoked list with the live one; off never refuses
-  (bad names: a ::warning::). Off that can't read the live index still goes off, then exits 1 (list not carried).
+  (what=off + revoke): valid names are merged into the off index's revoked list with the live one; off never refuses,
+  but bad names or sets the 100 cap dropped end it red after the write (LY4c: "off is in place, but N revoke name(s)
+  weren't set names / M set(s) were dropped ..."; a dry run with bad names is red too). Off that can't read the live
+  index still goes off, then exits 1 (list not carried).
 Logs: counts, public paths under /map/layers/ and AWS error codes only (never the bucket, distribution or account).
 """
 import argparse, base64, datetime, hashlib, json, os, re, struct, subprocess, sys, tempfile, time, traceback, zlib
@@ -771,38 +773,60 @@ def off_index(now=None, revoked=()):
 
 def off(bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
     """revoke (LY4b / R2: layers.yml input revoke with what=off): set names merged into the off index's revoked list.
-    Off never refuses over them: invalid names (or too many) only get a ::warning::."""
+    Off never refuses over them (the kill switch always lands), but LY4c: invalid names, or sets the 100 cap dropped,
+    make the run red after the write and invalidation (the revoke didn't fully land; the names are never echoed)."""
     good = sorted({x for x in revoke if isinstance(x, str) and valid_set(x)})
-    if len(good) != len(set(revoke)):
-        print(f"::warning::map layers: off: {len(set(revoke)) - len(good)} revoke item(s) aren't set names "
-              f"(dem-<12 hex>); ignored. Going off anyway")
+    bad = len(set(revoke)) - len(good)
+    if bad:
+        print(f"::warning::map layers: off: {bad} revoke item(s) aren't set names (dem-<12 hex>); ignored. "
+              f"Going off anyway")
     if dry:
         print(f"would write the off index to {URL}index.json (off: {', '.join(sorted(KINDS))}) and invalidate it "
               f"(archives and rollback copies stay)")
+        if bad:
+            raise Fail(f"off (dry run): {bad} revoke name(s) aren't set names (dem-<12 hex>); a real run would go off, "
+                       f"then end red")
         return "dry-run"
-    problem = off_write(bucket, run, now, good)
+    dropped = []
+    problem = off_write(bucket, run, now, good, dropped)
     print(f"wrote the off index to {URL}index.json: the map shows only the Map style (archives and rollback copies "
           f"stay)")
-    invalidate([URL + "index.json"], dist_id, run, f"the off index at {URL}index.json")
+    lost = [f"{bad} revoke name(s) weren't set names"] if bad else []
+    if dropped:
+        lost.append(f"{dropped[0]} set(s) were dropped (the revoked list holds at most 100)")
+    if lost:   # LY4c: re-running off keeps Topo off (it merges into the live list); a switch_on publish turns it back on
+        problem = "; ".join(x for x in (problem, f"off is in place, but {' / '.join(lost)}: to stay off, run off again "
+                                       f"with the corrected names (gh workflow run layers.yml -f what=off -f "
+                                       f"revoke=<the set(s)>); when turning Topo back on, publish again with "
+                                       f"revoke=<the set(s)> -f switch_on=true") if x)
+    try:
+        invalidate([URL + "index.json"], dist_id, run, f"the off index at {URL}index.json")
+    except Fail as e:   # the revoke problem must not be lost behind a failed invalidation
+        raise Fail("; ".join(x for x in (str(e), problem) if x)) from None
     if problem:
         raise Fail(problem)
     return "off"
 
 
-def off_revoked(live, revoke):
-    """The off index's revoked list: the live list + revoke, capped at 100 (newest input first kept; a ::warning::)."""
+def off_revoked(live, revoke, dropped=None):
+    """The off index's revoked list: the live list + revoke, capped at 100 (newest input first kept; a ::warning::).
+    LY4c: how many sets the cap dropped goes into dropped (a list, replaced each call) so off can end red."""
+    want = set(revoke) | set((live or {}).get("revoked") or [])
     inp = sorted(set(revoke))[:100]
     rest = sorted(set((live or {}).get("revoked") or []) - set(inp))
-    if len(inp) + len(rest) > 100:
-        print(f"::warning::map layers: off: the revoked list would hold {len(inp) + len(rest)} sets; keeping 100")
-    return sorted(inp + rest[:100 - len(inp)])
+    if len(want) > 100:
+        print(f"::warning::map layers: off: the revoked list would hold {len(want)} sets; keeping 100")
+    out = sorted(inp + rest[:100 - len(inp)])
+    if dropped is not None:
+        dropped[:] = [len(want) - len(out)] if len(want) > len(out) else []
+    return out
 
 
-def off_write(bucket, run, now, revoke=()):
+def off_write(bucket, run, now, revoke=(), dropped=None):
     """Writes the off index. The kill switch always lands: read the live index (for its ETag and its revoked list, LY4b),
     write conditionally, re-read once and retry if it changed in between; if the read fails, it changes again, or the
     conditional write fails any other way (an AwsFail, or a Fail while checking a lost answer), write it
-    unconditionally. Returns "" or the problem to report after the invalidation (exit 1)."""
+    unconditionally. Returns "" or the problem to report after the invalidation (exit 1); dropped: see off_revoked."""
     with tempfile.TemporaryDirectory() as tmp:
         p = Path(tmp) / "index.json"
         for attempt in (1, 2):
@@ -810,13 +834,13 @@ def off_write(bucket, run, now, revoke=()):
                 live, etag = read_live(bucket, run, tmp)
             except Fail as e:
                 print(f"::warning::map layers: off: the live index couldn't be read ({e}); writing the off index anyway")
-                p.write_bytes(json.dumps(off_index(now, off_revoked(None, revoke)), sort_keys=True,
+                p.write_bytes(json.dumps(off_index(now, off_revoked(None, revoke, dropped)), sort_keys=True,
                                          separators=(",", ":")).encode())
                 put(bucket, PREFIX + "index.json", p, "application/json", INDEX_CC, run)
                 return (f"off is in place, but the revoked list couldn't be carried (the live index couldn't be read): "
                         f"publish again with revoke=<the bad set(s)> (with switch_on=true) or run off again once the "
                         f"index reads")
-            body = json.dumps(off_index(now, off_revoked(live, revoke)), sort_keys=True, separators=(",", ":")).encode()
+            body = json.dumps(off_index(now, off_revoked(live, revoke, dropped)), sort_keys=True, separators=(",", ":")).encode()
             p.write_bytes(body)
             try:
                 done = put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag)
