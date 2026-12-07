@@ -113,6 +113,8 @@ a{color:var(--blazeInk)}
 #spot .shead .fab{box-shadow:none}.sph{flex:1;min-width:0;padding-top:2px}.sph:empty{visibility:hidden}
 .sph h2{margin:0;font:700 23px/1.15 var(--cond);color:var(--ink)}
 .sph p{margin:2px 0 0;font-size:14px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
+/* A message (Check a spot, My location) has no title: no empty band above it. */
+#spot .shead:has(.sph:empty){padding-bottom:0;border-bottom-color:transparent}
 #spotmore svg{transition:transform .15s}.full #spotmore svg{transform:rotate(180deg)}
 @media (prefers-reduced-motion:reduce){#spotmore svg{transition:none}}
 .sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
@@ -131,6 +133,8 @@ a{color:var(--blazeInk)}
 /* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
 @media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
+/* UX-TP2: at that peek the title row is one line tall and the hours rows put each label beside its time, so both rows fit. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph p{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
@@ -182,7 +186,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--blazeInk)}
 .panel .fine{margin:4px 0 0;font-size:13px;line-height:1.45}
 /* Owner block: the removal fallback and note fold into "How removal works" (owner, Dec 7: less text under the link). */
-.panel .rmhow{margin-top:0}.panel .rmhow summary{color:var(--blazeInk);font-weight:600}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
+.panel .rmhow{margin-top:0}.panel .rmhow summary{color:var(--blazeInk);font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
 .panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
 .panel .rmhow .sub{font-size:14px}.panel summary:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 /* "No hunting here" / closed area / unknown access: a warning, not quiet grey text. */
@@ -578,7 +582,7 @@ const cwdDir=(la1,lo1,la2,lo2,short)=>{const b=Math.atan2((lo2-lo1)*Math.cos(la1
   return (short?['N','NE','E','SE','S','SW','W','NW']:['north','northeast','east','southeast','south','southwest','west','northwest'])[i]};
 // Display only: a DNR name typed in capitals ("EAU CLAIRE DNR SERVICE CENTER") in title case, with the usual abbreviations
 // kept; a name with any lowercase letter is shown as written. The data isn't changed.
-const tcName=x=>{x=String(x||'');return /[a-z]/.test(x)?x:x.toLowerCase().replace(/(^|[\s\-\/(&])([a-z])/g,(m,a,c)=>a+c.toUpperCase())
+const tcName=x=>{x=String(x||'');return /[a-z]/.test(x)?x:x.toLowerCase().replace(/(^|[\s\-\/(&.])([a-z])/g,(m,a,c)=>a+c.toUpperCase())
   .replace(/\b(dnr|cwd|wi|usa?|llc|vfw|atv|ii|iii)\b/gi,m=>m.toUpperCase())};
 const cwdAsof=()=>{const d=/^(\d{4})-(\d{2})-(\d{2})$/.exec(CWD.asof);return MONTHS[d[2]-1]+' '+(+d[3])};
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -599,7 +603,7 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
   if(!hit.length)body='<ul class="cwd">'+['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
     if(b<0)return '';const q=S[b],mi=bd*.621371,n=mi<10?mi.toFixed(1):Math.round(mi),
       ty=k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',nm=esc(cwdLabel(q)),
-      far=mi<.1?'here':`about ${n} miles ${cwdDir(lat,lng,q.y,q.x)}`,sh=mi<.1?'here':`${n} mi ${cwdDir(lat,lng,q.y,q.x,true)}`;
+      far=mi<.1?'less than 0.1 miles away':`about ${n} miles ${cwdDir(lat,lng,q.y,q.x)}`,sh=mi<.1?'here':`${n} mi ${cwdDir(lat,lng,q.y,q.x,true)}`;
     return `<li><button type="button" data-cwd="${b}" aria-label="${ty}: ${nm}, ${far}. Show it on the map"><span><span class="ty">${ty}</span><span class="nm">${nm}</span></span>`+
       `<span class="ds">${sh}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></button></li>`}).join('')+'</ul>';
   return `<h3>CWD stations</h3>${body}<p class="sub fine">From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go. `+
@@ -787,7 +791,7 @@ function show(lat,lng,why){spotGen++;
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
   // starts with the same facts as one visually hidden sentence for screen readers, then the hours block.
-  box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}${why?' ('+why+')':''}.</p>`+
+  box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}.</p>`+
     `<div class="hours"><h3>Today's shooting hours here</h3><ul class="hrs">${rows}</ul>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+

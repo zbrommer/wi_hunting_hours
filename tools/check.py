@@ -15525,7 +15525,7 @@ t('nearest sampling + disposal',h.includes('Nearest CWD sampling station')&&h.in
 t('escaped',!h.includes('<b>Kiosk</b>')&&h.includes('&lt;b&gt;Kiosk&lt;/b&gt;, Town'));
 t('distance and direction: short in the row, in words for screen readers',/<span class="ds">6\.9 mi S<svg/.test(h)&&/aria-label="Nearest CWD sampling station: [^"]*, about 6\.9 miles south\. Show it on the map"/.test(h));
 t('capitals-only names in title case for display, abbreviations kept, mixed case left alone',tcName('EAU CLAIRE DNR SERVICE CENTER')==='Eau Claire DNR Service Center'
-  &&tcName('PEPIN CO. RECYCLING-WAUBEEK SITE')==='Pepin Co. Recycling-Waubeek Site'&&tcName('McDonald STATION')==='McDonald STATION'&&tcName('US HWY 53 VFW II')==='US Hwy 53 VFW II');
+  &&tcName('PEPIN CO. RECYCLING-WAUBEEK SITE')==='Pepin Co. Recycling-Waubeek Site'&&tcName('McDonald STATION')==='McDonald STATION'&&tcName('US HWY 53 VFW II')==='US Hwy 53 VFW II'&&tcName('ST.CROIX FALLS')==='St.Croix Falls');
 t('appt label: near the city, approximate',cwdLabel(CWD.s[1])==='by appointment, near Appt'&&!cwdCard(CWD.s[1]).includes('Leak')
   &&cwdCard(CWD.s[1]).includes('Near Appt (location approximate)')&&cwdCard(CWD.s[1]).includes('Contact details'));
 t('kiosk card',cwdCard(CWD.s[0]).includes('CWD sampling: self-service kiosk')&&cwdCard(CWD.s[0]).includes('Hours: 8-5'));
