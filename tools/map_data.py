@@ -1063,7 +1063,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     try:
                         if land is None:
                             land = land_points(parcels, geoms)
-                        cand = public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget)
+                        cand = public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget,
+                                           moves=water is not None)
                         if len(cand) > PUB_GRID_MAX:
                             raise ValueError("too many grid points")
                         ok = grid_ok(polys, cand, water)
@@ -1075,8 +1076,11 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     except PUB_GRID_ERRORS as e:
                         room = [GRID_OK_M] * len(ok)
                         room_fail.append(where(e))
-                    n_drop += len(cand) - len(ok)
-                    for (pt, g), d in zip(ok, room):
+                    # PL3: a grid point always has GRID_OK_M of room (grid_ok checked it); less means the two disagree:
+                    # dropped and counted, never written (verify_own_file would fail the whole layer on it)
+                    keep = [(q, d) for q, d in zip(ok, room) if type(d) is int and d >= GRID_OK_M]
+                    n_drop += len(cand) - len(keep)
+                    for (pt, g), d in keep:
                         n_pub += 1
                         nofit += not can_show(d, pt[1])
                         fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
@@ -1087,7 +1091,7 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         say(f"::warning::ownership: public land label grid: {len(grid_fail)} land groups skipped"
             + (f" ({grid_fail[0]})" if grid_fail else "") + f", {n_drop} points dropped by the check this build; "
             "their pole labels still show")
-    if move_cnt:
+    if move_cnt.get("coarse") or move_cnt.get("unmoved"):
         say(f"::warning::ownership: public land label grid: {move_cnt.get('coarse', 0)} nodes moved on the coarse ring and "
             f"{move_cnt.get('unmoved', 0)} not moved this build (over PUB_GRID_MOVES); views there may miss a public label")
     if pole_cnt.get("nobudget"):
@@ -1106,7 +1110,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         stats["roomfail"], stats["nofit"], stats["pubpoints"] = len(room_fail), nofit, n_pub
         stats["pubgrid"], stats["gridfail"] = n_grid, len(grid_fail) + n_drop + len(pole_fail)
         stats.update({"polemove": pole_cnt.get("moved", 0), "poledrop": pole_cnt.get("dropped", 0),
-                      "polenobudget": pole_cnt.get("nobudget", 0)})
+                      "polenobudget": pole_cnt.get("nobudget", 0), "gridcoarse": move_cnt.get("coarse", 0),
+                      "gridunmoved": move_cnt.get("unmoved", 0)})
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
                     {parcels[i][0] for m, ix in groups if m is True for i in ix},
@@ -1221,7 +1226,8 @@ def room_m(r):
 
 def grid_room(shapes, pts, water=None):
     """Pure (OL1, PL3): each public label grid point's d: its distance in metres to the nearest edge (holes included) of
-    the group's polygon it lies in, capped at ROOM_MAX_M, rounded down; with water (PL2w, water_index()) also no
+    the group's polygon it lies in (the largest, if overlapping shapes hold it: raw parcels when the union failed),
+    capped at ROOM_MAX_M, rounded down; with water (PL2w, water_index()) also no
     farther than its distance to basemap water (a lake inside a public tax parcel isn't a hole); 0 outside every
     polygon or on the water. [d] in the order of pts. Uses the bucketed _edge_dist, so big merged forests stay fast."""
     room = [0] * len(pts)
@@ -1234,7 +1240,7 @@ def grid_room(shapes, pts, water=None):
             kx, ky = 111320 * math.cos(math.radians((y0 + y1) / 2)), 110540
             idx = {}
             for n, pt in enumerate(pts):
-                if not room[n] and x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1:
+                if x0 <= pt[0] <= x1 and y0 <= pt[1] <= y1:
                     idx.setdefault((pt[0] * kx, pt[1] * ky), []).append(n)
             if not idx:
                 continue
@@ -2029,7 +2035,7 @@ def _seg_d2(x, y, e):
     return (ax + t * dx - x) ** 2 + (ay + t * dy - y) ** 2
 
 
-def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None):
+def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None, moves=True):
     """Pure (PL2). shapes: one PUBLIC merge group's shapes (each a list of polygons, [lon, lat] rings); poles: that group's
     label points (group_spots). Returns [(point, g)]: at most one point per lattice node (grid_node), with the node's
     grid_level g, on a spot inside a shape (never in a hole), at least PUB_GRID_MIN_M from its outer edge and from holes
@@ -2042,7 +2048,9 @@ def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None):
     polygon look at its sub-lattice, and at most budget["left"] spots in all (a dict shared by a county's groups, counted
     down before the work, so the result never depends on the runner's speed; default PUB_GRID_MOVES for this group): a
     polygon that would need more uses only PUB_GRID_OFFS_COARSE, else its nodes stay put; cnt (a dict) counts those
-    nodes ("coarse", "unmoved"). Never for owner-name groups (the caller only passes public ones)."""
+    nodes ("coarse", "unmoved") and the sub-lattice spots looked at ("spots"). moves False: each node's own spot only
+    (ownership() passes it when the basemap water couldn't be read: a lake inside a tax parcel isn't a hole, and moved
+    spots would be ~49x as many chances to land on one). Never for owner-name groups (the caller only passes public ones)."""
     best, spots, polys = {}, {}, []
     for polys_ in shapes:
         for poly in polys_:
@@ -2071,7 +2079,7 @@ def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None):
     cnt = {} if cnt is None else cnt
     budget = {"left": PUB_GRID_MOVES} if budget is None else budget   # PL3: sub-lattice spots left to look at
     near_poly = {}          # per polygon: the nodes with a spot that may lie inside it (pass 1 measures them)
-    for rnd, offs in enumerate(([(0, 0)], PUB_GRID_OFFS)):   # each node's own spot first; the sub-lattice only where needed
+    for rnd, offs in enumerate(([(0, 0)], PUB_GRID_OFFS if moves else [])):   # each node's own spot first; the sub-lattice only where needed
         for poly, (x0, y0, x1, y1), kx, ky, near, gap, radii, nodes in polys:
             idx, use = {}, offs
             if rnd:
@@ -2080,9 +2088,10 @@ def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None):
                     use = PUB_GRID_OFFS_COARSE if len(todo) * len(PUB_GRID_OFFS_COARSE) <= budget["left"] else []
                     cnt["coarse" if use else "unmoved"] = cnt.get("coarse" if use else "unmoved", 0) + len(todo)
                 budget["left"] -= len(todo) * len(use)
+                cnt["spots"] = cnt.get("spots", 0) + len(todo) * len(use)
             else:
                 todo, rm = nodes, reach_m(kx, ky)
-                if PUB_GRID_OFFS and rm > 0:
+                if moves and PUB_GRID_OFFS and rm > 0:
                     proj = [[[p[0] * kx, p[1] * ky] for p in ring] for ring in poly]
                     pm = [(i * PUB_GRID_DLON * kx, j * PUB_GRID_DLAT * ky) for i, j in nodes]
                     near_poly[id(poly)] = {n for n, d in zip(nodes, _edge_dist(proj, pm, rm, max(ROOM_CELL_M / 2, rm / 4), True))
@@ -2129,14 +2138,15 @@ def public_grid(shapes, poles, land=None, water=None, cnt=None, budget=None):
 def grid_ok(shapes, cand, water=None):
     """Pure (PL2): the grid points of one public group that pass the checks verify_own_file applies (exactly on a lattice
     node, g an int of that node's level, each node once) plus: inside one of the group's own shapes and at least
-    GRID_OK_M off its edges (a separate, coarser look than public_grid's), and not on basemap water (water,
-    PL2w). Returns the passing [(point, g)]."""
+    GRID_OK_M off its edges (a separate, coarser look than public_grid's), and not on basemap water or within
+    PUB_GRID_HOLE_M of its shore (water, PL2w; PL3: public_grid's own shore rule, re-checked for moved spots).
+    Returns the passing [(point, g)]."""
     seen, good = set(), []
     for pt, g in cand:
         node = on_grid(pt)
         if node is None or type(g) is not int or not 0 <= g <= PUB_GRID_LEVELS or grid_level(*node) != g or node in seen:
             continue
-        if water and in_water(water, pt[0], pt[1]):
+        if water and shore_m(water, pt[0], pt[1]) < PUB_GRID_HOLE_M:   # -1 on the water
             continue
         seen.add(node)
         good.append((node, pt, g))
@@ -2161,7 +2171,8 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
     parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
     blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
     per shape; plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
-    grid_level is g, each node once per group. Every point also carries d (OL1): its room, an int 0..ROOM_MAX_M (not a
+    grid_level is g (or, PL3, one of its sub-lattice spots: on_grid), each node once per group, with d >= GRID_OK_M.
+    Every point also carries d (OL1): its room, an int 0..ROOM_MAX_M (not a
     bool); a point without it fails. Every group with poles (not grid points) has exactly one carrying b = 1 (the int,
     OL1: its group's floor point; ownership() writes it on the deepest pole it writes, so a fresh build always has one;
     only fresh build output is checked here). Raises Fail. Returns (shapes, points)."""
@@ -2182,7 +2193,7 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             p, geo = ft.get("properties"), ft.get("geometry") or {}
             if not isinstance(p, dict) or type(p.get("d")) is not int or not 0 <= p["d"] <= ROOM_MAX_M:
                 raise Fail("ownership check: a label point has no room d (an int 0..ROOM_MAX_M)")
-            p = {k: v for k, v in p.items() if k != "d"}
+            d_, p = p["d"], {k: v for k, v in p.items() if k != "d"}
             key = (p.get("p"), p.get("c"), p.get("f"))
             if "g" not in p:
                 poled.add(key)
@@ -2195,7 +2206,7 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
                     and (p["c"], p["f"]) in public and geo.get("type") == "Point"):
                 node = on_grid(geo.get("coordinates") or [])
                 g = p["g"]
-                if (node is None or type(g) is not int or grid_level(*node) != g
+                if (node is None or type(g) is not int or grid_level(*node) != g or d_ < GRID_OK_M
                         or (p["c"], p["f"]) + node in grid):
                     raise Fail("ownership check: a public label grid point isn't on its own lattice node, once")
                 grid.add((p["c"], p["f"]) + node)
@@ -2224,7 +2235,7 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
 # label points, Private) would reveal that county's removal count. check.py pins this tuple; a new field fails it until
 # it's classified.
 OWN_LOG_FIELDS = ("parcels", "pubpoints", "pubgrid", "pub", "pubmulti", "publoose", "gridfail", "polemove", "poledrop",
-                  "polenobudget", "roomfail", "nofit", "exempt", "placeholder")
+                  "polenobudget", "roomfail", "nofit", "gridcoarse", "gridunmoved", "exempt", "placeholder")
 
 
 def own_nums(st, n_in, ost=None):
@@ -2233,7 +2244,8 @@ def own_nums(st, n_in, ost=None):
     grid, OL1's n_pub); pub / pubmulti (public parcels merged by class / classes with several, PL1); publoose (public
     parcels left unmerged when their union failed); pubgrid (public label grid points, PL2); gridfail (public groups whose
     grid was skipped plus grid points dropped by grid_ok); polemove / poledrop / polenobudget (PL2w, dry_spots); roomfail /
-    nofit (OL1: public groups whose grid room wasn't measured, public label points that can never show); exempt (public-class
+    nofit (OL1: public groups whose grid room wasn't measured, public label points that can never show); gridcoarse /
+    gridunmoved (PL3: public label grid nodes moved on the coarse ring only / not moved, over PUB_GRID_MOVES); exempt (public-class
     parcels with a real ID that don't merge by class) and placeholder (placeholder IDs), from the ID and class alone. Never
     owner shapes, owner groups, owner label points or Private: they change with the removal list."""
     ost = ost or {}
@@ -2254,6 +2266,9 @@ def own_line(d):
             + (f", {d['polenobudget']} public poles near water not moved (over budget)" if d["polenobudget"] else "")
             + (f", {d['roomfail']} public label grid groups without measured room" if d["roomfail"] else "")
             + (f", {d['nofit']} public land label points too small to ever show" if d["nofit"] else "")
+            + (f", {d['gridcoarse']} public label grid nodes moved on the coarse ring only (over the move budget)"
+               if d["gridcoarse"] else "")
+            + (f", {d['gridunmoved']} public label grid nodes not moved (over the move budget)" if d["gridunmoved"] else "")
             + f"; never merged by rule: {d['exempt']} public not merged (exempt), {d['placeholder']} placeholder IDs")
 
 
@@ -4817,12 +4832,15 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot = {}
+    tot, mv = {}, [0, 0]
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
                 print(ln)
                 continue
+            if ln.get("k") == "own":   # PL3: removal-free (public shapes only), so warned whatever totals says
+                mv[0] += ln.get("gridcoarse", 0)
+                mv[1] += ln.get("gridunmoved", 0)
             if ln["k"] == "gated":
                 if totals:
                     print(ln["s"])
@@ -4845,6 +4863,9 @@ def print_lines(results, all_pass=False, totals=True):
         if tot["own"].get("gridfail"):
             print(f"::warning::ownership lines: {tot['own']['gridfail']} public land label grid groups / points skipped this "
                   f"build; those public shapes show only their pole labels until the next build")
+    if mv[0] or mv[1]:
+        print(f"::warning::public land label grid: {mv[0]} nodes moved on the coarse ring only and {mv[1]} not moved this "
+              f"build (over PUB_GRID_MOVES); views there may miss a public label until the next build")
     for k in ("own-dry", "dry"):
         if k in tot and not all_pass:
             print(f"{'ownership' if k == 'own-dry' else 'names'} dry run: PASS in {counties(tot[k]['counties'])}; "
