@@ -15734,7 +15734,7 @@ for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn',
 EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});EL.laysheet=mk('laysheet',{hidden:true});EL.menusheet=mk('menusheet',{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
-const panel=mk('panel',{childNodes:[]});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
+const panel=mk('panel',{childNodes:[],scrollTop:0});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
 // The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
 // padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
@@ -15760,7 +15760,7 @@ const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
 const ro=()=>{fitSheet();panPin()};
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
-""" + _sw.group(0) + _ph.group(0) + _lc.group(0) + _sc.group(0) + blk + _on + r"""
+""" + _sw.group(0) + _ph.group(0) + _lc.group(0) + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
 // it is eased up, nothing else moves.
 tap(195,700);await tick();
@@ -15842,10 +15842,43 @@ e=key('Escape');t('esc closes the dialog, focus back',EL.menusheet.hidden&&EL.ba
   &&!document.documentElement.classList.contains('dlg-open')&&!EL.spot.hidden&&vars['--padb']==='414px');
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.backdrop._h.click();t('backdrop closes',EL.laysheet.hidden);
 EL.laybtn._h.click({currentTarget:EL.laybtn});EL.laysheet._h.click({target:{closest:s=>s==='[data-close]'?{}:null}});t('× closes',EL.laysheet.hidden);
+// BUG-TP2-1: the panel scrolls inside the sheet and setting innerHTML keeps its scroll (as in a browser with long content).
+// More keeps the scroll; Show less and a new spot (from full or from peek) go back to the top, at peek.
+settle();tap(195,320);await tick();settle();panel.scrollTop=40;EL.spotmore._h.click();
+t('more keeps the scroll',EL.spot.classList.contains('full')&&panel.scrollTop===40);
+panel.scrollTop=300;EL.spotmore._h.click();t('show less: back to the top',!EL.spot.classList.contains('full')&&panel.scrollTop===0);
+EL.spotmore._h.click();panel.scrollTop=300;tap(195,340);await tick();settle();
+t('a new spot from full: top, at peek',!EL.spot.hidden&&!EL.spot.classList.contains('full')&&panel.scrollTop===0);
+panel.scrollTop=120;tap(195,360);await tick();settle();t('a new spot from peek: top',!EL.spot.hidden&&panel.scrollTop===0);
 console.log(JSON.stringify(r));
 })().catch(x=>{console.log(JSON.stringify(['threw '+x.stack]))});""")
-    (rc, so, se), = node_many(node, [js])
+    # BUG-TP2-1 mutants of the real sheet code: each must turn exactly its assertions red.
+    _rs = "function spotFull(f){if(!f)$('panel').scrollTop=0;"
+    _ck = "$('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));"
+    _fr = "if(fresh||!has)spotFull(false);"
+    _lm1m = {
+        "no scroll reset": ([(_rs, "function spotFull(f){")],
+                            ["show less: back to the top", "a new spot from full: top, at peek", "a new spot from peek: top"]),
+        "reset on expand too": ([(_rs, "function spotFull(f){$('panel').scrollTop=0;")], ["more keeps the scroll"]),
+        "reset only for a new spot": ([(_rs, "function spotFull(f){"), (_fr, "if(fresh||!has){spotFull(false);$('panel').scrollTop=0}")],
+                                      ["show less: back to the top"]),
+        "reset only on Show less": ([(_rs, "function spotFull(f){"), (_ck, "$('spotmore').addEventListener('click',()=>{const f=!$('spot').classList.contains('full');if(!f)$('panel').scrollTop=0;spotFull(f)});")],
+                                    ["a new spot from full: top, at peek", "a new spot from peek: top"]),
+    }
+    def _mut(subs):
+        b = blk
+        for a_, b_ in subs:
+            if b.count(a_) != 1:
+                return "console.log(JSON.stringify(['anchor missing']))"
+            b = b.replace(a_, b_)
+        return js.replace("/*LM1-BLK*/", b)
+    _lr = node_many(node, [js.replace("/*LM1-BLK*/", blk)] + [_mut(subs) for subs, _ in _lm1m.values()])
+    rc, so, se = _lr[0]
     check(rc == 0 and so == "[]", f"LM1: land map sheet tests failed: {so[:500]} {se[:300]}")
+    for _k, (rc, so, se) in zip(_lm1m, _lr[1:]):
+        check(rc == 0 and so == json.dumps(_lm1m[_k][1], separators=(",", ":"), ensure_ascii=False),
+              f"LM1 (BUG-TP2-1) mutant '{_k}' should turn exactly {_lm1m[_k][1]} red: {so[:300]} {se[:200]}")
+    check(len(_lr) == 1 + len(_lm1m) == 5, f"LM1 (BUG-TP2-1): {len(_lr)} of 5 sheet runs")
     # UX-TP2 (round 2): show() inside Wisconsin, as written, with the spot within tolerance of the zone line (90.005° W) and
     # the area line: two hours rows, both line warnings inside the hours block, the title "Near <town>" in #sph, the hidden
     # live sentence with area and zone; with no hours for the date, the one "No shooting hours" row. Each assertion has a
