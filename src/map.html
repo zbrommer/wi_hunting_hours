@@ -133,8 +133,8 @@ a{color:var(--blazeInk)}
 /* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
 @media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
-/* UX-TP2: at that peek the title row is one line tall and the hours rows put each label beside its time, so both rows fit. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph p{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
+/* UX-TP2: at that peek the title row drops its coordinates (area and zone stay) and the hours rows put each label beside its time, so both rows fit. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph .ll{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
@@ -777,6 +777,8 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 // (~100 m borders, countyAt) or a parcel is under it.
 const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
+// A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
+const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
 function show(lat,lng,why){spotGen++;
   const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
@@ -792,11 +794,11 @@ function show(lat,lng,why){spotGen++;
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
   // starts with the same facts as one visually hidden sentence for screen readers, then the hours block.
   box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}.</p>`+
-    `<div class="hours"><h3>Today's shooting hours here</h3><ul class="hrs">${rows}</ul>`+
+    `<div class="hours"><h3>Today's shooting hours here</h3><ul class="hrs">${rows||NO_HOURS}</ul>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div><a class="btn go" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
-  spotHead('Near '+esc(p[0]),`${area} · Zone ${zn}<br>${ll}`);
+  spotHead('Near '+esc(p[0]),`${area} · Zone ${zn}<span class="ll"><br>${ll}</span>`);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
@@ -810,8 +812,8 @@ function show(lat,lng,why){spotGen++;
 const REMOVAL_EMAIL='removals@wishootinghours.com';
 // mb19 disclosure (owner, Dec 2 2026; same words in privacy.html "For landowners"): removals are batched weekly, and a
 // removed name is still in the county's records.
-// The owner block's one visible line under the removal link; REMOVAL_NOTE (pinned to privacy.html) is in its "How removal works" details.
-const REMOVAL_SHORT='Takes effect within 10 business days. County records don’t change.';
+// The owner block under the removal link: the visible email fallback, this one line, then REMOVAL_NOTE (pinned to privacy.html) in a "How removal works" details.
+const REMOVAL_SHORT='Takes effect within 10 business days. County records keep the name, so someone comparing them could notice.';
 const REMOVAL_NOTE='Removals take effect in our weekly map update, within 10 business days. Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference.';
 const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
@@ -1237,8 +1239,8 @@ function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
   if(pk&&!((pk==='nocode'||pk==='pub')&&pub))return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':pk==='rail'?'Railroad (private)':pk==='pub'?'Listed as public land (not a tax parcel)':pk==='nocode'?'No owner on file (not a county tax parcel number)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
-    `<p class="sub">${REMOVAL_SHORT}</p><details class="rmhow"><summary><span>How removal works</span></summary>`+
-    `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}. ${REMOVAL_NOTE}</p></details>`):'')}
+    `<p class="sub">Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}.</p><p class="sub">${REMOVAL_SHORT}</p>`+
+    `<details class="rmhow"><summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>`):'')}
 // A spot in a county without land data (n = its name; '' in the ~100 m shore gaps of the county outlines). Never "No public land".
 const outsideHtml=n=>`<h3>Land here</h3><div class="lc"><p><b>${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps.</b></p><p class="sub">${PAL}</p></div>`;
 // Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.

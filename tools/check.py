@@ -1923,7 +1923,7 @@ check(bool(_rh) and "`Name removal request: parcel ${pid}`" in _rh.group(1)
       and not re.search(r"lat|lng|lon|navigator|NAMES|ownerOf|userAgent|location", _rh.group(1)),
       "map page: the removal mailto (subject + body) holds only the parcel ID and county: no name, coordinates or device info")
 check(mp_src.count("removalHref(") == 2 and "removalHref(pid,COUNTY)" in mp_src
-      and "Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}." in mp_src,
+      and "Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}." in mp_src,
       "map page: every parcel result gets the removal link and the plain-text fallback")
 check("countEv('name-removal-click','Name removal link')" in mp_src and not re.search(r"countEv\('name-removal-click'[^)]*pid", mp_src),
       "map page: name-removal-click is an anonymous, web-only event (no parcel ID)")
@@ -2084,18 +2084,21 @@ _disc = ("Removing your name from our map doesn’t remove it from county record
          "Someone comparing the two could notice the difference.")
 _wk = "Removals take effect in our weekly map update, within 10 business days."
 check(_disc in _pv and _wk in _pv and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
-      and "${esc(pid)}. ${REMOVAL_NOTE}</p></details>" in mp_src,
+      and '<summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>' in mp_src,
       "map page + privacy.html: removal fallback says weekly update within 10 business days and that county records keep the name (mb19)")
-# Owner, Dec 7 (UX-TP2): under "Request name removal" one short visible line, then a collapsed native <details> "How removal
-# works" holding the email fallback (with the parcel number) and the full REMOVAL_NOTE. Read from ownerHtml as written.
+# Owner, Dec 7 (UX-TP2, privacy round 2): under "Request name removal" the plain email fallback (with the parcel number) and
+# one short line stay visible; only the full REMOVAL_NOTE folds into a collapsed native <details> "How removal works".
+# Read from ownerHtml as written.
 _oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
 _ohs = _oh.group(0) if _oh else ""
-_rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">\$\{REMOVAL_SHORT\}</p><details class="rmhow"><summary><span>How removal works</span></summary>`\+\n\s*'
-                 r'`<p class="sub">Or email \$\{esc\(REMOVAL_EMAIL\)\} with the parcel number \$\{esc\(pid\)\}\. \$\{REMOVAL_NOTE\}</p></details>`', _ohs)
-check(bool(_rmd) and mp_src.count("const REMOVAL_SHORT='Takes effect within 10 business days. County records don’t change.';") == 1
+_rms = "Takes effect within 10 business days. County records keep the name, so someone comparing them could notice."
+_rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">Link not working\? Email \$\{esc\(REMOVAL_EMAIL\)\} with parcel \$\{esc\(pid\)\}\.</p>'
+                 r'<p class="sub">\$\{REMOVAL_SHORT\}</p>`\+\n\s*`<details class="rmhow"><summary><span>How removal works</span></summary>'
+                 r'<p class="sub">\$\{REMOVAL_NOTE\}</p></details>`', _ohs)
+check(bool(_rmd) and mp_src.count("const REMOVAL_SHORT='" + _rms + "';") == 1
       and "<details class=\"rmhow\" open" not in mp_src and ".rmhow summary{" in mp_src,
-      "map page: under 'Request name removal' the visible line 'Takes effect within 10 business days. County records don’t change.' "
-      "then a collapsed <details> 'How removal works' with the email fallback and the full REMOVAL_NOTE (owner, Dec 7)")
+      f"map page: under 'Request name removal' the visible fallback 'Link not working? Email … with parcel …' and the line '{_rms}', "
+      "then a collapsed <details> 'How removal works' with the full REMOVAL_NOTE (owner, Dec 7)")
 
 # m43 mini-map fixes. Q2: no USPS short names as town names (they're folded into the full name's row as search
 # aliases, PLACES[i][5]), no town twice in a county, and town search reads the aliases.
@@ -15843,6 +15846,53 @@ console.log(JSON.stringify(r));
 })().catch(x=>{console.log(JSON.stringify(['threw '+x.stack]))});""")
     (rc, so, se), = node_many(node, [js])
     check(rc == 0 and so == "[]", f"LM1: land map sheet tests failed: {so[:500]} {se[:300]}")
+    # UX-TP2 (round 2): show() inside Wisconsin, as written, with the spot within tolerance of the zone line (90.005° W) and
+    # the area line: two hours rows, both line warnings inside the hours block, the title "Near <town>" in #sph, the hidden
+    # live sentence with area and zone; with no hours for the date, the one "No shooting hours" row. Each assertion has a
+    # mutant of the real code that must turn exactly it red.
+    _sh2 = re.search(r"function spotHead\(t,m\)\{[^\n]*\}", mp_src)
+    _nh = re.search(r"const NO_HOURS=[^\n]*;", mp_src)
+    _lines = lambda pre: mp_src[mp_src.index(pre):mp_src.index("\n", mp_src.index(pre))]
+    if not (_sh2 and _nh):
+        check(False, "LM1 (UX-TP2): spotHead() or NO_HOURS not found in the map page")
+        return
+    _shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    _fmt = _shared[_shared.index("const fmt="):_shared.index("\n", _shared.index("const fmt="))]
+
+    def _tp2(show_src):
+        return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
+                "let spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
+                "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
+                "const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
+                "chi=()=>({iso:'2026-11-20'}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
+                "countEv=()=>{},landAt=()=>{},highlight=()=>{};\n"
+                + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
+                + show_src + r"""
+show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
+t('two hours rows',((h.match(/<ul class="hrs">(.*?)<\/ul>/)||['',''])[1].match(/<li>/g)||[]).length===2);
+t('both line warnings inside the hours block',blk.includes('from the zone line at 90° W')&&blk.includes('from the Northern/Southern Area line'));
+t('the title is Near <town>',EL.sph.innerHTML.startsWith('<h2>Near Eleva</h2>'));
+t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">Near Eleva: Northern Area, Zone D. '));
+HRS=false;show(44.5,-90.005,'');
+t('no hours: one row says so',/<ul class="hrs"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
+console.log(JSON.stringify(r));""")
+    _show = _sw.group(0)
+    _tp2m = {
+        "two hours rows": ("[kind,kind==='big'?'bird':'big']", "[kind]"),
+        "both line warnings inside the hours block": ('<ul class="hrs">${rows||NO_HOURS}</ul>`+', '<ul class="hrs">${rows||NO_HOURS}</ul></div>`+'),
+        "the title is Near <town>": ("spotHead('Near '+esc(p[0])", "spotHead(esc(p[0])"),
+        "the hidden live sentence has the area and zone": ("${area}, Zone ${zn}. ${ll}.</p>", "${area}. ${ll}.</p>"),
+        "no hours: one row says so": ("${rows||NO_HOURS}", "${rows}"),
+    }
+    _runs = [_tp2(_show)] + [_tp2(_show.replace(a, b)) if _show.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))"
+                             for a, b in _tp2m.values()]
+    _res = node_many(node, _runs)
+    rc, so, se = _res[0]
+    check(rc == 0 and so == "[]", f"LM1 (UX-TP2): show() inside Wisconsin failed: {so[:500]} {se[:300]}")
+    for _k, (rc, so, se) in zip(_tp2m, _res[1:]):
+        check(rc == 0 and so == json.dumps([_k], separators=(",", ":")),
+              f"LM1 (UX-TP2) mutant for '{_k}' should turn exactly it red: {so[:300]} {se[:200]}")
+    check(len(_res) == 1 + len(_tp2m) == 6, f"LM1 (UX-TP2): {len(_res)} of 6 show() runs")
 
 timed(check_lm1)
 
