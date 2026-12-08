@@ -352,17 +352,19 @@ func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLo
 
 // MARK: - Rendering
 
+// IOS-SDK27: built with the iOS 27 SDK, an app without a scene delegate doesn't launch (run 48176623316 wrote
+// no PNGs), so the window comes from PreviewSceneDelegate (named in the preview Info.plist's scene manifest).
 @main
 class AppDelegate: UIResponder, UIApplicationDelegate {
-    var window: UIWindow?
-
     func application(_ app: UIApplication, didFinishLaunchingWithOptions o: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let w = UIWindow(frame: UIScreen.main.bounds)
-        w.rootViewController = UIViewController()
-        w.makeKeyAndVisible()
-        window = w
-        Task { @MainActor in await renderAll(w) }
-        return true
+        true
+    }
+
+    func application(_ app: UIApplication, configurationForConnecting session: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let c = UISceneConfiguration(name: "Default", sessionRole: session.role)
+        c.delegateClass = PreviewSceneDelegate.self
+        return c
     }
 
     @discardableResult
@@ -539,5 +541,23 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         }
         try? "ok".write(to: docs.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
         print("preview done")
+    }
+}
+
+/// The preview window (UIScene lifecycle): renders every shot once the scene connects.
+@objc(PreviewSceneDelegate)
+class PreviewSceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+        guard let ws = scene as? UIWindowScene, let app = UIApplication.shared.delegate as? AppDelegate else {
+            print("preview: no window scene or app delegate; nothing rendered")
+            return
+        }
+        let w = UIWindow(windowScene: ws)
+        w.rootViewController = UIViewController()
+        w.makeKeyAndVisible()
+        window = w
+        Task { @MainActor in await app.renderAll(w) }
     }
 }

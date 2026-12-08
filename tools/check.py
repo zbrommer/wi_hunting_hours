@@ -931,6 +931,13 @@ check("UISceneDelegateClassName" in ios_patch_py and '.endswith(".SceneDelegate"
       and 's.pop("UISceneStoryboardFile", None)' in ios_patch_py and 'info.pop("UIMainStoryboardFile", None)' in ios_patch_py,
       "ios_patch.py must require the UIScene manifest + SceneDelegate, root its window at MainViewController and drop "
       "the storyboard keys so UIKit builds no second window (IOS-SDK27)")
+# The preview renderer is an app too: without a scene delegate it didn't launch on the 27 SDK (no PNGs, run 48176623316).
+prev_swift = (ROOT / "app" / "preview" / "Preview.swift").read_text(encoding="utf-8")
+check("@objc(PreviewSceneDelegate)" in prev_swift and "UIWindowSceneDelegate" in prev_swift
+      and "UIWindow(windowScene: ws)" in prev_swift and "UIScreen.main" not in prev_swift
+      and "<key>UIApplicationSceneManifest</key>" in preview
+      and "<key>UISceneDelegateClassName</key><string>PreviewSceneDelegate</string>" in preview,
+      "app/preview/Preview.swift + widget-preview.yml Info.plist must use the UIScene lifecycle (PreviewSceneDelegate; IOS-SDK27)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
 check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
