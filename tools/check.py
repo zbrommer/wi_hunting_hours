@@ -8939,6 +8939,7 @@ def check_cron1_watchdog():
     if jq:
         bot = {"id": "B", "is_bot": True, "login": "app/github-actions", "name": ""}
         human = {"id": "U", "is_bot": False, "login": "github-actions", "name": ""}
+        nobool = {"id": "B", "login": "app/github-actions", "name": ""}   # gh's format changed: no is_bot
         other = {"number": 3, "title": "Map data: names health", "author": bot}
         mine = {"number": 7, "title": "Map data build failing", "author": bot}
         sq = {"number": 9, "title": "Map data build failing", "author": human}
@@ -8947,13 +8948,13 @@ def check_cron1_watchdog():
         # (name, script, fixtures, env, exit code, the issue calls made)
         iq = [("jq alert: comments on the bot's issue, not another title's", ascript, {"issues": [other, mine]}, {}, 0, ["comment 7"]),
               ("jq alert: a squatter's issue is never used", ascript, {"issues": [sq]}, {}, 0, ["create"]),
-              ("jq alert: an author that isn't an object is a failed lookup", ascript,
-               {"issues": [dict(mine, author="github-actions")]}, {}, 1, ["create"]),
+              ("jq alert: an author without is_bot is a failed lookup", ascript,
+               {"issues": [dict(mine, author=nobool)]}, {}, 1, ["create"]),
               ("jq watch-alert: closes the bot's issue, not another title's", wascript, {"issues": [other, wmine]},
                {"WATCH": "ok"}, 0, ["close 7"]),
               ("jq watch-alert: a squatter's issue is never closed", wascript, {"issues": [wsq]}, {"WATCH": "ok"}, 0, []),
-              ("jq watch-alert: an author that isn't an object is a failed lookup", wascript,
-               {"issues": [dict(wmine, author="github-actions")]}, {}, 1, [])]
+              ("jq watch-alert: an author without is_bot is a failed lookup", wascript,
+               {"issues": [dict(wmine, author=nobool)]}, {}, 1, [])]
 
         def iqbad(mut=None, only=None):
             sub = [c for c in iq if only is None or c[0] in only]
@@ -9039,7 +9040,7 @@ def check_cron1_watchdog():
         check(not _wj, f"CRON1: pages.yml step watch's jq filters on GitHub-shaped JSON: {_wj}")
         for old, new, why, only in (('.workflow_runs[0].created_at // ""', '.workflow_runs[0].created_at', "the empty list",
                                      ("jq watch: never ran",)),
-                                    ('\\(.state)"', '\\(.name)"', "the state", ("jq watch: disabled",))):
+                                    ('\\(.state)"', 'active"', "the state", ("jq watch: disabled",))):
             src = wscript.replace(old, new) if wscript.count(old) == 1 else None
             check(src is not None and bool(wjbad(src, only)), f"CRON1: the watch step filter mutant ({why}) must fail its case")
     doc = (ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
