@@ -923,12 +923,14 @@ for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     check(re.search(r"^concurrency:\n  group: ios-mac\n  cancel-in-progress: false", y, re.M),
           f"{name}: top-level concurrency group ios-mac with cancel-in-progress: false (board c28)")
 # IOS-SDK27: iOS 27 SDK apps must use the UIScene lifecycle; ios_patch.py fails the build without the scene
-# manifest and roots the SceneDelegate's window at MainViewController (it replaces the storyboard's window).
+# manifest, roots the SceneDelegate's window at MainViewController and drops the storyboard keys (one window, one web view).
 ios_patch_py = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
 check("UISceneDelegateClassName" in ios_patch_py and '.endswith(".SceneDelegate")' in ios_patch_py
       and 'old_root = "window?.rootViewController = CAPBridgeViewController()"' in ios_patch_py
-      and '"window?.rootViewController = MainViewController()"' in ios_patch_py and "text.count(old_root) != 1" in ios_patch_py,
-      "ios_patch.py must require the UIScene manifest + SceneDelegate and root its window at MainViewController (IOS-SDK27)")
+      and '"window?.rootViewController = MainViewController()"' in ios_patch_py and "text.count(old_root) != 1" in ios_patch_py
+      and 's.pop("UISceneStoryboardFile", None)' in ios_patch_py and 'info.pop("UIMainStoryboardFile", None)' in ios_patch_py,
+      "ios_patch.py must require the UIScene manifest + SceneDelegate, root its window at MainViewController and drop "
+      "the storyboard keys so UIKit builds no second window (IOS-SDK27)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
 check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
@@ -965,7 +967,9 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         if "runs-on:" not in jt:
             continue
         tm = re.search(r"^    timeout-minutes: (\d+)\s*$", jt, re.M)
-        floor = 60 if "macos" in jt else 120 if (wf.name, jn) == ("map-data.yml", "county") else 1
+        # A Mac job: a macos-* / xcode-* label or the Mac runner input (IOS-SDK27 moved the default to xcode-27).
+        mac = re.search(r"^    runs-on: .*(macos|xcode-|inputs\.runner)", jt, re.M)
+        floor = 60 if mac else 120 if (wf.name, jn) == ("map-data.yml", "county") else 1
         check(tm and floor <= int(tm.group(1)) <= 360,
               f"{wf.name}: job {jn} needs timeout-minutes (>= {floor}, <= 360) (dx2)")
 pages_yml =(ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")

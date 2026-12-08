@@ -58,10 +58,15 @@ info.pop("UISupportedInterfaceOrientations~ipad", None)
 scenes = info.get("UIApplicationSceneManifest", {}).get("UISceneConfigurations", {}).get("UIWindowSceneSessionRoleApplication", [])
 if not any(str(s.get("UISceneDelegateClassName", "")).endswith(".SceneDelegate") for s in scenes):
     sys.exit("Info.plist: no UIApplicationSceneManifest with SceneDelegate (iOS 27 SDK apps must use UIScene)")
+# SceneDelegate builds the window in code; drop the storyboard keys so UIKit doesn't also build one from Main
+# (a second, offscreen view controller with its own web view).
+for s in scenes:
+    s.pop("UISceneStoryboardFile", None)
+info.pop("UIMainStoryboardFile", None)
 plist.write_bytes(plistlib.dumps(info))
 
-# The scene delegate builds the window itself (it replaces the storyboard's), so make its root our
-# MainViewController too; otherwise the storyboard patch below never reaches the screen.
+# The scene delegate builds the window itself, so make its root our MainViewController; under the scene
+# lifecycle the storyboard patch below no longer reaches the screen (kept for the storyboard file itself).
 scene_delegate = APP / "SceneDelegate.swift"
 old_root = "window?.rootViewController = CAPBridgeViewController()"
 text = scene_delegate.read_text(encoding="utf-8") if scene_delegate.exists() else ""
