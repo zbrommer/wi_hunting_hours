@@ -107,7 +107,16 @@ a{color:var(--blazeInk)}
 @media (prefers-reduced-motion:reduce){.sheet{animation:none}}
 .dlg-open #spot{display:none}
 .shead{display:flex;align-items:center;gap:8px;padding:8px 0;flex:none}.shead h2{flex:1;margin:0}.shead h2:focus{outline:none}.shead .x{margin-left:auto}
-#spotmore{flex:1;border-radius:10px;box-shadow:none}
+/* UX-TP2: the tap sheet's header row is the spot's title (#sph: "Near X", area · zone, coordinates) with the round More
+   chevron and × beside it, in flow: nothing in the panel scrolls under them (phone sheet and desktop card alike). */
+#spot .shead{align-items:flex-start;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}
+#spot .shead .fab{box-shadow:none}.sph{flex:1;min-width:0;padding-top:2px}.sph:empty{visibility:hidden}
+.sph h2{margin:0;font:700 23px/1.15 var(--cond);color:var(--ink)}
+.sph p{margin:2px 0 0;font-size:14px;line-height:1.35;color:var(--mute);font-variant-numeric:tabular-nums}
+/* A message (Check a spot, My location) has no title: no empty band above it. */
+#spot .shead:has(.sph:empty){padding-bottom:0;border-bottom-color:transparent}
+#spotmore svg{transition:transform .15s}.full #spotmore svg{transform:rotate(180deg)}
+@media (prefers-reduced-motion:reduce){#spotmore svg{transition:none}}
 .sheet .panel,.sheet .body{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
 .backdrop{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.35)}
 @media (min-width:768px){
@@ -115,8 +124,6 @@ a{color:var(--blazeInk)}
   .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
   .sheet.full,.dlg{max-height:calc(100dvh - var(--st) - 80px - var(--credh))}
   #spotmore{display:none}
-  /* The card's × floats in its top-right corner instead of taking a header row of its own. */
-  #spot .shead{position:absolute;top:6px;right:6px;padding:0;z-index:1}#spot .panel{padding-top:12px}#spot .panel>p:first-child{padding-right:52px}
   .spot-open .lcol,.spot-open .mbot{left:calc(var(--sl) + 396px)}
 }
 /* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
@@ -126,12 +133,31 @@ a{color:var(--blazeInk)}
 /* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
 @media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
+/* UX-TP2: at that peek the title row drops its coordinates (area and zone stay) and the hours rows put each label beside its time, so both rows fit. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph .ll{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
 .col.low #checkgo{margin-right:auto}
-@media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp{border-color:ButtonText}}
+@media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
-.panel:empty{display:none}.panel:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--blazeInk)}
+.panel:empty{display:none}.panel:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--ink)}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
 .panel a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
+/* UX-TP2 hours block (the home page's tag: blaze top edge): one row per hunt type, Opens / Closes as the big numbers
+   (fmt()'s <i>AM</i>, never wrapped mid-time); the zone / area-line warnings sit inside it as notes. */
+.hours{margin:12px 0 0;padding:8px 12px 4px;border:1px solid var(--line);border-top:6px solid var(--blaze);border-radius:10px;background:var(--bg)}
+.panel .hours h3{margin:0;padding:0;border:0;font:600 13px/1.3 var(--sans);color:var(--mute)}
+.hrs{list-style:none;margin:0;padding:0}.hrs li{padding:8px 0;border-top:1px solid var(--line)}.hrs li:first-child{border-top:0}
+.hrs .k{display:block;font:600 15px/1.3 var(--sans);color:var(--ink)}.hrs .k small{font-size:inherit;font-weight:500;color:var(--mute)}
+.hrs .t{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+.hrs .t>span{display:block;font-size:13px;font-weight:600;color:var(--mute);line-height:1.2}
+.panel .hrs .t b{display:block;font:700 32px/1.05 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.01em}
+.hrs .t b i{font-style:normal;font-size:.5em;margin-left:3px;color:var(--mute)}
+.panel .hours .warn{margin:6px 0;padding-left:8px;border-left:4px solid var(--blaze);font-size:14px;line-height:1.35;color:var(--ink)}
+/* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
+.panel a.btn.go{min-height:52px;margin-top:12px;font:700 20px/1.1 var(--cond)}
+.qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--blazeInk);font:600 16px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.qbtn svg{width:18px;height:18px;flex:none}
+.night .panel .btn:not(.go){border-color:var(--mute)}
+.panel .btn:focus-visible,.qbtn:focus-visible,.cwd button:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 /* Layer toggles: 44 px+ buttons with a swatch in the layer's map color (--c, set from COLORS for day or night). */
 .layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
@@ -147,8 +173,22 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylestest{margin:0 0 12px}
 .fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
-.panel h3{margin:12px 0 4px;font:700 17px/1.2 var(--cond)}.panel .lc{margin:0 0 8px;padding-left:10px;border-left:3px solid var(--line)}
+.panel h3{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font:700 19px/1.2 var(--cond)}.panel .lc{margin:0 0 10px;padding-left:10px;border-left:3px solid var(--line)}
 .panel .lc p{margin:0 0 2px}.panel .sub{color:var(--mute);font-size:15px}
+/* UX-TP2: a land card leads with its verdict: the title, then the access line in ink (the rest stays grey); warning cards
+   (.stop) keep the blaze rule, title and verdict. */
+.panel .land .lc>p:first-child+p.sub{color:var(--ink);font-weight:500}
+.panel .lc.stop b,.panel .land .lc.stop>p:first-child+p.sub{color:var(--blazeInk)}
+/* CWD: one row per station, the whole row is its "Show it on the map" button. */
+.cwd{list-style:none;margin:0;padding:0}
+.cwd button{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-items:center;width:100%;min-height:56px;padding:8px 0;border:0;border-top:1px solid var(--line);background:none;color:var(--ink);text-align:left;font:15px/1.3 var(--sans);cursor:pointer}
+.cwd li:first-child button{border-top:0}.cwd .ty{display:block;font-size:13px;font-weight:600;color:var(--mute)}.cwd .nm{display:block;font-weight:600}
+.cwd .ds{display:flex;align-items:center;gap:4px;font:700 17px/1 var(--cond);white-space:nowrap}.cwd .ds svg{width:18px;height:18px;color:var(--blazeInk)}
+.panel .fine{margin:4px 0 0;font-size:13px;line-height:1.45}
+/* Owner block: the removal fallback and note fold into "How removal works" (owner, Dec 7: less text under the link). */
+.panel .rmhow{margin-top:0}.panel .rmhow summary{color:var(--blazeInk);font-weight:600;list-style:none}.panel .rmhow summary::-webkit-details-marker{display:none}.panel .rmhow summary span{margin-left:0;text-underline-offset:3px}
+.panel .rmhow summary::before{content:"▸";content:"▸"/"";margin-right:6px}.panel .rmhow[open] summary::before{content:"▾";content:"▾"/""}
+.panel .rmhow .sub{font-size:14px}.panel summary:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 /* "No hunting here" / closed area / unknown access: a warning, not quiet grey text. */
 .panel .lc.stop{border-left-color:var(--blazeInk)}.panel .no{color:var(--blazeInk);font-weight:700}
 .panel a.rm{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
@@ -179,7 +219,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span> · <a href="../privacy.html">Privacy</a></p></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
-  <div class="shead"><button type="button" class="fab" id="spotmore" aria-expanded="false" aria-controls="panel">More about this spot ▴</button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="shead"><div class="sph" id="sph"></div><button type="button" class="fab round" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="More about this spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
 </section>
 <div class="backdrop" id="backdrop" hidden></div>
@@ -572,12 +612,18 @@ function cwdOf(m){const e=m&&m.cwd,d=e&&/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(
   return s.length?{asof:d[0],s}:null}
 const cwdGeo=()=>({type:'FeatureCollection',features:(CWD?CWD.s:[]).map((q,i)=>({type:'Feature',properties:{i,d:CWD_T[q.t][0]==='d'?1:0},geometry:{type:'Point',coordinates:[q.x,q.y]}}))});
 // By-appointment points are rounded to ~1 km by the build (a pin can't mark a home), so they read "near <city>".
-const cwdLabel=q=>q.t==='a'?'by appointment'+(q.c?', near '+q.c:' (location approximate)'):[q.n,q.c].filter(Boolean).join(', ')||CWD_T[q.t][1];
+const cwdLabel=q=>q.t==='a'?'by appointment'+(q.c?', near '+tcName(q.c):' (location approximate)'):[q.n,q.c].filter(Boolean).map(tcName).join(', ')||CWD_T[q.t][1];
 function cwdCard(q){const T=CWD_T[q.t][1];
-  if(q.t==='a')return card(esc(T),[(q.c?'Near '+esc(q.c)+' (location approximate). ':'Location approximate. ')+'Contact details are on the DNR’s station list.']);
-  return card(esc(T),[[q.n,q.c].filter(Boolean).map(esc).join(', '),q.h?'Hours: '+esc(q.h):'',q.don?'Venison donation drop-off':''])}
+  if(q.t==='a')return card(esc(T),[(q.c?'Near '+esc(tcName(q.c))+' (location approximate). ':'Location approximate. ')+'Contact details are on the DNR’s station list.']);
+  return card(esc(T),[[q.n,q.c].filter(Boolean).map(x=>esc(tcName(x))).join(', '),q.h?'Hours: '+esc(q.h):'',q.don?'Venison donation drop-off':''])}
 const cwdKm=(la1,lo1,la2,lo2)=>{const r=Math.PI/180,a=Math.sin((la2-la1)*r/2)**2+Math.cos(la1*r)*Math.cos(la2*r)*Math.sin((lo2-lo1)*r/2)**2;return 12742*Math.asin(Math.sqrt(a))};
-const cwdDir=(la1,lo1,la2,lo2)=>{const b=Math.atan2((lo2-lo1)*Math.cos(la1*Math.PI/180),la2-la1)*180/Math.PI;return ['north','northeast','east','southeast','south','southwest','west','northwest'][Math.round((b+360)/45)%8]};
+// 8-point direction from a spot to a station: the long word (screen readers) or the short one shown in the row (UX-TP2).
+const cwdDir=(la1,lo1,la2,lo2,short)=>{const b=Math.atan2((lo2-lo1)*Math.cos(la1*Math.PI/180),la2-la1)*180/Math.PI,i=Math.round((b+360)/45)%8;
+  return (short?['N','NE','E','SE','S','SW','W','NW']:['north','northeast','east','southeast','south','southwest','west','northwest'])[i]};
+// Display only: a DNR name typed in capitals ("EAU CLAIRE DNR SERVICE CENTER") in title case, with the usual abbreviations
+// kept; a name with any lowercase letter is shown as written. The data isn't changed.
+const tcName=x=>{x=String(x||'');return /[a-z]/.test(x)?x:x.toLowerCase().replace(/(^|[\s\-\/(&.])([a-z])/g,(m,a,c)=>a+c.toUpperCase())
+  .replace(/\b(dnr|cwd|wi|usa?|llc|vfw|atv|ii|iii)\b/gi,m=>m.toUpperCase())};
 const cwdAsof=()=>{const d=/^(\d{4})-(\d{2})-(\d{2})$/.exec(CWD.asof);return MONTHS[d[2]-1]+' '+(+d[3])};
 const MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 // The tap panel's CWD section: the stations under the tap (16 px), else the nearest sampling station and the nearest
@@ -593,11 +639,14 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
   const S=CWD.s,p=map?map.project([lng,lat]):null,
     hit=p?S.map((q,i)=>{const r=map.project([q.x,q.y]);return [i,Math.hypot(r.x-p.x,r.y-p.y)]}).filter(z=>z[1]<=16).sort((a,b)=>a[1]-b[1]).slice(0,3).map(z=>S[z[0]]):[];
   let body=hit.map(cwdCard).join('');cwdHit=hit.length>0;
-  if(!hit.length)body=['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
-    if(b<0)return '';const q=S[b],mi=bd*.621371,far=mi<.1?'here':`about ${mi<10?mi.toFixed(1):Math.round(mi)} mi ${cwdDir(lat,lng,q.y,q.x)}`;
-    return card(k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',[esc(cwdLabel(q))+' · '+far,
-      `<button type="button" class="btn" data-cwd="${b}">Show it on the map</button>`])}).join('');
-  return `<h3>CWD stations</h3>${body}<p class="sub">From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go. `+
+  // UX-TP2: the nearest pair as compact rows; the whole row is its "Show it on the map" button (named in full for screen readers).
+  if(!hit.length)body='<ul class="cwd">'+['s','d'].map(k=>{let b=-1,bd=Infinity;S.forEach((q,i)=>{if(CWD_T[q.t][0]!==k)return;const d=cwdKm(lat,lng,q.y,q.x);if(d<bd){bd=d;b=i}});
+    if(b<0)return '';const q=S[b],mi=bd*.621371,n=mi<10?mi.toFixed(1):Math.round(mi),
+      ty=k==='s'?'Nearest CWD sampling station':'Nearest deer carcass disposal',nm=esc(cwdLabel(q)),
+      far=mi<.1?'less than 0.1 miles away':`about ${n} miles ${cwdDir(lat,lng,q.y,q.x)}`,sh=mi<.1?'here':`${n} mi ${cwdDir(lat,lng,q.y,q.x,true)}`;
+    return `<li><button type="button" data-cwd="${b}" aria-label="${ty}: ${nm}, ${far}. Show it on the map"><span><span class="ty">${ty}</span><span class="nm">${nm}</span></span>`+
+      `<span class="ds">${sh}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></button></li>`}).join('')+'</ul>';
+  return `<h3>CWD stations</h3>${body}<p class="sub fine">From the DNR’s list as of ${cwdAsof()}. Sites open, close and move during the season: check before you go. `+
     `<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a> · `+
     `<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a></p>`}
 // Parcel outlines ("property lines") start at PZ (the overlay tiles carry parcels from z10, PARCEL_ZOOMS in tools/map_data.py).
@@ -768,21 +817,28 @@ const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.g
 // (~100 m borders, countyAt) or a parcel is under it.
 const parcelUnder=(lat,lng)=>!!(map&&map.getZoom()>=PZ&&map.getLayer('hit-parcel')&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length);
 function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUnder(lat,lng)}
+// A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
+const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
 function show(lat,lng,why){spotGen++;
   const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
-  if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';highlight({});return}
+  const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why?' ('+why+')':''}`;
+  if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';spotHead('Outside Wisconsin',ll);highlight({});return}
   const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],now=chi(),tol=Math.max(1,tolKm(lat)),
-    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' (estimated)':'',
+    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' <small>(estimated)</small>':'',
     rows=[kind,kind==='big'?'bird':'big'].map(k=>{const t=hoursFor(k,now.iso,rg,zn);
-      return t?`<p>${esc(KINDS[k])}: opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${est}</p>`:''}).join(''),
+      return t?`<li><span class="k">${esc(KINDS[k])}${est}</span><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span></li>`:''}).join(''),
+    area=`${rg==='N'?'Northern':'Southern'} Area`,
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
-  box.innerHTML=`<p><b>${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W</b>${why?' ('+why+')':''}, near ${esc(p[0])}: ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}.</p>`+
-    `<p>Today's shooting hours here:</p>${rows}`+
+  // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
+  // starts with the same facts as one visually hidden sentence for screen readers, then the hours block.
+  box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}.</p>`+
+    `<div class="hours"><h3>Today's shooting hours here</h3><ul class="hrs">${rows||NO_HOURS}</ul>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `<a class="btn" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
+    `</div><a class="btn go" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
+  spotHead('Near '+esc(p[0]),`${area} · Zone ${zn}<span class="ll"><br>${ll}</span>`);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
@@ -796,6 +852,8 @@ function show(lat,lng,why){spotGen++;
 const REMOVAL_EMAIL='removals@wishootinghours.com';
 // mb19 disclosure (owner, Dec 2 2026; same words in privacy.html "For landowners"): removals are batched weekly, and a
 // removed name is still in the county's records.
+// The owner block under the removal link: the visible email fallback, this one line, then REMOVAL_NOTE (pinned to privacy.html) in a "How removal works" details.
+const REMOVAL_SHORT='Takes effect within 10 business days. County records keep the name, so someone comparing them could notice.';
 const REMOVAL_NOTE='Removals take effect in our weekly map update, within 10 business days. Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference.';
 const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
@@ -1183,7 +1241,7 @@ function tribalCard(n){return `<div class="lc stop"><p><b>${n?'Tribal land: '+es
   `<p class="sub"><a href="https://dnr.wisconsin.gov/topic/Hunt/regulations/OnlineHuntingRegulations/PublicPrivateOtherLands" target="_blank" rel="noopener">Tribal lands (DNR hunting rules)</a></p></div>`}
 // Any other spot inside a reservation (not off-reservation trust land, whose outline is looser than a parcel): a note.
 // priv: true on a private parcel, 'exempt' on a tax-exempt one (TL2: church, school, town or tribal land).
-const resCard=(n,priv)=>card(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner's permission.":priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
+const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner's permission.":priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
@@ -1221,7 +1279,8 @@ function ownerHtml(pid,cls,tribal){const pub=publicOwner(cls),pk=pidKind(pid);
   if(pk&&!((pk==='nocode'||pk==='pub')&&pub))return `<h3>Owner</h3><p>${pk==='row'?'Public right-of-way (not a tax parcel)':pk==='rail'?'Railroad (private)':pk==='pub'?'Listed as public land (not a tax parcel)':pk==='nocode'?'No owner on file (not a county tax parcel number)':'Water (not a tax parcel)'}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`:'');
   return `<h3>Owner</h3><p>${esc(publicOwner(cls)||ownerOf(pid))}</p>`+(pid?`<p class="sub">Parcel ${esc(pid)}</p>`+(pub?'':
     `<a class="rm" href="${esc(removalHref(pid,COUNTY))}">Request name removal</a>`+
-    `<p class="sub">Or email ${esc(REMOVAL_EMAIL)} with the parcel number ${esc(pid)}. ${REMOVAL_NOTE}</p>`):'')}
+    `<p class="sub">Link not working? Email ${esc(REMOVAL_EMAIL)} with parcel ${esc(pid)}.</p><p class="sub">${REMOVAL_SHORT}</p>`+
+    `<details class="rmhow"><summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>`):'')}
 // A spot in a county without land data (n = its name; '' in the ~100 m shore gaps of the county outlines). Never "No public land".
 const outsideHtml=n=>`<h3>Land here</h3><div class="lc"><p><b>${n?`No land data for ${esc(n)} County yet.`:'No land data here.'} Check the DNR's maps.</b></p><p class="sub">${PAL}</p></div>`;
 // Removal request: the parcel number and county only. No name, no coordinates, no device details. The user's own mail app sends it.
@@ -1426,14 +1485,15 @@ const CFL_SOFT={fed:'On the tax roll as federal land, not county forest. Check b
 function cflCard(q,cz,clash){const nm=val(q.name)?esc(tc(q.name)):'',soft=clash?CFL_SOFT[clash]:'',cl=cz&&CZ_LINE[cz];
   if(clash&&!soft){const m=clash==='mfl';return `<div class="lc stop"><p><b>${m?'Maps disagree: not county forest':'Maps disagree: treat as private'}</b></p>`+[warnTxt(esc(m?CFL_LEAD.mfl:CFL_LEAD.priv)),cl?warnTxt(esc(cl)):'',
     'On the county forest layer: '+(nm||'county forest')+'.','Lines on both maps can be off by many feet. '+(m?'Check posted signs. ':"Ask the owner's permission, or check with the county forest office and posted signs. ")+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
-  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[nm,cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'','Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
-  return card('County forest',[nm,'Open to hunting under county forest rules; some areas can be closed. '+CFL_LINK])}
+  if(soft||cl)return `<div class="lc stop"><p><b>County forest</b></p>`+[cl?warnTxt(esc(cl)):'',soft?warnTxt(esc(soft)):'',nm,'Some areas can be closed. '+CFL_LINK].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>';
+  return card('County forest',['Open to hunting under county forest rules; some areas can be closed. '+CFL_LINK,nm])}
 const FED={USFWS:'U.S. Fish and Wildlife Service',USFS:'U.S. Forest Service'};
 const MFL_RULES='hunting, fishing, hiking, sight-seeing, cross-country skiing';
 const tc=x=>String(x).toLowerCase().replace(/\b[a-z]/g,c=>c.toUpperCase());
 const val=x=>x!=null&&String(x).trim()!==''&&!/^n\/?a$/i.test(String(x).trim());
 const acres=a=>val(a)&&+a>0?`${(+a).toLocaleString('en-US',{maximumFractionDigits:+a<10?1:0})} acres`:'';
-const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')}</div>`;
+// stopCard: a card that reads as a warning (blaze rule, title and verdict): private land (UX-TP2).
+const card=(title,lines)=>`<div class="lc"><p><b>${title}</b></p>${lines.filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')}</div>`,stopCard=(title,lines)=>card(title,lines).replace('<div class="lc">','<div class="lc stop">');
 // The More text (m22 F4): the summary already says "Not a survey" and "signs override", so the body doesn't repeat them;
 // dates read as "June 17, 2026" (a valid ISO date from the manifest; anything else is shown as is). The parcels date is the
 // V12 file's date (map_data.py v12_gdb: Last-Modified), not a tax-roll date. The owner-names sentence shows for a county
@@ -1491,7 +1551,7 @@ function landHtml(lat,lng){
   if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length)
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml(cn)}
-  if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>`}
+  if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`}
   const p=map.project([lng,lat]),got=map.queryRenderedFeatures(p,{layers:HIT}),
     pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
     uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
@@ -1513,10 +1573,10 @@ function landHtml(lat,lng){
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
   for(const q of cf){if(h.cfl==null)h.cfl=q.name;L.push(cflCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0,CFL_AGREE)))}
   for(const q of by('fed')){if(h.fed==null)h.fed=q.name;
-    L.push(card(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,[FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'','Federal rules for this unit apply.']))}
+    L.push(card(`Federal land: ${esc(val(q.name)?tc(q.name):'federal property')}`,['Federal rules for this unit apply.',FED[q.agency]?esc(FED[q.agency]):'',val(q.unit)?'Unit: '+esc(tc(q.unit)):'']))}
   for(const q of by('vpa')){const thap=q.prog==='THP',rec=val(q.rec)?String(q.rec).replace(/\*/g,''):'';if(h.vpa==null)h.vpa=q.rec;
-    L.push(card(thap?'THAP: turkey only':'VPA (rules per property)',[rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
-      thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
+    L.push(card(thap?'THAP: turkey only':'VPA (rules per property)',[thap?'Turkey Hunter Access Program: turkey hunting only, rules per property.':'Voluntary Public Access: rules vary by property.',
+      rec?`${thap?'THAP':'VPA'} property ${esc(rec)}`+(acres(q.acres)?' · '+acres(q.acres):''):'',
       "See the DNR page; don't contact the landowner.",
       (/^https:\/\/widnr\.widen\.net\//.test(String(q.map||''))?`<a href="${esc(q.map)}" target="_blank" rel="noopener">Property map (DNR)</a> · `:'')+
       (thap?'<a href="https://dnr.wisconsin.gov/topic/lands/thap" target="_blank" rel="noopener">THAP rules (DNR)</a>':'<a href="https://dnr.wisconsin.gov/topic/Lands/VPA" target="_blank" rel="noopener">VPA rules (DNR)</a>')]))}
@@ -1532,7 +1592,7 @@ function landHtml(lat,lng){
   if(trl)L.unshift(tribalCard(ta.n));
   let priv=false;
   if(!L.length&&parcel){const tr={state:'State-owned land (tax roll)',county:'County-owned land (tax roll)',fed:'Federal land (tax roll)',cfl:'County forest (tax roll)'}[cls];
-    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):card('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
+    L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
     tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
@@ -1546,8 +1606,8 @@ function landHtml(lat,lng){
   // Inside a reservation but not tribal land (TL1): the note; on a private parcel it takes the "Private land" card's place.
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
-  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="btn" data-zoomin>Zoom in here</button>':'';
-  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3>${L.join('')}`+near+own+disclaimer();
+  const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
+  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${L.join('')}</div>`+near+own+disclaimer();
 }
 let landTok=0;
 // null until landHtml reaches the land cards (outside the covered counties or below PZ nothing is counted).
@@ -1931,7 +1991,11 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // open, back to the button on close, Tab stays inside, Esc / × / backdrop close); one sheet at a time: a dialog hides
 // the tap sheet until it closes. Nothing here is stored or counted.
 const WIDE=matchMedia('(min-width:768px)'),RS=document.documentElement.style;
-let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false;
+let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false,headOf=null;
+// UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
+// node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
+// spotSync then empties the title, so a title never sits over another spot's or a message's content.
+function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
@@ -1954,7 +2018,8 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,l
 function panPin(){if(!pinDue||Date.now()-pinDue>3000||!map||!pin||$('spot').hidden||dlg||map.isMoving()||!mapSized())return;
   const c=map.getContainer(),q=map.project(pin.getLngLat()),pd=padNow||{top:0,right:0,bottom:0,left:0};
   if(q.x<pd.left+24||q.x>c.clientWidth-pd.right-24||q.y<$('toprow').getBoundingClientRect().bottom+16||q.y>c.clientHeight-pd.bottom-24)map.easeTo({center:pin.getLngLat()},{lm1:true})}
-function spotSync(){const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
+function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$('sph').innerHTML=''}
+  const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
   if(has&&lastShow)seen=lastShow;if(!has)seen=null;
   if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
   if(!has)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
@@ -1965,7 +2030,7 @@ if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()})
 addEventListener('resize',()=>{if(!map)fitSheet()});
 function mapResized(){if(pin&&lastShow&&!$('spot').hidden)pinDue=Date.now();fitSheet();panPin()}
 // Peek (45dvh) or full height; a new spot opens at peek.
-function spotFull(f){$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').textContent=f?'Show less ▾':'More about this spot ▴';fitSheet()}
+function spotFull(f){$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'More about this spot');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
