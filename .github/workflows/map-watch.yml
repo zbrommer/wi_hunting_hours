@@ -4,11 +4,12 @@
 # when someone pushes (pages.yml's changes job builds once the last fresh map build is 6+ days old); a quiet week had no
 # backstop. This small, rarely edited file checks once a day whether pages.yml published a fresh map build (one that
 # read the removal list: map / assemble, map-s3 and map-alert's "map data ok" all succeeded, the same test as the
-# changes job's diff base) in the last 6 days. If not, it starts one (gh workflow_dispatch on pages.yml, confirmed by
-# the new run appearing); it holds when a Map data run that will build is already under way. Anything it can't do or
-# can't read, and a last fresh build older than 7 days, ends the check job red and the alert job opens (or comments on)
-# the existing "Map data build failing" issue, which map-alert closes after the next good build and which makes every
-# push build meanwhile. Its own scheduled runs also show whether GitHub fires crons here at all (docs/workflows.md).
+# changes job's diff base) in the last 5 days. If not, it starts one (gh workflow_dispatch on pages.yml, confirmed by
+# the new run appearing); up to 6 days it holds when a Map data run that will build is already under way. Anything it
+# can't do or can't read, and a last fresh build older than 6 days, ends the check job red and the alert job opens (or
+# comments on) the existing "Map data build failing" issue, which map-alert closes after the next good build and which
+# makes every push build meanwhile. If this workflow's own cron stops firing, pages.yml's changes job (every push) warns and its
+# watch-alert job opens "Map watchdog not firing" (docs/workflows.md).
 # Counts and run numbers only: it never reads map data, the removal list or names.
 name: Map data watchdog
 
@@ -35,8 +36,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           R="$GITHUB_REPOSITORY"
-          FRESH_S=$(( 6 * 86400 ))   # removals go out within 6 days (10-business-day promise; names API answers 8 days)
-          ALERT_S=$(( 7 * 86400 ))   # a day after a dispatch should have fixed it: the issue
+          FRESH_S=$(( 5 * 86400 ))   # older than this: start a build (removals: 10-business-day promise; names API 8 days)
+          ALERT_S=$(( 6 * 86400 ))   # older than this: the issue, and never hold (a held run may be a drill)
           HOLD_S=$(( 12 * 3600 ))    # an unfinished run younger than this that will build: wait for it
           WINDOW_S=$(( 8 * 86400 ))  # runs read: those created in the last 8 days
           MAXJOBS=150                # at most this many job lookups (only runs that lasted MINRUN_S or longer)
@@ -95,13 +96,14 @@ jobs:
             verdict=fresh
           fi
           if [ -z "$verdict" ]; then
-            # A manual or scheduled run always builds; a push builds once the last fresh build is 6+ days old (or none).
+            # A manual or scheduled run builds (unless it's a drill, so never past ALERT_S). A push doesn't hold: it builds
+            # only once the last fresh build is 6+ days old (e48), and past ALERT_S nothing holds.
             for u in $unfinished; do
+              { [ -n "$fresh_t" ] && [ $(( now - fresh_t )) -le "$ALERT_S" ]; } || break
               ev=${u%%:*}; t=${u#*:}
               [ $(( now - t )) -le "$HOLD_S" ] || continue
               case "$ev" in
                 workflow_dispatch|schedule) hold="$ev" ;;
-                push) if [ -z "$fresh_t" ] || [ $(( t - fresh_t )) -gt "$FRESH_S" ]; then hold=push; fi ;;
               esac
               [ -z "$hold" ] || break
             done
@@ -109,7 +111,7 @@ jobs:
           fi
           if [ -z "$verdict" ] || [ "$verdict" = unknown ]; then
             # Stale (or unknown: a build is the safe side). Start pages.yml on main, then wait for its run to appear.
-            [ -n "$verdict" ] || why="no fresh map build in the last 6 days"
+            [ -n "$verdict" ] || why="no fresh map build in the last 5 days"
             t0=$(date -u +%s)
             if gh api -X POST "repos/$R/actions/workflows/pages.yml/dispatches" -f ref=main >/dev/null \
                || { sleep 5; gh api -X POST "repos/$R/actions/workflows/pages.yml/dispatches" -f ref=main >/dev/null; }; then
@@ -131,9 +133,9 @@ jobs:
               else verdict=dispatch-unconfirmed; alert="a map build was requested but no new run appeared within 2 minutes ($why)"; fi
             else verdict=dispatch-failed; alert="starting a map build failed twice ($why)"; fi
           fi
-          # Older than 7 days (or none in the window, when the lookup read every run in it): the issue, whatever else.
+          # Older than 6 days (or none in the window, when the lookup read every run in it): the issue, whatever else.
           if [ "$verdict" != fresh ] && [ "$lookup" = ok ] && { [ -z "$fresh_t" ] || [ $(( now - fresh_t )) -gt "$ALERT_S" ]; }; then
-            alert="${alert:+$alert; }no fresh map build in the last 7 days"
+            alert="${alert:+$alert; }no fresh map build in the last 6 days"
           fi
           echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
           # Is GitHub firing pages.yml's own weekly cron? (A warning only: this watchdog is the backstop.)
@@ -164,7 +166,7 @@ jobs:
   # map-alert's next good build closes every copy.
   alert:
     needs: check
-    if: ${{ !cancelled() && needs.check.result != 'success' }}
+    if: ${{ always() && needs.check.result != 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -184,7 +186,7 @@ jobs:
             *) v="no verdict (the check job ended $CHECK before it wrote one)" ;;
           esac
           case "$AGE_H" in ""|*[!0-9]*) age="none in the last 8 days (or unknown)" ;; *) age="$AGE_H hours ago" ;; esac
-          body="Map data watchdog ($run): the last fresh map build (one that read the owner-name removal list and published) was $age; watchdog verdict: $v. Removals and names are due in every 6 days (the weekly map update), and the names API stops answering 8 days after a build. Check the Map data runs (pages.yml) and start one with \`gh workflow run pages.yml\` if none is running. The next map build that publishes normally closes this issue."
+          body="Map data watchdog ($run): the last fresh map build (one that read the owner-name removal list and published) was $age; watchdog verdict: $v. Removals and names are due in every 5 days (the weekly map update), and the names API stops answering 8 days after a build. Check the Map data runs (pages.yml) and start one with \`gh workflow run pages.yml\` if none is running. The next map build that publishes normally closes this issue."
           ilist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
                       --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | .[0].number // \"\")\""; }
           twice() { "$@" || { sleep 5; "$@"; }; }

@@ -895,7 +895,7 @@ def jobs_of(y):
 
 
 pj, mj = jobs_of(pages_yml), jobs_of(map_yml)
-check(set(pj) == {"changes", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert", "names-served",
+check(set(pj) == {"changes", "watch-alert", "map", "map-alert", "names-dry-run", "map-s3", "names-off", "names-off-alert", "names-served",
                   "names-served-alert"}
       and set(mj) == {"counties", "county", "assemble", "names-publish"},
       f"pages.yml jobs should be changes/map/map-alert/names-dry-run/map-s3/names-off/names-off-alert/names-served/names-served-alert (no Pages deploy, card H7; names API kill "
@@ -1108,15 +1108,16 @@ check(map_data.land_class("W5") == "mfl-open" and map_data.land_class("X4,W8") =
 # overlapping runs can't create it twice; names-served-alert has no group (NS1 review: a pending job in a group is
 # replaced by a newer one, which could drop a withdraw alert; a rare duplicate issue is the lesser harm).
 _issue_jobs = sorted(k for w in (pj, mj) for k, j in w.items() if re.search(r"issues:\s*write", j))
-_alert_jobs = [pj.get(k, "") for k in ("map-alert", "names-off-alert", "names-served-alert")]
-check(_issue_jobs == ["map-alert", "names-off-alert", "names-served-alert"] and "issues:" not in map_yml
+_alert_jobs = [pj.get(k, "") for k in ("map-alert", "names-off-alert", "names-served-alert", "watch-alert")]
+check(_issue_jobs == ["map-alert", "names-off-alert", "names-served-alert", "watch-alert"] and "issues:" not in map_yml
       and all(re.search(r"^      [a-z-]+: write$", j, re.M) is None or re.findall(r"^      ([a-z-]+): write$", j, re.M) == ["issues"]
               for j in _alert_jobs)
       and "concurrency:\n      group: issue-map-data\n      cancel-in-progress: false" in pj["map-alert"]
       and "concurrency:\n      group: issue-names-kill-switch\n      cancel-in-progress: false" in pj.get("names-off-alert", "")
       and "concurrency:" not in pj.get("names-served-alert", "x concurrency:")   # NS1: a pending one could be replaced
+      and "concurrency:" not in pj.get("watch-alert", "x concurrency:")   # CRON1: the same
       and all("REMOVALS_" not in j and "checkout" not in j and "secrets." not in j and "id-token" not in j for j in _alert_jobs),
-      f"pages.yml: only map-alert, names-off-alert and names-served-alert have issues: write (and nothing else to write), "
+      f"pages.yml: only map-alert, names-off-alert, names-served-alert and watch-alert (CRON1) have issues: write (and nothing else to write), "
       f"map-alert / names-off-alert each in its own issue group, names-served-alert in none: {_issue_jobs}")
 check("map-alert" in pj and "issues: write" in pj["map-alert"]
       and "if: ${{ !cancelled() && needs.map.result != 'cancelled' && needs.map.result != 'skipped' }}" in pj["map-alert"]
@@ -8470,11 +8471,14 @@ def check_e48_map_paths():
 def check_cron1_watchdog():
     """CRON1 (Dec 7 2026): GitHub never fired pages.yml's weekly cron, so map-watch.yml ("Map data watchdog", daily cron
     + manual) checks that pages.yml published a fresh map build (the e48 diff-base test: map / assemble, map-s3 and
-    map-alert's "map data ok" all succeeded) in the last 6 days; else it starts pages.yml (workflow_dispatch, confirmed
-    by the new run) unless a run that will build is under way (held). A failed lookup or start, or no fresh build in 7
-    days, ends the check job red and the alert job opens or comments on the Actions bot's "Map data build failing"
-    issue. Least privilege: actions: write only in check, issues: write only in alert, no secrets or checkout. Runs both
-    scripts with a fake gh when bash is available, with mutants."""
+    map-alert's "map data ok" all succeeded) in the last 5 days; else it starts pages.yml (workflow_dispatch, confirmed
+    by a new run the Actions bot started) unless a manual or scheduled run is under way and the build is at most 6 days
+    old (held). A failed lookup or start, or no fresh build in 6 days, ends the check job red and the alert job opens or
+    comments on the Actions bot's "Map data build failing" issue. Its own silence: pages.yml's changes job (step watch)
+    reads map-watch.yml's last scheduled run on every run and, once the workflow is 2+ days old, a gap over 50 h (or the
+    workflow gone or not active) warns and watch-alert opens "Map watchdog not firing" (closed when it fires again).
+    Least privilege: actions: write only in check, issues: write only in the two alert jobs. Runs every script with a
+    fake gh (and, where jq is installed, the real jq filters on GitHub-shaped JSON), with mutants."""
     wfp = ROOT / ".github" / "workflows" / "map-watch.yml"
     if not wfp.exists():
         check(False, "CRON1: .github/workflows/map-watch.yml (map data watchdog) is missing")
@@ -8497,32 +8501,55 @@ def check_cron1_watchdog():
           and "secrets." not in w and "id-token" not in w and "environment:" not in w and "actions/checkout" not in w
           and "vars." not in w and "concurrency:" not in w
           and re.search(r"^    needs: check$", al, re.M)
-          and "if: ${{ !cancelled() && needs.check.result != 'success' }}" in al,
-          "CRON1: map-watch.yml jobs check (actions: write only) and alert (issues: write only, needs check, runs when "
-          "check isn't a success); no secrets, variables, checkout, environment or concurrency group")
+          and "if: ${{ always() && needs.check.result != 'success' }}" in al,
+          "CRON1: map-watch.yml jobs check (actions: write only) and alert (issues: write only, needs check, always() "
+          "when check isn't a success); no secrets, variables, checkout, environment or concurrency group")
     # The fresh-build test is the e48 diff base's, word for word (a renamed job or step breaks both together).
     sel = '(.name == "map / assemble" or .name == "map-s3") and .conclusion == "success")'
     sel2 = '(.name == "map-alert" and any(.steps[]?; .name == "map data ok" and .conclusion == "success"))'
     check(sel in ck and sel2 in ck and sel in pj["changes"] and sel2 in pj["changes"]
           and '"$(printf \'%s\\n\' "$jobs" | sort -u | grep -c .)" = "3"' in ck
           and "MINRUN_S=600" in ck and 'select(.actor.login == "github-actions[bot]") | .created_at' in ck
-          and "FRESH_S=$(( 6 * 86400 ))" in ck and "ALERT_S=$(( 7 * 86400 ))" in ck
+          and "FRESH_S=$(( 5 * 86400 ))" in ck and "ALERT_S=$(( 6 * 86400 ))" in ck
           and "pages.yml/dispatches\" -f ref=main" in ck and 't="Map data build failing"' in al
           and 't="Map data build failing"' in pj["map-alert"],
-          "CRON1: the watchdog's fresh build is pages.yml's e48 test (assemble + map-s3 + 'map data ok'), 6 days fresh, "
-          "7 days to the issue; it dispatches pages.yml on main and alerts on map-alert's own issue title")
+          "CRON1: the watchdog's fresh build is pages.yml's e48 test (assemble + map-s3 + 'map data ok'), dispatch past 5 "
+          "days, the issue past 6; it dispatches pages.yml on main and alerts on map-alert's own issue title")
+    # The watchdog's own silence: pages.yml changes job step watch + job watch-alert.
+    ch, wa = pj["changes"], pj.get("watch-alert", "")
+    wst = ch.split("      - id: watch\n", 1)[-1] if "      - id: watch\n" in ch else ""
+    wap = re.search(r"^    permissions:\n((?:      .*\n)+)", wa, re.M)
+    check(wst and "if: ${{ !cancelled() }}" in wst and "continue-on-error: true" in wst
+          and "watch: ${{ steps.watch.outputs.watch }}" in ch.split("steps:", 1)[0]
+          and "AGE_S=$(( 2 * 86400 ))" in wst and "GAP_S=$(( 50 * 3600 ))" in wst
+          and "workflows/map-watch.yml/runs?event=schedule&per_page=1" in wst
+          and re.search(r"^    needs: changes$", wa, re.M)
+          and "if: ${{ always() && (needs.changes.outputs.watch == 'silent' || needs.changes.outputs.watch == 'ok') }}" in wa
+          and wap and re.findall(r"^      ([a-z-]+): (\w+)", wap.group(1), re.M) == [("issues", "write")]
+          and 't="Map watchdog not firing"' in wa and "secrets." not in wa and "checkout" not in wa
+          and "build=" not in wst,
+          "CRON1: pages.yml changes job step watch (continue-on-error, never the build decision) reads map-watch.yml's "
+          "scheduled runs; watch-alert (issues: write only) opens / closes 'Map watchdog not firing'")
     bash = shutil.which("bash")
     if not bash:
         print("CRON1 watchdog script tests skipped (no bash)")
         return
     script, ascript = run_blocks(ck)[0], run_blocks(al)[0]
+    wscript, wascript = run_blocks(wst)[0], run_blocks(wa)[0]
     import datetime as _dt
     import os as _os
+    jq = shutil.which("jq")
+    if _os.environ.get("GITHUB_ACTIONS") == "true" and _os.environ.get("RUNNER_OS") == "Linux":
+        check(jq is not None, "CRON1: jq is on the Linux runner (the real-filter cases may not skip in CI)")
 
     def ago(days):
         return (_dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    stub = (f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\n'
-            'sleep() { :; }\n'
+
+    def ago_cst(days):   # the workflows API's form: "2026-11-23T14:13:18.000-06:00"
+        t = _dt.datetime.now(_dt.timezone.utc) - _dt.timedelta(days=days) - _dt.timedelta(hours=6)
+        return t.strftime("%Y-%m-%dT%H:%M:%S.000-06:00")
+    py = f'python3() {{ "{Path(sys.executable).as_posix()}" "$@"; }}\nsleep() {{ :; }}\n'
+    stub = (py +
             'gh() {\n'
             '  case "$*" in\n'
             '    "api --paginate repos/o/r/actions/workflows/pages.yml/runs?branch=main&per_page=100&created=%3E%3D"*)\n'
@@ -8538,20 +8565,50 @@ def check_cron1_watchdog():
             '    *) echo "UNEXPECTED gh $*" >> "$LOG"; return 1 ;;\n'
             '  esac\n'
             '}\n')
+    # Real-filter mode: gh answers from GitHub-shaped JSON files ($FIX/<name>.json) through the real jq with the script's
+    # own --jq filter (gh api --jq prints strings raw, like jq -r; a jq error fails the call, like gh).
+    jstub = (py +
+             'gh() {\n'
+             '  local q="" p="" prev="" a f\n'
+             '  for a in "$@"; do [ "$prev" != --jq ] || q="$a"; case "$a" in repos/*) p="$a" ;; esac; prev="$a"; done\n'
+             '  echo "GH $1 $2 $p" >> "$LOG"\n'
+             '  case "$1 $2:$p" in\n'
+             '    "api -X:"*/dispatches) echo POST >> "$LOG"; return 0 ;;\n'
+             '    "issue list:"*) f=issues ;;\n'
+             '    "issue create:"*|"issue comment:"*|"issue close:"*) printf "CALL %s\\n" "$*" >> "$LOG"; return 0 ;;\n'
+             '    *"/workflows/pages.yml/runs?branch=main&per_page=100&created="*) f=runs ;;\n'
+             '    *"/workflows/pages.yml/runs?branch=main&event=workflow_dispatch"*) f=disp ;;\n'
+             '    *"/workflows/pages.yml/runs?event=schedule"*) f=psched ;;\n'
+             '    *"/workflows/map-watch.yml/runs?event=schedule"*) f=wsched ;;\n'
+             '    *"/workflows/map-watch.yml") f=wf ;;\n'
+             '    *"/actions/runs/"*"/jobs?"*) f=${p#repos/o/r/actions/runs/}; f=jobs-${f%%/*} ;;\n'
+             '    *) echo "UNEXPECTED gh $*" >> "$LOG"; return 1 ;;\n'
+             '  esac\n'
+             '  [ -f "$FIX/$f.json" ] || { echo "UNEXPECTED no fixture $f" >> "$LOG"; return 1; }\n'
+             '  if [ -n "$q" ]; then jq -r "$q" "$FIX/$f.json" | tr -d "\\r"; else cat "$FIX/$f.json"; fi\n'
+             '}\n')
     clean_env = {k: v for k, v in _os.environ.items() if not k.startswith("GIT_")}
 
-    def run(src, **env):
+    def files(fx):
+        d = Path(tempfile.mkdtemp())
+        for k, v in (fx or {}).items():
+            (d / f"{k}.json").write_text(json.dumps(v), encoding="utf-8")
+        return str(d)
+
+    def run(src, fx=None, **env):
         own = Path(tempfile.mkdtemp())
         out, summ, log = own / "out", own / "sum", own / "log"
         for f in (out, summ, log):
             f.write_text("", encoding="utf-8")
         e = {**clean_env, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x", "GITHUB_OUTPUT": str(out),
+             "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_RUN_ID": "9",
              "GITHUB_STEP_SUMMARY": str(summ), "LOG": str(log), "OKRUNS": "", "JOBSFAIL": "", "POST": "ok",
-             "SEEN": "1", "SCHED": ago(1), **env}
-        r = run_bash(bash, stub + src, e)
+             "SEEN": "1", "SCHED": ago(1), "FIX": files(fx), **env}
+        r = run_bash(bash, (jstub if fx is not None else stub) + src, e)
         o = out.read_text(encoding="utf-8")
         v = re.findall(r"^verdict=(.*)$", o, re.M)
-        return (r.returncode, v[-1] if v else None, log.read_text(encoding="utf-8"), r.stdout + r.stderr)
+        a = re.findall(r"^age_h=(.*)$", o, re.M)
+        return (r.returncode, v[-1] if v else None, log.read_text(encoding="utf-8"), r.stdout + r.stderr, a[-1] if a else None)
 
     def rl(*rows):   # (id, status, event, days ago[, minutes it ran: default 40, a map build])
         out = []
@@ -8566,36 +8623,73 @@ def check_cron1_watchdog():
     # (name, env, verdict, posted, exit code, schedule warning)
     cases = [
         ("fresh 2 days ago", dict(RUNS=rl((5, C, P, 0.1), (4, C, P, 2)), OKRUNS="4"), "fresh", False, 0, False),
-        ("fresh behind a newer restored / skipped run", dict(RUNS=rl((6, C, P, 0.1), (5, C, D, 1), (4, C, P, 5.5)), OKRUNS="4"), "fresh", False, 0, False),
-        ("6.5 days: start a build", dict(RUNS=rl((5, C, P, 1), (4, C, "schedule", 6.5)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("fresh behind a newer restored / skipped run", dict(RUNS=rl((6, C, P, 0.1), (5, C, D, 1), (4, C, P, 4.5)), OKRUNS="4"), "fresh", False, 0, False),
+        ("5.5 days: start a build", dict(RUNS=rl((5, C, P, 1), (4, C, "schedule", 5.5)), OKRUNS="4"), "dispatched", True, 0, False),
         ("none in the window: start + alert", dict(RUNS=rl((5, C, P, 1)), OKRUNS=""), "dispatched", True, 1, False),
         ("no runs at all: start + alert", dict(RUNS="", OKRUNS=""), "dispatched", True, 1, False),
-        ("7.5 days: start + alert", dict(RUNS=rl((5, C, P, 1), (4, C, P, 7.5)), OKRUNS="4"), "dispatched", True, 1, False),
-        ("start fails twice", dict(RUNS=rl((4, C, P, 6.5)), OKRUNS="4", POST="fail"), "dispatch-failed", True, 1, False),
-        ("start accepted, no run appears", dict(RUNS=rl((4, C, P, 6.5)), OKRUNS="4", SEEN="0"), "dispatch-unconfirmed", True, 1, False),
+        ("6.5 days: start + alert", dict(RUNS=rl((5, C, P, 1), (4, C, P, 6.5)), OKRUNS="4"), "dispatched", True, 1, False),
+        ("start fails twice", dict(RUNS=rl((4, C, P, 5.5)), OKRUNS="4", POST="fail"), "dispatch-failed", True, 1, False),
+        ("start accepted, no run appears", dict(RUNS=rl((4, C, P, 5.5)), OKRUNS="4", SEEN="0"), "dispatch-unconfirmed", True, 1, False),
         ("run list unreadable: start + alert", dict(RUNS="fail"), "unknown", True, 1, False),
         ("jobs unreadable: start + alert", dict(RUNS=rl((5, C, P, 1), (4, C, P, 2)), OKRUNS="4", JOBSFAIL="5"), "unknown", True, 1, False),
         ("a run date unreadable", dict(RUNS=rl((5, C, P, "not-a-date"), (4, C, P, 2)), OKRUNS="4"), "unknown", True, 1, False),
-        ("held: a manual run under way", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
-        ("held: a queued scheduled run", dict(RUNS=rl((6, "queued", "schedule", 0.05), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
-        ("held: a push after the 6-day mark", dict(RUNS=rl((6, "in_progress", P, 0.2), (4, C, P, 6.5)), OKRUNS="4"), "held", False, 0, False),
-        ("not held: a push before the 6-day mark (its map skips)", dict(RUNS=rl((6, "in_progress", P, 0.4), (4, C, P, 6.2)), OKRUNS="4"), "dispatched", True, 0, False),
-        ("not held: a manual run 20 h old", dict(RUNS=rl((6, "in_progress", D, 20 / 24), (4, C, P, 6.5)), OKRUNS="4"), "dispatched", True, 0, False),
-        ("held at 7.5 days: alert", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 7.5)), OKRUNS="4"), "held", False, 1, False),
+        ("held: a manual run under way", dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 5.5)), OKRUNS="4"), "held", False, 0, False),
+        ("held: a queued scheduled run", dict(RUNS=rl((6, "queued", "schedule", 0.05), (4, C, P, 5.5)), OKRUNS="4"), "held", False, 0, False),
+        ("not held: a push under way (it builds only past 6 days)", dict(RUNS=rl((6, "in_progress", P, 0.05), (4, C, P, 5.5)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("not held: a manual run 20 h old", dict(RUNS=rl((6, "in_progress", D, 20 / 24), (4, C, P, 5.5)), OKRUNS="4"), "dispatched", True, 0, False),
+        ("not held past 6 days (a manual run may be a drill): start + alert",
+         dict(RUNS=rl((6, "in_progress", D, 0.05), (4, C, P, 6.5)), OKRUNS="4"), "dispatched", True, 1, False),
         ("200 short runs (map skipped) before a fresh build: no lookup cap",
          dict(RUNS=rl(*[(1000 + k, C, P, 0.01 * (k + 1), 1) for k in range(200)], (4, C, P, 2.5)), OKRUNS="4"), "fresh", False, 0, False),
         ("a short run is never looked up (a 3-day-old fresh-looking 2-minute run)",
-         dict(RUNS=rl((5, C, P, 3, 2), (4, C, P, 6.5)), OKRUNS="5 4"), "dispatched", True, 0, False),
+         dict(RUNS=rl((5, C, P, 3, 2), (4, C, P, 5.5)), OKRUNS="5 4"), "dispatched", True, 0, False),
         ("pages.yml cron never fired: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=""), "fresh", False, 0, True),
         ("pages.yml cron 9 days ago: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED=ago(9)), "fresh", False, 0, True),
         ("pages.yml schedule list unreadable: warning only", dict(RUNS=rl((4, C, P, 2)), OKRUNS="4", SCHED="fail"), "fresh", False, 0, True)]
+
+    # Real-filter cases (jq): GitHub-shaped runs / jobs JSON. A fresh build's jobs; then one variant per way a run is not
+    # fresh: a restored or names-withheld run, or a drill (map-alert's "map data ok" skipped), "map data ok" failed,
+    # assemble failed, map-s3 skipped.
+    def jrun(i, st, ev, d, mins=40, actor="zbrommer"):
+        return {"id": i, "status": st, "event": ev, "created_at": ago(d), "run_started_at": ago(d),
+                "updated_at": ago(d - mins / 1440), "actor": {"login": actor}, "display_title": "Map data", "head_branch": "main"}
+
+    def jobs(ok="success", asm="success", s3="success"):
+        return {"total_count": 5, "jobs": [
+            {"name": "changes", "conclusion": "success", "steps": [{"name": "Run diff", "conclusion": "success"}]},
+            {"name": "map / county (Adams)", "conclusion": "success", "steps": []},
+            {"name": "map / assemble", "conclusion": asm, "steps": [{"name": "Assemble", "conclusion": asm}]},
+            {"name": "map-s3", "conclusion": s3, "steps": []},
+            {"name": "map-alert", "conclusion": "success", "steps": [
+                {"name": "Set up job", "conclusion": "success"}, {"name": "Run alert", "conclusion": "success"},
+                {"name": "map data ok", "conclusion": ok}, {"name": "Names health issue", "conclusion": "skipped"},
+                {"name": "Build issue lookup", "conclusion": "skipped"}]}]}
+
+    def jfx(older, newer=None, disp_actor="github-actions[bot]"):
+        rs = ([jrun(5, C, P, 1)] if newer else []) + [jrun(4, C, P, older)]
+        fx = {"runs": {"total_count": len(rs), "workflow_runs": rs}, "jobs-4": jobs()}
+        if newer:
+            fx["jobs-5"] = newer
+        fx["disp"] = {"workflow_runs": [{"created_at": ago(-1 / 1440), "actor": {"login": disp_actor}},
+                                        {"created_at": "2020-01-01T00:00:00Z", "actor": {"login": "github-actions[bot]"}}]}
+        fx["psched"] = {"workflow_runs": [{"created_at": ago(1)}]}
+        return fx
+    # (name, fixtures, verdict, exit code, age_h)
+    jcases = [("jq: fresh build 2 days ago", jfx(2), "fresh", 0, 48),
+              ("jq: a restored / withheld run (no 'map data ok') isn't fresh", jfx(3, jobs(ok="skipped")), "fresh", 0, 72),
+              ("jq: a drill isn't fresh", jfx(5.5, jobs(ok="skipped")), "dispatched", 0, 132),
+              ("jq: 'map data ok' failed isn't fresh", jfx(5.5, jobs(ok="failure")), "dispatched", 0, 132),
+              ("jq: assemble failed isn't fresh", jfx(5.5, jobs(asm="failure")), "dispatched", 0, 132),
+              ("jq: map-s3 skipped isn't fresh", jfx(5.5, jobs(s3="skipped")), "dispatched", 0, 132),
+              ("jq: a new manual run by someone else doesn't confirm the start", jfx(5.5, disp_actor="zbrommer"),
+               "dispatch-unconfirmed", 1, 132)]
     _sw = "::warning::pages.yml's weekly cron"
 
     def bad(src, only=None):
         sub = [c for c in cases if only is None or c[0] in only]
         res = par_map(lambda c: run(src, **c[1]), sub)
         out = []
-        for (n, _, v, post, rc, sw), (code, got, log, txt) in zip(sub, res):
+        for (n, _, v, post, rc, sw), (code, got, log, txt, _a) in zip(sub, res):
             last = re.findall(r"^watchdog: verdict (\S+), last fresh map build (\d+|none) h ago, (\d+) runs read: (ok|ALERT)$", txt, re.M)
             zero = n in ("no runs at all: start + alert", "run list unreadable: start + alert")
             good = (code == rc and got == v and ("POST" in log) == post and "UNEXPECTED" not in log
@@ -8604,18 +8698,33 @@ def check_cron1_watchdog():
             if not good:
                 out.append(f"{n}: want {v} post={post} exit {rc} warn={sw}, got exit {code} {got} post={'POST' in log} {txt[-300:]!r} {log[-200:]!r}")
         return out
+
+    def jbad(src, only=None):
+        sub = [c for c in jcases if only is None or c[0] in only]
+        res = par_map(lambda c: run(src, fx=c[1]), sub)
+        return [f"{n}: want {v} exit {rc} age {age}, got exit {code} {got} age {a} {txt[-240:]!r} {log[-200:]!r}"
+                for (n, _, v, rc, age), (code, got, log, txt, a) in zip(sub, res)
+                if not (code == rc and got == v and a == str(age) and "UNEXPECTED" not in log)]
     _b = bad(script)
     check(not _b, f"CRON1: the watchdog check script (fake gh, {len(cases)} cases): {_b}")
+    if jq:
+        _jb = jbad(script)
+        check(not _jb, f"CRON1: the watchdog check script's jq filters on GitHub-shaped JSON ({len(jcases)} cases): {_jb}")
+    else:
+        print(f"CRON1: the real-jq cases (watchdog, alert jobs, watch step) and their filter mutants skipped (no jq); "
+              f"CI's Linux runner runs them")
     # Each mutant runs only the cases it should turn red (the full set above already ran on the real script).
     for old, new, why, only in (
-            ("FRESH_S=$(( 6 * 86400 ))", "FRESH_S=$(( 60 * 86400 ))", "6-day freshness", ("6.5 days: start a build",)),
+            ("FRESH_S=$(( 5 * 86400 ))", "FRESH_S=$(( 50 * 86400 ))", "5-day freshness", ("5.5 days: start a build",)),
             ('grep -c .)" = "3" ]', 'grep -c .)" != "0" ]', "a build without 'map data ok' counts as fresh",
-             ("6.5 days: start a build", "none in the window: start + alert")),
+             ("5.5 days: start a build", "none in the window: start + alert")),
             ('if [ -n "$hold" ]; then verdict=held', 'if false; then verdict=held', "never holds", ("held: a manual run under way",)),
-            ('[ $(( t - fresh_t )) -gt "$FRESH_S" ]', 'true', "any push holds",
-             ("not held: a push before the 6-day mark (its map skips)",)),
+            ('workflow_dispatch|schedule) hold=', 'workflow_dispatch|schedule|push) hold=', "a push holds",
+             ("not held: a push under way (it builds only past 6 days)",)),
+            ('{ [ -n "$fresh_t" ] && [ $(( now - fresh_t )) -le "$ALERT_S" ]; } || break', ':', "holds past 6 days",
+             ("not held past 6 days (a manual run may be a drill): start + alert",)),
             ('if [ -n "$seen" ]; then', 'if true; then', "the new run isn't confirmed", ("start accepted, no run appears",)),
-            ('-gt "$ALERT_S" ]', '-gt "$WINDOW_S" ]', "the 7-day alert", ("7.5 days: start + alert",)),
+            ('-gt "$ALERT_S" ]', '-gt "$WINDOW_S" ]', "the 6-day alert", ("6.5 days: start + alert",)),
             ('then nshort=$((nshort + 1)); continue; fi', 'then nshort=$((nshort + 1)); fi', "short runs are looked up too",
              ("200 short runs (map skipped) before a fresh build: no lookup cap",
               "a short run is never looked up (a 3-day-old fresh-looking 2-minute run)")),
@@ -8624,26 +8733,40 @@ def check_cron1_watchdog():
              ("jobs unreadable: start + alert",))):
         src = script.replace(old, new) if script.count(old) == 1 else None
         check(src is not None and bool(bad(src, only)), f"CRON1: the watchdog mutant ({why}) must fail the cases")
-    # The alert job.
-    astub = ('sleep() { :; }\n'
+    # Filter mutants: each real-filter case goes red through its own filter.
+    for old, new, why, only in (
+            ('.name == "map data ok" and .conclusion == "success"', '.name == "map data ok"', "the 'map data ok' outcome",
+             ("jq: a restored / withheld run (no 'map data ok') isn't fresh", "jq: a drill isn't fresh",
+              "jq: 'map data ok' failed isn't fresh")),
+            ('.name == "map-s3") and .conclusion == "success")', '.name == "map-s3"))', "the assemble / map-s3 outcome",
+             ("jq: assemble failed isn't fresh", "jq: map-s3 skipped isn't fresh")),
+            ('select(.actor.login == "github-actions[bot]") | .created_at', '.created_at', "the bot's own run",
+             ("jq: a new manual run by someone else doesn't confirm the start",)),
+            ('\\(.updated_at)"', '\\(.run_started_at // .created_at)"', "the run's end time", ("jq: fresh build 2 days ago",))) if jq else ():
+        src = script.replace(old, new) if script.count(old) == 1 else None
+        _m = jbad(src, only) if src is not None else []
+        check(src is not None and len(_m) == len(only), f"CRON1: the watchdog filter mutant ({why}) must fail each of its jq cases: {_m}")
+    # The alert job (map-watch.yml) and watch-alert (pages.yml): issue lookups and writes.
+    astub = (py +
              'gh() {\n'
              '  echo "GH $1 $2 $3" >> "$LOG"\n'
              '  case "$1 $2" in\n'
              '    "issue list") [ "$ISSUES" != fail ] || return 1; echo "$ISSUES" ;;\n'
              '    "issue create") [ "$CREATE" != fail ] || return 1; printf "BODY %s\\n" "$*" >> "$LOG" ;;\n'
              '    "issue comment") [ "$COMMENT" != fail ] || return 1; printf "BODY %s\\n" "$*" >> "$LOG" ;;\n'
+             '    "issue close") [ "$CLOSE" != fail ] || return 1; printf "BODY %s\\n" "$*" >> "$LOG" ;;\n'
              '    *) return 1 ;;\n'
              '  esac\n'
              '}\n')
 
-    def arun(src, **env):
+    def arun(src, fx=None, **env):
         own = Path(tempfile.mkdtemp())
         log = own / "log"
         log.write_text("", encoding="utf-8")
         e = {**clean_env, "GITHUB_REPOSITORY": "o/r", "GITHUB_SERVER_URL": "https://example.invalid", "GITHUB_RUN_ID": "9",
              "GH_TOKEN": "x", "LOG": str(log), "VERDICT": "dispatched", "AGE_H": "180", "CHECK": "failure",
-             "ISSUES": "0 0 ", "CREATE": "ok", "COMMENT": "ok", **env}
-        r = run_bash(bash, astub + src, e)
+             "ISSUES": "0 0 ", "CREATE": "ok", "COMMENT": "ok", "CLOSE": "ok", "WATCH": "silent", "FIX": files(fx), **env}
+        r = run_bash(bash, (jstub if fx is not None else astub) + src, e)
         return r.returncode, log.read_text(encoding="utf-8"), r.stdout + r.stderr
     acases = [("no issue: open it", {}, 0, "create", "180 hours ago"),
               ("the bot's issue open: comment", dict(ISSUES="1 1 7"), 0, "comment 7", "verdict: dispatched"),
@@ -8672,9 +8795,148 @@ def check_cron1_watchdog():
                           ('if [ "$all" -gt "$bot" ]; then', 'if false; then', "no squatter warning")):
         src = ascript.replace(old, new) if ascript.count(old) == 1 else None
         check(src is not None and bool(abad(src)), f"CRON1: the watchdog alert mutant ({why}) must fail the cases")
+    # watch-alert (pages.yml): silent opens once (never a copy per push, never blind after a failed lookup); ok closes.
+    wacases = [("silent, none open: open it", dict(ISSUES="0 0 "), 0, ["create"]),
+               ("silent, the bot's open: leave it", dict(ISSUES="1 1 7"), 0, []),
+               ("silent, only a squatter's: open the bot's", dict(ISSUES="1 0 "), 0, ["create"]),
+               ("silent, lookup fails twice: red, open nothing", dict(ISSUES="fail"), 1, []),
+               ("silent, lookup malformed: red, open nothing", dict(ISSUES="x"), 1, []),
+               ("silent, create fails twice: red", dict(ISSUES="0 0 ", CREATE="fail"), 1, ["create", "create"]),
+               ("ok, two of the bot's open: close both", dict(WATCH="ok", ISSUES="2 2 7 8"), 0, ["close 7", "close 8"]),
+               ("ok, none open: nothing", dict(WATCH="ok", ISSUES="0 0 "), 0, []),
+               ("ok, close fails twice: red", dict(WATCH="ok", ISSUES="1 1 7", CLOSE="fail"), 1, ["close 7", "close 7"])]
+
+    def wabad(src, only=None):
+        sub = [c for c in wacases if only is None or c[0] in only]
+        res = par_map(lambda c: arun(src, **c[1]), sub)
+        out = []
+        for (n, _, rc, want), (code, log, txt) in zip(sub, res):
+            calls = [" ".join(x for x in m if x) for m in re.findall(r"^GH issue (create|close|comment)(?: (\d+))?", log, re.M)]
+            opened = "Map watchdog not firing" in log
+            if not (code == rc and calls == want and opened == ("create" in want and rc == 0)):
+                out.append(f"{n}: want exit {rc} {want}, got exit {code} {calls} {txt[-200:]!r}")
+        return out
+    _wb = wabad(wascript)
+    check(not _wb, f"CRON1: pages.yml watch-alert script (fake gh, {len(wacases)} cases): {_wb}")
+    for old, new, why, only in (
+            ('if [ -n "$nums" ]; then echo "watch-alert: the issue is already open"', 'if false; then :',
+             "a copy per push", ("silent, the bot's open: leave it",)),
+            ('elif [ -n "$red" ]; then :', 'elif false; then :', "opens blind after a failed lookup",
+             ("silent, lookup fails twice: red, open nothing",)),
+            ('exit 1; fi', 'exit 0; fi', "a failed write ends green", ("ok, close fails twice: red",))):
+        src = wascript.replace(old, new) if wascript.count(old) == 1 else None
+        check(src is not None and bool(wabad(src, only)), f"CRON1: the watch-alert mutant ({why}) must fail the cases")
+    # Real-filter issue lookups (jq), both alert jobs: gh's issue JSON (author {is_bot, login "app/github-actions"}).
+    if jq:
+        bot = {"id": "B", "is_bot": True, "login": "app/github-actions", "name": ""}
+        human = {"id": "U", "is_bot": False, "login": "github-actions", "name": ""}
+        other = {"number": 3, "title": "Map data: names health", "author": bot}
+        mine = {"number": 7, "title": "Map data build failing", "author": bot}
+        sq = {"number": 9, "title": "Map data build failing", "author": human}
+        wmine = {"number": 7, "title": "Map watchdog not firing", "author": bot}
+        wsq = {"number": 9, "title": "Map watchdog not firing", "author": human}
+        # (name, script, fixtures, env, exit code, the issue calls made)
+        iq = [("jq alert: comments on the bot's issue, not another title's", ascript, {"issues": [other, mine]}, {}, 0, ["comment 7"]),
+              ("jq alert: a squatter's issue is never used", ascript, {"issues": [sq]}, {}, 0, ["create"]),
+              ("jq alert: an author that isn't an object is a failed lookup", ascript,
+               {"issues": [dict(mine, author="github-actions")]}, {}, 1, ["create"]),
+              ("jq watch-alert: closes the bot's issue, not another title's", wascript, {"issues": [other, wmine]},
+               {"WATCH": "ok"}, 0, ["close 7"]),
+              ("jq watch-alert: a squatter's issue is never closed", wascript, {"issues": [wsq]}, {"WATCH": "ok"}, 0, []),
+              ("jq watch-alert: an author that isn't an object is a failed lookup", wascript,
+               {"issues": [dict(wmine, author="github-actions")]}, {}, 1, [])]
+
+        def iqbad(mut=None, only=None):
+            sub = [c for c in iq if only is None or c[0] in only]
+            res = par_map(lambda c: arun(mut(c[1]) if mut else c[1], fx=c[2], **c[3]), sub)
+            out = []
+            for (n, _, _, _, rc, want), (code, log, txt) in zip(sub, res):
+                calls = [" ".join(m.split()[1:]) for m in re.findall(r"^CALL (issue (?:create|close|comment)(?: \d+)?)", log, re.M)]
+                if not (code == rc and calls == want and "UNEXPECTED" not in log):
+                    out.append(f"{n}: want exit {rc} {want}, got exit {code} {calls} {txt[-200:]!r} {log[-200:]!r}")
+            return out
+        _iq = iqbad()
+        check(not _iq, f"CRON1: the alert jobs' issue filters on gh's JSON ({len(iq)} cases): {_iq}")
+        for old, new, why, only in (
+                ('map(select(.title == \\"$t\\")) | ', '', "the title", (iq[0][0], iq[3][0])),
+                ('(map(select(.author.is_bot and (', '(map(select((', "is_bot", (iq[1][0], iq[4][0])),
+                ('then error(\\"author format changed\\") else', 'then . else', "the author canary", (iq[2][0], iq[5][0]))):
+            _m = iqbad(lambda s: s.replace(old, new), only) if all(c[1].count(old) == 1 for c in iq) else []
+            check(len(_m) == 2, f"CRON1: the issue filter mutant ({why}) must fail its case in both alert jobs: {_m}")
+
+    # pages.yml changes job step watch: map-watch.yml's own cron.
+    wstub = (py + 'gh() {\n'
+             '  case "$2" in\n'
+             '    repos/o/r/actions/workflows/map-watch.yml) case "$WF" in fail) return 1 ;; 404) echo "gh: Not Found (HTTP 404)" >&2; return 1 ;; esac; echo "$WF" ;;\n'
+             '    "repos/o/r/actions/workflows/map-watch.yml/runs?event=schedule&per_page=1") [ "$WS" != fail ] || return 1; echo "$WS" ;;\n'
+             '    *) echo "UNEXPECTED" >&2; return 1 ;;\n'
+             '  esac\n'
+             '}\n')
+
+    def wrun(src, fx=None, **env):
+        own = Path(tempfile.mkdtemp())
+        out = own / "out"
+        out.write_text("", encoding="utf-8")
+        e = {**clean_env, "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "x", "GITHUB_OUTPUT": str(out), "LOG": str(own / "log"),
+             "FIX": files(fx), **env}
+        r = run_bash(bash, (jstub if fx is not None else wstub) + src, e)
+        v = re.findall(r"^watch=(.*)$", out.read_text(encoding="utf-8"), re.M)
+        return r.returncode, v[-1] if v else None, r.stdout + r.stderr
+    old_wf = f"{ago_cst(10)} active"
+    # (name, env, watch, warning)
+    wcases = [("workflow 1 day old: too new to tell", dict(WF=f"{ago_cst(1)} active", WS=""), "new", False),
+              ("ran on schedule 1 day ago: ok", dict(WF=old_wf, WS=ago(1)), "ok", False),
+              ("ran on schedule 49 h ago: ok", dict(WF=old_wf, WS=ago(49 / 24)), "ok", False),
+              ("never ran on schedule: silent", dict(WF=old_wf, WS=""), "silent", True),
+              ("last scheduled run 3 days ago: silent", dict(WF=old_wf, WS=ago(3)), "silent", True),
+              ("workflow gone (404): silent", dict(WF="404", WS=ago(1)), "silent", True),
+              ("workflow disabled: silent", dict(WF=f"{ago_cst(10)} disabled_manually", WS=ago(1)), "silent", True),
+              ("workflow lookup fails: unknown, warning", dict(WF="fail", WS=ago(1)), "unknown", True),
+              ("schedule list fails: unknown, warning", dict(WF=old_wf, WS="fail"), "unknown", True),
+              ("unreadable date: unknown", dict(WF="soon active", WS=ago(1)), "unknown", True)]
+
+    def wbad(src, only=None):
+        sub = [c for c in wcases if only is None or c[0] in only]
+        res = par_map(lambda c: wrun(src, **c[1]), sub)
+        return [f"{n}: want {v} warn={wn}, got exit {code} {got} {txt[-200:]!r}"
+                for (n, _, v, wn), (code, got, txt) in zip(sub, res)
+                if not (code == 0 and got == v and ("::warning::" in txt) == wn and f"watchdog cron: {v} (" in txt
+                        and "UNEXPECTED" not in txt)]
+    _wsb = wbad(wscript)
+    check(not _wsb, f"CRON1: pages.yml changes step watch (fake gh, {len(wcases)} cases): {_wsb}")
+    for old, new, why, only in (
+            ("GAP_S=$(( 50 * 3600 ))", "GAP_S=$(( 500 * 3600 ))", "the 50 h gap", ("last scheduled run 3 days ago: silent",)),
+            ('elif [ $(( now - mt )) -le "$AGE_S" ]; then w=new;', 'elif false; then w=new;', "the 2-day grace",
+             ("workflow 1 day old: too new to tell",)),
+            ('then w=silent; why="map-watch.yml isn\'t a workflow on main', 'then why="map-watch.yml isn\'t a workflow on main',
+             "a deleted watchdog", ("workflow gone (404): silent",)),
+            ('elif [ "$state" != active ]; then w=silent;', 'elif false; then w=silent;', "a disabled watchdog",
+             ("workflow disabled: silent",))):
+        src = wscript.replace(old, new) if wscript.count(old) == 1 else None
+        check(src is not None and bool(wbad(src, only)), f"CRON1: the watch step mutant ({why}) must fail the cases")
+    if jq:
+        def wfx(made, state="active", runs=()):
+            return {"wf": {"id": 1, "name": "Map data watchdog", "state": state, "created_at": made},
+                    "wsched": {"total_count": len(runs), "workflow_runs": [{"created_at": r} for r in runs]}}
+        wj_cases = [("jq watch: ok", wfx(ago_cst(10), runs=[ago(1)]), "ok"),
+                    ("jq watch: never ran", wfx(ago_cst(10)), "silent"),
+                    ("jq watch: disabled", wfx(ago_cst(10), "disabled_inactivity", [ago(1)]), "silent")]
+
+        def wjbad(src, only=None):
+            sub = [c for c in wj_cases if only is None or c[0] in only]
+            res = par_map(lambda c: wrun(src, fx=c[1]), sub)
+            return [f"{n}: want {v}, got {got} {txt[-200:]!r}" for (n, _, v), (code, got, txt) in zip(sub, res) if got != v]
+        _wj = wjbad(wscript)
+        check(not _wj, f"CRON1: pages.yml step watch's jq filters on GitHub-shaped JSON: {_wj}")
+        for old, new, why, only in (('.workflow_runs[0].created_at // ""', '.workflow_runs[0].created_at', "the empty list",
+                                     ("jq watch: never ran",)),
+                                    ('\\(.state)"', '\\(.name)"', "the state", ("jq watch: disabled",))):
+            src = wscript.replace(old, new) if wscript.count(old) == 1 else None
+            check(src is not None and bool(wjbad(src, only)), f"CRON1: the watch step filter mutant ({why}) must fail its case")
     doc = (ROOT / "docs" / "workflows.md").read_text(encoding="utf-8")
-    check("map-watch.yml" in doc and "Map data watchdog" in doc and "map-watch.yml" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8"),
-          "CRON1: docs/workflows.md and CLAUDE.md describe map-watch.yml")
+    check("map-watch.yml" in doc and "Map data watchdog" in doc and "Map watchdog not firing" in doc
+          and "map-watch.yml" in (ROOT / "CLAUDE.md").read_text(encoding="utf-8"),
+          "CRON1: docs/workflows.md and CLAUDE.md describe map-watch.yml and what alerts when it doesn't run")
 
 
 def check_h8_support():
@@ -11935,11 +12197,12 @@ def check_s92c():
                 "api_carry", "api_drop", "served", "served_n", "control", "control_run", "lifecycle",
                 "api_gate", "pointer", "cdn", "served_live"}   # cdn: "failed" (the after-flip pointer's invalidation)   # NS1c: api_gate "off"; pointer on / off / unchanged / left (words only)
     _S94_WF = {"ready", "m", "bbox", "dnrv", "key", "map_status", "names_stage", "mode", "result", "build", "served", "ok",
-               "matrix", "hfail", "hcall", "bfail", "touched", "verdict", "age_h"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
+               "matrix", "hfail", "hcall", "bfail", "touched", "verdict", "age_h", "watch"}   # S92e hfail: 1 when a names health gh call failed twice (no count);
     # S92f hcall: which kind (lookup / create / edit / close); bfail: 1 when map-alert's build issue lookup failed twice;
     # NS1 touched: yes / no / unknown (names-served: did this run's map job publish anything; job states only)
     # CRON1 verdict: a fixed word (fresh / held / dispatched / dispatch-failed / dispatch-unconfirmed / unknown); age_h:
-    # hours since pages.yml's last fresh map build (map-watch.yml; run times only, removal-free)
+    # hours since pages.yml's last fresh map build (map-watch.yml; run times only, removal-free); watch: ok / silent /
+    # new / unknown (pages.yml changes job: is map-watch.yml's cron firing; run times only)
     def s96_bad(md, wf):
         """S96: map_data.py opens $GITHUB_OUTPUT in exactly 3 places (emit_var, emit, emit_dry), emit / emit_dry write
         only map_status / names_dry_run, every emit_var key is a string literal, and no workflow writes $GITHUB_ENV."""

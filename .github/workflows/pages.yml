@@ -53,6 +53,7 @@ jobs:
       issues: read      # is the "Map data build failing" issue open?
     outputs:
       build: ${{ steps.diff.outputs.build }}   # "false" only for a push that needs no map build
+      watch: ${{ steps.watch.outputs.watch }}  # CRON1: map-watch.yml's cron: ok / silent / new / unknown (watch-alert)
     steps:
       - if: github.event_name == 'push'
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -188,6 +189,90 @@ jobs:
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "map build: $why"
           echo "Map build: **$build** ($why)" >> "$GITHUB_STEP_SUMMARY"
+      # CRON1: is the map data watchdog (map-watch.yml, daily cron) itself running? GitHub has never fired a cron in this
+      # repo, so its silence must show somewhere: every run checks for a scheduled map-watch run in the last 50 h (one
+      # slot missed plus GitHub's delay), once the workflow is 2+ days old (before that no slot need have fired).
+      # silent = a ::warning:: here and the watch-alert job opens "Map watchdog not firing"; ok = watch-alert closes it;
+      # a failed lookup (unknown) only warns; new = too young to tell. Never changes the map build decision.
+      - id: watch
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          R="$GITHUB_REPOSITORY"
+          AGE_S=$(( 2 * 86400 ))   # the workflow must be this old before its silence counts
+          GAP_S=$(( 50 * 3600 ))   # no scheduled run for longer than this: silent
+          # GitHub dates: "2026-12-08T17:41:05Z" (runs) or "2026-12-08T11:41:05.000-06:00" (workflows).
+          epoch() { python3 -c 'import sys, datetime as d; print(int(d.datetime.fromisoformat(sys.argv[1].replace("Z", "+00:00")).timestamp()))' "$1"; }
+          now=$(date -u +%s)
+          w=unknown; why=""
+          errf=$(mktemp)
+          if ! info=$(gh api "repos/$R/actions/workflows/map-watch.yml" --jq '"\(.created_at) \(.state)"' 2>"$errf"); then
+            if grep -q "HTTP 404" "$errf"; then w=silent; why="map-watch.yml isn't a workflow on main (deleted or renamed?)"
+            else why="couldn't read map-watch.yml's workflow"; fi
+          elif ! read -r made state _ <<< "$info" || ! mt=$(epoch "$made" 2>/dev/null); then why="map-watch.yml's creation date is unreadable"
+          elif [ "$state" != active ]; then w=silent; why="map-watch.yml is not active (state: $state)"
+          elif [ $(( now - mt )) -le "$AGE_S" ]; then w=new; why="map-watch.yml is under 2 days old"
+          elif ! last=$(gh api "repos/$R/actions/workflows/map-watch.yml/runs?event=schedule&per_page=1" --jq '.workflow_runs[0].created_at // ""'); then
+            why="couldn't list map-watch.yml's scheduled runs"
+          elif [ -z "$last" ]; then w=silent; why="map-watch.yml has never run on its schedule"
+          elif ! lt=$(epoch "$last" 2>/dev/null); then why="its last scheduled run's date is unreadable"
+          elif [ $(( now - lt )) -gt "$GAP_S" ]; then w=silent; why="map-watch.yml's last scheduled run was $(( (now - lt) / 3600 )) h ago"
+          else w=ok; why="map-watch.yml ran on its schedule $(( (now - lt) / 3600 )) h ago"
+          fi
+          rm -f "$errf"
+          echo "watch=$w" >> "$GITHUB_OUTPUT"
+          case "$w" in
+            silent) echo "::warning::map data watchdog not firing: $why (GitHub isn't running its daily cron); watch-alert opens the \"Map watchdog not firing\" issue" ;;
+            unknown) echo "::warning::map data watchdog: $why; its cron health is unknown this run" ;;
+          esac
+          echo "watchdog cron: $w ($why)"
+
+  # CRON1: the watchdog's own silence (changes job step watch). Bot-only issue lookup (S111), each call tried twice; no
+  # concurrency group (a pending job in a group can be replaced). silent: open "Map watchdog not firing" unless one is
+  # open (no comment per push); ok: close it. Fixed words and hours only.
+  watch-alert:
+    needs: changes
+    if: ${{ always() && (needs.changes.outputs.watch == 'silent' || needs.changes.outputs.watch == 'ok') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WATCH: ${{ needs.changes.outputs.watch }}
+    steps:
+      - id: issue
+        run: |
+          t="Map watchdog not firing"
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          ilist() { gh issue list -R "$GITHUB_REPOSITORY" --state open --limit 200 --json number,title,author \
+                      --jq "(if any(.[]; (.author | type) != \"object\" or (.author.is_bot | type) != \"boolean\" or (.author.login | type) != \"string\") then error(\"author format changed\") else . end) | map(select(.title == \"$t\")) | (map(select(.author.is_bot and (.author.login | sub(\"^app/\";\"\") | sub(\"\\\\[bot\\\\]$\";\"\")) == \"github-actions\"))) as \$b | \"\\(length) \\(\$b | length) \\(\$b | map(.number | tostring) | join(\" \"))\""; }
+          twice() { "$@" || { sleep 5; "$@"; }; }
+          red=""; nums=""
+          if ! line=$(ilist) && { sleep 5; ! line=$(ilist); }; then red="couldn't read the open issues (tried twice)"
+          else
+            read -r all bot nums <<< "$line" || true
+            case "$all:$bot" in
+              *[!0-9:]*|:*|*:) red="the open-issue lookup gave no count line"; nums="" ;;
+              *) if [ "$all" -gt "$bot" ]; then echo "::warning::watch-alert: open \"$t\" issues not opened by the Actions bot ($all with the title, $bot the bot's): ignored"; fi ;;
+            esac
+          fi
+          if [ "$WATCH" = silent ]; then
+            body="The map data watchdog (.github/workflows/map-watch.yml, daily cron 17:41 UTC) has had no scheduled run for over 2 days (seen by $run). GitHub isn't firing its cron, so nothing starts a map build in a week without pushes: removals and owner names can go stale (the names API stops answering 8 days after a build). Start a map build by hand (\`gh workflow run pages.yml\`) at least every 5 days until this closes; the first Map data run after the watchdog runs on schedule again closes it."
+            if [ -n "$nums" ]; then echo "watch-alert: the issue is already open"
+            elif [ -n "$red" ]; then :   # lookup failed: open nothing blind (pushes come every few minutes); red below
+            elif twice gh issue create -R "$GITHUB_REPOSITORY" --title "$t" --body "$body"; then echo "watch-alert: opened the issue"
+            else red="couldn't open the issue (tried twice)"; fi
+          else
+            for k in $nums; do
+              twice gh issue close "$k" -R "$GITHUB_REPOSITORY" --comment "Fixed: the map data watchdog ran on its schedule again (seen by $run)" \
+                || red="${red:+$red; }couldn't close issue #$k (tried twice)"
+            done
+            echo "watch-alert: watchdog firing; closed ${nums:-no} open issue(s)"
+          fi
+          if [ -n "$red" ]; then echo "::error::watch-alert: $red"; exit 1; fi
 
   map:
     needs: changes

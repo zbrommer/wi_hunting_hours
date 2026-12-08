@@ -30,7 +30,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - `dist/`: the built site, committed; deploy the whole folder. `dist/map/data/` is gitignored and built in CI only.
 - `app/`: iOS app (Capacitor, `com.wishootinghours.app`), widget and Live Activity.
 - `tools/`: `check.py` (all checks), `map_data.py` + `mapdata_s3.py` (land map data), `names_publish.py` (names API), `layers_s3.py` + `layers_dem.py` (map layers, `docs/layers.md`), `site_deploy.py`, `make_*.py` generators (icons, outline, area line, counties, tribal; stdlib), `contour_spike/` (LY2 local contour harness, `docs/layers.md`).
-- `.github/workflows/`: `site.yml` (hours site deploy), `pages.yml` ("Map data", calls `map-data.yml`), `map-watch.yml` (daily "Map data watchdog": starts pages.yml when no fresh map build in 6 days, CRON1), `pr-check.yml`, `ios.yml`, `widget-preview.yml`, `npm-lock.yml`, `map-vendor.yml`.
+- `.github/workflows/`: `site.yml` (hours site deploy), `pages.yml` ("Map data", calls `map-data.yml`), `map-watch.yml` (daily "Map data watchdog": starts pages.yml when no fresh map build in 5 days; pages.yml's `watch-alert` opens "Map watchdog not firing" when it stops running, CRON1), `pr-check.yml`, `ios.yml`, `widget-preview.yml`, `npm-lock.yml`, `map-vendor.yml`.
 - `Makefile`: `make` builds and serves `dist/` at http://localhost:8000.
 - `store/` (private notes), `IDEAS.md`, `.claude/settings.local.json`: gitignored, never committed.
 
