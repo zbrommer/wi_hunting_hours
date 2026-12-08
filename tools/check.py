@@ -11946,9 +11946,14 @@ let PUTFAIL=false,GETFAIL=false,DELFAIL=false,PUTHOOK=null,WARN=[];console.warn=
 const tx=mk(STORE),stx0=mk(SECST),stx=async(db,mode,fn)=>{let hook=null;const r=await stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()},getAll:()=>{if(GETFAIL)throw new Error('getAll');return q.getAll()},delete:k=>{if(DELFAIL)throw new Error('delete');return q.delete(k)},put:v=>{if(PUTFAIL)throw new Error('put');hook=PUTHOOK;PUTHOOK=null;return q.put(v)}}));if(hook)await hook();return r};
 const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
 // S88b: URLS = the URLs as sent (ASKED holds a header tap as its path form, p/{x}/{y}/{id}, so the answers stay keyed by it);
-// ALLURLS / TAPIDS (never reset) = every names API URL and every parcel ID a tap sent (in the header, or in a path-form URL,
-// which the fake refuses), for the end-of-run check.
+// ALLURLS / TAPIDS (never reset) = every names API URL and every parcel ID a tap sent (in the header or a path-form URL),
+// for the end-of-run check. TAPOK = the Lambda's tap shape (round 2): x/y canonical and below 8192, the decoded ID its
+// reParcel. APP(true) puts the page at capacitor://localhost (cross-origin lookups, the iOS app); default the website.
 let URLS=[];const ALLURLS=[],TAPIDS=new Set();
+const TAPRE=/^(0|[1-9]\d{0,3})\/(0|[1-9]\d{0,3})\/([^\/\s,]+)$/,REPARCEL=/^[0-9]{3}[0-9A-Za-z .\-\/]{1,40}$/;
+const TAPOK=v=>{const m=typeof v==='string'&&TAPRE.exec(v);if(!m||+m[1]>=8192||+m[2]>=8192)return false;try{return REPARCEL.test(decodeURIComponent(m[3]))}catch(e){return false}};
+const tapId=v=>{const m=/([^\/]*)$/.exec(v);if(m&&m[1]){TAPIDS.add(m[1]);try{TAPIDS.add(decodeURIComponent(m[1]))}catch(e){}}};
+const APP=on=>{globalThis.location={origin:on?'capacitor://localhost':'https://wishootinghours.com'}};APP(false);
 // QA NA6 B1 helpers: HOLD / HOLDP keep label / tap requests open until released (HELD), INF / MAXINF count them in
 // flight, SEQ[path] = answers given in turn, LBL429 = every label tile refused.
 let HOLD=false,HOLDP=false,HELD=[],LBL429=false;const INF={l:0,p:0},MAXINF={l:0,p:0},SEQ={};
@@ -11958,11 +11963,12 @@ const TAPT={};for(const c of TAPC.cases)if((c.path||'p')==='p'&&!c.query&&c.tap)
 let MANRESP=null;
 globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')throw new TypeError('Failed to fetch');const st=typeof MANRESP==='number'?MANRESP:200,tx_=MANRESP==='junk'?'{nope':typeof MANRESP==='object'&&MANRESP?JSON.stringify(MANRESP):'{}';return {ok:st>=200&&st<300,status:st,text:async()=>{if(MANRESP==='bodyfail'){const e=new Error('aborted');e.name='AbortError';throw e}return tx_}}}
   URLS.push(u);ALLURLS.push(u);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);let path=u.slice(ROOT.length);
-  // S88b, as the Lambda: a tap is bare p with X-Wi-Tap ({x}/{y}/{encoded id}); bare p without it, the header on any other path,
-  // the old path form, a raw space, a joined (repeated) header or a leading slash are 400.
+  // S88b, as strict as the Lambda: a header tap is bare p (no query) with X-Wi-Tap passing TAPOK; the header on any other path
+  // (the path-form tap included), bare p without it or with a bad value is 400; the path form without the header still works.
   const hd=(o&&o.headers)||{},tap=Object.prototype.hasOwnProperty.call(hd,TAPC.header)?hd[TAPC.header]:null;let bad=false;
-  if(path==='p'){if(typeof tap==='string'&&tap&&!/[\s,]/.test(tap)&&tap[0]!=='/'){path='p/'+tap;const m=/\/([^\/]*)$/.exec(tap);if(m){TAPIDS.add(m[1]);try{TAPIDS.add(decodeURIComponent(m[1]))}catch(e){}}}else bad=true}
-  else if(tap!==null||path.startsWith('p/')){bad=true;const m=/^p\/\d+\/\d+\/([^?]+)/.exec(path);if(m){TAPIDS.add(m[1]);try{TAPIDS.add(decodeURIComponent(m[1]))}catch(e){}}}
+  if(path==='p'){if(TAPOK(tap)){path='p/'+tap;tapId(tap)}else bad=true}
+  else if(tap!==null)bad=true;
+  else if(path.startsWith('p/')){const q=path.slice(2);tapId(q.split('?')[0]);bad=q.includes('?')||!TAPOK(q)}
   ASKED.push(ROOT+path);OPTS.push(o);
   if(MODE==='net')throw new TypeError('Failed to fetch');
   if(MODE==='slow')return new Promise((_,no)=>o.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';no(e)}));
@@ -12034,9 +12040,9 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
     if(napiAsk(pid)){sent++;t('tap contract: '+c.why,URLS.join()===ROOT+'p'&&JSON.stringify(OPTS[0].headers)===JSON.stringify({[TAPC.header]:c.tap})&&ownerOf(pid)===want)}
     else{never++;t('tap contract, never sent: '+c.why,URLS.length===0&&c.body.n===null&&ownerOf(pid)==='Private')}}
     t('tap contract: cases run',sent>=5&&never>=2);NAPI.t.clear();await napiTap(ONE,T0.la,T0.lo);await napiTap(TWO,T0.la,T0.lo)}
-  // S88b, the Lambda's side of the same contract: the old path form, or bare p without the header, is a 400.
-  {const r1=await fetch(ROOT+'p/2028/2968/'+ONE,{}),r2=await fetch(ROOT+'p',{}),r3=await fetch(ROOT+'p',{headers:{[TAPC.header]:'2028/2968/053DEEDED ROW'}});
-    ALLURLS.splice(-3);t('fake API refuses what the contract refuses',r1.status===400&&r2.status===400&&r3.status===400)}
+  // S88b round 2: the fake is as strict as the Lambda: every case of the tap-header contract gets the contract's status.
+  {let n=0;for(const c of TAPC.cases){const h=c.tap?{[TAPC.header]:c.tap}:{};const rs=await fetch(ROOT+(c.path||'p')+(c.query?'?'+c.query:''),{headers:h});n++;
+    t('fake API as the contract: '+c.why,rs.status===c.status)}ALLURLS.splice(-n);t('fake API: contract cases run',n>=20&&n===TAPC.cases.length)}
   // Names are text: escaped before they reach the panel.
   const XSS='05300000000777';OVR['p/2028/2968/'+XSS]={status:200,body:{n:['<script>alert(1)</script>']}};await napiTap(XSS,T0.la,T0.lo);
   const hx=ownerHtml(XSS,'');t('xss',hx.includes('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>')&&!/<script/i.test(hx));
@@ -12045,17 +12051,35 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   const hb=ownerHtml('05300000000100','');
   t('429 unavailable',ownerOf('05300000000100')==='Owner name unavailable right now'&&ownerOf('05300000000101')==='Owner name unavailable right now'
     &&shape(hb,'05300000000100','Owner name unavailable right now')===shape(h1,ONE,'TEST OWNER ONE'));
-  // S88b: a tap whose fetch fails while the phone is online (the app's CORS preflight refused by the WAF or a throttle)
-  // reads like a 429: retried once, then "unavailable right now", labels paused; never a name. Offline (navigator.onLine
-  // false): "need a connection", not retried. A timeout (weak signal): "need a connection", not retried, labels not paused.
-  let b0=NAPI.busyAt;MODE='net';ASKED=[];await napiTap('05300000000104',T0.la,T0.lo);
-  t('fetch error: unavailable',ownerOf('05300000000104')==='Owner name unavailable right now'&&ASKED.length===2&&NAPI.busyAt>b0&&!NAPI.t.has('05300000000104'));
+  // S88b round 2. The app (cross-origin, capacitor://localhost): a tap fetch that rejects while online (its CORS preflight
+  // refused by the WAF or a throttle) reads like a 429: retried once, then "unavailable right now", labels paused, logged
+  // as a code. The website (same origin, no preflight): the same rejection is a lost connection, "need a connection", not
+  // retried, labels not paused, logged. A timeout or navigator.onLine false: "need a connection" in both. Never a name.
+  const NAV=Object.getOwnPropertyDescriptor(globalThis,'navigator'),OFF=v=>{if(v)Object.defineProperty(globalThis,'navigator',{value:{onLine:false},configurable:true,writable:true});else if(NAV)Object.defineProperty(globalThis,'navigator',NAV);else delete globalThis.navigator};
+  let b0=NAPI.busyAt;MODE='net';ASKED=[];WARN=[];await napiTap('05300000000106',T0.la,T0.lo);
+  t('website fetch error: need a connection',ownerOf('05300000000106')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0&&!NAPI.t.has('05300000000106')&&WARN.join()==='wi-names: tap-fetch-failed');
+  APP(true);b0=NAPI.busyAt;ASKED=[];WARN=[];await napiTap('05300000000104',T0.la,T0.lo);
+  t('app fetch error: unavailable',ownerOf('05300000000104')==='Owner name unavailable right now'&&ASKED.length===2&&NAPI.busyAt>b0&&!NAPI.t.has('05300000000104')&&WARN.join()==='wi-names: tap-fetch-failed,wi-names: tap-fetch-failed');
   b0=NAPI.busyAt;MODE='slow';ASKED=[];await napiTap('05300000000105',T0.la,T0.lo);
-  t('timeout: need a connection, not retried',ownerOf('05300000000105')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
-  const NAV=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{value:{onLine:false},configurable:true,writable:true});
-  b0=NAPI.busyAt;MODE='net';ASKED=[];await napiTap('05300000000102',T0.la,T0.lo);
-  t('offline text',ownerOf('05300000000102')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
-  if(NAV)Object.defineProperty(globalThis,'navigator',NAV);else delete globalThis.navigator;
+  t('app timeout: need a connection, not retried',ownerOf('05300000000105')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
+  OFF(true);b0=NAPI.busyAt;MODE='net';ASKED=[];await napiTap('05300000000102',T0.la,T0.lo);
+  t('app offline text',ownerOf('05300000000102')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
+  OFF(false);APP(false);
+  // A tap answered with any other status (a 400) reads "unavailable" (logged as tap-400), never "Private", and doesn't pause labels.
+  // (After a lost connection, so the reading comes from the 400 itself.)
+  MODE='net';await napiTap('05300000000111',T0.la,T0.lo);t('before the 400: need a connection',ownerOf('05300000000111')==='Owner names need a connection');
+  MODE='';OVR['p/2028/2968/05300000000107']={status:400,body:{err:'bad-request'}};b0=NAPI.busyAt;WARN=[];await napiTap('05300000000107',T0.la,T0.lo);
+  t('tap 400: unavailable, logged',ownerOf('05300000000107')==='Owner name unavailable right now'&&WARN.join()==='wi-names: tap-400'&&NAPI.busyAt===b0);
+  // Taps keep their own failure state: a label failure landing after a tap never rewrites the tap's message.
+  {const sv=map,so=OWN,sb=NAPI.busyAt;map=MAP;OWN='own';Z=14;
+    MODE='busy';await napiTap('05300000000108',T0.la,T0.lo);MODE='net';NAPI.l.clear();NAPI.busyAt=0;namesInView();await settle();MODE='';
+    t('label failure keeps the tap message (busy)',ownerOf('05300000000108')==='Owner name unavailable right now');
+    MODE='net';await napiTap('05300000000109',T0.la,T0.lo);MODE='';LBL429=true;NAPI.l.clear();NAPI.busyAt=0;namesInView();await settle();LBL429=false;
+    t('label failure keeps the tap message (net)',ownerOf('05300000000109')==='Owner names need a connection');
+    // The app: a label fetch rejected while online is a throttle: the paused line and the one-minute pause.
+    const NOTE=[];NAPI.note=v=>NOTE.push(v);NAPI.lp=false;APP(true);MODE='net';NAPI.l.clear();NAPI.busyAt=0;namesInView();await settle();MODE='';APP(false);
+    t('app label fetch error: paused like a 429',NOTE[0]===true&&NAPI.lp&&NAPI.busyAt>0);
+    lblPaused(false,1);NAPI.note=()=>{};NAPI.busyAt=sb;NAPI.l.clear();map=sv;OWN=so}
   MODE='';OVR['p/2028/2968/05300000000103']={status:200,body:{n:[1,2,3]}};await napiTap('05300000000103',T0.la,T0.lo);
   t('malformed answer: unavailable',ownerOf('05300000000103')==='Owner name unavailable right now');
   await napiTap('05300000000100',T0.la,T0.lo);t('retried after a failure',ownerOf('05300000000100')==='Private');
@@ -12119,8 +12143,8 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // area survives another county's removal; "Use my location" text.
   await napiSetup(man(),'db');await napiTap(TWO,T0.la,T0.lo);NAPI.l.set('14/1/1',Date.now());await secSave(2,C(ctr(2000,2900)).la,C(ctr(2000,2900)).lo);
   t('area save keeps answers',NAPI.t.has(TWO)&&NAPI.l.has('14/1/1'));
-  OVR['p/2028/2968/05300000000300']={status:400,body:{err:'bad-request'}};await napiTap('05300000000300',T0.la,T0.lo);
-  t('400 not busy',NAPI.down!=='busy');
+  OVR['p/2028/2968/05300000000300']={status:400,body:{err:'bad-request'}};NAPI.busyAt=0;await napiTap('05300000000300',T0.la,T0.lo);
+  t('400 never pauses labels',NAPI.busyAt===0);
   NAPI.mine=true;t('location text',ownerOf('05300000000301')==='Tap the parcel on the map to look up its owner name');NAPI.mine=false;
   // Use my location inside a saved area: answered from the area, never sent; outside one, never sent.
   await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);ASKED=[];NAPI.mine=true;
@@ -12364,9 +12388,9 @@ NA5_MUTANTS = [
     ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
     ("no labels below the draw zoom (NA6 L1)", "const z=map.getZoom();if(z<OWNZ)return;", "const z=map.getZoom();if(z<OWNZ-1)return;"),
     ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
-    ("every 429 pauses labels (NA6 B1 review)", "NAPI.downAt=Date.now();if(!quiet)napiBusy()}", "NAPI.downAt=Date.now()}"),
+    ("every 429 pauses labels (NA6 B1 review)", "if((r.status===429||r.status>=500)&&!quiet)napiBusy();", ""),
     ("a pause schedules the resume (NA6 B1 review)", "const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};", "const napiBusy=()=>{NAPI.busyAt=Date.now()};"),
-    ("label 429 shows the paused line (NA-lbl)", "if(NAPI.on&&!NAPI.off&&a&&a.status===429)lblPaused(true);", "if(NAPI.on&&!NAPI.off&&a&&a.status===4290)lblPaused(true);"),
+    ("label 429 shows the paused line (NA-lbl)", "if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);", "if(NAPI.on&&!NAPI.off&&a&&(a.status===4290||a.status===0)){lblPaused(true);"),
     ("a label answer clears the paused line (NA-lbl)", "else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);", ""),
     ("the paused line clears only a minute after the last 429 (NA-lbl)", "else if(!force&&now-NAPI.lpAt<6e4)return;", ""),
     ("a recheck ending the API path clears the paused line (NA-lbl)", "  if(!on||lost||!fips.size)lblPaused(false,1);\n", ""),
@@ -12382,10 +12406,18 @@ NA5_MUTANTS = [
     ("IDs percent-encoded (S42)", "const tap=x+'/'+y+'/'+encodeURIComponent(pid);", "const tap=x+'/'+y+'/'+pid;"),
     ("S88b: the tap goes in the X-Wi-Tap header, not the URL", "try{a=await napiGet('p',1,tap);", "try{a=await napiGet('p/'+tap,1);"),
     ("S88b: the header carries the tile too", "const tap=x+'/'+y+'/'+encodeURIComponent(pid);", "const tap=encodeURIComponent(pid);"),
-    ("S88b: a failed tap fetch reads unavailable, never offline-only", "if(tap&&!napiOffline()&&!(ac&&ac.signal.aborted)){NAPI.down='busy';", "if(false){NAPI.down='busy';"),
+    ("S88b: an app tap fetch error reads unavailable", "catch(e){const xo=napiXo()&&", "catch(e){const xo=false&&"),
+    ("S88b: a website tap fetch error reads need a connection", "const napiXo=()=>{try{return new URL(DATA).origin!==location.origin}catch(e){return true}};", "const napiXo=()=>true;"),
+    ("S88b: a rejected tap is logged", "if(tap){napiLog('tap-fetch-failed');", "if(tap){"),
     ("S88b: offline still reads need a connection", "const napiOffline=()=>typeof navigator!=='undefined'&&navigator.onLine===false;", "const napiOffline=()=>false;"),
+    ("S88b: a tap's other status reads unavailable", "if([200,410,413].includes(r.status))NAPI.down='';else{NAPI.down='busy';napiLog('tap-'+r.status)}", "if([200,410,413].includes(r.status))NAPI.down='';else if(r.status!==400){NAPI.down='busy';napiLog('tap-'+r.status)}"),
+    ("S88b: a tap's other status is logged", "else{NAPI.down='busy';napiLog('tap-'+r.status)}", "else{NAPI.down='busy'}"),
+    ("S88b: taps keep their own failure state", "if(tap){napiLog('tap-fetch-failed');NAPI.down=xo?'busy':'net';NAPI.downAt=Date.now()}", "napiLog('tap-fetch-failed');NAPI.down=xo?'busy':'net';NAPI.downAt=Date.now();"),
+    ("S88b: taps keep their own failure state (answers)", "if(tap){NAPI.downAt=Date.now();if([200,410,413]", "if(true){NAPI.downAt=Date.now();if([200,410,413]"),
+    ("S88b: an app label fetch error pauses labels", "if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);if(a.status===0)napiBusy()}", "if(NAPI.on&&!NAPI.off&&a&&a.status===429){lblPaused(true)}"),
+    ("S88b: an app label fetch error pauses lookups for a minute", "lblPaused(true);if(a.status===0)napiBusy()}", "lblPaused(true)}"),
     ("S88b: a failed tap fetch is retried once", "(a.status===429||a.status===0)&&!NAPI.off", "a.status===429&&!NAPI.off"),
-    ("S88b: a timed-out tap reads need a connection", "&&!napiOffline()&&!(ac&&ac.signal.aborted)){", "&&!napiOffline()){"),
+    ("S88b: a timed-out tap reads need a connection", "&&!napiOffline()&&!(ac&&ac.signal.aborted);", "&&!napiOffline();"),
     ("S88b: a failed tap fetch pauses labels", "if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}", "if(a&&(a.status===429||a.status>=500))napiBusy()}"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
     ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
