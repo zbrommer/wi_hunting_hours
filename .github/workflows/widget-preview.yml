@@ -89,9 +89,12 @@ jobs:
           DEV=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
           d = json.load(sys.stdin)["devices"]
-          c = [(r, x) for r, l in d.items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]
-          # newest runtime by number (iOS-27-10 above iOS-27-2), then a Pro iPhone there (not iPhone Duo)
-          c.sort(key=lambda p: ([int(n) for n in re.findall(r"\d+", p[0])], p[1]["name"].endswith(" Pro")))
+          # iPhone Duo has its own runtime (iOS-27-2-iPhone19-4 on the xcode-27 image): never pick it
+          c = [(r, x) for r, l in d.items() if "iOS" in r for x in l
+               if x["name"].startswith("iPhone") and "Duo" not in x["name"]]
+          # newest iOS version by number (iOS-27-10 above iOS-27-2), then a Pro iPhone there
+          ver = lambda r: [int(n) for n in (re.search(r"iOS-(\d+)-(\d+)", r) or re.search(r"(\d+)", r)).groups()]
+          c.sort(key=lambda p: (ver(p[0]), p[1]["name"].endswith(" Pro")))
           print(c[-1][1]["udid"]); print(c[-1][0], c[-1][1]["name"], file=sys.stderr)')
           xcrun simctl boot "$DEV" || true
           xcrun simctl bootstatus "$DEV" -b
