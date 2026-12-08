@@ -12388,6 +12388,16 @@ def node_many(node, scripts, timeout=60):
     return par_map(one, scripts)
 
 
+# S88b: taps send their tile and parcel in the X-Wi-Tap header on the bare path p. Its cases are their own contract file
+# (fake data, byte-identical to wi-hours-removals testdata/names-contract-v1-tap-header.json, sha256 pinned here and in
+# that repo's internal/names/s88a_test.go TapContractSHA256: change both together); the v1 file and its pin are unchanged.
+NAMES_TAP_CONTRACT_SHA256 = "77eaf73449a51a0e690e8dcbeb7dc3943963ed7e4a44becd5a00ec59266abee2"
+
+
+def _na5_tapc():
+    return json.loads((ROOT / "data" / "api-contract-names-v1-tap-header.json").read_text(encoding="utf-8"))
+
+
 def _na5_js(src, contract):
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     a = src.index("const REMOVAL_EMAIL=")
@@ -12401,7 +12411,8 @@ def _na5_js(src, contract):
             + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';let spotGen=0;\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
-            + "\nconst CONTRACT=" + json.dumps(contract) + ";\n" + src[a:src.index("\n", b)] + "\n" + r"""
+            + "\nconst CONTRACT=" + json.dumps(contract) + ";\nconst TAPC=" + json.dumps(_na5_tapc()) + ";\n"
+            + src[a:src.index("\n", b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
 const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({result:[...st.values()].map(v=>JSON.parse(JSON.stringify(v)))}),
@@ -12411,16 +12422,29 @@ let CLEARFAIL=false;const LS=new Map();globalThis.localStorage={getItem:k=>LS.ha
 let PUTFAIL=false,GETFAIL=false,DELFAIL=false,PUTHOOK=null,WARN=[];console.warn=m=>WARN.push(m);
 const tx=mk(STORE),stx0=mk(SECST),stx=async(db,mode,fn)=>{let hook=null;const r=await stx0(db,mode,q=>fn({...q,clear:()=>{if(CLEARFAIL)throw new Error('clear');return q.clear()},getAll:()=>{if(GETFAIL)throw new Error('getAll');return q.getAll()},delete:k=>{if(DELFAIL)throw new Error('delete');return q.delete(k)},put:v=>{if(PUTFAIL)throw new Error('put');hook=PUTHOOK;PUTHOOK=null;return q.put(v)}}));if(hook)await hook();return r};
 const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],OPTS=[],MODE='',OVR={};
+// S88b: URLS = the URLs as sent (ASKED holds a header tap as its path form, p/{x}/{y}/{id}, so the answers stay keyed by it);
+// ALLURLS / TAPIDS (never reset) = every names API URL and every parcel ID a tap sent (in the header, or in a path-form URL,
+// which the fake refuses), for the end-of-run check.
+let URLS=[];const ALLURLS=[],TAPIDS=new Set();
 // QA NA6 B1 helpers: HOLD / HOLDP keep label / tap requests open until released (HELD), INF / MAXINF count them in
 // flight, SEQ[path] = answers given in turn, LBL429 = every label tile refused.
 let HOLD=false,HOLDP=false,HELD=[],LBL429=false;const INF={l:0,p:0},MAXINF={l:0,p:0},SEQ={};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
+// The tap-header contract's own answers for bare p + X-Wi-Tap (keyed by the path form; same_as_path_form covers the rest).
+const TAPT={};for(const c of TAPC.cases)if((c.path||'p')==='p'&&!c.query&&c.tap)TAPT['p/'+c.tap]=c;
 let MANRESP=null;
 globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')throw new TypeError('Failed to fetch');const st=typeof MANRESP==='number'?MANRESP:200,tx_=MANRESP==='junk'?'{nope':typeof MANRESP==='object'&&MANRESP?JSON.stringify(MANRESP):'{}';return {ok:st>=200&&st<300,status:st,text:async()=>{if(MANRESP==='bodyfail'){const e=new Error('aborted');e.name='AbortError';throw e}return tx_}}}
-  ASKED.push(u);OPTS.push(o);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);const path=u.slice(ROOT.length);
+  URLS.push(u);ALLURLS.push(u);if(!u.startsWith(ROOT))throw new Error('wrong host '+u);let path=u.slice(ROOT.length);
+  // S88b, as the Lambda: a tap is bare p with X-Wi-Tap ({x}/{y}/{encoded id}); bare p without it, the header on any other path,
+  // the old path form, a raw space, a joined (repeated) header or a leading slash are 400.
+  const hd=(o&&o.headers)||{},tap=Object.prototype.hasOwnProperty.call(hd,TAPC.header)?hd[TAPC.header]:null;let bad=false;
+  if(path==='p'){if(typeof tap==='string'&&tap&&!/[\s,]/.test(tap)&&tap[0]!=='/'){path='p/'+tap;const m=/\/([^\/]*)$/.exec(tap);if(m){TAPIDS.add(m[1]);try{TAPIDS.add(decodeURIComponent(m[1]))}catch(e){}}}else bad=true}
+  else if(tap!==null||path.startsWith('p/')){bad=true;const m=/^p\/\d+\/\d+\/([^?]+)/.exec(path);if(m){TAPIDS.add(m[1]);try{TAPIDS.add(decodeURIComponent(m[1]))}catch(e){}}}
+  ASKED.push(ROOT+path);OPTS.push(o);
   if(MODE==='net')throw new TypeError('Failed to fetch');
-  const ans=MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
-    OVR[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{}}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
+  if(MODE==='slow')return new Promise((_,no)=>o.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';no(e)}));
+  const ans=bad?{status:400,body:{err:'bad-request'}}:MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
+    OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{}}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
   const fin=SEQ[path]&&SEQ[path].length?SEQ[path].shift():LBL429&&path[0]==='l'?{status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}}:ans;
   const res={status:fin.status,json:async()=>JSON.parse(JSON.stringify(fin.body))},w=path[0];
   if((HOLD&&w==='l')||(HOLDP&&w==='p')){INF[w]++;MAXINF[w]=Math.max(MAXINF[w],INF[w]);return new Promise(k=>HELD.push({path,go:()=>{INF[w]--;k(res)}}))}
@@ -12461,8 +12485,10 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   OWNF=new Set();OWN='';
   await napiSetup(man(),'db');
   // Taps: the parcel's z13 tile and ID, same origin, no cookies, no cache.
-  ASKED=[];OPTS=[];await napiTap(ONE,T0.la,T0.lo);
+  ASKED=[];OPTS=[];URLS=[];await napiTap(ONE,T0.la,T0.lo);
   t('tap url',ASKED.join()===ROOT+'p/2028/2968/'+ONE&&OPTS[0].cache==='no-store'&&OPTS[0].credentials==='omit');
+  // S88b: the tile and parcel in the X-Wi-Tap header (the only header) on the bare path p; the URL holds no parcel ID.
+  t('tap header, not the URL',URLS.join()===ROOT+'p'&&JSON.stringify(OPTS[0].headers)===JSON.stringify({[TAPC.header]:'2028/2968/'+ONE}));
   t('tap name',ownerOf(ONE)==='TEST OWNER ONE'&&ownerHtml(ONE,'').includes('<p>TEST OWNER ONE</p>'));
   await napiTap(TWO,T0.la,T0.lo);t('two names',ownerOf(TWO)==='TEST OWNER TWO & TEST SECOND OWNER');
   ASKED=[];await napiTap(ONE,T0.la,T0.lo);t('answer reused',ASKED.length===0);
@@ -12475,7 +12501,19 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   // Placeholder IDs never asked (S42); other IDs percent-encoded.
   ASKED=[];await napiTap('053DEEDED ROW',T0.la,T0.lo);await napiTap('053UNIDENTIFIED',T0.la,T0.lo);
   t('placeholder: no lookup',ASKED.length===0&&ownerOf('053UNIDENTIFIED')==='Private');
-  await napiTap('0531-2/3 A',T0.la,T0.lo);t('encoded',ASKED.join()===ROOT+'p/2028/2968/0531-2%2F3%20A');
+  OPTS=[];URLS=[];await napiTap('0531-2/3 A',T0.la,T0.lo);t('encoded',ASKED.join()===ROOT+'p/2028/2968/0531-2%2F3%20A'&&URLS.join()===ROOT+'p'&&((OPTS[0]||{}).headers||{})[TAPC.header]==='2028/2968/0531-2%2F3%20A');
+  // S88b: each header tap of the pinned tap contract a client sends (path p, no query, a 200) is exactly what the page sends
+  // for that parcel and tile, and reads as its body says; the ones the page never sends (placeholders, a county without
+  // names) go out never and read "Private".
+  {let sent=0,never=0;for(const c of TAPC.cases){if((c.path||'p')!=='p'||c.query||c.status!==200)continue;
+    const m=/^(\d+)\/(\d+)\/(.+)$/.exec(c.tap),pid=decodeURIComponent(m[3]),[la,lo]=ctr(+m[1],+m[2]),want=c.body.n===null?'Private':c.body.n.join(' & ');
+    NAPI.t.clear();ASKED=[];OPTS=[];URLS=[];await napiTap(pid,la,lo);
+    if(napiAsk(pid)){sent++;t('tap contract: '+c.why,URLS.join()===ROOT+'p'&&JSON.stringify(OPTS[0].headers)===JSON.stringify({[TAPC.header]:c.tap})&&ownerOf(pid)===want)}
+    else{never++;t('tap contract, never sent: '+c.why,URLS.length===0&&c.body.n===null&&ownerOf(pid)==='Private')}}
+    t('tap contract: cases run',sent>=5&&never>=2);NAPI.t.clear();await napiTap(ONE,T0.la,T0.lo);await napiTap(TWO,T0.la,T0.lo)}
+  // S88b, the Lambda's side of the same contract: the old path form, or bare p without the header, is a 400.
+  {const r1=await fetch(ROOT+'p/2028/2968/'+ONE,{}),r2=await fetch(ROOT+'p',{}),r3=await fetch(ROOT+'p',{headers:{[TAPC.header]:'2028/2968/053DEEDED ROW'}});
+    ALLURLS.splice(-3);t('fake API refuses what the contract refuses',r1.status===400&&r2.status===400&&r3.status===400)}
   // Names are text: escaped before they reach the panel.
   const XSS='05300000000777';OVR['p/2028/2968/'+XSS]={status:200,body:{n:['<script>alert(1)</script>']}};await napiTap(XSS,T0.la,T0.lo);
   const hx=ownerHtml(XSS,'');t('xss',hx.includes('<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>')&&!/<script/i.test(hx));
@@ -12484,12 +12522,22 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   const hb=ownerHtml('05300000000100','');
   t('429 unavailable',ownerOf('05300000000100')==='Owner name unavailable right now'&&ownerOf('05300000000101')==='Owner name unavailable right now'
     &&shape(hb,'05300000000100','Owner name unavailable right now')===shape(h1,ONE,'TEST OWNER ONE'));
-  MODE='net';await napiTap('05300000000102',T0.la,T0.lo);t('offline text',ownerOf('05300000000102')==='Owner names need a connection');
+  // S88b: a tap whose fetch fails while the phone is online (the app's CORS preflight refused by the WAF or a throttle)
+  // reads like a 429: retried once, then "unavailable right now", labels paused; never a name. Offline (navigator.onLine
+  // false): "need a connection", not retried. A timeout (weak signal): "need a connection", not retried, labels not paused.
+  let b0=NAPI.busyAt;MODE='net';ASKED=[];await napiTap('05300000000104',T0.la,T0.lo);
+  t('fetch error: unavailable',ownerOf('05300000000104')==='Owner name unavailable right now'&&ASKED.length===2&&NAPI.busyAt>b0&&!NAPI.t.has('05300000000104'));
+  b0=NAPI.busyAt;MODE='slow';ASKED=[];await napiTap('05300000000105',T0.la,T0.lo);
+  t('timeout: need a connection, not retried',ownerOf('05300000000105')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
+  const NAV=Object.getOwnPropertyDescriptor(globalThis,'navigator');Object.defineProperty(globalThis,'navigator',{value:{onLine:false},configurable:true,writable:true});
+  b0=NAPI.busyAt;MODE='net';ASKED=[];await napiTap('05300000000102',T0.la,T0.lo);
+  t('offline text',ownerOf('05300000000102')==='Owner names need a connection'&&ASKED.length===1&&NAPI.busyAt===b0);
+  if(NAV)Object.defineProperty(globalThis,'navigator',NAV);else delete globalThis.navigator;
   MODE='';OVR['p/2028/2968/05300000000103']={status:200,body:{n:[1,2,3]}};await napiTap('05300000000103',T0.la,T0.lo);
   t('malformed answer: unavailable',ownerOf('05300000000103')==='Owner name unavailable right now');
   await napiTap('05300000000100',T0.la,T0.lo);t('retried after a failure',ownerOf('05300000000100')==='Private');
   // Memory only, for at most an hour; dropped after 10 min in the background.
-  NAPI.t.get(ONE).at=Date.now()-36e5-1;t('1 h ttl',ownerOf(ONE)!=='TEST OWNER ONE');napiAge();t('ttl swept',!NAPI.t.has(ONE));
+  {const e1=NAPI.t.get(ONE);if(e1)e1.at=Date.now()-36e5-1;t('1 h ttl',!!e1&&ownerOf(ONE)!=='TEST OWNER ONE')}napiAge();t('ttl swept',!NAPI.t.has(ONE));
   await napiTap(ONE,T0.la,T0.lo);napiResume(5*6e4);t('5 min hidden kept',ownerOf(ONE)==='TEST OWNER ONE');
   napiResume(11*6e4);t('11 min hidden dropped',NAPI.t.size===0);
   // Labels: z14 tiles in view over counties with names, names only from the answers (never county 125), text only.
@@ -12735,6 +12783,10 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   t('public owner: no lookup',ASKED.length===0);await napiTap('05300000000500',T0.la,T0.lo,false,'mfl-open');t('other class: looked up',ASKED.length===1);
   // QA NA6 B2: a saved area's row names a nearby town (nearest() takes degrees west).
   t('saved area town',secTown(T0.la,T0.lo)==='Black River Falls');
+  // S88b: over the whole run, no names API URL holds a parcel ID any tap header carried, and every tap went to bare p.
+  {const ids=[...TAPIDS].filter(x=>x.length>=4),pu=ALLURLS.filter(u=>/\/p(\/|$|\?)/.test(u.slice(ROOT.length-1)));
+    t('no parcel ID in any URL ('+ids.length+' IDs, '+ALLURLS.length+' URLs)',ids.length>=20&&ALLURLS.length>=100&&ALLURLS.every(u=>!ids.some(x=>u.includes(x)))
+      &&pu.length>=20&&pu.every(u=>u===ROOT+'p'))}
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify([...r,'threw '+e+' '+(e.stack||'').split('\n')[1]])));""")
 
@@ -12782,8 +12834,8 @@ NA5_MUTANTS = [
     ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}", ""),
     ("label requests capped in flight (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(!NAPI.tp&&"),
     ("taps go ahead of queued labels (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(NAPI.lf<LBL_MAX&&"),
-    ("a 429 tap retried at most once (NA6 B1)", "if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&a.status===429&&!NAPI.off&&(!cur||cur());i++){"),
-    ("a 429 tap retried (NA6 B1)", "if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){", "if(false){"),
+    ("a 429 tap retried at most once (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur());i++){"),
+    ("a 429 tap retried (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "if(a&&a.status===0&&!NAPI.off&&(!cur||cur())){"),
     ("label 429 never pauses taps (NA6 B1)", "async function napiTap(pid,lat,lng,mine,cls,cur){", "async function napiTap(pid,lat,lng,mine,cls,cur){if(Date.now()-NAPI.busyAt<6e4)return;"),
     ("labels resume after a pause (NA6 B1)", "else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}", "}"),
     ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
@@ -12795,7 +12847,7 @@ NA5_MUTANTS = [
     ("a label answer clears the paused line (NA-lbl)", "else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);", ""),
     ("the paused line clears only a minute after the last 429 (NA-lbl)", "else if(!force&&now-NAPI.lpAt<6e4)return;", ""),
     ("a recheck ending the API path clears the paused line (NA-lbl)", "  if(!on||lost||!fips.size)lblPaused(false,1);\n", ""),
-    ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet(path,1)}", "if(!NAPI.off)a=await napiGet(path,1)}"),
+    ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}", "if(!NAPI.off)a=await napiGet('p',1,tap)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
     ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
@@ -12804,7 +12856,14 @@ NA5_MUTANTS = [
     ("recheck picks up added counties", "NAPI.on=on;NAPI.fips=fips;NAPI.box=", "if(lost){NAPI.on=on;NAPI.fips=fips}NAPI.box="),
     ("one refresh run at a time", "return SECRF||(SECRF=", "return (SECRF="),
     ("placeholders never asked (S42)", "&&!/^\\d{3}\\s*[A-Z][A-Z .&\\/'\\u2019-]*$/i.test(pid);", ";"),
-    ("IDs percent-encoded (S42)", "'p/'+x+'/'+y+'/'+encodeURIComponent(pid)", "'p/'+x+'/'+y+'/'+pid"),
+    ("IDs percent-encoded (S42)", "const tap=x+'/'+y+'/'+encodeURIComponent(pid);", "const tap=x+'/'+y+'/'+pid;"),
+    ("S88b: the tap goes in the X-Wi-Tap header, not the URL", "try{a=await napiGet('p',1,tap);", "try{a=await napiGet('p/'+tap,1);"),
+    ("S88b: the header carries the tile too", "const tap=x+'/'+y+'/'+encodeURIComponent(pid);", "const tap=encodeURIComponent(pid);"),
+    ("S88b: a failed tap fetch reads unavailable, never offline-only", "if(tap&&!napiOffline()&&!(ac&&ac.signal.aborted)){NAPI.down='busy';", "if(false){NAPI.down='busy';"),
+    ("S88b: offline still reads need a connection", "const napiOffline=()=>typeof navigator!=='undefined'&&navigator.onLine===false;", "const napiOffline=()=>false;"),
+    ("S88b: a failed tap fetch is retried once", "(a.status===429||a.status===0)&&!NAPI.off", "a.status===429&&!NAPI.off"),
+    ("S88b: a timed-out tap reads need a connection", "&&!napiOffline()&&!(ac&&ac.signal.aborted)){", "&&!napiOffline()){"),
+    ("S88b: a failed tap fetch pauses labels", "if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}", "if(a&&(a.status===429||a.status>=500))napiBusy()}"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
     ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
     ("saved area used online only when current", "&&(NAPI.ok.has(s.sec)||secCurrent(s))))", "))"),
@@ -12841,6 +12900,27 @@ def na5_verdict(code, out, err=""):
 
 def check_na5():
     contract = json.loads((ROOT / "data" / "api-contract-names-v1.json").read_text(encoding="utf-8"))
+    # S88b: the tap-header contract is pinned, extends v1, and every header tap that v1 also has as a path-form tap answers
+    # the same status and body (same_as_path_form); the page sends the header the contract names, on bare p only, and no
+    # parcel ID goes into a lookup URL (no path-form tap left in the page).
+    traw = (ROOT / "data" / "api-contract-names-v1-tap-header.json").read_bytes()
+    check(_hl.sha256(traw).hexdigest() == NAMES_TAP_CONTRACT_SHA256,
+          "S88b: data/api-contract-names-v1-tap-header.json must be byte-identical to wi-hours-removals "
+          "testdata/names-contract-v1-tap-header.json (sha256 pinned in tools/check.py and that repo's s88a_test.go)")
+    tapc = json.loads(traw)
+    v1get = {c["get"]: c for c in contract["cases"]}
+    same = [c for c in tapc.get("cases", []) if c.get("path", "p") == "p" and not c.get("query") and c.get("tap")
+            and "p/" + c["tap"] in v1get]
+    diff = [c["why"] for c in same if (v1get["p/" + c["tap"]]["status"], v1get["p/" + c["tap"]]["body"]) != (c["status"], c["body"])]
+    check(tapc.get("v") == 1 and tapc.get("extends") == "names-contract-v1.json" and tapc.get("header") == "X-Wi-Tap"
+          and tapc.get("path") == "p" and "FAKE DATA ONLY" in tapc.get("about", "") and len(same) >= 7 and not diff,
+          f"S88b: the tap-header contract extends v1 (header X-Wi-Tap on bare p) and answers as v1's path form "
+          f"({len(same)} shared cases; differing: {diff})")
+    check(mp_src.count("napiGet('p',1,tap)") == 2 and not re.search(r"napiGet\(\s*[`'\"]p/", mp_src)
+          and mp_src.count("fetch(napiRoot()+") == 1 and "...(tap?{headers:{'X-Wi-Tap':tap}}:{})" in mp_src
+          and "const tap=x+'/'+y+'/'+encodeURIComponent(pid);" in mp_src,
+          "S88b: a tap sends its tile and parcel only in the X-Wi-Tap header on the bare path p (no path-form tap left in "
+          "src/map.html, so no parcel ID in a lookup URL)")
     sw = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
     cv = re.search(r"const CACHE = 'wi-v(\d+)'", sw)
     check("if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 6

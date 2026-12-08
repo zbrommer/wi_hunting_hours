@@ -877,12 +877,17 @@ const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};
 const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';
 const lblPaused=(on,force)=>{const now=Date.now();if(on)NAPI.lpAt=now;else if(!force&&now-NAPI.lpAt<6e4)return;
   if(NAPI.lp!==on){NAPI.lp=on;NAPI.note(on)}};
-async function napiGet(path,quiet){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
-  try{const r=await fetch(napiRoot()+path,{cache:'no-store',credentials:'omit',...(ac?{signal:ac.signal}:{})});let b=null;try{b=await r.json()}catch(e){}
+// The phone says it has no connection (navigator.onLine false): the only fetch failure that reads "need a connection" on a tap.
+const napiOffline=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
+// tap (S88b): the X-Wi-Tap header value of a tap on the bare path p. A tap whose fetch fails outright while the phone is
+// online (the app's CORS preflight refused by the WAF or a throttle 429, a dropped connection) answers {status:0} and
+// reads like a 429: "Owner name unavailable right now", never a name. A timeout (weak signal) stays "need a connection".
+async function napiGet(path,quiet,tap){const ac=typeof AbortController==='function'?new AbortController():null,tm=ac?setTimeout(()=>ac.abort(),NAPI_WAIT):0;
+  try{const r=await fetch(napiRoot()+path,{cache:'no-store',credentials:'omit',...(tap?{headers:{'X-Wi-Tap':tap}}:{}),...(ac?{signal:ac.signal}:{})});let b=null;try{b=await r.json()}catch(e){}
     if(b&&b.off===true){await napiOff();return {status:r.status,off:true}}
     if(r.status===429||r.status>=500){NAPI.down='busy';NAPI.downAt=Date.now();if(!quiet)napiBusy()}else if([200,410,413].includes(r.status))NAPI.down='';
     return {status:r.status,body:b}}
-  catch(e){NAPI.down='net';NAPI.downAt=Date.now();return null}
+  catch(e){NAPI.downAt=Date.now();if(tap&&!napiOffline()&&!(ac&&ac.signal.aborted)){NAPI.down='busy';return {status:0}}NAPI.down='net';return null}
   finally{if(tm)clearTimeout(tm)}}
 // Names off (an off answer): nothing held in memory, no labels, no saved map areas.
 // If the saved areas can't be deleted (no database this open, or the clear fails twice), localStorage wiSecDead marks them
@@ -925,10 +930,12 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
   const [x,y]=tileXY(lng,lat,13),s=SECS.find(q=>secUsable(q)&&secHas(q,x,y));
   if(s){NAPI.t.set(pid,{n:Object.prototype.hasOwnProperty.call(s.names,pid)?okNames(s.names[pid]):null,at:Date.now(),s:1});return}
   if(mine)return;
-  const path='p/'+x+'/'+y+'/'+encodeURIComponent(pid);let a;NAPI.tp++;
-  try{a=await napiGet(path,1);
-    if(a&&a.status===429&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off&&(!cur||cur()))a=await napiGet(path,1)}
-    if(a&&(a.status===429||a.status>=500))napiBusy()}
+  // S88b: the tile and parcel go in the X-Wi-Tap header on the bare path p, never in the URL (the tap-header
+  // contract in data/, S88a). A failed fetch (status 0) is retried once and read like a 429.
+  const tap=x+'/'+y+'/'+encodeURIComponent(pid);let a;NAPI.tp++;
+  try{a=await napiGet('p',1,tap);
+    if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){await new Promise(k=>setTimeout(k,300+Math.random()*500));if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}
+    if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}
   finally{NAPI.tp--;lblPump()}
   if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
