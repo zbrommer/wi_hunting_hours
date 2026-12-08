@@ -53,9 +53,24 @@ info.update({
     "NSSupportsLiveActivities": True,  # Lock Screen / Dynamic Island banner (widget/LiveHunt.swift)
 })
 info.pop("UISupportedInterfaceOrientations~ipad", None)
+# IOS-SDK27: an app built with the iOS 27 SDK must use the UIScene lifecycle or it won't launch. Capacitor 8.5+
+# templates ship it (UIApplicationSceneManifest + SceneDelegate); fail the build if a template ever doesn't.
+scenes = info.get("UIApplicationSceneManifest", {}).get("UISceneConfigurations", {}).get("UIWindowSceneSessionRoleApplication", [])
+if not any(str(s.get("UISceneDelegateClassName", "")).endswith(".SceneDelegate") for s in scenes):
+    sys.exit("Info.plist: no UIApplicationSceneManifest with SceneDelegate (iOS 27 SDK apps must use UIScene)")
 plist.write_bytes(plistlib.dumps(info))
 
-# Use our CAPBridgeViewController subclass (widget/LiveHunt.swift), which registers the in-app LiveHunt plugin.
+# The scene delegate builds the window itself (it replaces the storyboard's), so make its root our
+# MainViewController too; otherwise the storyboard patch below never reaches the screen.
+scene_delegate = APP / "SceneDelegate.swift"
+old_root = "window?.rootViewController = CAPBridgeViewController()"
+text = scene_delegate.read_text(encoding="utf-8") if scene_delegate.exists() else ""
+if text.count(old_root) != 1:
+    sys.exit("SceneDelegate.swift: CAPBridgeViewController() root not found (Capacitor template changed?)")
+scene_delegate.write_text(text.replace(old_root, "window?.rootViewController = MainViewController()"), encoding="utf-8")
+
+# Use our CAPBridgeViewController subclass (widget/LiveHunt.swift), which registers the in-app LiveHunt plugin
+# (the scene's storyboard; SceneDelegate above then replaces its window with one rooted at the same class).
 board = APP / "Base.lproj" / "Main.storyboard"
 old = 'customClass="CAPBridgeViewController" customModule="Capacitor"'
 text = board.read_text(encoding="utf-8")

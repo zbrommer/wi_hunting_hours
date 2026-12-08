@@ -10,13 +10,12 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: Mac runner (Intel fallback when Apple-silicon Macs aren't picked up; macos-26 arm64 never got one)
+        description: Mac runner (xcode-27 is GitHub's Xcode 27 image, arm64 only; macos-latest only once it has Xcode 27)
         type: choice
-        default: "macos-latest"
+        default: "xcode-27"
         options:
+          - "xcode-27"
           - "macos-latest"
-          - "macos-26-intel"
-          - "macos-15-intel"
 
 permissions:
   contents: read
@@ -27,30 +26,30 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  XCODE: "26.6"  # same pinned toolchain as ios.yml
+  XCODE: "27.2"  # same pinned toolchain as ios.yml
 
 jobs:
   preview:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # Pinned toolchain: Xcode 26.6 (iphoneos SDK 26.5) via xcode-select; on an image without it (e.g. the Intel fallback) the newest Xcode 26.x installed.
+      # Pinned toolchain: Xcode 27.2 (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via xcode-select; on an image without it, the newest stable Xcode 27.x installed (no beta / RC).
       - name: Select Xcode
         env:
-          RUNNER_INPUT: $RUNNER_INPUT  # workflow inputs reach scripts only through env (SecOps S16)
+          RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
         run: |
           X="/Applications/Xcode_${XCODE}.app"
           if [ ! -d "$X" ]; then
-            X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-            [ -n "$X" ] || { echo "No Xcode 26.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
+            X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
+            [ -n "$X" ] || { echo "No Xcode 27.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
             echo "::warning::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; using $X"
           fi
           sudo xcode-select -s "$X"
           xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "${SDK%%.*}" -ge 26 ] || { echo "iOS SDK $SDK is below 26 (App Store uploads need it)"; exit 1; }
+          [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
       - name: Build the preview app (simulator)
         run: |
           set -euo pipefail
@@ -82,7 +81,7 @@ jobs:
           import json, sys
           d = json.load(sys.stdin)["devices"]
           c = [(r, x) for r, l in d.items() if "iOS" in r for x in l if x["name"].startswith("iPhone")]
-          c.sort(key=lambda p: (p[0], p[1]["name"].endswith("Pro")))
+          c.sort(key=lambda p: (p[1]["name"].endswith(" Pro"), p[0]))  # prefer a Pro iPhone (not iPhone Duo), then the newest runtime
           print(c[-1][1]["udid"]); print(c[-1][0], c[-1][1]["name"], file=sys.stderr)')
           xcrun simctl boot "$DEV" || true
           xcrun simctl bootstatus "$DEV" -b
@@ -110,7 +109,7 @@ jobs:
           if-no-files-found: warn
 
   app:
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'xcode-27' }}
     timeout-minutes: 90
     defaults:
       run:
@@ -119,22 +118,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0  # the metadata step compares against the 1.1.2 widget source
-      # Pinned toolchain: Xcode 26.6 (iphoneos SDK 26.5) via xcode-select; on an image without it (e.g. the Intel fallback) the newest Xcode 26.x installed.
+      # Pinned toolchain: Xcode 27.2 (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via xcode-select; on an image without it, the newest stable Xcode 27.x installed (no beta / RC).
       - name: Select Xcode
         env:
-          RUNNER_INPUT: $RUNNER_INPUT  # workflow inputs reach scripts only through env (SecOps S16)
+          RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
         run: |
           X="/Applications/Xcode_${XCODE}.app"
           if [ ! -d "$X" ]; then
-            X=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
-            [ -n "$X" ] || { echo "No Xcode 26.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
+            X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
+            [ -n "$X" ] || { echo "No Xcode 27.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
             echo "::warning::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; using $X"
           fi
           sudo xcode-select -s "$X"
           xcodebuild -version
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "${SDK%%.*}" -ge 26 ] || { echo "iOS SDK $SDK is below 26 (App Store uploads need it)"; exit 1; }
+          [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22

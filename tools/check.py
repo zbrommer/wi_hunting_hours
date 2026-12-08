@@ -906,15 +906,29 @@ check("group.new_file('PrivacyInfo.xcprivacy')" in add_widget and "FileUtils.cp(
 ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     runs = re.findall(r"runs-on: (.+)", y)
-    check(runs and all(r.strip() == "${{ inputs.runner || 'macos-latest' }}" for r in runs)
-          and re.search(r'runner:\n(?:        .*\n)*?        default: "macos-latest"\n', y)
-          and '- "macos-26-intel"' in y and '- "macos-26"\n' not in y and "- macos-26\n" not in y
-          and re.search(r'XCODE: "\d+\.\d+"', y) and 'X="/Applications/Xcode_${XCODE}.app"' in y
-          and 'sudo xcode-select -s "$X"' in y and "ls -d /Applications/Xcode*; exit 1" in y,
-          f"{name}: runs-on the runner input (default macos-latest, Intel fallback macos-26-intel; macos-26 arm64 never got a runner) "
-          "with Xcode pinned (XCODE + xcode-select, newest 26.x if missing, fail listing versions)")
+    xc = re.search(r'XCODE: "(\d+)\.\d+"', y)
+    check(runs and all(r.strip() == "${{ inputs.runner || 'xcode-27' }}" for r in runs)
+          and re.search(r'runner:\n(?:        .*\n)*?        default: "xcode-27"\n', y)
+          and '- "macos-26"\n' not in y and "- macos-26\n" not in y and "-intel" not in y
+          and xc and int(xc.group(1)) >= 27 and 'X="/Applications/Xcode_${XCODE}.app"' in y
+          and y.count('ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate"') == len(runs)
+          and 'sudo xcode-select -s "$X"' in y and "ls -d /Applications/Xcode*; exit 1" in y
+          and y.count('[ "${SDK%%.*}" -ge 27 ]') == len(runs),
+          f"{name}: runs-on the runner input (default xcode-27, GitHub's Xcode 27 image; no Intel image has Xcode 27) "
+          "with Xcode 27+ pinned (XCODE + xcode-select, newest stable 27.x if missing, fail listing versions, iOS SDK >= 27: IOS-SDK27)")
+    # IOS-SDK27: the summary line names the runner input, not the literal text "$RUNNER_INPUT".
+    check("RUNNER_INPUT: $RUNNER_INPUT" not in y
+          and y.count("RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}") == y.count("RUNNER_INPUT:") == len(runs),
+          f"{name}: Select Xcode must set RUNNER_INPUT from inputs.runner (it printed the literal $RUNNER_INPUT)")
     check(re.search(r"^concurrency:\n  group: ios-mac\n  cancel-in-progress: false", y, re.M),
           f"{name}: top-level concurrency group ios-mac with cancel-in-progress: false (board c28)")
+# IOS-SDK27: iOS 27 SDK apps must use the UIScene lifecycle; ios_patch.py fails the build without the scene
+# manifest and roots the SceneDelegate's window at MainViewController (it replaces the storyboard's window).
+ios_patch_py = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
+check("UISceneDelegateClassName" in ios_patch_py and '.endswith(".SceneDelegate")' in ios_patch_py
+      and 'old_root = "window?.rootViewController = CAPBridgeViewController()"' in ios_patch_py
+      and '"window?.rootViewController = MainViewController()"' in ios_patch_py and "text.count(old_root) != 1" in ios_patch_py,
+      "ios_patch.py must require the UIScene manifest + SceneDelegate and root its window at MainViewController (IOS-SDK27)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.yml must pin the same Xcode")
 check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
