@@ -2029,8 +2029,9 @@ if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()})
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});
 function mapResized(){if(pin&&lastShow&&!$('spot').hidden)pinDue=Date.now();fitSheet();panPin()}
-// Peek (45dvh) or full height; a new spot opens at peek.
-function spotFull(f){$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'More about this spot');fitSheet()}
+// Peek (45dvh) or full height; a new spot opens at peek. Back to peek (Show less, a new spot) scrolls the panel to its top
+// so the hours and "Use this spot" show (BUG-TP2-1); More keeps the scroll.
+function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'More about this spot');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
