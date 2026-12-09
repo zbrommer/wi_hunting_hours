@@ -492,6 +492,8 @@ check("wasFirst=first;" in html and "if(wasFirst&&!edge&&!areaEdge)showAnswer();
 mt = re.search(r"put\('math',[^\n]*", html)
 check('id="math"' in html and bool(mt) and "official" not in mt.group(0).lower() and "Figured from sunrise and sunset" in html,
       "the times card must show the chart math line (#math), not worded as official (w2)")
+check(bool(mt) and "${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}" in mt.group(0),
+      "the #math line's teal sentence must read 'Teal starts at sunrise, 30 min after the zone opening (<time>).' (q8)")
 
 # Map Step A: the mini map is tappable (pointer + keyboard), the tapped spot goes through the same inNorth + zone logic,
 # "Use this spot" is a real 44px+ button, the cross-hair uses a night-safe token, and taps are counted on the website only
@@ -1840,7 +1842,8 @@ def check_an2():
         "map-picker": "the county list", "map-zoomhint": "the zoom hint", "map-night": "turning on night mode; saving a county",
         "map-save": "saving a county or an area’s owner names for offline use", "map-save-area": "saving a county or an area’s owner names for offline use",
         "map-unsave": "removing a saved copy (not which one)", "cwd-card": "opening a CWD station’s card",
-        "cwd-show": "showing a station on the map (not which station)", "name-removal-click": "tapping “Request name removal.”"}
+        "cwd-show": "showing a station on the map (not which station)", "name-removal-click": "tapping “Request name removal.”",
+        "map-style-topo": "switching the map style between Map and Topo", "map-style-map": "switching the map style between Map and Topo"}
     # family prefix -> (the one allowed path expression, its title expression, privacy.html wording)
     AN_FAMILIES = {
         "map-layer-": ("'map-layer-'+l.key", "'Map layer: '+l.label", "switching each of its layers (which layer"),
@@ -16586,10 +16589,11 @@ def check_ly4():
     check(not re.search(r"\bLYR\b|map/layers|['`]layers/|\.\./layers", rest)
           and len(re.findall(r"fetch\(", blk)) == 1 and "fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal})" in blk
           and "const LYR=new URL('../layers/',DATA).href" in blk
-          and not re.search(r"countEv|sendBeacon|XMLHttpRequest|https?://|importScripts|importScriptInWorkers", blk)
+          and not re.search(r"sendBeacon|XMLHttpRequest|https?://|importScripts|importScriptInWorkers", blk)
+          and re.findall(r"countEv\([^)]*\)", blk) == ["countEv('map-style-topo','Map style: Topo')", "countEv('map-style-map','Map style: Map')"]
           and rest.count("wi:\\/\\/dem") == 1 and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in rest,
           "LY4: the layers index and DEM files come only from our own domain's /map/layers/ (next to the map data), read only by "
-          "the LY4 block; it counts and sends nothing; wiTile hands wi://dem tiles to it")
+          "the LY4 block; it sends nothing and counts only the Map / Topo pick (AN-topo); wiTile hands wi://dem tiles to it")
     _sweep = re.search(r"if\(DB\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", mp_src)
     # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
     # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
@@ -16662,7 +16666,7 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
     sweep_js = ("async function startSweep(){const have=MAN.counties,sv=new Set(['053']),keep=new Set(['b1']),nm=new Set();\n  "
                 + _sweep.group(0) + "}\n")
     _clk = re.search(r"\$\('save'\)\.addEventListener\('click',.*?\}\}\);\n", mp_src, re.S)
-    save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60,SAVING=false;const countEv=()=>{};EL.save.addEventListener=(k,f)=>{EL.save._click=f};\n"
+    save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60,SAVING=false;const EVS=[],countEv=p=>{EVS.push(p)};EL.save.addEventListener=(k,f)=>{EL.save._click=f};\n"
                + (_clk.group(0) if _clk else "") + "\n"
                + "const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{},filesOf=()=>[],NEEDUP=new Set(),withNeed=t=>t;\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
@@ -16682,6 +16686,7 @@ t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})
 t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylestest.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
 t(off0?'?styles=0: the 404 timer cleared':'flag off: the 404 timer untouched',off0?!LS.has('wiTopoGone'):LS.get('wiTopoGone')==='123');
 t('flag off: no idle hook',!('idle' in ONS)&&!('movestart' in ONS));
+t('AN-topo: flag off: no style pick counted',!EVS.some(x=>x.startsWith('map-style')));
 if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
 else t('?styles=0: every saved Topo file removed, said after the status line start writes',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')
   &&MSTAT.textContent==='Topo is off: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
@@ -16769,8 +16774,9 @@ t('whole view later: note, no fallback',topoOn()&&SETS===1&&DEMNOTE==='Topo isn�
 ONS.movestart();let rel;RDATA=()=>new Promise((f,no)=>{rel=no});const late=demFetch({url:'wi://dem/6/16/5?g=0'}).catch(e=>e);ONS.movestart();rel(new Error('500'));await late;
 t('old view answer: not this view',VBAD===0&&VPEND===0);
 // Fallback: a new attempt where every tile fails: back to Map once, with the cause.
-pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&!DEMNOTE);
+const E0=EVS.length;pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&!DEMNOTE);
 pickS('topo');t('pick topo: new attempt',topoOn()&&DEMGEN===1&&SETS===3);pickS('topo');t('same pick: no restyle',SETS===3);
+t('AN-topo: a changed pick counts map-style-map / map-style-topo, the same pick nothing',JSON.stringify(EVS.slice(E0))==='["map-style-map","map-style-topo"]');
 RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
 t('all failed: back to Map once, cause named',!topoOn()&&TOPO==='map'&&SETS===4&&!EL.stylenote.hidden
   &&DEMNOTE==='Topo couldn’t load: this connection can’t stream Topo; save the county offline to keep it. Showing Map.'&&EL.stylenote.textContent.startsWith(DEMNOTE)&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');

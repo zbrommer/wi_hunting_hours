@@ -1953,7 +1953,8 @@ function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('t
   for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
-  if(t===TOPO)return;TOPO=t;try{localStorage.setItem('wiMapStyle',t)}catch(e){}
+  if(t===TOPO)return;if(t==='topo')countEv('map-style-topo','Map style: Topo');else countEv('map-style-map','Map style: Map');
+  TOPO=t;try{localStorage.setItem('wiMapStyle',t)}catch(e){}
   if(t==='topo'){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
   demNote('');drawStyles();if(map)map.setStyle(style())});
 
