@@ -17437,30 +17437,30 @@ def check_ly4():
           and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
           and '<p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>' in body
           and body.index('id="stylepick"') < body.index('id="stylecov"') < body.index('id="stylenote"') < body.index('id="layers"')
-          and "?styles=" not in body
+          and body.count("?styles=") == 1 and '<p class="fine" id="styleoff" hidden>Topo is off for this browser · <a href="?styles=1">turn on</a></p>' in body
           and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
           and body.index('id="laysheet"') < body.index('id="stylepick"') < body.index('id="layers"') < body.index('id="menusheet"'),
           "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its LY7 Wisconsin-only coverage line, its "
           "note and the USGS credit, is hidden in the markup (shown once Topo can draw); no ?styles= test link is left")
     # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
-    check(blk.count("say(") == 6 and "if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}" in blk and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
+    check(blk.count("say(") == 8 and "function glLost(){" in blk and "else say(GL_LOST)}" in blk and "if($('mstat').textContent===GL_LOST)say('');" in blk and "if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}" in blk and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
           and mp_src.index("const SAVE_STALL=30e3;let SAVING=false;") < mp_src.index("async function saveCounty(c,auto)") < mp_src.index("// ---- LY4: map styles")
           and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}" in blk and "function demLate(){if(!DEMLATE)return;" in blk,
           "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty; "
-          "LY4c: during Save progress it waits for demLate)")
+          "LY4c: during Save progress it waits for demLate), plus LY7's WebGL-lost line and its removal")
     check("const STYLES=(()=>{try{localStorage.removeItem('wiStyles');if(STYLES_Q==='1')localStorage.removeItem('wiStylesOff');\n"
           "  else if(STYLES_Q==='0'){localStorage.setItem('wiStylesOff','1');localStorage.removeItem('wiTopoGone')}\n"
           "  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
-          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
           "LY4 / LY7: everything Topo does is gated on STYLES (on unless ?styles=0 turned it off for this browser; the old "
           "wiStyles opt-in key is dropped): the index read, the style's dem source and layer, the Save pack and the stored "
           "choice; ?styles=0 removes the saved Topo files")
     # LYS1: the pick's restyle is tried; the stored choice and the count follow a restyle that worked.
     _pk = blk[blk.index("$('stylepick').addEventListener('click',"):]
-    check(_pk.count("try{if(map)map.setStyle(style())}catch(x){") == 1 and _pk.count("map.setStyle(") == 1
+    check(_pk.count("try{if(map)map.setStyle(style())}catch(x){") == 1 and _pk.count("map.setStyle(") == 2
           and _pk.index("try{if(map)map.setStyle(style())}catch(x){") < _pk.index("try{localStorage.setItem('wiMapStyle',t)}catch(e){}")
           < _pk.index("countEv('map-style-topo'") < _pk.index("countEv('map-style-map'")
           and "TOPO=was;" in _pk and "drawStyles();return}" in _pk,
@@ -17507,15 +17507,27 @@ def check_ly4():
     # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
     # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
     _stt = mp_src[mp_src.index("async function start(){"):mp_src.index("// AN2: which county the map is showing")]
-    check("demReady.then(demShow);" in _stt and _stt.rindex("say(") < _stt.index("demReady.then(demShow);")
-          and _stt.index("saveCounty(c0,true)") < _stt.index("demReady.then(demShow);") and "demPurge" not in _stt,
-          "LY4: start() shows demShow (and so a Topo removal message) only after its own last status line")
+    _drs = "demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));"
+    check(_drs in _stt and _stt.rindex("say(") < _stt.index(_drs)
+          and _stt.index("saveCounty(c0,true)") < _stt.index(_drs) and "demPurge" not in _stt
+          and "map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);" in _stt,
+          "LY4: start() shows demShow (and so a Topo removal message) only after its own last status line, its promise has a "
+          "catch (LY7), and the map's WebGL loss / restore go to glLost / glBack")
+    # LY7: every other setStyle of the page is guarded: demShow's restore through demRestyle, demFail, the contour
+    # restyle, night mode (the pick: LYS1 below).
+    _ng = mp_src[mp_src.index("function toggleNight(){"):mp_src.index("$('nightbtn').addEventListener")]
+    check("if(map&&topoOn())demRestyle();" in blk and "drawStyles();try{if(map)map.setStyle(style())}catch(x){" in blk
+          and ".catch(e=>console.warn('Topo: contour lines loaded but the map not restyled:'" in mp_src
+          and "set(n);try{if(map)map.setStyle(style())}catch(x){" in _ng and _ng.index("set(n);try{") < _ng.index("countEv('map-night'")
+          and len(re.findall(r"map\.setStyle\(", mp_src)) == 8,
+          "LY7: every map.setStyle is in a try (demRestyle, demFail, the pick, night mode) or a promise with a catch (contours); "
+          "a new setStyle call must be guarded and this count raised")
     _ds = re.search(r"function drawSave\(\)\{.*?\n(?=// Saving owner names)", mp_src, re.S)
     check(bool(_ds) and "dm=c&&sv.has(c.fips)?demNeed(c):null," in _ds.group(0),
           "LY4: Save / Update Topo for a saved county is offered without range reads too (a pack is a whole-file download)")
     _save = re.search(r"async function saveCounty\(c,auto\)\{.*?\n(?=async function removeCounty)", mp_src, re.S)
     check(bool(_sweep) and "&&!/^layers\\//.test(k)&&" in _sweep.group(0) and bool(_save) and "const demReady=demSetup(sv);" in mp_src
-          and "demReady.then(demShow);" in mp_src
+          and "demReady.then(demShow)" in mp_src
           and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
           and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
           and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);let kept=false,said=false;\n  try{\n" in _save.group(0)
@@ -17549,7 +17561,7 @@ const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.ge
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});let retile=()=>{};
-const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','demcr','topobadge','laybtn'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
+const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','styleoff','demcr','topobadge','laybtn'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
 const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
 EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
@@ -17585,21 +17597,29 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
     cases = {"off": "const location={search:''};LS.set('wiStylesOff','1');LS.set('wiTopoGone','123');",
              "off0": "const location={search:'?styles=0'};LS.set('wiStyles','1');LS.set('wiTopoGone','123');",
              "on": "const location={search:''};LS.set('wiStyles','1');",
-             "on1": "const location={search:'?styles=1'};LS.set('wiStylesOff','1');"}
+             "on1": "const location={search:'?styles=1'};LS.set('wiStylesOff','1');",
+             "fresh": "const location={search:''};LS.delete('wiMapStyle');"}
+    # LY7: a fresh browser (no stored choice) opens on Map with the choice shown, nothing restyled or counted.
+    fresh_js = r"""
+(async()=>{IXR=()=>resp(200,IX());await demSetup(new Set());say('');demShow();
+t('LY7 fresh: Map by default, choice shown, nothing restyled, stored or counted',TOPO==='map'&&!topoOn()&&!EL.stylepick.hidden&&!EL.stylecov.hidden&&EL.styleoff.hidden
+  &&BTN.map._a['aria-pressed']==='true'&&BTN.topo._a['aria-pressed']==='false'&&SETS===0&&!LS.has('wiMapStyle')&&!EVS.some(x=>x.startsWith('map-style'))&&EL.demcr.hidden);
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     off_js = r"""
 (async()=>{STORE.set('b1',{file:'b1'});STORE.set('zz.pmtiles',{file:'zz.pmtiles'});STORE.set('manifest.json',{});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));STORE.set('layers/index.json',rec('index.json',''));
 const off0=location.search==='?styles=0';
 await startSweep();t('real start-up sweep: map files as before, Topo files left alone',STORE.has('b1')&&!STORE.has('zz.pmtiles')&&STORE.has('layers/'+P53.file)&&STORE.has('layers/index.json'));
 IXR=()=>resp(200,IX());await demSetup(new Set(['053']));say('');demShow();pickS('topo');
-t('flag off: STYLES',STYLES===false&&!LS.has('wiStyles')&&LS.get('wiStylesOff')==='1');
-t('flag off: no request at all',FETCH.length===0&&PMT.length===0);
-t('flag off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
-t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
-t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylecov.hidden&&EL.topobadge.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
-t(off0?'?styles=0: the 404 timer cleared':'flag off: the 404 timer untouched',off0?!LS.has('wiTopoGone'):LS.get('wiTopoGone')==='123');
-t('flag off: no idle hook',!('idle' in ONS)&&!('movestart' in ONS));
-t('AN-topo: flag off: no style pick counted',!EVS.some(x=>x.startsWith('map-style')));
-if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
+t('off: STYLES',STYLES===false&&!LS.has('wiStyles')&&LS.get('wiStylesOff')==='1');
+t('off: no request at all',FETCH.length===0&&PMT.length===0);
+t('off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
+t('off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
+t('off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylecov.hidden&&EL.topobadge.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
+t(off0?'?styles=0: the 404 timer cleared':'off: the 404 timer untouched',off0?!LS.has('wiTopoGone'):LS.get('wiTopoGone')==='123');
+t('off: no idle hook',!('idle' in ONS)&&!('movestart' in ONS));
+t('LY7: off: the "Topo is off for this browser · turn on" line shows',!EL.styleoff.hidden);
+t('AN-topo: off: no style pick counted',!EVS.some(x=>x.startsWith('map-style')));
+if(!off0)t('off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
 else t('?styles=0: every saved Topo file removed, said after the status line start writes',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')
   &&MSTAT.textContent==='Topo is off for this browser: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
@@ -17607,7 +17627,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 (async()=>{
 t('LY7: on by default, no flag needed (old wiStyles / wiStylesOff dropped)',STYLES===true&&!LS.has('wiStyles')&&!LS.has('wiStylesOff')&&LYR==='https://wishootinghours.com/map/layers/');
 STORE.set('b1',{file:'b1'});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));putP(ORPH,'f'.repeat(64));
-await startSweep();t('flag on: the real start-up sweep leaves Topo files alone',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+ORPH));
+await startSweep();t('on: the real start-up sweep leaves Topo files alone',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+ORPH));
 // A good index: this set's 053 pack and an older set's 081 pack open (081 offers an update), the unsaved county's pack goes.
 IXR=()=>resp(200,IX());await demSetup(new Set(['053','081']));
 t('index read from our domain',FETCH.length===1&&FETCH[0]==='https://wishootinghours.com/map/layers/index.json');
@@ -17616,6 +17636,7 @@ t('packs: current, older set kept and drawn, orphan swept',DEMP.get('053').file=
   &&STORE.has('layers/'+OLD81)&&STORE.has('b1')&&STORE.has('layers/index.json'));
 t('save: nothing for 053, an update for 081',demNeed({fips:'053'})===null&&demNeed({fips:'081'}).file===P81.file&&demHave({fips:'053'})===4);
 demShow();t('AN-topo: the restored choice is not counted',!EVS.some(x=>x.startsWith('map-style')));t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
+t('LY7: on: no "Topo is off" line',EL.styleoff.hidden);
 t('LY7: the Wisconsin-only coverage line shows with the choice',!EL.stylecov.hidden&&EL.stylecov.hidden===EL.stylepick.hidden);
 t('LY10: a Topo tag on the Layers button and its name says Map style',!EL.topobadge.hidden&&EL.laybtn._a['aria-label']==='Map style (Map or Topo), layers and legend');
 t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
@@ -17659,9 +17680,13 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   // shared hillshade read found it absent; a failed read (server) is never replaced.
   const isBlank=d=>!!d&&!!d.data&&d.data.length===DEM_BLANK.length&&DEM_BLANK.length===111&&d.data.every((v,i)=>v===DEM_BLANK[i])&&d.data.buffer!==DEM_BLANK.buffer;
   RDATA=async(z,x,y)=>{RN++;return x===39&&y===60?{data:new Uint8Array([3,9]).buffer}:undefined};const n8=RN;
+  const HW=()=>WARN.filter(w=>w.includes('no DEM tile inside the data bounds')).length;
   const c8=await demFetch({url:'wi://dem/7/40/60?c=1'}).catch(e=>e);t('LY10b: an absent tile: the blank tile (a copy), not a neighbour',isBlank(c8)&&RN===n8+1);
+  t('LY10b: absent outside the data bounds (the state edge): not logged',HW()===0);
   const [h9,c9]=await Promise.all([demFetch({url:'wi://dem/7/40/70?g=0'}).catch(e=>e),demFetch({url:'wi://dem/7/40/70?c=1'}).catch(e=>e)]);
   t('LY10b: absent in the shared hillshade read: blank too, one read',h9&&h9.k==='absent'&&isBlank(c9)&&RN===n8+2);
+  {const P0=PACK;PACK=()=>undefined;const [hx,hy]=xy(10,44.3,-90.8),hz=await demFetch({url:`wi://dem/10/${hx-1}/${hy}?c=1`}).catch(e=>e),hz2=await demFetch({url:`wi://dem/10/${hx+1}/${hy}?c=1`}).catch(e=>e);PACK=P0;
+    t('LY10b: absent inside the data bounds (a hole in the DEM): still blank, logged once',isBlank(hz)&&isBlank(hz2)&&HW()===1)}
   RDATA=async()=>{RN++;throw new Error('500')};const n0=RN,e10=await demFetch({url:'wi://dem/7/40/80?c=1'}).catch(e=>e);t('LY10: a failed read is not replaced',e10&&e10.k==='server'&&RN===n0+1);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
@@ -17822,7 +17847,7 @@ putP(P53.file,H('b'));await run(()=>resp(200,IX()));const D2=ENT({set:SET2,file:
 await run(()=>resp(200,JSON.stringify({v:1,dem:D2})));t('new set: old pack kept and drawn, update offered',DEMP.get('053').file===P53.file&&STORE.has('layers/'+P53.file)&&demNeed({fips:'053'}).file===D2.packs['053'].file);
 FILES[LYR+D2.packs['053'].file]=()=>resp(200,[1,2,3,4]);await saveCounty(MAN.counties[0],false);
 t('new set: saved, old one replaced',DEMP.get('053').file===D2.packs['053'].file&&!STORE.has('layers/'+P53.file));
-// Kill switch: one 404 hides Topo and keeps everything; a second flagged open in a row removes the files and says so; a 200 resets.
+// Kill switch: one 404 hides Topo and keeps everything; a second open at least GONE_MIN after the first 404 removes the files and says so; a 200 resets.
 const k1=nk();t('404 once: Map only, kept, time stored',(await run(()=>resp(404,'<html>')))===null&&nk()===k1&&STORE.has('layers/index.json')&&Math.abs(+LS.get('wiTopoGone')-Date.now())<5e3);
 TOPO='topo';demNote('');t('LY4b: 404 once: the reason under the picker',DEMWHY==='gone'&&EL.stylenote.textContent==='Topo isn’t on the site right now; showing Map. Try again later.');
 MSTAT.textContent='';demShow();t('LY10: Topo picked but not available: said on the map too (#mstat), not only in the sheet',MSTAT.textContent==='Topo isn’t on the site right now; showing Map. Try again later.'&&DEMNK==='fail');demNote('');MSTAT.textContent='';
@@ -17906,10 +17931,41 @@ t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revok
   map.setStyle=()=>{throw new Error('boom2')};pickS('map');
   t('LYS1: Map pick whose restyle throws: Topo stays, said, nothing counted or stored',topoOn()&&EVS.length===E3+1&&LS.get('wiMapStyle')==='topo'&&BTN.topo._a['aria-pressed']==='true'
     &&DEMNOTE==='The map style couldn’t change right now; try again.'&&EL.stylenote.textContent===DEMNOTE&&MSTAT.textContent==='');
+  ONS.movestart();ONS.idle();t('LYS1: the Map-pick note stays until the next pick (idle doesn\'t clear it)',DEMNOTE==='The map style couldn’t change right now; try again.');
   map.setStyle=ss;demNote('');}
+// LY7: the start-up restore of a stored Topo whose restyle throws: back to Map (applied again), said, logged; not silent.
+{const ss=map.setStyle;let th=1;const S4=SETS;WARN.length=0;say('');demNote('');TOPO='topo';drawStyles();map.setStyle=()=>{if(th-->0)throw new Error('boom3');SETS++};
+  try{demShow()}catch(e){WARN.push('escaped '+e.message)}
+  t('LY7: start-up Topo restore that throws: Map applied, Map pressed, said, logged, nothing escapes',TOPO==='map'&&!topoOn()&&SETS===S4+1&&BTN.map._a['aria-pressed']==='true'&&EL.demcr.hidden
+    &&DEMNOTE==='Topo couldn’t be shown right now; try again. Showing Map.'&&MSTAT.textContent.endsWith(DEMNOTE)&&WARN.some(w=>w.startsWith('Map style not changed: boom3'))&&!WARN.some(w=>w.startsWith('escaped')));
+  // demFail whose restyle to Map throws: the note says the map couldn't switch back; nothing escapes demFetch.
+  map.setStyle=()=>{throw new Error('boom4')};say('');demNote('');TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;const R5=RDATA;RDATA=async()=>{throw new Error('500')};
+  const e5=await demFetch({url:`wi://dem/6/16/40?g=${DEMGEN}`}).catch(e=>e);RDATA=R5;
+  t('LY7: demFail whose restyle throws: truthful note, the tile\'s own error only',TOPO==='map'&&e5&&e5.k==='server'
+    &&DEMNOTE==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. The map couldn’t switch back; reload the page.'&&MSTAT.textContent===DEMNOTE);
+  map.setStyle=ss;demNote('');say('');
+  // WebGL context lost: with Topo on, back to Map, the stored choice Map (no crash-loop on the next open), said; restored = restyled.
+  TOPO='topo';LS.set('wiMapStyle','topo');drawStyles();const S6=SETS;glLost();
+  t('LY7: WebGL lost with Topo: Map, stored as Map, said',TOPO==='map'&&!topoOn()&&LS.get('wiMapStyle')==='map'&&DEMNOTE==='Topo used too much memory on this device. Showing Map.'&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');
+  glBack();t('LY7: WebGL restored: the style applied again',SETS===S6+1&&!topoOn());demNote('');say('');
+  glLost();t('LY7: WebGL lost on Map: the reload line',MSTAT.textContent==='The map stopped drawing; reload the page.'&&LS.get('wiMapStyle')==='map');
+  glBack();t('LY7: restored: the reload line goes',MSTAT.textContent===''&&SETS===S6+2);}
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
-    scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js), ("on1", on_js))]
-    for name, (rc, so, se) in zip(("turned off earlier", "?styles=0", "on by default", "?styles=1 after ?styles=0"), node_many(node, scripts)):
+    _fm = "DEMWHY='',TOPO='map';"
+    check(blk.count(_fm) == 1, "LY7: mutant anchor missing: the Map default")
+    scripts = [pre + cases[k] + "\n" + b_ + sweep_js + save_js + js for k, js, b_ in (("off", off_js, blk), ("off0", off_js, blk), ("on", on_js, blk), ("on1", on_js, blk),
+               ("fresh", fresh_js, blk), ("fresh", fresh_js, blk.replace(_fm, "DEMWHY='',TOPO='topo';")))]
+    _runs = node_many(node, scripts)
+    rc, so, se = _runs[-1]
+    check(rc == 0 and so.startswith('["LY7 fresh'), f"LY7: the mutant 'Topo the default' passed the fresh-browser test: {so[:200]} {se[:200]}")
+    # LY7: storage blocked (localStorage throws): on, unless the URL has ?styles=0.
+    _sq = re.search(r"const STYLES_Q=.*?\nconst STYLES=.*?\}\)\(\);", blk, re.S)
+    if _sq:
+        _r = node_many(node, [f"const location={{search:{json.dumps(q)}}};globalThis.localStorage={{getItem(){{throw 1}},setItem(){{throw 1}},removeItem(){{throw 1}}}};\n{_sq.group(0)}\nconsole.log(String(STYLES))" for q in ("", "?styles=0", "?styles=1")])
+        check([x[1] for x in _r] == ["true", "false", "true"], f"LY7: with storage blocked STYLES should be on unless ?styles=0: {[x[1][:80] for x in _r]}")
+    else:
+        check(False, "LY7: the STYLES lines not found")
+    for name, (rc, so, se) in zip(("turned off earlier", "?styles=0", "on by default", "?styles=1 after ?styles=0", "fresh browser"), _runs[:-1]):
         check(rc == 0 and so == "[]", f"LY4 ({name}): Topo / Save tests failed: {so[:700]} {se[:300]}")
     # LY10 / LYS1 mutants of the contour DEM path and the pick: each must fail the default (on) run on a test of its tag.
     _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)", ""),
@@ -17931,15 +17987,23 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LYS1: stored before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  try{localStorage.setItem('wiMapStyle',t)}catch(e){}try{if(map)map.setStyle(style())}catch(x){", ""),
            ("LYS1: the pick not taken back", "TOPO=was;", "", ""),
            ("LYS1: not said", "if(t==='topo')demNote('Topo couldn’t be shown", "if(0)demNote('Topo couldn’t be shown", ""),
-           ("LYS1: a Map failure written over the status line", "else demNote('The map style couldn’t change right now; try again.');", "else demNote('The map style couldn’t change right now; try again.','fail');", ""),
+           ("LYS1: a Map failure written over the status line", "else demNote('The map style couldn’t change right now; try again.','pick');", "else demNote('The map style couldn’t change right now; try again.','fail');", ""),
+           ("LYS1: the Map-pick note cleared on idle", "else demNote('The map style couldn’t change right now; try again.','pick');", "else demNote('The map style couldn’t change right now; try again.');", ""),
+           ("LY7: start-up restore unguarded", "if(map&&topoOn())demRestyle();", "if(map&&topoOn())map.setStyle(style());", ""),
+           ("LY7: restore failure not applied as Map", "const was=TOPO;TOPO='map';DEMGEN++;try{map.setStyle(style())}catch(y){", "const was=TOPO;DEMGEN++;try{0}catch(y){", ""),
+           ("LY7: demFail unguarded", "drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name));\n    demNote(", "drawStyles();if(map)map.setStyle(style());if(0){\n    demNote(", ""),
+           ("LY7: WebGL loss keeps Topo stored", "try{localStorage.setItem('wiMapStyle','map')}catch(e){}demNote(GL_TOPO", "demNote(GL_TOPO", ""),
+           ("LY7: WebGL loss with Topo not handled", "if(topoOn()){TOPO='map';DEMGEN++;", "if(false){TOPO='map';DEMGEN++;", ""),
+           ("LY7: WebGL restore not restyled", "if($('mstat').textContent===GL_LOST)say('');demRestyle()}", "if($('mstat').textContent===GL_LOST)say('')}", ""),
+           ("LY10b: a hole in the DEM not logged", "if(cx>=BOUNDS[0]&&cx<=BOUNDS[2]", "if(false&&cx>=BOUNDS[0]&&cx<=BOUNDS[2]", ""),
            ("LYS1: buttons not redrawn", "drawStyles();return}", "return}", "")]
     for _n, x, _y, _c in _cm:
-        check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
+        check(blk.count(x) == 1, f"{'LYS1' if _n.startswith('LYS1') else 'LY7' if _n.startswith('LY7') else 'LY10'}: mutant anchor missing: {_n}")
     _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
     for (_n, _x, _y, _c), (rc, so, se) in zip(_cm, _mr):
         # A named LY10 test must fail; a crash counts only where it is the expected one (_c: the unrouted contour read
         # throwing dem-server from demFetch), so a mutant can't pass by breaking the run some other way.
-        _tag = "LYS1" if _n.startswith("LYS1") else "LY10"
+        _tag = "LYS1" if _n.startswith("LYS1") else "LY7" if _n.startswith("LY7") else "LY10"
         ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and _tag in so)
         check(ok, f"{_tag}: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
 
@@ -17960,7 +18024,7 @@ def check_sv1():
     _rfr = re.search(r"  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{const kp=\{stale:true\};[^\n]*\n[^\n]*\n[^\n]*\n", _sv)
     check(bool(_swp) and "a file not removed:" in _swp.group(0) and bool(_rfr)
           and "const was=savedSet().has(c.fips),show=auto||!RANGE,kp={stop:!show},had=new Set(filesOf(c).filter(f=>PACKS.has(f)));\n  try{await openPacks(c,pct,SAVE_STALL,kp)}" in _sv
-          and _sv.count("openPacks(") == 3 and "if(NEEDUP.size){NEEDSAID=" in _stt and _stt.index("if(NEEDUP.size){NEEDSAID=") < _stt.index("demReady.then(demShow);")
+          and _sv.count("openPacks(") == 3 and "if(NEEDUP.size){NEEDSAID=" in _stt and _stt.index("if(NEEDUP.size){NEEDSAID=") < _stt.index("demReady.then(demShow)")
           and "say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';" in _stt
           and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}" in _sv,
           "SV1: Save's openPacks always passes keep, the start-up refresh passes keep.stale, the sweep logs and goes on, the "
@@ -18344,7 +18408,7 @@ ON.movestart&&ON.movestart();DEMNOTE='other';DEMNK='view';err();err();err();err(
 ON.movestart&&ON.movestart();OFF=true;err();err();err();t('offline: no reload, the note',TILES.length===3&&DEMNK==='ctr');OFF=false;ON.movestart&&ON.movestart();
 const errN=()=>ON.error&&ON.error({sourceId:'contours',error:new Error('dem-norange')});errN();errN();errN();t('a tile this connection can\'t stream: no reload',TILES.length===3&&DEMNK==='ctr');ON.movestart&&ON.movestart();
 ON.error&&ON.error({sourceId:'base',error:new Error('x')});t('other map errors are still logged',ERRS.length===1&&ERRS[0].includes('x'));
-TOP=false;t('back on Map (or the flag off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===3);
+TOP=false;t('back on Map (or Topo off): no contour source or layers',JSON.stringify(ctrSrc())==='{}'&&ctrLayers(C).length===0&&ctrLabel(C).length===0&&IMP.length===3);
 err();err();err();err();err();err();t('off Topo, failures are ignored',TILES.length===3&&!DEMNOTE);
 // H3: the real ctrWarm: true only when the fetch is 200 and the service worker's cache has the file.
 FETCHED=[];CK.length=0;t('warm-up: fetched and found in the cache',(await ctrWarm())===true&&FETCHED.join()==='https://wishootinghours.com/map/vendor/add-protocol-worker.js'&&CK[0]==='/map/vendor/add-protocol-worker.js');
@@ -18365,7 +18429,7 @@ CTR=0;delete globalThis.OffscreenCanvas;ctrSrc();ctrSrc();await tick();t('no Off
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     lib_js = "const LIBSRC=" + json.dumps(lib) + ";\n"
     blk_t = blk.replace("CTR_LOAD_MS=15e3", "CTR_LOAD_MS=60").replace("CTR_WARM_MS=10e3", "CTR_WARM_MS=60")   # the load timeout, shortened for the Node run only
-    muts = [("no flag / Topo gate on the source", "const ctrSrc=()=>{if(!topoOn())return {};", "const ctrSrc=()=>{if(false)return {};"),
+    muts = [("no Topo gate on the source", "const ctrSrc=()=>{if(!topoOn())return {};", "const ctrSrc=()=>{if(false)return {};"),
             ("no gate on the layers", "const ctrLayers=C=>CTR===2&&topoOn()?[", "const ctrLayers=C=>CTR===2?["),
             ("meters, not feet", "CTR_M=3.28084", "CTR_M=1"),
             ("10 ft from z13", "CTR_FT={11:40,12:20,14:10}", "CTR_FT={11:40,12:20,13:10}"),
