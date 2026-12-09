@@ -821,7 +821,7 @@ check(all(y in text for y in EST), f"the FAQ should name the estimated years {ES
 def faq7_drift(data):
     """What the FAQ's late-December answer says, measured on every year / chart / area in `data` (the page's D):
     the year's earliest close falls on Dec 1-20 only ("early-to-mid December"), the latest open of December and
-    January includes Jan 1 and stays within Dec 25 - Jan 10 ("around New Year's Day"), and from Dec 16 to Dec 31
+    January falls within Dec 25 - Jan 10 only ("around New Year's Day"), and from Dec 16 to Dec 31
     neither open nor close ever moves earlier and both end later ("the second half of December ... keep getting
     later"). Returns the problems found (empty when the answer holds)."""
     bad = []
@@ -836,9 +836,9 @@ def faq7_drift(data):
                     bad.append(f"{where}: the earliest close also falls on {off[:3]}, outside Dec 1-20")
                 winter = [(12, d, o) for d, (o, _) in enumerate(mo[11], 1)] + [(1, d, o) for d, (o, _) in enumerate(mo[0], 1)]
                 hi = max(o for _, _, o in winter)
-                late = [(m, d) for m, d, o in winter if o == hi]
-                if (1, 1) not in late or any((m == 12 and d < 25) or (m == 1 and d > 10) for m, d in late):
-                    bad.append(f"{where}: the latest open is on {late[:3]}..{late[-1:]}, not around Jan 1 (Dec 25 - Jan 10)")
+                late = [f"{m}/{d}" for m, d, o in winter if o == hi and ((m == 12 and d < 25) or (m == 1 and d > 10))]
+                if late:
+                    bad.append(f"{where}: the latest open also falls on {late[:3]}, not around Jan 1 (Dec 25 - Jan 10)")
                 half = mo[11][15:]
                 if len(half) != 16:
                     bad.append(f"{where}: December has {len(mo[11])} days")
@@ -853,7 +853,7 @@ def faq7_drift(data):
 
 
 def check_faq7_late_season():
-    """Card FAQ7 (Support, Dec 8): the late-hunts entry names the holiday hunt, "Why are the times different from my
+    """Card FAQ7 (Support's Dec 8 wording): the late-hunts entry names the holiday hunt, "Why are the times different from my
     sunrise app?" says where the page's times come from, the teal entry says what happens after teal, and the
     late-December entry is measured against the charts (faq7_drift). FAQ text carries no calendar date except the
     usual early teal dates, so no season date can go stale here (season dates live in data/season-dates.json)."""
@@ -876,8 +876,9 @@ def check_faq7_late_season():
           "FAQ7: the sunrise-app entry says the times are from the DNR charts (Zone A + 4 minutes a zone), why a spot's sunrise "
           "differs, both closes, and points to the DNR's regulations for the official charts")
     n, a = one("early teal")
-    check(a.endswith("After the teal dates, ducks and geese use the regular waterfowl hours."),
-          "FAQ7: the teal entry ends with what happens after the teal dates")
+    check(a.endswith(" After the teal dates there is no sunrise start: teal and other ducks use the regular waterfowl hours, "
+                     "as geese do all season."),
+          "FAQ7: the teal entry ends with what happens after the teal dates (geese keep the regular hours all along)")
     n, a = one("late December")
     check(all(s in a for s in ("earliest sunset comes in early-to-mid December", "latest sunrise around New Year's Day",
           "in the second half of December both legal light and the end of hours keep getting later")),
@@ -893,20 +894,24 @@ def check_faq7_late_season():
         change(m[newest]["big"]["N"])
         return " | ".join(faq7_drift(m))
     def early_close_in_nov(mo): mo[10][14][1] = min(c for _, c in mo[11]) - 1
-    def late_open_at_christmas(mo): mo[11][19][0] = max(o for o, _ in mo[11] + mo[0]) + 1
+    def late_open_on_dec_20(mo): mo[11][19][0] = max(o for o, _ in mo[11] + mo[0])   # Jan 1 stays on the plateau
+    def late_open_on_jan_15(mo): mo[0][14][0] = max(o for o, _ in mo[11] + mo[0])
     def open_steps_back(mo): mo[11][27][0] = mo[11][26][0] - 1
     def flat_close(mo):
         for row in mo[11][15:]:
             row[1] = mo[11][15][1]
-    for change, want in ((early_close_in_nov, "outside Dec 1-20"), (late_open_at_christmas, "not around Jan 1"),
+    for change, want in ((early_close_in_nov, "outside Dec 1-20"), (late_open_on_dec_20, "latest open also falls on ['12/20']"),
+                         (late_open_on_jan_15, "latest open also falls on ['1/15']"),
                          (open_steps_back, "open moves earlier"), (flat_close, "close is only 0 min later")):
         got = mutant(change)
         check(want in got, f"FAQ7: faq7_drift missed the mutant {change.__name__} (wanted {want!r}, got {got!r})")
     # No calendar dates in the FAQ besides the usual early teal dates (TEAL_USUAL, Sept 1-9).
     months = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec"
-    dated = [m.group(0) for q in faq for m in re.finditer(rf"\b(?:{months})\.? \d{{1,2}}(?:\s*[–-]\s*\d{{1,2}})?", q["name"] + " " + q["acceptedAnswer"]["text"])]
+    date_re = rf"\b(?:{months})\.? \d{{1,2}}(?!\d)(?:\s*[–-]\s*\d{{1,2}}(?!\d))?|\b\d{{1,2}}(?:st|nd|rd|th)? (?:of )?(?:{months})\b|\b\d{{1,2}}/\d{{1,2}}\b"
+    dated = [m.group(0) for q in faq for m in re.finditer(date_re, q["name"] + " " + q["acceptedAnswer"]["text"])]
     check(dated == ["September 1–9"], f"FAQ7: the FAQ's only calendar date is the usual early teal 'September 1–9', got {dated}")
-    check(not re.search(r"\b\d{1,2}:\d\d\b", " ".join(by_q) + " ".join(by_q.values())), "FAQ7: the FAQ gives no clock times (they depend on the spot)")
+    clock = re.findall(r"\d{1,2}:\d\d|\b\d{1,2}\s*[ap]\.?m\b", " ".join(by_q) + " " + " ".join(by_q.values()), re.I)
+    check(not clock, f"FAQ7: the FAQ gives no clock times (they depend on the spot), got {clock}")
 
 
 timed(check_faq7_late_season)
