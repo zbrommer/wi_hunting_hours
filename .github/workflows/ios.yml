@@ -43,9 +43,10 @@ jobs:
       ISSUER: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
-      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
-      # if its build id isn't XCODE_BUILD (a beta / RC; released ids can end in a letter too) (IOS-SDK27b).
+      # Pinned toolchain: exactly Xcode $XCODE, build $XCODE_BUILD (that rejects any beta / RC; a trailing letter doesn't
+      # mark one, e.g. 16.0 was 16A242d), with the iphoneos SDK that ships with it (App Store uploads need the iOS 27 SDK
+      # from April 2027), via xcode-select. Fails (no fallback) if that Xcode isn't on the image or xcodebuild -version
+      # names another version or build id (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
@@ -62,7 +63,7 @@ jobs:
           [ "$BID" = "$XCODE_BUILD" ] || { echo "::error::Xcode $VER build '$BID' isn't the pinned release build $XCODE_BUILD (a beta / RC, or a new build: bump XCODE_BUILD in ios.yml and widget-preview.yml)"; exit 1; }
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22

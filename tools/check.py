@@ -945,15 +945,19 @@ check("@objc(PreviewSceneDelegate)" in prev_swift and "UIWindowSceneDelegate" in
       "app/preview/Preview.swift + widget-preview.yml Info.plist must use the UIScene lifecycle (PreviewSceneDelegate; IOS-SDK27)")
 xv = [re.search(r'XCODE: "([\d.]+)"', y) for y in (ios_yml, preview)]
 xb = [re.search(r'XCODE_BUILD: "(\w+)"', y) for y in (ios_yml, preview)]
-check(all(xv) and xv[0].group(1) == xv[1].group(1) and all(xb) and xb[0].group(1) == xb[1].group(1),
-      "ios.yml and widget-preview.yml must pin the same Xcode (XCODE and XCODE_BUILD)")
+check(all(xv) and xv[0].group(1) == xv[1].group(1) and all(xb) and xb[0].group(1) == xb[1].group(1)
+      and re.match(r"\d+", xb[0].group(1)).group(0) == xv[0].group(1).split(".")[0],
+      "ios.yml and widget-preview.yml must pin the same Xcode (XCODE and XCODE_BUILD, the build id starting with the major "
+      "version: 27B52 for 27.2)")
 check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
       and '[ "$BUILD" -gt 22 ]' in ios_yml,
       "ios.yml build number must be run_number*10 + run_attempt (unique on re-runs, above build 22)")
 
 def mac_job(jt):
-    """dx2 / IOS-SDK27b: a job (its text under `  name:`) runs on a Mac: a macos-* / xcode-* label or the Mac runner input
-    (IOS-SDK27 moved the default to xcode-27), or a matrix runs-on (${{ matrix.x }}) whose job names a Mac label."""
+    """dx2 / IOS-SDK27b: jt is one job's block (the lines under its `  <job-id>:` key). It runs on a Mac when runs-on names a
+    macos-* / xcode-* label or the Mac runner input (IOS-SDK27 moved the default to xcode-27), or when runs-on reads the
+    matrix (${{ matrix.x }}) and a value under its `strategy:` (comments dropped) is a macos-* / xcode-* label. Step names,
+    comments and commands such as xcode-select elsewhere in the job don't count."""
     if re.search(r"^    runs-on: .*(macos|xcode-|inputs\.runner)", jt, re.M):
         return True
     if not re.search(r"^    runs-on: .*matrix\.", jt, re.M):
@@ -9561,14 +9565,16 @@ timed(check_cron1_watchdog)
 
 def check_ios_sdk27b():
     """IOS-SDK27b (PR 149 silent-failure follow-ups). Runs the real scripts on fixtures and pins each case with mutants:
-    (A) app/ios_patch.py on the Capacitor 8.6.3 iOS SPM template files (tools/fixtures/capacitor-8.6.3-ios, verbatim from
-    ionic-team/capacitor tag 8.6.3; make_icons.png stubbed, it isn't under test): the scene swap succeeds and drops the
-    storyboard keys, a changed or doubled root, a missing scene manifest or a non-SceneDelegate class exit non-zero, and a
-    template without Main.storyboard still patches. (B) the Select Xcode step (one script in all three Mac jobs) with fake
-    xcodebuild / xcrun: only the pinned Xcode, its exact version and build id (XCODE, XCODE_BUILD) and SDK >= 27 pass. (C) widget-preview's
-    render step with a fake simctl: done passes, failed.txt and a renderer that exited fail fast with their own message, no
-    pid / no plain iOS runtime / under 100 PNGs / a failing probe fail, and the picker skips the iPhone Duo device runtime. (D) mac_job()
-    counts a matrix Mac job, and ios.yml's sign + upload step has its own timeout (IOS-UPH)."""
+    (A) app/ios_patch.py on the iOS SPM template files of the locked @capacitor/ios (tools/fixtures/capacitor-<version>-ios,
+    verbatim from that ionic-team/capacitor tag; make_icons.py's png() is stubbed, it isn't under test): the scene swap
+    succeeds and drops the storyboard keys, a changed or doubled root, a missing scene manifest or a non-SceneDelegate class
+    exit non-zero, and a template without Main.storyboard still patches. (B) the Select Xcode step (one script in all three
+    Mac jobs) with fake sudo / xcode-select / xcodebuild / xcrun: only the pinned Xcode (missing: the installed ones are
+    listed), its exact version and build id (XCODE, XCODE_BUILD) and SDK >= 27 pass. (C) widget-preview's render step with
+    a fake simctl: done passes; failed.txt and a renderer that exited fail before the wait runs out with their own message;
+    one still running with no files waits it out and fails "didn't finish"; no pid / no plain iOS runtime / under 100 PNGs /
+    a failing probe fail; the picker takes the newest plain runtime's iPhone, a Pro if there is one, never a Duo runtime or
+    device. (D) mac_job() counts a matrix Mac job, and ios.yml's sign + upload step has its own timeout (IOS-UPH)."""
     import os
     bash = shutil.which("bash")
     wf = ROOT / ".github" / "workflows"
@@ -9591,14 +9597,24 @@ def check_ios_sdk27b():
     swift = (ROOT / "app" / "preview" / "Preview.swift").read_text(encoding="utf-8")
     check('appendingPathComponent("failed.txt")' in swift and 'previewFailed("no window scene' in swift
           and "func previewFailed(_ why: String) -> Never" in swift and "    exit(1)\n}" in swift
-          and "try? img.pngData()?.write" not in swift and swift.count("previewFailed(") >= 4,
-          "Preview.swift: a renderer failure (no window scene, a PNG not written) writes Documents/failed.txt (IOS-SDK27b)")
+          and "try? img.pngData()?.write" not in swift and 'try? "ok".write' not in swift
+          and "try? (report.joined" not in swift and swift.count("previewFailed(") >= 6,
+          "Preview.swift: a renderer failure (no window scene; a PNG, small-margins.txt or done.txt not written) writes "
+          "Documents/failed.txt and quits (IOS-SDK27b)")
     if not bash:
         check(os.environ.get("GITHUB_ACTIONS") != "true", "check_ios_sdk27b needs bash on GitHub runners")
         print("ios_sdk27b workflow script tests skipped (no bash)")
 
     # (A) ios_patch.py on the Capacitor 8.6.3 template.
-    fx = ROOT / "tools" / "fixtures" / "capacitor-8.6.3-ios"
+    lock = json.loads((ROOT / "app" / "package-lock.json").read_text(encoding="utf-8"))
+    capv = lock.get("packages", {}).get("node_modules/@capacitor/ios", {}).get("version", "?")
+    fx = ROOT / "tools" / "fixtures" / f"capacitor-{capv}-ios"
+    have = sorted(d.name for d in (ROOT / "tools" / "fixtures").glob("capacitor-*-ios"))
+    check(have == [fx.name] and all((fx / n).is_file() for n in ("Info.plist", "SceneDelegate.swift", "Main.storyboard")),
+          f"tools/fixtures: the ios_patch.py fixtures must be the locked @capacitor/ios {capv} template ({fx.name}; found "
+          f"{have}): refresh them from that tag's ios-spm-template/App/App (docs/ios-app.md)")
+    if not fx.is_dir():
+        return
     patch_src = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
     cfg = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
     root_line = "window?.rootViewController = CAPBridgeViewController()"
@@ -9671,7 +9687,7 @@ def check_ios_sdk27b():
             bad.append("no silence.wav")
         if board and 'customClass="MainViewController" customModule="App"' not in (o["board"] or ""):
             bad.append("Main.storyboard not pointed at MainViewController")
-        if not board and "Main.storyboard: not in the template" not in o["out"]:
+        if not board and "::notice::Main.storyboard: not in the template" not in o["out"]:
             bad.append("no note that Main.storyboard was missing")
         return bad
 
@@ -9741,12 +9757,12 @@ def check_ios_sdk27b():
         if want == "ok":
             ok = r.returncode == 0 and sel_.endswith("/Xcode_27.2.app") and "iphoneos SDK 27.2, runner xcode-27 (ARM64)" in summ
         else:
-            ok = r.returncode != 0 and want in out
+            ok = r.returncode != 0 and all(w in out for w in ((want,) if isinstance(want, str) else want))
         return None if ok else f"{name}: exit {r.returncode}, {out.strip()[-160:]!r}"
 
     scases = [("pinned release", ["Xcode_27.2.app", "Xcode_27.1.app"], "27.2", "27B52", "27.2", "ok"),
               ("pinned missing", ["Xcode_27.1.app", "Xcode_27.3_beta.app"], "27.3", "27D5001a", "27.3",
-               "::error::Xcode 27.2 isn't on ARM64 image xcode-27"),
+               ("::error::Xcode 27.2 isn't on ARM64 image xcode-27", "/Xcode_27.1.app", "/Xcode_27.3_beta.app")),
               ("version differs", ["Xcode_27.2.app"], "27.1", "27B60", "27.1", "says Xcode '27.1', not the pinned 27.2"),
               ("three-part version", ["Xcode_27.2.app"], "27.2.1", "27B52", "27.2", "says Xcode '27.2.1'"),
               ("beta build id", ["Xcode_27.2.app"], "27.2", "27B5040e", "27.2", "build '27B5040e' isn't the pinned release build 27B52"),
@@ -9772,11 +9788,14 @@ def check_ios_sdk27b():
     if len(render) != 1:
         return
     rt = "com.apple.CoreSimulator.SimRuntime."
-    dev_duo = {rt + "iOS-27-2": [{"name": "iPhone 18", "udid": "U-182"}, {"name": "iPhone 18 Pro", "udid": "U-182P"}],
+    # A Pro listed first (the sort must prefer it, not take the last one), and a Duo-named Pro after it in a plain runtime.
+    dev_duo = {rt + "iOS-27-2": [{"name": "iPhone 18 Pro", "udid": "U-182P"}, {"name": "iPhone 18", "udid": "U-182"},
+                                 {"name": "iPhone Duo Pro", "udid": "U-DUOP"}],
                rt + "watchOS-27-0": [{"name": "Apple Watch Series 11", "udid": "U-W"}],
                rt + "iOS-26-4": [{"name": "iPhone 17 Pro", "udid": "U-264P"}],
                rt + "iOS-27-2-iPhone19-4": [{"name": "iPhone 19 Pro", "udid": "U-DUO"}, {"name": "iPhone Duo", "udid": "U-DUO2"}]}
-    dev_new = {**dev_duo, rt + "iOS-27-10": [{"name": "iPhone 18", "udid": "U-2710"}]}
+    dev_pt = {**dev_duo, rt + "iOS-27-2-1": [{"name": "iPhone 18", "udid": "U-2721"}]}   # 27.2.1 outranks 27.2's Pro
+    dev_new = {**dev_pt, rt + "iOS-27-10": [{"name": "iPhone 18", "udid": "U-2710"}]}
     dev_none = {rt + "iOS-27-2-iPhone19-4": dev_duo[rt + "iOS-27-2-iPhone19-4"], rt + "watchOS-27-0": []}
     rfake = ('xcrun() {\n  case "$1 $2" in\n'
              '    "simctl list") cat "$FAKE/devices.json" ;;\n    "simctl boot") echo "$3" > "$FAKE/booted" ;;\n'
@@ -9823,14 +9842,18 @@ def check_ios_sdk27b():
             bad.append(f"exit {r.returncode}, wanted '{want}'")
         if booted and b != booted:
             bad.append(f"booted {b or 'nothing'}, wanted {booted}")
-        if scen in ("failed", "crash") and polls >= 15:
-            bad.append(f"polled {polls} times (must stop at once, not wait out the loop)")
+        if scen == "hang" and polls != 15:
+            bad.append(f"polled {polls} times, wanted the whole (shortened) loop of 15")
+        if scen != "hang" and polls >= 15:
+            bad.append(f"polled {polls} times (must stop before the wait runs out)")
         if scen == "failed" and not kept:
             bad.append("failed.txt not kept in previews/")
         return f"{name}: {'; '.join(bad)} | {out.strip()[-160:]!r}" if bad else None
 
     rcases = [("done", "done", dev_duo, "0", "ok", "U-182P"),
+              ("point release outranks", "done", dev_pt, "0", "ok", "U-2721"),
               ("newest runtime by number", "done", dev_new, "0", "ok", "U-2710"),
+              ("renderer hangs", "hang", dev_duo, "0", "::error::renderer didn't finish in 12 min", "U-182P"),
               ("failed.txt", "failed", dev_duo, "0", "::error::preview renderer failed: b.png not written", "U-182P"),
               ("renderer exited", "crash", dev_duo, "0", "::error::renderer exited without done.txt", "U-182P"),
               ("done but PNGs lost", "nopng", dev_duo, "0", "::error::renderer wrote only 1 PNGs", "U-182P"),
@@ -9840,6 +9863,9 @@ def check_ios_sdk27b():
     rmut = [("failed.txt not polled", '[ -f "$DOCS/failed.txt" ] || ! kill', "! kill"),
             ("exit not polled", ' || ! kill -0 "$PID" 2>/dev/null && break', " && break"),
             ("Duo runtime allowed", 'if rt(r) for x in l', 'if "iOS" in r for x in l'),
+            ("Duo-named device allowed", ' and "Duo" not in x["name"]', ""),
+            ("Pro not preferred", 'p[1]["name"].endswith(" Pro")', "False"),
+            ("point release ignored", r'(?:-(\d+))?$", r)', r'(?:-\d+)?$", r)'),
             ("pid not required", '[ -n "$PID" ] ||', "true ||"),
             ("PNG count not checked", '[ "$NPNG" -ge 100 ] ||', "true ||")]
 
