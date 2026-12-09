@@ -1883,7 +1883,7 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
 // URL has ?styles=0 (nothing can be kept). While off, #styleoff says "Topo is off for this browser · turn on" (?styles=1).
 const STYLES_Q=(()=>{try{return new URLSearchParams(location.search).get('styles')}catch(e){return null}})();
 const STYLES=(()=>{try{localStorage.removeItem('wiStyles');if(STYLES_Q==='1')localStorage.removeItem('wiStylesOff');
-  else if(STYLES_Q==='0'){localStorage.setItem('wiStylesOff','1');localStorage.removeItem('wiTopoGone')}
+  else if(STYLES_Q==='0'){localStorage.setItem('wiStylesOff','1');localStorage.removeItem('wiTopoGone');localStorage.removeItem('wiTopoStart')}
   return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();
 const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/,LIX_DAYS=30,GONE_MIN=10*6e4,DSET=/^dem-[0-9a-f]{12}$/,
   PACKK=/^layers\/dem-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/;
@@ -1899,7 +1899,14 @@ if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}catch(e
 let TOPOHUNG=false;
 if(STYLES)try{if(localStorage.getItem('wiTopoStart')){localStorage.removeItem('wiTopoStart');localStorage.setItem('wiMapStyle','map');TOPO='map';TOPOHUNG=true}}catch(e){}
 const TOPO_HUNG='Topo didn’t finish loading last time on this device. Showing Map; pick Topo to try again.';
-const topoMark=on=>{try{if(on)localStorage.setItem('wiTopoStart',String(Date.now()));else localStorage.removeItem('wiTopoStart')}catch(e){}};
+// TOPOARM: Topo's first idle on this page is still due. Leaving the page (pagehide, hidden) takes the stored mark off, so
+// a reload, a closed tab or an app backgrounded and later reclaimed by iOS doesn't read as a crash; back to visible with
+// Topo showing and the idle still due puts it on again. A kill in the foreground fires neither, so it is still caught.
+let TOPOARM=false;
+const topoKey=on=>{try{if(on)localStorage.setItem('wiTopoStart',String(Date.now()));else localStorage.removeItem('wiTopoStart')}catch(e){}};
+const topoMark=on=>{TOPOARM=on;topoKey(on)};
+function topoAway(){if(TOPOARM)topoKey(false)}
+function topoVis(){if(document.visibilityState==='hidden')topoAway();else if(TOPOARM&&topoOn())topoKey(true)}
 // Topo can draw: range reads from a fresh index, or at least one saved pack.
 const demAvail=()=>!!DEM&&(RANGE&&DEMFRESH||DEMP.size>0);
 const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();
@@ -1976,7 +1983,8 @@ async function demSetup(sv){
 // After the map exists (start, after its last status line): a removal message first (Topo on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
 function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
-    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(TOPOHUNG){TOPOHUNG=false;demNote(TOPO_HUNG,'fail')}if(map&&topoOn()){topoMark(true);demRestyle()}
+    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote);
+    if(typeof window!=='undefined'&&window.addEventListener){window.addEventListener('pagehide',topoAway);document.addEventListener('visibilitychange',topoVis)}}drawStyles();drawSave();if(TOPOHUNG){TOPOHUNG=false;const b=$('mstat').textContent;demNote(TOPO_HUNG,'fail');if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}}if(map&&topoOn()){topoMark(true);demRestyle()}
   // Topo picked but it can't draw now (index timeout, offline, gone): said on the map too, not only under the picker.
   // Added to start's own status line (DEMSB keeps it, as demLate does), not in its place.
   else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');
@@ -2001,8 +2009,9 @@ function glLost(){console.warn('Map: WebGL context lost');if(topoOn()){TOPO='map
 function glBack(){console.warn('Map: WebGL context restored');if($('mstat').textContent===GL_LOST)say('');demRestyle()}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
-// LY7: the first idle with Topo showing clears the crash-loop mark (Topo finished loading).
-const demIdle=()=>{if(topoOn())topoMark(false);if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
+// LY7: the first idle with Topo showing and contours not still loading (CTR 1: their restyle comes next) clears the
+// crash-loop mark (Topo finished loading).
+const demIdle=()=>{if(topoOn()&&CTR!==1)topoMark(false);if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
 const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
 const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
