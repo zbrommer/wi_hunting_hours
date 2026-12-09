@@ -7067,6 +7067,8 @@ def check_na7bc_failclosed():
             if cmd[2] == "get-object" and body is not None:
                 Path(cmd[-3]).write_bytes(body)
                 return types.SimpleNamespace(returncode=0, stdout='{"ETag": "\\"e\\""}', stderr="")
+            if cmd[2] == "list-objects-v2":   # S3CH: read_control lists a live control's adoption markers (none here)
+                return types.SimpleNamespace(returncode=0, stdout="{}", stderr="")
             return types.SimpleNamespace(returncode=254, stdout="", stderr="An error occurred (NoSuchKey)")
         def off(b, t, rr):
             calls.append(t)
@@ -10578,7 +10580,8 @@ def check_na4():
                           run=aws_, pause=pauses.append)   # S92b: the count comes from the stage's marker object
             cj = json.loads(store["control.json"][0])
             check(outv["staged"] == "true" and set(outv) == {"staged", "run", "built", "counties"}
-                  and len(staged) == plan["files"] + 1 and f"names/123-2/_staged-{plan['files']}" in staged
+                  and len(staged) == plan["files"] + 2 and f"names/123-2/_staged-{plan['files']}" in staged
+                  and len([k for k in staged if npub.SHA_RE.fullmatch(k.rsplit("/", 1)[-1])]) == 1   # S3CH: the content marker
                   and cj == {"live": True, "run": "123-2", "built": "2026-12-07T12:00:00Z", "counties": ["053"]}
                   and pauses == [npub.FLIP_PAUSE] and not any(k.startswith("names/100-1/") for k in store)
                   and "names/junk.json" not in store and "names/999-1/053/1-1.json" in store
@@ -11487,6 +11490,423 @@ def check_na4():
 
 
 timed(check_na4)
+
+
+# Card S3CH: the names stage uploads nothing when the live run's objects are proven identical to this run's folder
+# (names_publish.adoptable / adopt, the flip's adoption path, control's run order through the _adopt- markers, and
+# mapdata_s3.served_verdict / point_names_api accepting an adopted run). Fake S3 with real listing fields (Size, the MD5
+# ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
+S3CH_FLOOR = 30   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
+    ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
+    ("the per-object size + MD5 comparison", 'f != "sections.json" and (size, etag) != local[f]', "False", "overwritten"),
+    ("the age limit", "age is None or age > ADOPT_MAX_AGE or age < -ADOPT_SKEW", "age is None", "too-old"),
+    ("the county list comparison", 'or sorted(ctl["counties"]) != sorted(p["counties"])', "", "counties-differ"),
+    ("the adopting flip keeping the live folder", "older(k, mine) and not (adopted and k.startswith(pre))", "older(k, mine)",
+     "unchanged"),
+    ("the stand-down keeping the live folder", "            if serves:   # S3CH", "            if False:   # S3CH",
+     "reflip-live"),
+    ("control's run order through its adopters", "k, mine = run_key(order_of(ctl)), run_key(run)",
+     'k, mine = run_key(ctl.get("run")), run_key(run)', "older-stage"),
+    ("the kill switch keeping the adopter's tag", 'seen = [str(ctl.get("run")), str(order_of(ctl))] if ctl else []',
+     'seen = [str(ctl.get("run"))] if ctl else []', "off-tag"),
+    ("the re-read of control after the adoption marker", "if not why and ctl2 and etag2 == etag and", "if not why and ctl2 and",
+     "adopt-race"),
+    ("the content marker written by a full upload", "for m_ in (mark, shamark):", "for m_ in (mark,):", "first-run"),
+    ("the withdraw keeping a folder a newer run adopted", "(newer(k, run_tag) or k.startswith(tuple(held)))",
+     "newer(k, run_tag)", "withdraw-keeps-adopted"),
+)
+
+
+class _S3chBucket:
+    """An in-memory S3 behind the aws CLI calls names_publish makes."""
+
+    def __init__(self):
+        self.o, self.cmds, self.hook = {}, [], None
+
+    def put(self, k, b, at=None):
+        self.o[k] = (b, time.time() if at is None else at)
+
+    def etag(self, k):
+        return '"' + _hl.md5(self.o[k][0]).hexdigest() + '"'
+
+    def __call__(self, cmd):
+        self.cmds.append(cmd)
+        ok = lambda out="{}": types.SimpleNamespace(returncode=0, stdout=out, stderr="")
+        err = lambda code: types.SimpleNamespace(returncode=255, stdout="", stderr=f"An error occurred ({code}) when calling")
+        a = cmd[1:]
+        arg = lambda n: a[a.index(n) + 1] if n in a else None
+        if self.hook:
+            got = self.hook(self, a, arg)
+            if got is not None:
+                return err(got)
+        if a[0] == "s3" and a[1] == "cp":
+            src, dst = Path(a[2]), a[3].split("/", 3)[3]
+            for p in sorted(src.rglob("*")):
+                if p.is_file():
+                    self.put(dst + p.relative_to(src).as_posix(), p.read_bytes())
+            return ok("")
+        op = a[1]
+        if op == "get-object":
+            if arg("--key") not in self.o:
+                return err("NoSuchKey")
+            Path(a[a.index("--key") + 2]).write_bytes(self.o[arg("--key")][0])
+            return ok(json.dumps({"ETag": self.etag(arg("--key"))}))
+        if op == "put-object":
+            k = arg("--key")
+            if ("--if-match" in a and (k not in self.o or self.etag(k) != arg("--if-match"))) or ("--if-none-match" in a and k in self.o):
+                return err("PreconditionFailed")
+            self.put(k, Path(arg("--body")).read_bytes())
+            return ok()
+        if op == "list-objects-v2":   # the fields `aws s3api list-objects-v2 --output json` prints
+            import datetime as _dt
+            return ok(json.dumps({"Contents": [
+                {"Key": k, "LastModified": _dt.datetime.fromtimestamp(int(at), _dt.timezone.utc).isoformat(),
+                 "ETag": self.etag(k), "Size": len(b), "StorageClass": "STANDARD"}
+                for k, (b, at) in sorted(self.o.items()) if k.startswith(arg("--prefix"))], "RequestCharged": None}))
+        if op == "delete-objects":
+            for o in json.loads(Path(arg("--delete")[7:]).read_text())["Objects"]:
+                self.o.pop(o["Key"], None)
+            return ok(json.dumps({}))
+        return err("Unexpected")
+
+    def under(self, prefix):
+        return {k: v[0] for k, v in self.o.items() if k.startswith(prefix)}
+
+    def control(self):
+        return json.loads(self.o["control.json"][0]) if "control.json" in self.o else None
+
+
+def _s3ch_cases(npub, ms):
+    """Runs every S3CH case against the module npub (the real names_publish, or a mutant of it). {case: passed}."""
+    A = {"053/1-1.json": b'{"t":{"053000000001":["FAKE ONE"],"053000000002":["FAKE TWO"]}}',
+         "053/1-2.json": b'{"t":{"053000000003":["FAKE THREE"]}}',
+         "055/7-7.json": b'{"t":{"055000000001":["FAKE FOUR"]}}'}
+    B1, B2, B3 = "2026-12-08T12:00:00Z", "2026-12-09T12:00:00Z", "2026-12-09T18:00:00Z"
+    res, log, seq = {}, io.StringIO(), [0]
+    names = ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT", "NAMES_BUCKET", "API_RUN", "API_BUILT", "API_COUNTIES")
+    keep = {k: os.environ.get(k) for k in names}
+    pause0, npub.FLIP_PAUSE = npub.FLIP_PAUSE, 0
+    tmp = Path(tempfile.mkdtemp(prefix="wi-s3ch-"))
+    out = tmp / "out"
+
+    def as_run(tag):
+        rid, att = tag.split("-")
+        os.environ.update(GITHUB_RUN_ID=rid, GITHUB_RUN_ATTEMPT=att, GITHUB_OUTPUT=str(out), NAMES_BUCKET="b")
+        out.write_text("", encoding="utf-8")
+
+    def stage(s3, tag, shards, built=B2, counties=("053", "055")):
+        seq[0] += 1
+        d = tmp / f"d{seq[0]}"
+        for n, b in shards.items():
+            (d / tag / n).parent.mkdir(parents=True, exist_ok=True)
+            (d / tag / n).write_bytes(b)
+        (d / tag).mkdir(parents=True, exist_ok=True)
+        (d / tag / "sections.json").write_text(json.dumps(
+            {"v": 1, "run": tag, "tiles": {n[4:-5]: [n[:3]] for n in sorted(shards)}, "sec": {}}), encoding="utf-8")
+        (d / "plan.json").write_text(json.dumps({"v": 1, "run": tag, "built": built, "counties": list(counties),
+                                                 "files": len(shards) + 1}), encoding="utf-8")
+        as_run(tag)
+        n0, e = len(s3.cmds), None
+        try:
+            npub.stage(str(d), "b", run=s3)
+        except npub.Fail as ex:
+            e = ex
+        outs = dict(ln.split("=", 1) for ln in out.read_text(encoding="utf-8").splitlines())
+        cmds = s3.cmds[n0:]
+        up = any(c[1:3] == ["s3", "cp"] for c in cmds)
+        tier1 = sum(1 for c in cmds if c[1:3] == ["s3", "cp"] or c[2] in ("put-object", "list-objects-v2"))
+        return outs, e, up, tier1
+
+    def flip(s3, tag, outs, built=B2, counties="053,055"):
+        as_run(tag)
+        os.environ.update(API_RUN=outs.get("run", ""), API_BUILT=outs.get("built", built), API_COUNTIES=outs.get("counties", counties))
+        rc = npub.main(["--flip"], run=s3)
+        return rc, out.read_text(encoding="utf-8").splitlines()
+
+    def base():   # run 100-1 staged in full and live
+        s3 = _S3chBucket()
+        o, e, up, _ = stage(s3, "100-1", A, built=B1)
+        flip(s3, "100-1", o)
+        return s3
+
+    def adopted():   # ... then run 200-1 adopted it and flipped
+        s3 = base()
+        o, _, _, _ = stage(s3, "200-1", A)
+        flip(s3, "200-1", o)
+        return s3
+
+    def full(s3, shards=A, counties=("053", "055")):   # run 200-1 must upload in full under its own prefix, not adopt
+        o, e, up, _ = stage(s3, "200-1", shards, counties=counties)
+        return e is None and up and o.get("run") == "200-1" and len(s3.under("names/200-1/")) == len(shards) + 3 \
+            and not [k for k in s3.o if "_adopt-" in k]
+
+    def swap(s3, old, new=None):
+        v = s3.o.pop(old, None)
+        if new and v:
+            s3.o[new] = v
+
+    sha_keys = lambda s3: [k for k in s3.o if k.startswith("names/100-1/_sha256-")]
+    sha_key = lambda s3: sha_keys(s3) or ["names/100-1/_no-content-marker"]
+    try:
+        with contextlib.redirect_stdout(log):
+            # First run, empty bucket: a full upload with one content marker; the flip makes it live.
+            s3 = _S3chBucket()
+            o, e, up, _ = stage(s3, "100-1", A, built=B1)
+            rc, fo = flip(s3, "100-1", o)
+            res["first-run"] = e is None and up and o.get("run") == "100-1" and rc == 0 and "switched=true" in fo \
+                and len(sha_keys(s3)) == 1 and len(s3.under("names/100-1/")) == len(A) + 3 \
+                and s3.control() == {"live": True, "run": "100-1", "built": B1, "counties": ["053", "055"]}
+            # Unchanged: nothing uploaded, the live run's tag is output, the flip renews control for the same run and
+            # deletes nothing of the live folder.
+            s3 = base()
+            before = s3.under("names/100-1/")
+            s3.put("names/150-1/053/9-9.json", b"{}")   # an older run's leftover staging
+            u0 = len(log.getvalue())
+            o, e, up, tier1 = stage(s3, "200-1", A)
+            mid = e is None and not up and o.get("run") == "100-1" and o.get("built") == B2 and tier1 <= 6 \
+                and "names/100-1/_adopt-200-1" in s3.o and not s3.under("names/200-1/") and set(o) == {"staged", "run", "built", "counties"}
+            rc, fo = flip(s3, "200-1", o)
+            ulog = log.getvalue()[u0:]
+            after = s3.under("names/100-1/")
+            res["unchanged"] = mid and rc == 0 and fo == ["switched=true"] \
+                and s3.control() == {"live": True, "run": "100-1", "built": B2, "counties": ["053", "055"]} \
+                and all(after.get(k) == v for k, v in before.items()) and len(before) == len(A) + 3 \
+                and not s3.under("names/150-1/")
+            # Changed (same length, so only the hashes can tell): a full upload, the old run deleted by the flip.
+            s3 = base()
+            A2 = dict(A, **{"053/1-1.json": A["053/1-1.json"].replace(b"FAKE ONE", b"FAKE ENO")})
+            c0 = len(log.getvalue())
+            ok = full(s3, A2)
+            rc, _ = flip(s3, "200-1", {"run": "200-1"})
+            clog = log.getvalue()[c0:]
+            res["changed"] = ok and rc == 0 and s3.control()["run"] == "200-1" and not s3.under("names/100-1/") \
+                and s3.o["names/200-1/053/1-1.json"][0] == A2["053/1-1.json"]
+            # A shard that no longer exists: a full upload, and after the flip its key is nowhere.
+            s3 = base()
+            ok = full(s3, {k: v for k, v in A.items() if k != "053/1-2.json"})
+            rc, _ = flip(s3, "200-1", {"run": "200-1"})
+            res["removed-shard"] = ok and rc == 0 and not [k for k in s3.o if k.endswith("053/1-2.json")]
+            # A removal-list change takes one parcel out of a shard: a full upload, and after the flip no object in the
+            # bucket holds that parcel or its name.
+            s3 = base()
+            ok = full(s3, dict(A, **{"053/1-1.json": b'{"t":{"053000000001":["FAKE ONE"]}}'}))
+            rc, _ = flip(s3, "200-1", {"run": "200-1"})
+            res["removal-list-change"] = ok and rc == 0 and s3.control()["run"] == "200-1" \
+                and not [k for k, (b, _) in s3.o.items() if b"053000000002" in b or b"FAKE TWO" in b]
+            # The hash index (content marker) missing, malformed, wrong or doubled: a full upload, never a skip.
+            s3 = base()
+            swap(s3, sha_key(s3)[0])
+            res["index-missing"] = full(s3)
+            s3 = base()
+            swap(s3, sha_key(s3)[0])
+            s3.put("names/100-1/_sha256-" + "g" * 64, b"")
+            res["index-corrupt"] = full(s3)
+            s3 = base()
+            swap(s3, sha_key(s3)[0], "names/100-1/_sha256-" + "0" * 64)
+            res["index-wrong"] = full(s3)
+            s3 = base()
+            s3.put("names/100-1/_sha256-" + "0" * 64, b"")
+            res["index-doubled"] = full(s3)
+            # The live objects aren't what the marker says: overwritten (same length), one missing, one extra.
+            s3 = base()
+            s3.put("names/100-1/053/1-1.json", A2["053/1-1.json"])
+            res["overwritten"] = full(s3)
+            s3 = base()
+            swap(s3, "names/100-1/055/7-7.json")
+            res["live-object-missing"] = full(s3)
+            s3 = base()
+            s3.put("names/100-1/055/8-8.json", b"{}")
+            res["live-object-extra"] = full(s3)
+            # Age: 6 days old is past the limit (the bucket's 14-day expiry less the Lambda's 8 days); 4 days adopts.
+            for days, name in ((6, "too-old"), (4, "four-days")):
+                s3 = base()
+                for k, (b, _) in list(s3.o.items()):
+                    s3.put(k, b, time.time() - days * 86400)
+                if days == 6:
+                    res[name] = full(s3)
+                else:
+                    o, e, up, _ = stage(s3, "200-1", A)
+                    res[name] = e is None and not up and o.get("run") == "100-1"
+            # The live run's listing fails: a full upload (not a skip, not a failed stage).
+            s3 = base()
+            s3.hook = lambda s, a, arg: "InternalError" if a[1] == "list-objects-v2" and arg("--prefix") == "names/100-1/" else None
+            o, e, up, _ = stage(s3, "200-1", A)
+            res["listing-fails"] = e is not None or up   # the full upload's own check lists names/200-1/ (works)
+            res["listing-fails"] = res["listing-fails"] and e is None and o.get("run") == "200-1"
+            # Control serves another county list than this run's plan (the objects are identical): a full upload.
+            s3 = base()
+            s3.put("control.json", npub.control_bytes(True, "100-1", B1, ["053"]))
+            res["counties-differ"] = full(s3)
+            # Run order: a run older than the adopter can neither stage nor flip, and never deletes the live folder.
+            s3 = adopted()
+            o, e, up, _ = stage(s3, "150-1", A2)
+            res["older-stage"] = isinstance(e, npub.Refused) and not up and not s3.under("names/150-1/") and o == {}
+            s3 = adopted()
+            before = s3.under("names/100-1/")
+            for k in ("sections.json", "053/1-1.json", "_staged-2"):
+                s3.put("names/150-1/" + k, b"{}")
+            rc, fo = flip(s3, "150-1", {"run": "150-1"})
+            res["older-flip"] = rc == 0 and fo == ["switched=false"] and s3.control()["run"] == "100-1" \
+                and s3.control()["built"] == B2 and s3.under("names/100-1/") == before and not s3.under("names/150-1/")
+            # The adopted run's own flip, re-run later: refused, and the folder control serves stays.
+            s3 = adopted()
+            before = s3.under("names/100-1/")
+            rc, fo = flip(s3, "100-1", {"run": "100-1"}, built=B1)
+            res["reflip-live"] = rc == 0 and fo == ["switched=false"] and s3.under("names/100-1/") == before \
+                and len(before) == len(A) + 4 and s3.control()["built"] == B2
+            # The kill switch from an older run keeps the adopter's tag (run order never goes backwards) and deletes
+            # every names object, markers included.
+            s3 = adopted()
+            as_run("150-1")
+            npub.off("b", "150-1", run=s3, pause=lambda s: None)
+            res["off-tag"] = s3.control()["live"] is False and s3.control()["run"] == "200-1" and not s3.under("names/")
+            # The served-check withdraw (keep_newer) from an older run that can't read control never sweeps the folder a
+            # newer run adopted; the adopter's own withdraw deletes every names object (the deletes stay unconditional).
+            s3 = adopted()
+            before = s3.under("names/100-1/")
+            s3.hook = lambda s, a, arg: "InternalError" if a[1] == "get-object" else None
+            as_run("150-1")
+            try:
+                npub.off("b", "150-1", run=s3, pause=lambda s: None, keep_newer=True)
+            except npub.Fail:
+                pass
+            res["withdraw-keeps-adopted"] = s3.under("names/100-1/") == before and len(before) == len(A) + 4 \
+                and s3.control()["live"] is True
+            s3 = adopted()
+            as_run("200-1")
+            npub.off("b", "200-1", run=s3, pause=lambda s: None, keep_newer=True)
+            res["withdraw-by-adopter"] = s3.control()["live"] is False and s3.control()["run"] == "200-1" \
+                and not s3.under("names/")
+            # The served check: a county marked by the adopter is proven by its marker; a run without one is not; a
+            # run older than the adopter leaves control alone.
+            s3 = adopted()
+            ctl = npub.read_control("b", s3, str(tmp))[0]
+            mk = lambda r: {"053": r, "055": r}
+            sv = lambda tag, r: ms.served_verdict(True, ctl, tag, mk(r), stage="staged", switch="flip-success", stale="0")
+            res["served"] = sv("200-1", "200-1") == ("ok", 0) and sv("200-1", "100-1") == ("ok", 0) \
+                and sv("200-1", "150-1")[0] == "withdraw" and sv("150-1", "150-1") == ("left", 0) \
+                and sv("300-1", "300-1")[0] == "withdraw" \
+                and ms.served_verdict(True, dict(ctl, adopters=[], order="100-1"), "200-1", mk("200-1"), stage="staged",
+                                      switch="flip-success", stale="0")[0] == "withdraw"
+            # read_control never trusts order / adopters written inside control.json itself.
+            s3 = base()
+            s3.put("control.json", json.dumps({"live": True, "run": "100-1", "built": B1, "counties": ["053", "055"],
+                                               "order": "999-1", "adopters": ["999-1"]}).encode())
+            ctl = npub.read_control("b", s3, str(tmp))[0]
+            res["order-from-listing-only"] = ctl.get("order") == "100-1" and ctl.get("adopters") == []
+            # Control's adoption markers can't be listed: control is unreadable (never "no adopter").
+            s3 = adopted()
+            s3.hook = lambda s, a, arg: "InternalError" if a[1] == "list-objects-v2" and "_adopt-" in arg("--prefix") else None
+            try:
+                npub.read_control("b", s3, str(tmp))
+                res["order-unreadable"] = False
+            except npub.Fail:
+                res["order-unreadable"] = True
+            # Control rewritten while this run adopts (another flip): the marker is taken back, nothing is staged.
+            s3 = base()
+
+            def race(s, a, arg):
+                if a[1] == "put-object" and "_adopt-" in (arg("--key") or "") and not getattr(s, "raced", False):
+                    s.raced = True
+                    s.put("control.json", npub.control_bytes(True, "100-1", B3, ["053", "055"]))
+            s3.hook = race
+            o, e, up, _ = stage(s3, "200-1", A)
+            res["adopt-race"] = e is not None and not up and "staged" not in o and not [k for k in s3.o if "_adopt-" in k]
+            # A names-off lands while this run adopts: refused or failed, never staged.
+            s3 = base()
+
+            def killed(s, a, arg):
+                if a[1] == "put-object" and "_adopt-" in (arg("--key") or "") and not getattr(s, "raced", False):
+                    s.raced = True
+                    for k in list(s.under("names/")):
+                        s.o.pop(k)
+                    s.put("control.json", npub.control_bytes(False, "300-1", B3, []))
+            s3.hook = killed
+            o, e, up, _ = stage(s3, "200-1", A)
+            s3.hook = None
+            rc, fo = flip(s3, "200-1", {"run": "100-1"})
+            res["adopt-names-off"] = e is not None and not up and "staged" not in o and s3.control()["live"] is False \
+                and rc == 0 and fo == ["switched=false"] and not [k for k in s3.under("names/") if "_adopt-" not in k]
+            # A newer run published between this run's adoption and its flip: the flip stands down, deletes nothing.
+            s3 = base()
+            o, _, _, _ = stage(s3, "200-1", A)
+            ok = stage(s3, "300-1", A2, built=B3)[2]
+            flip(s3, "300-1", {"run": "300-1"}, built=B3)
+            before = s3.under("names/")
+            rc, fo = flip(s3, "200-1", o)
+            res["newer-run-wins"] = ok and rc == 0 and fo == ["switched=false"] and s3.control()["run"] == "300-1" \
+                and s3.under("names/") == before and len(before) == len(A) + 3
+            # A second attempt of the same workflow run adopts the first attempt's upload.
+            s3 = base()
+            o, e, up, _ = stage(s3, "100-2", A)
+            rc, fo = flip(s3, "100-2", o)
+            res["second-attempt"] = e is None and not up and o.get("run") == "100-1" and rc == 0 and fo == ["switched=true"] \
+                and s3.control()["run"] == "100-1" and s3.control()["built"] == B2 and len(s3.under("names/100-1/")) == len(A) + 4
+            # An adopted (older) API_RUN with no adoption marker of this run: fails, writes and deletes nothing.
+            s3 = base()
+            before = dict(s3.o)
+            rc, fo = flip(s3, "200-1", {"run": "100-1"})
+            res["no-marker-no-flip"] = rc == 1 and fo == ["switched=false"] and s3.o == before
+            # The pointer accepts an older (adopted) staged run and still refuses a newer one.
+            as_run("200-1")
+
+            def manifest(cmd):   # the live manifest belongs to another run: the pointer leaves it ("left")
+                Path(cmd[cmd.index("--key") + 2]).write_text(json.dumps({"counties": []}), encoding="utf-8")
+                return types.SimpleNamespace(returncode=0, stdout=json.dumps({"ETag": '"m"', "Metadata": {"run": "999"}}), stderr="")
+            got = ms.point_names_api("b", "d", True, True, True, "100-1", ["053"], run=manifest, control=("live", "100-1"))
+            try:
+                ms.point_names_api("b", "d", True, True, True, "201-1", ["053"], run=manifest, control=("live", "201-1"))
+                newer = False
+            except ms.Fail:
+                newer = True
+            res["pointer"] = got == "left" and newer
+    finally:
+        npub.FLIP_PAUSE = pause0
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+        shutil.rmtree(tmp, ignore_errors=True)
+    text = log.getvalue()
+    # SecOps: the public log of an unchanged run is the log of a changed one, line for line (whether the names changed
+    # follows the removal list), and no log line holds a key, a marker, a hash, a county, an ID or a name.
+    res["logs"] = ulog == clog and "names API: staged 2 counties" in ulog and "live run switched (2 counties)" in ulog \
+        and not re.search(r"names/|_sha256|_adopt|_staged|[0-9a-f]{32}|05[35]0|FAKE|\b05[35]\b", text)
+    return res
+
+
+def check_s3ch():
+    import names_publish as npub
+    import mapdata_s3 as ms
+    res = _s3ch_cases(npub, ms)
+    bad = sorted(k for k, v in res.items() if v is not True)
+    check(not bad and len(res) >= S3CH_FLOOR,
+          f"S3CH: names stage adoption on a fake S3 (unchanged skip, changed / removed / removal-list change upload, first "
+          f"run, hash index missing or corrupt, age, run order, kill switch, served check): {len(bad)} failing of "
+          f"{len(res)} (floor {S3CH_FLOOR}): {bad}")
+    # Each rule removed once must turn its case red through the case's own assertion (not a crash).
+    src = (ROOT / "tools" / "names_publish.py").read_text(encoding="utf-8")
+    out = []
+    for what, old, new, case in S3CH_MUTANTS:
+        if src.count(old) != 1:
+            out.append(f"{what}: didn't apply (code drift)")
+            continue
+        mod = types.ModuleType("names_publish_s3ch_mutant")
+        try:
+            exec(compile(src.replace(old, new), "names_publish_s3ch_mutant", "exec"), mod.__dict__)
+            got = _s3ch_cases(mod, ms)
+        except Exception as e:
+            out.append(f"{what}: crashed ({type(e).__name__})")
+            continue
+        if got.get(case) is not False:
+            out.append(f"{what}: survived ({case} still passes)")
+    check(not out, f"S3CH mutants: {len(out)} not killed of {len(S3CH_MUTANTS)}: {out}")
+    # No new step output, and the docs name the rules.
+    doc = (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
+    check("S3CH" in doc and "_adopt-" in doc and "_sha256-" in doc and "ADOPT_MAX_AGE" in doc,
+          "S3CH: docs/names-api.md describes the unchanged-run adoption (markers, age limit)")
+
+
+timed(check_s3ch)
 
 
 def check_ns1_served_cancel():

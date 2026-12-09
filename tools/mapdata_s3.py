@@ -740,7 +740,10 @@ def point_names_api(bucket, dist_id, client, names_live, staged, tag, counties, 
         staged = False
     if after_flip and (failed or not staged):
         raise Fail("the pointer after the flip needs this run's staged plan")
-    if staged and (not map_data.names_api_ok({"v": 1, "run": str(tag)}) or str(tag).split("-")[0] != str(rid)):
+    # S3CH: the staged run is this run's own, or an OLDER live run this run's stage adopted (identical content, nothing
+    # uploaded: names_publish.adoptable()); never a newer one.
+    if staged and (not map_data.names_api_ok({"v": 1, "run": str(tag)}) or tag_key(tag) is None or rid is None
+                   or tag_key(tag)[0] > rid):
         raise Fail("the staged names API run isn't this run's")
     with tempfile.TemporaryDirectory() as tmp:
         m, mrun, etag = read_live(bucket, run, tmp)
@@ -884,7 +887,13 @@ def served_verdict(names_live, control, tag, marked, stage="", failclosed="", sw
     n = max(len(marked) if isinstance(marked, dict) else 0, len(served))
     if not isinstance(control, dict) or not isinstance(control.get("run"), str) or tag_key(control["run"]) is None:
         return "withdraw", n   # can't prove what's served
-    if tag_key(tag) is not None and tag_key(control["run"]) > tag_key(tag):
+    # S3CH: a live control's place in the run order is its newest adopter (names_publish.read_control "order": a later
+    # run whose staged folder was identical adopted control's run instead of uploading), and a county marked by a run
+    # that adopted control's run is served from the run that marked it (the marker _adopt-<run> in control's folder is
+    # that run's proof of identical content). Both come only from read_control's listing, never from control.json.
+    order = control.get("order") if tag_key(control.get("order")) is not None else control["run"]
+    adopters = {a for a in control.get("adopters") or [] if isinstance(a, str)} if isinstance(control.get("adopters"), list) else set()
+    if tag_key(tag) is not None and tag_key(order) > tag_key(tag):
         return "left", 0
     if stage == "failure" or str(failclosed) == "1":
         return "withdraw", n
@@ -894,7 +903,7 @@ def served_verdict(names_live, control, tag, marked, stage="", failclosed="", sw
         return "withdraw", n   # SF HIGH 2: no proof of which manifest is live
     if str(stale) != "0":
         return "withdraw", n   # S66: a marked county isn't on this run's removal list (or that's unknown)
-    bad = sum(1 for f, r in marked.items() if r != control["run"] or f not in served)
+    bad = sum(1 for f, r in marked.items() if (r != control["run"] and r not in adopters) or f not in served)
     if control["run"] != tag:   # served names are an older run's: every served county must be marked by that run
         bad += len(served - set(marked))
     return ("withdraw", bad) if bad else ("ok", 0)
