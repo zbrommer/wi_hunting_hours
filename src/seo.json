@@ -55,12 +55,20 @@
       "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. This page shows the times from those charts and adds your zone's minutes for you. It isn't an official DNR tool. For the official charts and zone map, see the DNR's hunting regulations."
     },
     {
-      "q": "Are shooting hours different for muzzleloader or the December antlerless hunts?",
-      "a": "No. Muzzleloader and the December antlerless-only hunts use the same deer hours, 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
+      "q": "Why are the times different from my sunrise app?",
+      "a": "Sunrise apps work out sunrise for your exact spot. The times here are from the DNR charts: one chart for the Northern Area and one for the Southern Area, both set for Zone A, with 4 minutes added for each zone to the west. Because one chart covers a whole area, the sunrise where you stand can be a few minutes off the chart. Also check which hours you're comparing: deer and small-game hours run from 30 minutes before sunrise to 20 minutes after sunset, and waterfowl hours end at sunset. For the official charts, see the DNR's hunting regulations."
+    },
+    {
+      "q": "Why do both opening and closing times get later in late December?",
+      "a": "Around the shortest day, sunrise and sunset don't move together. In Wisconsin the earliest sunset comes in early-to-mid December and the latest sunrise around New Year's Day, so in the second half of December both legal light and the end of hours keep getting later. Use the arrows on the times card to check any date."
+    },
+    {
+      "q": "Are shooting hours different for muzzleloader, the December antlerless hunt or the holiday hunt?",
+      "a": "No. Muzzleloader, the December antlerless-only hunt, the holiday antlerless hunt and archery all use the deer hours: 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. Which units hold each hunt: see the DNR's deer season structure map."
     },
     {
       "q": "What are the early teal shooting hours?",
-      "a": "During the early teal season (usually September 1–9; check that year's regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates."
+      "a": "During the early teal season (usually September 1–9; check that year's regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates. After the teal dates there is no sunrise start: teal and other ducks use the regular waterfowl hours, as geese do all season."
     },
     {
       "q": "Are the {year} and {next} Wisconsin shooting hours here?",
