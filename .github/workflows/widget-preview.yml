@@ -27,6 +27,7 @@ concurrency:
 
 env:
   XCODE: "27.2"  # same pinned toolchain as ios.yml
+  XCODE_BUILD: "27B52"  # its release build id (xcodebuild -version); a beta / RC has another one. Bump with XCODE.
 
 jobs:
   preview:
@@ -36,7 +37,7 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
       # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
-      # if its build id ends in a letter (a beta / RC build) (IOS-SDK27b).
+      # if its build id isn't XCODE_BUILD (a beta / RC; released ids can end in a letter too) (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
@@ -50,8 +51,7 @@ jobs:
           VER=$(printf '%s\n' "$V" | sed -n 's/^Xcode \([0-9][0-9.]*\)$/\1/p')
           BID=$(printf '%s\n' "$V" | sed -n 's/^Build version \([0-9A-Za-z]*\)$/\1/p')
           [ "$VER" = "$XCODE" ] || { echo "::error::xcodebuild -version says Xcode '$VER', not the pinned $XCODE"; exit 1; }
-          [ -n "$BID" ] || { echo "::error::xcodebuild -version printed no build version"; exit 1; }
-          case "$BID" in *[a-z]) echo "::error::Xcode build $BID is a beta / RC (build id ends in a letter)"; exit 1 ;; esac
+          [ "$BID" = "$XCODE_BUILD" ] || { echo "::error::Xcode $VER build '$BID' isn't the pinned release build $XCODE_BUILD (a beta / RC, or a new build: bump XCODE_BUILD in ios.yml and widget-preview.yml)"; exit 1; }
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
@@ -130,6 +130,10 @@ jobs:
             else echo "::error::renderer exited without done.txt (crashed?)"; fi
             exit 1
           fi
+          # done.txt with the PNGs lost still fails: every run writes several hundred shots.
+          NPNG=$(find previews -maxdepth 1 -name '*.png' | wc -l | tr -d ' ')
+          echo "$NPNG PNGs" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$NPNG" -ge 100 ] || { echo "::error::renderer wrote only $NPNG PNGs (expected at least 100)"; exit 1; }
           # IOS-CP1: the small activity's text must sit inside every CarPlay / watch slot (CarPlay adds no margins).
           [ -f "$DOCS/small-margins.txt" ] || { echo "no small-margins.txt from the renderer"; exit 1; }
           cp "$DOCS/small-margins.txt" previews/
@@ -157,7 +161,7 @@ jobs:
           fetch-depth: 0  # the metadata step compares against the 1.1.2 widget source
       # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
       # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
-      # if its build id ends in a letter (a beta / RC build) (IOS-SDK27b).
+      # if its build id isn't XCODE_BUILD (a beta / RC; released ids can end in a letter too) (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
@@ -171,8 +175,7 @@ jobs:
           VER=$(printf '%s\n' "$V" | sed -n 's/^Xcode \([0-9][0-9.]*\)$/\1/p')
           BID=$(printf '%s\n' "$V" | sed -n 's/^Build version \([0-9A-Za-z]*\)$/\1/p')
           [ "$VER" = "$XCODE" ] || { echo "::error::xcodebuild -version says Xcode '$VER', not the pinned $XCODE"; exit 1; }
-          [ -n "$BID" ] || { echo "::error::xcodebuild -version printed no build version"; exit 1; }
-          case "$BID" in *[a-z]) echo "::error::Xcode build $BID is a beta / RC (build id ends in a letter)"; exit 1 ;; esac
+          [ "$BID" = "$XCODE_BUILD" ] || { echo "::error::Xcode $VER build '$BID' isn't the pinned release build $XCODE_BUILD (a beta / RC, or a new build: bump XCODE_BUILD in ios.yml and widget-preview.yml)"; exit 1; }
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
