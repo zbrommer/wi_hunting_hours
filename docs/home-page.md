@@ -8,7 +8,7 @@ Read this when you change `src/template.html`, `src/shared.js`, `src/seo.json`, 
 
 ## `src/shared.js`
 
-`src/shared.js` — code shared by the home page and the land map, pasted by build.py at `__SHARED__` inside each page's script block (not a separate file in `dist/`): `ZONES`, `chi`, `fmt`/`plain`, `hoursAt` (uses the page's `kind`), `zoneFor`, `nearest`, `inNorth`, `lineKm`, `inLand`. It reads the page's own `D`, `AREALINE`, `WIMAP`, `PLACES` (rows `[name, county, lat, lon, tier]`; code indexes fields, so the home page's mini-map tier doesn't affect the land map). Keep one copy of each of these functions (don't redefine them in a page). check.py checks both pages contain it and neither redefines its names.
+`src/shared.js` — code shared by the home page and the land map, pasted by build.py at `__SHARED__` inside each page's script block (not a separate file in `dist/`): `ZONES`, `chi`, `fmt`/`plain`, `chiOff` + `realLeft` (Chicago clock seconds from now as real seconds across a DST change: the top bar's overnight countdown and the land map panel), `hm` ("2 hr 10 min"), `addDays` / `sname` (ISO dates), `TEAL` / `TEAL_USUAL` / `teal` (early teal dates; uses the page's `kind`), `hoursAt` (uses the page's `kind`), `zoneFor`, `nearest`, `inNorth`, `lineKm`, `inLand`. It reads the page's own `D`, `AREALINE`, `WIMAP`, `PLACES` (rows `[name, county, lat, lon, tier]`; code indexes fields, so the home page's mini-map tier doesn't affect the land map). Keep one copy of each of these functions (don't redefine them in a page). check.py checks both pages contain it and neither redefines its names.
 
 ## `src/seo.json`
 

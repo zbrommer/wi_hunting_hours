@@ -1788,8 +1788,10 @@ _keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
 check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
       f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
-_sh = re.search(r"function show\(lat,lng,why\)\{.*?\n\}", mp_src, re.S)
-check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "hoursFor(", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src,
+_sh = re.search(r"function show\(lat,lng,why,acc\)\{.*?\n\}", mp_src, re.S)
+_spv = re.search(r"\nfunction spotView\(rg,zn\)\{.*?\n  return v\}", mp_src, re.S)
+check(bool(_sh) and all(x in _sh.group(0) for x in ("inNorth(lat,lon)", "zoneFor(lon)", "spotView(rg,zn)", "inState(lat,lng)")) and "hoursAt(iso,rg,zn)" in mp_src
+      and bool(_spv) and _spv.group(0).count("hoursFor(k,") == 2,
       "map page: a tap uses the Step A inNorth + zoneFor + hoursAt")
 _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
 _miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
@@ -2724,7 +2726,7 @@ console.log(JSON.stringify(r));""")
 # QA MB-H1: the WI outline (WIMAP) is simplified to ~1 km, so a tap ~400 m inside the Montreal River border at Hurley
 # (Iron) read "outside Wisconsin" with no hours or land. Both maps count a spot as in Wisconsin when it is in the outline
 # or in a county (~100 m borders; the land map also when a parcel is under the tap), and the area / zone stay right there.
-_sh = mp_src[mp_src.index("function show(lat,lng,why){"):mp_src.index("// ---- Land at a tapped spot")]
+_sh = mp_src[mp_src.index("function show(lat,lng,why,acc){"):mp_src.index("// ---- Land at a tapped spot")]
 check("if(!inState(lat,lng))" in _sh and "inLand(" not in _sh,
       "map page: show() must use inState (outline, county or parcel), not the ~1 km outline alone (QA MB-H1)")
 _tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
@@ -12433,7 +12435,7 @@ def _na5_js(src, contract):
     pick = "\n".join(re.search(p, src, re.S).group(0) for p in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*",
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
-    loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);", src, re.S).group(0)
+    loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:[^{}]*?60000\}\)\}\);", src, re.S).group(0)
     return (NODE_CLOCK + "const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';let spotGen=0;\n"
@@ -16319,9 +16321,9 @@ def check_lm1():
           "LM1: the as-of disclaimer (#asof, in the menu sheet, one tap from the map) keeps its dates and says signs and postings "
           "on the ground override the map and private land needs the owner's permission")
     _sc = re.search(r"\nfunction setChecking\(on\)\{.*?\nconst CHECK_MSG='[^']+';\n", mp_src, re.S)
-    _sw = re.search(r"\nfunction show\(lat,lng,why\)\{spotGen\+\+;\n.*?\n\}\n", mp_src, re.S)
+    _sw = re.search(r"\nfunction show\(lat,lng,why,acc\)\{spotGen\+\+;\n.*?\n\}\n", mp_src, re.S)
     _ph = re.search(r"\n\$\('panel'\)\.addEventListener\('click',e=>\{.*?\}\}\);\n(?=function zoomHint)", mp_src, re.S)
-    _lc = re.search(r"\n\$\('loc'\)\.addEventListener\('click',.*?maximumAge:60000\}\)\}\);\n", mp_src, re.S)
+    _lc = re.search(r"\n\$\('loc'\)\.addEventListener\('click',.*?maximumAge:[^{}]*?60000\}\)\}\);\n", mp_src, re.S)
     _onm = re.search(r"map\.on\('resize',mapResized\);map\.on\('movestart',e=>\{[^{}]*\}\);", mp_src)
     _on = _onm.group(0) if _onm else ""
     check(not re.search(r"countEv|localStorage|sessionStorage|fetch\(|indexedDB", blk)
@@ -16508,31 +16510,37 @@ console.log(JSON.stringify(r));
         return
     _shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     _fmt = _shared[_shared.index("const fmt="):_shared.index("\n", _shared.index("const fmt="))]
+    _plain = _shared[_shared.index("const plain="):_shared.index("\n", _shared.index("const plain="))]
 
     def _tp2(show_src):
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
                 "let spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
                 "const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
-                "chi=()=>({iso:'2026-11-20'}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
-                "countEv=()=>{},landAt=()=>{},highlight=()=>{};\n"
-                + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
+                "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
+                "countEv=()=>{},landAt=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
+                + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _plain + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
                 + show_src + r"""
 show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
-t('two hours rows',((h.match(/<ul class="hrs">(.*?)<\/ul>/)||['',''])[1].match(/<li>/g)||[]).length===2);
+t('two hours rows',((h.match(/<ul class="hrs" id="hrows">(.*?)<\/ul>/)||['',''])[1].match(/<li id="hli\d"/g)||[]).length===2);
 t('both line warnings inside the hours block',blk.includes('from the zone line at 90° W')&&blk.includes('from the Northern/Southern Area line'));
 t('the title is Near <town>',EL.sph.innerHTML.startsWith('<h2>Near Eleva</h2>'));
 t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">Near Eleva: Northern Area, Zone D. '));
+show(44.5,-90.005,'your location',12.4);
+t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±12 m · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
 HRS=false;show(44.5,-90.005,'');
-t('no hours: one row says so',/<ul class="hrs"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
+t('no hours: one row says so',/<ul class="hrs" id="hrows"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
 console.log(JSON.stringify(r));""")
-    _show = _sw.group(0)
+    # IN3: show() writes the hours block through spotView / dayHead / rowsHtml (the live state), so they run too.
+    _in3 = mp_src[mp_src.index("const kshort="):mp_src.index("const lvSet=")]
+    _show = _in3 + _sw.group(0)
     _tp2m = {
-        "two hours rows": ("[kind,kind==='big'?'bird':'big']", "[kind]"),
-        "both line warnings inside the hours block": ('<ul class="hrs">${rows||NO_HOURS}</ul>`+', '<ul class="hrs">${rows||NO_HOURS}</ul></div>`+'),
-        "the title is Near <town>": ("spotHead('Near '+esc(p[0])", "spotHead(esc(p[0])"),
-        "the hidden live sentence has the area and zone": ("${area}, Zone ${zn}. ${ll}.</p>", "${area}. ${ll}.</p>"),
-        "no hours: one row says so": ("${rows||NO_HOURS}", "${rows}"),
+        "two hours rows": ("ks=[kind,kind==='big'?'bird':'big']", "ks=[kind]"),
+        "both line warnings inside the hours block": ('<ul class="hrs" id="hrows">${rowsHtml(v)}</ul>', '<ul class="hrs" id="hrows">${rowsHtml(v)}</ul></div>'),
+        "the title is Near <town>": ("(me?'You are here · near ':'Near ')", "(me?'You are here · near ':'')"),
+        "the hidden live sentence has the area and zone": ("${area}, Zone ${zn}. ${ll}. <span", "${area}. ${ll}. <span"),
+        "no hours: one row says so": (".join('')||NO_HOURS}", ".join('')}"),
+        "my location: You are here, GPS accuracy and Update": ("GPS ±${Math.round(acc)} m", "GPS"),
     }
     _runs = [_tp2(_show)] + [_tp2(_show.replace(a, b)) if _show.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))"
                              for a, b in _tp2m.values()]
@@ -16540,11 +16548,167 @@ console.log(JSON.stringify(r));""")
     rc, so, se = _res[0]
     check(rc == 0 and so == "[]", f"LM1 (UX-TP2): show() inside Wisconsin failed: {so[:500]} {se[:300]}")
     for _k, (rc, so, se) in zip(_tp2m, _res[1:]):
-        check(rc == 0 and so == json.dumps([_k], separators=(",", ":")),
+        check(rc == 0 and so == json.dumps([_k], separators=(",", ":"), ensure_ascii=False),
               f"LM1 (UX-TP2) mutant for '{_k}' should turn exactly it red: {so[:300]} {se[:200]}")
-    check(len(_res) == 1 + len(_tp2m) == 6, f"LM1 (UX-TP2): {len(_res)} of 6 show() runs")
+    check(len(_res) == 1 + len(_tp2m) == 7, f"LM1 (UX-TP2): {len(_res)} of 7 show() runs")
 
 timed(check_lm1)
+
+
+# IN3: the land map's hours block is live (docs/land-map.md, Tap panel). The real spotView / dayHead / rowsHtml / liveTick
+# and shared.js run in Node on the built page's hours data with a faked clock (Date): before open, legal, last light, the
+# 20-minute gap, the last second, the later close (roll to tomorrow), near midnight (back to today), both DST days, a DST
+# day's legal hours, past the data, the data's last day. The expected times are the ones UX read off the live page on Dec
+# 8 2026 (Black River State Forest, Southern Area Zone D: 6:54 AM, 4:26 PM / 4:46 PM; Dec 9 opens 6:55 AM); the DST cases
+# compare two instants with the same Chicago clock time. Then the minute tick on a fake DOM: no write in the same minute,
+# the roll rewrites heading + rows once, a row closing only touches its status. Each mutant of the real code must turn
+# exactly its cases red. Static: night legal chip text #000 (>= 4.5:1 on the night blaze, read from :root.night), the
+# labelled "Here" pill last in the lower column, aria-label kept.
+def check_in3():
+    css = mp_src[:mp_src.index("</style>")]
+    nb = re.search(r":root\.night\{[^}]*--blaze:(#[0-9a-f]{6})", css)
+    def _lum(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= .04045 else ((x + .055) / 1.055) ** 2.4 for x in c]
+        return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    check(".night .chip.legal{color:#000}" in css and bool(nb) and (_lum(nb.group(1)) + .05) / .05 >= 4.5
+          and ".chip.legal{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}" in css
+          and ".night .chip.wait,.chip.closed{background:none;color:var(--ink)}" in css,
+          "IN3: only the legal chip is filled blaze; at night its text is #000 (>= 4.5:1 on the night blaze); Not yet (night) "
+          "and Closed now are outlined")
+    low = re.search(r'<div class="col low">\n(.*?)\n</div>', mp_src, re.S)
+    btns = re.findall(r'id="([\w-]+)"', low.group(1)) if low else []
+    check(btns == ["menubtn", "checkgo", "check", "loc"]
+          and '<button type="button" class="fab here" id="loc" aria-label="Use my location"><svg' in low.group(1)
+          and low.group(1).rstrip().endswith("</svg>Here</button>") and ".fab.here{min-width:96px;border-color:var(--ink)}" in css,
+          f"IN3: the lower column is menu, Check the cross-hair, Check a spot, then the labelled Here pill (aria-label 'Use my "
+          f"location', 96 px+), so Here is the lowest / right-most control: {btns}")
+    check("liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){liveTick();liveArm()}});" in mp_src
+          and "function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{liveTick();liveArm()},60200-Date.now()%60000)}" in mp_src
+          and '<p class="live" id="hlive" aria-hidden="true"' in mp_src and 'id="hrs${i}" aria-hidden="true"' in mp_src,
+          "IN3: the panel ticks just after each minute and when the page shows again; the chip, line and row statuses are aria-hidden")
+    dm = re.search(r"const D=(\{.*?\}),EST=new Set\((\[.*?\])\);", mp)
+    if not node or not dm:
+        check(bool(dm), "IN3: the built map page's hours data not found")
+        return
+    shared_js = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    a = mp_src.index("function hoursFor(")
+    blk = mp_src[a:mp_src.index("function liveArm(")]
+    lines = lambda pre: mp_src[mp_src.index(pre):mp_src.index("\n", mp_src.index(pre))]
+    head = (r"""const REAL=Date;let FAKE=0;globalThis.Date=class extends REAL{constructor(...a){a.length?super(...a):super(FAKE)}static now(){return FAKE}};
+const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big';
+const D=""" + dm.group(1) + ",EST=new Set(" + dm.group(2) + ");\n" + shared_js + "\n" + lines("const esc=") + "\n" + lines("const KINDS=")
+            + "\n" + lines("const NO_HOURS=") + "\n" + r"""
+let WR=0,RW=0;const EL={};
+const mkEl=(id,o={})=>{let tx=o.text||'',ih='';const cl=new Set(o.cls||[]);const e={id,hidden:!!o.hidden,_a:{class:o.klass||''},
+  getAttribute(k){return this._a[k]},setAttribute(k,v){WR++;this._a[k]=String(v)},classList:{contains:k=>cl.has(k),toggle:(k,f)=>{if(cl.has(k)!==!!f)WR++;f?cl.add(k):cl.delete(k)}}};
+  Object.defineProperty(e,'textContent',{get:()=>tx,set:v=>{WR++;tx=String(v)}});Object.defineProperty(e,'innerHTML',{get:()=>ih,set:v=>{WR++;RW++;ih=String(v)}});return EL[id]=e};
+const $=id=>EL[id]||null;
+""" + blk + r"""
+const r=[];let n=0;const t=(c,ok)=>{n++;if(!ok)r.push(c)};
+const V=(s,k='big')=>{at(s);kind=k;return spotView('S','D')};
+// The DOM show() writes for the spot (ids as in show() / rowsHtml), from the view at s.
+const render=(s,k='big')=>{const v=V(s,k);for(const id in EL)delete EL[id];SPOTLV={rg:'S',zn:'D',iso:v.iso,tom:v.tom};
+  mkEl('hlive',{hidden:!v.chip});mkEl('hchip',{text:v.chip,klass:'chip '+v.cls});mkEl('hline',{text:v.line});mkEl('hday',{text:dayHead(v)});
+  mkEl('hrows');mkEl('hsr',{text:v.sr});mkEl('hend',{text:v.ended,hidden:!v.ended});v.st.forEach((x,i)=>{mkEl('hrs'+i,{text:x});mkEl('hli'+i,{cls:x.startsWith('closed')?['done']:[]})});WR=RW=0;return v};
+const tick=s=>{at(s);liveTick()};
+let v;
+v=V('2026-12-08T06:40:00-06:00');
+t('before open',v.chip==='Not yet'&&v.cls==='wait'&&v.line==='Legal light in 14 min · 6:54 AM'&&v.st.join('|')==='opens in 14 min|opens in 14 min'&&!v.tom&&dayHead(v)==="Today's shooting hours here");
+v=V('2026-12-08T14:36:00-06:00');
+t('legal',v.chip==='Legal now'&&v.cls==='legal'&&v.line==='Ends in 2 hr 10 min · 4:46 PM'&&v.st.join('|')==='legal|legal');
+v=V('2026-12-08T16:14:00-06:00','bird');
+t('last light',v.chip==='Last light'&&v.line==='Ends in 12 min · 4:26 PM'&&v.st.join('|')==='legal · 12 min left|legal');
+v=V('2026-12-08T16:34:00-06:00','bird');
+t('gap: deer legal, waterfowl closed',v.chip==='Deer legal'&&v.cls==='legal'&&v.line==='Ends in 12 min · 4:46 PM'&&v.st.join('|')==='closed at 4:26 PM|legal · 12 min left'
+  &&rowsHtml(v).includes('<li id="hli0" class="done">')&&!rowsHtml(v).includes('<li id="hli1" class="done">')&&v.sr.endsWith(' Waterfowl closed at 4:26 PM.')&&!v.tom);
+v=V('2026-12-08T16:34:00-06:00');
+t('gap, deer saved',v.chip==='Last light'&&v.line==='Ends in 12 min · 4:46 PM'&&v.st.join('|')==='legal · 12 min left|closed at 4:26 PM'&&!v.tom);
+v=V('2026-12-08T16:45:59-06:00');
+t('last second',v.chip==='Last light'&&v.line==='Ends in 1 min · 4:46 PM'&&!v.tom);
+v=V('2026-12-08T16:46:00-06:00');
+t('at the later close: tomorrow',v.tom&&v.iso==='2026-12-09'&&v.chip==='Closed now');
+v=V('2026-12-08T19:45:00-06:00');
+t('after the later close',v.tom&&v.iso==='2026-12-09'&&v.chip==='Closed now'&&v.cls==='closed'&&v.line==='Opens 6:55 AM tomorrow'
+  &&dayHead(v)==="Tomorrow's shooting hours here · Wed, Dec 9"&&v.ended==="Today's hours ended at 4:46 PM (deer) and 4:26 PM (waterfowl)."
+  &&rowsHtml(v).includes('Opens <b>6:55<i>AM</i></b>')&&!rowsHtml(v).includes('done')&&v.st.join('')===''&&v.sr==='Closed now. Tomorrow, Wed, Dec 9, legal light at 6:55 AM.');
+v=V('2026-12-08T19:45:00-06:00','bird');
+t('after the later close, waterfowl first',v.ended==="Today's hours ended at 4:26 PM (waterfowl) and 4:46 PM (deer).");
+v=V('2026-12-08T23:59:30-06:00');
+t('near midnight: still tomorrow',v.tom&&v.iso==='2026-12-09'&&v.line==='Opens 6:55 AM tomorrow');
+v=V('2026-12-09T00:00:30-06:00');
+t('after midnight: today again',!v.tom&&v.iso==='2026-12-09'&&v.chip==='Not yet'&&v.line==='Legal light in 6 hr 55 min · 6:55 AM'&&dayHead(v)==="Today's shooting hours here");
+// DST: the same Chicago clock time (1:30 AM) twice on Nov 1 (CDT, then CST) is an hour apart from legal light; on Mar 8
+// 1:30 AM CST is an hour closer than the clock says.
+const span=m=>(m>=60?Math.floor(m/60)+' hr ':'')+(m%60||m<60?m%60+' min':''),open=iso=>{kind='big';return hoursAt(iso,'S','D')};
+{const o=open('2026-11-01')[0],c=open('2026-11-01')[1];
+  v=V('2026-11-01T01:30:00-05:00');t('DST end, 1:30 CDT',v.line===`Legal light in ${span(o-90+60)} · ${plain(o)}`);
+  v=V('2026-11-01T01:30:00-06:00');t('DST end, 1:30 CST',v.line===`Legal light in ${span(o-90)} · ${plain(o)}`);
+  v=V('2026-11-01T12:00:00-06:00');t('DST end day, legal',v.chip==='Legal now'&&v.line===`Ends in ${span(c-720)} · ${plain(c)}`)}
+{const o=open('2026-03-08')[0];v=V('2026-03-08T01:30:00-06:00');t('DST start, 1:30 CST',v.line===`Legal light in ${span(o-90-60)} · ${plain(o)}`)}
+v=V('2029-07-01T12:00:00-05:00');
+t('past the data: no chip, one row',v.chip===''&&rowsHtml(v)===NO_HOURS&&!v.tom);
+v=V('2028-12-31T20:00:00-06:00');
+t('last data day after close: no tomorrow',!v.tom&&v.chip==='Closed now'&&/^Shooting hours ended at \d+:\d\d [AP]M$/.test(v.line)&&v.iso==='2028-12-31');
+// Early teal (Sept 1-9, waterfowl row): geese legal from the chart open, teal from open + 30; deer first: its own chip.
+{kind='bird';const o=hoursAt('2026-09-03','S','D')[0],hh=x=>String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0');
+  v=V(`2026-09-03T${hh(o+10)}:00-05:00`,'bird');
+  t('teal: geese legal, teal in 20 min',v.chip==='Geese legal'&&v.cls==='legal'&&v.line===`Teal in 20 min · ${plain(o+30)}`&&v.st[0]==='geese legal · teal in 20 min'&&v.st[1]==='legal');
+  v=V(`2026-09-03T${hh(o+10)}:00-05:00`);t('teal, deer first',v.chip==='Legal now'&&v.st[1]==='geese legal · teal in 20 min');
+  v=V(`2026-09-03T${hh(o+40)}:00-05:00`,'bird');t('teal: after sunrise, legal',v.chip==='Legal now'&&v.st[0]==='legal');
+  v=V(`2026-09-12T${hh(o+10)}:00-05:00`,'bird');t('no teal after Sept 9',v.chip==='Legal now'&&v.st[0]==='legal')}
+// Spring: the live words name spring turkey and small game, not waterfowl and deer.
+{kind='bird';const c=hoursAt('2026-05-01','S','D')[1],hh=x=>String(Math.floor(x/60)).padStart(2,'0')+':'+String(x%60).padStart(2,'0');
+  v=V(`2026-05-01T${hh(c+5)}:00-05:00`,'bird');t('spring words',v.chip==='Small game legal'&&v.sr.endsWith(' Spring turkey closed at '+plain(c)+'.'))}
+// The minute tick.
+render('2026-12-08T16:45:00-06:00');tick('2026-12-08T16:45:40-06:00');
+t('tick: nothing written in the same minute',WR===0);
+tick('2026-12-08T16:47:00-06:00');
+t('tick: the roll rewrites heading and rows once',RW===1&&EL.hday.textContent==="Tomorrow's shooting hours here · Wed, Dec 9"&&EL.hrows.innerHTML.includes('6:55<i>AM</i>')
+  &&!EL.hend.hidden&&EL.hend.textContent.startsWith("Today's hours ended at 4:46 PM")&&EL.hchip.textContent==='Closed now'&&EL.hchip.getAttribute('class')==='chip closed'&&EL.hline.textContent==='Opens 6:55 AM tomorrow'
+  &&EL.hsr.textContent==='Closed now. Tomorrow, Wed, Dec 9, legal light at 6:55 AM.');
+render('2026-12-08T14:36:00-06:00');tick('2026-12-08T14:37:00-06:00');
+t('tick: a countdown minute leaves the spoken state alone',EL.hline.textContent==='Ends in 2 hr 9 min · 4:46 PM'&&EL.hsr.textContent==='Legal now. Ends at 4:46 PM.'&&WR===1);
+render('2026-12-08T23:59:00-06:00');tick('2026-12-09T00:00:30-06:00');
+t('tick: midnight back to today',EL.hday.textContent==="Today's shooting hours here"&&EL.hend.hidden&&EL.hchip.textContent==='Not yet'&&EL.hchip.getAttribute('class')==='chip wait'&&EL.hrs0.textContent==='opens in 6 hr 55 min');
+render('2026-12-08T16:20:00-06:00','bird');tick('2026-12-08T16:27:00-06:00');
+t('tick: a row closing only touches its status',RW===0&&EL.hli0.classList.contains('done')&&!EL.hli1.classList.contains('done')&&EL.hrs0.textContent==='closed at 4:26 PM'&&EL.hchip.textContent==='Deer legal'&&EL.hline.textContent==='Ends in 19 min · 4:46 PM');
+delete EL.hlive;WR=0;tick('2026-12-08T19:00:00-06:00');
+t('tick: no hours block, nothing written',WR===0);
+console.log(JSON.stringify({fail:r,n}));""")
+    muts = {
+        "no roll to tomorrow": ("if(th.length){", "if(0){", ["at the later close: tomorrow", "after the later close", "after the later close, waterfowl first",
+                                                          "near midnight: still tomorrow", "tick: the roll rewrites heading and rows once"]),
+        "roll at the first close": ("endT=have.length?Math.max(", "endT=have.length?Math.min(", ["gap: deer legal, waterfowl closed", "gap, deer saved", "last second", "spring words", "tick: the roll rewrites heading and rows once", "tick: a row closing only touches its status"]),
+        "no DST correction": ("realLeft(m*60-s)", "(m*60-s)", ["DST end, 1:30 CDT", "DST start, 1:30 CST"]),
+        "gap chip says Legal now": ("L?upf(nm(ks[L]))+' legal':", "L?'Legal now':", ["gap: deer legal, waterfowl closed", "spring words", "tick: a row closing only touches its status"]),
+        "no last light": ("s>=(c-30)*60?'Last light':'Legal now'", "'Legal now'", ["last light", "gap, deer saved", "last second"]),
+        "tick never re-rolls": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(0){", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today"]),
+        "no teal": ("if(L===0&&geese[0]){", "if(0){", ["teal: geese legal, teal in 20 min"]),
+        "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first"]),
+        "deer and waterfowl all year": ("mo>=3&&mo<=6?'spring turkey':'waterfowl'):(mo>=3&&mo<=8?'small game':'deer')", "'waterfowl'):'deer'", ["spring words"]),
+        "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
+        "tick rewrites rows every minute": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(1){", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
+    }
+    runs = [NODE_CLOCK + head] + [NODE_CLOCK + head.replace(blk, blk.replace(x, y)) if blk.count(x) == 1 else "console.log('anchor missing')"
+                                  for x, y, _ in muts.values()]
+    res = node_many(node, runs)
+    rc, so, se = res[0]
+    try:
+        out = json.loads(so)
+    except ValueError:
+        out = {"fail": ["no result"], "n": 0}
+    check(rc == 0 and out["fail"] == [] and out["n"] >= 28,
+          f"IN3: live hours block: {len(out['fail'])} failing of {out['n']} (floor 28): {out['fail'][:8]} {se[:300]}")
+    for k, (rc, so, se) in zip(muts, res[1:]):
+        try:
+            o = json.loads(so)
+        except ValueError:
+            o = {"fail": [so[:80]], "n": 0}
+        check(rc == 0 and o["fail"] == muts[k][2], f"IN3 mutant '{k}' should turn exactly {muts[k][2]} red: {o['fail']} {se[:200]}")
+    check(len(res) == 1 + len(muts) == 12, f"IN3: {len(res)} of 12 runs")
+
+timed(check_in3)
 
 
 # LY4 (flag ?styles=1): the Map / Topo choice in the Layers sheet, hillshade from our own DEM (/map/layers/index.json),

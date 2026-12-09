@@ -11,6 +11,20 @@ const ZONES=[
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
+// Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
+const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
+// l seconds of Chicago clock time from now, as real seconds: a DST change in between adds or drops the hour (home top bar,
+// land map panel, IN3).
+const realLeft=l=>l-(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
+const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?h+' hr ':'')+(mm||!h?mm+' min':'')};
+// ISO dates (YYYY-MM-DD): n days on, and the short name "Wed, Dec 9".
+const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const sname=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+// Early teal (DNR: sunrise to sunset, i.e. waterfowl open + 30 min; close unchanged). Early goose keeps the waterfowl hours. Uses the
+// page's kind (the land map panel sets it per row, like hoursFor).
+// TEAL = season dates confirmed in that year's DNR regulations; other years assume the usual Sept 1–9 and say to check.
+const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
+const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 // Hours for any area/zone (the map's tapped spot); get() = the chosen spot's.
 const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
