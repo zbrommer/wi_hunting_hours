@@ -29,9 +29,9 @@ if(wiApp)document.documentElement.classList.add('inapp');
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.inapp .webonly{display:none}
 /* LM1 (full-screen map, like onX): the map fills the whole screen (under the status bar and home indicator); every control
    floats over it in 48 px buttons placed with the safe-area insets. --sheeth (tap sheet height on phones), --credh (credits
-   bar), --mboth (help chip + label note), --padb / --padl (the map's padding, so the cross-hair sits in the clear part) are
+   bar), --mboth (help chip + label note), --peekh (the phone peek's measured height, IN3-1), --padb / --padl (the map's padding, so the cross-hair sits in the clear part) are
    set by fitSheet() in the script. */
-:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sheeth:0px;--lcolh:0px;--credh:calc(34px + var(--sb));--mboth:0px;--padb:0px;--padl:0px}
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sheeth:0px;--peekh:0px;--lcolh:0px;--credh:calc(34px + var(--sb));--mboth:0px;--padb:0px;--padl:0px}
 html,body{height:100%;overflow:hidden}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--sans);overscroll-behavior:none}
 a{color:var(--blazeInk)}
@@ -130,13 +130,38 @@ a{color:var(--blazeInk)}
 }
 /* Phones with the tap sheet open, and short (landscape) screens: the lower buttons go in a row so they never meet the
    zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
-@media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
+@media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits{padding-bottom:2px}}
 @media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
-/* Short phone screens (landscape) with the tap sheet open: a taller peek so both hours lines show; the upper buttons, the zoom
-   buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
-/* UX-TP2: at that peek the title row drops its coordinates (area and zone stay) and the hours rows put each label beside its time, so both rows fit. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph .ll{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}#spot:not(.full) .hend{display:none}}
+/* IN3-1: the peek always shows the title, both hours rows' times and "Use this spot" (QA: the IN3 live line pushed them
+   under it). On phones the peek's max height is max(45dvh, --peekh): --peekh (set by fitSheet() -> peekFit()) is the
+   content's height up to "Use this spot", capped so the lower button row still fits under the top row and the status
+   column, so the peek shows all of it up to the cap; .spot-tall then hides the upper buttons, zoom, the help chip and the
+   zoom hint (the panel has Zoom in here), as on short screens. At the peek the title row drops its coordinates (area and zone stay; the panel's
+   hidden sentence and the full sheet keep them), the "ended" line waits for the full sheet, and the spacing is tighter;
+   a My location spot's Update keeps a 44 px target (::after) without a 44 px line. */
+@media (max-width:767px){#spot:not(.full){max-height:max(45vh,var(--peekh));max-height:max(45dvh,var(--peekh))}
+  #spot:not(.full) .shead{padding:8px 0}#spot:not(.full) .sph .ll,#spot:not(.full) .hend{display:none}
+  #spot:not(.full) .hours{margin-top:8px;padding:6px 12px 2px}#spot:not(.full) .panel .hours .live{margin:0 0 4px}
+  #spot:not(.full) .chip{font-size:12px}#spot:not(.full) .live .ln{font-size:18px}
+  #spot:not(.full) .hrs li{padding:6px 0}#spot:not(.full) .hrs .t{margin-top:2px}#spot:not(.full) .panel a.btn.go{min-height:48px;margin-top:8px}
+  #spot:not(.full) #gpsup{min-height:0;position:relative}#spot:not(.full) #gpsup::after{content:'';position:absolute;left:-6px;right:-6px;top:50%;height:44px;margin-top:-22px}}
+/* Short phone screens (under 740 high, e.g. 375x667, 320x568, landscape): at the peek each hours row puts its labels beside a
+   24 px time (UX-TP2's landscape layout), so both rows fit with little growth. */
+@media (max-width:767px) and (max-height:740px){#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
+/* Narrow short screens (under 360 wide and 740 high, e.g. 320x568): a little tighter still at the peek (44 px title buttons and "Use this
+   spot", smaller row labels, less padding), so the peek fits with Check a spot's two-row button bar. */
+@media (max-width:359px) and (max-height:740px){#spot:not(.full) .shead{padding:6px 0}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}
+  #spot:not(.full) .hours{margin-top:6px;padding:4px 8px 2px}#spot:not(.full) .panel .hours .live{gap:2px 8px}#spot:not(.full) .live .ln{line-height:1.1}
+  #spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px;padding:0 8px;font-size:18px}}
+/* Landscape-short screens (under 560 high, e.g. 667x375) with the tap sheet open: a peek of at least 60dvh; the upper buttons, the zoom
+   buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. At the
+   peek the live line and the day heading share a row, the two hours rows sit side by side, and the spacing, the title
+   buttons (44 px), "Use this spot" (44 px) and the row labels (14 px, status 12 px) are tighter. */
+@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
+  #spot:not(.full) .shead{padding:2px 0}#spot:not(.full) .panel .hours .live{margin:0 0 2px}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}#spot:not(.full) .sph h2{font-size:20px}#spot:not(.full) .sph p{font-size:13px}
+  #spot:not(.full) .hours{margin-top:4px;padding-top:4px;border-top-width:4px}#spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px}
+  #spot:not(.full) .hours{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}#spot:not(.full) .hours>*{flex:1 0 100%}#spot:not(.full) .hours>.live,#spot:not(.full) .hours>h3{flex:0 1 auto}
+  #spot:not(.full) .hrs{display:grid;grid-template-columns:1fr 1fr;column-gap:12px}#spot:not(.full) .hrs li+li{border-top:0;border-left:1px solid var(--line);padding-left:12px}#spot:not(.full) .hrs li:only-child{grid-column:1/-1}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
@@ -895,7 +920,9 @@ const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(
 function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(lv.rg,lv.zn);
   if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);
-  v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))})}
+  v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});
+  // A longer chip or status can wrap and push "Use this spot" down: refit the peek (IN3-1); a layout error never hides the hours.
+  try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}}
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
 liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
@@ -2111,9 +2138,30 @@ let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false,headOf=nu
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
 function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
+// IN3-1: the phone peek's height. need = the sheet's top to the bottom of "Use this spot", plus the panel's scrollTop
+// and the sheet's bottom padding (independent of the sheet's own height, so setting it never feeds back); cap = what's
+// left under the top row and the status column (lch = --lcolh) once the lower button row (a row while the sheet is open,
+// raised by the help chip's height on screens over 560 px high, as .col.low's bottom is) and the credits fit; the CSS
+// max height is max(45dvh, --peekh) (at least 60dvh on short landscape screens). .spot-tall: the lower row would reach
+// the zoom buttons (toprow + 120 px mirrors their CSS top, st + 176; plus their height), so the upper buttons, zoom, help
+// chip and zoom hint step aside as on short screens. The zoom and help chip heights are kept from the last time they
+// showed (.spot-tall hides them, so a hidden one never flips the class back). Focus on a button it hides (the upper
+// buttons, zoom, the zoom hint) moves to the panel. fitSheet() calls it in its own try: an error resets --peekh to 0.
+let zoomH=90,mbH=0;
+function peekFit(sp,open,wide,ch,lch){const R=document.documentElement,btn=open&&!wide&&!sp.classList.contains('full')&&$('panel').querySelector('a.btn.go'),
+    lo=document.querySelector('.col.low'),mb=$('mbot'),tb=$('toprow').getBoundingClientRect().bottom,lowH=lo?lo.offsetHeight:0,
+    z=document.querySelector('.maplibregl-ctrl-top-right'),mbn=mb?mb.offsetHeight:0,lowUp=innerHeight>560?mbn:0;
+  if(z&&z.offsetHeight)zoomH=z.offsetHeight;if(mbn||!R.classList.contains('spot-tall'))mbH=mbn;
+  let ph=0;if(btn){const t=sp.getBoundingClientRect().top,need=btn.getBoundingClientRect().bottom+$('panel').scrollTop-t+parseFloat(getComputedStyle(sp).paddingBottom),
+    cap=innerHeight-tb-8-lch-lowH-lowUp-8-ch;ph=Math.ceil(Math.max(0,Math.min(need,cap)))}
+  RS.setProperty('--peekh',ph+'px');
+  const sh=open&&!wide?sp.getBoundingClientRect().height:0,tall=!!sh&&innerHeight-sh-ch-8-(innerHeight>560?mbH:0)-lowH<tb+120+zoomH+8;
+  R.classList.toggle('spot-tall',tall);
+  const a=document.activeElement;if(tall&&a&&a.closest&&a.closest('.col.up,.maplibregl-ctrl-top-right,.zoomhint'))$('panel').focus()}
 function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
+  try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
   const r=open?sp.getBoundingClientRect():null,sh=open&&!wide?Math.ceil(r.height):0,pl=open&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
@@ -2143,7 +2191,7 @@ if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()})
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});
 function mapResized(){if(pin&&lastShow&&!$('spot').hidden)pinDue=Date.now();fitSheet();panPin()}
-// Peek (45dvh) or full height; a new spot opens at peek. Back to peek (Show less, a new spot) scrolls the panel to its top
+// Peek (phones: max(45dvh, --peekh), IN3-1) or full height; a new spot opens at peek. Back to peek (Show less, a new spot) scrolls the panel to its top
 // so the hours and "Use this spot" show (BUG-TP2-1); More keeps the scroll.
 function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'More about this spot');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
