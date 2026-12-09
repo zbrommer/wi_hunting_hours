@@ -17731,7 +17731,7 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
     const b=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN}).catch(e=>e);
     t('LY7m: a tile read before comes back from DEMC with no read, counted as loaded',RN===1&&a.data.length===3&&!!b.data&&b.data.length===3&&b.data[0]===8&&AGOOD===g0+2&&[...DEMC.keys()].pop()==='7/33/45');
     structuredClone(a.data.buffer,{transfer:[a.data.buffer]});RDATA=async()=>{RN++;return {data:new Uint8Array([7]).buffer}};
-    const c=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN});t('LY7m: a kept tile whose bytes are gone is read again',RN===2&&c.data.length===1);RDATA=R0}
+    const c=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN}).catch(e=>e);t('LY7m: a kept tile whose bytes are gone is read again',RN===2&&!!c.data&&c.data.length===1);RDATA=R0}
   demCap.said=0;const O={};map.style.tileManagers.dem=O;ONS.movestart();ONS.movestart();
   t('LY7m: a dem tile manager without the limit field: logged once, nothing added',KW()===2&&!('_maxTileCacheSize' in O));
   demCap.said=0;map.style={};ONS.movestart();t('LY7m: no tile managers at all: logged',KW()===3);
@@ -18036,7 +18036,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     check(blk.count("demCap()") == 3 and "const demIdle=()=>{demCap();" in blk and "const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK='';demCap()};" in blk
           and "map.on('movestart',demMove)" in blk and "_maxTileCacheSize" not in rest and "maxTileCacheSize" not in rest and "maxTileCacheZoomLevels" not in mp_src,
           "LY7m: demCap runs from demMove (movestart) and demIdle only, and nothing else in map.html changes MapLibre's tile cache limits")
-    _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)", ""),
+    _cm = [("contour reads not shared", "await demKeep(k,demTile(+m[1],+m[2],+m[3],sig))", "await demTile(+m[1],+m[2],+m[3],sig)", ""),
            ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", "", "dem-server"),
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
            ("no copy of a shared read", "return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(", "return {data:new Uint8Array(b)}}catch(e){if(sig&&sig.aborted)throw e;if(", ""),
@@ -18060,8 +18060,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LYS1: the double failure says Showing Map", "let back=true;try{if(map)map.setStyle(style())}catch(y){back=false;", "let back=true;try{if(map)map.setStyle(style())}catch(y){", ""),
            ("LY7: start-up restore unguarded", "if(map&&topoOn()){topoMark(true);demRestyle()}", "if(map&&topoOn()){topoMark(true);map.setStyle(style())}", ""),
            ("LY7: no crash-loop mark at start", "if(map&&topoOn()){topoMark(true);demRestyle()}", "if(map&&topoOn()){demRestyle()}", ""),
-           ("LY7: the mark never cleared on idle", "const demIdle=()=>{if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{", ""),
-           ("LY7: cleared while contours still load", "const demIdle=()=>{if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{if(topoOn())topoMark(false);", ""),
+           ("LY7: the mark never cleared on idle", "const demIdle=()=>{demCap();if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{demCap();", ""),
+           ("LY7: cleared while contours still load", "const demIdle=()=>{demCap();if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{demCap();if(topoOn())topoMark(false);", ""),
            ("LY7: the mark kept on pagehide / hidden", "function topoAway(){if(TOPOARM)topoKey(false)}", "function topoAway(){}", ""),
            ("LY7: the mark not re-armed on visible", "else if(TOPOARM&&topoOn())topoKey(true)}", "}", ""),
            ("LY7: re-armed after the first idle", "else if(TOPOARM&&topoOn())topoKey(true)}", "else if(topoOn())topoKey(true)}", ""),
