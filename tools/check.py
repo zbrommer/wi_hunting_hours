@@ -11595,6 +11595,8 @@ timed(check_na4)
 # (names_publish.adoptable / adopt, the flip's adoption path, control's run order through the _adopt- markers, and
 # mapdata_s3.served_verdict / point_names_api accepting an adopted run). Fake S3 with real listing fields (Size, the MD5
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
+import types  # noqa: E402
+
 S3CH_FLOOR = 34   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
