@@ -2568,7 +2568,7 @@ def section_counts(per_county):
     return {n: m for n, m in sec.items() if m}
 
 
-def write_names_api(d, run, built, api, withdraw="", expected=()):
+def write_names_api(d, run, built, api, withdraw="", expected=(), list_key=""):
     """Assemble job (names live): writes the names API staging folder for tools/names_publish.py, outside the map data:
     d/<run>/<fips>/<x>-<y>.json, d/<run>/sections.json and d/plan.json {v, run, built, counties, files} (files = object
     count under names/<run>/, sections.json included). api: {fips: (shards dict, names dict)} of the counties whose names
@@ -2599,6 +2599,11 @@ def write_names_api(d, run, built, api, withdraw="", expected=()):
     write_json(root / "sections.json", {"v": 1, "run": run, "tiles": {k: sorted(v) for k, v in sorted(idx.items())},
                                         "sec": section_counts(per)})
     plan_ = {"v": 1, "run": run, "built": built, "counties": counties_, "files": files + 1}
+    if LIST_KEY_RE.fullmatch(str(list_key or "")):
+        # S3CH (SecOps S125): the removal-list version this run built with (list_version_key(): the manifest's public
+        # per-county `removals`), so names_publish never adopts a live run staged under another list version. No key
+        # (unknown) = that run uploads in full. Never printed.
+        plan_["list"] = list_key
     write_json(d / "plan.json", plan_)
     left = len(api) - len(counties_) if not withdraw else 0
     missing = 0 if withdraw else len(set(expected) - set(counties_))
@@ -5152,6 +5157,9 @@ def _n(x):
 LIST_VERSION_RE = re.compile(r"[A-Za-z0-9._+=-]{8,1024}")
 
 
+LIST_KEY_RE = re.compile(r"[0-9a-f]{32}")   # list_version_key()'s shape (names_publish.read_plan checks it too)
+
+
 def list_version_key(bucket, version_id, etag):
     """S71: the removal list's public version key (the manifest's per-county `removals`; restore() / list_stale compare it
     for equality only). Before S71 it was sha256(bucket + ETag); with SSE-S3 the ETag is the list's MD5, so a small list
@@ -5950,7 +5958,8 @@ def main():
     if a.api is not None and withdraw is not None:
         try:
             write_names_api(Path(a.names_api), run_tag(), dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                            a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips])
+                            a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips],
+                            getattr(a, "list_key", "") or "")
         except Exception as e:
             shutil.rmtree(a.names_api, ignore_errors=True)
             emit_var("names_missing", sum(c["fips"] in names_fips for c in todo) if not withdraw else 0)

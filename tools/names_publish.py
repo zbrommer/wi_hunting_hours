@@ -67,6 +67,7 @@ META_RE = re.compile(f"{MARK_RE.pattern}|{SHA_RE.pattern}|{ADOPT_RE.pattern}")
 # 14 - 8 = 6 days, less a day of margin. Older than that: a full upload under this run's own prefix.
 ADOPT_MAX_AGE = 5 * 86400
 ADOPT_SKEW = 300          # s: an object dated further in the future than this is not trusted (full upload)
+LIST_RE = re.compile(r"[0-9a-f]{32}")   # map_data.list_version_key()'s shape
 ORDER_TRIES = 3           # listings of a live control's adoption markers before control counts as unreadable
 
 
@@ -156,15 +157,16 @@ def read_control(bucket, run, tmp):
     ctl.pop("adopters", None)   # never taken from the object itself
     ctl.pop("order", None)
     if ctl.get("live") is True and isinstance(ctl.get("run"), str) and RUN_RE.fullmatch(ctl["run"]):
-        keys = None
+        keys, last = None, None
         for _ in range(ORDER_TRIES):   # (the aws CLI retries with backoff inside each try)
             try:
                 keys = list_keys(bucket, f"{NAMES}{ctl['run']}/_adopt-", run)
                 break
-            except Fail:
-                pass
+            except Fail as e:
+                last = e   # aws(): the command and its error code only, never a key
         if keys is None:
-            raise Fail("control's run order couldn't be read (its adoption markers didn't list)")
+            raise Fail(f"control's run order couldn't be read: its adoption markers didn't list in {ORDER_TRIES} tries "
+                       f"({last})")
         tags = sorted({m.group(1) for m in (ADOPT_RE.fullmatch(k.rsplit("/", 1)[-1]) for k in keys) if m}, key=run_key)
         ctl["adopters"] = tags
         ctl["order"] = max([ctl["run"], *tags], key=run_key)
@@ -209,17 +211,18 @@ def list_objs(bucket, prefix, run):
         raise Fail("the names bucket listing is unreadable") from None
 
 
-def content_sha(root, files, counties):
-    """(sha256 hex of a staged run folder, {file: (size, md5 hex)}). The sha covers the county list and every file's
-    name, length and sha256; sections.json is hashed without its "run" field (the only run-dependent bytes in the
-    folder), so two runs that would serve the same answers have the same sha. Never printed (S92b: it follows the
-    removal list)."""
-    h = hashlib.sha256(("wi-names-v1\0" + ",".join(sorted(counties))).encode("utf-8"))
+def content_sha(root, files, counties, list_key=""):
+    """(sha256 hex of a staged run folder, {file: (size, md5 hex)}; sections.json also carries its bytes). The sha
+    covers the removal-list version the run built with (list_key, SecOps S125: a changed list is another sha even when
+    no shard changed), the county list and every file's name, length and sha256; sections.json is hashed without its
+    "run" field (the only run-dependent bytes in the folder). Never printed (S92b: it follows the removal list)."""
+    h = hashlib.sha256(("wi-names-v2\0" + str(list_key or "") + "\0" + ",".join(sorted(counties))).encode("utf-8"))
     local = {}
     for name in sorted(files):
         b = (Path(root) / name).read_bytes()
         local[name] = (len(b), hashlib.md5(b, usedforsecurity=False).hexdigest())
         if name == "sections.json":
+            local[name] += (b,)
             try:
                 o = json.loads(b)
             except ValueError:
@@ -258,6 +261,10 @@ def adoptable(bucket, ctl, p, files, sha, local, run, now=None):
     live = ctl["run"]
     if run_key(live) >= run_key(p["run"]):
         return None, "no older live run"
+    if not p.get("list"):
+        return None, "this run's removal-list version is unknown"
+    if not BUILT_RE.fullmatch(str(ctl.get("built"))) or ctl["built"] == p["built"]:
+        return None, "control's built is malformed, or renewing it wouldn't change control"
     if not p["counties"] or not isinstance(ctl.get("counties"), list) or sorted(ctl["counties"]) != sorted(p["counties"]):
         return None, "the county list differs"
     pre = f"{NAMES}{live}/"
@@ -273,8 +280,9 @@ def adoptable(bucket, ctl, p, files, sha, local, run, now=None):
         return None, "the content differs"
     for f in files:
         size, etag, _ = objs[f]
-        if f == "sections.json":   # differs from the live one by its run tag only: the same length but for the tag's
-            if size != local[f][0] - len(p["run"]) + len(live):
+        if f == "sections.json":   # the live one is this run's with the live run's tag: rebuilt here, then size + MD5
+            want = sections_as(local[f][2], p["run"], live)
+            if want is None or (size, etag) != want:
                 return None, "the content differs"
         elif (size, etag) != local[f]:
             return None, "the content differs"
@@ -282,9 +290,26 @@ def adoptable(bucket, ctl, p, files, sha, local, run, now=None):
         if ADOPT_RE.fullmatch(n_):
             continue   # written by later runs: not what expires first
         age = age_of(stamp, now)
-        if age is None or age > ADOPT_MAX_AGE or age < -ADOPT_SKEW:
-            return None, "the live run's objects are too old (or undated)"
+        if age is None:
+            return None, "a live object is undated"
+        if age > ADOPT_MAX_AGE:
+            return None, "the live run's objects are too old"
+        if age < -ADOPT_SKEW:
+            return None, "a live object is dated in the future"
     return live, ""
+
+
+def sections_as(raw, run_tag, live):
+    """(size, md5 hex) of this run's sections.json as the live run wrote it: the same bytes with the run tag swapped.
+    None when that can't be shown (no "run" field, or the swapped text doesn't parse back to the same index)."""
+    try:
+        o = json.loads(raw)
+        alt = raw.replace(f'"{run_tag}"'.encode("utf-8"), f'"{live}"'.encode("utf-8"), 1)
+        if not isinstance(o, dict) or o.get("run") != run_tag or json.loads(alt) != {**o, "run": live}:
+            return None
+    except (ValueError, UnicodeError):
+        return None
+    return len(alt), hashlib.md5(alt, usedforsecurity=False).hexdigest()
 
 
 def delete_keys(bucket, keys, run, tmp):
@@ -327,6 +352,8 @@ def read_plan(d):
             or not isinstance(p.get("files"), int) or isinstance(p.get("files"), bool):
         raise Fail("the names API plan is malformed")
     control_bytes(True, p["run"], p["built"], p["counties"])   # validates run, built and counties
+    # S3CH: the removal-list version key (map_data.write_names_api); anything but its shape is "unknown" (no adoption).
+    p["list"] = p["list"] if isinstance(p.get("list"), str) and LIST_RE.fullmatch(p["list"]) else ""
     return p
 
 
@@ -370,6 +397,13 @@ def put_empty(bucket, key, run, tmp):
                 "--cache-control", "no-store"])
 
 
+def put_control(bucket, body, cond, run, tmp):
+    f = Path(tmp) / "control.json"
+    f.write_bytes(body)
+    return run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
+                "--content-type", "application/json", "--cache-control", "no-store", *cond])
+
+
 def adopt(bucket, live, p, ctl, etag, run, tmp):
     """S3CH: this run adopts the live run's folder (adoptable() said yes): puts names/<live>/_adopt-<this run>, which
     raises control's place in the run order to this run, then rewrites control for the same run with this run's built,
@@ -377,32 +411,28 @@ def adopt(bucket, live, p, ctl, etag, run, tmp):
     alone leaves control's ETag as it was, so a flip or names-off that read control before the marker would still pass
     its own If-Match; with control's bytes changed it can't, and one that reads control afterwards sees the marker.
     The same folder and the same answers are served before and after (only built moves). False = nothing was adopted
-    (the marker couldn't be written, or the rewrite wouldn't change control's bytes): the caller uploads in full.
-    A control that changed since the stage read it (a names-off, a newer run, another flip) refuses the rewrite: the
-    marker is taken back and the stage stands down or fails, nothing of this run staged."""
+    and the caller uploads in full: the marker couldn't be written, the rewrite wouldn't change control's bytes, or
+    the rewrite failed for any reason that isn't a stand-down (a throttle, a 5xx, an If-Match lost to a writer this run
+    may still follow); the marker is taken back first. Only a control that now belongs to a newer run or a names-off
+    stands the stage down (Refused), as before the upload."""
     key = f"{NAMES}{live}/_adopt-{p['run']}"
-    body = control_bytes(True, live, p["built"], p["counties"])
-    if not etag or body == control_bytes(True, live, str(ctl.get("built")), p["counties"]):
+    if not etag or ctl.get("built") == p["built"]:
         return False   # the same built: the write wouldn't change control's ETag
     r = put_empty(bucket, key, run, tmp)
     if r.returncode != 0:
         delete_keys(bucket, [key], run, tmp)   # the put may have landed
         return False
-    f = Path(tmp) / "control.json"
-    f.write_bytes(body)
-    r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
-             "--content-type", "application/json", "--cache-control", "no-store", "--if-match", etag])
+    r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)
     if r.returncode == 0:
         return True
-    left = delete_keys(bucket, [key], run, tmp)
+    delete_keys(bucket, [key], run, tmp)
     try:
         why = stand_down(read_control(bucket, run, tmp)[0], p["run"])
     except Fail:
-        why = None
+        why = None   # unreadable now: the full upload re-reads control itself and fails closed there
     if why:
         raise Refused(why)
-    raise Fail(f"names control changed while staging, or couldn't be renewed ({code_of(r)}): not staged, this run's "
-               f"marker {left_word(left)}; re-run the latest run")
+    return False
 
 
 def stage(d, bucket, run=_run):
@@ -421,7 +451,7 @@ def stage(d, bucket, run=_run):
         why = stand_down(ctl, p["run"])
         if why:
             raise Refused(why)
-        sha, local = content_sha(Path(d) / p["run"], files, p["counties"])
+        sha, local = content_sha(Path(d) / p["run"], files, p["counties"], p["list"])
         live, _ = adoptable(bucket, ctl, p, files, sha, local, run)
         if live and adopt(bucket, live, p, ctl, etag, run, tmp):
             # The same output names and the same log line as a full upload, and no count. (The run output is the
