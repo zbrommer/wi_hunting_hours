@@ -2405,7 +2405,7 @@ def tkey(x, y):
 def name_shards(names, boxes, labels, fips):
     """Pure. names: the names file's dict (plan() with removals applied, verify_names passed); boxes: parcel_boxes();
     labels: [(p, lon, lat, r)] from the ownership build (merge-group label points); fips: the county. Returns
-    {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p), "t": {pid: names}}} for every z13 tile with anything in
+    {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p, lon, lat: a total order), "t": {pid: names}}} for every z13 tile with anything in
     it. Parcels without geometry or failing api_ok() are left out."""
     out = {}
     for pid, own in names.items():
@@ -2418,7 +2418,9 @@ def name_shards(names, boxes, labels, fips):
             x, y = tile_of(lon, lat)
             out.setdefault(tkey(x, y), {"l": [], "t": {}})["l"].append([p, lon, lat, round(max(0.0, r), 2), *own])
     for sh in out.values():
-        sh["l"].sort(key=lambda row: (-row[3], row[0]))
+        # A total order (S3CH): two label points of one parcel with the same rounded radius used to keep their input
+        # order, so the same data could give different shard bytes (and a full names upload every run).
+        sh["l"].sort(key=lambda row: (-row[3], row[0], row[1], row[2]))
     return out
 
 

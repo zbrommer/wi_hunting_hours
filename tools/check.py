@@ -11597,7 +11597,7 @@ timed(check_na4)
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
 import types  # noqa: E402
 
-S3CH_FLOOR = 43   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_FLOOR = 45   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
     ("the per-object size + MD5 comparison", "elif (size, etag) != local[f]:", "elif False:", "overwritten"),
@@ -11609,6 +11609,8 @@ S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go r
      "built-malformed"),
     ("the stage failing on a marker it couldn't take back", "if delete_keys(bucket, [key], run, tmp):\n            raise Fail(",
      "if False:\n            raise Fail(", "marker-stuck"),
+    ("the marker taken back on an unexpected error", "    except Exception:   # anything unexpected between the marker",
+     "    except ZeroDivisionError:   # anything unexpected between the marker", "renew-crashes"),
     ("an undated live object", 'if age is None:\n            return None, "a live object is undated"',
      "if age is None:\n            continue", "undated"),
     ("a future-dated live object", "if age < -ADOPT_SKEW:", "if False:", "future-dated"),
@@ -11879,6 +11881,36 @@ def _s3ch_cases(npub, ms):
             o, e, up, _ = stage(s3, "200-1", A)
             res["adopt-off-older"] = e is not None and not up and "staged" not in o and s3.control()["live"] is False \
                 and not [k for k in s3.o if "_adopt-" in k]
+            # The renewal raises something unexpected (not an S3 answer): the marker is still taken back.
+            s3 = base()
+
+            def crash(s, a, arg):
+                if a[1] == "put-object" and arg("--key") == "control.json":
+                    raise RuntimeError("fake: the aws CLI could not be started")
+            s3.hook = crash
+            try:
+                stage(s3, "200-1", A)
+                crashed = False
+            except RuntimeError:
+                crashed = True
+            res["renew-crashes"] = crashed and not [k for k in s3.o if "_adopt-" in k] and not s3.under("names/200-1/") \
+                and s3.control()["built"] == B1
+            # The renewal reports a failure but landed: the marker is taken back, the run uploads in full (control is
+            # live on the same run, with this run's built), and its flip then switches to this run.
+            s3 = base()
+
+            def landed(s, a, arg):
+                if a[1] == "put-object" and arg("--key") == "control.json" and not getattr(s, "raced", False):
+                    s.raced = True
+                    s.put("control.json", Path(arg("--body")).read_bytes())
+                    return "InternalError"
+            s3.hook = landed
+            ok = full(s3)
+            mid = s3.control() == {"live": True, "run": "100-1", "built": B2, "counties": ["053", "055"]}
+            s3.hook = None
+            rc, fo = flip(s3, "200-1", {"run": "200-1"})
+            res["renew-landed-unreported"] = ok and mid and rc == 0 and fo == ["switched=true"] \
+                and s3.control()["run"] == "200-1" and not s3.under("names/100-1/") and len(s3.under("names/200-1/")) == len(A) + 3
             # One live object without a date, or dated in the future: a full upload.
             for at, name in (("undated", "undated"), (time.time() + 3600, "future-dated")):
                 s3 = base()
@@ -12068,6 +12100,22 @@ def _s3ch_cases(npub, ms):
     return res
 
 
+def _s3ch_tied(shards):
+    """(tiles, labels, distinct shard hashes) over every input order (24) of four tied label points of one parcel."""
+    import itertools
+    pid = "05399990001001"
+    names = {pid: ["TEST ONE"]}
+    boxes = {pid: [-90.87, 44.335, -90.869, 44.336]}
+    # four label points of one parcel; the last ties only after the radius is rounded to 2 places
+    labels = [(pid, -90.8695, 44.3355, 40.0), (pid, -90.8694, 44.3355, 40.0), (pid, -90.8695, 44.3356, 40.0),
+              (pid, -90.8694, 44.3356, 40.004)]
+    perms = list(itertools.permutations(labels))
+    outs = [shards(names, boxes, list(pm), "053") for pm in perms]
+    hashes = {_hl.sha256(json.dumps(o, sort_keys=True).encode()).hexdigest() for o in outs}
+    n_l = sum(len(t["l"]) for t in outs[0].values())
+    return (len(outs[0]), n_l, len(hashes)) if len(perms) == 24 else (0, 0, 0)
+
+
 def check_s3ch():
     import names_publish as npub
     import mapdata_s3 as ms
@@ -12094,6 +12142,17 @@ def check_s3ch():
         if got.get(case) is not False:
             out.append(f"{what}: survived ({case} still passes)")
     check(not out, f"S3CH mutants: {len(out)} not killed of {len(S3CH_MUTANTS)}: {out}")
+    # Shard bytes don't depend on the order the label points arrive in (Map Data, S3CH determinism): label points of
+    # one parcel that tie on the rounded radius, in every order, give one shard hash. The mutant puts the old key back.
+    tied = _s3ch_tied(map_data.name_shards)
+    import inspect
+    old_key, new_key = "(-row[3], row[0])", "(-row[3], row[0], row[1], row[2])"
+    ns_src, ns = inspect.getsource(map_data.name_shards), dict(vars(map_data))
+    exec(ns_src.replace(new_key, old_key), ns)
+    mut = _s3ch_tied(ns["name_shards"]) if ns_src.count(new_key) == 1 else None
+    check(tied == (1, 4, 1) and mut is not None and mut[:2] == (1, 4) and mut[2] > 1,
+          f"S3CH: name_shards sorts labels in a total order (tied label points in all 24 input orders give one shard "
+          f"hash; tiles, labels, distinct hashes: {tied}; with the old sort key: {mut})")
     # SecOps S125: the plan carries the removal-list version only in list_version_key()'s shape, from the build's own
     # list key, and read_plan treats anything else as unknown (no adoption).
     k = "0123456789abcdef0123456789abcdef"

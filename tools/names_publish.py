@@ -428,11 +428,17 @@ def adopt(bucket, live, p, ctl, etag, run, tmp):
         if delete_keys(bucket, [key], run, tmp):
             raise Fail("this run's adoption marker couldn't be taken back (some left): not staged; re-run the latest run")
 
-    r = put_empty(bucket, key, run, tmp)
-    if r.returncode != 0:
-        back()   # the put may have landed
-        return False
-    r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)
+    try:
+        r = put_empty(bucket, key, run, tmp)
+        if r.returncode != 0:
+            back()   # the put may have landed
+            return False
+        r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)
+    except Fail:
+        raise
+    except Exception:   # anything unexpected between the marker and the renewal: the marker never stays (best effort)
+        delete_keys(bucket, [key], run, tmp)
+        raise
     if r.returncode == 0:
         return True
     back()
