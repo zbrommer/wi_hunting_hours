@@ -292,7 +292,7 @@ const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bir
   'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
   'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,'here-row':1e4,'map-link-row':1e4,
   'map-open':0,'map-locate':1e4,'map-crosshair':1e4,'map-zoomhint':1e4,'map-picker':1e4,'map-night':1e4,'map-save':1e4,'map-save-area':1e4,
-  'map-unsave':1e4,'cwd-card':3e4,'cwd-show':1e4,'name-removal-click':0};
+  'map-unsave':1e4,'cwd-card':3e4,'cwd-show':1e4,'name-removal-click':0,'map-style-topo':1e4,'map-style-map':1e4};
 const EV_FAM=[[/^map-layer-[a-z]+$/,3e3],[/^map-check-[a-z-]+$/,3e4],[/^map-county-\d{3}$/,0],[/^help-[a-zA-Z]+$/,1e4]];
 function countEv(path,title){if(wiApp)return;const f=EV_FAM.find(x=>x[0].test(path)),g=f?f[1]:EV_GAP.hasOwnProperty(path)?EV_GAP[path]:undefined;if(g===undefined)return;
   const L=countEv.L||(countEv.L={}),n=Date.now();if(n-(L[path]||-Infinity)<g)return;L[path]=n;
@@ -1799,7 +1799,8 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
 // loaded show "Topo isn't available for (part of) this view: …". A tile the archive doesn't have counts neither way.
 // Save (saveCounty) adds the county's pack: downloaded and checked (size + sha256), written, read back; a new DEM set
 // keeps the old pack (still drawn) until the new one is saved ("Update Topo for …"). Remove deletes the county's packs.
-// The choice is kept on this device (localStorage wiMapStyle). Nothing here is counted or sent anywhere.
+// The choice is kept on this device (localStorage wiMapStyle). The only count here is the pick itself (map-style-topo /
+// map-style-map, website only, only when a pick changes the style, never the restored choice); nothing else is counted or sent.
 const STYLES_Q=(()=>{try{return new URLSearchParams(location.search).get('styles')}catch(e){return null}})();
 const STYLES=(()=>{try{if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}
   return localStorage.getItem('wiStyles')==='1'}catch(e){return false}})();
@@ -1992,10 +1993,12 @@ function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('t
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();$('stylestest').hidden=!STYLES;drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
+// A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
   if(t===TOPO)return;TOPO=t;try{localStorage.setItem('wiMapStyle',t)}catch(e){}
   if(t==='topo'){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
-  demNote('');drawStyles();if(map)map.setStyle(style())});
+  demNote('');drawStyles();if(map)map.setStyle(style());
+  if(t==='topo')countEv('map-style-topo','Map style: Topo');else countEv('map-style-map','Map style: Map')});
 
 // ---- LM1: full-screen layout (UI/UX spec 2026-12-06) ----
 // The tap sheet #spot is shown while #panel has content (every writer of #panel sets its innerHTML; a MutationObserver
