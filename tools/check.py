@@ -16593,7 +16593,7 @@ def check_ly4():
           and re.findall(r"countEv\([^)]*\)", blk) == ["countEv('map-style-topo','Map style: Topo')", "countEv('map-style-map','Map style: Map')"]
           and rest.count("wi:\\/\\/dem") == 1 and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in rest,
           "LY4: the layers index and DEM files come only from our own domain's /map/layers/ (next to the map data), read only by "
-          "the LY4 block; it sends nothing and counts only the Map / Topo pick (AN-topo); wiTile hands wi://dem tiles to it")
+          "the LY4 block; it has no other send path and counts only the Map / Topo pick (AN-topo); wiTile hands wi://dem tiles to it")
     _sweep = re.search(r"if\(DB\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", mp_src)
     # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
     # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
@@ -16703,7 +16703,7 @@ t('good index',!!DEM&&DEMFRESH&&Object.keys(DEM.packs).sort().join()==='053,081'
 t('packs: current, older set kept and drawn, orphan swept',DEMP.get('053').file===P53.file&&DEMP.get('081').file===OLD81&&!STORE.has('layers/'+ORPH)
   &&STORE.has('layers/'+OLD81)&&STORE.has('b1')&&STORE.has('layers/index.json'));
 t('save: nothing for 053, an update for 081',demNeed({fips:'053'})===null&&demNeed({fips:'081'}).file===P81.file&&demHave({fips:'053'})===4);
-demShow();t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
+demShow();t('AN-topo: the restored choice is not counted',!EVS.some(x=>x.startsWith('map-style')));t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
 t('LY4b: test line shown with the flag',!EL.stylestest.hidden);
 t('LY10: a Topo tag on the Layers button and its name says Map style',!EL.topobadge.hidden&&EL.laybtn._a['aria-label']==='Map style (Map or Topo), layers and legend');
 t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
@@ -16777,10 +16777,11 @@ t('old view answer: not this view',VBAD===0&&VPEND===0);
 const E0=EVS.length;pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&!DEMNOTE);
 pickS('topo');t('pick topo: new attempt',topoOn()&&DEMGEN===1&&SETS===3);pickS('topo');t('same pick: no restyle',SETS===3);
 t('AN-topo: a changed pick counts map-style-map / map-style-topo, the same pick nothing',JSON.stringify(EVS.slice(E0))==='["map-style-map","map-style-topo"]');
-RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
+const E1=EVS.length;RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
 t('all failed: back to Map once, cause named',!topoOn()&&TOPO==='map'&&SETS===4&&!EL.stylenote.hidden
   &&DEMNOTE==='Topo couldn’t load: this connection can’t stream Topo; save the county offline to keep it. Showing Map.'&&EL.stylenote.textContent.startsWith(DEMNOTE)&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');
 await demFetch({url:'wi://dem/6/16/30?g=1'}).catch(e=>e);t('a late failure of that attempt: no second restyle',SETS===4&&LS.get('wiMapStyle')==='topo');
+t('AN-topo: the fallback to Map counts nothing',EVS.length===E1);
 // Pending: a failure while another read is out doesn't fall back; a success ends it for good. Aborted reads don't count.
 RANGE=true;pickS('topo');t('picked again: note gone, from #mstat too (QA: "Showing Map" stayed)',topoOn()&&!DEMNOTE&&MSTAT.textContent===''&&DEMGEN===3);
 RDATA=(z,x,y)=>y===1?new Promise(f=>{rel=f}):Promise.reject(new Error('500'));
@@ -16884,7 +16885,7 @@ for(const [n,o,top] of [['stub',{stub:true}],['test area',{area:'test'}],['credi
   ['file outside set',{file:'dem-111111111111/dem-'+'a'.repeat(12)+'.pmtiles'}],['name hash',{file:SET+'/dem-'+'b'.repeat(12)+'.pmtiles'}],['zooms',{min:9,max:5}],
   ['no dem',{},{dem:null}],['v2',{},{v:2}]])
   t('index '+n+': Map only, nothing removed',(await run(()=>resp(200,IX(o,top||{}))))===null&&EL.stylepick.hidden&&!topoOn()&&EL.demcr.hidden&&JSON.stringify(demSrc())==='{}'&&nk()===k0);
-const s0=SETS;pickS('topo');t('no DEM: a pick does nothing',SETS===s0);
+const s0=SETS,EV0=EVS.length;pickS('topo');t('no DEM: a pick does nothing',SETS===s0&&EVS.length===EV0);
 t('bad pack names dropped',Object.keys((await run(()=>resp(200,IX({packs:{'053':P53,'081':{...P81,file:SET+'/pack-053-'+SHA.slice(0,12)+'.pmtiles'},'1x2':P53}})))).packs).join()==='053');
 await run(()=>resp(200,IX()));t('good again: packs open',DEMP.has('081')&&DEMP.has('053')&&DEMFRESH);
 t('bad JSON: Map only, stored copy unused, nothing removed',(await run(()=>resp(200,'<html>')))===null&&nk()===k0&&STORE.has('layers/index.json'));
