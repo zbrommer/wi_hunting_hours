@@ -2063,11 +2063,26 @@ function glLost(){console.warn('Map: WebGL context lost');if(topoOn()){TOPO='map
     try{localStorage.setItem('wiMapStyle','map')}catch(e){try{localStorage.removeItem('wiMapStyle')}catch(x){console.warn('Map: stored style not reset:',x)}}demNote(GL_TOPO,'fail');drawStyles()}
   else say(GL_LOST)}
 function glBack(){console.warn('Map: WebGL context restored');if($('mstat').textContent===GL_LOST)say('');demRestyle()}
-const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
+// LY7m: MapLibre keeps tiles that left the view, per source, five zoom levels' worth of screens (30 on a phone, over 100
+// on a desktop). Each kept DEM tile is 1 MB of main-thread memory (its decoded elevations) plus its hillshade texture:
+// in QA's 2 min pan (Dec 9) they were most of what Topo holds over Map (docs/layers.md, Memory). Topo keeps one screen of them (demKeepN; a
+// tile that comes back into view is decoded again from its bytes in DEMC, with no read, while it is among the last
+// DEMC_N; past that it is read again). MapLibre has
+// no per-source option, so demCap sets the dem tile manager's own limit (a private field: check.py pins the vendored
+// file's use of it) on every movestart, before a tile can leave the view, and on idle (a style applied during a move). If
+// the manager or the field is gone (a MapLibre update), that is logged once and MapLibre's default stays.
+const demKeepN=(w,h)=>(Math.ceil(w/512)+1)*(Math.ceil(h/512)+1);
+function demCap(){if(!map||!topoOn()||!map.style)return;let why='';
+  try{const tm=map.style.tileManagers,m=tm&&tm.dem,el=map.getContainer(),w=el.clientWidth,h=el.clientHeight;
+    if(!tm||m&&!('_maxTileCacheSize' in m))why='MapLibre has no such limit';
+    else if(m){if(w>0&&h>0)m._maxTileCacheSize=demKeepN(w,h);else why='the map has no size'}}
+  catch(e){why=e&&(e.message||e.name)||'error'}
+  if(why&&!demCap.said){demCap.said=1;console.warn('Topo: kept DEM tiles not limited:',why)}}
+const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK='';demCap()};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
 // LY7: the first idle with Topo showing and contours not still loading (CTR 1: their restyle comes next) clears the
 // crash-loop mark (Topo finished loading).
-const demIdle=()=>{if(topoOn()&&CTR!==1)topoMark(false);if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
+const demIdle=()=>{demCap();if(topoOn()&&CTR!==1)topoMark(false);if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
 const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
 const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
@@ -2110,16 +2125,20 @@ async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
   const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)$/.exec(p.url),g=m?+m[4]:-1,v=VE,sig=ac&&ac.signal,
     mine=()=>g===DEMGEN,view=()=>mine()&&v===VE;let res='';
   if(mine()){APEND++;VPEND++;VN++}
-  try{if(!m)throw demErr('server');const d=await demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
+  try{if(!m)throw demErr('server');const k=m[1]+'/'+m[2]+'/'+m[3],h=DEMC.get(k);
+    // LY7m: a tile read before and still kept (its bytes not handed to a worker) is answered from DEMC with no read,
+    // so a tile MapLibre no longer keeps (demCap) comes back without a download, also offline.
+    const d=h&&h.done&&h.done.byteLength?(demKeep(k,h),h.done):await demKeep(k,demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
   finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
     if(mine()){APEND--;if(res==='good')AGOOD++;else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}
 // LY10: the hillshade's DEM reads (in flight, or among the last DEMC_N done), so the contour worker's read of the same
-// tile (wi://dem/z/x/y?c=1, demCont) doesn't fetch it again. A failed or aborted read leaves at once.
-const DEMC=new Map(),DEMC_N=16;
-function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);p.catch(()=>{if(DEMC.get(k)===p)DEMC.delete(k)});
+// tile (wi://dem/z/x/y?c=1, demCont) doesn't fetch it again. A failed or aborted read leaves at once. LY7m: 32 (was 16),
+// about 130 KB each, since the hillshade's own second read of a tile is answered from here too (p.done, demFetch).
+const DEMC=new Map(),DEMC_N=32;
+function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);if(!('done' in p))p.then(d=>{p.done=d},()=>{p.done=null;if(DEMC.get(k)===p)DEMC.delete(k)});
   while(DEMC.size>DEMC_N)DEMC.delete(DEMC.keys().next().value);return p}
 // A contour DEM read: the hillshade's answer for that tile when there is one (a copy: MapLibre hands the buffer to its
 // worker), else its own read through demTile (a saved pack first, else a range read; offline from a saved pack). Not
