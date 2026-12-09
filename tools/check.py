@@ -11595,10 +11595,10 @@ timed(check_na4)
 # (names_publish.adoptable / adopt, the flip's adoption path, control's run order through the _adopt- markers, and
 # mapdata_s3.served_verdict / point_names_api accepting an adopted run). Fake S3 with real listing fields (Size, the MD5
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
-S3CH_FLOOR = 30   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_FLOOR = 34   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
-    ("the per-object size + MD5 comparison", 'f != "sections.json" and (size, etag) != local[f]', "False", "overwritten"),
+    ("the per-object size + MD5 comparison", "elif (size, etag) != local[f]:", "elif False:", "overwritten"),
     ("the age limit", "age is None or age > ADOPT_MAX_AGE or age < -ADOPT_SKEW", "age is None", "too-old"),
     ("the county list comparison", 'or sorted(ctl["counties"]) != sorted(p["counties"])', "", "counties-differ"),
     ("the adopting flip keeping the live folder", "older(k, mine) and not (adopted and k.startswith(pre))", "older(k, mine)",
@@ -11609,9 +11609,11 @@ S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go r
      'k, mine = run_key(ctl.get("run")), run_key(run)', "older-stage"),
     ("the kill switch keeping the adopter's tag", 'seen = [str(ctl.get("run")), str(order_of(ctl))] if ctl else []',
      'seen = [str(ctl.get("run"))] if ctl else []', "off-tag"),
-    ("the re-read of control after the adoption marker", "if not why and ctl2 and etag2 == etag and", "if not why and ctl2 and",
-     "adopt-race"),
-    ("the content marker written by a full upload", "for m_ in (mark, shamark):", "for m_ in (mark,):", "first-run"),
+    ("the adoption's conditional control write", '"--content-type", "application/json", "--cache-control", "no-store", "--if-match", etag])\n    if r.returncode == 0:\n        return True',
+     '"--content-type", "application/json", "--cache-control", "no-store"])\n    if r.returncode == 0:\n        return True', "adopt-names-off"),
+    ("the live sections.json size comparison", 'if size != local[f][0] - len(p["run"]) + len(live):', "if False:",
+     "sections-overwritten"),
+    ("the content marker holding the folder's sha", 'shamark = f"_sha256-{sha}"', 'shamark = "_sha256-" + "0" * 64', "unchanged"),
     ("the withdraw keeping a folder a newer run adopted", "(newer(k, run_tag) or k.startswith(tuple(held)))",
      "newer(k, run_tag)", "withdraw-keeps-adopted"),
 )
@@ -11764,6 +11766,7 @@ def _s3ch_cases(npub, ms):
             u0 = len(log.getvalue())
             o, e, up, tier1 = stage(s3, "200-1", A)
             mid = e is None and not up and o.get("run") == "100-1" and o.get("built") == B2 and tier1 <= 6 \
+                and s3.control() == {"live": True, "run": "100-1", "built": B2, "counties": ["053", "055"]} \
                 and "names/100-1/_adopt-200-1" in s3.o and not s3.under("names/200-1/") and set(o) == {"staged", "run", "built", "counties"}
             rc, fo = flip(s3, "200-1", o)
             ulog = log.getvalue()[u0:]
@@ -11814,6 +11817,9 @@ def _s3ch_cases(npub, ms):
             s3 = base()
             swap(s3, "names/100-1/055/7-7.json")
             res["live-object-missing"] = full(s3)
+            s3 = base()
+            s3.put("names/100-1/sections.json", s3.o["names/100-1/sections.json"][0] + b" ")
+            res["sections-overwritten"] = full(s3)
             s3 = base()
             s3.put("names/100-1/055/8-8.json", b"{}")
             res["live-object-extra"] = full(s3)
@@ -11911,7 +11917,31 @@ def _s3ch_cases(npub, ms):
                     s.put("control.json", npub.control_bytes(True, "100-1", B3, ["053", "055"]))
             s3.hook = race
             o, e, up, _ = stage(s3, "200-1", A)
-            res["adopt-race"] = e is not None and not up and "staged" not in o and not [k for k in s3.o if "_adopt-" in k]
+            res["adopt-race"] = e is not None and not up and "staged" not in o and not [k for k in s3.o if "_adopt-" in k] \
+                and s3.control()["built"] == B3
+            # A flip that read control BEFORE this run's adoption can't write after it (the adoption changed control).
+            s3 = base()
+            for k in ("sections.json", "053/1-1.json", "_staged-2"):
+                s3.put("names/150-1/" + k, b"{}")
+
+            def late(s, a, arg):   # run 200-1 adopts between the older flip's read of control and its write
+                if a[1] == "put-object" and arg("--key") == "control.json" and "150-1" in Path(arg("--body")).read_text() \
+                        and not getattr(s, "raced", False):
+                    s.raced, s.hook = True, None
+                    s.adopt_out = stage(s, "200-1", A)
+                    s.hook = late
+                    as_run("150-1")
+            s3.hook = late
+            rc, fo = flip(s3, "150-1", {"run": "150-1"})
+            s3.hook = None
+            res["older-flip-races-adoption"] = rc == 1 and getattr(s3, "raced", False) and s3.adopt_out[1] is None \
+                and s3.control() == {"live": True, "run": "100-1", "built": B2, "counties": ["053", "055"]} \
+                and len(s3.under("names/100-1/")) == len(A) + 4
+            # An adopting run whose control was since switched off under an OLDER tag fails red (not a quiet refusal).
+            s3 = adopted()
+            s3.put("control.json", npub.control_bytes(False, "150-1", B3, []))
+            rc, fo = flip(s3, "200-1", {"run": "100-1"})
+            res["adopted-then-off-older"] = rc == 1 and s3.control()["live"] is False
             # A names-off lands while this run adopts: refused or failed, never staged.
             s3 = base()
 

@@ -20,8 +20,8 @@ else) and NAMES_BUCKET set. Stdlib + the aws CLI. Three steps:
                 S3CH: when the live run's objects are proven identical to this run's folder (adoptable(): the live
                 run's content marker names/<live>/_sha256-<hex> equals this folder's sha256, and one listing shows
                 the same keys, sizes and MD5 ETags, none older than ADOPT_MAX_AGE), nothing is uploaded: the stage
-                puts names/<live>/_adopt-<this run> and outputs the LIVE run's tag, and the flip only rewrites
-                control (same run, this run's built). Any doubt (no marker, a malformed one, a failed listing,
+                puts names/<live>/_adopt-<this run>, renews control for the same run (this run's built, If-Match)
+                and outputs the LIVE run's tag; the flip confirms control and clears older runs. Any doubt (no marker, a malformed one, a failed listing,
                 any difference) is a full upload.
   --flip        map-data.yml names-publish job (concurrency group names-publish): re-reads control, refuses a newer run
                 or a newer names-off, re-checks the object count against the stage's marker, writes control {live: true, ...} with If-Match on the
@@ -67,6 +67,7 @@ META_RE = re.compile(f"{MARK_RE.pattern}|{SHA_RE.pattern}|{ADOPT_RE.pattern}")
 # 14 - 8 = 6 days, less a day of margin. Older than that: a full upload under this run's own prefix.
 ADOPT_MAX_AGE = 5 * 86400
 ADOPT_SKEW = 300          # s: an object dated further in the future than this is not trusted (full upload)
+ORDER_TRIES = 3           # listings of a live control's adoption markers before control counts as unreadable
 
 
 class Fail(Exception):
@@ -155,10 +156,15 @@ def read_control(bucket, run, tmp):
     ctl.pop("adopters", None)   # never taken from the object itself
     ctl.pop("order", None)
     if ctl.get("live") is True and isinstance(ctl.get("run"), str) and RUN_RE.fullmatch(ctl["run"]):
-        try:
-            keys = list_keys(bucket, f"{NAMES}{ctl['run']}/_adopt-", run)
-        except Fail:
-            raise Fail("control's run order couldn't be read (its adoption markers didn't list)") from None
+        keys = None
+        for _ in range(ORDER_TRIES):   # (the aws CLI retries with backoff inside each try)
+            try:
+                keys = list_keys(bucket, f"{NAMES}{ctl['run']}/_adopt-", run)
+                break
+            except Fail:
+                pass
+        if keys is None:
+            raise Fail("control's run order couldn't be read (its adoption markers didn't list)")
         tags = sorted({m.group(1) for m in (ADOPT_RE.fullmatch(k.rsplit("/", 1)[-1]) for k in keys) if m}, key=run_key)
         ctl["adopters"] = tags
         ctl["order"] = max([ctl["run"], *tags], key=run_key)
@@ -267,7 +273,10 @@ def adoptable(bucket, ctl, p, files, sha, local, run, now=None):
         return None, "the content differs"
     for f in files:
         size, etag, _ = objs[f]
-        if f != "sections.json" and (size, etag) != local[f]:   # sections.json differs by its run field only (the sha)
+        if f == "sections.json":   # differs from the live one by its run tag only: the same length but for the tag's
+            if size != local[f][0] - len(p["run"]) + len(live):
+                return None, "the content differs"
+        elif (size, etag) != local[f]:
             return None, "the content differs"
     for n_, (_, _, stamp) in objs.items():
         if ADOPT_RE.fullmatch(n_):
@@ -361,29 +370,39 @@ def put_empty(bucket, key, run, tmp):
                 "--cache-control", "no-store"])
 
 
-def adopt(bucket, live, p, etag, run, tmp):
+def adopt(bucket, live, p, ctl, etag, run, tmp):
     """S3CH: this run adopts the live run's folder (adoptable() said yes): puts names/<live>/_adopt-<this run>, which
-    raises control's place in the run order to this run, then re-reads control. False = the marker couldn't be written
-    (the caller uploads in full). Control that changed meanwhile (a names-off, a newer run, another flip) takes the
-    marker back and stands down or fails: nothing of this run is staged."""
+    raises control's place in the run order to this run, then rewrites control for the same run with this run's built,
+    If-Match on the ETag the stage read. The rewrite is what makes the adoption visible to every other writer: a marker
+    alone leaves control's ETag as it was, so a flip or names-off that read control before the marker would still pass
+    its own If-Match; with control's bytes changed it can't, and one that reads control afterwards sees the marker.
+    The same folder and the same answers are served before and after (only built moves). False = nothing was adopted
+    (the marker couldn't be written, or the rewrite wouldn't change control's bytes): the caller uploads in full.
+    A control that changed since the stage read it (a names-off, a newer run, another flip) refuses the rewrite: the
+    marker is taken back and the stage stands down or fails, nothing of this run staged."""
     key = f"{NAMES}{live}/_adopt-{p['run']}"
+    body = control_bytes(True, live, p["built"], p["counties"])
+    if not etag or body == control_bytes(True, live, str(ctl.get("built")), p["counties"]):
+        return False   # the same built: the write wouldn't change control's ETag
     r = put_empty(bucket, key, run, tmp)
     if r.returncode != 0:
         delete_keys(bucket, [key], run, tmp)   # the put may have landed
         return False
-    try:
-        ctl2, etag2 = read_control(bucket, run, tmp)
-    except Fail:
-        ctl2, etag2 = None, None
-    why = stand_down(ctl2, p["run"])
-    if not why and ctl2 and etag2 == etag and ctl2.get("live") is True and ctl2.get("run") == live \
-            and order_of(ctl2) == p["run"]:
+    f = Path(tmp) / "control.json"
+    f.write_bytes(body)
+    r = run(["aws", "s3api", "put-object", "--bucket", bucket, "--key", CONTROL, "--body", str(f),
+             "--content-type", "application/json", "--cache-control", "no-store", "--if-match", etag])
+    if r.returncode == 0:
         return True
     left = delete_keys(bucket, [key], run, tmp)
+    try:
+        why = stand_down(read_control(bucket, run, tmp)[0], p["run"])
+    except Fail:
+        why = None
     if why:
         raise Refused(why)
-    raise Fail("names control changed (or couldn't be read) while staging: not staged, this run's marker "
-               f"{left_word(left)}; re-run the latest run")
+    raise Fail(f"names control changed while staging, or couldn't be renewed ({code_of(r)}): not staged, this run's "
+               f"marker {left_word(left)}; re-run the latest run")
 
 
 def stage(d, bucket, run=_run):
@@ -403,10 +422,11 @@ def stage(d, bucket, run=_run):
         if why:
             raise Refused(why)
         sha, local = content_sha(Path(d) / p["run"], files, p["counties"])
-        live, why_not = adoptable(bucket, ctl, p, files, sha, local, run)
-        if live and adopt(bucket, live, p, etag, run, tmp):
-            # The same output names and the same log line as a full upload: whether the names changed since the
-            # last run follows the removal list, so the public log never says which path ran (why_not stays here).
+        live, _ = adoptable(bucket, ctl, p, files, sha, local, run)
+        if live and adopt(bucket, live, p, ctl, etag, run, tmp):
+            # The same output names and the same log line as a full upload, and no count. (The run output is the
+            # adopted run's tag, as it must be: the Lambda gives control's run to every client, and the manifest's
+            # names_api.run has to be that run. So that a run adopted is public; what changed, or how much, is not.)
             emit(staged="true", run=live, built=p["built"], counties=",".join(p["counties"]))   # the LIVE run's tag
             print(f"names API: staged {len(p['counties'])} counties (not live until the flip)")
             return p
@@ -482,8 +502,8 @@ def flip(bucket, run_tag, built, counties, files=None, run=_run, pause=time.slee
         if me and not adopted and run_tag.split("-")[0] != me.split("-")[0]:
             # Another workflow run's folder that this run didn't adopt (or no longer the live one): nothing to switch
             # and nothing of this run's to delete.
-            if why or stand_down(ctl, me):
-                raise Refused(f"{why or stand_down(ctl, me)}; this run uploaded nothing")
+            if stand_down(ctl, me):
+                raise Refused(f"{stand_down(ctl, me)}; this run uploaded nothing")
             raise Fail("the adopted run is no longer the live one (or this run's adoption marker is gone): not "
                        "switched; re-run the latest run")
         if why:
