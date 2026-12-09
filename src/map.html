@@ -205,11 +205,11 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 .layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
 .layers button[aria-pressed=true]{border-color:var(--ink)}
 .sw{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;margin-top:12px}
-/* LY4 (flag ?styles=1): the Map / Topo choice at the top of the Layers sheet; hidden unless the flag is on and the DEM is usable. */
-/* LY10: while the flag is on and Topo can draw, a "Topo" tag on the Layers button says where the Map / Topo choice is. */
+/* LY4 / LY7: the Map / Topo choice at the top of the Layers sheet; hidden while the DEM isn't usable or ?styles=0 turned it off. */
+/* LY10: while Topo can draw, a "Topo" tag on the Layers button says where the Map / Topo choice is. */
 #laybtn{position:relative}.lbadge{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
 .stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
-.seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylestest{margin:0 0 12px}
+.seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylecov{margin:0 0 12px}
 .fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
 .panel h3{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font:700 19px/1.2 var(--cond)}.panel .lc{margin:0 0 10px;padding-left:10px;border-left:3px solid var(--line)}
@@ -266,8 +266,8 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <div class="shead"><h2 id="layh" tabindex="-1">Layers and legend</h2><button type="button" class="fab round x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
     <div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden><span id="stylelbl">Map style</span><span class="seg"><button type="button" class="btn" data-style="map" aria-pressed="true">Map</button><button type="button" class="btn" data-style="topo" aria-pressed="false">Topo</button></span></div>
+    <p class="fine" id="stylecov" hidden>Topo shading and contour lines cover Wisconsin only.</p>
     <p class="fine" id="stylenote" hidden></p>
-    <p class="fine" id="stylestest" hidden>Topo test on · <a href="?styles=0">turn off</a></p>
     <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
     <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
   </div>
@@ -469,7 +469,7 @@ function retile(){GEN++;if(map)for(const k of ['base','ov','own']){const s=map.g
 const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // Save a county for offline use: its files whole into IndexedDB. Checks the free space first (warns under 100 MB left)
 // and asks the browser to keep the site's storage (persist). auto = the whole-file fallback (no range requests).
-// LY4 (flag ?styles=1 only): a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
+// LY4: a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
 // the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave). For a
 // county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
 // LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
@@ -575,7 +575,7 @@ const COLORS={
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
-// hs*: the Topo hillshade (LY4, flag ?styles=1): shadow / highlight / accent; at night near-black reds only, so the
+// hs*: the Topo hillshade (LY4): shadow / highlight / accent; at night near-black reds only, so the
 // relief stays dim and the red lines and labels keep their contrast on the night land.
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
@@ -745,7 +745,7 @@ function style(){
       // Satellite slot (future raster layer) goes here, above the earth fill.
       {id:'landcover',type:'fill',source:'base','source-layer':'landcover',filter:kindIs('forest','wood'),paint:{'fill-color':C.forest}},
       {id:'landuse',type:'fill',source:'base','source-layer':'landuse',filter:kindIs('forest','wood','nature_reserve','park','protected_area'),paint:{'fill-color':C.forest,'fill-opacity':.6}},
-      // Topo (LY4, flag ?styles=1 only): hillshade from our own DEM over the land fills, under water, land and lines.
+      // Topo (LY4): hillshade from our own DEM over the land fills, under water, land and lines.
       ...demLayer(C),
       {id:'water',type:'fill',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'fill-color':C.water}},
       {id:'water-edge',type:'line',source:'base','source-layer':'water',filter:['==',['geometry-type'],'Polygon'],paint:{'line-color':C.waterEdge,'line-width':1}},
@@ -1769,7 +1769,7 @@ function toggleNight(){const n=!night();if(n)countEv('map-night','Map night mode
 $('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
 drawToggles();drawNight();
 
-// ---- LY10: contour lines on Topo (flag ?styles=1 only; docs/layers.md, docs/land-map.md) ----
+// ---- LY10: contour lines on Topo (docs/layers.md, docs/land-map.md) ----
 // maplibre-contour 0.2.0 (vendor/add-protocol-worker.js, pinned in tools/check.py VENDOR, BSD-3) runs inside MapLibre's
 // own workers: loaded the first time Topo draws (importScriptInWorkers, our own /map/vendor/ file; the service worker
 // keeps it), then told where the DEM is: wi://dem/z/x/y?c=1, which MapLibre hands back to this page's wiTile -> demFetch
@@ -1837,12 +1837,13 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
   layout:{'symbol-placement':'line','text-field':['concat',['to-string',['get','ele']],' ft'],'text-font':['noto-regular'],'text-size':11,
     'symbol-spacing':280,'text-max-angle':60,'text-padding':2},paint:{'text-color':C.ctrText,'text-halo-color':C.halo,'text-halo-width':1.6}}]:[];
 
-// ---- LY4: map styles (Map / Topo), only with the flag ?styles=1 ----
-// ?styles=1 turns the choice on for this browser (localStorage wiStyles, so new tabs of that browser keep it; an iPhone /
-// iPad Home Screen web app has its own storage, so Safari's flag doesn't reach it), ?styles=0 turns it off and removes the
-// saved Topo files. Without the flag nothing here runs: no request to /map/layers/, no dem source or hillshade layer, the
-// choice and its credit stay hidden, Save is unchanged, and the start-up sweep skips saved Topo files (IndexedDB layers/…);
-// Remove still deletes that county's Topo files (demDrop), flag or not.
+// ---- LY4: map styles (Map / Topo; on for everyone since LY7, Map the default) ----
+// The choice shows whenever Topo can draw (demAvail), on the site and in the app. ?styles=0 turns it off for this browser
+// (localStorage wiStylesOff; an iPhone / iPad Home Screen web app has its own storage) and removes the saved Topo files;
+// ?styles=1 turns it back on. wiStyles (the pre-LY7 opt-in flag) is dropped on every open. Turned off, nothing here runs:
+// no request to /map/layers/, no dem source or hillshade layer, the choice, its coverage line and credit stay hidden, Save
+// is unchanged; the start-up sweep always skips saved Topo files (IndexedDB layers/…), and Remove still deletes that
+// county's Topo files (demDrop), on or off. The server's index (below) is the kill switch for everyone.
 // Topo = client hillshade from our own statewide DEM (USGS 3DEP, Terrarium WebP 512 px, docs/layers.md) listed in
 // /map/layers/index.json (same domain as the map data; no-cache, read in the background, never blocking the map). Only a
 // usable entry shows Topo (demOf: v1, not a stub, area all, the file names and hashes as layers_s3 writes them); a stub,
@@ -1851,14 +1852,14 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
 // range reads (DEMR) need a fresh answer (DEMFRESH). Kill switch (layers.yml what=off writes the off index, LY3d: v1, no
 // entries, "off" lists dem): a fresh off index removes the saved Topo files at once (deliberate); a 404 hides Topo, marks
 // the stored index copy gone (LY4c: offline / 5xx opens show Map until a fresh 200), and removes the files only when a
-// later flagged open, at least GONE_MIN after the first 404 (wiTopoGone = its time, never restarted by a later 404),
+// later open (Topo on), at least GONE_MIN after the first 404 (wiTopoGone = its time, never restarted by a later 404),
 // gets a 404 again (LY4b: two quick reloads during an outage don't count). The hunter is told either way. Purge and
 // ?styles=0 clear wiTopoGone. Revoked sets (index "revoked", layers.yml revoke): their saved packs are deleted on a fresh read and
 // not drawn when the index read lists them (offline since before the revoke: drawn from the stored copy, <= LIX_DAYS). Why Topo isn't fresh (DEMWHY: offline, server, gone, old) names the tile error and the note under the
 // picker (pickNote: also "from an older update"). Notes live only in #stylenote: a view note never touches #mstat (Save
 // progress lives there); the fallback note goes to #mstat (during Save progress: added after the Save's final line,
-// LY4c), and leaves once Topo loads again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle. "Topo test on · turn off" (#stylestest)
-// shows while the flag is set.
+// LY4c), and leaves once Topo loads again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle.
+// LY7: "Topo shading and contour lines cover Wisconsin only." (#stylecov) shows with the choice.
 // Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
 // statewide file. Per Topo attempt: if every tile has settled, none loaded and some failed, back to Map once with a note
 // that names the cause (offline, no range reads, server); per map view (movestart starts one): failures after Topo has
@@ -1867,9 +1868,12 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
 // keeps the old pack (still drawn) until the new one is saved ("Update Topo for …"). Remove deletes the county's packs.
 // The choice is kept on this device (localStorage wiMapStyle). The only count here is the pick itself (map-style-topo /
 // map-style-map, website only, only when a pick changes the style, never the restored choice); nothing else is counted or sent.
+// LYS1: a pick whose restyle throws goes back (choice, stored choice and buttons as before), says why like demFail and
+// counts nothing; the count follows a restyle that worked.
 const STYLES_Q=(()=>{try{return new URLSearchParams(location.search).get('styles')}catch(e){return null}})();
-const STYLES=(()=>{try{if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}
-  return localStorage.getItem('wiStyles')==='1'}catch(e){return false}})();
+const STYLES=(()=>{try{localStorage.removeItem('wiStyles');if(STYLES_Q==='1')localStorage.removeItem('wiStylesOff');
+  else if(STYLES_Q==='0'){localStorage.setItem('wiStylesOff','1');localStorage.removeItem('wiTopoGone')}
+  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();
 const LYR=new URL('../layers/',DATA).href,LIXK='layers/index.json',HEX64=/^[0-9a-f]{64}$/,LIX_DAYS=30,GONE_MIN=10*6e4,DSET=/^dem-[0-9a-f]{12}$/,
   PACKK=/^layers\/dem-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/;
 // DEMMSG: what demPurge removed, shown by demShow after start() has written its own status line (which would wipe it).
@@ -1896,7 +1900,7 @@ const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.versi
 // Every saved Topo file off this device (?styles=0, or the kill switch seen twice); says so when packs went.
 async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMC.clear();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;let n=0;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){if(PACKK.test(k))n++;await tx(DB,'readwrite',s=>s.delete(k))}
-  if(n)DEMMSG=`${why==='off'?'Topo is off':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`}
+  if(n)DEMMSG=`${why==='off'?'Topo is off for this browser':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 async function demSetup(sv){
   if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}catch(e){console.warn('Topo: saved files not removed:',e&&e.name)}return}
   DEMWHY='';try{let ix=null,fresh=false,gone=false,why='';
@@ -1910,7 +1914,7 @@ async function demSetup(sv){
           if(old.gone)await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(e=>console.warn('Topo: old index copy not removed:',e&&e.name))})}
       else{why='server';console.warn('Topo: layers index HTTP',r.status)}}
     catch(e){why=demOff()?'offline':'server';console.warn('Topo: layers index not read:',e&&e.name)}
-    // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs a second flagged open at least GONE_MIN
+    // The off index (what=off, LY3d) is deliberate: act on it at once. A 404 needs a second open at least GONE_MIN
     // after the first (a one-off access fault or quick reloads must not wipe saved packs; LY4c: no upper limit, so a device
     // opened less often than every 14 days still purges); a first 404 sooner keeps its time, a missing one (or a clock
     // that went back, or the old count format) starts it now. LY4c: a 404 that doesn't purge marks the stored index copy
@@ -1949,7 +1953,7 @@ async function demSetup(sv){
       for(const k of keys)if(PACKK.test(k)&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name))}
     DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open;DEMWHY=fresh?'':why;DEMC.clear()}
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map()}}
-// After the map exists (start, after its last status line): a removal message first (flag on or off), then the choice,
+// After the map exists (start, after its last status line): a removal message first (Topo on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
 function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
     if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())map.setStyle(style());
@@ -1983,7 +1987,7 @@ function demNote(t,k){DEMNOTE=t;DEMNK=t?k||'view':'';DEMLATE=false;
   if(DEMSAID&&$('mstat').textContent===DEMSAID)say(DEMSB);DEMSAID=DEMSB='';
   if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}
   drawNote()}
-// After a Save's final status line (saveCounty, flag or not): a fallback that waited during the Save is added to it.
+// After a Save's final status line (saveCounty, Topo on or off): a fallback that waited during the Save is added to it.
 function demLate(){if(!DEMLATE)return;DEMLATE=false;if(DEMNK!=='fail'||!DEMNOTE)return;
   const b=$('mstat').textContent,t=b?b+' '+DEMNOTE:DEMNOTE;say(t);DEMSAID=t;DEMSB=b}
 // Why Topo isn't fresh, under the picker (or alone, when Topo was picked but can't draw); and counties on an older set.
@@ -2024,15 +2028,15 @@ async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.ex
     return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(e&&e.k==='absent')absent=true;else if(e&&e.k)throw e}
   // Its own reads are shared too (MapLibre's workers ask for the same neighbours).
   if(!absent)try{return {data:new Uint8Array(await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig))).slice()}}catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}
-  // The archive has no such tile (outside the statewide rectangle: its edge, past the state line or out on the lake). The
-  // worker asks for it only as a neighbour of a contour tile inside the data's bounds (the rectangle covers them), and a
-  // missing neighbour would fail that whole tile; it gets the nearest tile that exists instead, which only feeds the
-  // contour tile's outer pixel. A read that failed (offline, server, not saved) still fails: H1's reload asks again.
-  for(const [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1]]){const n=2**z,xx=(x+dx+n)%n,yy=y+dy,k=z+'/'+xx+'/'+yy;
-    if(yy<0||yy>=n)continue;
-    try{const b=DEMC.get(k)?await DEMC.get(k):await demKeep(k,demTile(z,xx,yy,sig));return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;
-      if((!e||e.k!=='absent')&&!demCont.said){demCont.said=1;console.warn('Topo: a neighbour DEM read failed:',e&&(e.message||e.name))}}}
-  throw demErr('absent')}
+  // The archive has no such tile (outside the statewide rectangle: past the state line or out on the lake). The worker asks
+  // for it only as a neighbour of a contour tile inside the data's bounds, and a failed neighbour fails that whole tile (the
+  // library's sparse mode needs a 404 status, which MapLibre's worker forwarding doesn't carry). LY10b: it gets DEM_BLANK,
+  // every pixel Terrarium -32768 m, which the library reads as no data (NaN), so no line is drawn into it; the nearest real
+  // tile it got before drew false lines along the rectangle's edge (IL / MN / UP / lakes at z11). A read that failed
+  // (offline, server, not saved) still fails: H1's reload asks again.
+  return {data:DEM_BLANK.slice()}}
+// A 512 px 1-bit black PNG (111 bytes): Terrarium 0,0,0 = -32768 m, below the library's -12000 m floor, so all no data.
+const DEM_BLANK=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
   drawStyles();if(map)map.setStyle(style())}
@@ -2055,15 +2059,20 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
 // Remove: every saved Topo file of that county (this set's and older ones).
 async function demDrop(f){DEMP.delete(f);if(STYLES)drawNote();if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
-function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;
-  $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();$('stylestest').hidden=!STYLES;drawNote();
+function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
+  $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 // A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
+// LYS1: style() or setStyle throwing: the pick goes back (TOPO, the buttons; wiMapStyle is written only after the
+// restyle worked), the note says so (Topo: as demFail, "Showing Map."), logged, nothing counted.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
-  if(t===TOPO)return;TOPO=t;try{localStorage.setItem('wiMapStyle',t)}catch(e){}
+  if(t===TOPO)return;const was=TOPO;TOPO=t;
   if(t==='topo'){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
-  demNote('');drawStyles();if(map)map.setStyle(style());
+  demNote('');drawStyles();
+  try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name));TOPO=was;if(t==='topo')DEMGEN++;
+    demNote(t==='topo'?`Topo couldn’t load: ${DEM_WHY.server}. Showing Map.`:'The map style couldn’t change right now; try again.','fail');drawStyles();return}
+  try{localStorage.setItem('wiMapStyle',t)}catch(e){}
   if(t==='topo')countEv('map-style-topo','Map style: Topo');else countEv('map-style-map','Map style: Map')});
 
 // ---- LM1: full-screen layout (UI/UX spec 2026-12-06) ----
@@ -2182,7 +2191,7 @@ async function start(){
   // Drop saved files the manifest no longer lists, and map files of counties that aren't saved.
   // Names files too: one stays only while its county is saved (QC2).
   const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set(MAN.counties.map(c=>c.names).filter(Boolean));
-  // LY4: saved Topo files (layers/…) are never swept here, flag or not; demSetup keeps or removes them (docs/land-map.md).
+  // LY4: saved Topo files (layers/…) are never swept here, Topo on or off; demSetup keeps or removes them (docs/land-map.md).
   if(DB)try{for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(k!=='manifest.json'&&!/^layers\//.test(k)&&(!MAN.files[k]||((/\.pmtiles$/.test(k)||nm.has(k))&&!keep.has(k))))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))}catch(e){console.warn('Start-up sweep: saved files not listed:',e&&e.name)}
   // No names file is kept (NA7bc: names come only from lookups and saved map areas); one saved before is deleted.
   await namesFilesDrop();
@@ -2195,7 +2204,7 @@ async function start(){
   $('cov').textContent=have.length<=3?'Land data: '+have.map(c=>c.name).join(', ')+(have.length>1?' counties':' County'):`Land data for ${have.length} counties`;
   $('asofd').textContent=asofLine(have);$('covm').textContent=$('cov').textContent+'.';
   drawPicker(have);
-  // LY4: the layers index is read in the background (flag ?styles=1 only); the map never waits for it.
+  // LY4: the layers index is read in the background (not after ?styles=0); the map never waits for it.
   const demReady=demSetup(sv);
   // SV1: saved counties are refreshed with a keep check; a file the device didn't keep, an older copy used offline (keep.stale)
   // or one that couldn't be opened marks the county not up to date (NEEDUP: #saved, #mstat, the Save button updates it).

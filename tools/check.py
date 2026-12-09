@@ -17414,10 +17414,14 @@ console.log(JSON.stringify({fail:r,n}));""")
 timed(check_in3_1)
 
 
-# LY4 (flag ?styles=1): the Map / Topo choice in the Layers sheet, hillshade from our own DEM (/map/layers/index.json),
-# the DEM pack in Save. Without the flag nothing changes: no /map/layers/ request, no dem source or layer, the choice and its
-# credit stay hidden, Save is unchanged and saved Topo files are left alone (static pins + Node runs of the real block, the
-# real start-up sweep and the real saveCounty). With it: see docs/layers.md (Checks) for the cases.
+import base64, zlib  # noqa: E402  (LY10b: DEM_BLANK decoded in check_ly4)
+
+
+# LY4 / LY7: the Map / Topo choice in the Layers sheet (on for everyone since LY7, Map the default), hillshade from our own
+# DEM (/map/layers/index.json), the DEM pack in Save. Turned off for the browser (?styles=0, kept in wiStylesOff) nothing
+# changes: no /map/layers/ request, no dem source or layer, the choice, its coverage line and credit stay hidden, Save is
+# unchanged and saved Topo files are left alone after the ?styles=0 purge (static pins + Node runs of the real block, the
+# real start-up sweep and the real saveCounty). On: see docs/layers.md (Checks) for the cases.
 def check_ly4():
     a, b = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LM1: full-screen layout")
     blk = mp_src[a:b]
@@ -17431,25 +17435,63 @@ def check_ly4():
           "files that open saved counties offline); change this pin on purpose with the next vendor bump")
     check('<div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden>' in body
           and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
-          and '<p class="fine" id="stylestest" hidden>Topo test on · <a href="?styles=0">turn off</a></p>' in body
-          and body.index('id="stylenote"') < body.index('id="stylestest"') < body.index('id="layers"')
+          and '<p class="fine" id="stylecov" hidden>Topo shading and contour lines cover Wisconsin only.</p>' in body
+          and body.index('id="stylepick"') < body.index('id="stylecov"') < body.index('id="stylenote"') < body.index('id="layers"')
+          and "?styles=" not in body
           and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
           and body.index('id="laysheet"') < body.index('id="stylepick"') < body.index('id="layers"') < body.index('id="menusheet"'),
-          "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its note, the LY4b test line and the USGS "
-          "credit, is hidden in the markup")
+          "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its LY7 Wisconsin-only coverage line, its "
+          "note and the USGS credit, is hidden in the markup (shown once Topo can draw); no ?styles= test link is left")
     # LY4b: Topo notes never write #mstat except the fallback (only when it is empty); say( appears only in those places.
     check(blk.count("say(") == 6 and "if(b&&DEMSAID&&DEMSAID===DEMNOTE){const t=b+' '+DEMNOTE;say(t);DEMSAID=t;DEMSB=b}" in blk and "if(t&&k==='fail'){if(SAVING||$('mstat').textContent.startsWith('Downloading '))DEMLATE=true;else{say(t);DEMSAID=t}}" in blk
           and mp_src.index("const SAVE_STALL=30e3;let SAVING=false;") < mp_src.index("async function saveCounty(c,auto)") < mp_src.index("// ---- LY4: map styles")
           and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}" in blk and "function demLate(){if(!DEMLATE)return;" in blk,
           "LY4b: Topo view notes go only to #stylenote; #mstat gets only the removal message and the fallback (when empty; "
           "LY4c: during Save progress it waits for demLate)")
-    check("if(STYLES_Q==='1')localStorage.setItem('wiStyles','1');else if(STYLES_Q==='0'){localStorage.removeItem('wiStyles');localStorage.removeItem('wiTopoGone')}" in blk
+    check("const STYLES=(()=>{try{localStorage.removeItem('wiStyles');if(STYLES_Q==='1')localStorage.removeItem('wiStylesOff');\n"
+          "  else if(STYLES_Q==='0'){localStorage.setItem('wiStylesOff','1');localStorage.removeItem('wiTopoGone')}\n"
+          "  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
           and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
-          "LY4: everything Topo does is gated on the ?styles=1 flag (STYLES): the index read, the style's dem source and layer, the "
-          "Save pack and the stored choice; ?styles=0 removes the saved Topo files")
+          "LY4 / LY7: everything Topo does is gated on STYLES (on unless ?styles=0 turned it off for this browser; the old "
+          "wiStyles opt-in key is dropped): the index read, the style's dem source and layer, the Save pack and the stored "
+          "choice; ?styles=0 removes the saved Topo files")
+    # LYS1: the pick's restyle is tried; the stored choice and the count follow a restyle that worked.
+    _pk = blk[blk.index("$('stylepick').addEventListener('click',"):]
+    check(_pk.count("try{if(map)map.setStyle(style())}catch(x){") == 1 and _pk.count("map.setStyle(") == 1
+          and _pk.index("try{if(map)map.setStyle(style())}catch(x){") < _pk.index("try{localStorage.setItem('wiMapStyle',t)}catch(e){}")
+          < _pk.index("countEv('map-style-topo'") < _pk.index("countEv('map-style-map'")
+          and "TOPO=was;" in _pk and "drawStyles();return}" in _pk,
+          "LYS1: a Map / Topo pick's restyle is in a try (a throw takes the pick back, says why, returns); wiMapStyle and the "
+          "map-style count come only after it worked")
+    # LY10b: an absent DEM tile for the contour worker is DEM_BLANK: a 512 px PNG whose every pixel is black (Terrarium
+    # -32768 m), which the vendored library reads as no data. Decoded here from the page's own bytes.
+    _bl = re.search(r"const DEM_BLANK=Uint8Array\.from\(atob\('([A-Za-z0-9+/=]+)'\),c=>c\.charCodeAt\(0\)\);", blk)
+    _blok, _blwhy = False, "DEM_BLANK not found"
+    if _bl:
+        try:
+            _png = base64.b64decode(_bl.group(1))
+            _pos, _ch = 8, {}
+            check(_png[:8] == b"\x89PNG\r\n\x1a\n", "LY10b: DEM_BLANK is not a PNG")
+            while _pos < len(_png):
+                _ln = int.from_bytes(_png[_pos:_pos + 4], "big"); _ty = _png[_pos + 4:_pos + 8]; _dt = _png[_pos + 8:_pos + 8 + _ln]
+                if zlib.crc32(_ty + _dt) & 0xffffffff != int.from_bytes(_png[_pos + 8 + _ln:_pos + 12 + _ln], "big"):
+                    raise ValueError("bad CRC in " + _ty.decode("latin-1"))
+                _ch[_ty] = _ch.get(_ty, b"") + _dt; _pos += 12 + _ln
+            _w, _h = int.from_bytes(_ch[b"IHDR"][:4], "big"), int.from_bytes(_ch[b"IHDR"][4:8], "big")
+            _bd, _ct, _il = _ch[b"IHDR"][8], _ch[b"IHDR"][9], _ch[b"IHDR"][12]
+            _raw = zlib.decompress(_ch[b"IDAT"])
+            _blok = (_w, _h, _bd, _ct, _il) == (512, 512, 1, 0, 0) and len(_raw) == 512 * (1 + 64) and not any(_raw) and b"IEND" in _ch
+            _blwhy = f"{_w}x{_h}, depth {_bd}, color type {_ct}, interlace {_il}, {len(_raw)} raw bytes, nonzero {sum(1 for x in _raw if x)}"
+        except Exception as e:   # a broken PNG is a failure of this check, said
+            _blwhy = f"not decoded: {e}"
+    _lib = (ROOT / "src" / "map" / "vendor" / "add-protocol-worker.js").read_text(encoding="utf-8")
+    check(_blok and "const MIN_VALID_M = -12e3;" in _lib and "return defaultIsValid(value) ? value : NaN;" in _lib
+          and ": (r, g, b) => r * 256 + g + b / 256 - 32768;" in _lib and "return {data:DEM_BLANK.slice()}}" in blk,
+          f"LY10b: DEM_BLANK must be a 512x512 all-black PNG (Terrarium -32768 m, below the library's -12000 m floor: no data) "
+          f"answering absent contour DEM tiles: {_blwhy}")
     check(_st.count("...demSrc()") == 1 and _st.count("...demLayer(C)") == 1
           and _st.index("id:'landuse'") < _st.index("...demLayer(C)") < _st.index("{id:'water',"),
           "LY4: style() adds the dem source and the hillshade (over the land fills, under water) only through demSrc / demLayer")
@@ -17484,7 +17526,7 @@ def check_ly4():
           and "try{await openPacks(c,pct,SAVE_STALL,kp)}" in _save.group(0) and "n=>pct(packs+n),undefined,SAVE_STALL)" in _save.group(0)
           and "onp,LYR+p.file,SAVE_STALL);" in mp_src and "const SAVE_STALL=30e3;" in mp_src
           and "},undefined,stall,k);" in mp_src and "async function openPacks(c,onp,stall,keep){" in mp_src,
-          "LY4: Save adds the county's Topo pack only through demNeed (null without the flag); the start-up sweep never touches "
+          "LY4: Save adds the county's Topo pack only through demNeed (null when Topo is off); the start-up sweep never touches "
           "layers/ keys; Remove drops the county's packs; LY4c: from the first progress line every end (an unexpected error "
           "too, said) runs demLate in a finally, and one Save runs at a time (a bug fix: a second tap raced the first)")
     if not node or not (_sweep and _save and _ds):
@@ -17507,7 +17549,7 @@ const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.ge
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});let retile=()=>{};
-const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylestest','demcr','topobadge','laybtn'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
+const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','demcr','topobadge','laybtn'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
 const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
 EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
@@ -17538,29 +17580,32 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
                + "const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{},filesOf=()=>[],NEEDUP=new Set(),withNeed=t=>t;\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
                "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
-    cases = {"off": "const location={search:''};LS.set('wiTopoGone','123');",
+    # off: turned off earlier (wiStylesOff kept, no query); off0: ?styles=0 now (an old flag user's wiStyles too); on: the
+    # default for everyone (an old flag user's wiStyles dropped); on1: ?styles=1 turns it back on after an earlier ?styles=0.
+    cases = {"off": "const location={search:''};LS.set('wiStylesOff','1');LS.set('wiTopoGone','123');",
              "off0": "const location={search:'?styles=0'};LS.set('wiStyles','1');LS.set('wiTopoGone','123');",
-             "on": "const location={search:'?styles=1'};"}
+             "on": "const location={search:''};LS.set('wiStyles','1');",
+             "on1": "const location={search:'?styles=1'};LS.set('wiStylesOff','1');"}
     off_js = r"""
 (async()=>{STORE.set('b1',{file:'b1'});STORE.set('zz.pmtiles',{file:'zz.pmtiles'});STORE.set('manifest.json',{});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));STORE.set('layers/index.json',rec('index.json',''));
 const off0=location.search==='?styles=0';
 await startSweep();t('real start-up sweep: map files as before, Topo files left alone',STORE.has('b1')&&!STORE.has('zz.pmtiles')&&STORE.has('layers/'+P53.file)&&STORE.has('layers/index.json'));
 IXR=()=>resp(200,IX());await demSetup(new Set(['053']));say('');demShow();pickS('topo');
-t('flag off: STYLES',STYLES===false&&!LS.has('wiStyles'));
+t('flag off: STYLES',STYLES===false&&!LS.has('wiStyles')&&LS.get('wiStylesOff')==='1');
 t('flag off: no request at all',FETCH.length===0&&PMT.length===0);
 t('flag off: no Topo',DEM===null&&!topoOn()&&JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
 t('flag off: Save unchanged',demNeed({fips:'053'})===null&&demNeed({fips:'081'})===null&&demHave({fips:'053'})===0);
-t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylestest.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
+t('flag off: nothing shown, no restyle, choice not stored',EL.stylepick.hidden&&EL.demcr.hidden&&EL.stylenote.hidden&&EL.stylecov.hidden&&EL.topobadge.hidden&&SETS===0&&LS.get('wiMapStyle')==='topo');
 t(off0?'?styles=0: the 404 timer cleared':'flag off: the 404 timer untouched',off0?!LS.has('wiTopoGone'):LS.get('wiTopoGone')==='123');
 t('flag off: no idle hook',!('idle' in ONS)&&!('movestart' in ONS));
 t('AN-topo: flag off: no style pick counted',!EVS.some(x=>x.startsWith('map-style')));
 if(!off0)t('flag off: saved Topo files left alone, nothing said',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+OLD81)&&STORE.has('layers/index.json')&&SAY.every(x=>x==='')&&MSTAT.textContent==='');
 else t('?styles=0: every saved Topo file removed, said after the status line start writes',![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')
-  &&MSTAT.textContent==='Topo is off: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
+  &&MSTAT.textContent==='Topo is off for this browser: removed its saved files for 2 counties from this device.'&&SAY[0]==='');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     on_js = r"""
 (async()=>{
-t('flag on, kept for this browser',STYLES===true&&LS.get('wiStyles')==='1'&&LYR==='https://wishootinghours.com/map/layers/');
+t('LY7: on by default, no flag needed (old wiStyles / wiStylesOff dropped)',STYLES===true&&!LS.has('wiStyles')&&!LS.has('wiStylesOff')&&LYR==='https://wishootinghours.com/map/layers/');
 STORE.set('b1',{file:'b1'});putP(P53.file,H('b'));putP(OLD81,'e'.repeat(64));putP(ORPH,'f'.repeat(64));
 await startSweep();t('flag on: the real start-up sweep leaves Topo files alone',STORE.has('layers/'+P53.file)&&STORE.has('layers/'+ORPH));
 // A good index: this set's 053 pack and an older set's 081 pack open (081 offers an update), the unsaved county's pack goes.
@@ -17571,7 +17616,7 @@ t('packs: current, older set kept and drawn, orphan swept',DEMP.get('053').file=
   &&STORE.has('layers/'+OLD81)&&STORE.has('b1')&&STORE.has('layers/index.json'));
 t('save: nothing for 053, an update for 081',demNeed({fips:'053'})===null&&demNeed({fips:'081'}).file===P81.file&&demHave({fips:'053'})===4);
 demShow();t('AN-topo: the restored choice is not counted',!EVS.some(x=>x.startsWith('map-style')));t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
-t('LY4b: test line shown with the flag',!EL.stylestest.hidden);
+t('LY7: the Wisconsin-only coverage line shows with the choice',!EL.stylecov.hidden&&EL.stylecov.hidden===EL.stylepick.hidden);
 t('LY10: a Topo tag on the Layers button and its name says Map style',!EL.topobadge.hidden&&EL.laybtn._a['aria-label']==='Map style (Map or Topo), layers and legend');
 t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
 const S=demSrc().dem;
@@ -17609,15 +17654,14 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   // M4: the contour worker's own reads are shared too (two workers asking for one neighbour: one download).
   RDATA=async()=>{RN++;await tick();return {data:new Uint8Array([6]).buffer}};
   const [c6,c7]=await Promise.all([demFetch({url:'wi://dem/7/32/52?c=1'}),demFetch({url:'wi://dem/7/32/52?c=1'})]);t('LY10: contour reads of one tile share one download',RN===9&&c6.data[0]===6&&c7.data[0]===6);
-  // H2: a neighbour the archive doesn't have (outside the statewide rectangle) gets the nearest tile that exists, so the
-  // edge contour tile still draws; with none around it stays absent; a failed read (server) is never replaced.
-  RDATA=async(z,x,y)=>{RN++;return x===40&&y===60?undefined:x===39&&y===60?{data:new Uint8Array([3,9]).buffer}:undefined};
-  const c8=await demFetch({url:'wi://dem/7/40/60?c=1'}).catch(e=>e);t('LY10: an absent neighbour: the nearest tile instead',!!c8&&!!c8.data&&c8.data.length===2&&c8.data[1]===9);
-  RDATA=async()=>{RN++;return undefined};const e9=await demFetch({url:'wi://dem/7/40/70?c=1'}).catch(e=>e);t('LY10: nothing around it: still absent',e9&&e9.k==='absent');
-  // A neighbour read that fails (not absent) is logged once, never silently skipped.
-  RDATA=async(z,x,y)=>{RN++;if(x===40&&y===90)return undefined;throw new Error('500')};const NW=()=>WARN.filter(w=>w.includes('neighbour DEM read failed')).length,w0=NW();
-  await demFetch({url:'wi://dem/7/40/90?c=1'}).catch(e=>e);await demFetch({url:'wi://dem/7/40/90?c=1'}).catch(e=>e);
-  t('LY10: a failed neighbour read is logged once',w0===0&&NW()===1);
+  // H2 / LY10b: a tile the archive doesn't have (outside the statewide rectangle) is answered with DEM_BLANK (no data to
+  // the contour library: no line drawn into it), its own copy, after one read and no neighbour reads; the same when the
+  // shared hillshade read found it absent; a failed read (server) is never replaced.
+  const isBlank=d=>!!d&&!!d.data&&d.data.length===DEM_BLANK.length&&DEM_BLANK.length===111&&d.data.every((v,i)=>v===DEM_BLANK[i])&&d.data.buffer!==DEM_BLANK.buffer;
+  RDATA=async(z,x,y)=>{RN++;return x===39&&y===60?{data:new Uint8Array([3,9]).buffer}:undefined};const n8=RN;
+  const c8=await demFetch({url:'wi://dem/7/40/60?c=1'}).catch(e=>e);t('LY10b: an absent tile: the blank tile (a copy), not a neighbour',isBlank(c8)&&RN===n8+1);
+  const [h9,c9]=await Promise.all([demFetch({url:'wi://dem/7/40/70?g=0'}).catch(e=>e),demFetch({url:'wi://dem/7/40/70?c=1'}).catch(e=>e)]);
+  t('LY10b: absent in the shared hillshade read: blank too, one read',h9&&h9.k==='absent'&&isBlank(c9)&&RN===n8+2);
   RDATA=async()=>{RN++;throw new Error('500')};const n0=RN,e10=await demFetch({url:'wi://dem/7/40/80?c=1'}).catch(e=>e);t('LY10: a failed read is not replaced',e10&&e10.k==='server'&&RN===n0+1);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
@@ -17751,7 +17795,7 @@ const nk=()=>[...STORE.keys()].filter(k=>/^layers\/.*pack-/.test(k)).length,k0=n
 for(const [n,o,top] of [['stub',{stub:true}],['test area',{area:'test'}],['credit',{credit:'x'}],['encoding',{encoding:'mapbox'}],['tile 256',{tile:256}],
   ['file outside set',{file:'dem-111111111111/dem-'+'a'.repeat(12)+'.pmtiles'}],['name hash',{file:SET+'/dem-'+'b'.repeat(12)+'.pmtiles'}],['zooms',{min:9,max:5}],
   ['no dem',{},{dem:null}],['v2',{},{v:2}]])
-  t('index '+n+': Map only, nothing removed',(await run(()=>resp(200,IX(o,top||{}))))===null&&EL.stylepick.hidden&&!topoOn()&&EL.demcr.hidden&&JSON.stringify(demSrc())==='{}'&&nk()===k0);
+  t('index '+n+': Map only, nothing removed',(await run(()=>resp(200,IX(o,top||{}))))===null&&EL.stylepick.hidden&&EL.stylecov.hidden&&EL.topobadge.hidden&&!topoOn()&&EL.demcr.hidden&&JSON.stringify(demSrc())==='{}'&&nk()===k0);
 const s0=SETS,EV0=EVS.length;pickS('topo');t('no DEM: a pick does nothing',SETS===s0&&EVS.length===EV0);
 t('bad pack names dropped',Object.keys((await run(()=>resp(200,IX({packs:{'053':P53,'081':{...P81,file:SET+'/pack-053-'+SHA.slice(0,12)+'.pmtiles'},'1x2':P53}})))).packs).join()==='053');
 await run(()=>resp(200,IX()));t('good again: packs open',DEMP.has('081')&&DEMP.has('053')&&DEMFRESH);
@@ -17849,11 +17893,25 @@ const OLD81B='dem-222222222222/pack-081-'+'d'.repeat(12)+'.pmtiles';putP(OLD81B,
 await run(()=>resp(200,IX({},{revoked:[OLD,'dem-222222222222']})));say('');demShow();
 t('LY4b review: two revoked sets of one county count as 1 county',!STORE.has('layers/'+OLD81)&&!STORE.has('layers/'+OLD81B)&&MSTAT.textContent.includes('for 1 county from'));
 t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revoked:['../x',7,null]})))));
+// LYS1: a restyle that throws takes the pick back (choice, buttons, stored choice), says why (Topo: like demFail), logs,
+// counts nothing; the next pick that works counts and stores as before.
+{say('');demNote('');TOPO='map';LS.set('wiMapStyle','map');drawStyles();const ss=map.setStyle,E3=EVS.length,S3=SETS;WARN.length=0;
+  t('LYS1: set up (Topo can draw, Map showing)',demAvail()&&!topoOn()&&!EL.stylepick.hidden);
+  map.setStyle=()=>{throw new Error('boom')};pickS('topo');
+  t('LYS1: Topo pick whose restyle throws: back to Map, said like demFail, logged, nothing counted or stored',TOPO==='map'&&!topoOn()&&EVS.length===E3&&LS.get('wiMapStyle')==='map'
+    &&BTN.map._a['aria-pressed']==='true'&&BTN.topo._a['aria-pressed']==='false'&&EL.demcr.hidden
+    &&DEMNOTE==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&MSTAT.textContent===DEMNOTE&&WARN.some(w=>w.startsWith('Map style not changed: boom')));
+  map.setStyle=ss;pickS('topo');
+  t('LYS1: the next pick works: Topo, counted and stored once, the note gone',topoOn()&&SETS===S3+1&&JSON.stringify(EVS.slice(E3))==='["map-style-topo"]'&&LS.get('wiMapStyle')==='topo'&&!DEMNOTE&&MSTAT.textContent==='');
+  map.setStyle=()=>{throw new Error('boom2')};pickS('map');
+  t('LYS1: Map pick whose restyle throws: Topo stays, said, nothing counted or stored',topoOn()&&EVS.length===E3+1&&LS.get('wiMapStyle')==='topo'&&BTN.topo._a['aria-pressed']==='true'
+    &&DEMNOTE==='The map style couldn’t change right now; try again.'&&MSTAT.textContent===DEMNOTE);
+  map.setStyle=ss;demNote('');}
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
-    scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js))]
-    for name, (rc, so, se) in zip(("flag off", "?styles=0", "flag on"), node_many(node, scripts)):
+    scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js), ("on1", on_js))]
+    for name, (rc, so, se) in zip(("turned off earlier", "?styles=0", "on by default", "?styles=1 after ?styles=0"), node_many(node, scripts)):
         check(rc == 0 and so == "[]", f"LY4 ({name}): Topo / Save tests failed: {so[:700]} {se[:300]}")
-    # LY10 mutants of the contour DEM path: each must fail the flag-on run on its LY10 test.
+    # LY10 / LYS1 mutants of the contour DEM path and the pick: each must fail the default (on) run on a test of its tag.
     _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)", ""),
            ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", "", "dem-server"),
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
@@ -17861,21 +17919,28 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("no cap on shared reads", "while(DEMC.size>DEMC_N)", "while(false)", ""),
            ("unavailable Topo said only in the sheet", "else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');", "else if(0){", ""),
            ("unavailable Topo replaces start's line", "if(b&&DEMSAID&&DEMSAID===DEMNOTE){", "if(0){", ""),
-           ("a failed neighbour read swallowed", "if((!e||e.k!=='absent')&&!demCont.said){", "if(0){", ""),
            ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
            ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race(", ""),
            ("Save doesn't fetch the contour script", "const cw=await ctrWarm();drawNote();return cw}", "drawNote();return true}", ""),
            ("contour's own reads not shared (M4)", "await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig))", "await demTile(z,x,y,sig)", ""),
            ("an absent neighbour fails the tile (H2)", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){throw e}", ""),
-           ("a failed read replaced like an absent one", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){if(sig&&sig.aborted||!e)throw e}", "")]
+           ("a failed read replaced like an absent one", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){if(sig&&sig.aborted||!e)throw e}", ""),
+           ("LY10b: no copy of the blank tile", "return {data:DEM_BLANK.slice()}}", "return {data:DEM_BLANK}}", ""),
+           ("LY10b: a neighbour instead of the blank tile", "return {data:DEM_BLANK.slice()}}", "return {data:new Uint8Array(await demTile(z,x-1,y,sig)).slice()}}", ""),
+           ("LYS1: counted before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  if(t==='topo')countEv('map-style-topo','Map style: Topo');try{if(map)map.setStyle(style())}catch(x){", ""),
+           ("LYS1: stored before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  try{localStorage.setItem('wiMapStyle',t)}catch(e){}try{if(map)map.setStyle(style())}catch(x){", ""),
+           ("LYS1: the pick not taken back", "TOPO=was;", "", ""),
+           ("LYS1: not said", "demNote(t==='topo'?`Topo couldn’t load:", "(t==='topo'?`Topo couldn’t load:", ""),
+           ("LYS1: buttons not redrawn", "'fail');drawStyles();return}", "'fail');return}", "")]
     for _n, x, _y, _c in _cm:
         check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
     _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
     for (_n, _x, _y, _c), (rc, so, se) in zip(_cm, _mr):
         # A named LY10 test must fail; a crash counts only where it is the expected one (_c: the unrouted contour read
         # throwing dem-server from demFetch), so a mutant can't pass by breaking the run some other way.
-        ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and "LY10" in so)
-        check(ok, f"LY10: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
+        _tag = "LYS1" if _n.startswith("LYS1") else "LY10"
+        ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and _tag in so)
+        check(ok, f"{_tag}: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
 
 
 timed(check_ly4)
@@ -18159,7 +18224,7 @@ timed(check_sv1)
 
 
 def check_ly10():
-    """LY10: contour lines on Topo (flag ?styles=1 only). maplibre-contour 0.2.0's add-protocol-worker.js is vendored
+    """LY10: contour lines on Topo (on unless ?styles=0). maplibre-contour 0.2.0's add-protocol-worker.js is vendored
     (map-vendor.yml: npm integrity; VENDOR above pins its sha256) and runs in MapLibre's workers; its DEM reads come back
     through wiTile (wi://dem/z/x/y?c=1 -> demCont, tested in check_ly4). Feet, the interval table and the index line are
     measured through the library's own option parser and isoline code; the load (timeout, app, OffscreenCanvas), failed
@@ -18189,7 +18254,7 @@ def check_ly10():
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src
           and "async function demFetch(p,ac){if(/\\?c=1$/.test(p.url))return demCont(p,ac);" in mp_src,
-          "LY10: contours only with the flag and Topo showing (topoOn); the worker script is our own /map/vendor/ file and its "
+          "LY10: contours only with Topo showing (topoOn); the worker script is our own /map/vendor/ file and its "
           "DEM reads go through wiTile (wi://dem ?c=1); Save and start warm it for offline and the Save line says when it "
           "isn't cached; the load times out after 15 s and a worker DEM read after 20 s; nothing is counted or sent elsewhere")
     check(bool(_co), "LY10: COLORS not found, so the contour contrast can't be checked")
@@ -18209,7 +18274,7 @@ def check_ly10():
     lib = (ROOT / "src" / "map" / "vendor" / "add-protocol-worker.js").read_text(encoding="utf-8")
     pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<30;i++)await new Promise(f=>setImmediate(f))};
 const wait=ms=>new Promise(f=>setTimeout(f,ms));
-globalThis.location={href:'https://wishootinghours.com/map/?styles=1',protocol:'https:'};globalThis.OffscreenCanvas=class{getContext(){return null}};
+globalThis.location={href:'https://wishootinghours.com/map/',protocol:'https:'};globalThis.OffscreenCanvas=class{getContext(){return null}};
 let OFF=false;const demOff=()=>OFF;let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,IMPHANG=null,FETCHED=[],FOK=true,CACHED=true,REVOKED=[],TILES=[],ERRS=[];
 const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
 let DEMNOTE='',DEMNK='';const demNote=(t,k)=>{DEMNOTE=t;DEMNK=t?k||'view':''};
@@ -18224,7 +18289,7 @@ const D={registerMessageHandler(k,f){H[k]=f},broadcast:async(k,v)=>{BC.push([k,v
 const maplibregl={getGlobalDispatcher:()=>D,importScriptInWorkers:async u=>{IMP.push(u);if(IMPHANG)return IMPHANG;if(IMPFAIL)throw IMPFAIL}};
 """
     tests = r"""
-const LIB=(new Function('self',LIBSRC+'\nreturn {decodeOptions,getOptionsForZoom,HeightTile,generateIsolines};'))({worker:{actor:{registerMessageHandler(){},sendAsync(){}}},addProtocol(){}});
+const LIB=(new Function('self',LIBSRC+'\nreturn {decodeOptions,getOptionsForZoom,HeightTile,generateIsolines,decodeParsedImage};'))({worker:{actor:{registerMessageHandler(){},sendAsync(){}}},addProtocol(){}});
 (async()=>{
 t('Map: no contour source or layers, nothing loaded',JSON.stringify(ctrSrc())==='{}'&&IMP.length===0&&ctrLayers({}).length===0&&ctrLabel({}).length===0);
 TOP=true;IMPFAIL=new Error('offline');
@@ -18248,7 +18313,16 @@ t('meters to feet',Math.abs(O.multiplier-1/0.3048)<1e-4&&O.contourLayer==='conto
 const lvl=lv(12)==='x'?[1]:LIB.getOptionsForZoom(O,12).levels,T=new LIB.HeightTile(64,64,(x,y)=>200+y).scaleElevation(O.multiplier).materialize(1);
 const iso=Object.keys(LIB.generateIsolines(lvl[0],T,4096,1)).map(Number),idx=iso.filter(e=>Math.max(...lvl.map((l,i)=>e%l===0?i:0))===1);
 t('isolines in feet: '+iso.join(','),iso.length>=9&&iso.every(e=>e%20===0&&e>=656&&e<=863)&&idx.join()==='700,800');
-// A missing neighbour is NaN in the library's own combine (H2 answers absent neighbours with a real tile instead).
+// LY10b, measured through the library's own decode, combine and isolines (the steps of its fetchContourTile): a blank
+// neighbour (black pixels, as DEM_BLANK decodes: Terrarium -32768 m) is no data, so the contour tile beside it draws exactly
+// what it draws with no neighbour at all; the old substitute (a real tile with other heights there) adds lines at the seam.
+{const BL=LIB.HeightTile.fromRawDem(LIB.decodeParsedImage(64,64,'terrarium',Uint8ClampedArray.from({length:64*64*4},(_,i)=>i%4===3?255:0)));
+  const CT=new LIB.HeightTile(64,64,(x,y)=>200+x+y/2),U=undefined;
+  const iso=e=>{let v=LIB.HeightTile.combineNeighbors([U,U,U,U,CT,e,U,U,U]);while(v.width<100)v=v.subsamplePixelCenters(2).materialize(2);
+    v=v.averagePixelCentersToGrid().scaleElevation(O.multiplier).materialize(1);return LIB.generateIsolines(20,v,4096,1)};
+  const nb=iso(U),bl=iso(BL),sb=iso(CT),seg=o=>Object.values(o).reduce((a,g)=>a+g.reduce((b,l)=>b+l.length,0),0);
+  t('LY10b: a blank neighbour is no data: the same lines as no neighbour ('+seg(bl)+' vs '+seg(nb)+'), a real substitute adds lines ('+seg(sb)+')',
+    Number.isNaN(BL.get(5,5))&&Object.keys(nb).length>=9&&JSON.stringify(bl)===JSON.stringify(nb)&&seg(sb)>seg(nb))}
 const C={ctr:'#c',ctrText:'#t',halo:'#h'},L=ctrLayers(C),LB=ctrLabel(C),w=(l,i)=>l.paint['line-width'][i];
 t('minor and index lines, the index bolder',L.length===2&&L.every(l=>l.type==='line'&&l.source==='contours'&&l['source-layer']==='contours'&&l.paint['line-color']==='#c')
   &&JSON.stringify(L[0].filter)==='["!=",["get","level"],1]'&&JSON.stringify(L[1].filter)==='["==",["get","level"],1]'&&w(L[1],4)>w(L[0],4)&&w(L[1],6)>w(L[0],6)
