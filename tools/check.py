@@ -11597,7 +11597,7 @@ timed(check_na4)
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
 import types  # noqa: E402
 
-S3CH_FLOOR = 45   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_FLOOR = 46   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
     ("the per-object size + MD5 comparison", "elif (size, etag) != local[f]:", "elif False:", "overwritten"),
@@ -11609,8 +11609,10 @@ S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go r
      "built-malformed"),
     ("the stage failing on a marker it couldn't take back", "if delete_keys(bucket, [key], run, tmp):\n            raise Fail(",
      "if False:\n            raise Fail(", "marker-stuck"),
-    ("the marker taken back on an unexpected error", "    except Exception:   # anything unexpected between the marker",
-     "    except ZeroDivisionError:   # anything unexpected between the marker", "renew-crashes"),
+    ("the marker taken back on an unexpected error", "    except BaseException as e:   # anything unexpected between the marker",
+     "    except ZeroDivisionError as e:   # anything unexpected between the marker", "renew-crashes"),
+    ("the stage failing when a crashed adoption's marker stays", "if left and isinstance(e, Exception):", "if False:",
+     "renew-crashes-stuck"),
     ("an undated live object", 'if age is None:\n            return None, "a live object is undated"',
      "if age is None:\n            continue", "undated"),
     ("a future-dated live object", "if age < -ADOPT_SKEW:", "if False:", "future-dated"),
@@ -11895,8 +11897,23 @@ def _s3ch_cases(npub, ms):
                 crashed = True
             res["renew-crashes"] = crashed and not [k for k in s3.o if "_adopt-" in k] and not s3.under("names/200-1/") \
                 and s3.control()["built"] == B1
-            # The renewal reports a failure but landed: the marker is taken back, the run uploads in full (control is
-            # live on the same run, with this run's built), and its flip then switches to this run.
+            # ... and when the take-back fails as well, the stage fails with the marker-stuck words (not the crash).
+            s3 = base()
+
+            def crash2(s, a, arg):
+                if a[1] == "put-object" and arg("--key") == "control.json":
+                    raise RuntimeError("fake: the aws CLI could not be started")
+                return "SlowDown" if a[1] == "delete-objects" else None
+            s3.hook = crash2
+            try:
+                e = stage(s3, "200-1", A)[1]
+            except RuntimeError as ex:
+                e = ex
+            res["renew-crashes-stuck"] = isinstance(e, npub.Fail) and not isinstance(e, npub.Refused) \
+                and "couldn't be taken back" in str(e) and not s3.under("names/200-1/")
+            # The renewal reports a failure (a non-zero exit) but landed: the marker is taken back, the run uploads in
+            # full (control is live on the same run, with this run's built), and its flip then switches to this run.
+            # (Behaviour only: the rules it leans on have their mutants under renew-throttled / marker-stuck.)
             s3 = base()
 
             def landed(s, a, arg):
@@ -12148,9 +12165,10 @@ def check_s3ch():
     import inspect
     old_key, new_key = "(-row[3], row[0])", "(-row[3], row[0], row[1], row[2])"
     ns_src, ns = inspect.getsource(map_data.name_shards), dict(vars(map_data))
+    check(ns_src.count(new_key) == 1, "S3CH: the name_shards sort-key mutant didn't apply (code drift: update new_key)")
     exec(ns_src.replace(new_key, old_key), ns)
-    mut = _s3ch_tied(ns["name_shards"]) if ns_src.count(new_key) == 1 else None
-    check(tied == (1, 4, 1) and mut is not None and mut[:2] == (1, 4) and mut[2] > 1,
+    mut = _s3ch_tied(ns["name_shards"])
+    check(tied == (1, 4, 1) and (ns_src.count(new_key) != 1 or (mut[:2] == (1, 4) and mut[2] > 1)),
           f"S3CH: name_shards sorts labels in a total order (tied label points in all 24 input orders give one shard "
           f"hash; tiles, labels, distinct hashes: {tied}; with the old sort key: {mut})")
     # SecOps S125: the plan carries the removal-list version only in list_version_key()'s shape, from the build's own

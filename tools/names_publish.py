@@ -436,8 +436,14 @@ def adopt(bucket, live, p, ctl, etag, run, tmp):
         r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)
     except Fail:
         raise
-    except Exception:   # anything unexpected between the marker and the renewal: the marker never stays (best effort)
-        delete_keys(bucket, [key], run, tmp)
+    except BaseException as e:   # anything unexpected between the marker and the renewal (a cancel included)
+        try:
+            left = delete_keys(bucket, [key], run, tmp)
+        except BaseException:   # the take-back itself broke (e.g. the temp folder): the marker may be there
+            left = 1
+        if left and isinstance(e, Exception):
+            raise Fail(f"the adoption stopped ({type(e).__name__}) and this run's adoption marker couldn't be taken "
+                       "back (some left): not staged; re-run the latest run") from None
         raise
     if r.returncode == 0:
         return True
