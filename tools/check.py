@@ -16619,14 +16619,14 @@ def check_lm1():
     # QA 2026-12-07: at full height the upper buttons and zoom would sit under the credits; on short phone screens (667x375)
     # the lower row met Night, zoom went under the sheet and the peek cut the waterfowl line; the desktop card's × had a row.
     _m767 = re.search(r"@media \(max-width:767px\)\{([^\n]*)\}\n", css)
-    _msh = re.search(r"@media \(max-width:767px\) and \(max-height:560px\)\{([^\n]*)\}\n", css)
-    check(bool(_m767) and ".spot-full .col.up,.spot-full .maplibregl-ctrl-top-right{display:none}" in _m767.group(1)
-          and bool(_msh) and "#spot:not(.full){max-height:60vh;max-height:60dvh}" in _msh.group(1)
+    _msh = re.search(r"@media \(max-width:767px\) and \(max-height:560px\)\{(.*?)\n(?=\S)", css, re.S)
+    check(bool(_m767) and ".spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right{display:none}" in _m767.group(1)
+          and bool(_msh) and "#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}" in _msh.group(1)
           and ".spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}" in _msh.group(1)
           and "#spot .shead{align-items:flex-start;gap:6px;padding:10px 0;border-bottom:1px solid var(--line)}" in css
           and not re.search(r"#spot \.shead\{[^}]*position:absolute", css) and 'class="shead"><div class="sph" id="sph"></div>' in body,
-          "LM1 (QA): a full sheet hides the upper buttons and zoom (no icon under the credits); short phone screens with the sheet "
-          "open get a 60dvh peek and hide the upper buttons, zoom and chips; the × sits in the sheet's title row (#sph) on phones and the desktop card, never over the panel (UX-TP2)")
+          "LM1 (QA): a full sheet (and a peek grown past them, .spot-tall, IN3-1) hides the upper buttons and zoom (no icon under the credits); short phone screens with the sheet "
+          "open get a 60dvh (or taller, --peekh) peek and hide the upper buttons, zoom and chips; the × sits in the sheet's title row (#sph) on phones and the desktop card, never over the panel (UX-TP2)")
     fab, rnd = rule(".fab"), rule(".fab.round")
     check(px(fab, "min-width") >= 44 and px(fab, "min-height") >= 44 and px(rnd, "width") >= 44 and px(rnd, "height") >= 44
           and px(rule(".zoomhint"), "min-height") >= 44 and "box-shadow:none" in rule(".night .fab,.night .toprow select")
@@ -16682,6 +16682,8 @@ const vars={},docH={},J=[],E=[],HL=[],GEO=[];let MO=null,MOQ=false,WIDE_ON=false
 const document={activeElement:null,documentElement:{style:{setProperty:(k,v)=>{vars[k]=v}},classList:cls()},addEventListener:(k,f)=>{docH[k]=f},
   createElement:()=>({setAttribute(){}})};
 const window={};const addEventListener=()=>{};const matchMedia=()=>({get matches(){return WIDE_ON},addEventListener:()=>{}});
+// peekFit() (IN3-1): no "Use this spot" in these panels, so the peek stays at its CSS 45dvh (--peekh 0).
+const innerHeight=844,getComputedStyle=()=>({paddingBottom:'10px'});document.querySelector=()=>({offsetHeight:0});
 // Like the real one: callbacks batched and run after the current task's writes (a microtask), not inside them.
 class MutationObserver{constructor(f){MO=f}observe(){}}
 const EL={};const mk=(id,o={})=>EL[id]=Object.assign({id,hidden:false,_h:{},_a:{},textContent:'',classList:cls(),h:0,w:0,offsetHeight:0,
@@ -16692,7 +16694,7 @@ for(const id of ['spot','spotmore','spotx','maphelp','mbot','backdrop','laybtn',
 EL.spot.hidden=true;EL.spot.h=380;EL.spot.w=388;EL.cbar=mk('cbar',{offsetHeight:34});EL.laysheet=mk('laysheet',{hidden:true});EL.menusheet=mk('menusheet',{hidden:true});EL.backdrop.hidden=true;
 for(const d of ['laysheet','menusheet']){const h=mk(d+'h2'),x=mk(d+'x'),y=mk(d+'y');EL[d].kids=[h,x,y];EL[d].querySelector=()=>h;EL[d].querySelectorAll=()=>[x,y]}
 EL.spot.kids=[EL.spotmore,EL.spotx];mk('toprow',{b:56});
-const panel=mk('panel',{childNodes:[],scrollTop:0});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
+const panel=mk('panel',{childNodes:[],scrollTop:0,querySelector:()=>null});Object.defineProperty(panel,'innerHTML',{set(v){this.childNodes=v?[v]:[];if(MO&&!MOQ){MOQ=true;queueMicrotask(()=>{MOQ=false;MO()})}},get(){return this.childNodes.join('')}});
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
 // The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
 // padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
@@ -16952,7 +16954,7 @@ def check_in3():
 const at=s=>{FAKE=REAL.parse(s)};const wiApp=true;let kind='big';const Y26=""" + ("true" if y26 else "false") + """;
 const D=""" + dm.group(1) + ",EST=new Set(" + dm.group(2) + ");\n" + shared_js + "\n" + lines("const esc=") + "\n" + lines("const KINDS=")
             + "\n" + lines("const NO_HOURS=") + "\n" + r"""
-let WR=0,RW=0;const EL={};
+let WR=0,RW=0,FS=0;const EL={};function fitSheet(){FS++}
 const mkEl=(id,o={})=>{let tx=o.text||'',ih='';const cl=new Set(o.cls||[]);const e={id,hidden:!!o.hidden,_a:{class:o.klass||''},
   getAttribute(k){return this._a[k]},setAttribute(k,v){WR++;this._a[k]=String(v)},classList:{contains:k=>cl.has(k),toggle:(k,f)=>{if(cl.has(k)!==!!f)WR++;f?cl.add(k):cl.delete(k)}}};
   Object.defineProperty(e,'textContent',{get:()=>tx,set:v=>{WR++;tx=String(v)}});Object.defineProperty(e,'innerHTML',{get:()=>ih,set:v=>{WR++;RW++;ih=String(v)}});return EL[id]=e};
@@ -17037,6 +17039,8 @@ t('tick: a row closing only touches its status',RW===0&&EL.hli0.classList.contai
 render('2026-12-08T16:45:00-06:00');delete EL.hrows;delete EL.hday;delete EL.hend;let thrown=false;try{tick('2026-12-08T16:47:00-06:00')}catch(e){thrown=true}
 t('tick: missing nodes, no throw',!thrown&&EL.hchip.textContent==='Closed now');
 }
+// IN3-1: a tick refits the peek (a longer chip or status can push "Use this spot" down).
+render(`${YMAX}-06-01T12:00:00-05:00`);{const f0=FS;tick(`${YMAX}-06-01T12:01:00-05:00`);t('tick: refits the peek',FS===f0+1)}
 render(`${YMAX}-06-01T12:00:00-05:00`);delete EL.hlive;WR=0;tick(`${YMAX}-06-01T19:00:00-05:00`);
 t('tick: no hours block, nothing written',WR===0);
 // chiOff fails soft: Intl throwing, or no offset part, reads 0 and warns.
@@ -17090,6 +17094,7 @@ console.log(JSON.stringify({fail:r,n}));""")
         "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first"]),
         "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
         "tick never re-rolls": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(0){", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today"]),
+        "tick never refits the peek": ("\n  fitSheet()}", "\n  0}", ["tick: refits the peek"]),
         "tick rewrites rows every minute": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(1){", ["tick: nothing written in the same minute", "tick: the roll rewrites heading and rows once", "tick: a countdown minute leaves the spoken state alone", "tick: a row closing only touches its status"]),
     }
     if not y26:
@@ -17121,9 +17126,192 @@ console.log(JSON.stringify({fail:r,n}));""")
     for (k, (_, _, want)), (rc, so, se) in zip(allm, res[3:]):
         o = _out(so)
         check(rc == 0 and o["fail"] == want, f"IN3 mutant '{k}' should turn exactly {want} red: {o['fail']} {se[:200]}")
-    check(len(res) == 3 + len(allm) == (3 + 11 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
+    check(len(res) == 3 + len(allm) == (3 + 12 + 5 + 2 if y26 else 3 + 5 + 2), f"IN3: {len(res)} runs")
 
 timed(check_in3)
+
+
+# IN3-1 (QA 2026-12-08: the IN3 live line pushed the second hours row's times and "Use this spot" under the peek at 390x844
+# and 667x375). The phone peek is max(45dvh (60dvh on short landscape screens), --peekh): peekFit() sets --peekh to the
+# sheet's top to the bottom of "Use this spot" (plus the sheet's bottom padding and the panel's scroll), capped so the
+# lower button row still fits under the top row; .spot-tall hides the upper buttons, zoom and help chip when the lower row
+# would reach them. Node runs peekFit() as written on fake geometry, with a mutant of each rule. Then, with Chrome (on
+# GitHub runners it must be there; locally a missing Chrome prints its own skip line), the built map page is measured at
+# 390x844, 375x667, 320x568 and 667x375 for each live state (legal, waterfowl closed while deer is legal, closed / tomorrow,
+# not yet, last light, a My location spot, an estimated year, a zone-line warning): both rows' times and "Use this spot"
+# end inside the peek's clear part (with a warning only the times must), the lower row sits between the top row and the
+# sheet, and no visible upper button or zoom reaches it. Fonts are pinned to Arial / Arial Narrow metrics (Liberation on
+# Linux) so Windows and Linux measure alike; the device's own fonts are covered by peekFit measuring at run time. Two CSS
+# mutants (no peek growth; .spot-tall not hiding the upper buttons) must turn their cases red.
+def _chrome_path():
+    c = os.environ.get("CHROME")
+    if c:
+        return c
+    for x in ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"):
+        if shutil.which(x):
+            return shutil.which(x)
+    for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe", r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+              "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"):
+        if Path(p).exists():
+            return p
+    return None
+
+
+PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('http'),os=require('os'),{spawn}=require('child_process');
+const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
+// [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year]
+const CASES=[['legal','10:00',1,'big'],['bird-after-close','16:30',1,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-2027','16:30',1,'bird',-90.02,'cross-hair',2027]];
+const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
+window.Date=F;window.__at=(y,h,m)=>{off=D.UTC(y,11,8,h+6,m,0)-D.now()}})();</script>`;
+const FONTS=`<style>:root{--sans:Arial,"Liberation Sans",sans-serif;--cond:"Arial Narrow","Liberation Sans Narrow",Arial,sans-serif}</style>`;
+const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'peek-'));
+const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
+const page=css=>fs.readFileSync(path.join(DIST,'map','index.html'),'utf8').replace('<head>','<head>'+FAKE).replace('</head>',FONTS+(css?`<style>${css}</style>`:'')+'</head>');
+const srv=http.createServer((q,s)=>{const u=new URL(q.url,'http://x');
+  if(u.pathname==='/map/peek.html'){s.writeHead(200,{'content-type':'text/html'});return s.end(page(u.searchParams.get('css')||''))}
+  const f=path.resolve(DIST,'.'+decodeURIComponent(u.pathname));
+  if(!f.startsWith(path.resolve(DIST))||!fs.existsSync(f)||fs.statSync(f).isDirectory()){s.writeHead(404);return s.end()}
+  s.writeHead(200,{'content-type':types[path.extname(f)]||'application/octet-stream'});fs.createReadStream(f).pipe(s)});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+(async()=>{let ch=null;const out=[];
+try{
+await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
+ch=spawn(CHROME,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0',`--user-data-dir=${tmp}`,
+  ...(process.platform==='linux'?['--no-sandbox']:[]),'about:blank'],{stdio:'ignore'});
+let dport=0;for(let i=0;i<200&&!dport;i++){await sleep(100);try{dport=+fs.readFileSync(path.join(tmp,'DevToolsActivePort'),'utf8').split('\n')[0]}catch(e){}}
+if(!dport)throw new Error('chrome did not start');
+const tg=(await (await fetch(`http://127.0.0.1:${dport}/json`)).json()).find(t=>t.type==='page');
+const ws=new WebSocket(tg.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});
+let id=0;const wait=new Map();ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id&&wait.has(m.id)){wait.get(m.id)(m);wait.delete(m.id)}};
+const cdp=(method,params={})=>new Promise(r=>{const i=++id;wait.set(i,r);ws.send(JSON.stringify({id:i,method,params}))});
+const ev=async x=>{const r=await cdp('Runtime.evaluate',{expression:x,awaitPromise:true,returnByValue:true});
+  if(!r.result||r.result.exceptionDetails)throw new Error('evaluate: '+JSON.stringify(r).slice(0,300));return r.result.result.value};
+await cdp('Page.enable');await cdp('Runtime.enable');await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+for(const run of RUNS){const [w,h]=run.vp;
+  await cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:1,mobile:true});
+  await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?css=${encodeURIComponent(run.css||'')}`});
+  let ready=false;for(let i=0;i<120&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'&&!!document.getElementById('spot')`)}catch(e){}}
+  if(!ready)throw new Error('page not ready at '+w+'x'+h);
+  for(const [lab,t,chk,k,lng=-90.02,why='cross-hair',y=2026] of CASES.filter(c=>!run.only||run.only.includes(c[0]))){
+    const [hh,mm]=t.split(':').map(Number);
+    const d=await ev(`(async()=>{__at(${y},${hh},${mm});setChecking(false);kind=${JSON.stringify(k)};if(${chk})setChecking(true);show(44.5115,${lng},${JSON.stringify(why)},12);
+      for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));
+      const $=id=>document.getElementById(id),sp=$('spot'),r=sp.getBoundingClientRect(),b=document.querySelector('#panel a.btn.go'),
+        vis=e=>!!e&&getComputedStyle(e).display!=='none'&&e.getClientRects().length>0,up=document.querySelector('.col.up'),zm=document.querySelector('.maplibregl-ctrl-top-right'),
+        lo=document.querySelector('.col.low').getBoundingClientRect(),tb=$('toprow').getBoundingClientRect().bottom;
+      return {vw:innerWidth,vh:innerHeight,top:r.top,sh:r.height,clip:r.bottom-parseFloat(getComputedStyle(sp).paddingBottom),full:sp.classList.contains('full'),hidden:sp.hidden,
+        btn:b?b.getBoundingClientRect().bottom:null,times:[...document.querySelectorAll('#panel .hrs .t b')].map(e=>e.getBoundingClientRect().bottom),
+        lowTop:lo.top,lowBot:lo.bottom,tb,cred:$('cbar').getBoundingClientRect().top,
+        // MapLibre's zoom buttons exist only once the map runs (no WebGL here): their box is the CSS's (toprow + 120, 2 x 44 + 1).
+        upBot:vis(up)?up.getBoundingClientRect().bottom:0,zmBot:vis(zm)?zm.getBoundingClientRect().bottom:!zm&&vis(up)?tb+120+89:0,
+        state:($('hchip')||{}).textContent+' · '+($('hline')||{}).textContent}})()`);
+    const why_=[],warn=lab==='zone-warn';
+    if(d.vw!==w||d.vh!==h)why_.push(`viewport ${d.vw}x${d.vh}`);
+    if(d.hidden||d.full)why_.push('sheet not at peek');
+    if(d.times.length!==4)why_.push(`${d.times.length} times`);
+    if(d.times.some(x=>x>d.clip+.5))why_.push(`times end ${Math.round(Math.max(...d.times))} > ${Math.round(d.clip)}`);
+    if(!warn&&(d.btn==null||d.btn>d.clip+.5))why_.push(`Use this spot ends ${d.btn==null?'missing':Math.round(d.btn)} > ${Math.round(d.clip)}`);
+    if(d.lowTop<d.tb+4)why_.push(`lower row ${Math.round(d.lowTop)} under the top row ${Math.round(d.tb)}`);
+    if(d.lowBot>d.cred+.5)why_.push(`lower row ${Math.round(d.lowBot)} over the credits / sheet ${Math.round(d.cred)}`);
+    if(d.upBot>d.lowTop||d.zmBot>d.lowTop)why_.push(`upper buttons / zoom ${Math.round(Math.max(d.upBot,d.zmBot))} reach the lower row ${Math.round(d.lowTop)}`);
+    out.push({run:run.name,vp:`${w}x${h}`,lab,ok:!why_.length,why:why_,pct:Math.round(d.sh/h*100),state:d.state})}}
+// Close Chrome over CDP and wait for it to exit, so its profile folder can be deleted.
+try{const bw=(await (await fetch(`http://127.0.0.1:${dport}/json/version`)).json()).webSocketDebuggerUrl,bs=new WebSocket(bw);
+  await new Promise((r,j)=>{bs.onopen=r;bs.onerror=j});const gone=new Promise(r=>ch.once('exit',r));bs.send(JSON.stringify({id:1,method:'Browser.close'}));
+  await Promise.race([gone,sleep(5000)])}catch(e){}
+ws.close();
+}catch(e){out.push({run:'harness',vp:'',lab:'error',ok:false,why:[String(e&&e.stack||e).slice(0,400)]})}
+finally{try{if(ch&&ch.exitCode===null)ch.kill()}catch(e){}srv.close()}
+for(let i=0;i<20;i++){try{fs.rmSync(tmp,{recursive:true,force:true});break}catch(e){await sleep(250)}}
+console.log(JSON.stringify(out));process.exit(0)})();
+"""
+
+
+def check_in3_1():
+    css = mp_src[:mp_src.index("</style>")]
+    check(":root{--st:" in css and "--peekh:0px;" in css
+          and "@media (max-width:767px){#spot:not(.full){max-height:max(45vh,var(--peekh));max-height:max(45dvh,var(--peekh))}" in css
+          and "#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}" in css
+          and ".spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right{display:none}" in css
+          and "RS.setProperty('--lcolh',(lc?lc+8:0)+'px');peekFit(sp,open,wide,$('cbar').offsetHeight);" in mp_src,
+          "IN3-1: the phone peek is max(45dvh / 60dvh, --peekh) set by fitSheet() -> peekFit(); .spot-tall hides the upper "
+          "buttons, zoom and help chip")
+    pm = re.search(r"\nlet zoomH=90;\nfunction peekFit\(.*?\n(?=function fitSheet\()", mp_src, re.S)
+    check(bool(pm), "IN3-1: peekFit() not found in the map page")
+    if not node or not pm:
+        return
+    pf = pm.group(0)
+    js = (r"""const r=[];let n=0;const t=(c,ok)=>{n++;if(!ok)r.push(c)};const vars={};const RS={setProperty:(k,v)=>{vars[k]=v}};
+const cl=new Set();const document={documentElement:{classList:{toggle:(k,f)=>{f?cl.add(k):cl.delete(k)}}},querySelector:s=>s==='.col.low'?LOW:s==='.maplibregl-ctrl-top-right'?ZM:null};
+let innerHeight=844;const getComputedStyle=()=>({paddingBottom:'10px'});
+const LOW={offsetHeight:104},ZM={offsetHeight:0};let BTN={b:760};const PANEL={scrollTop:0,querySelector:s=>s==='a.btn.go'?BTN&&{getBoundingClientRect:()=>({bottom:BTN.b})}:null};
+const TOP={getBoundingClientRect:()=>({bottom:56})};const $=id=>id==='panel'?PANEL:id==='toprow'?TOP:null;
+const SP={full:false,top:400,h:380,classList:{contains:k=>k==='full'&&SP.full},getBoundingClientRect:()=>({top:SP.top,height:SP.h})};
+""" + pf + r"""
+const go=(open=true,wide=false)=>{peekFit(SP,open,wide,34);return vars['--peekh']};
+// cap = 844 - (56 + 8) - 104 - 8 - 34 = 634
+t('need under the cap',go()==='370px');
+BTN.b=1200;t('need over the cap: capped',go()==='634px');BTN.b=760;
+PANEL.scrollTop=50;BTN.b=710;t('a scrolled panel still measures from its top',go()==='370px');PANEL.scrollTop=0;BTN.b=760;
+SP.full=true;t('full sheet: no peek height',go()==='0px');SP.full=false;
+t('desktop card: no peek height',go(true,true)==='0px');t('closed: no peek height',go(false)==='0px');
+BTN=null;t('a message (no Use this spot): no peek height',go()==='0px');BTN={b:760};
+// tall: 844 - h - 34 - 8 - 104 < 56 + 120 + zoomH + 8
+SP.h=380;go();t('45dvh peek: not tall',!cl.has('spot-tall'));
+SP.h=500;go();t('grown peek: tall',cl.has('spot-tall'));
+go(false);t('closed: not tall',!cl.has('spot-tall'));
+ZM.offsetHeight=120;SP.h=380;go();ZM.offsetHeight=0;SP.h=400;go();t('zoom height kept while hidden',cl.has('spot-tall'));
+console.log(JSON.stringify({fail:r,n}));""")
+    muts = {
+        "no cap": ("Math.min(need,cap)", "need", ["need over the cap: capped"]),
+        "scroll ignored": ("+$('panel').scrollTop", "", ["a scrolled panel still measures from its top"]),
+        "no bottom padding": ("-t+parseFloat(getComputedStyle(sp).paddingBottom)", "-t", ["need under the cap", "a scrolled panel still measures from its top"]),
+        "zoom height not kept": ("if(z&&z.offsetHeight)zoomH=z.offsetHeight;", "", ["zoom height kept while hidden"]),
+        "never tall": ("R.classList.toggle('spot-tall',!!sh&&", "R.classList.toggle('spot-tall',false&&", ["grown peek: tall", "zoom height kept while hidden"]),
+        "full keeps the peek": ("&&!sp.classList.contains('full')&&", "&&", ["full sheet: no peek height"]),
+    }
+    res = node_many(node, [js] + [js.replace(pf, pf.replace(x, y)) if pf.count(x) == 1 else "console.log('anchor missing')" for x, y, _ in muts.values()])
+    def _o(so):
+        try:
+            return json.loads(so)
+        except ValueError:
+            return {"fail": [so[:80] or "no result"], "n": 0}
+    o = _o(res[0][1])
+    check(res[0][0] == 0 and o["fail"] == [] and o["n"] >= 11, f"IN3-1: peekFit: {len(o['fail'])} failing of {o['n']} (floor 11): {o['fail']} {res[0][2][:300]}")
+    for (k, (_, _, want)), (rc, so, se) in zip(muts.items(), res[1:]):
+        check(rc == 0 and _o(so)["fail"] == want, f"IN3-1 mutant '{k}' should turn exactly {want} red: {_o(so)['fail']} {se[:200]}")
+    chrome = _chrome_path()
+    if not chrome:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "IN3-1: the peek layout guard needs Chrome on GitHub runners (set CHROME)")
+        print("note: IN3-1 peek layout NOT measured: no Chrome found (set CHROME); peekFit's Node cases still ran")
+        return
+    vps = [[390, 844], [375, 667], [320, 568], [667, 375]]
+    runs = ([{"name": "main", "vp": v} for v in vps]
+            + [{"name": "no growth", "vp": [390, 844], "css": "#spot:not(.full){max-height:45dvh!important}", "only": ["legal", "bird-after-close", "gps"]},
+               {"name": "tall shows upper", "vp": [375, 667], "css": ".spot-tall .col.up{display:flex!important}", "only": ["legal", "notyet"]}])
+    hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
+           .replace("__RUNS__", json.dumps(runs)))
+    rc, so, se = node_many(node, [hjs], timeout=240)[0]
+    try:
+        rows = json.loads(so.splitlines()[-1]) if so else []
+    except ValueError:
+        rows = []
+    main = [x for x in rows if x["run"] == "main"]
+    bad = [f"{x['vp']} {x['lab']}: {'; '.join(x['why'])}" for x in main if not x["ok"]]
+    print(f"IN3-1 peek layout (Chrome): {len(bad)} failing of {len(main)}; peek heights "
+          + ", ".join(f"{x['vp']} {x['lab']} {x['pct']}%" for x in main if x["lab"] in ("legal", "bird-after-close")))
+    check(rc == 0 and len(main) >= 32 and not bad and not [x for x in rows if x["run"] == "harness"],
+          f"IN3-1: the peek must show both hours rows' times and Use this spot: {len(bad)} failing of {len(main)} (floor 32): {bad[:8]} "
+          f"{[x['why'] for x in rows if x['run'] == 'harness']} {se[:300]}")
+    for name, want in (("no growth", {"legal", "bird-after-close", "gps"}), ("tall shows upper", {"legal", "notyet"})):
+        got = {x["lab"] for x in rows if x["run"] == name and not x["ok"]}
+        why = [w for x in rows if x["run"] == name for w in x["why"]]
+        hit = ("Use this spot ends" if name == "no growth" else "upper buttons / zoom")
+        check(got == want and all(hit in " ".join(x["why"]) for x in rows if x["run"] == name),
+              f"IN3-1 layout mutant '{name}' should turn exactly {sorted(want)} red through '{hit}': {sorted(got)} {why[:4]}")
+
+timed(check_in3_1)
 
 
 # LY4 (flag ?styles=1): the Map / Topo choice in the Layers sheet, hillshade from our own DEM (/map/layers/index.json),
