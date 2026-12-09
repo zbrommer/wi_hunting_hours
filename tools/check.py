@@ -14354,9 +14354,9 @@ def check_na6():
         r, s = go(man(True, OLD), putfail="AccessDenied")
         if r != "fail":
             bad.append(f"point: a failed write is red: {r}")
-        r, s = go(man(True, OLD), tag="9000000001-1")
+        r, s = go(man(True, OLD), tag=f"{int(RID) + 1}-1")   # S3CH: an older (adopted) run is allowed, a newer one never
         if not (r == "fail" and not s["puts"]):
-            bad.append(f"point: a staged run tag of another run is refused: {r}")
+            bad.append(f"point: a staged run tag of a newer run is refused: {r}")
         r, s = go(man(True, OLD), etag="")
         if not (r == "fail" and not s["puts"]):
             bad.append(f"point: no ETag -> no unconditional write: {r}")
@@ -14721,7 +14721,7 @@ def check_na6():
             ("carry_api", "return dict(cur) if map_data.names_api_ok(cur) else None", "return dict(cur) if cur else None"),
             ("point_names_api", "or mrun != rid", ""),
             ("point_names_api", '"--if-match", etag, ', ""),
-            ("point_names_api", 'or str(tag).split("-")[0] != str(rid)', ""),
+            ("point_names_api", "or tag_key(tag)[0] > rid)", ")"),
             ("point_names_api", "if code and code.group(1) in", "if code and code.group(1) not in"),
             ("point_names_api", "        if not etag:\n            raise Fail", "        if False:\n            raise Fail"),
             # follow-ups (fixes 1-4)
