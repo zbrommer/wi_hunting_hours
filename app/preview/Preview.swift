@@ -388,7 +388,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
         }
         let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("\(name).png")
-        try? img.pngData()?.write(to: url)
+        if let png = img.pngData() {
+            do { try png.write(to: url) } catch { previewFailed("\(name).png not written: \(error.localizedDescription)") }
+        } else {
+            previewFailed("\(name).png: no PNG data")
+        }
         host.willMove(toParent: nil)
         host.view.removeFromSuperview()
         host.removeFromParent()
@@ -544,6 +548,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+/// IOS-SDK27b: the renderer's own failure. Writes Documents/failed.txt, which the workflow polls next to done.txt, so a
+/// renderer that can't draw fails the run at once instead of after the 12 min wait for done.txt.
+func previewFailed(_ why: String) {
+    print("preview FAILED: \(why)")
+    let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    try? (why + "\n").write(to: docs.appendingPathComponent("failed.txt"), atomically: true, encoding: .utf8)
+}
+
 /// The preview window (UIScene lifecycle): renders every shot once the scene connects.
 @objc(PreviewSceneDelegate)
 class PreviewSceneDelegate: UIResponder, UIWindowSceneDelegate {
@@ -551,7 +563,7 @@ class PreviewSceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene, let app = UIApplication.shared.delegate as? AppDelegate else {
-            print("preview: no window scene or app delegate; nothing rendered")
+            previewFailed("no window scene or app delegate; nothing rendered")
             return
         }
         let w = UIWindow(windowScene: ws)
