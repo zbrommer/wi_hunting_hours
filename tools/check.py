@@ -11597,13 +11597,18 @@ timed(check_na4)
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
 import types  # noqa: E402
 
-S3CH_FLOOR = 41   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_FLOOR = 43   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
     ("the per-object size + MD5 comparison", "elif (size, etag) != local[f]:", "elif False:", "overwritten"),
     ("the removal-list version in the content sha", r'"wi-names-v2\0" + str(list_key or "") + "\0"', r'"wi-names-v2\0" + "\0"',
      "list-changed"),
     ("an unknown removal-list version", 'if not p.get("list"):', "if False:", "list-unknown"),
+    ("a malformed built on the live control",
+     'if not BUILT_RE.fullmatch(str(ctl.get("built"))) or ctl["built"] == p["built"]:', 'if ctl.get("built") == p["built"]:',
+     "built-malformed"),
+    ("the stage failing on a marker it couldn't take back", "if delete_keys(bucket, [key], run, tmp):\n            raise Fail(",
+     "if False:\n            raise Fail(", "marker-stuck"),
     ("an undated live object", 'if age is None:\n            return None, "a live object is undated"',
      "if age is None:\n            continue", "undated"),
     ("a future-dated live object", "if age < -ADOPT_SKEW:", "if False:", "future-dated"),
@@ -11854,6 +11859,26 @@ def _s3ch_cases(npub, ms):
             s3.hook = None
             res["renew-throttled"] = ok and s3.under("names/100-1/") == before \
                 and s3.control() == {"live": True, "run": "100-1", "built": B1, "counties": ["053", "055"]}
+            # The renewal and the marker's delete both fail: the stage fails (a stray marker would make this run an
+            # adopter of a folder it never adopted) and nothing is uploaded.
+            s3 = base()
+            s3.hook = lambda s, a, arg: "SlowDown" if (a[1] == "put-object" and arg("--key") == "control.json") \
+                or a[1] == "delete-objects" else None
+            o, e, up, _ = stage(s3, "200-1", A)
+            s3.hook = None
+            res["marker-stuck"] = e is not None and not isinstance(e, npub.Refused) and not up and "staged" not in o \
+                and "couldn't be taken back" in str(e)
+            # A names-off under an OLDER tag lands during the adoption: the stage fails at once, with no upload.
+            s3 = base()
+
+            def off_older(s, a, arg):
+                if a[1] == "put-object" and "_adopt-" in (arg("--key") or "") and not getattr(s, "raced", False):
+                    s.raced = True
+                    s.put("control.json", npub.control_bytes(False, "150-1", B3, []))
+            s3.hook = off_older
+            o, e, up, _ = stage(s3, "200-1", A)
+            res["adopt-off-older"] = e is not None and not up and "staged" not in o and s3.control()["live"] is False \
+                and not [k for k in s3.o if "_adopt-" in k]
             # One live object without a date, or dated in the future: a full upload.
             for at, name in (("undated", "undated"), (time.time() + 3600, "future-dated")):
                 s3 = base()

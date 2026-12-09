@@ -2570,7 +2570,8 @@ def section_counts(per_county):
 
 def write_names_api(d, run, built, api, withdraw="", expected=(), list_key=""):
     """Assemble job (names live): writes the names API staging folder for tools/names_publish.py, outside the map data:
-    d/<run>/<fips>/<x>-<y>.json, d/<run>/sections.json and d/plan.json {v, run, built, counties, files} (files = object
+    d/<run>/<fips>/<x>-<y>.json, d/<run>/sections.json and d/plan.json {v, run, built, counties, files} plus "list"
+    (list_key, this run's removal-list version key, only when it has list_version_key()'s shape: S3CH) (files = object
     count under names/<run>/, sections.json included). api: {fips: (shards dict, names dict)} of the counties whose names
     file this run publishes (finish()). withdraw (a reason: a removal-list problem, or a restore without names): no county,
     so control lists none and the publisher deletes every older run. A county whose shards fail check_shards is left out.

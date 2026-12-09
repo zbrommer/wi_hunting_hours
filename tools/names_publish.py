@@ -248,12 +248,14 @@ def age_of(stamp, now):
 
 def adoptable(bucket, ctl, p, files, sha, local, run, now=None):
     """S3CH: (live run tag, "") when the live run's objects are proven to be this run's folder, so nothing needs
-    uploading; else (None, why: fixed words). Proof, all of it: control is live on an OLDER run with the same county
-    list; that run's folder holds exactly one content marker and it is this folder's sha256 (so every shard a changed
-    removal list touched, added or dropped makes it differ); one listing shows exactly this folder's file names (no
-    missing, no extra), its one stage marker with this file count, and for every shard this file's size and MD5 (the
-    ETag); and no object is older than ADOPT_MAX_AGE (bucket expiry). Anything missing, malformed or unreadable is "no"
-    (a full upload), never a skip."""
+    uploading; else (None, why: fixed words, never logged). Proof, all of it: this run knows its removal-list version
+    (plan "list"); control is live on an OLDER run with the same county list and a well-formed built other than this
+    run's; that run's folder holds exactly one content marker and it is this folder's sha256 (which covers the list
+    version, so a changed list never adopts, and every shard changed, added or dropped); one listing shows exactly this
+    folder's file names (no missing, no extra), its one stage marker with this file count, and for every file its size
+    and MD5 (the ETag; sections.json as rebuilt with the live run's tag, sections_as()); and every object is dated, no
+    older than ADOPT_MAX_AGE (bucket expiry) and not dated more than ADOPT_SKEW ahead. Anything missing, malformed or
+    unreadable is "no" (a full upload), never a skip."""
     now = time.time() if now is None else now
     if not (isinstance(ctl, dict) and ctl.get("live") is True and isinstance(ctl.get("run"), str)
             and RUN_RE.fullmatch(ctl["run"])):
@@ -412,26 +414,37 @@ def adopt(bucket, live, p, ctl, etag, run, tmp):
     its own If-Match; with control's bytes changed it can't, and one that reads control afterwards sees the marker.
     The same folder and the same answers are served before and after (only built moves). False = nothing was adopted
     and the caller uploads in full: the marker couldn't be written, the rewrite wouldn't change control's bytes, or
-    the rewrite failed for any reason that isn't a stand-down (a throttle, a 5xx, an If-Match lost to a writer this run
-    may still follow); the marker is taken back first. Only a control that now belongs to a newer run or a names-off
-    stands the stage down (Refused), as before the upload."""
+    the rewrite failed while control is still live and not a newer run's (a throttle, a 5xx, an If-Match lost to a
+    writer this run may still follow); the marker is taken back first, and a marker that can't be deleted fails the
+    stage. A control that now belongs to a newer run or a names-off stands the stage down (Refused), as before the
+    upload; one that is off under an older tag, missing or unreadable fails it (a full upload would only be taken
+    back by its own check)."""
     key = f"{NAMES}{live}/_adopt-{p['run']}"
     if not etag or ctl.get("built") == p["built"]:
         return False   # the same built: the write wouldn't change control's ETag
+    def back():
+        # A marker left behind would put this run in control's order and among its adopters although it adopted
+        # nothing, so one that can't be deleted fails the stage (fixed words; the full upload isn't tried).
+        if delete_keys(bucket, [key], run, tmp):
+            raise Fail("this run's adoption marker couldn't be taken back (some left): not staged; re-run the latest run")
+
     r = put_empty(bucket, key, run, tmp)
     if r.returncode != 0:
-        delete_keys(bucket, [key], run, tmp)   # the put may have landed
+        back()   # the put may have landed
         return False
     r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)
     if r.returncode == 0:
         return True
-    delete_keys(bucket, [key], run, tmp)
+    back()
     try:
-        why = stand_down(read_control(bucket, run, tmp)[0], p["run"])
-    except Fail:
-        why = None   # unreadable now: the full upload re-reads control itself and fails closed there
+        ctl2 = read_control(bucket, run, tmp)[0]
+    except Fail as e:
+        raise Fail(f"names control couldn't be renewed and then couldn't be read ({e}): not staged") from None
+    why = stand_down(ctl2, p["run"])
     if why:
         raise Refused(why)
+    if not ctl2 or ctl2.get("live") is not True:   # a full upload would be taken back by its own check: fail now
+        raise Fail("names were switched off while staging: not staged")
     return False
 
 
