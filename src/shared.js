@@ -12,7 +12,9 @@ const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZ
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
 // Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
-const chiOff=d=>+(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value.replace('GMT','')||0);
+// Fail-soft (IN3 review): a browser without shortOffset or a part missing reads 0 (no DST correction) and warns, never throws.
+const chiOff=d=>{try{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName'),
+  n=p?+(p.value.replace('GMT','')||0):NaN;if(Number.isFinite(n))return n;console.warn('chiOff: no Chicago offset',p&&p.value)}catch(e){console.warn('chiOff',e)}return 0};
 // l seconds of Chicago clock time from now, as real seconds: a DST change in between adds or drops the hour (home top bar,
 // land map panel, IN3).
 const realLeft=l=>l-(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
