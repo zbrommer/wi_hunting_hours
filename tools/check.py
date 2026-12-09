@@ -11242,7 +11242,7 @@ def check_na4():
           and "value: ${{ jobs.assemble.outputs.names_none }}" in map_yml
           and "NNONE: ${{ needs.map.outputs.names_none }}" in pj["map-alert"]
           and "SWITCHED: ${{ steps.sw.outputs.switched }}" in mj["names-publish"]
-          and 'a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips])' in _md,
+          and 'a.api, withdraw, [c["fips"] for c in todo if c["fips"] in names_fips],' in _md,   # (S3CH: the list key follows on the next line)
           "NA4 v3: names_missing (NAMES_COUNTIES without shards) and switched reach map-alert / the switch result")
     npj = mj["names-publish"]
     check("needs: assemble" in npj and "group: names-publish\n      cancel-in-progress: false" in npj
