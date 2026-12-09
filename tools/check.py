@@ -17810,6 +17810,32 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   RDATA=async()=>{RN++;throw new Error('500')};const n0=RN,e10=await demFetch({url:'wi://dem/7/40/80?c=1'}).catch(e=>e);t('LY10: a failed read is not replaced',e10&&e10.k==='server'&&RN===n0+1);
   for(let i=0;i<40;i++)demKeep('k'+i,Promise.resolve(new ArrayBuffer(1)));t('LY10: the shared reads keep at most DEMC_N',DEMC.size===DEMC_N&&DEMC_N<=32&&!DEMC.has('k0'));
   RDATA=async()=>undefined}
+// LY7m: Topo keeps one screen of out-of-view DEM tiles (MapLibre's default is five zoom levels' worth): demCap sets the
+// dem tile manager's limit on every movestart, only while Topo shows; a manager without the field (a MapLibre update)
+// or a map without a size is logged once and nothing is set.
+{const KW=()=>WARN.filter(w=>w.includes('kept DEM tiles not limited')).length,M={_maxTileCacheSize:null,_outOfViewCache:{}};let CW=390,CH=844;
+  t('LY7m: one screen of 512 px tiles (phone 6, desktop 25)',demKeepN(390,844)===6&&demKeepN(1889,2045)===25&&demKeepN(320,568)===6&&demKeepN(1024,1366)===12);
+  map.getContainer=()=>({clientWidth:CW,clientHeight:CH});map.style={tileManagers:{}};ONS.movestart();
+  t('LY7m: no dem tile manager yet: nothing set, nothing logged',KW()===0&&Object.keys(map.style.tileManagers).length===0);
+  map.style.tileManagers.dem=M;map.style.tileManagers.base={_maxTileCacheSize:null};ONS.movestart();
+  t('LY7m: a move limits the kept DEM tiles to one screen, other sources untouched',M._maxTileCacheSize===6&&map.style.tileManagers.base._maxTileCacheSize===null&&KW()===0);
+  CW=1889;CH=2045;ONS.movestart();t('LY7m: the limit follows the map size',M._maxTileCacheSize===25);CW=390;CH=844;
+  M._maxTileCacheSize=null;TOPO='map';ONS.movestart();TOPO='topo';t('LY7m: off Topo nothing is limited',M._maxTileCacheSize===null&&KW()===0);
+  CW=0;ONS.movestart();const w1=KW();CW=390;t('LY7m: a map without a size (0 wide): nothing set, logged',M._maxTileCacheSize===null&&w1===1);
+  ONS.idle();t('LY7m: idle limits them too (a style applied during a move)',M._maxTileCacheSize===6);
+  // A tile read before is answered from DEMC with no read (so one MapLibre no longer keeps comes back offline too),
+  // counted as loaded; one whose bytes were handed to a worker (detached) is read again.
+  {let RN=0;const R0=RDATA,g0=AGOOD;RDATA=async()=>{RN++;return {data:new Uint8Array([8,8,8]).buffer}};
+    const a=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN});RDATA=async()=>{RN++;throw new Error('offline')};
+    const b=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN}).catch(e=>e);
+    t('LY7m: a tile read before comes back from DEMC with no read, counted as loaded',RN===1&&a.data.length===3&&!!b.data&&b.data.length===3&&b.data[0]===8&&AGOOD===g0+2&&[...DEMC.keys()].pop()==='7/33/45');
+    structuredClone(a.data.buffer,{transfer:[a.data.buffer]});RDATA=async()=>{RN++;return {data:new Uint8Array([7]).buffer}};
+    const c=await demFetch({url:'wi://dem/7/33/45?g='+DEMGEN});t('LY7m: a kept tile whose bytes are gone is read again',RN===2&&c.data.length===1);RDATA=R0}
+  demCap.said=0;const O={};map.style.tileManagers.dem=O;ONS.movestart();ONS.movestart();
+  t('LY7m: a dem tile manager without the limit field: logged once, nothing added',KW()===2&&!('_maxTileCacheSize' in O));
+  demCap.said=0;map.style={};ONS.movestart();t('LY7m: no tile managers at all: logged',KW()===3);
+  demCap.said=0;map.style={get tileManagers(){throw new Error('boom')}};ONS.movestart();t('LY7m: a throw is logged, the move goes on',KW()===4&&VN===0);
+  demCap.said=0;delete map.style;ONS.movestart();t('LY7m: no style (WebGL lost): skipped quietly',KW()===4);delete map.getContainer}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
 // later is a note, not a fallback.
 ONS.movestart();RDATA=async(z,x,y)=>{if(y===1)return {data:new Uint8Array([1]).buffer};throw new Error('500')};
@@ -18098,6 +18124,17 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     for name, (rc, so, se) in zip(("turned off earlier", "?styles=0", "on by default", "?styles=1 after ?styles=0", "fresh browser", "Topo didn't finish last time"), _runs[:-1]):
         check(rc == 0 and so == "[]", f"LY4 ({name}): Topo / Save tests failed: {so[:700]} {se[:300]}")
     # LY10 / LYS1 mutants of the contour DEM path and the pick: each must fail the default (on) run on a test of its tag.
+    # LY7m: demCap sets a private MapLibre field (no per-source option exists). The vendored file must still read it
+    # where the kept-tile limit is worked out, and keep its tile managers under style.tileManagers; a MapLibre bump
+    # that renames either fails here instead of quietly going back to five zoom levels' worth of DEM tiles.
+    _mlv = (ROOT / "src" / "map" / "vendor" / "maplibre-gl.js").read_text(encoding="utf-8")
+    check('"number"==typeof this._maxTileCacheSize?Math.min(this._maxTileCacheSize,a):a;this._outOfViewCache.setMaxSize(r)' in _mlv
+          and "this._maxTileCacheSize=e?e._maxTileCacheSize:null" in _mlv and "this.tileManagers[e]=new " in _mlv and "MAX_TILE_CACHE_ZOOM_LEVELS:5" in _mlv,
+          "LY7m: the vendored maplibre-gl.js no longer limits a source's kept tiles through tileManagers[id]._maxTileCacheSize "
+          "(updateCacheSize); demCap in src/map.html needs the new name or MapLibre's own option")
+    check(blk.count("demCap()") == 3 and "const demIdle=()=>{demCap();" in blk and "const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK='';demCap()};" in blk
+          and "map.on('movestart',demMove)" in blk and "_maxTileCacheSize" not in rest and "maxTileCacheSize" not in rest and "maxTileCacheZoomLevels" not in mp_src,
+          "LY7m: demCap runs from demMove (movestart) and demIdle only, and nothing else in map.html changes MapLibre's tile cache limits")
     _cm = [("contour reads not shared", "demKeep(m[1]+'/'+m[2]+'/'+m[3],demTile(+m[1],+m[2],+m[3],sig))", "demTile(+m[1],+m[2],+m[3],sig)", ""),
            ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", "", "dem-server"),
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
@@ -18134,15 +18171,25 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LY7: WebGL loss with Topo not handled", "if(topoOn()){TOPO='map';DEMGEN++;", "if(false){TOPO='map';DEMGEN++;", ""),
            ("LY7: WebGL restore not restyled", "if($('mstat').textContent===GL_LOST)say('');demRestyle()}", "if($('mstat').textContent===GL_LOST)say('')}", ""),
            ("LY10b: a hole in the DEM not logged", "if(cx>=BOUNDS[0]&&cx<=BOUNDS[2]", "if(false&&cx>=BOUNDS[0]&&cx<=BOUNDS[2]", ""),
+           ("LY7m: kept DEM tiles not limited on a move", "VK='';demCap()};", "VK=''};", ""),
+           ("LY7m: limited off Topo too", "function demCap(){if(!map||!topoOn()||!map.style)return;", "function demCap(){if(!map||!map.style)return;", ""),
+           ("LY7m: five screens kept", "const demKeepN=(w,h)=>(Math.ceil(w/512)+1)*(Math.ceil(h/512)+1);", "const demKeepN=(w,h)=>(Math.ceil(w/512)+1)*(Math.ceil(h/512)+1)*5;", ""),
+           ("LY7m: a missing limit field not logged", "why='MapLibre has no such limit';", "why='';", ""),
+           ("LY7m: a missing limit field added anyway", "if(!tm||m&&!('_maxTileCacheSize' in m))why=", "if(!tm)why=", ""),
+           ("LY7m: logged on every move", "if(why&&!demCap.said){", "if(why){", ""),
+           ("LY7m: idle doesn't limit", "const demIdle=()=>{demCap();if(", "const demIdle=()=>{if(", ""),
+           ("LY7m: a zero-size map limited to one tile", "if(w>0&&h>0)m._maxTileCacheSize=demKeepN(w,h);", "if(true)m._maxTileCacheSize=demKeepN(w,h);", ""),
+           ("LY7m: a kept tile read again", "const d=h&&h.done&&h.done.byteLength?(demKeep(k,h),h.done):await", "const d=false?(demKeep(k,h),h.done):await", ""),
+           ("LY7m: a detached kept tile answered", "const d=h&&h.done&&h.done.byteLength?(demKeep(k,h),h.done):await", "const d=h&&h.done?(demKeep(k,h),h.done):await", ""),
            ("LYS1: buttons not redrawn", "drawStyles();return}", "return}", "")]
     for _n, x, _y, _c in _cm:
-        check(blk.count(x) == 1, f"{'LYS1' if _n.startswith('LYS1') else 'LY7' if _n.startswith('LY7') else 'LY10'}: mutant anchor missing: {_n}")
+        check(blk.count(x) == 1, f"{'LYS1' if _n.startswith('LYS1') else 'LY7m' if _n.startswith('LY7m') else 'LY7' if _n.startswith('LY7') else 'LY10'}: mutant anchor missing: {_n}")
     _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
     for (_n, _x, _y, _c), (rc, so, se) in zip(_cm, _mr):
         # A named LY10 test must fail; a crash counts only where it is the expected one (_c: the unrouted contour read
         # throwing dem-server from demFetch), so a mutant can't pass by breaking the run some other way.
-        _tag = "LYS1" if _n.startswith("LYS1") else "LY7" if _n.startswith("LY7") else "LY10"
-        ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and _tag in so)
+        _tag = "LYS1" if _n.startswith("LYS1") else "LY7m" if _n.startswith("LY7m") else "LY7" if _n.startswith("LY7") else "LY10"
+        ok = (so.startswith('["threw') and _c in so and "demFetch" in so) if _c else (so.startswith('["') and not so.startswith('["threw') and ("LY7:" if _tag == "LY7" else _tag + ":" if _tag == "LY7m" else _tag) in so)
         check(ok, f"{_tag}: mutant '{_n}' passed the Topo tests (they don't catch it): {so[:200]} {se[:200]}")
 
 
