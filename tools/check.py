@@ -817,6 +817,100 @@ check(locs == ["https://wishootinghours.com/", "https://wishootinghours.com/map/
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
 
+
+def faq7_drift(data):
+    """What the FAQ's late-December answer says, measured on every year / chart / area in `data` (the page's D):
+    the year's earliest close falls on Dec 1-20 only ("early-to-mid December"), the latest open of December and
+    January includes Jan 1 and stays within Dec 25 - Jan 10 ("around New Year's Day"), and from Dec 16 to Dec 31
+    neither open nor close ever moves earlier and both end later ("the second half of December ... keep getting
+    later"). Returns the problems found (empty when the answer holds)."""
+    bad = []
+    for y in sorted(data):
+        for kind in ("big", "bird"):
+            for r in "NS":
+                mo, where = data[y][kind][r], f"{y} {kind} {r}"
+                closes = [(m, d, c) for m, col in enumerate(mo, 1) for d, (_, c) in enumerate(col, 1)]
+                lo = min(c for _, _, c in closes)
+                off = [f"{m}/{d}" for m, d, c in closes if c == lo and not (m == 12 and d <= 20)]
+                if off:
+                    bad.append(f"{where}: the earliest close also falls on {off[:3]}, outside Dec 1-20")
+                winter = [(12, d, o) for d, (o, _) in enumerate(mo[11], 1)] + [(1, d, o) for d, (o, _) in enumerate(mo[0], 1)]
+                hi = max(o for _, _, o in winter)
+                late = [(m, d) for m, d, o in winter if o == hi]
+                if (1, 1) not in late or any((m == 12 and d < 25) or (m == 1 and d > 10) for m, d in late):
+                    bad.append(f"{where}: the latest open is on {late[:3]}..{late[-1:]}, not around Jan 1 (Dec 25 - Jan 10)")
+                half = mo[11][15:]
+                if len(half) != 16:
+                    bad.append(f"{where}: December has {len(mo[11])} days")
+                    continue
+                for i in (0, 1):
+                    name = ("open", "close")[i]
+                    if any(b[i] < a[i] for a, b in zip(half, half[1:])):
+                        bad.append(f"{where}: {name} moves earlier on a day between Dec 16 and Dec 31")
+                    if half[-1][i] - half[0][i] < 3:
+                        bad.append(f"{where}: {name} is only {half[-1][i] - half[0][i]} min later on Dec 31 than on Dec 16")
+    return bad
+
+
+def check_faq7_late_season():
+    """Card FAQ7 (Support, Dec 8): the late-hunts entry names the holiday hunt, "Why are the times different from my
+    sunrise app?" says where the page's times come from, the teal entry says what happens after teal, and the
+    late-December entry is measured against the charts (faq7_drift). FAQ text carries no calendar date except the
+    usual early teal dates, so no season date can go stale here (season dates live in data/season-dates.json)."""
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+    check(len(by_q) == len(faq) and len(faq) >= 17, f"FAQ7: expected at least 17 FAQ entries with distinct questions, got {len(faq)}")
+
+    def one(word):
+        hits = [(n, a) for n, a in by_q.items() if word in n]
+        check(len(hits) == 1, f"FAQ7: expected exactly one FAQ question with {word!r}, got {len(hits)}")
+        return hits[0] if len(hits) == 1 else ("", "")
+    n, a = one("muzzleloader")
+    check("holiday hunt" in n and all(s in a for s in ("Muzzleloader", "December antlerless-only hunt", "holiday antlerless hunt",
+          "30 minutes before sunrise to 20 minutes after sunset", '"Deer & small game"', "DNR's deer season structure map")),
+          "FAQ7: the late-hunts entry names muzzleloader, the December antlerless hunt and the holiday hunt, the deer hours, "
+          "the 'Deer & small game' button and the DNR's deer season structure map")
+    n, a = one("sunrise app")
+    check(all(s in a for s in ("The times here are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
+          "a few minutes off the chart", "30 minutes before sunrise to 20 minutes after sunset", "waterfowl hours end at sunset",
+          "For the official charts, see the DNR's hunting regulations.")),
+          "FAQ7: the sunrise-app entry says the times are from the DNR charts (Zone A + 4 minutes a zone), why a spot's sunrise "
+          "differs, both closes, and points to the DNR's regulations for the official charts")
+    n, a = one("early teal")
+    check(a.endswith("After the teal dates, ducks and geese use the regular waterfowl hours."),
+          "FAQ7: the teal entry ends with what happens after the teal dates")
+    n, a = one("late December")
+    check(all(s in a for s in ("earliest sunset comes in early-to-mid December", "latest sunrise around New Year's Day",
+          "in the second half of December both legal light and the end of hours keep getting later")),
+          "FAQ7: the late-December entry's three claims changed; re-measure them in faq7_drift before rewording")
+    drift = faq7_drift(D)
+    check(not drift, f"FAQ7: the late-December FAQ answer doesn't hold in the charts: {drift[:4]}")
+    # The measurement must be able to fail: each claim turned false in a copy of the data is reported.
+    import copy
+    newest = [y for y in years if y not in EST][-1]
+
+    def mutant(change):
+        m = copy.deepcopy({newest: D[newest]})
+        change(m[newest]["big"]["N"])
+        return " | ".join(faq7_drift(m))
+    def early_close_in_nov(mo): mo[10][14][1] = min(c for _, c in mo[11]) - 1
+    def late_open_at_christmas(mo): mo[11][19][0] = max(o for o, _ in mo[11] + mo[0]) + 1
+    def open_steps_back(mo): mo[11][27][0] = mo[11][26][0] - 1
+    def flat_close(mo):
+        for row in mo[11][15:]:
+            row[1] = mo[11][15][1]
+    for change, want in ((early_close_in_nov, "outside Dec 1-20"), (late_open_at_christmas, "not around Jan 1"),
+                         (open_steps_back, "open moves earlier"), (flat_close, "close is only 0 min later")):
+        got = mutant(change)
+        check(want in got, f"FAQ7: faq7_drift missed the mutant {change.__name__} (wanted {want!r}, got {got!r})")
+    # No calendar dates in the FAQ besides the usual early teal dates (TEAL_USUAL, Sept 1-9).
+    months = "January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept|Sep|Oct|Nov|Dec"
+    dated = [m.group(0) for q in faq for m in re.finditer(rf"\b(?:{months})\.? \d{{1,2}}(?:\s*[–-]\s*\d{{1,2}})?", q["name"] + " " + q["acceptedAnswer"]["text"])]
+    check(dated == ["September 1–9"], f"FAQ7: the FAQ's only calendar date is the usual early teal 'September 1–9', got {dated}")
+    check(not re.search(r"\b\d{1,2}:\d\d\b", " ".join(by_q) + " ".join(by_q.values())), "FAQ7: the FAQ gives no clock times (they depend on the spot)")
+
+
+timed(check_faq7_late_season)
+
 # App privacy ("Data Not Collected"): Google Fonts and GoatCounter are only requested from if(!wiApp){...} blocks inside a
 # <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
 third = [m.start() for m in re.finditer(r"fonts\.googleapis\.com|fonts\.gstatic\.com|gc\.zgo\.at|goatcounter\.com/count", html)]
