@@ -65,8 +65,8 @@ for s in scenes:
 info.pop("UIMainStoryboardFile", None)
 plist.write_bytes(plistlib.dumps(info))
 
-# The scene delegate builds the window itself, so make its root our MainViewController; under the scene
-# lifecycle the storyboard patch below no longer reaches the screen (kept for the storyboard file itself).
+# The scene delegate builds the window itself, so make its root our MainViewController (widget/LiveHunt.swift),
+# which registers the in-app LiveHunt plugin. This is the view controller on screen.
 scene_delegate = APP / "SceneDelegate.swift"
 old_root = "window?.rootViewController = CAPBridgeViewController()"
 text = scene_delegate.read_text(encoding="utf-8") if scene_delegate.exists() else ""
@@ -74,14 +74,16 @@ if text.count(old_root) != 1:
     sys.exit("SceneDelegate.swift: CAPBridgeViewController() root not found (Capacitor template changed?)")
 scene_delegate.write_text(text.replace(old_root, "window?.rootViewController = MainViewController()"), encoding="utf-8")
 
-# Use our CAPBridgeViewController subclass (widget/LiveHunt.swift), which registers the in-app LiveHunt plugin
-# (the scene's storyboard; SceneDelegate above then replaces its window with one rooted at the same class).
+# Main.storyboard is no longer loaded (the storyboard keys are gone above), so it's optional: if the template still
+# ships it, point it at MainViewController too, so nothing that ever loads it gets a plain CAPBridgeViewController.
 board = APP / "Base.lproj" / "Main.storyboard"
 old = 'customClass="CAPBridgeViewController" customModule="Capacitor"'
-text = board.read_text(encoding="utf-8")
-if old not in text:
-    sys.exit("Main.storyboard: CAPBridgeViewController not found (Capacitor template changed?)")
-board.write_text(text.replace(old, 'customClass="MainViewController" customModule="App" customModuleProvider="target"'), encoding="utf-8")
+text = board.read_text(encoding="utf-8") if board.exists() else ""
+if old in text:
+    board.write_text(text.replace(old, 'customClass="MainViewController" customModule="App" customModuleProvider="target"'), encoding="utf-8")
+else:
+    print("Main.storyboard: " + ("not in the template" if not board.exists() else "no CAPBridgeViewController")
+          + "; not patched (unused under UIScene)")
 
 # Also register the in-app LiveHunt plugin the way Capacitor loads npm plugins (packageClassList, read at
 # launch), in case MainViewController's registration doesn't run: an unregistered plugin's calls are dropped silently.

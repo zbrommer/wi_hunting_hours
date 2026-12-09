@@ -42,19 +42,24 @@ jobs:
       ISSUER: ${{ secrets.ASC_ISSUER_ID }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # Pinned toolchain: Xcode 27.2 (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via xcode-select; on an image without it, the newest stable Xcode 27.x installed (no beta / RC).
+      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
+      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
+      # if its build id ends in a letter (a beta / RC build) (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
         run: |
+          set -euo pipefail
           X="/Applications/Xcode_${XCODE}.app"
-          if [ ! -d "$X" ]; then
-            X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
-            [ -n "$X" ] || { echo "No Xcode 27.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
-            echo "::warning::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; using $X"
-          fi
+          [ -d "$X" ] || { echo "::error::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; installed:"; ls -d /Applications/Xcode* || true; exit 1; }
           sudo xcode-select -s "$X"
-          xcodebuild -version
+          V=$(xcodebuild -version)
+          echo "$V"
+          VER=$(printf '%s\n' "$V" | sed -n 's/^Xcode \([0-9][0-9.]*\)$/\1/p')
+          BID=$(printf '%s\n' "$V" | sed -n 's/^Build version \([0-9A-Za-z]*\)$/\1/p')
+          [ "$VER" = "$XCODE" ] || { echo "::error::xcodebuild -version says Xcode '$VER', not the pinned $XCODE"; exit 1; }
+          [ -n "$BID" ] || { echo "::error::xcodebuild -version printed no build version"; exit 1; }
+          case "$BID" in *[a-z]) echo "::error::Xcode build $BID is a beta / RC (build id ends in a letter)"; exit 1 ;; esac
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
@@ -103,7 +108,10 @@ jobs:
             MARKETING_VERSION="$APP_VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
             TARGETED_DEVICE_FAMILY=1 DEVELOPMENT_TEAM="$TEAM" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+      # IOS-UPH: a good sign + upload takes ~3.5 min; attempt 1 of run 48190897878 hung here ~45 min. Fail fast instead
+      # (re-run the job: the build number goes up with the attempt).
       - name: Sign and upload to App Store Connect
+        timeout-minutes: 15
         run: |
           cat > "$RUNNER_TEMP/export.plist" <<EOF
           <?xml version="1.0" encoding="UTF-8"?>

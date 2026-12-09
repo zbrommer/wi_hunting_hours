@@ -180,7 +180,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-/// Capacitor's view controller plus our in-app plugin (Main.storyboard is pointed here by ios_patch.py).
+/// Capacitor's view controller plus our in-app plugin (ios_patch.py makes it the SceneDelegate window's root).
 class MainViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(LiveHuntPlugin())

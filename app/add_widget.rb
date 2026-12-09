@@ -18,7 +18,7 @@ shared = group.new_file('HuntAttributes.swift')  # Live Activity data: compiled 
 widget.add_file_references([group.new_file('WIHoursWidget.swift'), group.new_file('HuntViews.swift'), shared])
 widget.add_resources([group.new_file('hours.json'), group.new_file('PrivacyInfo.xcprivacy')])  # privacy manifest: nothing collected
 group.new_file('Info.plist')
-# App side: the LiveHunt plugin and MainViewController (Main.storyboard is pointed at it by ios_patch.py).
+# App side: the LiveHunt plugin and MainViewController (ios_patch.py makes it the SceneDelegate window's root).
 app.add_file_references([group.new_file('LiveHunt.swift'), shared])
 
 # App privacy manifest (app/privacy/PrivacyInfo.xcprivacy): no tracking, nothing collected, UserDefaults for its own data.

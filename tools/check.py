@@ -908,16 +908,17 @@ check("group.new_file('PrivacyInfo.xcprivacy')" in add_widget and "FileUtils.cp(
 ios_yml = (ROOT / ".github" / "workflows" / "ios.yml").read_text(encoding="utf-8")
 for name, y in (("ios.yml", ios_yml), ("widget-preview.yml", preview)):
     runs = re.findall(r"runs-on: (.+)", y)
-    xc = re.search(r'XCODE: "(\d+)\.\d+"', y)
+    xc = re.search(r'XCODE: "(\d+)\.\d+(?:\.\d+)?"', y)   # 27.2 or 27.2.1
     check(runs and all(r.strip() == "${{ inputs.runner || 'xcode-27' }}" for r in runs)
           and re.search(r'runner:\n(?:        .*\n)*?        default: "xcode-27"\n', y)
           and '- "macos-26"\n' not in y and "- macos-26\n" not in y and "-intel" not in y
           and xc and int(xc.group(1)) >= 27 and 'X="/Applications/Xcode_${XCODE}.app"' in y
-          and y.count('ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate"') == len(runs)
-          and 'sudo xcode-select -s "$X"' in y and "ls -d /Applications/Xcode*; exit 1" in y
+          and "Xcode_27*" not in y and "::warning::Xcode" not in y
+          and y.count('[ "$VER" = "$XCODE" ]') == y.count('case "$BID" in *[a-z])') == len(runs)
           and y.count('[ "${SDK%%.*}" -ge 27 ]') == len(runs),
           f"{name}: runs-on the runner input (default xcode-27, GitHub's Xcode 27 image; no Intel image has Xcode 27) "
-          "with Xcode 27+ pinned (XCODE + xcode-select, newest stable 27.x if missing, fail listing versions, iOS SDK >= 27: IOS-SDK27)")
+          "with exactly the pinned Xcode (XCODE + xcode-select; fail, never fall back, when it's missing, xcodebuild -version "
+          "names another version or a beta build id; iOS SDK >= 27: IOS-SDK27, IOS-SDK27b; check_ios_sdk27b runs it)")
     # IOS-SDK27: the summary line names the runner input, not the literal text "$RUNNER_INPUT".
     check("RUNNER_INPUT: $RUNNER_INPUT" not in y
           and y.count("RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}") == y.count("RUNNER_INPUT:") == len(runs),
@@ -945,6 +946,13 @@ check(all(xv) and xv[0].group(1) == xv[1].group(1), "ios.yml and widget-preview.
 check("BUILD=$(( GITHUB_RUN_NUMBER * 10 + GITHUB_RUN_ATTEMPT ))" in ios_yml and 'CURRENT_PROJECT_VERSION="$BUILD"' in ios_yml
       and '[ "$BUILD" -gt 22 ]' in ios_yml,
       "ios.yml build number must be run_number*10 + run_attempt (unique on re-runs, above build 22)")
+
+def mac_job(jt):
+    """dx2 / IOS-SDK27b: a job (its text under `  name:`) runs on a Mac: a macos-* / xcode-* label or the Mac runner input
+    (IOS-SDK27 moved the default to xcode-27), or a matrix runs-on (${{ matrix.x }}) whose job names a Mac label."""
+    return bool(re.search(r"^    runs-on: .*(macos|xcode-|inputs\.runner)", jt, re.M)
+                or (re.search(r"^    runs-on: .*matrix\.", jt, re.M) and re.search(r"\b(?:macos|xcode)-", jt)))
+
 
 # Repo + workflow hygiene (SecOps S7, S8, S9, S16, S17).
 try:
@@ -976,9 +984,7 @@ for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         if "runs-on:" not in jt:
             continue
         tm = re.search(r"^    timeout-minutes: (\d+)\s*$", jt, re.M)
-        # A Mac job: a macos-* / xcode-* label or the Mac runner input (IOS-SDK27 moved the default to xcode-27).
-        mac = re.search(r"^    runs-on: .*(macos|xcode-|inputs\.runner)", jt, re.M)
-        floor = 60 if mac else 120 if (wf.name, jn) == ("map-data.yml", "county") else 1
+        floor = 60 if mac_job(jt) else 120 if (wf.name, jn) == ("map-data.yml", "county") else 1
         check(tm and floor <= int(tm.group(1)) <= 360,
               f"{wf.name}: job {jn} needs timeout-minutes (>= {floor}, <= 360) (dx2)")
 pages_yml =(ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
@@ -9541,6 +9547,293 @@ timed(check_last3)
 timed(check_workflow_bash)
 timed(check_e48_map_paths)
 timed(check_cron1_watchdog)
+
+
+def check_ios_sdk27b():
+    """IOS-SDK27b (PR 149 silent-failure follow-ups). Runs the real scripts on fixtures and pins each case with mutants:
+    (A) app/ios_patch.py on the Capacitor 8.6.3 iOS SPM template files (tools/fixtures/capacitor-8.6.3-ios, verbatim from
+    ionic-team/capacitor tag 8.6.3; make_icons.png stubbed, it isn't under test): the scene swap succeeds and drops the
+    storyboard keys, a changed or doubled root, a missing scene manifest or a non-SceneDelegate class exit non-zero, and a
+    template without Main.storyboard still patches. (B) the Select Xcode step (one script in all three Mac jobs) with fake
+    xcodebuild / xcrun: only the pinned Xcode, its exact version, a release build id and SDK >= 27 pass. (C) widget-preview's
+    render step with a fake simctl: done passes, failed.txt and a renderer that exited fail fast with their own message, no
+    pid / no plain iOS runtime / a failing probe fail, and the picker skips the iPhone Duo device runtime. (D) mac_job()
+    counts a matrix Mac job, and ios.yml's sign + upload step has its own timeout (IOS-UPH)."""
+    import os
+    bash = shutil.which("bash")
+    wf = ROOT / ".github" / "workflows"
+    ios = (wf / "ios.yml").read_text(encoding="utf-8")
+    prev = (wf / "widget-preview.yml").read_text(encoding="utf-8")
+
+    # (D) wiring that needs no run.
+    up = re.search(r"- name: Sign and upload to App Store Connect\n        timeout-minutes: (\d+)\n", ios)
+    check(up and 8 <= int(up.group(1)) <= 20,
+          "IOS-UPH: ios.yml's 'Sign and upload to App Store Connect' step needs timeout-minutes 8-20 (a good upload "
+          "takes ~3.5 min; run 48190897878 hung ~45 min)")
+    mj = ["    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest, macos-15]\n",
+          "    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [xcode-27]\n",
+          "    runs-on: ${{ inputs.runner || 'xcode-27' }}\n", "    runs-on: macos-latest\n"]
+    nj = ["    runs-on: ${{ matrix.os }}\n    strategy:\n      matrix:\n        os: [ubuntu-latest]\n", "    runs-on: ubuntu-latest\n"]
+    check(all(mac_job(j) for j in mj) and not any(mac_job(j) for j in nj),
+          "mac_job(): a matrix job naming a macos-* / xcode-* label is a Mac job (60 min floor), an ubuntu one isn't")
+    swift = (ROOT / "app" / "preview" / "Preview.swift").read_text(encoding="utf-8")
+    check('appendingPathComponent("failed.txt")' in swift and 'previewFailed("no window scene' in swift
+          and "try? img.pngData()?.write" not in swift and swift.count("previewFailed(") >= 4,
+          "Preview.swift: a renderer failure (no window scene, a PNG not written) writes Documents/failed.txt (IOS-SDK27b)")
+    if not bash:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "check_ios_sdk27b needs bash on GitHub runners")
+        print("ios_sdk27b workflow script tests skipped (no bash)")
+
+    # (A) ios_patch.py on the Capacitor 8.6.3 template.
+    fx = ROOT / "tools" / "fixtures" / "capacitor-8.6.3-ios"
+    patch_src = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
+    cfg = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
+    root_line = "window?.rootViewController = CAPBridgeViewController()"
+
+    def no_manifest(app):
+        pl = plistlib.loads((app / "Info.plist").read_bytes()); pl.pop("UIApplicationSceneManifest")
+        (app / "Info.plist").write_bytes(plistlib.dumps(pl))
+
+    def other_delegate(app):
+        p = app / "Info.plist"
+        p.write_bytes(p.read_bytes().replace(b"$(PRODUCT_MODULE_NAME).SceneDelegate", b"$(PRODUCT_MODULE_NAME).AppScene"))
+
+    def sd_edit(old, new):
+        def f(app):
+            p = app / "SceneDelegate.swift"; p.write_text(p.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
+        return f
+
+    def patch_run(script, mutate):
+        td = Path(tempfile.mkdtemp(prefix="iospatch-"))
+        (td / "tools").mkdir()
+        (td / "tools" / "make_icons.py").write_text("def png(size, variant='default'):\n    return b'png-' + variant.encode()\n")
+        app = td / "app" / "ios" / "App" / "App"
+        (app / "Base.lproj").mkdir(parents=True)
+        for n in ("Info.plist", "SceneDelegate.swift"):
+            shutil.copy(fx / n, app / n)
+        shutil.copy(fx / "Main.storyboard", app / "Base.lproj" / "Main.storyboard")
+        for s, f in (("AppIcon.appiconset", "AppIcon-512@2x.png"), ("Splash.imageset", "splash-2732x2732.png")):
+            (app / "Assets.xcassets" / s).mkdir(parents=True)
+            (app / "Assets.xcassets" / s / f).write_bytes(b"x")
+        (app / "capacitor.config.json").write_text(json.dumps({**cfg, "packageClassList": ["LocalNotificationsPlugin"]},
+                                                              indent="\t"), encoding="utf-8")
+        if mutate:
+            mutate(app)
+        (td / "app" / "ios_patch.py").write_text(script, encoding="utf-8")
+        r = subprocess.run([sys.executable, "-I", str(td / "app" / "ios_patch.py")], capture_output=True, text=True, cwd=td)
+        rd = lambda p: p.read_text(encoding="utf-8") if p.exists() else None
+        try:
+            info = plistlib.loads((app / "Info.plist").read_bytes())
+        except Exception:
+            info = {}
+        out = {"rc": r.returncode, "out": r.stdout + r.stderr, "info": info, "sd": rd(app / "SceneDelegate.swift"),
+               "board": rd(app / "Base.lproj" / "Main.storyboard"), "cfg": rd(app / "capacitor.config.json") or "{}",
+               "wav": (app / "silence.wav").exists()}
+        rm_tree(td)
+        return out
+
+    def scenes(o):
+        return (o["info"].get("UIApplicationSceneManifest", {}).get("UISceneConfigurations", {})
+                .get("UIWindowSceneSessionRoleApplication", []))
+
+    def patched_ok(o, board):
+        bad = []
+        if o["rc"] != 0 or not o["out"].rstrip().endswith("ios project patched"):
+            bad.append(f"exit {o['rc']}: {o['out'].strip()[-200:]}")
+        sd = o["sd"] or ""
+        if sd.count("window?.rootViewController = MainViewController()") != 1 or "CAPBridgeViewController()" in sd:
+            bad.append("SceneDelegate root isn't MainViewController() exactly once")
+        sc = scenes(o)
+        if not sc or any("UISceneStoryboardFile" in s for s in sc) or "UIMainStoryboardFile" in o["info"]:
+            bad.append("storyboard keys left in Info.plist (a second window)")
+        if [s.get("UISceneDelegateClassName") for s in sc] != ["$(PRODUCT_MODULE_NAME).SceneDelegate"]:
+            bad.append("scene delegate class changed")
+        if o["info"].get("NSSupportsLiveActivities") is not True or o["info"].get("CFBundleDisplayName") != "WI Hours":
+            bad.append("Info.plist keys not set")
+        if set(json.loads(o["cfg"]).get("packageClassList", [])) != {"LiveHuntPlugin", "LocalNotificationsPlugin"}:
+            bad.append("packageClassList")
+        if not o["wav"]:
+            bad.append("no silence.wav")
+        if board and 'customClass="MainViewController" customModule="App"' not in (o["board"] or ""):
+            bad.append("Main.storyboard not pointed at MainViewController")
+        if not board and "Main.storyboard: not in the template" not in o["out"]:
+            bad.append("no note that Main.storyboard was missing")
+        return bad
+
+    def refused(why):
+        def f(o):
+            bad = [] if o["rc"] != 0 and why in o["out"] else [f"exit {o['rc']}, wanted non-zero with '{why}'"]
+            if "MainViewController()" in (o["sd"] or ""):
+                bad.append("SceneDelegate patched anyway")
+            return bad
+        return f
+
+    rootmsg = "SceneDelegate.swift: CAPBridgeViewController() root not found"
+    scenemsg = "Info.plist: no UIApplicationSceneManifest with SceneDelegate"
+    pcases = [("8.6.3 template", None, lambda o: patched_ok(o, True)),
+              ("no Main.storyboard", lambda app: (app / "Base.lproj" / "Main.storyboard").unlink(), lambda o: patched_ok(o, False)),
+              ("changed root", sd_edit("CAPBridgeViewController()", "CAPBridgeViewController(nibName: nil, bundle: nil)"),
+               refused(rootmsg)),
+              ("root twice", sd_edit(root_line, root_line + "\n        " + root_line), refused(rootmsg)),
+              ("no scene manifest", no_manifest, refused(scenemsg)),
+              ("not a SceneDelegate", other_delegate, refused(scenemsg))]
+    pmut = [("root count not checked", "if text.count(old_root) != 1:", "if False:"),
+            ("scene manifest not required", 'sys.exit("Info.plist: no UIApplicationSceneManifest', 'print("Info.plist: no UIApplicationSceneManifest'),
+            ("scene storyboard key kept", 's.pop("UISceneStoryboardFile", None)', "pass"),
+            ("main storyboard key kept", 'info.pop("UIMainStoryboardFile", None)', "pass"),
+            ("root not swapped", 'text.replace(old_root, "window?.rootViewController = MainViewController()")', "text"),
+            ("storyboard required again", ' if board.exists() else ""', "")]
+
+    def prun(script):
+        return par_map(lambda c: c[2](patch_run(script, c[1])), pcases)
+
+    res = prun(patch_src)
+    pfail = [f"{c[0]}: {'; '.join(b)}" for c, b in zip(pcases, res) if b]
+    check(not pfail and len(pcases) >= 6, f"ios_patch.py on the Capacitor 8.6.3 template: {len(pfail)} failing of {len(pcases)}: {pfail}")
+    for name, a, b in pmut:
+        if patch_src.count(a) != 1:
+            check(False, f"check_ios_sdk27b: ios_patch.py mutant '{name}' no longer applies (update the mutant)")
+            continue
+        check(any(prun(patch_src.replace(a, b))), f"ios_patch.py mutant '{name}' passed every fixture case")
+    if not bash:
+        return
+
+    # (B) the Select Xcode step: one script in all three Mac jobs.
+    def step_run(y, name):
+        return [run_blocks(y[m.start():])[0] for m in re.finditer(rf"^      - name: {re.escape(name)}\n", y, re.M)]
+
+    sel = step_run(ios, "Select Xcode") + step_run(prev, "Select Xcode")
+    check(len(sel) == 3 and len(set(sel)) == 1, f"Select Xcode: one identical script in ios.yml and both widget-preview jobs ({len(sel)} found)")
+    if not sel:
+        return
+    xfake = ('sudo() { "$@"; }\nxcode-select() { echo "$2" > "$FAKE/selected"; }\n'
+             'xcodebuild() { printf "Xcode %s\\nBuild version %s\\n" "$FAKE_VER" "$FAKE_BID"; }\n'
+             'xcrun() { echo "$FAKE_SDK"; }\n')
+
+    def sel_run(script, c):
+        name, apps, ver, bid, sdk, want = c
+        with tempfile.TemporaryDirectory() as td:
+            td = td.replace("\\", "/")   # bash reads forward slashes on Windows too
+            for a in apps:
+                (Path(td) / a).mkdir()
+            env = {**os.environ, "FAKE": td, "FAKE_VER": ver, "FAKE_BID": bid, "FAKE_SDK": sdk, "XCODE": "27.2",
+                   "RUNNER_ARCH": "ARM64", "RUNNER_INPUT": "xcode-27", "GITHUB_STEP_SUMMARY": str(Path(td) / "summary")}
+            s = xfake + script.replace("/Applications/", td + "/")
+            r = run_bash(bash, s, env)
+            out = r.stdout + r.stderr
+            sel_ = (Path(td) / "selected").read_text().strip() if (Path(td) / "selected").exists() else ""
+            summ = (Path(td) / "summary").read_text() if (Path(td) / "summary").exists() else ""
+        if want == "ok":
+            ok = r.returncode == 0 and sel_.endswith("/Xcode_27.2.app") and "iphoneos SDK 27.2, runner xcode-27 (ARM64)" in summ
+        else:
+            ok = r.returncode != 0 and want in out
+        return None if ok else f"{name}: exit {r.returncode}, {out.strip()[-160:]!r}"
+
+    scases = [("pinned release", ["Xcode_27.2.app", "Xcode_27.1.app"], "27.2", "27C100", "27.2", "ok"),
+              ("pinned missing", ["Xcode_27.1.app", "Xcode_27.3_beta.app"], "27.3", "27D5001a", "27.3",
+               "::error::Xcode 27.2 isn't on ARM64 image xcode-27"),
+              ("version differs", ["Xcode_27.2.app"], "27.1", "27B60", "27.1", "says Xcode '27.1', not the pinned 27.2"),
+              ("three-part version", ["Xcode_27.2.app"], "27.2.1", "27C110", "27.2", "says Xcode '27.2.1'"),
+              ("beta build id", ["Xcode_27.2.app"], "27.2", "27C5100e", "27.2", "Xcode build 27C5100e is a beta"),
+              ("no build id", ["Xcode_27.2.app"], "27.2", "", "27.2", "printed no build version"),
+              ("SDK below 27", ["Xcode_27.2.app"], "27.2", "27C100", "26.4", "iOS SDK 26.4 is below 27")]
+    smut = [("no fallback check", '[ -d "$X" ] ||', "true ||"),
+            ("version not compared", '[ "$VER" = "$XCODE" ]', '[ -n "$VER" ]'),
+            ("beta allowed", 'case "$BID" in *[a-z])', 'case "$BID" in *[a-z]-)'),
+            ("no build id allowed", '[ -n "$BID" ] ||', "true ||")]
+
+    def srun(script):
+        return [x for x in par_map(lambda c: sel_run(script, c), scases) if x]
+
+    sf = srun(sel[0])
+    check(not sf, f"Select Xcode step: {len(sf)} failing of {len(scases)}: {sf}")
+    for name, a, b in smut:
+        check(sel[0].count(a) == 1 and srun(sel[0].replace(a, b)), f"Select Xcode mutant '{name}' passed every case (or no longer applies)")
+
+    # (C) widget-preview's render step with a fake simctl (the wait shortened from 360 x 2 s to 15 x 2 s).
+    render = step_run(prev, "Render on a simulator")
+    check(len(render) == 1 and "seq 1 360" in render[0], "widget-preview.yml: one Render on a simulator step waiting 360 x 2 s")
+    if len(render) != 1:
+        return
+    rt = "com.apple.CoreSimulator.SimRuntime."
+    dev_duo = {rt + "iOS-27-2": [{"name": "iPhone 18", "udid": "U-182"}, {"name": "iPhone 18 Pro", "udid": "U-182P"}],
+               rt + "watchOS-27-0": [{"name": "Apple Watch Series 11", "udid": "U-W"}],
+               rt + "iOS-26-4": [{"name": "iPhone 17 Pro", "udid": "U-264P"}],
+               rt + "iOS-27-2-iPhone19-4": [{"name": "iPhone 19 Pro", "udid": "U-DUO"}, {"name": "iPhone Duo", "udid": "U-DUO2"}]}
+    dev_new = {**dev_duo, rt + "iOS-27-10": [{"name": "iPhone 18", "udid": "U-2710"}]}
+    dev_none = {rt + "iOS-27-2-iPhone19-4": dev_duo[rt + "iOS-27-2-iPhone19-4"], rt + "watchOS-27-0": []}
+    rfake = ('xcrun() {\n  case "$1 $2" in\n'
+             '    "simctl list") cat "$FAKE/devices.json" ;;\n    "simctl boot") echo "$3" > "$FAKE/booted" ;;\n'
+             '    "simctl bootstatus"|"simctl install") : ;;\n'
+             '    "simctl get_app_container") echo "$FAKE/c" ;;\n'
+             '    "simctl launch")\n'
+             '      case "$SCEN" in\n'
+             '        crash) sleep 1 >/dev/null 2>&1 & echo $! > "$FAKE/pid" ;;\n'
+             '        *) sleep 120 >/dev/null 2>&1 & echo $! > "$FAKE/pid" ;;\n      esac\n'
+             '      D="$FAKE/c/Documents"\n'
+             '      case "$SCEN" in\n'
+             '        done|probe) echo png > "$D/a.png"; printf "ok  x\\nfloors; %s failing of 126\\n" "$FAILING" > "$D/small-margins.txt"; echo ok > "$D/done.txt" ;;\n'
+             '        failed) echo png > "$D/a.png"; echo "b.png not written: disk full" > "$D/failed.txt" ;;\n      esac\n'
+             '      if [ "$SCEN" = nopid ]; then echo "An error was encountered processing the command"; '
+             'else echo "com.wishootinghours.preview: $(cat "$FAKE/pid")"; fi ;;\n'
+             '  esac\n}\n')
+    py = sys.executable.replace("\\", "/")
+
+    def render_run(script, c):
+        name, scen, devs, failing, want, booted = c
+        with tempfile.TemporaryDirectory() as td:
+            td = td.replace("\\", "/")
+            (Path(td) / "c" / "Documents").mkdir(parents=True)
+            (Path(td) / "devices.json").write_text(json.dumps({"devices": devs}), encoding="utf-8")
+            env = {**os.environ, "FAKE": td, "SCEN": scen, "FAILING": failing, "RUNNER_TEMP": td,
+                   "GITHUB_STEP_SUMMARY": str(Path(td) / "summary")}
+            s = (f'python3() {{ "{py}" "$@"; }}\n' + rfake + 'cd "$FAKE"\n'
+                 + script.replace("seq 1 360", "seq 1 15"))
+            t0 = time.perf_counter()
+            r = run_bash(bash, s, env)
+            secs = time.perf_counter() - t0
+            if (Path(td) / "pid").exists():   # the fake renderer (a sleep) never outlives the case
+                subprocess.run([bash, "-c", f"kill {(Path(td) / 'pid').read_text().strip()} 2>/dev/null; true"])
+            b = (Path(td) / "booted").read_text().strip() if (Path(td) / "booted").exists() else ""
+            kept = (Path(td) / "previews" / "failed.txt").exists()
+        out = r.stdout + r.stderr
+        bad = []
+        if want == "ok":
+            if r.returncode != 0:
+                bad.append(f"exit {r.returncode}")
+        elif r.returncode == 0 or want not in out:
+            bad.append(f"exit {r.returncode}, wanted '{want}'")
+        if booted and b != booted:
+            bad.append(f"booted {b or 'nothing'}, wanted {booted}")
+        if scen in ("failed", "crash") and secs > 15:
+            bad.append(f"took {secs:.0f} s (must stop at once, not wait out the loop)")
+        if scen == "failed" and not kept:
+            bad.append("failed.txt not kept in previews/")
+        return f"{name}: {'; '.join(bad)} | {out.strip()[-160:]!r}" if bad else None
+
+    rcases = [("done", "done", dev_duo, "0", "ok", "U-182P"),
+              ("newest runtime by number", "done", dev_new, "0", "ok", "U-2710"),
+              ("failed.txt", "failed", dev_duo, "0", "::error::preview renderer failed: b.png not written", "U-182P"),
+              ("renderer exited", "crash", dev_duo, "0", "::error::renderer exited without done.txt", "U-182P"),
+              ("no pid", "nopid", dev_duo, "0", "::error::simctl launch printed no renderer pid", ""),
+              ("only the Duo runtime", "done", dev_none, "0", "no plain iOS runtime with an iPhone simulator", ""),
+              ("a probe failing", "probe", dev_duo, "1", "::error::small activity probe failed", "U-182P")]
+    rmut = [("failed.txt not polled", '[ -f "$DOCS/failed.txt" ] || ! kill', "! kill"),
+            ("exit not polled", ' || ! kill -0 "$PID" 2>/dev/null && break', " && break"),
+            ("Duo runtime allowed", 'if rt(r) for x in l', 'if "iOS" in r for x in l'),
+            ("pid not required", '[ -n "$PID" ] ||', "true ||")]
+
+    def rrun(script):
+        return [x for x in par_map(lambda c: render_run(script, c), rcases) if x]
+
+    rf = rrun(render[0])
+    check(not rf, f"widget-preview render step: {len(rf)} failing of {len(rcases)}: {rf}")
+    for name, a, b in rmut:
+        check(render[0].count(a) == 1 and rrun(render[0].replace(a, b)),
+              f"widget-preview render step mutant '{name}' passed every case (or no longer applies)")
+
+
+timed(check_ios_sdk27b)
 
 
 def check_s71():
