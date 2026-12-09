@@ -34,19 +34,24 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # Pinned toolchain: Xcode 27.2 (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via xcode-select; on an image without it, the newest stable Xcode 27.x installed (no beta / RC).
+      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
+      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
+      # if its build id ends in a letter (a beta / RC build) (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
         run: |
+          set -euo pipefail
           X="/Applications/Xcode_${XCODE}.app"
-          if [ ! -d "$X" ]; then
-            X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
-            [ -n "$X" ] || { echo "No Xcode 27.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
-            echo "::warning::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; using $X"
-          fi
+          [ -d "$X" ] || { echo "::error::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; installed:"; ls -d /Applications/Xcode* || true; exit 1; }
           sudo xcode-select -s "$X"
-          xcodebuild -version
+          V=$(xcodebuild -version)
+          echo "$V"
+          VER=$(printf '%s\n' "$V" | sed -n 's/^Xcode \([0-9][0-9.]*\)$/\1/p')
+          BID=$(printf '%s\n' "$V" | sed -n 's/^Build version \([0-9A-Za-z]*\)$/\1/p')
+          [ "$VER" = "$XCODE" ] || { echo "::error::xcodebuild -version says Xcode '$VER', not the pinned $XCODE"; exit 1; }
+          [ -n "$BID" ] || { echo "::error::xcodebuild -version printed no build version"; exit 1; }
+          case "$BID" in *[a-z]) echo "::error::Xcode build $BID is a beta / RC (build id ends in a letter)"; exit 1 ;; esac
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
@@ -89,23 +94,42 @@ jobs:
           DEV=$(xcrun simctl list devices available -j | python3 -c '
           import json, re, sys
           d = json.load(sys.stdin)["devices"]
-          # iPhone Duo has its own runtime (iOS-27-2-iPhone19-4 on the xcode-27 image): never pick it
-          c = [(r, x) for r, l in d.items() if "iOS" in r for x in l
+          # Plain iOS runtimes only (SimRuntime.iOS-27-2, iOS-27-2-1): iPhone Duo has its own device runtime
+          # (iOS-27-2-iPhone19-4 on the xcode-27 image), so skip those and any device named Duo.
+          rt = lambda r: re.search(r"\.iOS-(\d+)-(\d+)(?:-(\d+))?$", r)
+          c = [(r, x) for r, l in d.items() if rt(r) for x in l
                if x["name"].startswith("iPhone") and "Duo" not in x["name"]]
+          if not c:
+              sys.exit("no plain iOS runtime with an iPhone simulator: " + ", ".join(sorted(d)))
           # newest iOS version by number (iOS-27-10 above iOS-27-2), then a Pro iPhone there
-          ver = lambda r: [int(n) for n in (re.search(r"iOS-(\d+)-(\d+)", r) or re.search(r"(\d+)", r)).groups()]
+          ver = lambda r: [int(n or 0) for n in rt(r).groups()]
           c.sort(key=lambda p: (ver(p[0]), p[1]["name"].endswith(" Pro")))
           print(c[-1][1]["udid"]); print(c[-1][0], c[-1][1]["name"], file=sys.stderr)')
           xcrun simctl boot "$DEV" || true
           xcrun simctl bootstatus "$DEV" -b
           xcrun simctl install "$DEV" "$RUNNER_TEMP/Preview.app"
-          xcrun simctl launch "$DEV" com.wishootinghours.preview
+          LAUNCH=$(xcrun simctl launch "$DEV" com.wishootinghours.preview)
+          echo "$LAUNCH"
+          PID=$(printf '%s\n' "$LAUNCH" | sed -n 's/^com\.wishootinghours\.preview: \([0-9][0-9]*\)$/\1/p')
+          [ -n "$PID" ] || { echo "::error::simctl launch printed no renderer pid"; exit 1; }
           DOCS="$(xcrun simctl get_app_container "$DEV" com.wishootinghours.preview data)/Documents"
-          for i in $(seq 1 360); do [ -f "$DOCS/done.txt" ] && break; sleep 2; done
+          # Up to 12 min for done.txt; stop at once if the renderer reports a failure (failed.txt) or isn't running.
+          for i in $(seq 1 360); do
+            [ -f "$DOCS/done.txt" ] || [ -f "$DOCS/failed.txt" ] || ! kill -0 "$PID" 2>/dev/null && break
+            sleep 2
+          done
           mkdir -p previews
-          cp "$DOCS"/*.png previews/
+          cp "$DOCS"/*.png previews/ 2>/dev/null || echo "no PNGs written"
           ls previews
-          [ -f "$DOCS/done.txt" ] || { echo "renderer didn't finish"; exit 1; }
+          if [ -f "$DOCS/failed.txt" ]; then
+            cp "$DOCS/failed.txt" previews/
+            echo "::error::preview renderer failed: $(head -c 400 "$DOCS/failed.txt")"; exit 1
+          fi
+          if [ ! -f "$DOCS/done.txt" ]; then
+            if kill -0 "$PID" 2>/dev/null; then echo "::error::renderer didn't finish in 12 min"
+            else echo "::error::renderer exited without done.txt (crashed?)"; fi
+            exit 1
+          fi
           # IOS-CP1: the small activity's text must sit inside every CarPlay / watch slot (CarPlay adds no margins).
           [ -f "$DOCS/small-margins.txt" ] || { echo "no small-margins.txt from the renderer"; exit 1; }
           cp "$DOCS/small-margins.txt" previews/
@@ -131,19 +155,24 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0  # the metadata step compares against the 1.1.2 widget source
-      # Pinned toolchain: Xcode 27.2 (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via xcode-select; on an image without it, the newest stable Xcode 27.x installed (no beta / RC).
+      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
+      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
+      # if its build id ends in a letter (a beta / RC build) (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
         run: |
+          set -euo pipefail
           X="/Applications/Xcode_${XCODE}.app"
-          if [ ! -d "$X" ]; then
-            X=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -viE "beta|_rc|release.candidate" | sort -V | tail -1)
-            [ -n "$X" ] || { echo "No Xcode 27.x on this image:"; ls -d /Applications/Xcode*; exit 1; }
-            echo "::warning::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; using $X"
-          fi
+          [ -d "$X" ] || { echo "::error::Xcode $XCODE isn't on $RUNNER_ARCH image $RUNNER_INPUT; installed:"; ls -d /Applications/Xcode* || true; exit 1; }
           sudo xcode-select -s "$X"
-          xcodebuild -version
+          V=$(xcodebuild -version)
+          echo "$V"
+          VER=$(printf '%s\n' "$V" | sed -n 's/^Xcode \([0-9][0-9.]*\)$/\1/p')
+          BID=$(printf '%s\n' "$V" | sed -n 's/^Build version \([0-9A-Za-z]*\)$/\1/p')
+          [ "$VER" = "$XCODE" ] || { echo "::error::xcodebuild -version says Xcode '$VER', not the pinned $XCODE"; exit 1; }
+          [ -n "$BID" ] || { echo "::error::xcodebuild -version printed no build version"; exit 1; }
+          case "$BID" in *[a-z]) echo "::error::Xcode build $BID is a beta / RC (build id ends in a letter)"; exit 1 ;; esac
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
