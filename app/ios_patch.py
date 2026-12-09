@@ -82,7 +82,7 @@ text = board.read_text(encoding="utf-8") if board.exists() else ""
 if old in text:
     board.write_text(text.replace(old, 'customClass="MainViewController" customModule="App" customModuleProvider="target"'), encoding="utf-8")
 else:
-    print("Main.storyboard: " + ("not in the template" if not board.exists() else "no CAPBridgeViewController")
+    print("::notice::Main.storyboard: " + ("not in the template" if not board.exists() else "no CAPBridgeViewController")
           + "; not patched (unused under UIScene)")
 
 # Also register the in-app LiveHunt plugin the way Capacitor loads npm plugins (packageClassList, read at

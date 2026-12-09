@@ -35,9 +35,10 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
-      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
-      # if its build id isn't XCODE_BUILD (a beta / RC; released ids can end in a letter too) (IOS-SDK27b).
+      # Pinned toolchain: exactly Xcode $XCODE, build $XCODE_BUILD (that rejects any beta / RC; a trailing letter doesn't
+      # mark one, e.g. 16.0 was 16A242d), with the iphoneos SDK that ships with it (App Store uploads need the iOS 27 SDK
+      # from April 2027), via xcode-select. Fails (no fallback) if that Xcode isn't on the image or xcodebuild -version
+      # names another version or build id (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
@@ -54,7 +55,7 @@ jobs:
           [ "$BID" = "$XCODE_BUILD" ] || { echo "::error::Xcode $VER build '$BID' isn't the pinned release build $XCODE_BUILD (a beta / RC, or a new build: bump XCODE_BUILD in ios.yml and widget-preview.yml)"; exit 1; }
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
       - name: Build the preview app (simulator)
         run: |
           set -euo pipefail
@@ -100,7 +101,7 @@ jobs:
           c = [(r, x) for r, l in d.items() if rt(r) for x in l
                if x["name"].startswith("iPhone") and "Duo" not in x["name"]]
           if not c:
-              sys.exit("no plain iOS runtime with an iPhone simulator: " + ", ".join(sorted(d)))
+              sys.exit("::error::no plain iOS runtime with an iPhone simulator: " + ", ".join(sorted(d)))
           # newest iOS version by number (iOS-27-10 above iOS-27-2), then a Pro iPhone there
           ver = lambda r: [int(n or 0) for n in rt(r).groups()]
           c.sort(key=lambda p: (ver(p[0]), p[1]["name"].endswith(" Pro")))
@@ -119,7 +120,8 @@ jobs:
             sleep 2
           done
           mkdir -p previews
-          cp "$DOCS"/*.png previews/ 2>/dev/null || echo "no PNGs written"
+          # A copy error fails here on its own (set -e), never blamed on the renderer; no PNGs at all is the floor below.
+          if compgen -G "$DOCS/*.png" > /dev/null; then cp "$DOCS"/*.png previews/; else echo "no PNGs written"; fi
           ls previews
           if [ -f "$DOCS/failed.txt" ]; then
             cp "$DOCS/failed.txt" previews/
@@ -135,7 +137,7 @@ jobs:
           echo "$NPNG PNGs" | tee -a "$GITHUB_STEP_SUMMARY"
           [ "$NPNG" -ge 100 ] || { echo "::error::renderer wrote only $NPNG PNGs (expected at least 100)"; exit 1; }
           # IOS-CP1: the small activity's text must sit inside every CarPlay / watch slot (CarPlay adds no margins).
-          [ -f "$DOCS/small-margins.txt" ] || { echo "no small-margins.txt from the renderer"; exit 1; }
+          [ -f "$DOCS/small-margins.txt" ] || { echo "::error::no small-margins.txt from the renderer"; exit 1; }
           cp "$DOCS/small-margins.txt" previews/
           cat "$DOCS/small-margins.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           # Last line "...; F failing of N": F must be 0 and N at least 12 samples x 5 slots x 2 modes + 6 self-test mutants.
@@ -159,9 +161,10 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0  # the metadata step compares against the 1.1.2 widget source
-      # Pinned toolchain: exactly Xcode $XCODE (iphoneos SDK 27.2; App Store uploads need the iOS 27 SDK from April 2027) via
-      # xcode-select. Fails (no fallback) if that Xcode isn't on the image, if xcodebuild -version names another version, or
-      # if its build id isn't XCODE_BUILD (a beta / RC; released ids can end in a letter too) (IOS-SDK27b).
+      # Pinned toolchain: exactly Xcode $XCODE, build $XCODE_BUILD (that rejects any beta / RC; a trailing letter doesn't
+      # mark one, e.g. 16.0 was 16A242d), with the iphoneos SDK that ships with it (App Store uploads need the iOS 27 SDK
+      # from April 2027), via xcode-select. Fails (no fallback) if that Xcode isn't on the image or xcodebuild -version
+      # names another version or build id (IOS-SDK27b).
       - name: Select Xcode
         env:
           RUNNER_INPUT: ${{ inputs.runner || 'xcode-27' }}  # workflow inputs reach scripts only through env (SecOps S16)
@@ -178,7 +181,7 @@ jobs:
           [ "$BID" = "$XCODE_BUILD" ] || { echo "::error::Xcode $VER build '$BID' isn't the pinned release build $XCODE_BUILD (a beta / RC, or a new build: bump XCODE_BUILD in ios.yml and widget-preview.yml)"; exit 1; }
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "Xcode: $X, iphoneos SDK $SDK, runner $RUNNER_INPUT ($RUNNER_ARCH)" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ "${SDK%%.*}" -ge 27 ] || { echo "iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
+          [ "${SDK%%.*}" -ge 27 ] || { echo "::error::iOS SDK $SDK is below 27 (App Store uploads need it from April 2027)"; exit 1; }
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22

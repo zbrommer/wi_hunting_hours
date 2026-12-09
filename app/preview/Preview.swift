@@ -515,7 +515,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                       + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
         // The workflow passes only if this file exists and its last line ends "; 0 failing of N" with N at least the
         // full count (a lost write or a probe loop that ran nothing fails it).
-        try? (report.joined(separator: "\n") + "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
+        do {
+            try (report.joined(separator: "\n") + "\n").write(to: docs.appendingPathComponent("small-margins.txt"), atomically: true, encoding: .utf8)
+        } catch { previewFailed("small-margins.txt not written: \(error.localizedDescription)") }
         // Larger Text: each surface at its cap (TypeCap) and at AX3, which must look the same as the cap.
         for (tag, size) in [("xxl", DynamicTypeSize.xxLarge), ("ax3", DynamicTypeSize.accessibility3)] as [(String, DynamicTypeSize)] {
             for n in ["pre", "legal", "teal", "after"] {
@@ -543,7 +545,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
                            widgetShot(.circular, m, dark: true).environment(\.dynamicTypeSize, size))
             }
         }
-        try? "ok".write(to: docs.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
+        do {
+            try "ok".write(to: docs.appendingPathComponent("done.txt"), atomically: true, encoding: .utf8)
+        } catch { previewFailed("done.txt not written: \(error.localizedDescription)") }
         print("preview done")
     }
 }
