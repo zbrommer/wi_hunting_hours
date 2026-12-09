@@ -266,7 +266,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <div class="shead"><h2 id="layh" tabindex="-1">Layers and legend</h2><button type="button" class="fab round x" data-close aria-label="Close layers"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
     <div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden><span id="stylelbl">Map style</span><span class="seg"><button type="button" class="btn" data-style="map" aria-pressed="true">Map</button><button type="button" class="btn" data-style="topo" aria-pressed="false">Topo</button></span></div>
-    <p class="fine" id="stylecov" hidden>Topo shading and contour lines cover Wisconsin only.</p>
+    <p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>
     <p class="fine" id="stylenote" hidden></p>
     <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
     <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
@@ -1859,7 +1859,7 @@ const ctrLabel=C=>CTR===2&&topoOn()?[{id:'contour-label',type:'symbol',source:'c
 // picker (pickNote: also "from an older update"). Notes live only in #stylenote: a view note never touches #mstat (Save
 // progress lives there); the fallback note goes to #mstat (during Save progress: added after the Save's final line,
 // LY4c), and leaves once Topo loads again (this attempt) or is picked. A view note whose view starts no DEM requests is cleared on idle.
-// LY7: "Topo shading and contour lines cover Wisconsin only." (#stylecov) shows with the choice.
+// LY7: "Topo covers Wisconsin only." (#stylecov) shows with the choice (true with or without contour lines).
 // Tiles (wi://dem/z/x/y?g=DEMGEN, through wiTile): a saved county's pack first (z8-12, its box), else a range read of the
 // statewide file. Per Topo attempt: if every tile has settled, none loaded and some failed, back to Map once with a note
 // that names the cause (offline, no range reads, server); per map view (movestart starts one): failures after Topo has
@@ -2065,13 +2065,15 @@ function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('t
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 // A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
 // LYS1: style() or setStyle throwing: the pick goes back (TOPO, the buttons; wiMapStyle is written only after the
-// restyle worked), the note says so (Topo: as demFail, "Showing Map."), logged, nothing counted.
+// restyle worked), the note says so (Topo: a 'fail' note like demFail, "Showing Map.", also in #mstat; Map: under the
+// picker only), logged, nothing counted. Only a throw is caught: an error MapLibre reports later through its 'error' event
+// isn't (the style is ours and built the same way for both picks). Storage blocked: STYLES is on unless this URL has ?styles=0.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
   if(t===TOPO)return;const was=TOPO;TOPO=t;
   if(t==='topo'){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
   demNote('');drawStyles();
   try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name));TOPO=was;if(t==='topo')DEMGEN++;
-    demNote(t==='topo'?`Topo couldn’t load: ${DEM_WHY.server}. Showing Map.`:'The map style couldn’t change right now; try again.','fail');drawStyles();return}
+    if(t==='topo')demNote('Topo couldn’t be shown right now; try again. Showing Map.','fail');else demNote('The map style couldn’t change right now; try again.');drawStyles();return}
   try{localStorage.setItem('wiMapStyle',t)}catch(e){}
   if(t==='topo')countEv('map-style-topo','Map style: Topo');else countEv('map-style-map','Map style: Map')});
 

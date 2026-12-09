@@ -17435,7 +17435,7 @@ def check_ly4():
           "files that open saved counties offline); change this pin on purpose with the next vendor bump")
     check('<div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden>' in body
           and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
-          and '<p class="fine" id="stylecov" hidden>Topo shading and contour lines cover Wisconsin only.</p>' in body
+          and '<p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>' in body
           and body.index('id="stylepick"') < body.index('id="stylecov"') < body.index('id="stylenote"') < body.index('id="layers"')
           and "?styles=" not in body
           and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
@@ -17900,12 +17900,12 @@ t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revok
   map.setStyle=()=>{throw new Error('boom')};pickS('topo');
   t('LYS1: Topo pick whose restyle throws: back to Map, said like demFail, logged, nothing counted or stored',TOPO==='map'&&!topoOn()&&EVS.length===E3&&LS.get('wiMapStyle')==='map'
     &&BTN.map._a['aria-pressed']==='true'&&BTN.topo._a['aria-pressed']==='false'&&EL.demcr.hidden
-    &&DEMNOTE==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&MSTAT.textContent===DEMNOTE&&WARN.some(w=>w.startsWith('Map style not changed: boom')));
+    &&DEMNOTE==='Topo couldn’t be shown right now; try again. Showing Map.'&&MSTAT.textContent===DEMNOTE&&WARN.some(w=>w.startsWith('Map style not changed: boom')));
   map.setStyle=ss;pickS('topo');
   t('LYS1: the next pick works: Topo, counted and stored once, the note gone',topoOn()&&SETS===S3+1&&JSON.stringify(EVS.slice(E3))==='["map-style-topo"]'&&LS.get('wiMapStyle')==='topo'&&!DEMNOTE&&MSTAT.textContent==='');
   map.setStyle=()=>{throw new Error('boom2')};pickS('map');
   t('LYS1: Map pick whose restyle throws: Topo stays, said, nothing counted or stored',topoOn()&&EVS.length===E3+1&&LS.get('wiMapStyle')==='topo'&&BTN.topo._a['aria-pressed']==='true'
-    &&DEMNOTE==='The map style couldn’t change right now; try again.'&&MSTAT.textContent===DEMNOTE);
+    &&DEMNOTE==='The map style couldn’t change right now; try again.'&&EL.stylenote.textContent===DEMNOTE&&MSTAT.textContent==='');
   map.setStyle=ss;demNote('');}
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     scripts = [pre + cases[k] + "\n" + blk + sweep_js + save_js + js for k, js in (("off", off_js), ("off0", off_js), ("on", on_js), ("on1", on_js))]
@@ -17930,8 +17930,9 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LYS1: counted before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  if(t==='topo')countEv('map-style-topo','Map style: Topo');try{if(map)map.setStyle(style())}catch(x){", ""),
            ("LYS1: stored before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  try{localStorage.setItem('wiMapStyle',t)}catch(e){}try{if(map)map.setStyle(style())}catch(x){", ""),
            ("LYS1: the pick not taken back", "TOPO=was;", "", ""),
-           ("LYS1: not said", "demNote(t==='topo'?`Topo couldn’t load:", "(t==='topo'?`Topo couldn’t load:", ""),
-           ("LYS1: buttons not redrawn", "'fail');drawStyles();return}", "'fail');return}", "")]
+           ("LYS1: not said", "if(t==='topo')demNote('Topo couldn’t be shown", "if(0)demNote('Topo couldn’t be shown", ""),
+           ("LYS1: a Map failure written over the status line", "else demNote('The map style couldn’t change right now; try again.');", "else demNote('The map style couldn’t change right now; try again.','fail');", ""),
+           ("LYS1: buttons not redrawn", "drawStyles();return}", "return}", "")]
     for _n, x, _y, _c in _cm:
         check(blk.count(x) == 1, f"LY10: mutant anchor missing: {_n}")
     _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
