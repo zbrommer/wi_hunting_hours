@@ -46,6 +46,8 @@ a{color:var(--blazeInk)}
 /* Floating buttons: card fill, 2 px ring and a soft shadow so they read on any land color; at night red rings, no shadow. */
 .fab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:48px;min-height:48px;padding:0 14px;border:2px solid var(--line);border-radius:24px;background:var(--card);color:var(--ink);font:600 16px/1.2 var(--sans);text-decoration:none;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.35);pointer-events:auto}
 .fab.round{width:48px;height:48px;padding:0}.fab svg{flex:none;width:24px;height:24px}
+/* IN3: My location is a labelled "Here" pill (~96 x 48, ink ring), the lowest control and, when the column becomes a row, the right-most one. */
+.fab.here{min-width:96px;border-color:var(--ink)}
 .fab[aria-pressed=true],.fab.go{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.fab[aria-checked=true]{border-color:var(--blaze)}.fab[aria-checked=true] svg{fill:currentColor}
 .night .fab,.night .toprow select{box-shadow:none;border-color:var(--ink)}.night .fab[aria-pressed=true],.night .fab.go{color:#000;border-color:var(--blaze)}
 .toprow{position:fixed;z-index:10;top:calc(var(--st) + 8px);left:calc(var(--sl) + 8px);right:calc(var(--sr) + 8px);display:flex;gap:8px}
@@ -134,7 +136,7 @@ a{color:var(--blazeInk)}
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. */
 @media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:60vh;max-height:60dvh}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}}
 /* UX-TP2: at that peek the title row drops its coordinates (area and zone stay) and the hours rows put each label beside its time, so both rows fit. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph .ll{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
+@media (max-width:767px) and (max-height:560px){#spot:not(.full) .shead{padding:4px 0}#spot:not(.full) .sph .ll{display:none}#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}#spot:not(.full) .hend{display:none}}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
@@ -152,6 +154,18 @@ a{color:var(--blazeInk)}
 .panel .hrs .t b{display:block;font:700 32px/1.05 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap;letter-spacing:-.01em}
 .hrs .t b i{font-style:normal;font-size:.5em;margin-left:3px;color:var(--mute)}
 .panel .hours .warn{margin:6px 0;padding-left:8px;border-left:4px solid var(--blaze);font-size:14px;line-height:1.35;color:var(--ink)}
+/* IN3: the live line (a chip, then "Ends in 12 min · 4:46 PM"), a status per row and the "ended" line after the roll to
+   tomorrow. Only a legal chip is filled blaze (night: #000 on it, 4.7:1; the night ink was 1.2:1); "Not yet" is filled ink
+   (outlined at night) and "Closed now" outlined, so closed never looks like go. A closed row's times go grey. */
+.panel .hours .live{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:2px 0 6px}
+.chip{display:inline-block;padding:1px 8px;border:2px solid var(--ink);border-radius:6px;font:700 13px/1.3 var(--sans);letter-spacing:.04em;text-transform:uppercase;white-space:nowrap}
+.chip.legal{border-color:var(--blaze);background:var(--blaze);color:var(--spruce)}.night .chip.legal{color:#000}
+.chip.wait{background:var(--ink);color:var(--card)}.night .chip.wait,.chip.closed{background:none;color:var(--ink)}
+.live .ln{font:700 20px/1.15 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums}
+.hrs .kr{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.hrs .kr .k{flex:1}
+.hrs .rs{flex:none;max-width:50%;font-size:13px;font-weight:600;line-height:1.3;color:var(--blazeInk);text-align:right}
+.hrs li.done .rs,.panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}
+.panel .hours .hend{margin:2px 0 6px;font-size:13px;line-height:1.35;color:var(--mute)}
 /* The one filled action; everything else in the panel is outlined (.btn) or a quiet text button (.qbtn). */
 .panel a.btn.go{min-height:52px;margin-top:12px;font:700 20px/1.1 var(--cond)}
 .qbtn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 2px;border:0;background:none;color:var(--blazeInk);font:600 16px var(--sans);text-decoration:underline;text-underline-offset:3px;cursor:pointer}
@@ -211,10 +225,10 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 </section>
 <div class="lcol" id="lcol"><p class="mstat" id="mstat" role="status"></p><button type="button" class="btn" id="retry" hidden>Try again</button><button type="button" class="zoomhint" id="zoomhint" hidden>Zoom in for property lines</button></div>
 <div class="col low">
+  <button type="button" class="fab round" id="menubtn" aria-label="Save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
   <button type="button" class="fab go" id="checkgo" hidden>Check the cross-hair spot</button>
   <button type="button" class="fab round" id="check" aria-pressed="false" aria-label="Check a spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1.5v5M12 17.5v5M1.5 12h5M17.5 12h5"/></svg></button>
-  <button type="button" class="fab round" id="loc" aria-label="Use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg></button>
-  <button type="button" class="fab round" id="menubtn" aria-label="Save offline and map info" aria-haspopup="dialog" aria-controls="menusheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
+  <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg>Here</button>
 </div>
 <div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span> · <a href="../privacy.html">Privacy</a></p></div>
@@ -270,6 +284,22 @@ const ZONES=[
 const chi=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return{iso:`${p.year}-${p.month}-${p.day}`,min:(+p.hour)*60+(+p.minute),sec:(+p.hour)*3600+(+p.minute)*60+(+p.second)}};
 const fmt=m=>{let h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return `${h}:${String(mm).padStart(2,'0')}`+`<i>${ap}</i>`};
 const plain=m=>fmt(m).replace(/<i>(\w+)<\/i>/,' $1');
+// Chicago UTC offset in hours at a given instant (-6 CST, -5 CDT), for countdowns that cross a DST change overnight.
+// Fail-soft (IN3 review): a browser without shortOffset or a part missing reads 0 (no DST correction) and warns, never throws.
+const chiOff=d=>{try{const p=new Intl.DateTimeFormat('en-US',{timeZone:'America/Chicago',timeZoneName:'shortOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName'),
+  n=p?+(p.value.replace('GMT','')||0):NaN;if(Number.isFinite(n))return n;console.warn('chiOff: no Chicago offset',p&&p.value)}catch(e){console.warn('chiOff',e)}return 0};
+// l seconds of Chicago clock time from now, as real seconds: a DST change in between adds or drops the hour (home top bar,
+// land map panel, IN3).
+const realLeft=l=>l-(chiOff(new Date(Date.now()+l*1000))-chiOff(new Date()))*3600;
+const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?h+' hr ':'')+(mm||!h?mm+' min':'')};
+// ISO dates (YYYY-MM-DD): n days on, and the short name "Wed, Dec 9".
+const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const sname=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
+// Early teal (DNR: sunrise to sunset, i.e. waterfowl open + 30 min; close unchanged). Early goose keeps the waterfowl hours. Uses the
+// page's kind (the land map panel sets it per row, like hoursFor).
+// TEAL = season dates confirmed in that year's DNR regulations; other years assume the usual Sept 1–9 and say to check.
+const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
+const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 // Hours for any area/zone (the map's tapped spot); get() = the chosen spot's.
 const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
@@ -820,25 +850,76 @@ function inState(lat,lng){return inLand(lat,-lng)||!!countyAt(lat,lng)||parcelUn
 // A date with no hours for either hunt type (past the last estimated year): one row saying so, never an empty block.
 const NO_HOURS="<li>No shooting hours for this date in this version. Check the DNR's charts.</li>";
 function hoursFor(k,iso,rg,zn){const keep=kind;kind=k;const t=hoursAt(iso,rg,zn);kind=keep;return t}
-function show(lat,lng,why){spotGen++;
-  const lon=-lng,box=$('panel');lastShow=[lat,lng,why];
+// IN3: the hours block is live. spotView(rg,zn) is its whole state at chi(), in the top bar's words: a chip and a line
+// ("Not yet" · "Legal light in 14 min · 6:54 AM", "Legal now" / "Last light" · "Ends in …", "Closed now" · "Opens 6:55 AM
+// tomorrow") and a status per hunt-type row. Waterfowl saved first: in the 20 minutes after its close the chip says
+// "Deer & small game legal" (deer saved first, that row is still "Legal now" / "Last light"). The words name the chart
+// only (never a season: those come from season-dates.json). After the later close of the two rows it rolls to tomorrow
+// (the home card rolls at the saved type's close; both only when tomorrow has hours; back to "Today's" at midnight
+// Chicago). Times from hoursFor (hoursAt), spans from realLeft + hm (shared.js), never new time math.
+const KSH={big:'deer & small game',bird:'waterfowl & spring turkey'},upf=s=>s[0].toUpperCase()+s.slice(1);
+// Early teal on a waterfowl row, confirmed TEAL dates only (shared.js; teal() 'yes', not the usual-dates guess): geese are
+// legal from the chart open, teal from open + 30 (sunrise), as on the home page; the row says "geese legal · teal in 20 min"
+// and, when it is the first row, so do the chip and the line.
+const tealFor=(k,iso)=>{const keep=kind;kind=k;const r=teal(iso);kind=keep;return r};
+function spotView(rg,zn){const now=chi(),s=now.sec,ks=[kind,kind==='big'?'bird':'big'],td=ks.map(k=>hoursFor(k,now.iso,rg,zn)),
+    have=td.filter(Boolean),endT=have.length?Math.max(...have.map(x=>x[1])):null,left=m=>hm(Math.max(1,Math.ceil(realLeft(m*60-s)/60))),
+    geese=ks.map((k,i)=>!!(td[i]&&tealFor(k,now.iso)==='yes'&&s>=td[i][0]*60&&s<(td[i][0]+30)*60));
+  if(endT!=null&&s>=endT*60){const tIso=addDays(now.iso,1),tm=ks.map(k=>hoursFor(k,tIso,rg,zn)),th=tm.filter(Boolean);
+    if(th.length){const o=Math.min(...th.map(x=>x[0]));
+      return {iso:tIso,tom:true,ks,t:tm,st:ks.map(()=>''),chip:'Closed now',cls:'closed',line:`Opens ${plain(o)} tomorrow`,
+        ended:`Today's hours ended at `+ks.map((k,i)=>td[i]?`${plain(td[i][1])} (${KSH[k]} hours)`:'').filter(Boolean).join(' and ')+'.',
+        sr:`Closed now. Tomorrow, ${sname(tIso)}, legal light at ${plain(o)}.`}}}
+  const st=td.map((x,i)=>!x?'':s<x[0]*60?`opens in ${left(x[0])}`:geese[i]?`geese legal · teal in ${left(x[0]+30)}`:s<x[1]*60?(s>=(x[1]-30)*60?`legal · ${left(x[1])} left`:'legal'):`closed at ${plain(x[1])}`),
+    v={iso:now.iso,tom:false,ks,t:td,st,chip:'',cls:'',line:'',ended:'',sr:''};
+  if(!have.length)return v;
+  // sr: the state in one sentence for screen readers, without a countdown, so it changes only when the state does.
+  const L=td.findIndex(x=>x&&s>=x[0]*60&&s<x[1]*60),shut=ks.map((k,i)=>td[i]&&s>=td[i][1]*60?` ${upf(KSH[k])} hours closed at ${plain(td[i][1])}.`:'').join(''),
+    o=Math.min(Infinity,...have.filter(x=>s<x[0]*60).map(x=>x[0]));
+  if(L===0&&geese[0]){const g=td[0][0]+30;v.cls='legal';v.chip='Geese legal';v.line=`Teal in ${left(g)} · ${plain(g)}`;v.sr=`Geese legal. Teal starts at ${plain(g)}.`}
+  else if(L>=0){const c=td[L][1];v.cls='legal';v.chip=L?upf(KSH[ks[L]])+' legal':s>=(c-30)*60?'Last light':'Legal now';v.line=`Ends in ${left(c)} · ${plain(c)}`;
+    v.sr=`${v.chip}. Ends at ${plain(c)}.`+shut}
+  else if(isFinite(o)&&s<endT*60){v.cls='wait';v.chip='Not yet';v.line=`Legal light in ${left(o)} · ${plain(o)}`;v.sr=`Not yet. Legal light at ${plain(o)}.`}
+  else{v.cls='closed';v.chip='Closed now';v.line=`Shooting hours ended at ${plain(endT)}`;v.sr=`Closed now. Shooting hours ended at ${plain(endT)}.`}
+  return v}
+const dayHead=v=>v.tom?`Tomorrow's shooting hours here · ${sname(v.iso)}`:"Today's shooting hours here";
+const rowsHtml=v=>{const est=EST.has(v.iso.slice(0,4))?' <small>(estimated)</small>':'';
+  return v.ks.map((k,i)=>{const t=v.t[i];return t?`<li id="hli${i}"${v.st[i].startsWith('closed')?' class="done"':''}><span class="kr"><span class="k">${esc(KINDS[k])}${est}</span><span class="rs" id="hrs${i}" aria-hidden="true">${v.st[i]}</span></span><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span></li>`:''}).join('')||NO_HOURS};
+// The shown spot's area and zone and the day its rows are for (null while no spot shows: show() and clearSpot() reset it);
+// liveTick() (each minute, and when the page shows again) rewrites only the chip, the line, the row statuses and a closed
+// row's done class (aria-hidden), the hidden state sentence #hsr (no countdown, so the live region speaks only when the state
+// changes), and the heading, rows and "ended" line only when the shown day changes. Never the whole #panel (the land
+// section stays). A tick that throws hides the live line (never a stale "Legal now") and the timer still re-arms.
+let SPOTLV=null;
+const lvSet=(id,v,attr)=>{const e=$(id);if(!e)return;if(attr){if(e.getAttribute(attr)!==v)e.setAttribute(attr,v)}else if(e.textContent!==v)e.textContent=v};
+function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(lv.rg,lv.zn);
+  if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended}
+  $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);
+  v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))})}
+function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true}
+function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
+liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});
+function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
+  const lon=-lng,box=$('panel');lastShow=[lat,lng,why,acc];
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why?' ('+why+')':''}`;
   if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>';spotHead('Outside Wisconsin',ll);highlight({});return}
-  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],now=chi(),tol=Math.max(1,tolKm(lat)),
-    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),est=EST.has(now.iso.slice(0,4))?' <small>(estimated)</small>':'',
-    rows=[kind,kind==='big'?'bird':'big'].map(k=>{const t=hoursFor(k,now.iso,rg,zn);
-      return t?`<li><span class="k">${esc(KINDS[k])}${est}</span><span class="t"><span>Opens <b>${fmt(t[0])}</b></span><span>Closes <b>${fmt(t[1])}</b></span></span></li>`:''}).join(''),
-    area=`${rg==='N'?'Northern':'Southern'} Area`,
+  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
+    zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotView(rg,zn),
+    area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
-  // starts with the same facts as one visually hidden sentence for screen readers, then the hours block.
-  box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}.</p>`+
-    `<div class="hours"><h3>Today's shooting hours here</h3><ul class="hrs">${rows||NO_HOURS}</ul>`+
+  // starts with the same facts as one visually hidden sentence for screen readers (ending with the IN3 state in #hsr), then
+  // the hours block.
+  SPOTLV={rg,zn,iso:v.iso,tom:v.tom};
+  box.innerHTML=`<p class="vh">Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p>`+
+    `<div class="hours"><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p>`+
+    `<h3 id="hday">${dayHead(v)}</h3><ul class="hrs" id="hrows">${rowsHtml(v)}</ul><p class="hend" id="hend"${v.ended?'':' hidden'}>${v.ended}</p>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div><a class="btn go" href="${esc(use)}">Use this spot for shooting hours</a><div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
-  spotHead('Near '+esc(p[0]),`${area} · Zone ${zn}<span class="ll"><br>${ll}</span>`);
+  // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
+  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc)} m`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
   if(cwdHit&&(why===''||why==='cross-hair'))countEv('cwd-card','CWD station card');
@@ -1663,7 +1744,7 @@ $('panel').addEventListener('click',e=>{
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
   if(cq&&map){countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
     if(map.isMoving())map.once('moveend',go);else go()}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
@@ -1673,16 +1754,30 @@ function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'
 $('check').addEventListener('click',()=>{if(!checking)countEv('map-crosshair','Map check a spot');setChecking(!checking)});
 $('checkgo').addEventListener('click',checkCenter);
 $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}});
-$('loc').addEventListener('click',()=>{countEv('map-locate','Map my location');if(!navigator.geolocation){$('panel').innerHTML='<p>This browser can’t share your location.</p>';return}
-  $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
+// IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
+// and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
+$('loc').addEventListener('click',e=>{countEv('map-locate','Map my location');
+  const up=!!(e&&e.fresh&&lastShow&&$('hlive')),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
+  if(!navigator.geolocation){say('This browser can’t share your location.');return}
+  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
   navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const {latitude:lat,longitude:lng}=g.coords;
     // AN2: the county you're in is never counted (marked as already counted before the map moves there).
     {const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
     // Recorded before the map moves: it can settle (idle -> owner-label requests) before show() gets here, and the label
     // tile holding the user's own position is never asked, not even the first time.
     NAPI.gps=[lng,lat];
-    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location')},
-    ()=>{if(gen===spotGen)$('panel').innerHTML='<p>Couldn’t get your location. Check that location is allowed for this site.</p>'},{enableHighAccuracy:true,timeout:15000,maximumAge:60000})});
+    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location',g.coords.accuracy)},
+    err=>{if(gen!==spotGen)return;const c=err&&err.code;
+      say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
+        :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.')},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
+// IN3: "Update" in a My location spot's title row, and Try again in its note, run My location again as an Update; focus
+// goes to the panel first (the note there says what's happening). gpsNote writes that one note right after the panel's
+// hidden sentence (so the title row keeps belonging to the spot) and replaces an earlier one.
+function gpsNote(m,busy){const o=$('gpsnote');if(o)o.remove();const f=$('panel').firstElementChild;if(!f)return;
+  f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`)}
+function gpsUpdate(){$('panel').focus();const ev=new MouseEvent('click');ev.fresh=true;$('loc').dispatchEvent(ev)}
+$('sph').addEventListener('click',e=>{if(e.target.closest('#gpsup'))gpsUpdate()});
+$('panel').addEventListener('click',e=>{if(e.target.closest('#gpsretry'))gpsUpdate()});
 
 // Layer toggles and night mode.
 function drawToggles(){const C=COLORS[night()?'night':'day'];
@@ -2054,7 +2149,7 @@ function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('fu
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
-function clearSpot(){landTok++;spotGen++;lastShow=null;$('panel').innerHTML='';if(pin){pin.remove();pin=null}if(map)highlight({})}
+function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;$('panel').innerHTML='';if(pin){pin.remove();pin=null}if(map)highlight({})}
 function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('check')).focus()}
 $('spotx').addEventListener('click',closeSpot);
 function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
