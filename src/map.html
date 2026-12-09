@@ -466,7 +466,8 @@ function mergeMVT(tiles){const by=new Map();
   for(const t of tiles)for(const [f,w,x] of pbFields(t))if(f===3&&w===2){const nf=pbFields(x).find(q=>q[0]===1),n=nf?ftu.decode(nf[2]):'';
     if(!by.has(n))by.set(n,[]);by.get(n).push(x)}
   const out=pbOut();for(const [n,ls] of by)out.f(3,2,ls.length===1?ls[0]:mergeLayer(n,ls));return new Uint8Array(out.a)}
-function retile(){GEN++;if(map)for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}
+// LY7: map.style is null while the WebGL context is lost: nothing to retile then (glBack restyles with the new GEN).
+function retile(){GEN++;if(map&&map.style)for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}
 const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
 // Save a county for offline use: its files whole into IndexedDB. Checks the free space first (warns under 100 MB left)
 // and asks the browser to keep the site's storage (persist). auto = the whole-file fallback (no range requests).
@@ -1581,7 +1582,8 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
 // highlight and the tax parcel gets none (the panel still shows its owner and removal link). Without them (names off, or
 // no shape there), the tax parcel as before.
 function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
-function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
+// LY7: no map.style while the WebGL context is lost: HL keeps the filter, style() applies it on restore.
+function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]))}}
 // MFL2 (QA MFL1-D1): the tap's 28 px box holds one DNR open-lands point per 40 of an order, shown and hidden (h) alike,
 // and their raw acres differ slightly, so listing each point repeated the order. One line per order (tax type + access +
 // end year), taken from the point nearest the tap (dist), and never the same text twice.
@@ -1768,8 +1770,8 @@ function drawNight(){const n=night();for(const id of ['nightbtn','nightrow'])$(i
 // LY7: a restyle that throws takes the switch back (class, stored setting, both switches), logs and says so; counted only
 // once it worked.
 function toggleNight(){const n=!night(),set=v=>{document.documentElement.classList.toggle('night',v);try{localStorage.setItem('wiNight',v?'1':'0')}catch(e){}drawNight();drawToggles()};
-  set(n);try{if(map)map.setStyle(style())}catch(x){console.warn('Night mode: map not restyled:',x&&(x.message||x.name));set(!n);
-    try{if(map)map.setStyle(style())}catch(y){console.warn('Night mode: map not restored:',y&&(y.message||y.name))}say('Night mode couldn’t change the map right now; try again.');return}
+  set(n);try{if(map)map.setStyle(style())}catch(x){console.warn('Night mode: map not restyled:',x);set(!n);
+    try{if(map)map.setStyle(style())}catch(y){console.warn('Night mode: map not restored:',y)}say('Night mode couldn’t change the map right now; try again.');return}
   if(n)countEv('map-night','Map night mode on')}
 $('nightbtn').addEventListener('click',toggleNight);$('nightrow').addEventListener('click',toggleNight);
 drawToggles();drawNight();
@@ -1811,8 +1813,9 @@ function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importSc
   // The race settles once: a load that answers after the timeout changes nothing (the next restyle loads again).
   .then(()=>{CTR=2;ctrHook();if(map&&topoOn())map.setStyle(style())},
     e=>{CTR=ctrApp()?3:0;console.warn('Topo: contour lines not loaded:',e&&(e.message||e.name))})
-  // LY7: a restyle that throws once the workers are ready: logged; Topo keeps drawing without contours until the next restyle.
-  .catch(e=>console.warn('Topo: contour lines loaded but the map not restyled:',e&&(e.message||e.name)))}
+  // LY7: a restyle that throws once the workers are ready: logged, the contour note under the picker; Topo keeps drawing
+  // without contours until the next restyle.
+  .catch(e=>{console.error('Topo: contour lines loaded but the map not restyled:',e);demNote(CTR_NOTE,'ctr')})}
 // Once the workers are ready: count the contours source's failed tiles per view (see above).
 function ctrHook(){if(!map||ctrHook.on)return;ctrHook.on=1;map.on('error',ctrErr);map.on('movestart',()=>{CERR=CREL=0;if(DEMNK==='ctr')demNote('')})}
 function ctrErr(e){if(!e||e.sourceId!=='contours'){console.error(e&&e.error||e);return}
@@ -1889,6 +1892,14 @@ let DEMMSG='',DEM=null,DEMFRESH=false,DEMR=null,DEMGEN=0,AGOOD=0,ABAD=0,APEND=0,
 // fips -> {pm, file, size} of the saved pack drawn for that county (the index's pack, or an older set's until updated).
 let DEMP=new Map();
 if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}catch(e){}
+// LY7 crash-loop guard: iOS can kill the page's process (memory) with no event. wiTopoStart is set just before Topo is
+// applied (the restored choice at start, a Topo pick) and cleared on the first map idle with Topo showing, or when Topo
+// goes (a Map pick, a fallback). Still set at the next open: Topo didn't finish loading last time, so this open is Map,
+// the stored choice becomes Map, the mark goes, and demShow says so (TOPOHUNG). Storage blocked: skipped quietly.
+let TOPOHUNG=false;
+if(STYLES)try{if(localStorage.getItem('wiTopoStart')){localStorage.removeItem('wiTopoStart');localStorage.setItem('wiMapStyle','map');TOPO='map';TOPOHUNG=true}}catch(e){}
+const TOPO_HUNG='Topo didn’t finish loading last time on this device. Showing Map; pick Topo to try again.';
+const topoMark=on=>{try{if(on)localStorage.setItem('wiTopoStart',String(Date.now()));else localStorage.removeItem('wiTopoStart')}catch(e){}};
 // Topo can draw: range reads from a fresh index, or at least one saved pack.
 const demAvail=()=>!!DEM&&(RANGE&&DEMFRESH||DEMP.size>0);
 const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();
@@ -1965,7 +1976,7 @@ async function demSetup(sv){
 // After the map exists (start, after its last status line): a removal message first (Topo on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
 function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;if(map&&!demShow.on){demShow.on=1;map.on('movestart',demMove);map.on('idle',demIdle);
-    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(map&&topoOn())demRestyle();
+    if(typeof window!=='undefined'&&window.addEventListener)for(const e of ['online','offline'])window.addEventListener(e,drawNote)}drawStyles();drawSave();if(TOPOHUNG){TOPOHUNG=false;demNote(TOPO_HUNG,'fail')}if(map&&topoOn()){topoMark(true);demRestyle()}
   // Topo picked but it can't draw now (index timeout, offline, gone): said on the map too, not only under the picker.
   // Added to start's own status line (DEMSB keeps it, as demLate does), not in its place.
   else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');
@@ -1973,20 +1984,25 @@ function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidd
 // LY7: Topo's restyle where a throw would leave Topo pressed on a Map style (the restored choice at start, demFail): the
 // error is logged, TOPO goes to Map, DEMGEN++ (so tiles of the attempt that couldn't be shown no longer count toward a
 // fallback or a view note), Map is applied again in its own try, and the note says so ('fail': also in #mstat).
-function demRestyle(){if(!map)return true;try{map.setStyle(style());return true}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name))
-  const was=TOPO;TOPO='map';DEMGEN++;try{map.setStyle(style())}catch(y){console.warn('Map style not restored:',y&&(y.message||y.name))}
-  demNote(was==='topo'?'Topo couldn’t be shown right now; try again. Showing Map.':'The map couldn’t redraw right now; reload the page.','fail');drawStyles();return false}}
-// LY7: the map's WebGL context lost (on a phone: usually GPU memory). With Topo showing: back to Map with a note, and the
-// stored choice becomes Map (wiMapStyle), so the next open doesn't restore Topo into the same loss (the hunter can pick it
-// again). Without Topo: "The map stopped drawing; reload the page." Restored: style() applied again and that line goes.
-// The hours, the tap sheet and the menus are HTML and keep working either way.
-const GL_LOST='The map stopped drawing; reload the page.',GL_TOPO='Topo used too much memory on this device. Showing Map.';
-function glLost(){console.warn('Map: WebGL context lost');if(topoOn()){TOPO='map';DEMGEN++;try{localStorage.setItem('wiMapStyle','map')}catch(e){}demNote(GL_TOPO,'fail');drawStyles()}
+// If Map can't be applied either, the note says the map couldn't switch back (BACK_FAIL, as demFail).
+const BACK_FAIL='The map couldn’t switch back; reload the page.';
+function demRestyle(){if(!map)return true;try{map.setStyle(style());return true}catch(x){console.warn('Map style not changed:',x)
+  const was=TOPO;TOPO='map';DEMGEN++;topoMark(false);let back=true;try{map.setStyle(style())}catch(y){back=false;console.warn('Map style not restored:',y)}
+  demNote(was==='topo'?`Topo couldn’t be shown right now${back?'; try again. Showing Map.':'. '+BACK_FAIL}`:'The map couldn’t redraw right now; reload the page.','fail');drawStyles();return false}}
+// LY7: the map's WebGL context lost (on a phone: often GPU memory). With Topo showing: back to Map with a note, and the
+// stored choice becomes Map (wiMapStyle; if that write fails the key is removed, which also means Map), so the next open
+// doesn't restore Topo into the same loss (the hunter can pick it again). Without Topo: "The map stopped drawing; reload
+// the page." Restored: style() applied again and that line goes. The hours, menus and tap-sheet text are HTML and keep
+// working; while the context is lost map.style is null, so highlight() and retile() skip the map until it's back.
+const GL_LOST='The map stopped drawing; reload the page.',GL_TOPO='Topo stopped drawing on this device. Showing Map; reload the page if the map stays blank.';
+function glLost(){console.warn('Map: WebGL context lost');if(topoOn()){TOPO='map';DEMGEN++;topoMark(false);
+    try{localStorage.setItem('wiMapStyle','map')}catch(e){try{localStorage.removeItem('wiMapStyle')}catch(x){console.warn('Map: stored style not reset:',x)}}demNote(GL_TOPO,'fail');drawStyles()}
   else say(GL_LOST)}
 function glBack(){console.warn('Map: WebGL context restored');if($('mstat').textContent===GL_LOST)say('');demRestyle()}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK=''};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
-const demIdle=()=>{if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
+// LY7: the first idle with Topo showing clears the crash-loop mark (Topo finished loading).
+const demIdle=()=>{if(topoOn())topoMark(false);if(DEMNK==='view'&&!VN&&!VPEND)demNote('')};
 const demSrc=()=>topoOn()?{dem:{type:'raster-dem',tiles:[`wi://dem/{z}/{x}/{y}?g=${DEMGEN}`],tileSize:512,encoding:'terrarium',
   minzoom:RANGE&&DEMFRESH?DEM.min:Math.max(DEM.min,8),maxzoom:DEM.max,...(BOUNDS?{bounds:BOUNDS}:{})}}:{};
 const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:{'hillshade-shadow-color':C.hsShadow,'hillshade-highlight-color':C.hsHigh,
@@ -2065,9 +2081,9 @@ async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.ex
 const DEM_BLANK=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 // LY7: if the restyle to Map throws, the note says the map couldn't switch back (it may still show Topo), logged.
-function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
-  drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name));
-    demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. The map couldn’t switch back; reload the page.`,'fail')}}
+function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;topoMark(false);demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
+  drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);
+    demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. ${BACK_FAIL}`,'fail')}}
 // Save: the county's pack when a fresh index lists one this device doesn't draw yet (missing, or an older set's).
 const demNeed=c=>STYLES&&DEM&&DEMFRESH&&c&&DEM.packs[c.fips]&&(!DEMP.has(c.fips)||DEMP.get(c.fips).file!==DEM.packs[c.fips].file)?DEM.packs[c.fips]:null;
 const demHave=c=>DEMP.has(c.fips)?DEMP.get(c.fips).size:0;
@@ -2101,10 +2117,11 @@ function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('t
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES||!demAvail())return;const t=b.dataset.style==='topo'?'topo':'map';
   if(t===TOPO)return;const was=TOPO;TOPO=t;
   if(t==='topo'){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
-  demNote('');drawStyles();
-  try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x&&(x.message||x.name));TOPO=was;if(t==='topo')DEMGEN++;
-    try{if(map)map.setStyle(style())}catch(y){console.warn('Map style not restored:',y&&(y.message||y.name))}
-    if(t==='topo')demNote('Topo couldn’t be shown right now; try again. Showing Map.','fail');else demNote('The map style couldn’t change right now; try again.','pick');drawStyles();return}
+  demNote('');drawStyles();topoMark(t==='topo');
+  try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);TOPO=was;if(t==='topo')DEMGEN++;topoMark(false);
+    let back=true;try{if(map)map.setStyle(style())}catch(y){back=false;console.warn('Map style not restored:',y)}
+    if(t==='topo')demNote(`Topo couldn’t be shown right now${back?'; try again. Showing Map.':'. '+BACK_FAIL}`,'fail');
+    else demNote(back?'The map style couldn’t change right now; try again.':'The map style couldn’t change right now. '+BACK_FAIL,'pick');drawStyles();return}
   try{localStorage.setItem('wiMapStyle',t)}catch(e){}
   if(t==='topo')countEv('map-style-topo','Map style: Topo');else countEv('map-style-map','Map style: Map')});
 
