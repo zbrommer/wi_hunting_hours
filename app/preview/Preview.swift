@@ -548,12 +548,14 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
-/// IOS-SDK27b: the renderer's own failure. Writes Documents/failed.txt, which the workflow polls next to done.txt, so a
-/// renderer that can't draw fails the run at once instead of after the 12 min wait for done.txt.
-func previewFailed(_ why: String) {
+/// IOS-SDK27b: the renderer's own failure. Writes Documents/failed.txt, which the workflow polls next to done.txt, then
+/// quits, so a renderer that can't draw fails the run at once (on failed.txt, or on the exited process if even that
+/// write fails, e.g. a full disk) instead of after the 12 min wait for done.txt.
+func previewFailed(_ why: String) -> Never {
     print("preview FAILED: \(why)")
     let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
     try? (why + "\n").write(to: docs.appendingPathComponent("failed.txt"), atomically: true, encoding: .utf8)
+    exit(1)
 }
 
 /// The preview window (UIScene lifecycle): renders every shot once the scene connects.
@@ -564,7 +566,6 @@ class PreviewSceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let ws = scene as? UIWindowScene, let app = UIApplication.shared.delegate as? AppDelegate else {
             previewFailed("no window scene or app delegate; nothing rendered")
-            return
         }
         let w = UIWindow(windowScene: ws)
         w.rootViewController = UIViewController()
