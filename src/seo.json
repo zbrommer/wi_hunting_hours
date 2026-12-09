@@ -2,10 +2,10 @@
   "_note": "Search/share copy, filled into src/template.html by build.py. {year} = newest DNR chart year, {next} and {next2} = the two estimated years after it. Plain text only (build.py escapes it). FAQ entries are shown on the page AND sent as FAQPage JSON-LD, so they always match. tools/check.py enforces title <= 60 and description <= 155 characters.",
   "_note_operating_system": "JSON-LD WebApplication operatingSystem. Add \", Android\" only once the Play app is live (company rule: don't advertise the store apps until both are live; tools/check.py rejects Android until then).",
   "operating_system": "Any (web browser), iOS",
-  "title": "Shooting Time Today: Wisconsin Legal Shooting Hours by Zone",
-  "description": "Shooting time today for your Wisconsin zone: when legal light starts and when hunting closes tonight. Deer, duck and turkey, from the DNR charts. Free.",
+  "title": "Wisconsin Shooting Hours Today: Shooting Time by Zone",
+  "description": "Wisconsin shooting hours for your zone: shooting time today, legal light and when hunting closes tonight. Deer, duck and turkey, from the DNR charts. Free.",
   "h1": "Wisconsin shooting hours today",
-  "intro": "Legal shooting time for your exact Wisconsin area and zone: when it starts this morning and when it ends tonight, for today or any date, from the DNR's published shooting-hours charts.",
+  "intro": "Shooting time today for deer, duck and turkey in your exact Wisconsin area and zone: when legal light starts and when hunting closes tonight, for any date, from the DNR's shooting-hours charts.",
   "share_title": "WI Shooting Hours – legal shooting light today",
   "share_description": "Big, easy-to-read Wisconsin shooting hours for your zone, with a live countdown to legal light and close. Free.",
   "image_alt": "WI Shooting Hours logo: an orange sun rising over a dark horizon",
@@ -17,6 +17,18 @@
     {
       "q": "What time does hunting close tonight?",
       "a": "Deer, bear, small game and fall turkey hours end 20 minutes after sunset. Waterfowl and spring turkey hours end at sunset. The exact minute depends on your area and zone. Pick your spot above: the bar at the top counts down to legal light, then to the end of today's hours, and after they end the times switch to tomorrow."
+    },
+    {
+      "q": "What are the deer hunting shooting hours in Wisconsin?",
+      "a": "30 minutes before sunrise to 20 minutes after sunset. Archery, crossbow, gun and muzzleloader deer seasons all use the same hours. The exact minutes depend on your area (Northern or Southern) and your zone (A to F). Under \"Hunting for\" above, pick \"Deer & small game\" and your spot to see today's times."
+    },
+    {
+      "q": "What are the duck and goose (waterfowl) shooting hours in Wisconsin?",
+      "a": "30 minutes before sunrise to sunset for ducks, geese and other waterfowl, the same rule as spring turkey. Waterfowl hours open at the same time as deer hours and close 20 minutes earlier every day. The early teal season is the exception: teal hours start at sunrise. Under \"Hunting for\" above, pick \"Waterfowl\" to see them for your zone."
+    },
+    {
+      "q": "What are the turkey shooting hours in Wisconsin?",
+      "a": "Spring turkey: 30 minutes before sunrise to sunset. Fall turkey: 30 minutes before sunrise to 20 minutes after sunset, the same as deer. Under \"Hunting for\" above, pick \"Waterfowl\" for spring turkey or \"Deer & small game\" for fall turkey."
     },
     {
       "q": "What are the shooting hours tomorrow?",
@@ -35,24 +47,28 @@
       "a": "Neither rule ends 30 minutes after sunset. Deer, bear, small game and fall turkey hours end 20 minutes after sunset. Waterfowl and spring turkey hours end at sunset. Both open 30 minutes before sunrise."
     },
     {
+      "q": "Are hunting hours and shooting hours the same thing?",
+      "a": "For the hunts on this page, yes. Wisconsin's rules and the DNR's charts call them shooting hours; many hunters say hunting hours or legal light. They are the times you may legally shoot at game, and they change every day with sunrise and sunset. This page shows them for your area and zone. A few hunts have their own hours, such as coyote, fox and raccoon at night and some public properties that close early, so check the DNR regulations for those."
+    },
+    {
       "q": "Where are the DNR shooting hours charts?",
       "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. This page shows the times from those charts and adds your zone's minutes for you. It isn't an official DNR tool. For the official charts and zone map, see the DNR's hunting regulations."
     },
     {
-      "q": "Are shooting hours different for muzzleloader or the December antlerless hunts?",
-      "a": "No. Muzzleloader, the December antlerless-only hunts and archery all use the deer hours: 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
-    },
-    {
-      "q": "What are the waterfowl shooting hours in Wisconsin?",
-      "a": "30 minutes before sunrise to sunset, the same rule as spring turkey. Waterfowl hours open at the same time as deer hours and close 20 minutes earlier every day. Under \"Hunting for\" above, pick \"Waterfowl\" to see them for your zone."
+      "q": "Are shooting hours different for gun deer, muzzleloader or the December antlerless hunts?",
+      "a": "No. Gun deer, muzzleloader, the December antlerless-only hunts and archery all use the deer hours: 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
     },
     {
       "q": "What are the early teal shooting hours?",
       "a": "During the early teal season (usually September 1–9; check that year's regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates."
     },
     {
-      "q": "Are the {year} and {next} shooting hours here? Is there a zone map?",
-      "a": "The {year} times come from the DNR's {year} charts. {next} and {next2} are calculated from sunrise and sunset and marked \"Estimated\" until the DNR publishes its charts, and then they're replaced. When you pick a spot, a small map shows it with the Northern/Southern line and the zone lines. The DNR's regulations have the official zone map."
+      "q": "Are the {year} Wisconsin shooting hours here?",
+      "a": "Yes. The {year} times come from the DNR's {year} charts. {next} and {next2} are calculated from sunrise and sunset and marked \"Estimated\" until the DNR publishes its charts, and then they're replaced."
+    },
+    {
+      "q": "Is there a Wisconsin shooting hours zone map?",
+      "a": "When you pick a spot, a small map shows it with the Northern/Southern line and the zone lines A to F. The DNR's regulations have the official zone map."
     }
   ]
 }
