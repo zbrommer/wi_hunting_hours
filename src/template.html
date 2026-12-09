@@ -721,7 +721,7 @@ function render(){
   // How the times were figured (w2): the area's chart (or, for estimated years, the sunrise/sunset formula) plus the zone's minutes.
   {const za=ZONES.find(z=>z.z===zone).add,an=region==='N'?'Northern':'Southern',ch=kind==='bird'?`${an} waterfowl chart`:`${an} chart`,
     src=EST.has(iso.slice(0,4))?`Figured from sunrise and sunset for the ${an} area: ${plain(o-za)} to ${plain(c-za)}`:`From the DNR’s ${iso.slice(0,4)} ${ch}: ${plain(o-za)} to ${plain(c-za)}`;
-    put('math',`${src}${za?`, plus ${za} min for Zone ${zone}`:` (Zone ${zone}, nothing added)`}.${tl?' Teal starts 30 min after that opening.':''}`)}
+    put('math',`${src}${za?`, plus ${za} min for Zone ${zone}`:` (Zone ${zone}, nothing added)`}.${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}`)}
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
   $('est').hidden=!est;if(est)put('est',`Estimated${EST.has(y)?'':' from Jan 1'}: the DNR hasn’t published its ${EST.has(y)?y:+y+1} chart yet, so these times are computed from sunrise and sunset. They matched the DNR’s charts to within a minute.`);
   const tp=$('teal');tp.hidden=!tl;
