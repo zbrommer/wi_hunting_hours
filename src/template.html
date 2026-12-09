@@ -639,9 +639,9 @@ function tick(){
   // in "Your spot" just below, so it isn't repeated here. st = phase class; lbl/cap = [full, short]; tgt = the time counted to.
   let st,lbl,hero,tgt=null,cap=['',''],sr,tealCap=false,rail=false;
   const tealT=teal(now.iso);
-  if(s<o*60){st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(o*60-s);tgt=o;
+  if(s<o*60){const l=realLeft(o*60-s);st='wait';lbl=['Legal light in','Legal in'];hero=tbLeft(l);tgt=o;
     cap=tealT?[`teal at ${hhmm(o+30)}`,`teal ${hhmm(o+30)}`]:['today','today'];tealCap=!!tealT;
-    sr=`Legal light at ${plain(o)}, in ${spoken(o*60-s)}.`+(tealT?` Teal starts at ${plain(o+30)}.`:'')}
+    sr=`Legal light at ${plain(o)}, in ${spoken(l)}.`+(tealT?` Teal starts at ${plain(o+30)}.`:'')}
   // Early teal day, geese legal but teal not yet: count down to teal (sunrise). Alerts stay on the chart open and close.
   else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Geese · teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;
     cap=['teal start','teal start'];tealCap=true;rail=true;sr=`Geese legal now. Teal starts at ${plain(o+30)}, in ${spoken((o+30)*60-s)}.`}
