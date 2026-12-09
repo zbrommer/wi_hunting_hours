@@ -5,7 +5,7 @@
   "title": "Wisconsin Shooting Hours Today: Shooting Time by Zone",
   "description": "Wisconsin shooting hours for your zone: shooting time today, legal light and when hunting closes tonight. Deer, duck and turkey, from the DNR charts. Free.",
   "h1": "Wisconsin shooting hours today",
-  "intro": "Shooting time today for deer, duck and turkey in your exact Wisconsin area and zone: when legal light starts and when hunting closes tonight, for any date, from the DNR's shooting-hours charts.",
+  "intro": "Shooting time for deer, duck and turkey in your exact Wisconsin area and zone: when legal light starts and when hunting closes, for today or any date, from the DNR's shooting-hours charts.",
   "share_title": "WI Shooting Hours – legal shooting light today",
   "share_description": "Big, easy-to-read Wisconsin shooting hours for your zone, with a live countdown to legal light and close. Free.",
   "image_alt": "WI Shooting Hours logo: an orange sun rising over a dark horizon",
@@ -24,7 +24,7 @@
     },
     {
       "q": "What are the duck and goose (waterfowl) shooting hours in Wisconsin?",
-      "a": "30 minutes before sunrise to sunset for ducks, geese and other waterfowl, the same rule as spring turkey. Waterfowl hours open at the same time as deer hours and close 20 minutes earlier every day. The early teal season is the exception: teal hours start at sunrise. Under \"Hunting for\" above, pick \"Waterfowl\" to see them for your zone."
+      "a": "30 minutes before sunrise to sunset for ducks, geese and other waterfowl, except during the early teal season, when teal opens at sunrise (geese keep the normal hours). Spring turkey uses the same 30 minutes before sunrise to sunset. Waterfowl hours close 20 minutes earlier than deer hours and, apart from early teal, open at the same time. Under \"Hunting for\" above, pick \"Waterfowl\" to see them for your zone."
     },
     {
       "q": "What are the turkey shooting hours in Wisconsin?",
@@ -55,16 +55,16 @@
       "a": "The Wisconsin DNR publishes shooting hours in its hunting regulations as charts for the Northern and Southern Areas, both set for Zone A. This page shows the times from those charts and adds your zone's minutes for you. It isn't an official DNR tool. For the official charts and zone map, see the DNR's hunting regulations."
     },
     {
-      "q": "Are shooting hours different for gun deer, muzzleloader or the December antlerless hunts?",
-      "a": "No. Gun deer, muzzleloader, the December antlerless-only hunts and archery all use the deer hours: 30 minutes before sunrise to 20 minutes after sunset, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
+      "q": "Are shooting hours different for muzzleloader or the December antlerless hunts?",
+      "a": "No. Muzzleloader and the December antlerless-only hunts use the same deer hours, for your area and zone. Under \"Hunting for\" above, pick \"Deer & small game\" and your spot. To see which units hold each hunt, check the DNR's deer season structure map."
     },
     {
       "q": "What are the early teal shooting hours?",
       "a": "During the early teal season (usually September 1–9; check that year's regulations), teal hours run from sunrise to sunset, so teal opens 30 minutes after geese and other waterfowl. In waterfowl mode the page shows both openings on teal dates."
     },
     {
-      "q": "Are the {year} Wisconsin shooting hours here?",
-      "a": "Yes. The {year} times come from the DNR's {year} charts. {next} and {next2} are calculated from sunrise and sunset and marked \"Estimated\" until the DNR publishes its charts, and then they're replaced."
+      "q": "Are the {year} and {next} Wisconsin shooting hours here?",
+      "a": "The {year} times come from the DNR's {year} charts. {next} and {next2} are here as estimates: they're calculated from sunrise and sunset and marked \"Estimated\" until the DNR publishes its charts, and then the chart times replace them."
     },
     {
       "q": "Is there a Wisconsin shooting hours zone map?",
