@@ -11597,11 +11597,20 @@ timed(check_na4)
 # ETag in quotes, LastModified as the aws CLI prints it). Every case reads the result from the fake bucket.
 import types  # noqa: E402
 
-S3CH_FLOOR = 34   # cases _s3ch_cases must report (a lost case reads as a failure)
+S3CH_FLOOR = 41   # cases _s3ch_cases must report (a lost case reads as a failure)
 S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go red through its assertion)
     ("the content marker comparison", 'shas[0] != f"_sha256-{sha}" or ', "", "index-wrong"),
     ("the per-object size + MD5 comparison", "elif (size, etag) != local[f]:", "elif False:", "overwritten"),
-    ("the age limit", "age is None or age > ADOPT_MAX_AGE or age < -ADOPT_SKEW", "age is None", "too-old"),
+    ("the removal-list version in the content sha", r'"wi-names-v2\0" + str(list_key or "") + "\0"', r'"wi-names-v2\0" + "\0"',
+     "list-changed"),
+    ("an unknown removal-list version", 'if not p.get("list"):', "if False:", "list-unknown"),
+    ("an undated live object", 'if age is None:\n            return None, "a live object is undated"',
+     "if age is None:\n            continue", "undated"),
+    ("a future-dated live object", "if age < -ADOPT_SKEW:", "if False:", "future-dated"),
+    ("the adoption's control rewrite",
+     'r = put_control(bucket, control_bytes(True, live, p["built"], p["counties"]), ["--if-match", etag], run, tmp)',
+     "r = put_empty(bucket, key, run, tmp)", "older-flip-races-adoption"),
+    ("the age limit", "if age > ADOPT_MAX_AGE:", "if False:", "too-old"),
     ("the county list comparison", 'or sorted(ctl["counties"]) != sorted(p["counties"])', "", "counties-differ"),
     ("the adopting flip keeping the live folder", "older(k, mine) and not (adopted and k.startswith(pre))", "older(k, mine)",
      "unchanged"),
@@ -11611,9 +11620,9 @@ S3CH_MUTANTS = (   # (what the mutant removes, old, new, the case that must go r
      'k, mine = run_key(ctl.get("run")), run_key(run)', "older-stage"),
     ("the kill switch keeping the adopter's tag", 'seen = [str(ctl.get("run")), str(order_of(ctl))] if ctl else []',
      'seen = [str(ctl.get("run"))] if ctl else []', "off-tag"),
-    ("the adoption's conditional control write", '"--content-type", "application/json", "--cache-control", "no-store", "--if-match", etag])\n    if r.returncode == 0:\n        return True',
-     '"--content-type", "application/json", "--cache-control", "no-store"])\n    if r.returncode == 0:\n        return True', "adopt-names-off"),
-    ("the live sections.json size comparison", 'if size != local[f][0] - len(p["run"]) + len(live):', "if False:",
+    ("the adoption's control rewrite being conditional", 'p["counties"]), ["--if-match", etag], run, tmp)',
+     'p["counties"]), [], run, tmp)', "adopt-names-off"),
+    ("the live sections.json size + MD5 comparison", "if want is None or (size, etag) != want:", "if False:",
      "sections-overwritten"),
     ("the content marker holding the folder's sha", 'shamark = f"_sha256-{sha}"', 'shamark = "_sha256-" + "0" * 64', "unchanged"),
     ("the withdraw keeping a folder a newer run adopted", "(newer(k, run_tag) or k.startswith(tuple(held)))",
@@ -11664,7 +11673,8 @@ class _S3chBucket:
         if op == "list-objects-v2":   # the fields `aws s3api list-objects-v2 --output json` prints
             import datetime as _dt
             return ok(json.dumps({"Contents": [
-                {"Key": k, "LastModified": _dt.datetime.fromtimestamp(int(at), _dt.timezone.utc).isoformat(),
+                {"Key": k, **({} if at == "undated" else
+                              {"LastModified": _dt.datetime.fromtimestamp(int(at), _dt.timezone.utc).isoformat()}),
                  "ETag": self.etag(k), "Size": len(b), "StorageClass": "STANDARD"}
                 for k, (b, at) in sorted(self.o.items()) if k.startswith(arg("--prefix"))], "RequestCharged": None}))
         if op == "delete-objects":
@@ -11686,6 +11696,7 @@ def _s3ch_cases(npub, ms):
          "053/1-2.json": b'{"t":{"053000000003":["FAKE THREE"]}}',
          "055/7-7.json": b'{"t":{"055000000001":["FAKE FOUR"]}}'}
     B1, B2, B3 = "2026-12-08T12:00:00Z", "2026-12-09T12:00:00Z", "2026-12-09T18:00:00Z"
+    K1, K2 = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"   # list_version_key() shapes
     res, log, seq = {}, io.StringIO(), [0]
     names = ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GITHUB_OUTPUT", "NAMES_BUCKET", "API_RUN", "API_BUILT", "API_COUNTIES")
     keep = {k: os.environ.get(k) for k in names}
@@ -11698,7 +11709,7 @@ def _s3ch_cases(npub, ms):
         os.environ.update(GITHUB_RUN_ID=rid, GITHUB_RUN_ATTEMPT=att, GITHUB_OUTPUT=str(out), NAMES_BUCKET="b")
         out.write_text("", encoding="utf-8")
 
-    def stage(s3, tag, shards, built=B2, counties=("053", "055")):
+    def stage(s3, tag, shards, built=B2, counties=("053", "055"), lst=K1):
         seq[0] += 1
         d = tmp / f"d{seq[0]}"
         for n, b in shards.items():
@@ -11708,7 +11719,8 @@ def _s3ch_cases(npub, ms):
         (d / tag / "sections.json").write_text(json.dumps(
             {"v": 1, "run": tag, "tiles": {n[4:-5]: [n[:3]] for n in sorted(shards)}, "sec": {}}), encoding="utf-8")
         (d / "plan.json").write_text(json.dumps({"v": 1, "run": tag, "built": built, "counties": list(counties),
-                                                 "files": len(shards) + 1}), encoding="utf-8")
+                                                 "files": len(shards) + 1, **({"list": lst} if lst else {})}),
+                                     encoding="utf-8")
         as_run(tag)
         n0, e = len(s3.cmds), None
         try:
@@ -11739,8 +11751,8 @@ def _s3ch_cases(npub, ms):
         flip(s3, "200-1", o)
         return s3
 
-    def full(s3, shards=A, counties=("053", "055")):   # run 200-1 must upload in full under its own prefix, not adopt
-        o, e, up, _ = stage(s3, "200-1", shards, counties=counties)
+    def full(s3, shards=A, counties=("053", "055"), lst=K1):   # run 200-1 must upload in full under its own prefix
+        o, e, up, _ = stage(s3, "200-1", shards, counties=counties, lst=lst)
         return e is None and up and o.get("run") == "200-1" and len(s3.under("names/200-1/")) == len(shards) + 3 \
             and not [k for k in s3.o if "_adopt-" in k]
 
@@ -11820,8 +11832,33 @@ def _s3ch_cases(npub, ms):
             swap(s3, "names/100-1/055/7-7.json")
             res["live-object-missing"] = full(s3)
             s3 = base()
-            s3.put("names/100-1/sections.json", s3.o["names/100-1/sections.json"][0] + b" ")
+            s3.put("names/100-1/sections.json", s3.o["names/100-1/sections.json"][0][:-1] + b" ")   # the same length
             res["sections-overwritten"] = full(s3)
+            # SecOps S125: the removal list changed but no shard did: still a full upload (the list version is in the
+            # content sha); a run that doesn't know its list version never adopts, whatever the live run's marker says.
+            s3 = base()
+            res["list-changed"] = full(s3, lst=K2)
+            s3 = _S3chBucket()
+            flip(s3, "100-1", stage(s3, "100-1", A, built=B1, lst=None)[0])
+            res["list-unknown"] = s3.control() is not None and full(s3, lst=None)
+            # A live control whose built is malformed: a full upload, not a failed stage.
+            s3 = base()
+            s3.put("control.json", json.dumps({"live": True, "run": "100-1", "built": "garbage", "counties": ["053", "055"]}).encode())
+            res["built-malformed"] = full(s3)
+            # The adoption's control rewrite is throttled (not a stand-down): the marker is taken back, the run uploads
+            # in full, and the live names stay as they were.
+            s3 = base()
+            before = s3.under("names/100-1/")
+            s3.hook = lambda s, a, arg: "SlowDown" if a[1] == "put-object" and arg("--key") == "control.json" else None
+            ok = full(s3)
+            s3.hook = None
+            res["renew-throttled"] = ok and s3.under("names/100-1/") == before \
+                and s3.control() == {"live": True, "run": "100-1", "built": B1, "counties": ["053", "055"]}
+            # One live object without a date, or dated in the future: a full upload.
+            for at, name in (("undated", "undated"), (time.time() + 3600, "future-dated")):
+                s3 = base()
+                s3.put("names/100-1/055/7-7.json", A["055/7-7.json"], at)
+                res[name] = full(s3)
             s3 = base()
             s3.put("names/100-1/055/8-8.json", b"{}")
             res["live-object-extra"] = full(s3)
@@ -11910,7 +11947,8 @@ def _s3ch_cases(npub, ms):
                 res["order-unreadable"] = False
             except npub.Fail:
                 res["order-unreadable"] = True
-            # Control rewritten while this run adopts (another flip): the marker is taken back, nothing is staged.
+            # Control rewritten while this run adopts (another flip of the live run): the If-Match loses, the marker
+            # is taken back and the run uploads in full; control is left as the other writer made it.
             s3 = base()
 
             def race(s, a, arg):
@@ -11919,8 +11957,8 @@ def _s3ch_cases(npub, ms):
                     s.put("control.json", npub.control_bytes(True, "100-1", B3, ["053", "055"]))
             s3.hook = race
             o, e, up, _ = stage(s3, "200-1", A)
-            res["adopt-race"] = e is not None and not up and "staged" not in o and not [k for k in s3.o if "_adopt-" in k] \
-                and s3.control()["built"] == B3
+            res["adopt-race"] = e is None and up and o.get("run") == "200-1" and not [k for k in s3.o if "_adopt-" in k] \
+                and s3.control() == {"live": True, "run": "100-1", "built": B3, "counties": ["053", "055"]}
             # A flip that read control BEFORE this run's adoption can't write after it (the adoption changed control).
             s3 = base()
             for k in ("sections.json", "053/1-1.json", "_staged-2"):
@@ -12001,7 +12039,7 @@ def _s3ch_cases(npub, ms):
     # SecOps: the public log of an unchanged run is the log of a changed one, line for line (whether the names changed
     # follows the removal list), and no log line holds a key, a marker, a hash, a county, an ID or a name.
     res["logs"] = ulog == clog and "names API: staged 2 counties" in ulog and "live run switched (2 counties)" in ulog \
-        and not re.search(r"names/|_sha256|_adopt|_staged|[0-9a-f]{32}|05[35]0|FAKE|\b05[35]\b", text)
+        and not re.search(r"names/|_sha256|_adopt|_staged|[0-9a-f]{32}|05[35]0|FAKE|\b05[35]\b|removal|list version", text)
     return res
 
 
@@ -12031,6 +12069,24 @@ def check_s3ch():
         if got.get(case) is not False:
             out.append(f"{what}: survived ({case} still passes)")
     check(not out, f"S3CH mutants: {len(out)} not killed of {len(S3CH_MUTANTS)}: {out}")
+    # SecOps S125: the plan carries the removal-list version only in list_version_key()'s shape, from the build's own
+    # list key, and read_plan treats anything else as unknown (no adoption).
+    k = "0123456789abcdef0123456789abcdef"
+    with tempfile.TemporaryDirectory() as t_, contextlib.redirect_stdout(io.StringIO()):
+        built = "2026-12-09T12:00:00Z"
+        p1 = map_data.write_names_api(Path(t_) / "a", "123-1", built, {}, "", (), k)
+        p2 = map_data.write_names_api(Path(t_) / "b", "123-1", built, {}, "", (), "not-a-key")
+        p3 = map_data.write_names_api(Path(t_) / "c", "123-1", built, {})
+        r1, r2 = npub.read_plan(Path(t_) / "a"), npub.read_plan(Path(t_) / "b")
+        (Path(t_) / "c" / "plan.json").write_text(json.dumps(dict(p3, list=["x"])), encoding="utf-8")
+        r3 = npub.read_plan(Path(t_) / "c")
+    md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check(p1.get("list") == k and r1["list"] == k and "list" not in p2 and r2["list"] == "" and "list" not in p3
+          and r3["list"] == "" and md_src.count('getattr(a, "list_key", "") or "")') == 1
+          and map_data.LIST_KEY_RE.pattern == npub.LIST_RE.pattern
+          and map_data.LIST_KEY_RE.fullmatch(map_data.list_version_key("b", "3HL4kqtJlcpXroDTDmJ.rmSpXd3dIbrHY", "e" * 32)),
+          f"S3CH (S125): plan.json carries the removal-list version key (its shape only; anything else is unknown): "
+          f"{sorted(p1)} {sorted(p2)} {r2.get('list')!r} {r3.get('list')!r}")
     # No new step output, and the docs name the rules.
     doc = (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
     check("S3CH" in doc and "_adopt-" in doc and "_sha256-" in doc and "ADOPT_MAX_AGE" in doc,
