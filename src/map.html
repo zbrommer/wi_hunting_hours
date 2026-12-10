@@ -199,7 +199,7 @@ a{color:var(--blazeInk)}
 .panel .btn:focus-visible,.qbtn:focus-visible,.cwd button:focus-visible{outline:3px solid var(--blaze);outline-offset:2px}
 h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 /* Layer toggles: 44 px+ buttons with a swatch in the layer's map color (--c, set from COLORS for day or night). */
-.layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}
 .layers button{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;text-align:left;border:2px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink);font:600 15px/1.2 var(--sans);cursor:pointer}
 .layers button i{flex:none;width:18px;height:18px;border-radius:4px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 30%,transparent)}
 .layers button[aria-pressed=false]{color:var(--mute);border-style:dashed}.layers button[aria-pressed=false] i{opacity:.35}
@@ -209,7 +209,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 /* LY10: while Topo can draw, a "Topo" tag on the Layers button says where the Map / Topo choice is. */
 #laybtn{position:relative}.lbadge{position:absolute;left:50%;bottom:-5px;transform:translateX(-50%);padding:0 5px;border-radius:7px;background:var(--ink);color:var(--card);font:700 10px/14px var(--sans);pointer-events:none}.lbadge[hidden]{display:none}
 .stylepick{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font-weight:600}.stylepick[hidden]{display:none}
-.seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylecov,#styleoff{margin:0 0 12px}
+.seg{display:flex;gap:6px}.seg .btn[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--card)}#stylenote,#stylecov,#styleoff{margin:0 0 12px}#stylenote.fail{color:var(--ink);padding-left:10px;border-left:3px solid var(--blazeInk)}
 .fine{font-size:14px;color:var(--mute);margin:16px 0 0;line-height:1.5}
 /* Tap panel land section (card B5): one block per layer that applies at the spot, then the owner and the removal link. */
 .panel h3{margin:16px 0 6px;padding-top:12px;border-top:1px solid var(--line);font:700 19px/1.2 var(--cond)}.panel .lc{margin:0 0 10px;padding-left:10px;border-left:3px solid var(--line)}
@@ -267,7 +267,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <div class="body">
     <div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden><span id="stylelbl">Map style</span><span class="seg"><button type="button" class="btn" data-style="map" aria-pressed="true">Map</button><button type="button" class="btn" data-style="topo" aria-pressed="false">Topo</button></span></div>
     <p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>
-    <p class="fine" id="stylenote" hidden></p>
+    <p class="fine" id="stylenote" role="status" hidden></p>
     <p class="fine" id="styleoff" hidden>Topo is off for this browser · <a href="?styles=1">turn on</a></p>
     <div class="layers" id="layers" role="group" aria-label="Map layers"></div>
     <div class="sw"><span id="nightlbl">Night mode (dim red, for the stand)</span><button type="button" class="btn" id="nightrow" role="switch" aria-checked="false" aria-labelledby="nightlbl">Off</button></div>
@@ -487,7 +487,7 @@ const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OV
 // was said in the status line (both cleared by start(); BADSAID also by a kept Save or a Remove of that county).
 const BASEW=new Set(),BADSAID=new Set();
 // Not during a Save (its progress line would replace it at the next step: the menu's "not up to date" and the console
-// line still say it, and a later file of that county says it then), and only for a county in the saved list (a Save's
+// line still say it, and that county's next unreadable read after the Save says it), and only for a county in the saved list (a Save's
 // own half-downloaded copy is not "your saved map").
 // The line joins the status line's kept parts: it is (or extends) NEEDSAID, which a later Topo removal message keeps in
 // front of itself (withNeed), and while a Topo fallback note is the status (DEMSAID) that note's own bookkeeping follows
@@ -520,7 +520,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
-  if(sb){const pm=PACKS.get(sb.base);try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+  if(sb){const pm=PACKS.get(sb.base);try{const r=await timed(pm.getZxy(z,x,y,ac&&ac.signal));if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
@@ -530,22 +530,31 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}
+    try{r=await timed(pm.getZxy(z,x,y,ac&&ac.signal))}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
       // first time per file (until a kept Save or a Remove) it is logged (error name only) and the county is marked not
       // up to date (NEEDUP: the menu offers Update, which downloads that file again), so the broken copy isn't hidden
-      // until the next time there is no signal. OFF1c: and said once per county in the status line (badSay).
+      // until the next time there is no signal. OFF1c: and said once per county in the status line (badSay). OFF1d:
+      // badSay is asked at every such read, not once per file (it says a county once itself, BADSAID): a copy first
+      // found unreadable during a Save (when nothing is said) is said by that county's next unreadable read.
       if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
-        badSay(c);NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
-      if(PACKS.has(f)&&RANGE){const rm=remote(f);try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
+        NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
+      if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);try{r=await timed(rm.getZxy(z,x,y,ac&&ac.signal));err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
     if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
   if(got.length<2)return {data:got[0]||new Uint8Array(0)};
   // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
   try{return {data:mergeMVT(got)}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
+// OFF1d: a county (or saved) read that stalls with no failure is given up after READ_MS and fails like any other read
+// (TimeoutError), so its open file is dropped (reopen) and Try again, the next tile or the range fallback asks afresh:
+// the library keeps a header read that never ends for the life of its object, and every later read would wait on it.
+// The read itself is left to end on its own; its late failure has nothing left to report (the empty catch).
+let READ_MS=20e3;
+function timed(rp){let to;rp.catch(()=>{});
+  return Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(Object.assign(new Error('slow'),{name:'TimeoutError'})),READ_MS)})]).finally(()=>clearTimeout(to))}
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
 // their tags renumbered into the merged key / value tables; a layer only one tile has is copied byte for byte.
@@ -1160,17 +1169,20 @@ async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();NAPI.pt.cle
   LBLN++;refreshLabels();NAPI.ui()}
 function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
 // Memory TTL: answers older than NAPI_TTL and map areas past SECTION_DAYS are dropped (run every minute and on idle).
-// Label tiles are asked again from here only in a visible tab, and only when something drawn expired: a tile that named
-// nobody (public land, water) expires without a re-ask, and a hidden tab asks nothing (both would spend the network's
-// daily label tiles on an idle tab). Back in front, napiResume asks for what the view lacks.
-function napiAge(){const now=Date.now(),hid=typeof document!=='undefined'&&document.hidden;let ch=false;
+// Label tiles are asked again from here only when something drawn expired: a tile that named nobody (public land,
+// water) expires without a re-ask. S126A5: a hidden tab asks no label tile on any path (napiHid in napiLabels and
+// lblPump: the minute sweep, a map idle after the labels were rebuilt, a names re-check, a queue left from before the
+// tab was hidden); both would spend the network's daily label tiles on an idle tab. Back in front, napiResume asks for
+// what the view lacks (a page opened hidden counts as hidden from the open, so its first show asks too).
+const napiHid=()=>typeof document!=='undefined'&&!!document.hidden;
+function napiAge(){const now=Date.now();let ch=false;
   for(const [k,e] of NAPI.t)if(now-e.at>=NAPI_TTL){NAPI.t.delete(k);ch=true}
   for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
   for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);if(e.f.length)ch=true}
   for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
-  if(ch){LBLN++;refreshLabels();if(!hid)napiLabels()}else if(!hid&&NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
+  if(ch){LBLN++;refreshLabels();napiLabels()}else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
 // The page records when it went hidden; back in front after more than NAPI_HIDDEN it drops the answers, then re-checks names.
-function napiWatch(doc,recheck){let hidAt=0;doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();
+function napiWatch(doc,recheck){let hidAt=doc.hidden?Date.now():0;doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();
   else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheck()}})}
 function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();LBLN++;refreshLabels()}napiAge();napiLabels()}
 function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return e.n;
@@ -1208,7 +1220,7 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
 // pending, and each view's call replaces what's still queued (QA NA6 B1).
 // A pause sets NAPI.lw, so napiAge (every minute) asks the view again once it's over, even if the map never moves.
 function lblDrop(){for(const j of NAPI.lq)if(NAPI.l.get(j.k)===j.at)NAPI.l.delete(j.k);NAPI.lq=[]}
-function napiLabels(){lblDrop();if(!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const z=map.getZoom();if(z<OWNZ)return;
+function napiLabels(){lblDrop();if(napiHid()||!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const z=map.getZoom();if(z<OWNZ)return;
   if(Date.now()-NAPI.busyAt<6e4){NAPI.lw=true;return}NAPI.lw=false;
   const lz=Math.min(16,Math.max(14,Math.floor(z))),b=map.getBounds(),[x0,y0]=tileXY(b.getWest(),b.getNorth(),lz),[x1,y1]=tileXY(b.getEast(),b.getSouth(),lz),
     cx=(x0+x1)/2,cy=(y0+y1)/2,want=[],now=Date.now();
@@ -1219,7 +1231,7 @@ function napiLabels(){lblDrop();if(!map||!NAPI.on||NAPI.off||!NAPI.box.length)re
     if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
     NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();NAPI.lq.push({k,at:now,z:lz,x,y})}
   lblPump()}
-function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
+function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
   while(!NAPI.tp&&NAPI.lf<LBL_MAX&&NAPI.lq.length){const {k,at,z:lz,x,y}=NAPI.lq.shift();if(NAPI.l.get(k)!==at)continue;
     // "Use my location" (NAPI.gps, this page only): the label tile holding the user's own position is never asked (checked
     // when the request is sent, so a tile queued before the fix is dropped too).
@@ -2330,6 +2342,12 @@ async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');
   throw demErr(demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}
 const DEM_WHY={offline:'you’re offline and Topo for this area isn’t saved on this device',norange:'this connection can’t stream Topo; save the county offline to keep it',
   server:'the Topo files couldn’t be read right now; try again later'};
+// UX-L1: the fallback to Map has its own sentences (what happened, what you see, what to do); DEM_FAILED is the
+// first part alone, for when the map couldn't switch back either (BACK_FAIL follows it).
+const DEM_FAIL={offline:'Topo didn’t load: you’re offline and this area isn’t saved on this device. Showing Map.',
+  norange:'Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.',
+  server:'Topo didn’t load, so you’re seeing Map. Try again later.'},
+  DEM_FAILED={offline:'Topo didn’t load: you’re offline and this area isn’t saved on this device.',norange:'Topo didn’t load on this connection.',server:'Topo didn’t load.'};
 // k: 'view' (this view's tiles) or 'fail' (the attempt fell back to Map). Notes go to #stylenote; only the fallback also
 // goes to #mstat; while Save progress is showing there it waits (DEMLATE, LY4c) and saveCounty's demLate adds it after
 // the Save's final status line. It leaves #mstat (back to that line, DEMSB) on any later note or once Topo loads again.
@@ -2349,7 +2367,15 @@ function pickNote(){if(!STYLES)return '';if(!demAvail())return TOPO==='topo'&&GO
   const old=DEM?[...DEMP].filter(([,o])=>!o.file.startsWith(DEM.set+'/')).map(([f])=>(MAN&&MAN.counties.find(q=>q.fips===f)||{}).name).filter(Boolean):[];
   return [!DEMFRESH&&STALE[DEMWHY==='offline'&&!demOff()?'server':DEMWHY]||'',old.length===1?`Topo for ${old[0]} County is from an older update; update it from Save offline in the menu.`
     :old.length?`Topo for ${old.length} saved counties is from an older update; update them from Save offline in the menu.`:''].filter(Boolean).join(' ')}
-function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'';$('stylenote').textContent=t;$('stylenote').hidden=!t}
+// UX-L1: a 'fail' note (Topo fell back to Map, or the map couldn't switch) is ink with a blaze rule (.fail), and the
+// coverage line is hidden while it shows (one line under the picker, not two). The coverage line's second sentence says
+// why Topo has no contour lines on a browser without OffscreenCanvas (ctrNeed: not on CTR 3 alone, which a failed
+// load in the app sets too). Never in #mstat, not counted.
+// iPhone / iPad: the iOS app (capacitor:), an iPhone / iPad user agent, or an iPad that says it is a Mac (touch points).
+const ctrIos=()=>location.protocol==='capacitor:'||typeof navigator!=='undefined'&&(/iPhone|iPad|iPod/.test(navigator.userAgent||'')||/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1);
+const ctrNeed=()=>typeof OffscreenCanvas!=='undefined'?'':ctrIos()?' Contour lines need iOS 16.4 or later.':' Contour lines aren’t supported in this browser.';
+function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'',fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail',n=$('stylenote');n.textContent=t;n.hidden=!t;
+  n.className=fail?'fine fail':'fine';$('stylecov').textContent='Topo covers Wisconsin only.'+ctrNeed();$('stylecov').hidden=!(STYLES&&demAvail())||fail}
 // Counts this attempt's tiles (DEMGEN in the URL) and this view's (VE when asked). Aborted reads (the map moved) and absent
 // tiles count neither way; answers from an older attempt or view don't count there.
 async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
@@ -2369,6 +2395,8 @@ async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
     const d=hit?(demKeep(k,h),h.done):await demKeep(k,demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
   finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
+    // OFF1d: what this answer counted as (DEMOK, the last DEMOK_N tiles), so demBadTile can take it back.
+    if(m&&mine()){const k=m[1]+'/'+m[2]+'/'+m[3];DEMOK.delete(k);if(res==='good'){DEMOK.set(k,{g,v:view()?v:-1,hit});while(DEMOK.size>DEMOK_N)DEMOK.delete(DEMOK.keys().next().value)}}
     if(mine()){APEND--;if(res==='good'){if(!hit)AGOOD++}else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}
@@ -2386,8 +2414,15 @@ function demKeep(k,p,M=DEMC,n=DEMC_N){M.delete(k);M.set(k,p);if(!('done' in p))p
 function demForget(){DEMC.clear();DEMN.clear()}
 // LY7n: MapLibre's error for a DEM tile (bytes that aren't an image, e.g. a sign-in page a hotspot answered with, or a
 // failed read): what is kept for that tile goes, so the next ask reads it again instead of the same bytes.
+// OFF1d: and an answer demFetch counted as read (DEMOK) is counted as failed instead, for this attempt and, when it is
+// still this view's, this view: a Topo whose every tile can't be drawn falls back to Map (demFail), and a view with
+// such a tile gets the view note, instead of holes with only a console error. A failed read was counted by demFetch
+// and has no DEMOK entry.
+const DEMOK=new Map(),DEMOK_N=64;
 function demBadTile(e){const id=e&&e.sourceId==='dem'&&e.tile&&e.tile.tileID&&e.tile.tileID.canonical;if(!id||!Number.isInteger(id.z))return;
-  const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k)}
+  const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k);const o=DEMOK.get(k);DEMOK.delete(k);if(!o||o.g!==DEMGEN||!topoOn())return;
+  if(!o.hit)AGOOD--;ABAD++;AK='server';const vw=o.v===VE;if(vw){VGOOD--;VBAD++;VK='server'}
+  if(!APEND&&!AGOOD)demFail(AK);else if(vw&&!VPEND&&AGOOD)demNote(`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY.server}.`)}
 // A contour DEM read: the hillshade's answer for that tile when there is one (a copy: MapLibre hands the buffer to its
 // worker), else its own read through demTile (a saved pack first, else a range read; offline from a saved pack). Not
 // counted: the hillshade reads the same tiles, and its counts carry the notes and the fallback. Only while Topo shows.
@@ -2413,9 +2448,9 @@ async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.ex
 const DEM_BLANK=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 // LY7: if the restyle to Map throws, the note says the map couldn't switch back (it may still show Topo), logged.
-function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;topoMark(false);demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. Showing Map.`,'fail');
+function demFail(k){if(!topoOn())return;TOPO='map';DEMGEN++;APEND=0;topoMark(false);demNote(DEM_FAIL[k]||DEM_FAIL.server,'fail');
   drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);
-    demNote(`Topo couldn’t load: ${DEM_WHY[k]||DEM_WHY.server}. ${BACK_FAIL}`,'fail')}}
+    demNote(`${DEM_FAILED[k]||DEM_FAILED.server} ${BACK_FAIL}`,'fail')}}
 // Save: the county's pack when a fresh index lists one this device doesn't draw yet (missing, or an older set's).
 const demNeed=c=>STYLES&&DEM&&DEMFRESH&&c&&DEM.packs[c.fips]&&(!DEMP.has(c.fips)||DEMP.get(c.fips).file!==DEM.packs[c.fips].file)?DEM.packs[c.fips]:null;
 const demHave=c=>DEMP.has(c.fips)?DEMP.get(c.fips).size:0;
@@ -2444,7 +2479,7 @@ const NOPACK='No Topo is saved on this device now, and this connection can’t s
 async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
     if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
-function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
+function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]'))b.setAttribute('aria-pressed',String((b.dataset.style==='topo')===topoOn()))}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
