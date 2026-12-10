@@ -520,7 +520,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
-  if(sb){const pm=PACKS.get(sb.base);try{const r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal));if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+  if(sb){const pm=PACKS.get(sb.base);try{const r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
@@ -530,7 +530,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal))}
+    try{r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal)}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
@@ -539,9 +539,10 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       // until the next time there is no signal. OFF1c: and said once per county in the status line (badSay). OFF1d:
       // badSay is asked at every such read, not once per file (it says a county once itself, BADSAID): a copy first
       // found unreadable during a Save (when nothing is said) is said by that county's next unreadable read.
-      if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
+      const slow=e&&e.name==='TimeoutError';
+      if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
-      if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);try{r=await inTime(rm.getZxy(z,x,y,ac&&ac.signal));err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
+      if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{r=await inTime(s=>rm.getZxy(z,x,y,s),ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
     if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
@@ -551,10 +552,17 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
 // OFF1d: a county (or saved) read that stalls with no failure is given up after READ_MS and fails like any other read
 // (TimeoutError), so its open file is dropped (reopen) and Try again, the next tile or the range fallback asks afresh:
 // the library keeps a header read that never ends for the life of its object, and every later read would wait on it.
-// The read itself is left to end on its own; its late failure has nothing left to report (the empty catch).
-let READ_MS=30e3;
-function inTime(rp){let to;rp.catch(()=>{});
-  return Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(Object.assign(new Error('slow'),{name:'TimeoutError'})),READ_MS)})]).finally(()=>clearTimeout(to))}
+// The given-up read's tile request is aborted (its own signal, which also follows MapLibre's), so it doesn't compete
+// with the reads that follow (the library reads a header or directory without a signal: that one ends on its own); a
+// late failure has nothing left to report (the empty catch). READ_MS is long (a weak signal reads a
+// tile slowly, and that is no stall). A saved copy that timed out is not reported as unreadable (wiTile: it may only
+// have been slow, e.g. a phone locked mid-read): the tile comes from the county's file and the copy is opened again.
+let READ_MS=60e3;
+function inTime(run,sig){const ac=new AbortController(),ab=()=>ac.abort();let to;
+  if(sig&&sig.aborted)ac.abort();else if(sig&&sig.addEventListener)sig.addEventListener('abort',ab,{once:true});
+  const rp=run(ac.signal);rp.catch(()=>{});
+  return Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>{no(Object.assign(new Error('slow'),{name:'TimeoutError'}));ac.abort()},READ_MS)})])
+    .finally(()=>{clearTimeout(to);if(sig&&sig.removeEventListener)sig.removeEventListener('abort',ab)})}
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
 // their tags renumbered into the merged key / value tables; a layer only one tile has is copied byte for byte.
@@ -2024,7 +2032,7 @@ $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Ente
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 $('loc').addEventListener('click',e=>{countEv('map-locate','Map my location');
   const up=!!(e&&e.fresh&&lastShow&&$('hlive')),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
-  if(!navigator.geolocation){say('This browser can’t share your location.');return}
+  if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
   if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
   navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const {latitude:lat,longitude:lng}=g.coords;
     // AN2: the county you're in is never counted (marked as already counted before the map moves there).
@@ -2370,12 +2378,12 @@ function pickNote(){if(!STYLES)return '';if(!demAvail())return TOPO==='topo'&&GO
 // UX-L1: a 'fail' note (Topo fell back to Map, or the map couldn't switch) is ink with a blaze rule (.fail), and the
 // coverage line is hidden while it shows (one line under the picker, not two). The coverage line's second sentence says
 // why Topo has no contour lines on a browser without OffscreenCanvas (ctrNeed: not on CTR 3 alone, which a failed
-// load in the app sets too). Never in #mstat, not counted.
+// load in the app sets too). Never in #mstat, not counted. The note is a status region: its text is written only when it changes.
 // iPhone / iPad: the iOS app (capacitor:), an iPhone / iPad user agent, or an iPad that says it is a Mac (touch points).
 const ctrIos=()=>location.protocol==='capacitor:'||typeof navigator!=='undefined'&&(/iPhone|iPad|iPod/.test(navigator.userAgent||'')||/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1);
 const ctrNeed=()=>typeof OffscreenCanvas!=='undefined'?'':ctrIos()?' Contour lines need iOS 16.4 or later.':' Contour lines aren’t supported in this browser.';
-function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'',fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail',n=$('stylenote');n.textContent=t;n.hidden=!t;
-  n.className=fail?'fine fail':'fine';$('stylecov').textContent='Topo covers Wisconsin only.'+ctrNeed();$('stylecov').hidden=!(STYLES&&demAvail())||fail}
+function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'',fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail',n=$('stylenote'),cv=$('stylecov'),ct='Topo covers Wisconsin only.'+ctrNeed();if(n.textContent!==t)n.textContent=t;n.hidden=!t;
+  n.className=fail?'fine fail':'fine';if(cv.textContent!==ct)cv.textContent=ct;cv.hidden=!(STYLES&&demAvail())||fail}
 // Counts this attempt's tiles (DEMGEN in the URL) and this view's (VE when asked). Aborted reads (the map moved) and absent
 // tiles count neither way; answers from an older attempt or view don't count there.
 async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
@@ -2395,8 +2403,9 @@ async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
     const d=hit?(demKeep(k,h),h.done):await demKeep(k,demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
   finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
-    // OFF1d: what this answer counted as (DEMOK, the last DEMOK_N tiles), so demBadTile can take it back.
-    if(m&&mine()){const k=m[1]+'/'+m[2]+'/'+m[3];DEMOK.delete(k);if(res==='good'){DEMOK.set(k,{g,v:view()?v:-1,hit});while(DEMOK.size>DEMOK_N)DEMOK.delete(DEMOK.keys().next().value)}}
+    // OFF1d: what this answer counted as (DEMOK, the last DEMOK_N tiles), so demBadTile can take it back. A kept
+    // answer (hit) after this attempt's own read of the tile keeps that read on record.
+    if(m&&mine()){const k=m[1]+'/'+m[2]+'/'+m[3],was=DEMOK.get(k);DEMOK.delete(k);if(res==='good'){DEMOK.set(k,{g,v:view()?v:-1,hit:hit&&!(was&&was.g===g&&!was.hit)});while(DEMOK.size>DEMOK_N)DEMOK.delete(DEMOK.keys().next().value)}}
     if(mine()){APEND--;if(res==='good'){if(!hit)AGOOD++}else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}
@@ -2418,7 +2427,7 @@ function demForget(){DEMC.clear();DEMN.clear()}
 // still this view's, this view: a Topo whose every tile can't be drawn falls back to Map (demFail), and a view with
 // such a tile gets the view note, instead of holes with only a console error. A failed read was counted by demFetch
 // and has no DEMOK entry.
-const DEMOK=new Map(),DEMOK_N=64;
+const DEMOK=new Map(),DEMOK_N=256;
 function demBadTile(e){const id=e&&e.sourceId==='dem'&&e.tile&&e.tile.tileID&&e.tile.tileID.canonical;if(!id||!Number.isInteger(id.z))return;
   const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k);const o=DEMOK.get(k);DEMOK.delete(k);if(!o||o.g!==DEMGEN||!topoOn())return;
   if(!o.hit)AGOOD--;ABAD++;AK='server';const vw=o.v===VE;if(vw){VGOOD--;VBAD++;VK='server'}
