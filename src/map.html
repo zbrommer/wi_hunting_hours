@@ -932,9 +932,11 @@ function style(){
       // by zoom, a step bigger with room (lblSize), wrapped narrow (7 em, <= 3 lines with lblText), more padding zoomed out;
       // placed by k (owner names, then public poles, then grid points; biggest room first within each, a strip lot's floor
       // point first from z16, ownLabels); a label with room to spare (a = 1) may move above or below its point (OL1b).
+      // OL2: from z16 ownLabels lays each label out itself to fit its lot (its own line breaks in t, its size s, w = LBLW16
+      // so MapLibre adds no break), and the padding is LBLPAD16.
       ...(OWN?[{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,
-        'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,17,4],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
+        'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
         'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
@@ -1421,14 +1423,14 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // takes (lblW: LBLEM em per character at the zoom's base size, capped at its wrap w, lblWw), so a name doesn't spill
 // out of its lot (chief: <= 10 % wider than their lot at any half step). A floor point (b = 1) skips the room minimum
 // from z16, and the text test as a strip (d < LBLMIN) or at z17; a roomier floor point waits for the zoom its text fits.
-const LBLM=.25,LBLC=[48,20],LBLFIT=64,LBLFIT13=60,LBLFIT16=28,LBLBIG=140,LBLMIN=15,LBLEM=.62;
+const LBLM=.25,LBLC=[48,20],LBLC16=[24,12],LBLFIT=64,LBLFIT13=60,LBLFIT16=28,LBLBIG=140,LBLMIN=15,LBLEM=.62;
 const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);
 // Room in screen px of a point with inscribed radius d metres at latitude y and zoom z (512 px tiles, like MapLibre's).
 const lblRoom=(d,y,z)=>2*d*2**z/(78271.517*Math.cos(y*Math.PI/180));
 // OL1 label size: 11.5 / 12.5 / 14 px at z13 / 15 / 17, one step bigger where the shape has >= LBLBIG px of room at that
 // zoom (m = the room at z0, so m * 2^z is the room at z), never over 16 px. Data-driven inside the zoom interpolate.
 const LBLSZ=[[13,11.5,12.5],[14,12,13],[15,12.5,13.5],[16,13,15],[17,14,16]];
-const lblSize=()=>['interpolate',['linear'],['zoom'],...LBLSZ.flatMap(([z,a,b])=>[z,['case',['>=',['get','m'],LBLBIG/2**z],b,a]])];
+const lblSize=()=>['interpolate',['linear'],['zoom'],...LBLSZ.flatMap(([z,a,b])=>[z,['case',['has','s'],['get','s'],['>=',['get','m'],LBLBIG/2**z],b,a]])];
 // The size lblSize gives at zoom z (big: the room step), linear between the stops like the style.
 const lblPx=(z,big)=>{const S=LBLSZ,i=big?2:1;if(z<=S[0][0])return S[0][i];for(let j=1;j<S.length;j++)if(z<=S[j][0]){const a=S[j-1],b=S[j];
   return a[i]+(b[i]-a[i])*(z-a[0])/(b[0]-a[0])}return S[S.length-1][i]};
@@ -1449,10 +1451,95 @@ const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWra
 // is cut at 32 characters with an ellipsis. Only the map label: the tap panel keeps the full text (ownerOf).
 const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice(0,31)+'…':s}),j=a.join(' & ');
   return a.length>1&&j.length>26?a[0]+' +'+(a.length-1):j};
+// OL2 (owner Dec 10: in a subdivision at z16-17 labels wider than their lot sat across the property lines and the
+// collision then dropped the neighbours' labels; a third of the lots had no name). The harness count behind it (a made-up
+// subdivision, 1280 px, z17): 85 named lots, 85 passed the room rules, 82 left by the cell limit, 52 drawn, 33 of those
+// wider than their lot; at z16 388 / 353 / 242 / 72, all 72 wider. The cause was the two OL1b exemptions (a floor point
+// under LBLMIN from z16, every floor point at z17, drawn at the full size whatever the lot), then the 48 x 20 px cell.
+// From z16 every point with a room number is laid out by the page to fit its own lot (lblLay) or is not drawn:
+// - room (lblRoomy): the label's box plus LBLPAD16 on each side (own-label's text-padding from z16) lies inside the
+//   inscribed circle's square (2 (d - 0.5) px: d is rounded to whole metres, so the real radius can be half a metre
+//   less), or inside the own shape under the point (lblShapes: the outlines the map already
+//   draws, so a lot wider than it is deep has the room it really has). Two neighbours' collision boxes then each stay
+//   in their own lot and neither drops the other;
+// - lines are broken here at spaces (lblLays: first about LBLWRAP16 em wide on up to 3 lines, then narrower on up to
+//   LBLLINES lines, then wider on fewer) and sent as line breaks in t, with w = LBLW16 so MapLibre adds none; widths are
+//   the font's own advances (LBLADV: noto-medium's, in em, for the capitals own-label draws, + LBLLS letter spacing; a
+//   character not in the table counts LBLEM), not the LBLEM average, which is 25 % short on a word of M and W;
+// - the size s steps down 1 px at a time from the zoom's size (lblPx) to LBLSMIN (10 px, the smallest that reads); the
+//   whole label text is tried at every size first, then the first owner + " +N";
+// - nothing fits: the label waits for the zoom where it does. Only an owner's floor point (b = 1) at the map's top zoom
+//   (LBLTOP = maxZoom, MB-L1: every named owner is labelled once) is still drawn, cut to its room (lblCut: LBLSMIN, long
+//   words and the last line cut with an ellipsis); the tap panel has the full name.
+// Cells from z16 are LBLC16 (24 x 12 px: its diagonal is under LBLFIT16, so two lots with room never share one).
+const LBLSMIN=10,LBLPAD16=2,LBLLH=1.1,LBLLS=.03,LBLLINES=4,LBLWRAP16=7,LBLW16=40,LBLTOP=17;
+const LBLADV={A:.625,B:.625,C:.625,D:.708,E:.542,F:.5,G:.708,H:.708,I:.333,J:.25,K:.625,L:.5,M:.917,N:.75,O:.75,P:.583,Q:.75,R:.625,S:.542,T:.542,U:.708,V:.583,
+  W:.917,X:.583,Y:.542,Z:.542,0:.542,1:.542,2:.542,3:.542,4:.542,5:.542,6:.542,7:.542,8:.542,9:.542,' ':.25,'&':.708,'+':.542,'.':.25,',':.25,'-':.292,"'":.208,'/':.375,'…':.792};
+// Width of a string in em as own-label draws it (upper case).
+const lblEm=t=>{let w=0;for(const c of String(t).toUpperCase())w+=(Object.hasOwn(LBLADV,c)?LBLADV[c]:LBLEM)+LBLLS;return w};
+const lblWords=t=>String(t).split(/\s+/).filter(Boolean);
+// The ways to set t's words on lines, in the order lblLay tries them, each {ls: the lines, mx: the widest in em} and as
+// narrow as its line count allows: first LBLWRAP16 em wide (wider for a longer word, or to keep it under LBLLINES
+// lines), then narrower with more lines (at most LBLLINES), then wider with fewer, down to one line.
+function lblLays(t){const ws=lblWords(t),em=ws.map(lblEm),sp=lblEm(' '),out=[];if(!ws.length)return out;
+  const fill=c=>{const ls=[];let cur='',w=0,mx=0;ws.forEach((v,i)=>{if(cur&&w+sp+em[i]<=c){cur+=' '+v;w+=sp+em[i]}else{if(cur)ls.push(cur);cur=v;w=em[i]}mx=Math.max(mx,w)});
+    ls.push(cur);return {ls,mx}};
+  const even=o=>{for(let i=0;i<8;i++){const q=fill(o.mx-1e-6);if(q.ls.length!==o.ls.length||q.mx>=o.mx)break;o=q}return o};
+  let c=Math.max(LBLWRAP16,...em),o=fill(c);while(o.ls.length>=LBLLINES&&c<LBLW16){c+=.5;o=fill(c)}
+  const base=even(o);
+  for(let q=base;q.ls.length<=LBLLINES;){out.push(q);const n=fill(q.mx-1e-6);if(n.mx>=q.mx)break;q=even(n)}
+  for(let k=base.ls.length-1;k>=1;k--){while(fill(c).ls.length>k&&c<LBLW16)c+=.5;const q=fill(c);if(q.ls.length>k)break;out.push(even(q))}
+  return out}
+const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.length*LBLLH*s});
+// The room test for one point: (W, H) -> does a label box of W x H px centred on the point fit. R: the inscribed circle's
+// diameter in px; poly: the test of the own shape under the point (lblShapes), or null.
+const lblRoomy=(R,poly)=>{const A=R-2*LBLPAD16;return (W,H)=>(W<=A&&H<=A)||!!(poly&&poly(W+2*LBLPAD16,H+2*LBLPAD16))};
+// c cut to m em with an ellipsis (at least its first character).
+const lblClip=(c,m)=>{let p=String(c);do p=p.slice(0,-1).trimEnd();while(p.length>1&&lblEm(p+'…')>m);return p+'…'};
+// t on at most L lines of m em: a word wider than m is cut, and so is the last line when words are left over.
+function lblCutTo(t,m,L){const ws=lblWords(t),ls=[];let i=0;
+  while(i<ws.length&&ls.length<L){let c=ws[i++];if(lblEm(c)>m)c=lblClip(c,m);else while(i<ws.length&&lblEm(c+' '+ws[i])<=m)c+=' '+ws[i++];
+    if(ls.length===L-1&&i<ws.length&&!c.endsWith('…'))c=lblClip(c+' '+ws[i],m);
+    ls.push(c)}
+  return ls}
+// The top zoom's last resort: t at LBLSMIN, cut to the room F. Of 1..LBLLINES lines, each as wide as F allows at that
+// height, the one that shows the most of the text (the fewest lines on a tie); no room at all: one line, cut to its start.
+function lblCut(t,F){const s=LBLSMIN,n=ls=>ls.join('').replace(/[…\s]/g,'').length;let best=null;
+  for(let L=1;L<=LBLLINES;L++){const H=L*LBLLH*s;if(!F(s,H))break;let lo=s,hi=2*LBLWRAP16*s;for(let i=0;i<8;i++){const mid=(lo+hi)/2;if(F(mid,H))lo=mid;else hi=mid}
+    const ls=lblCutTo(t,lo/s,L);if(ls.length&&(!best||n(ls)>n(best)))best=ls}
+  if(!best)best=lblCutTo(t,0,1);return best.length?lblOut(best,s):null}
+// The layout of owner names n at zoom z (the half step ownLabels works at) in the room F (lblRoomy): {t, s, W, H}
+// (text with its line breaks, size, width and height in px), or null when nothing fits (last: then draw it cut, the
+// floor point at LBLTOP). big: the room step of lblPx.
+function lblLay(n,z,big,F,last){const s0=lblPx(z,big),T=lblText(n),S=n.length>1?lblText([n[0]])+' +'+(n.length-1):T;
+  for(const t of T===S?[T]:[T,S]){const C=lblLays(t);
+    for(let s=s0;;s=Math.max(LBLSMIN,s-1)){for(const l of C)if(F(l.mx*s,l.ls.length*LBLLH*s))return lblOut(l.ls,s);if(s<=LBLSMIN)break}}
+  return last?lblCut(S,F):null}
+// The own shapes (fs: the own layer's polygon features, lon / lat) as a room test by point: (x, y) -> null (no shape
+// there) or (W, H) -> a box of W x H px at zoom z centred on the point lies inside one shape (no edge of it meets the
+// box). Shapes are kept in world pixels at z in a LBLSG px grid; a shape over more than LBLSMAX cells (a farm, a
+// forest) is left out: the circle's room is plenty there. A lot cut by a tile edge is two features, each with the
+// tile's buffer; a box that fits neither falls back to the circle. Shapes only: no name or ID is read here.
+const LBLSG=128,LBLSMAX=64;
+const lblSeg=(x1,y1,x2,y2,a,b,c,d)=>{if((x1<a&&x2<a)||(x1>c&&x2>c)||(y1<b&&y2<b)||(y1>d&&y2>d))return false;let t0=0,t1=1;const dx=x2-x1,dy=y2-y1;
+  for(const [p,q] of [[-dx,x1-a],[dx,c-x1],[-dy,y1-b],[dy,d-y1]]){if(p===0){if(q<0)return false}else{const r=q/p;if(p<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}}}
+  return true};
+function lblShapes(fs,z){const W=512*2**z,cells=new Map(),px=(x,y)=>{const sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
+    return [(x+180)/360*W,(.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W]};
+  for(const f of fs||[]){const g=f&&f.geometry,ps=!g?[]:g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+    for(const rings of ps){if(!Array.isArray(rings)||!Array.isArray(rings[0])||rings[0].length<4)continue;
+      const P=rings.map(r=>r.map(c=>px(c[0],c[1])));let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
+      for(const [X,Y] of P[0]){if(X<a)a=X;if(X>c)c=X;if(Y<b)b=Y;if(Y>d)d=Y}if(!Number.isFinite(a+b+c+d))continue;
+      const i0=Math.floor(a/LBLSG),i1=Math.floor(c/LBLSG),j0=Math.floor(b/LBLSG),j1=Math.floor(d/LBLSG);if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;
+      const o={P,a,b,c,d};for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const k=i+'/'+j,v=cells.get(k);if(v)v.push(o);else cells.set(k,[o])}}}
+  const inside=(P,X,Y)=>{let h=false;for(const r of P)for(let i=0,j=r.length-1;i<r.length;j=i++)if((r[i][1]>Y)!==(r[j][1]>Y)&&X<(r[j][0]-r[i][0])*(Y-r[i][1])/(r[j][1]-r[i][1])+r[i][0])h=!h;return h};
+  return (x,y)=>{const [X,Y]=px(x,y),v=cells.get(Math.floor(X/LBLSG)+'/'+Math.floor(Y/LBLSG)),hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];
+    if(!hit.length)return null;
+    return (w,h)=>{const a=X-w/2,b=Y-h/2,c=X+w/2,d=Y+h/2;return hit.some(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d))))}}}
 let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
-function lblCell(x,y,z){const W=512*2**z,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
-  return [Math.floor((x+180)/360*W/LBLC[0]),Math.floor((.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W/LBLC[1])]}
+function lblCell(x,y,z){const W=512*2**z,C=z>=16?LBLC16:LBLC,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
+  return [Math.floor((x+180)/360*W/C[0]),Math.floor((.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W/C[1])]}
 // sourcedata: count only own tiles of the tile zoom the map is using (vector sources: floor(zoom), PZ..15) near OWNZ.
 function ownTile(e){const z=map.getZoom(),t=e&&e.sourceId==='own'&&e.tile&&e.tile.tileID;
   if(t&&z>=OWNZ-.5&&t.canonical.z===Math.max(PZ,Math.min(15,Math.floor(z))))LBLG++}
@@ -1475,9 +1562,9 @@ const LBLD=2e-4;
 // column in view, even just under a half step); the choice depends on the zoom only, never the view, so labels don't
 // jump while panning. Without a zoom, all.
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
-function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map();if(!look&&!pub)return {type:'FeatureCollection',features:out};
-  const add=(n,x,y,r,d,f)=>{const t=lblText(n),u=d<0||z==null?0:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=3.3*s,w=lblWw(t,z);
-    out.push({type:'Feature',properties:{t,r,k:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:u*u/4>=lblW(t,s,w)**2/4+h*h?1:0,w},geometry:{type:'Point',coordinates:[x,y]}})};
+function ownLabels(feats,look,box,z,pub,shp){const out=[],seen=new Map(),win=new Map();if(!look&&!pub)return {type:'FeatureCollection',features:out};
+  const add=(n,x,y,r,d,f,L)=>{const t=L?L.t:lblText(n),u=d<0||z==null?0:L?L.R:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=L?L.H:3.3*s,w=L?LBLW16:lblWw(t,z);
+    out.push({type:'Feature',properties:{t,r,k:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
@@ -1487,11 +1574,12 @@ function ownLabels(feats,look,box,z,pub){const out=[],seen=new Map(),win=new Map
     const d=typeof q.d==='number'&&q.d>=0&&q.d<=1e4?Math.round(q.d):-1,fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;
     const s=seen.get(p);if(s&&s.some(q=>Math.abs(q[0]-x)<LBLD&&Math.abs(q[1]-y)<LBLD))continue;
     const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;
-    if(d>=0&&z!=null&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}
+    let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?shp(x,y):null),fl&&z>=LBLTOP);if(!L)continue;L.R=R}
+    else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}
     if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
-    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}
-    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp})}
-  for(const o of win.values())add(o.n,o.x,o.y,o.r,o.d,o.fp);
+    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}
+    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})}
+  for(const o of win.values())add(o.n,o.x,o.y,o.r,o.d,o.fp,o.L);
   out.sort((a,b)=>a.properties.k-b.properties.k);return {type:'FeatureCollection',features:out}}
 // A public shape's label text (PL1), or null: only for a county whose names (and so own file) the manifest lists.
 function pubLabel(c,f,x,y){if((NAPI.on&&NAPI.off)||!OWNF.has(f)||(TRIBAL_CLS.includes(c)&&x!=null&&tribalAt(y,x)))return null;const pc=MAN&&(MAN.counties||[]).find(x=>x.fips===f&&apiOn(x)),
@@ -1521,7 +1609,8 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   // OL1b review: a build that throws clears the labels (once: no stale names stay drawn) and records its key, so it is
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
-  try{const box=[w-dx,so-dy,e+dx,n+dy];LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,Math.floor(z*2)/2,pub?pubLabel:null)}
+  try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
+    zh>=16?lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),zh):null)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
