@@ -93,7 +93,9 @@ label{display:block;font-weight:600;font-size:14px;margin-bottom:6px}
 @media(prefers-reduced-motion:no-preference){.here[aria-busy=true] svg{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
 .spotacts .land{display:flex;align-items:center;gap:10px;min-height:56px;padding:6px 12px 6px 14px;color:var(--blazeInk);text-decoration:none;border-radius:0 0 10px 0}
 .spotacts .land svg{flex:none}.spotacts .land span{flex:1;min-width:0}.spotacts .land b{display:block;font:600 16px/1.25 var(--sans)}
-.spotacts .land small{display:block;font:500 13px/1.3 var(--sans);color:var(--mute)}.spotacts .land i{font-style:normal;font:700 22px/1 var(--sans)}
+.spotacts .land small{display:block;font:500 13px/1.3 var(--sans);color:var(--mute)}
+@media(max-width:359.98px){.spotacts .land small .wide{display:none}}
+.spotacts .land i{font-style:normal;font:700 22px/1 var(--sans)}
 .here:focus-visible,.spotacts .land:focus-visible{outline:3px solid var(--blaze);outline-offset:-3px}
 .herenote{margin:0;padding:10px 14px 12px;border-top:1px solid var(--line);font:500 15px/1.4 var(--sans);color:var(--ink)}.herenote:empty{display:none}
 .herenote b{font-weight:700}.herenote .w{display:block;border-left:4px solid var(--blaze);padding-left:8px}
@@ -212,8 +214,8 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .promo img{border-radius:10px;flex:none}.promo-t{flex:1;min-width:0}.promo-t b{display:block;font-size:16px}.promo-t small{display:block;font-size:14px;opacity:.85;margin-top:2px}
 .promo .go{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--blaze);color:var(--spruce);font:700 16px var(--sans);cursor:pointer}
 .promo .x{min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer}.addhome small{display:block;font-weight:500;font-size:14px;color:var(--mute)}
-/* HB1: under 360 px the banner keeps its title, button and close only (the icon and sub-line squeezed the title to five lines at 320) */
-@media(max-width:359.98px){.promo{gap:10px;padding:8px 2px 8px 10px}.promo img,.promo-t small{display:none}.promo .go{padding:0 14px}}
+/* HB1: under 430 px (HW1: raised from 360) the banner keeps its title, button and close only (the icon and sub-line squeezed the title to five lines at 320) */
+@media(max-width:429.98px){.promo{gap:10px;padding:8px 2px 8px 10px}.promo img,.promo-t small{display:none}.promo .go{padding:0 14px}}
 .dayrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}
 .nav{font-size:24px;line-height:1}
 .dpick{position:relative;flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;border-radius:10px;text-align:center}
@@ -295,7 +297,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
   <span><small>Your spot</small><b id="spotsum"></b></span><span class="chg" id="spotchg">Change</span>
 </button>
 <div class="spotacts" id="spotacts" hidden><button type="button" class="here" id="here"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span id="herel">Here</span><span class="sfx vh">: set my spot to where I am</span></button>
-<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, property lines, topo</small></span><i aria-hidden="true">›</i></a></div>
+<a class="land" id="landrow" href="map/"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span><b id="landt">Open land map</b><small>Public land, <span class="wide">property </span>lines, topo</small></span><i aria-hidden="true">›</i></a></div>
 <p class="herenote" id="herenote" role="status"></p>
 
 <div class="controls" id="settings" hidden>
@@ -532,7 +534,7 @@ const HELP={
  addAndroid:['Add WI Shooting Hours to your Home Screen',['In <b>Chrome</b>, tap the <b>⋮</b> menu (top right).','Tap <b>Add to Home screen</b> or <b>Install app</b>, then <b>Install</b>.','Open it from the new <b>WI Hours</b> icon.'],
    'Samsung Internet: tap the ☰ menu → Add page to → Home screen.'],
  addOther:['Add WI Shooting Hours to your phone',[`<b>iPhone:</b> in Safari, tap Share ${SHARE} → <b>Add to Home Screen</b>.`,'<b>Android:</b> in Chrome, tap <b>⋮</b> → <b>Add to Home screen</b>.','<b>Computer:</b> in Chrome or Edge, click the install icon at the right of the address bar.'],''],
- appBlocked:['Turn on notifications for WI Shooting Hours',['Open the <b>Settings</b> app.','Tap <b>Apps</b> → <b>WI Hours</b> → <b>Notifications</b> (older iPhones: <b>Notifications</b> → <b>WI Hours</b>).','Turn on <b>Allow Notifications</b>, then come back here.'],
+ appBlocked:['Turn on notifications for WI Shooting Hours',['Open the <b>Settings</b> app.','Tap <b>Apps</b> → <b>WI Hours</b> → <b>Notifications</b> (before iOS 18: <b>Notifications</b> → <b>WI Hours</b>).','Turn on <b>Allow Notifications</b>, then come back here.'],
    'The switch turns on by itself once alerts are allowed.'],
  blocked:['Allow notifications for this site',['Tap the icon at the left of the address bar (a lock or sliders).','Tap <b>Permissions</b> or <b>Site settings</b> → <b>Notifications</b> → <b>Allow</b>.','Reload the page and tap <b>Notify me</b> again.'],
    'Installed as an app? Long-press its icon → App info → Notifications.']};
@@ -1028,15 +1030,16 @@ $('q').addEventListener('input',suggest);
 // otherwise the top bar says what changed and a rough fix (±1 mile or worse) gets a note under the strip.
 // locate.tok: a fix that arrives after the spot was picked by hand or the panel was opened (picked(), setOpen) is dropped.
 let fix=null;
-// LOC1: where a denied location is turned back on. In the iOS app that is the app's own Settings page, listed under the icon label (brand rule).
-const LOCSET=NATIVE?'Settings → Apps → WI Hours → Location (older iPhones: Settings → WI Hours)':'your browser’s settings';
+// LOC1: where a denied location is turned back on. In the iOS app that is the app's own Settings page, listed under the icon label (brand rule);
+// any other native shell (none ships today) gets a line without the iPhone path. LOCAPP: the app never says "browser" or "site".
+const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?'Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)':'your phone’s settings for this app';
 function locate(src){
   const here=src==='here',f=$('found'),b=$(here?'here':'loc');if(b.disabled)return;
   if(here)countEv('here-row','Here row');else countEv('use-location','Use my location');
   const was=()=>esc(place||`${region==='N'?'Northern':'Southern'}, Zone ${zone}`),
     fail=(msg,retry)=>hereNote(`<span class="w">${msg}</span>`+(retry?'<button type="button" data-h="retry">Try again</button>':'')+'<button type="button" data-h="town">Type a town</button>');
   if(here)hereNote('');
-  if(!navigator.geolocation){if(here)fail(`Location isn’t available in this browser, so your hours still show <b>${was()}</b>.`);else f.textContent='Location isn’t available in this browser. Type a town instead.';return}
+  if(!navigator.geolocation){if(here)fail(`Location isn’t available in this ${LOCAPP}, so your hours still show <b>${was()}</b>.`);else f.textContent=`Location isn’t available in this ${LOCAPP}. Type a town instead.`;return}
   const got=g=>{const {lat,lon,acc}=g;
     if(!inWI(lat,lon)){if(here)fail(`You don’t appear to be in Wisconsin, so your hours still show <b>${was()}</b>.`);
       else{f.textContent='You don’t appear to be in Wisconsin. Type a town or adjust the area and zone below.';$('adjust').open=true}return}
