@@ -938,10 +938,10 @@ def faq8_unpinned(answer, privacy_sentences):
     return [x for x in faq8_sentences(answer) if x not in privacy_sentences]
 
 
-def faq8_paragraph(page, words):
-    """The sentences of the one privacy.html <p> that contains `words` ([] when there isn't exactly one)."""
-    hits = [b for b in re.findall(r"<p\b[^>]*>(.*?)</p>", page, re.S) if words in htmllib.unescape(b)]
-    return faq8_sentences(htmllib.unescape(re.sub(r"<[^>]+>", "", hits[0]))) if len(hits) == 1 else []
+def faq8_paragraphs(page, words):
+    """Every privacy.html <p> whose text (tags dropped, entities decoded) contains `words`, each as its sentences."""
+    text = [" ".join(htmllib.unescape(re.sub(r"<[^>]+>", "", b)).split()) for b in re.findall(r"<p\b[^>]*>(.*?)</p>", page, re.S)]
+    return [faq8_sentences(t) for t in text if words in t]
 
 
 FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public land on the land map mean I can hunt there?",
@@ -950,8 +950,14 @@ FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public 
 FAQ8_SAVED = ("Saved county maps don’t keep owner names.",
               "If you save an area of the land map for offline use, the owner names inside it are kept on your device only.",
               "Map areas saved with owner names get the update the next time they’re online, and are deleted if they haven’t been updated for 14 days.")
-# The one FAQ8 sentence that says "names" in our own words (the land map's "Not a survey" note says the same).
-FAQ8_OWN_NAMES = "Signs and postings on the ground override it, and owner names can be wrong or out of date."
+# The lines and public-land answers, whole (privacy-compliance read them Dec 9; a kept phrase in a changed sentence
+# can say the opposite). They hold the two FAQ8 sentences that speak of owners or names in our own words.
+FAQ8_LINES = ("No. They come from county tax parcel maps and can be off by many feet. The land map is a guide, not a survey. "
+              "Signs and postings on the ground override it, and owner names can be wrong or out of date.")
+FAQ8_PUBLIC = ("Not by itself. Tap a spot to see what kind of land it is, but posted signs and the rules of whoever manages the land "
+               "decide (the DNR, a county or a federal agency): closed areas, refuges and property rules can apply on public land. "
+               "Private land needs the owner's permission. On tribal land, tribal rules apply and non-members need the tribe's "
+               "permission. Check the DNR's public access lands maps and the hunting regulations.")
 FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
                         r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
 
@@ -965,6 +971,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         return [f"the FAQ is missing the land map question(s) {missing}"]
     lines_q, public_q, signal_q, removal_q = FAQ8_QUESTIONS
     pv_sent = faq8_privacy_sentences(privacy_page)
+    ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC))
     if len(pv_sent) < 40:
         bad.append(f"read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
     if any(x.endswith("“Private”") for x in pv_sent):
@@ -979,10 +986,10 @@ def faq8_problems(by_q, privacy_page, map_page):
         hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent)), re.I)
         if hits:
             bad.append(f"{n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
-        # In these four answers every sentence that says "names" is privacy.html's own, but for the one about wrong names.
+        # In these four answers every sentence about names or owners is privacy.html's own, or part of the two pinned answers.
         for x in faq8_sentences(by_q[n]):
-            if re.search(r"\bnames?\b", x, re.I) and x not in pv_sent and x != FAQ8_OWN_NAMES:
-                bad.append(f"{n!r} talks about names in its own words: {x!r} (use a whole src/privacy.html sentence)")
+            if re.search(r"\bnames?\b|\bown(?:s|ed|ers?)\b|\blandowners?\b", x, re.I) and x not in pv_sent and x not in ours:
+                bad.append(f"{n!r} talks about names or owners in its own words: {x!r} (use a whole src/privacy.html sentence)")
     # Anywhere in the FAQ: a sentence about removal, "Private" parcels or what keeps owner names is privacy.html's own.
     seen = 0
     for n, a in by_q.items():
@@ -1005,9 +1012,11 @@ def faq8_problems(by_q, privacy_page, map_page):
     for need in ("10 business days", "14 days", "removals@wishootinghours.com", "proof"):
         if not any(need in x for x in rem):
             bad.append(f"the removal answer has no sentence with {need!r}")
-    disclosure = faq8_paragraph(privacy_page, "county records")
+    paras = faq8_paragraphs(privacy_page, "county records")
+    disclosure = paras[0] if len(paras) == 1 else []
     if len(disclosure) < 2:
-        bad.append(f"expected one src/privacy.html paragraph with 'county records', of 2 or more sentences; got {len(disclosure)} sentences")
+        bad.append(f"expected one src/privacy.html paragraph with 'county records', of 2 or more sentences; {len(paras)} paragraph(s) "
+                   f"matched, {len(disclosure)} sentences (if privacy.html now says it in a second place, narrow the words here)")
     gone = [x for x in disclosure if x not in rem]
     if gone:
         bad.append(f"the removal answer lacks sentence(s) of privacy.html's county-records paragraph: {gone}")
@@ -1023,16 +1032,17 @@ def faq8_problems(by_q, privacy_page, map_page):
         bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map.html gives that sheet")
     if "clear saved maps" not in by_q[signal_q]:
         bad.append("the no-signal answer says a browser can clear saved maps")
-    # Lines and public-land answers: no line is called exact and no spot open.
-    if not (by_q[lines_q].startswith("No. ") and "can be off by many feet" in by_q[lines_q] and "a guide, not a survey" in by_q[lines_q]
-            and "Not a survey: lines are approximate and can be off by many feet." in map_page):
-        bad.append("the lines answer starts 'No.' and says 'can be off by many feet' and 'a guide, not a survey' (the land map's own 'Not a survey' note)")
-    tribal = "non-members need the tribe's permission"
-    if not (by_q[public_q].startswith("Not by itself. ") and "the rules of whoever manages the land decide" in by_q[public_q]
-            and "Private land needs the owner's permission." in by_q[public_q]
-            and f"On tribal land, tribal rules apply and {tribal}." in by_q[public_q] and f"Tribal rules apply. N{tribal[1:]}" in map_page):
-        bad.append("the public-land answer starts 'Not by itself.', says whoever manages the land decides, that private land needs the "
-                   "owner's permission, and the land map's tribal card words (tribal rules apply, non-members need the tribe's permission)")
+    # Lines and public-land answers: the pinned text, which follows the land map's own notes.
+    if by_q[lines_q] != FAQ8_LINES:
+        bad.append("the lines answer changed (FAQ8_LINES: 'No.', 'can be off by many feet', 'a guide, not a survey'); "
+                   "ask privacy-compliance, then change both")
+    if "Not a survey: lines are approximate and can be off by many feet." not in map_page:
+        bad.append("src/map.html no longer has the 'Not a survey' note the lines answer follows")
+    if by_q[public_q] != FAQ8_PUBLIC:
+        bad.append("the public-land answer changed (FAQ8_PUBLIC: 'Not by itself.', whoever manages the land decides, the owner's "
+                   "permission, the tribal card's words); ask privacy-compliance, then change both")
+    if "Tribal rules apply. Non-members need the tribe's permission" not in map_page:
+        bad.append("src/map.html no longer has the tribal card words the public-land answer uses")
     return bad
 
 
@@ -1060,13 +1070,13 @@ def check_faq8_land_map():
         def run():
             src = {"faq": by_q[q], "privacy": pv, "map": mp}[page]
             if src.count(old) != 1:
-                return [f"mutant text {old!r} found {src.count(old)} times"]
+                return [f"mutant text {old!r} found {src.count(old)} times (the wording changed: update this mutant with it)"]
             out = src.replace(old, new)
             return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp)
         return run
     mutants = (
-        ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names in its own words"),
-        ("saved-area names said to stay on the phone", swap(signal_q, "are kept on your device only.", "stay on your phone."), "talks about names in its own words"),
+        ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names or owners in its own words"),
+        ("saved-area names said to stay on the phone", swap(signal_q, "are kept on your device only.", "stay on your phone."), "talks about names or owners in its own words"),
         ("saved-county sentence deleted", swap(signal_q, " Saved county maps don’t keep owner names.", ""), "the no-signal answer lacks"),
         ("14-day sentence deleted from the no-signal answer", swap(signal_q, " " + FAQ8_SAVED[2], ""), "the no-signal answer lacks"),
         ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
@@ -1076,9 +1086,16 @@ def check_faq8_land_map():
         ("privacy.html's disclosure grows a sentence", swap(removal_q, "could notice the difference.</p>", "could notice the difference. Older copies of the map also differ.</p>", "privacy"), "lacks sentence(s) of privacy.html's county-records paragraph"),
         ("privacy.html rewords a copied sentence", swap(removal_q, "We honor every request and", "We act on every request and", "privacy"), "aren't whole src/privacy.html sentences"),
         ("a removal promise in another answer", swap(lines_q, "The land map is a guide, not a survey.", "The land map is a guide, not a survey. You can hide yours."), "talks about removal or kept owner names in its own words"),
-        ("lines called exact", swap(lines_q, "can be off by many feet", "are exact to the inch"), "the lines answer starts 'No.'"),
-        ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer starts 'Not by itself.'"),
-        ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer starts 'Not by itself.'"),
+        ("lines called exact", swap(lines_q, "can be off by many feet", "are exact to the inch"), "the lines answer changed"),
+        ("a kept phrase in a reversed sentence", swap(lines_q, "and can be off by many feet", "so it is rare that they can be off by many feet"), "the lines answer changed"),
+        ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
+        ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
+        ("an owner claim in our own words", swap(signal_q, "its land and property lines.", "its land and property lines. It also shows who owns each parcel."), "talks about names or owners in its own words"),
+        ("a removal sentence cut at a quoted word", swap(removal_q, " like any other, and its label is removed from the map too.", "."), "aren't whole src/privacy.html sentences"),
+        ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
+        ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
+        ("the map rewords its Not a survey note", swap(lines_q, "Not a survey: lines are approximate", "Lines are approximate", "map"), "no longer has the 'Not a survey' note"),
+        ("the map rewords its tribal card", swap(public_q, "Non-members need the tribe's permission", "Ask the tribe", "map"), "no longer has the tribal card words"),
         ("a rival claim", swap(lines_q, "a guide, not a survey", "the first free guide, not a survey"), "no 'only' / 'first' claims"),
         ("a store app named", swap(signal_q, "open the land map's menu", "open the iPhone app's land map menu"), "no store app or device names"),
         ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map.html gives that sheet"),
