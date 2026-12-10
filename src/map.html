@@ -419,7 +419,7 @@ function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
-  catch(e){REMOTE.clear();return false}}
+  catch(e){if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
 // OFF1c: the pmtiles library keeps a failed header (or directory) read for the life of its PMTiles object, so every later
 // read of that file failed at once with no request (QA Dec 10: "Try again" could never recover a county whose first read
 // failed). After a read that failed for any reason but an abort (the map moved on: nothing is kept for those), the
@@ -428,12 +428,17 @@ async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh
 function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm)REMOTE.delete(f);else if(PACKS.get(f)===pm&&pm.source)PACKS.set(f,new pmtiles.PMTiles(pm.source))}
 // OFF1c: the map opened with a fresh manifest but without range reads (RANGE false: the probe failed in a signal gap, or
 // the host has none), so only downloaded counties show. When the browser says the connection is back, the probe runs
-// again (one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
+// again (reprobe, one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
 // (a reload streams every county). RANGE itself is only set by start(): the Save paths, the status lines and Topo's
 // source were all built for the answer it got. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
 // On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
-async function reprobe(){if(RANGE||RANGEBACK||PROBING||!MAN)return;PROBING=true;const m=MAN;
-  try{if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}}catch(e){console.warn('Land map: range reads not checked again:',e&&e.name)}finally{PROBING=false}}
+// The first request after a reconnect often fails, and no second online event comes: the probe also runs after a map
+// move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
+// open "isn't downloaded" land block is shown again, so its Reload button is there without another tap.
+let PROBET=0,PROBE_MS=6e4;
+async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;
+  try{if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();const l=$('land');if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(...lastShow)}}
+  catch(e){console.warn('Land map: range reads not checked again:',e&&e.name)}finally{PROBING=false}}
 // keep (SV1, Save only): see getFile; with keep.stop the first file the device didn't keep ends it (throws keep.err), and
 // with no IndexedDB nothing is downloaded. keep.stale applies only to the base and overlays files (allow-list: never an
 // older ownership file or any other file).
@@ -468,8 +473,12 @@ const BASEW=new Set(),BADSAID=new Set();
 // Not during a Save (its progress line would replace it at the next step: the menu's "not up to date" and the console
 // line still say it, and a later file of that county says it then), and only for a county in the saved list (a Save's
 // own half-downloaded copy is not "your saved map").
-function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent;
-  say((m?m+' ':'')+`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.`)}
+// The line joins the status line's kept parts: it is (or extends) NEEDSAID, which a later Topo removal message keeps in
+// front of itself (withNeed), and while a Topo fallback note is the status (DEMSAID) that note's own bookkeeping follows
+// the new text, so it still leaves when Topo loads again and this line stays (DEMSB).
+function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
+    t=`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.`;
+  NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
 const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
 function ovBadTile(g,z,x,y){if(!MAN)return;const bb=tileBox(z,x,y);for(const c of MAN.counties)if(hasData(c)&&c.bbox&&meets(c.bbox,bb))ovMark(g,c.fips,z+'/'+x+'/'+y,false)}
@@ -1747,18 +1756,19 @@ function edgeNoData(lat,lng,cn){for(const c of MAN.counties){if(c.name===cn||!ha
 // "Try again" re-reads the land tiles only when that can change this spot's answer: its tile's read failed (or a county's
 // at its line), or the source is loaded but the tile has no mark (the marks and the map are out of step: a tile that was
 // mid-load at a retile). Never with no connection (the tiles on the map would be dropped for nothing) unless the county's
-// file is on this device and nothing is streamed (its failed copy, or an unmarked tile of it without range reads), and
-// never for a failure somewhere else on the map.
+// file is on this device and nothing streamed is in view (its failed copy, or an unmarked tile of it without range
+// reads, or with them when viewOnDevice()), and never for a failure somewhere else on the map.
 function relandRe(lat,lng){if(!MAN)return false;const cn=countyAt(lat,lng),c=MAN.counties.find(x=>x.name===cn&&hasData(x)),st=landState(c,lat,lng),ed=edgeNoData(lat,lng,cn),es=ed?ed[1]:'';
   if(st==='badsave'||es==='badsave')return true;
   // !RANGE: no streamed county's tiles are on the map; OFF1c: with range reads, when every county in view is on the device.
   if(st==='wait'&&ovLoaded()&&PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;
   return onLine()&&(st==='failed'||st==='wait'&&ovLoaded()||es==='failed')}
 // OFF1c: every county whose land tiles are in view (its data box meets the view's tiles at the map's tile zoom) is on
-// this device, so asking for the land tiles again with no connection loses no streamed tile. No answer = no (logged).
+// this device and readable (not OVF: an unreadable copy's tiles were streamed), so asking for the land tiles again with
+// no connection loses no streamed tile. No answer = no (logged).
 function viewOnDevice(){try{const b=map.getBounds(),z=Math.min(TILEZ,Math.floor(map.getZoom())),[x0,y0]=tileXY(b.getWest(),b.getNorth(),z),[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),
     a=tileBox(z,x0,y1),e=tileBox(z,x1,y0),bb=[a[0],a[1],e[2],e[3]];if(!bb.every(Number.isFinite))return false;
-    return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(c.overlays))}catch(e){console.warn('Land map: the view couldn’t be checked for saved counties:',e&&e.name);return false}}
+    return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(c.overlays)&&!OVF.has(c.overlays))}catch(e){console.warn('Land map: the view couldn’t be checked for saved counties:',e&&e.name);return false}}
 // Only the land source is asked again (new tile URLs: MapLibre asks again for its tiles in view that aren't mid-load,
 // so the empty ones it kept go); the base map stays.
 function ovRetile(){GEN++;if(map&&map.style){const s=map.getSource('ov');if(s&&s.setTiles)s.setTiles([tileUrl('ov')])}}
@@ -1880,7 +1890,7 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
-window.addEventListener('online',reprobe);
+window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
@@ -2331,9 +2341,8 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
   :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
   :'check your signal and press Save again';
 // Remove: every saved Topo file of that county (this set's and older ones). LY7n: nothing read from it is kept
-// (demForget), and when that pack was the last thing Topo could draw from (no range reads) the map goes back to the Map
-// style, as the note under the picker says ("showing Map"); the stored choice stays Topo.
-async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){if(on&&!topoOn()){topoMark(false);drawStyles();demRestyle()}else drawNote()}if(!DB)return;
+// (demForget). The style isn't changed here: tiles MapLibre already holds stay drawn until the view moves.
+async function demDrop(f){DEMP.delete(f);demForget();if(STYLES)drawNote();if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
 function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
@@ -2528,7 +2537,7 @@ async function start(){
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
   // The last view stays on this device only (localStorage wiMapView), so the map opens where it was left.
   map.on('moveend',e=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave();if(!e.lm1)countCounty()});
-  map.on('moveend',offNote);offNote();
+  map.on('moveend',offNote);offNote();map.on('moveend',()=>reprobe());
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
