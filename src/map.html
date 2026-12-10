@@ -438,14 +438,16 @@ function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm
 // move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
 // open "isn't downloaded" land block is drawn again (landRedraw: that block only, never the whole panel), so its Reload
 // button is there without another tap.
-// It stops: never in the iOS app's shell (inShell: from capacitor://localhost a range read of the site's files always
-// fails, so every try would be a wasted request), and on the website after PROBE_MAX tries that asked and got no answer
-// (PROBEN; a host without range reads never answers) until start() runs again (Retry or a reload). Each distinct cause
+// It stops: never in the iOS app's shell (inShell; the review brief: range reads fail from capacitor://localhost, so
+// every try is a wasted request. docs/layers.md records a 206 there on Dec 9: to confirm on a device, and if they answer
+// drop inShell() here), and elsewhere after PROBE_MAX tries that asked and got no answer (PROBEN; a host without range
+// reads never answers) until start() runs again (Retry or a reload). No try is made, or counted, while the browser says
+// it is offline (navigator.onLine false), so a walk with no signal doesn't use the tries up. Each distinct cause
 // is logged once (PROBEW, the error's name only), and the stop once. The status line and the land block each have their
 // own try: a throw there is logged as what it is, and the probe's answer stands.
 const inShell=()=>typeof location!=='undefined'&&location.protocol==='capacitor:';
 let PROBET=0,PROBE_MS=6e4,PROBEN=0,PROBE_MAX=5;const PROBEW=new Set();
-async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||PROBEN>=PROBE_MAX||!MAN||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;let ok=false,why='';
+async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||PROBEN>=PROBE_MAX||!MAN||!onLine()||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;let ok=false,why='';
   try{ok=await probeRange();why=PROBEWHY}catch(e){why=e&&e.name||'Error'}finally{PROBING=false}
   if(m!==MAN||RANGE)return;
   if(!ok){if(why){PROBEN++;if(!PROBEW.has(why)){PROBEW.add(why);console.warn('Land map: range reads still not answering:',why)}
@@ -1906,13 +1908,15 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
 // OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
 // now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay
-// as they are and nothing is counted (AN2: only taps are). Only a block that still reads "isn't downloaded" is swapped
-// (any other answer needs landAt's owner lookup and waits for a tap); LANDK / LANDW stay as the last real draw left them.
-// Focus that was inside the block goes to the block.
+// as they are and nothing is counted (AN2: only taps are). It is not landHtml either (that sets the tap's county and
+// the highlight): only a spot that is still plainly "not downloaded" is redrawn (at parcel zoom, no parcel under it, its
+// county's landState 'unsaved'), straight from noDataHtml. Anything else (the county was saved meanwhile, the
+// county-line variant of the block) waits for a tap. Focus that was inside the block goes to the block.
 const NOTDL=/isn’t downloaded on this device/;
-function landRedraw(){const l=$('land');if(!lastShow||!l||!NOTDL.test(l.textContent||''))return false;
-  const k=LANDK,w=LANDW,a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);let h='';try{h=landHtml(lastShow[0],lastShow[1])}finally{LANDK=k;LANDW=w}
-  if(!NOTDL.test(h))return false;l.innerHTML=h;if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
+function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.textContent||''))return false;
+  const [la,ln]=lastShow,cn=countyAt(la,ln);if(map.getZoom()<PZ||map.queryRenderedFeatures(map.project([ln,la]),{layers:['hit-parcel']}).length)return false;
+  if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
+  const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
@@ -2368,9 +2372,12 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
   :'check your signal and press Save again';
 // Remove: every saved Topo file of that county (this set's and older ones). LY7n: nothing read from it is kept
 // (demForget). When that was the last pack Topo could draw from (no range reads), Topo can't show any more: the map goes
-// back to Map (topoMark, demRestyle), the picker goes (drawStyles) and the note under it says why (pickNote); the
+// back to Map (its own try: the choice stays Topo whatever happens), the picker goes (drawStyles) and the note under
+// it says why: pickNote's reason when it has one (offline, index not read), else NOPACK; an older view note goes. The
 // stored choice stays Topo, and demSave brings Topo back when a pack is saved again.
-async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false)}drawStyles();if(off)demRestyle()}if(!DB)return;
+const NOPACK='No Topo is saved on this device now, and this connection can’t stream it; showing Map.';
+async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
+    if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
 function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
