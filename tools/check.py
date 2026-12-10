@@ -918,17 +918,17 @@ timed(check_faq7_late_season)
 
 
 def faq8_sentences(text):
-    """Plain text cut into sentences: after . ? ! or a closing curly quote, at whitespace."""
-    return [x for x in re.split(r"(?<=[.?!”])\s+", " ".join(text.split())) if x]
+    """Plain text cut into sentences at whitespace after . ? ! (or after one of those and a closing curly quote; a quoted
+    word in mid-sentence, like “Private”, doesn't end one)."""
+    return [x for x in re.split(r"(?<=[.?!])\s+|(?<=[.?!]”)\s+", " ".join(text.split())) if x]
 
 
 def faq8_privacy_sentences(page):
     """Every sentence a reader sees in privacy.html: cut into blocks at </p>, </h*>, </li>, </title> and <br> first (a
     heading has no full stop, so it must not run into the paragraph under it), tags dropped, entities decoded."""
-    import html
     out = set()
     for block in re.split(r"</(?:p|h\d|li|title)>|<br\s*/?>", page):
-        out.update(faq8_sentences(html.unescape(re.sub(r"<[^>]+>", "", block))))
+        out.update(faq8_sentences(htmllib.unescape(re.sub(r"<[^>]+>", "", block))))
     return out
 
 
@@ -953,22 +953,25 @@ def check_faq8_land_map():
     if missing:
         return
     check(all("land map" in n for n in FAQ8_QUESTIONS), "FAQ8: every land map question says 'land map'")
-    for n in FAQ8_QUESTIONS:
-        both = n + " " + by_q[n]
-        hits = re.findall(r"\b(?:only|first|apps?|App Store|iPhones?|iPads?|iOS|Android|Google Play|TestFlight)\b", both, re.I)
-        check(not hits, f"FAQ8: {n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses "
-                        "too) and no store app or device names (say 'land map')")
     pv_sent = faq8_privacy_sentences((ROOT / "src" / "privacy.html").read_text(encoding="utf-8"))
     check(len(pv_sent) >= 40, f"FAQ8: read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
+    for n in FAQ8_QUESTIONS:
+        hits = re.findall(r"\b(?:apps?|App Store|iPhones?|iPads?|iOS|Android|Google Play|TestFlight)\b", n + " " + by_q[n], re.I)
+        check(not hits, f"FAQ8: {n!r} has {hits}: no store app or device names (say 'land map')")
+        # privacy.html's own sentences are exempt here: they are copied whole, and "only" there is no claim about rivals.
+        ours = n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent))
+        hits = re.findall(r"\b(?:only|first)\b", ours, re.I)
+        check(not hits, f"FAQ8: {n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
     removal_q = FAQ8_QUESTIONS[3]
     rem = faq8_sentences(by_q[removal_q])
     check(len(rem) >= 6, f"FAQ8: the removal answer split into only {len(rem)} sentences")
     loose = faq8_unpinned(by_q[removal_q], pv_sent)
     check(not loose, f"FAQ8: the removal answer has sentences that aren't whole src/privacy.html sentences, word for word: {loose}")
-    for need in ("10 business days", "county records", "removals@wishootinghours.com", "proof"):
+    for need in ("10 business days", "14 days", "county records", "removals@wishootinghours.com", "proof"):
         check(any(need in x for x in rem), f"FAQ8: the removal answer has no sentence with {need!r}")
     # Anywhere in the FAQ: a sentence about removal, "Private" parcels or what keeps owner names is privacy.html's own.
-    topic = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|keep owner names|owner names? (?:is|are) (?:kept|saved|hidden|deleted)", re.I)
+    topic = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
+                       r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
     seen = 0
     for n, a in by_q.items():
         for x in faq8_sentences(a):
@@ -976,22 +979,28 @@ def check_faq8_land_map():
                 seen += 1
                 check(x in pv_sent, f"FAQ8: {n!r} talks about removal or kept owner names in its own words: {x!r} "
                                     "(use a whole src/privacy.html sentence)")
+    check(all(topic.search(x) for x in ("You can hide your name.", "We delete your name within a day.", "Saved maps keep owner names.")),
+          "FAQ8: the removal / kept-names topic words miss a plain sentence about hiding, deleting or keeping names")
     check(seen >= 5, f"FAQ8: found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
     check([n for n in by_q if re.search(r"remov", n, re.I)] == [removal_q], "FAQ8: one FAQ question is about removal")
-    # The measurement must be able to fail: a changed number, half a sentence, and privacy.html moving on. (These start
-    # from the real answer, so they run only when it is clean: its own problems are already reported above.)
+    # The measurement must be able to fail: a changed word, a sentence with its start dropped, and privacy.html moving
+    # on. (These start from the real answer, which is clean here: with problems above, they are already reported and
+    # these would only repeat them.)
     real = by_q[removal_q]
-    if loose or "within 10 business days" not in real:
+    if loose or len(rem) < 6:
         return
-    got = faq8_unpinned(real.replace("within 10 business days", "within 5 business days"), pv_sent)
-    check(len(got) == 1 and "within 5 business days" in got[0], f"FAQ8: faq8_unpinned missed a changed number, got {got}")
-    got = faq8_unpinned(real.replace("We honor every request and don’t ask", "We don’t ask"), pv_sent)
-    check(len(got) == 1 and got[0].startswith("We don’t ask"), f"FAQ8: faq8_unpinned missed a sentence with words dropped, got {got}")
-    got = faq8_unpinned("Its label is removed from the map too.", pv_sent | {"The parcel then shows “Private” like any other, and its label is removed from the map too."})
-    check(got == ["Its label is removed from the map too."], f"FAQ8: faq8_unpinned took part of a sentence for a whole one, got {got}")
-    moved = {x for x in pv_sent if "county records" not in x}
-    got = faq8_unpinned(real, moved)
-    check(len(got) == 1 and "county records" in got[0], f"FAQ8: faq8_unpinned missed privacy.html changing under the FAQ, got {got}")
+    last, tail = rem[-1], rem[-2].split(" ", 1)[1]
+    got = faq8_unpinned(real.replace(last, last[:-1] + " now."), pv_sent)
+    check(got == [last[:-1] + " now."], f"FAQ8: faq8_unpinned missed a changed sentence, got {got}")
+    got = faq8_unpinned(real.replace(rem[-2], tail), pv_sent)
+    check(got == [tail], f"FAQ8: faq8_unpinned missed a sentence with its start dropped, got {got}")
+    got = faq8_unpinned(real, pv_sent - {last})
+    check(got == [last], f"FAQ8: faq8_unpinned missed privacy.html changing under the FAQ, got {got}")
+    check(not any(x.endswith("“Private”") for x in pv_sent) and faq8_unpinned("The parcel then shows “Private”", pv_sent),
+          "FAQ8: a privacy.html sentence was cut at a quoted word in mid-sentence, so half of it would pass as a whole one")
+    menu = '"Save offline and map info"'
+    check(menu in by_q[FAQ8_QUESTIONS[2]] and f">{menu[1:-1]}</h2>" in (ROOT / "src" / "map.html").read_text(encoding="utf-8"),
+          f"FAQ8: the no-signal answer names the land map's menu as {menu}, the title src/map.html gives that sheet")
     got = faq8_privacy_sentences("<h2>For landowners</h2>\n<p><b>To remove a name</b>, tap &ldquo;Go.&rdquo; Then wait.</p>")
     check(got == {"For landowners", "To remove a name, tap “Go.”", "Then wait."}, f"FAQ8: faq8_privacy_sentences cut a sample page into {sorted(got)}")
 
