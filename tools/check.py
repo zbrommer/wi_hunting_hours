@@ -7932,7 +7932,7 @@ const [bx,by]=xy(12,44.15,-90.6),[fx,fy]=xy(12,46,-89);
   t('own only with the names API marker (a names file alone never)',dec(await get('own',bx,by)).own&&!dec(await get('own',bx,by)).parcel);
   t('box misses',(await get('ov',fx,fy)).length===0);
   PACKS.delete('o2');RANGE=false;t('no range: saved only',dec(await get('ov',bx,by)).parcel.feats.length===2);
-  let asked=[];globalThis.pmtiles={PMTiles:class{constructor(u){asked.push(u)}async getZxy(){return {data:B.buffer}}}};RANGE=true;
+  let asked=[];globalThis.pmtiles={PMTiles:class{constructor(u){asked.push(u)}async getHeader(){return {}}async getZxy(){return {data:B.buffer}}}};RANGE=true;
   t('range read',dec(await get('ov',bx,by)).parcel.feats.length===3&&asked.join()==='https://x.test/map/data/o2?v=cccccccccccc');
   t('bad url',(await wiTile({url:'https://evil.test/x'})).data.length===0);
   console.log(JSON.stringify(r));
@@ -8102,7 +8102,7 @@ def check_sw_lowzoom():
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const L=n=>new Uint8Array([26,3,10,1,97+n]);   // a tile with one empty layer named a / b / c ...
 let asked=[],fail=false,hang=false;
-globalThis.pmtiles={PMTiles:class{constructor(u){this.u=u}async getZxy(z){asked.push(this.u.split('?')[0].split('/').pop()+'@'+z);if(fail&&/low-/.test(this.u))throw new Error('net');if(hang&&/low-/.test(this.u))return new Promise(()=>{});return {data:(/low-/.test(this.u)?L(0):L(1)).buffer}}}};
+globalThis.pmtiles={PMTiles:class{constructor(u){this.u=u}async getHeader(){return {}}async getZxy(z){asked.push(this.u.split('?')[0].split('/').pop()+'@'+z);if(fail&&/low-/.test(this.u))throw new Error('net');if(hang&&/low-/.test(this.u))return new Promise(()=>{});return {data:(/low-/.test(this.u)?L(0):L(1)).buffer}}}};
 MAN={fresh:true,low:{base:'low-base-aaaaaaaaaaaa.pmtiles',overlays:'low-ov-bbbbbbbbbbbb.pmtiles',max:9},
   files:{'low-base-aaaaaaaaaaaa.pmtiles':{sha256:'a'.repeat(64)},'low-ov-bbbbbbbbbbbb.pmtiles':{sha256:'b'.repeat(64)},
     b1:{sha256:'c'.repeat(64)},o1:{sha256:'d'.repeat(64)},b2:{sha256:'e'.repeat(64)},o2:{sha256:'f'.repeat(64)}},
