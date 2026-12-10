@@ -5439,7 +5439,10 @@ t('OL2: shape fallbacks ('+[sh([poly(ring(-19.5,5,-13,13)),poly(ring(-5,19.5,-13
   &&sh([{geometry:{type:'MultiPolygon',coordinates:[[ring(100,120,0,9)],[ring(-19.5,19.5,-13,13)]]}}],'073000000001')===C135
   &&sh([null,{},{geometry:null},{geometry:{type:'Point',coordinates:[PX,PY]}},{geometry:{type:'Polygon',coordinates:[]}},{geometry:{type:'Polygon',coordinates:[[[PX,PY]]]}},LOT],'073000000001')===C135
   &&lblShapes(null,17)(PX,PY)===null&&lblShapes([LOT],16.5)(PX,PY)(60,40)===true&&lblShapes([LOT],16.5)(PX,PY)(66,40)===false&&lblShapes([LOT],16.5)(PX,PY)(60,44)===false
-  &&LBLSG===128&&LBLSMAX===64);
+  &&LBLSG===128&&LBLSMAX===64
+  &&lblShapes([LOT],16.5,[PX-.001,PY-.001,PX+.001,PY+.001])(PX,PY)(60,40)===true&&lblShapes([LOT],16.5,[PX+.001,PY-.001,PX+.002,PY+.001])(PX,PY)===null
+  &&lblShapes([LOT],16.5,[PX-.002,PY-.001,PX-.001,PY+.001])(PX,PY)===null&&lblShapes([LOT],16.5,[PX-.001,PY+.001,PX+.001,PY+.002])(PX,PY)===null
+  &&lblShapes([LOT],16.5,[PX-.001,PY-.002,PX+.001,PY-.001])(PX,PY)===null&&lblShapes([LOT],16.5,[PX,PY,PX+.001,PY+.001])(PX,PY)(60,40)===true);
 t('OL2: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,3,3,0,0,10,10)&&lblSeg(-5,5,5,-5,0,0,10,10)&&!lblSeg(-5,2,2,-6,0,0,10,10)
   &&!lblSeg(-5,-5,-1,20,0,0,10,10)&&!lblSeg(11,0,11,10,0,0,10,10)&&lblSeg(5,-5,5,15,0,0,10,10)&&!lblSeg(-1,-1,-1,-1,0,0,10,10));
 // OL2, the owner's case: a made-up subdivision (4 blocks of 2 x 6 lots: 39 x 26, 26 x 30, 50 x 45 and 18 x 40 m; one
@@ -5478,6 +5481,17 @@ const subRun=(z,noShape)=>{const fc=ownLabels(SUBF,nameOf,[SX-.01,PY-.01,SX+.01,
 const SR=[16,16.5,17].map(z=>subRun(z)),SNAMED=SUB.filter(l=>l.named).length;
 t('OL2: subdivision, no label lost to a neighbour and none across a line ('+SNAMED+' named; z16 / 16.5 / 17: '+SR.map(v=>v.n+' labels, '+v.drawn+' drawn, '+v.wide+' wider than the lot, '+v.inside+' inside, '+v.cut+' cut').join('; ')+')',
   SNAMED===41&&SR.every(v=>v.drawn===v.n&&v.inside===v.n&&v.wide===0)&&SR[2].n===SNAMED&&SR[0].n>=1&&SR[0].n<=SR[1].n&&SR[1].n<SR[2].n&&SR[0].cut===0&&SR[1].cut===0&&SR[2].cut<SNAMED/2);
+// refreshLabels reads the own shapes only from z16 (one more query, for the label build's box). When that read throws,
+// the labels are still built, with the circle's room, and the warning carries the error's type only.
+{const q0=map.querySourceFeatures,cw0=console.warn,QL=[],WL=[];let BOOM=false;
+  map.querySourceFeatures=(s,o)=>{QL.push(o.sourceLayer);if(o.sourceLayer==='own'){if(BOOM)throw new TypeError('boom 073000000001 ALPHA');return [LOT]}return q0(s,o)};
+  console.warn=(...a)=>WL.push(a.join(' '));NAPI.on=false;NAPI.off=false;NAPI.bad=false;OWNF=new Set(['053']);MAN.counties[0].api=1;
+  Z=17;LBLN++;refreshLabels();const n17=SET.features.length,q17=QL.join();QL.length=0;
+  BOOM=true;LBLN++;refreshLabels();const nb=SET.features.length,qb=QL.join();QL.length=0;
+  Z=15.9;LBLN++;refreshLabels();const q15=QL.join();
+  t('OL2: refreshLabels reads the lot shapes from z16 only; a failed read keeps the labels ('+[n17,q17,nb,qb,q15,WL.length]+')',n17>0&&q17==='ownpt,own'&&nb===n17&&qb==='ownpt,own'
+    &&q15==='ownpt'&&WL.length===1&&WL[0]==='Owner labels: lot shapes not read (TypeError)');
+  map.querySourceFeatures=q0;console.warn=cw0;Z=14}
 const SC=[16,16.5,17].map(z=>subRun(z,true));
 t('OL2: subdivision without the shapes (circle room only): the same promises, fewer or smaller labels ('+SC.map(v=>v.n+'/'+v.cut)+')',
   SC.every(v=>v.drawn===v.n&&v.inside===v.n)&&SC[2].n===SNAMED&&SC[1].n<=SR[1].n&&SC[2].cut>=SR[2].cut);
@@ -5524,6 +5538,9 @@ console.log(JSON.stringify(r));""")
     _lbx = "return hit.some(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d))))"
     _lsm = "if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;"
     _lin = "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];"
+    _lsp = "catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}"
+    _lsz = "zh>=16?lblShp(box,zh):null)}"
+    _lsb = "||(box&&(c<B0[0]||a>B1[0]||d<B0[1]||b>B1[1])))continue;"
     _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
     _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}"
@@ -5531,7 +5548,7 @@ console.log(JSON.stringify(r));""")
     _anc = "a:u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
     _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})"
     _kf = "k:r*1e4+(f?LBLMIN-1-d:"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin)),
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lsz, _lsb)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5569,6 +5586,12 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lbx, "return hit.some(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d)"), False),
                        (_js5.replace(_lsm, ""), False),
                        (_js5.replace(_lin, "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d):[];"), False),
+                       # the shapes read with no catch (a failed read clears every label); with the error's message
+                       # in the warning; read at every zoom; a shape outside the build's box kept.
+                       (_js5.replace(_lsp, "catch(err){throw err}}"), False),
+                       (_js5.replace(_lsp, _lsp.replace("(err&&err.name||'Error')", "(err&&err.message||'Error')")), False),
+                       (_js5.replace(_lsz, "lblShp(box,zh))}"), False),
+                       (_js5.replace(_lsb, ")continue;"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
                        (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
                        (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp,L);continue}"), False),
