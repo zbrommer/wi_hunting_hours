@@ -7636,7 +7636,7 @@ def check_mbc1_client():
           "map page: title and region label; the page title (visually hidden h1) names Wisconsin and #cov the counties with data, "
           "and the menu sheet's #covm shows that same line to sighted users (LM1)")
     check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
-          and "catch(e){REMOTE.clear();return false}" in mp_src,
+          and "catch(e){if(!RANGE)REMOTE.clear();return false}" in mp_src,
           "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
     check("navigator.storage.estimate()" in mp_src and "e.quota-(e.usage||0)-tot<100e6" in mp_src and "navigator.storage.persist()" in mp_src
           and "id=\"save\"" in mp_src and "data-rm=" in mp_src and "Safari can delete saved maps after 7 days" in mp_src,
@@ -19117,11 +19117,9 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
     const c=await demFetch(U(64,2)).catch(e=>e);
     t('LY7n: then a tile that needs a read and fails: back to Map, said in the status line too',c instanceof Error&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&EL.stylenote.textContent===MSTAT.textContent);
     TOPO='topo';DEMGEN=g;SETS=s0;demNote('');MSTAT.textContent='';drawStyles()}
-  // LY7n: Remove of the last pack Topo could draw from (no range reads): the kept tiles go and the map goes back to Map.
-  {const D0=DEMP,s0=SETS;DEMP=new Map([['999',{pm:null,file:'x',size:1}],['998',{pm:null,file:'y',size:1}]]);RANGE=false;demKeep('k',Promise.resolve(new ArrayBuffer(1)));demKeep('n',Promise.resolve(new ArrayBuffer(1)),DEMN,DEMN_N);
-    await demDrop('998');t('LY7n: Remove forgets the kept tiles; another pack is left: Topo stays',DEMC.size===0&&DEMN.size===0&&topoOn()&&SETS===s0);
-    await demDrop('999');t('LY7n: Remove of the last pack with no range reads: the map goes back to Map, the choice stays Topo',!topoOn()&&TOPO==='topo'&&SETS===s0+1&&EL.stylepick.hidden);
-    DEMP=new Map([['999',{pm:null,file:'x',size:1}]]);RANGE=true;drawStyles();const s1=SETS;await demDrop('999');t('LY7n: Remove with range reads: Topo stays',topoOn()&&SETS===s1);DEMP=D0;SETS=s0;demNote('');drawStyles()}
+  // LY7n: Remove forgets the kept tiles (the style is left alone).
+  {const D0=DEMP,s0=SETS;DEMP=new Map([['999',{pm:null,file:'x',size:1}],['998',{pm:null,file:'y',size:1}]]);demKeep('k',Promise.resolve(new ArrayBuffer(1)));demKeep('n',Promise.resolve(new ArrayBuffer(1)),DEMN,DEMN_N);
+    await demDrop('998');t('LY7n: Remove forgets the kept tiles, no restyle',DEMC.size===0&&DEMN.size===0&&!DEMP.has('998')&&SETS===s0);DEMP=D0;drawStyles()}
   demForget();[AGOOD,ABAD,APEND,AK]=S;RDATA=R0;PACK=P0}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
 // later is a note, not a fallback.
@@ -19480,10 +19478,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LY7n: an aborted range read drops the open file", "function demReopen(o,e){if(e&&e.name==='AbortError')return;", "function demReopen(o,e){", ""),
            ("LY7n: the range read's failure never reaches demReopen", "catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(", "catch(e){if(sig&&sig.aborted)throw e;throw demErr(", ""),
            ("LY7n: a saved pack's failed read keeps its object", "catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack", "catch(e){if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack", ""),
-           ("LY7n: Remove keeps the read tiles", "const on=topoOn();DEMP.delete(f);demForget();", "const on=topoOn();DEMP.delete(f);", ""),
+           ("LY7n: Remove keeps the read tiles", "{DEMP.delete(f);demForget();if(STYLES)drawNote();", "{DEMP.delete(f);if(STYLES)drawNote();", ""),
            ("LY7n: a saved pack keeps the read tiles", "size:p.size});demForget();", "size:p.size});", ""),
-           ("LY7n: Remove leaves Topo on with nothing to read", "{if(on&&!topoOn()){topoMark(false);drawStyles();demRestyle()}else drawNote()}", "{drawNote()}", ""),
-           ("LY7n: Remove always goes back to Map", "{if(on&&!topoOn()){topoMark(false);", "{if(on){topoMark(false);", ""),
            ("LY7n: a style without dem tiles not logged", "&&map.isStyleLoaded())why='the style has no dem tiles'}", "&&map.isStyleLoaded())why=''}", ""),
            ("LY7n: no dem tiles logged while the style loads", "else if(typeof map.isStyleLoaded==='function'&&map.isStyleLoaded())why=", "else if(true)why=", ""),
            ("LY7n: one logged cause hides the others", "if(why&&!sd.has(why)){", "if(why&&!sd.size){", ""),
@@ -21047,7 +21043,8 @@ OFF1_MUTANTS = {
     "the offline re-read drops streamed counties' tiles": ("PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(c.overlays))return true;"),
     # OFF1c: with range reads, offline, the re-read also runs when every county in view is on the device.
     "range reads: a saved view's unmarked tile can't be re-read offline": ("PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(c.overlays)&&!RANGE)return true;"),
-    "the view check counts counties outside the view": ("return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(c.overlays))}", "return MAN.counties.every(c=>!hasData(c)||!c.bbox||PACKS.has(c.overlays))}"),
+    "the view check counts counties outside the view": ("return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(", "return MAN.counties.every(c=>!hasData(c)||!c.bbox||PACKS.has("),
+    "an unreadable saved copy counts as on the device": ("||PACKS.has(c.overlays)&&!OVF.has(c.overlays))}", "||PACKS.has(c.overlays))}"),
     "the view check looks at the view's corner only": ("[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),", "[x1,y1]=[x0,y0],"),
     "a view check that can't answer says yes": ("e&&e.name);return false}}", "e&&e.name);return true}}"),
     "a view check that can't answer isn't logged": ("catch(e){console.warn('Land map: the view couldn’t be checked for saved counties:',e&&e.name);return false}}", "catch(e){return false}}"),
@@ -21096,7 +21093,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 126
+OFF1_MIN_CASES = 127
 
 
 def _off1_js(src):
@@ -21105,10 +21102,10 @@ def _off1_js(src):
     say = "\n".join(re.search(p_, src).group(0) for p_ in (r"const say=[^\n]*", r"const tileUrl=[^\n]*", r"function retile\(\)[^\n]*",
                                                            r"async function removeCounty\(c\)\{[\s\S]*?retile\(\);drawSave\(\)\}",
                                                            r"async function getFile\([\s\S]*?\n\}\n", r"async function openPacks\(c,onp,stall,keep\)\{[\s\S]*?throw keep\.err\}\}",
-                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c\)\{[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*"))
+                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*"))
     return _pl4_pre(src) + r"""
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
-const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{};let DRAWN=0;const drawSave=()=>{DRAWN++};
+const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
 // IndexedDB for getFile / openPacks (STORE) and the downloads they ask for (FETCHED; every download fails with a 500).
 const STORE=new Map(),FETCHED=[],tx=async(db,mode,fn)=>{const q=fn({get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}}});return q&&q.result};
 globalThis.fetch=async u=>{FETCHED.push(String(u));return {ok:false,status:500}};const DATA='https://x.test/map/data/',filesOf=c=>[c.base,c.overlays];
@@ -21285,6 +21282,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    reset();NAV.onLine=false;PACKS.set('o123',file('pv123',V123));PEPIN.bbox=FAR;await MID();VB=[LNG0-.02,LAT0-.02,LNG0+5.5,LAT0+.02];
    T('the view reaches a streamed county: its tiles are kept',!viewOnDevice()&&!relandRe(LAT0,LNG0));
    VB=[LNG0-.02,LAT0-.02,LNG0+.02,LAT0+.02];PACKS.set('o91',file('p91',P91));PEPIN.bbox=BB;T('both counties in view saved: re-read',viewOnDevice()&&relandRe(LAT0,LNG0));
+   OVF.add('o91');T('a county in view whose saved copy is unreadable (its tiles were streamed): kept',!viewOnDevice()&&!relandRe(LAT0,LNG0));OVF.clear();
    VB='throw';WARN.length=0;T('a view that cannot be read: no re-read, logged by error name',!viewOnDevice()&&WARN.length===1&&WARN[0]==='Land map: the view couldn’t be checked for saved counties: Error'&&!relandRe(LAT0,LNG0));VB=[NaN,LAT0,LNG0,LAT0];T('a view without numbers: no re-read',!viewOnDevice())}
   // OFF1c: Remove also takes the county off the not-up-to-date list, the older-copy notes and the unreadable-copy mark.
   reset();RANGE=false;PACKS.set('o123',file('pv123',V123));NEEDUP.add('123');NEEDUP.add('091');BADSAID.add('123');BADSAID.add('091');OLDF.set('o123','123');OLDF.set('o91','091');await removeCounty(VERNON);
@@ -21404,7 +21402,17 @@ OFF1C_MUTANTS = {
     "a failure while the map moved on is kept": ("catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');", "catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(f,pm,e);err=e||new Error('read');"),
     "the range fallback's failed read is kept": ("catch(e2){reopen(f,rm,e2);if(", "catch(e2){if("),
     "a failed low-zoom read is kept": ("rp.catch(e=>reopen(lf,lp,e));", "rp.catch(e=>{});"),
-    "a failed probe is kept": ("catch(e){REMOTE.clear();return false}}", "catch(e){return false}}"),
+    "a failed probe is kept": ("catch(e){if(!RANGE)REMOTE.clear();return false}", "catch(e){return false}"),
+    "a late probe drops a streaming map's open files": ("catch(e){if(!RANGE)REMOTE.clear();return false}", "catch(e){REMOTE.clear();return false}"),
+    "the probe after a move isn't held back": ("now!==true&&Date.now()-PROBET<PROBE_MS)return;", "false)return;"),
+    "the online event is held back too": ("now!==true&&Date.now()-PROBET<PROBE_MS)return;", "Date.now()-PROBET<PROBE_MS)return;"),
+    "a try isn't timed": ("PROBING=true;PROBET=Date.now();const m=MAN;", "PROBING=true;const m=MAN;"),
+    "an open not-downloaded block isn't shown again": ("if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(...lastShow)}}", "}}"),
+    "any open spot is shown again": ("if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(", "if(lastShow&&l)show("),
+    "the kept status parts lose the unreadable-copy line": ("NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;", ""),
+    "the earlier not-up-to-date line is dropped from the kept part": ("NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;", "NEEDSAID=t;"),
+    "a Topo fallback note is stuck by the unreadable-copy line": ("if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}", "}"),
+    "the unreadable-copy line leaves with the Topo note": ("DEMSB=(DEMSB?DEMSB+' ':'')+t}}", "}}"),
     "an unreadable saved base copy isn't logged": ("if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn(", "if(false){BASEW.add(sb.base);console.warn("),
     "an unreadable saved base copy is logged every time": ("if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn(", "if(true){BASEW.add(sb.base);console.warn("),
     "an unreadable saved base copy is never reopened": ("throw e;reopen(sb.base,pm,e);", "throw e;"),
@@ -21412,18 +21420,18 @@ OFF1C_MUTANTS = {
     "an unreadable saved copy is said for every file": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||!savedSet().has(c.fips))return;"),
     "said for a county that isn't saved": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||BADSAID.has(c.fips))return;"),
     "said over a Save's progress line": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(BADSAID.has(c.fips)||!savedSet().has(c.fips))return;"),
-    "the unreadable-copy line replaces the status": ("say((m?m+' ':'')+`Your saved ${c.name} County map couldn’t be read", "say(`Your saved ${c.name} County map couldn’t be read"),
-    "the re-probe runs while streaming": ("async function reprobe(){if(RANGE||RANGEBACK||PROBING||!MAN)return;", "async function reprobe(){if(RANGEBACK||PROBING||!MAN)return;"),
+    "the unreadable-copy line replaces the status": ("say((m?m+' ':'')+t);if(dem)", "say(t);if(dem)"),
+    "the re-probe runs while streaming": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGEBACK||PROBING||!MAN||"),
     "the probe runs on the device's own manifest": ("const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;", "const c=MAN.counties.find(hasData);if(!c)return false;"),
-    "two probes at once": ("async function reprobe(){if(RANGE||RANGEBACK||PROBING||!MAN)return;", "async function reprobe(){if(RANGE||RANGEBACK||!MAN)return;"),
-    "the re-probe repeats after it answered": ("async function reprobe(){if(RANGE||RANGEBACK||PROBING||!MAN)return;", "async function reprobe(){if(RANGE||PROBING||!MAN)return;"),
+    "two probes at once": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGE||RANGEBACK||!MAN||"),
+    "the re-probe repeats after it answered": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGE||PROBING||!MAN||"),
     "a probe that failed blocks the next one": ("finally{PROBING=false}}", "finally{}}"),
-    "a probe for an older manifest counts": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}", "if(await probeRange()){RANGEBACK=true;offNote()}"),
-    "the re-probe never sets the mark": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}", "if(await probeRange()&&m===MAN&&!RANGE){offNote()}"),
-    "the re-probe turns streaming on mid-session": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}", "if(await probeRange()&&m===MAN&&!RANGE){RANGE=RANGEBACK=true;offNote()}"),
-    "the status line isn't re-checked after the re-probe": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}", "if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true}"),
+    "a probe for an older manifest counts": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()){RANGEBACK=true;offNote();"),
+    "the re-probe never sets the mark": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){offNote();"),
+    "the re-probe turns streaming on mid-session": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){RANGE=RANGEBACK=true;offNote();"),
+    "the status line isn't re-checked after the re-probe": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;"),
 }
-OFF1C_MIN_CASES = 37
+OFF1C_MIN_CASES = 49
 
 
 def _off1c_js(src):
@@ -21434,8 +21442,8 @@ def _off1c_js(src):
     a, b = src.index("let MAN=null,DB=null"), src.index("function retile(")
     return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
-let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0;const PZ=10,DATA='https://x.test/map/data/';
-const MST={textContent:''},$=()=>MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>true,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
+let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null;const PZ=10,DATA='https://x.test/map/data/';
+const MST={textContent:''},LAND={textContent:''},SHOWN=[],show=(...a)=>{SHOWN.push(a.join())},$=id=>id==='land'?LAND:MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>true,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
 const LSV=new Map();globalThis.localStorage={getItem:k=>LSV.has(k)?LSV.get(k):null,setItem:(k,v)=>LSV.set(k,String(v))};
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const sleep=ms=>new Promise(f=>setTimeout(f,ms));
 // The network: every request is counted per file (REQ); FAIL names the files whose requests are rejected ('*' = all),
@@ -21452,7 +21460,7 @@ const D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]
 const LOW={base:'lowB',overlays:'lowO',max:9},mk=()=>({fresh:true,files:Object.fromEntries(['bD','oD','bW','oW','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[D,W]});
 const BLOB={fail:false},pack=f=>new pmtiles.PMTiles(new pmtiles.FileSource({name:f,slice:(a,b)=>({arrayBuffer:async()=>{if(BLOB.fail)throw Object.assign(new Error('gone'),{name:'NotReadableError'});return ARCH.slice(a,b).buffer}})}));
 const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;LOWBAD=0;LOW_MS=6000;
-  for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false};
+  for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4};
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
 const ok=f=>!!(OVOK.get(f)&&OVOK.get(f).has('0/0/0')),bad=f=>!!(OVBAD.get(f)&&OVBAD.get(f).has('0/0/0')),served=d=>!!d&&!!d.data&&d.data.length>0;
@@ -21479,13 +21487,21 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   // first; said once per county in the status line, after what is there, only for a saved county and not during a Save.
   reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));PACKS.set('bD',pack('bD'));BLOB.fail=true;FAIL.add('oD');MST.textContent='Hello.';await read();
   T('unreadable saved copy, the range fallback fails too: marked failed',bad('025')&&OVF.has('oD')&&NEEDUP.has('025')&&REQ.oD===1);
-  T('unreadable saved copy: said in the status line after what was there',MST.textContent==='Hello. '+BADLINE);
+  T('unreadable saved copy: said in the status line after what was there, and kept in front of a later Topo message',MST.textContent==='Hello. '+BADLINE&&NEEDSAID===BADLINE&&withNeed('X')===MST.textContent+' X');
   FAIL.clear();{const n=REQ.oD;await read();T('unreadable saved copy: the range fallback reaches the file on the next read',ok('025')&&REQ.oD>n)}
   await read('base');T('the county’s second unreadable file: not said again',OVF.has('bD')&&MST.textContent.split('couldn’t be read on this device').length===2);
   reset();PACKS.set('oD',pack('oD'));BLOB.fail=true;await read();T('a copy of a county that isn’t in the saved list: not said',OVF.has('oD')&&ok('025')&&MST.textContent===''&&BADSAID.size===0);
   reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));PACKS.set('bD',pack('bD'));BLOB.fail=true;SAVING=true;MST.textContent='Downloading: 40%';await read();
   T('during a Save: the progress line stays, the menu still offers Update',MST.textContent==='Downloading: 40%'&&NEEDUP.has('025')&&DRAWN===1&&BADSAID.size===0);
   SAVING=false;MST.textContent='';await read('base');T('after the Save: the county’s next unreadable file says it',MST.textContent===BADLINE);
+  // The line joins the parts other writers keep: after start()'s not-up-to-date line both stay in front of a Topo message,
+  // and a Topo fallback note that is the status still leaves when Topo loads again (its DEMSAID / DEMSB follow the text).
+  reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;NEEDSAID='OLD.';MST.textContent='Hi. OLD.';await read();
+  T('after a not-up-to-date line: both are the kept part',MST.textContent==='Hi. OLD. '+BADLINE&&NEEDSAID==='OLD. '+BADLINE&&withNeed('X')===MST.textContent+' X');
+  reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;MST.textContent=DEMSAID='Topo note.';await read();
+  T('while a Topo fallback note is the status: the note can still leave, this line stays',MST.textContent==='Topo note. '+BADLINE&&DEMSAID===MST.textContent&&DEMSB===BADLINE);
+  reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;MST.textContent='Other.';DEMSAID='Topo note.';await read();
+  T('a Topo note that is no longer the status: its bookkeeping is left alone',DEMSAID==='Topo note.'&&DEMSB==='');
   // 4. The statewide low-zoom files: a failed read (also one that ends after the LOW_MS race gave up) isn't kept either.
   reset();MAN.low=LOW;FAIL.add('lowO');d=await read();T('low-zoom read fails: county files answer',served(d)&&LOWBAD>0&&REQ.lowO===1&&REQ.oD>0);
   FAIL.clear();LOWBAD=0;{const n=REQ.lowO,nd=REQ.oD;d=await read();T('low-zoom file reachable again: read from it, no county file asked',served(d)&&REQ.lowO>n&&REQ.oD===nd)}
@@ -21497,15 +21513,24 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   {const w=WARN.filter(x=>x.startsWith('Saved map: a saved base map copy'));T('unreadable saved base copy at a low zoom: the statewide file answers, one log line with the error name',served(d)&&REQ.lowB>0&&w.length===1&&w[0].endsWith(': NotReadableError'))}
   BLOB.fail=false;{const n=REQ.lowB;d=await read('base');T('saved base copy readable again: read from the device',served(d)&&REQ.lowB===n)}
   // 5. The start-up probe, and the probe again when the connection is back (RANGE stays as start() set it).
-  reset();FAIL.add('*');T('probe: no answer = no range reads',await probeRange()===false);FAIL.clear();T('probe: a later probe reaches the file',await probeRange()===true);
-  reset();RANGE=false;FAIL.add('*');await reprobe();T('re-probe fails: nothing changes, and it can run again',RANGEBACK===false&&PROBING===false&&REQ.oD===1&&NOTED===0);
-  FAIL.clear();await reprobe();T('re-probe answers: range reads are back, streaming stays off until a reload, the status line is re-checked',RANGEBACK===true&&RANGE===false&&PROBING===false&&NOTED===1);
-  {const n=REQ.oD;await reprobe();T('re-probe: not again once it answered',REQ.oD===n&&NOTED===1)}
-  reset();await reprobe();T('re-probe: never while streaming',!REQ.oD&&RANGEBACK===false);
-  reset();RANGE=false;MAN.fresh=false;await reprobe();T('re-probe: never on the device’s own manifest (opened offline: Reload the map covers it)',!REQ.oD&&RANGEBACK===false);
-  reset();RANGE=false;HOLD=20;await Promise.all([reprobe(),reprobe()]);T('re-probe: one at a time',REQ.oD===1&&RANGEBACK===true&&NOTED===1);
-  reset();RANGE=false;HOLD=20;{const p=reprobe();MAN=mk();await p;T('re-probe: an answer for an older manifest sets nothing',RANGEBACK===false&&PROBING===false&&NOTED===0)}
-  reset();RANGE=false;MAN=null;await reprobe();T('re-probe: no manifest, nothing asked',Object.keys(REQ).length===0);
+  reset();RANGE=false;FAIL.add('*');T('probe: no answer = no range reads',await probeRange()===false);FAIL.clear();T('probe: a later probe reaches the file',await probeRange()===true);
+  reset();await read();{const w=REMOTE.get('oW');REMOTE.delete('oD');FAIL.add('*');const p=await probeRange();T('a probe that fails while the map streams leaves its open files',p===false&&!!w&&REMOTE.get('oW')===w)}
+  reset();RANGE=false;FAIL.add('*');await reprobe(true);T('re-probe fails: nothing changes, and it can run again',RANGEBACK===false&&PROBING===false&&REQ.oD===1&&NOTED===0);
+  FAIL.clear();await reprobe(true);T('re-probe answers: range reads are back, streaming stays off until a reload, the status line is re-checked',RANGEBACK===true&&RANGE===false&&PROBING===false&&NOTED===1);
+  {const n=REQ.oD;await reprobe(true);T('re-probe: not again once it answered',REQ.oD===n&&NOTED===1)}
+  reset();await reprobe(true);T('re-probe: never while streaming',!REQ.oD&&RANGEBACK===false);
+  reset();RANGE=false;MAN.fresh=false;await reprobe(true);T('re-probe: never on the device’s own manifest (opened offline: Reload the map covers it)',!REQ.oD&&RANGEBACK===false);
+  reset();RANGE=false;HOLD=20;await Promise.all([reprobe(true),reprobe(true)]);T('re-probe: one at a time',REQ.oD===1&&RANGEBACK===true&&NOTED===1);
+  reset();RANGE=false;HOLD=20;{const p=reprobe(true);MAN=mk();await p;T('re-probe: an answer for an older manifest sets nothing',RANGEBACK===false&&PROBING===false&&NOTED===0)}
+  reset();RANGE=false;MAN=null;await reprobe(true);T('re-probe: no manifest, nothing asked',Object.keys(REQ).length===0);
+  // After a map move (no argument): at most one try per PROBE_MS; the online event isn't held back; a move's event object is no "now".
+  reset();RANGE=false;FAIL.add('*');await reprobe();T('after a move: the first try runs',REQ.oD===1&&PROBET>0);await reprobe();await reprobe({type:'moveend'});T('after a move: not again within PROBE_MS',REQ.oD===1);
+  await reprobe(true);T('the online event tries at once',REQ.oD===2);PROBE_MS=10;await sleep(30);FAIL.clear();await reprobe();T('after a move, PROBE_MS later: tried again, and it answers',RANGEBACK===true);
+  reset();RANGE=false;FAIL.add('*');await reprobe(true);{const n=REQ.oD;await reprobe();T('a failed online try holds back the next move’s try',REQ.oD===n)}
+  // An open "isn't downloaded" land block is shown again when range reads are back; any other open spot is left alone.
+  reset();RANGE=false;lastShow=[43.1,-89.4,'tap',undefined];LAND.textContent='Dane County’s land data isn’t downloaded on this device. The map can’t tell';await reprobe(true);T('range reads back: the open not-downloaded block is shown again',SHOWN.length===1&&SHOWN[0].startsWith('43.1,-89.4,tap'));
+  reset();RANGE=false;lastShow=[43.1,-89.4,'tap',undefined];LAND.textContent='No public land here';await reprobe(true);T('range reads back: another open spot is left alone',RANGEBACK===true&&SHOWN.length===0);
+  reset();RANGE=false;LAND.textContent='isn’t downloaded on this device';await reprobe(true);T('range reads back: no open spot, nothing shown',RANGEBACK===true&&SHOWN.length===0);
   console.log(JSON.stringify({n:N,fail:r}))})().catch(x=>console.log(JSON.stringify({n:N,fail:['threw '+x.stack]})));""")
 
 
@@ -21514,8 +21539,9 @@ def check_off1c():
     check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;" in start and mp_src.count("RANGE=") - mp_src.count("RANGE==") == 2
           and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "RANGE=await probeRange();" in start,
           "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() sets RANGE")
-    check(mp_src.count("window.addEventListener('online',reprobe);") == 1 and mp_src.count("reprobe(") == 1,
-          "OFF1c: range reads are probed again on the browser's online event, and nowhere else")
+    check(mp_src.count("window.addEventListener('online',()=>reprobe(true));") == 1 and "map.on('moveend',offNote);offNote();map.on('moveend',()=>reprobe());" in start
+          and mp_src.count("reprobe(") == 3,
+          "OFF1c: range reads are probed again on the browser's online event and (held back) after a map move, and nowhere else")
     # Every read of a county / low-zoom file in wiTile is followed by reopen on its failure (a new read site needs one).
     wt = re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", mp_src, re.S).group(0)
     check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("new pmtiles.PMTiles(DATA+") == 1,
