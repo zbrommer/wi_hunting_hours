@@ -520,7 +520,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
-  if(sb){const pm=PACKS.get(sb.base);try{const r=await timed(pm.getZxy(z,x,y,ac&&ac.signal));if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+  if(sb){const pm=PACKS.get(sb.base);try{const r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal));if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
@@ -530,7 +530,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{r=await timed(pm.getZxy(z,x,y,ac&&ac.signal))}
+    try{r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal))}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
@@ -541,7 +541,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       // found unreadable during a Save (when nothing is said) is said by that county's next unreadable read.
       if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
-      if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);try{r=await timed(rm.getZxy(z,x,y,ac&&ac.signal));err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
+      if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);try{r=await inTime(rm.getZxy(z,x,y,ac&&ac.signal));err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
     if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
@@ -552,8 +552,8 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
 // (TimeoutError), so its open file is dropped (reopen) and Try again, the next tile or the range fallback asks afresh:
 // the library keeps a header read that never ends for the life of its object, and every later read would wait on it.
 // The read itself is left to end on its own; its late failure has nothing left to report (the empty catch).
-let READ_MS=20e3;
-function timed(rp){let to;rp.catch(()=>{});
+let READ_MS=30e3;
+function inTime(rp){let to;rp.catch(()=>{});
   return Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(Object.assign(new Error('slow'),{name:'TimeoutError'})),READ_MS)})]).finally(()=>clearTimeout(to))}
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
