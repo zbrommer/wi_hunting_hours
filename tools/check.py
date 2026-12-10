@@ -1152,8 +1152,8 @@ def check_faq8_land_map():
         ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
         ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
         ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
-        ("second disclosure sentence deleted", swap(removal_q, " Someone comparing the two could notice the difference.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
-        ("privacy.html's disclosure grows a sentence", swap(removal_q, "could notice the difference.</p>", "could notice the difference. Older copies of the map also differ.</p>", "privacy"), "lacks sentence(s) of privacy.html's county-records paragraph"),
+        ("second disclosure sentence deleted", swap(removal_q, " Our map files are public too.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
+        ("privacy.html's disclosure grows a sentence", swap(removal_q, "ask your county as well.</p>", "ask your county as well. Your town may keep records too.</p>", "privacy"), "lacks sentence(s) of privacy.html's county-records paragraph"),
         ("privacy.html rewords a copied sentence", swap(removal_q, "We honor every request and", "We act on every request and", "privacy"), "aren't whole src/privacy.html sentences"),
         ("a removal promise in another answer", swap(lines_q, "The land map is a guide, not a survey.", "The land map is a guide, not a survey. You can hide yours."), "talks about removal or kept owner names in its own words"),
         ("lines called exact", swap(lines_q, "can be off by many feet", "are exact to the inch"), "the lines answer changed"),
@@ -1161,7 +1161,7 @@ def check_faq8_land_map():
         ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
         ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
         ("an owner claim in our own words", swap(signal_q, "its land and property lines.", "its land and property lines. It also shows who owns each parcel."), "talks about names or owners in its own words"),
-        ("a removal sentence cut at a quoted word", swap(removal_q, " like any other, and its label is removed from the map too.", "."), "aren't whole src/privacy.html sentences"),
+        ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", ".”"), "aren't whole src/privacy.html sentences"),
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
         ("the map rewords its Not a survey note", swap(lines_q, "Not a survey: lines are approximate", "Lines are approximate", "map"), "no longer has the 'Not a survey' note"),
@@ -2491,18 +2491,23 @@ check(bool(_pz) and int(_pz.group(1)) == map_data.PARCEL_ZOOMS[0] and "minZoom:7
 check("For landowners" in _pv and "10 business days" in _pv and "90 days" in _pv and _rm_addr in _pv and "proof" in _pv,
       "privacy.html: For landowners (where names come from, removal, 10 business days, email kept 90 days, no proof)")
 # mb19 disclosure (owner, Dec 2 2026): the same plain words on the map's removal fallback and in privacy.html.
-_disc = ("Removing your name from our map doesn’t remove it from county records. "
-         "Someone comparing the two could notice the difference.")
-_wk = "Removals take effect in our weekly map update, within 10 business days."
-check(_disc in _pv and _wk in _pv and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
+# S126G (owner, Dec 10 2026): no "weekly" batch in the words (a removal goes out with the next map build), and the
+# disclosure names the state parcel data and earlier copies of our own public map files, not only county records.
+_disc = ("Removing your name from our map doesn’t remove it from county records or from the state’s public parcel data. "
+         "Our map files are public too. Someone who compares them with those records, or who kept an earlier copy of our map, "
+         "could work out which parcels had a name removed, for a whole county at once. They would still have to get the name "
+         "from the county’s records, not from us. If you need your name out of public records, ask your county as well.")
+_wk = "Removals take effect the next time we rebuild the map. That is usually within a week and always within 10 business days."
+check(_disc in _pv and _wk in _pv and "weekly map update" not in _pv + mp_src and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
       and '<summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>' in mp_src,
-      "map page + privacy.html: removal fallback says weekly update within 10 business days and that county records keep the name (mb19)")
+      "map page + privacy.html: removal fallback says the next map rebuild, always within 10 business days (never 'weekly map update'), and that "
+      "county records, the state's parcel data and earlier copies of our public map files can show a removal (mb19, S126G)")
 # Owner, Dec 7 (UX-TP2, privacy round 2): under "Request name removal" the plain email fallback (with the parcel number) and
 # one short line stay visible; only the full REMOVAL_NOTE folds into a collapsed native <details> "How removal works".
 # Read from ownerHtml as written.
 _oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
 _ohs = _oh.group(0) if _oh else ""
-_rms = "Takes effect within 10 business days. County records keep the name, so someone comparing them could notice."
+_rms = "Takes effect within 10 business days. County records keep the name, so someone comparing them, or an older copy of this map, could notice."
 _rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">Link not working\? Email \$\{esc\(REMOVAL_EMAIL\)\} with parcel \$\{esc\(pid\)\}\.</p>'
                  r'<p class="sub">\$\{REMOVAL_SHORT\}</p>`\+\n\s*`<details class="rmhow"><summary><span>How removal works</span></summary>'
                  r'<p class="sub">\$\{REMOVAL_NOTE\}</p></details>`', _ohs)
@@ -17861,10 +17866,10 @@ def check_w1w2():
     check('It is never sent anywhere. The shooting-hours page doesn’t save it (it keeps it in memory for a minute, so a second tap doesn’t ask again); only the nearest town’s name is saved with your settings. On the website, the “Land map here” link passes that spot to the land map after the “#” in its address, a part browsers never send to any server or to our visit counter. The land map clears it from the address bar, but your browser’s history may still list that address, like any page you open, and the land map remembers its last view on your device, as described under “The land map” below.' in _pvw,
           "W1/W2: privacy.html says Here / Use my location are never sent or saved and how the # link to the land map works (privacy review 2026-12-06, exact wording)")
     # PR 139: the apps link the land map on purpose, so the privacy page says the app's map loads from our domain.
-    check('The iPhone app has the pages built in; its land map loads map files and owner-name lookups from wishootinghours.com, our own domain, as the website does (see “The land map”), and counts nothing.' in _pvw
+    check('The iPhone app has the pages built in; its land map loads map files (Topo’s elevation files included) and owner-name lookups from wishootinghours.com, our own domain, as the website does (see “The land map”), and counts nothing.' in _pvw
           and 'The land map (on the website and in the iPhone app, county by county' in _pvw and 'The land map (on the website, county' not in _pvw
           and 'serves the site and the iPhone app’s land map (Amazon CloudFront)' in _pvw,
-          "W1: privacy.html must say the iPhone app's land map loads map files and owner-name lookups from wishootinghours.com and counts "
+          "W1: privacy.html must say the iPhone app's land map loads map files (Topo's elevation files included, PRV11) and owner-name lookups from wishootinghours.com and counts "
           "nothing, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]

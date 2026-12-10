@@ -1017,11 +1017,12 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
 // copy: then its parcels read "Private"). The old names file code below is dead (NAMES_FILES false) until NA7d deletes it.
 // No search by owner name, ever: names are only read one parcel at a time, by nameOf.
 const REMOVAL_EMAIL='removals@wishootinghours.com';
-// mb19 disclosure (owner, Dec 2 2026; same words in privacy.html "For landowners"): removals are batched weekly, and a
-// removed name is still in the county's records.
+// mb19 disclosure (owner, Dec 2 2026; reworded S126G, owner Dec 10; same words in privacy.html "For landowners"): removals go out
+// with the next map build (never later than 10 business days), and a removed name is still in the county's records and can
+// be worked out from copies of our own files.
 // The owner block under the removal link: the visible email fallback, this one line, then REMOVAL_NOTE (pinned to privacy.html) in a "How removal works" details.
-const REMOVAL_SHORT='Takes effect within 10 business days. County records keep the name, so someone comparing them could notice.';
-const REMOVAL_NOTE='Removals take effect in our weekly map update, within 10 business days. Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference.';
+const REMOVAL_SHORT='Takes effect within 10 business days. County records keep the name, so someone comparing them, or an older copy of this map, could notice.';
+const REMOVAL_NOTE='Removals take effect the next time we rebuild the map. That is usually within a week and always within 10 business days. Removing your name from our map doesn’t remove it from county records or from the state’s public parcel data. Our map files are public too. Someone who compares them with those records, or who kept an earlier copy of our map, could work out which parcels had a name removed, for a whole county at once. They would still have to get the name from the county’s records, not from us. If you need your name out of public records, ask your county as well.';
 const NAME_DAYS=30;
 // NAMES: county FIPS -> that county's verified names file. COUNTY / ASOF: the tapped spot's county and its as-of dates.
 const NAMES=new Map(),NAMEP=new Map();let COUNTY='',ASOF={};
