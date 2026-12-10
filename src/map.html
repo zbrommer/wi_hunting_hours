@@ -417,9 +417,11 @@ const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date 
   :`${n.length} of your saved county maps aren’t up to date on this device. Update them from Save offline in the menu.`;
 function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
-async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
-  try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
-  catch(e){if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
+// PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
+let PROBEWHY='';
+async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
+  try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
+  catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
 // OFF1c: the pmtiles library keeps a failed header (or directory) read for the life of its PMTiles object, so every later
 // read of that file failed at once with no request (QA Dec 10: "Try again" could never recover a county whose first read
 // failed). After a read that failed for any reason but an abort (the map moved on: nothing is kept for those), the
@@ -434,11 +436,23 @@ function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm
 // On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
 // The first request after a reconnect often fails, and no second online event comes: the probe also runs after a map
 // move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
-// open "isn't downloaded" land block is shown again, so its Reload button is there without another tap.
-let PROBET=0,PROBE_MS=6e4;
-async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;
-  try{if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();const l=$('land');if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(...lastShow)}}
-  catch(e){console.warn('Land map: range reads not checked again:',e&&e.name)}finally{PROBING=false}}
+// open "isn't downloaded" land block is drawn again (landRedraw: that block only, never the whole panel), so its Reload
+// button is there without another tap.
+// It stops: never in the iOS app's shell (inShell: from capacitor://localhost a range read of the site's files always
+// fails, so every try would be a wasted request), and on the website after PROBE_MAX tries that asked and got no answer
+// (PROBEN; a host without range reads never answers) until start() runs again (Retry or a reload). Each distinct cause
+// is logged once (PROBEW, the error's name only), and the stop once. The status line and the land block each have their
+// own try: a throw there is logged as what it is, and the probe's answer stands.
+const inShell=()=>typeof location!=='undefined'&&location.protocol==='capacitor:';
+let PROBET=0,PROBE_MS=6e4,PROBEN=0,PROBE_MAX=5;const PROBEW=new Set();
+async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||PROBEN>=PROBE_MAX||!MAN||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;let ok=false,why='';
+  try{ok=await probeRange();why=PROBEWHY}catch(e){why=e&&e.name||'Error'}finally{PROBING=false}
+  if(m!==MAN||RANGE)return;
+  if(!ok){if(why){PROBEN++;if(!PROBEW.has(why)){PROBEW.add(why);console.warn('Land map: range reads still not answering:',why)}
+    if(PROBEN===PROBE_MAX)console.warn('Land map: range reads not checked again until the map is reloaded ('+PROBEN+' tries)')}return}
+  RANGEBACK=true;
+  try{offNote()}catch(e){console.warn('Land map: status line not updated after range reads came back:',e&&e.name)}
+  try{landRedraw()}catch(e){console.warn('Land map: open land block not redrawn after range reads came back:',e&&e.name)}}
 // keep (SV1, Save only): see getFile; with keep.stop the first file the device didn't keep ends it (throws keep.err), and
 // with no IndexedDB nothing is downloaded. keep.stale applies only to the base and overlays files (allow-list: never an
 // older ownership file or any other file).
@@ -1890,6 +1904,15 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+// OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
+// now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay
+// as they are and nothing is counted (AN2: only taps are). Only a block that still reads "isn't downloaded" is swapped
+// (any other answer needs landAt's owner lookup and waits for a tap); LANDK / LANDW stay as the last real draw left them.
+// Focus that was inside the block goes to the block.
+const NOTDL=/isn’t downloaded on this device/;
+function landRedraw(){const l=$('land');if(!lastShow||!l||!NOTDL.test(l.textContent||''))return false;
+  const k=LANDK,w=LANDW,a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);let h='';try{h=landHtml(lastShow[0],lastShow[1])}finally{LANDK=k;LANDW=w}
+  if(!NOTDL.test(h))return false;l.innerHTML=h;if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}
 window.addEventListener('online',()=>reprobe(true));
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
@@ -2333,16 +2356,21 @@ async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);
   await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}));
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
-  const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});demForget();
+  const on=topoOn(),old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});demForget();
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name));
-  const cw=await ctrWarm();drawNote();return cw}
+  // The first pack Topo can draw from, with Topo the stored choice (demDrop took it off the map, or the map opened with
+  // none): a new attempt, as a pick starts one, and the style. Not before the map exists (start()'s own first Save:
+  // start() applies the stored choice itself). The picker shows again either way (drawStyles).
+  const cw=await ctrWarm();if(STYLES&&map&&!on&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null;demNote('');topoMark(true);drawStyles();demRestyle()}else drawStyles();return cw}
 // Why a pack didn't save, for the status line.
 const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room on this device (${MB(p.size)})`:e&&e.message==='nodb'?'this browser won’t let the map keep it offline'
   :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
   :'check your signal and press Save again';
 // Remove: every saved Topo file of that county (this set's and older ones). LY7n: nothing read from it is kept
-// (demForget). The style isn't changed here: tiles MapLibre already holds stay drawn until the view moves.
-async function demDrop(f){DEMP.delete(f);demForget();if(STYLES)drawNote();if(!DB)return;
+// (demForget). When that was the last pack Topo could draw from (no range reads), Topo can't show any more: the map goes
+// back to Map (topoMark, demRestyle), the picker goes (drawStyles) and the note under it says why (pickNote); the
+// stored choice stays Topo, and demSave brings Topo back when a pack is saved again.
+async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false)}drawStyles();if(off)demRestyle()}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
 function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
@@ -2466,7 +2494,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
 $('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 async function start(){
-  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
   if(!DB)try{DB=await idb()}catch(e){}
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.

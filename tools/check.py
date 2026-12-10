@@ -7627,7 +7627,7 @@ def check_mbc1_client():
           "map page: title and region label; the page title (visually hidden h1) names Wisconsin and #cov the counties with data, "
           "and the menu sheet's #covm shows that same line to sighted users (LM1)")
     check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
-          and "catch(e){if(!RANGE)REMOTE.clear();return false}" in mp_src,
+          and "catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}" in mp_src,
           "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
     check("navigator.storage.estimate()" in mp_src and "e.quota-(e.usage||0)-tot<100e6" in mp_src and "navigator.storage.persist()" in mp_src
           and "id=\"save\"" in mp_src and "data-rm=" in mp_src and "Safari can delete saved maps after 7 days" in mp_src,
@@ -18749,9 +18749,15 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
     const c=await demFetch(U(64,2)).catch(e=>e);
     t('LY7n: then a tile that needs a read and fails: back to Map, said in the status line too',c instanceof Error&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&EL.stylenote.textContent===MSTAT.textContent);
     TOPO='topo';DEMGEN=g;SETS=s0;demNote('');MSTAT.textContent='';drawStyles()}
-  // LY7n: Remove forgets the kept tiles (the style is left alone).
-  {const D0=DEMP,s0=SETS;DEMP=new Map([['999',{pm:null,file:'x',size:1}],['998',{pm:null,file:'y',size:1}]]);demKeep('k',Promise.resolve(new ArrayBuffer(1)));demKeep('n',Promise.resolve(new ArrayBuffer(1)),DEMN,DEMN_N);
-    await demDrop('998');t('LY7n: Remove forgets the kept tiles, no restyle',DEMC.size===0&&DEMN.size===0&&!DEMP.has('998')&&SETS===s0);DEMP=D0;drawStyles()}
+  // LY7n: Remove of the last pack Topo could draw from (no range reads): the kept tiles go and the map goes back to Map
+  // (style, picker, note, attempt); demFail has nothing left to do. Saving a pack again brings Topo back (demSave).
+  {const D0=DEMP,s0=SETS,R9=RANGE,g0=DEMGEN;DEMP=new Map([['999',{pm:null,file:'x',size:1}],['998',{pm:null,file:'y',size:1}]]);RANGE=false;drawStyles();demKeep('k',Promise.resolve(new ArrayBuffer(1)));demKeep('n',Promise.resolve(new ArrayBuffer(1)),DEMN,DEMN_N);
+    await demDrop('998');t('LY7n: Remove forgets the kept tiles; another pack is left: Topo stays, no restyle',DEMC.size===0&&DEMN.size===0&&topoOn()&&SETS===s0&&!EL.stylepick.hidden&&DEMGEN===g0);
+    APEND=3;const W9=DEMWHY;DEMWHY='offline';await demDrop('999');t('LY7n: Remove of the last pack with no range reads: the map goes back to Map, the picker goes, the choice stays Topo',!topoOn()&&TOPO==='topo'&&SETS===s0+1&&EL.stylepick.hidden&&DEMGEN===g0+1&&APEND===0);
+    t('LY7n: after that Remove the note says why Map shows',/showing Map/.test(EL.stylenote.textContent)&&!EL.stylenote.hidden);
+    DEMWHY=W9;DEMP=new Map([['999',{pm:null,file:'x',size:1}]]);RANGE=true;drawStyles();const s1=SETS;await demDrop('999');t('LY7n: Remove with range reads: Topo stays',topoOn()&&SETS===s1&&!EL.stylepick.hidden);
+    TOPO='map';DEMP=new Map([['999',{pm:null,file:'x',size:1}]]);RANGE=false;drawStyles();const s2=SETS;await demDrop('999');t('LY7n: Remove of the last pack with Map picked: no restyle, the picker goes',SETS===s2&&EL.stylepick.hidden);
+    TOPO='topo';RANGE=R9;DEMP=D0;SETS=s0;DEMGEN=g0;demNote('');drawStyles()}
   demForget();[AGOOD,ABAD,APEND,AK]=S;RDATA=R0;PACK=P0}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
 // later is a note, not a fallback.
@@ -18838,6 +18844,16 @@ t('no IndexedDB: not saved, no download',!DEMP.has('081')&&FETCH.length===f0&&SA
 SVD=new Set(['053']);WARMS=0;await saveCounty(MAN.counties[1],false);t('full save with pack (LY10: the contour script fetched for offline)',WARMS===1&&DEMP.has('081')&&SAY[SAY.length-1]==='Monroe County map saved on this device (0.0 MB).');
 await demDrop('081');WARMV=false;SVD=new Set(['053']);await saveCounty(MAN.counties[1],false);WARMV=true;
 t('LY10: the contour script not cached: the Save line says so ('+SAY[SAY.length-1]+')',DEMP.has('081')&&SAY[SAY.length-1].endsWith(' (0.0 MB); contour lines need a signal until the map is opened online once.'));
+// LY7n: with no range reads, Remove of the only pack took Topo off the map; saving a pack again puts it back (a new
+// attempt, the style, the picker). With Map picked only the picker comes back.
+{const R9=RANGE,T9=TOPO,P9=new Map(DEMP),S9=new Map(STORE),sv=()=>{SVD=new Set(['053']);FILES[LYR+P81.file]=()=>resp(200,[1,2,3,4]);return saveCounty(MAN.counties[1],false)};
+  RANGE=false;TOPO='topo';for(const f of [...DEMP.keys()])await demDrop(f);
+  t('LY7n: no pack, no range reads: Topo is off the map',!topoOn()&&TOPO==='topo'&&EL.stylepick.hidden&&!LS.has('wiTopoStart'));
+  {const m9=map;map=null;await sv();map=m9;t('LY7n: a Save before the map exists arms no Topo start mark (start() applies the stored choice)',DEMP.has('081')&&!LS.has('wiTopoStart'));await demDrop('081')}
+  {const s0=SETS,g0=DEMGEN;ABAD=4;await sv();t('LY7n: a pack saved again with Topo the choice: Topo is back (style, picker, a new attempt)',topoOn()&&DEMP.has('081')&&SETS===s0+1&&!EL.stylepick.hidden&&DEMGEN===g0+1&&ABAD===0&&LS.has('wiTopoStart'))}
+  {RANGE=true;await demDrop('081');const s0=SETS,g0=DEMGEN;await sv();RANGE=false;t('LY7n: a Save while Topo already shows: no restyle, the attempt goes on',SETS===s0&&DEMGEN===g0&&topoOn())}
+  TOPO='map';await demDrop('081');{const s0=SETS;await sv();t('LY7n: a pack saved with Map picked: no restyle, the picker is back',SETS===s0&&!EL.stylepick.hidden&&!topoOn())}
+  for(const f of [...DEMP.keys()])await demDrop(f);RANGE=R9;TOPO=T9;STORE.clear();for(const [k,v] of S9)STORE.set(k,v);DEMP=P9;demNote('');drawStyles();if(topoOn())map.setStyle(style())}
 // LY4c: a fallback while the real saveCounty downloads waits, then follows its final line (finally: demLate).
 await demDrop('081');if(!topoOn())pickS('topo');const R0=RDATA;RDATA=async()=>{throw new Error('500')};
 FILES[LYR+P81.file]=async()=>{await demFetch({url:`wi://dem/6/16/12?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
@@ -19064,7 +19080,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("unavailable Topo replaces start's line", "\n    if(b&&DEMSAID&&DEMSAID===DEMNOTE){", "\n    if(0){", ""),
            ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
            ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race(", ""),
-           ("Save doesn't fetch the contour script", "const cw=await ctrWarm();drawNote();return cw}", "drawNote();return true}", ""),
+           ("Save doesn't fetch the contour script", "const cw=await ctrWarm();if(STYLES&&map&&", "const cw=true;if(STYLES&&map&&", ""),
            ("contour's own reads not shared (M4)", "await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig),DEMN,DEMN_N)", "await demTile(z,x,y,sig)", ""),
            ("an absent neighbour fails the tile (H2)", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){throw e}", ""),
            ("a failed read replaced like an absent one", "catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}", "catch(e){if(sig&&sig.aborted||!e)throw e}", ""),
@@ -19110,7 +19126,17 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LY7n: an aborted range read drops the open file", "function demReopen(o,e){if(e&&e.name==='AbortError')return;", "function demReopen(o,e){", ""),
            ("LY7n: the range read's failure never reaches demReopen", "catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(", "catch(e){if(sig&&sig.aborted)throw e;throw demErr(", ""),
            ("LY7n: a saved pack's failed read keeps its object", "catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack", "catch(e){if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack", ""),
-           ("LY7n: Remove keeps the read tiles", "{DEMP.delete(f);demForget();if(STYLES)drawNote();", "{DEMP.delete(f);if(STYLES)drawNote();", ""),
+           ("LY7n: Remove keeps the read tiles", "{const on=topoOn();DEMP.delete(f);demForget();", "{const on=topoOn();DEMP.delete(f);", ""),
+           ("LY7n: Remove leaves Topo on the map with nothing to read", "drawStyles();if(off)demRestyle()}if(!DB)return;", "drawStyles()}if(!DB)return;", ""),
+           ("LY7n: Remove always goes back to Map", "{const off=on&&!topoOn();if(off){", "{const off=on;if(off){", ""),
+           ("LY7n: Remove leaves the picker", "topoMark(false)}drawStyles();if(off)demRestyle()}if(!DB)return;", "topoMark(false)}drawNote();if(off)demRestyle()}if(!DB)return;", ""),
+           ("LY7n: Remove keeps the old attempt's counts", "if(off){DEMGEN++;APEND=0;topoMark(false)}", "if(off){topoMark(false)}", ""),
+           ("LY7n: a Save before the map exists arms the Topo start mark", "if(STYLES&&map&&!on&&topoOn()){", "if(STYLES&&!on&&topoOn()){", ""),
+           ("LY7n: Topo comes back without its start mark", "demNote('');topoMark(true);drawStyles();demRestyle()}else", "demNote('');drawStyles();demRestyle()}else", ""),
+           ("LY7n: a Save never brings Topo back", "if(STYLES&&map&&!on&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;", "if(false){DEMGEN++;AGOOD=ABAD=APEND=0;", ""),
+           ("LY7n: every Save restyles", "if(STYLES&&map&&!on&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;", "if(STYLES&&map&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;", ""),
+           ("LY7n: Topo comes back on the old attempt's counts", "&&!on&&topoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';", "&&!on&&topoOn()){AK='';", ""),
+           ("LY7n: a Save leaves the picker hidden", "demRestyle()}else drawStyles();return cw}", "demRestyle()}else drawNote();return cw}", ""),
            ("LY7n: a saved pack keeps the read tiles", "size:p.size});demForget();", "size:p.size});", ""),
            ("LY7n: a style without dem tiles not logged", "&&map.isStyleLoaded())why='the style has no dem tiles'}", "&&map.isStyleLoaded())why=''}", ""),
            ("LY7n: no dem tiles logged while the style loads", "else if(typeof map.isStyleLoaded==='function'&&map.isStyleLoaded())why=", "else if(true)why=", ""),
@@ -19441,7 +19467,7 @@ def check_ly10():
           and "async function ctrWarm(){if(ctrApp())return true;" in blk and "const r=await fetch(CTR_JS,{signal:ac.signal});" in blk
           and "CTR_WARM_MS=10e3" in blk
           and "CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3," in blk and "timeoutMs:CTR_TILE_MS" in blk
-          and "const cw=await ctrWarm();drawNote();return cw}" in mp_src and mp_src.count("${ctrSaid(cw)}.`") == 2
+          and "const cw=await ctrWarm();if(STYLES&&map&&!on&&topoOn()){" in mp_src and "demRestyle()}else drawStyles();return cw}" in mp_src and mp_src.count("${ctrSaid(cw)}.`") == 2
           and "let dr='',cw=true;if(dp)try{cw=await demSave(" in mp_src and "if(DEMP.size)ctrWarm()}" in mp_src
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src
@@ -20697,6 +20723,16 @@ OFF1_MUTANTS = {
     "the range fallback doesn't offer Update": ("NEEDUP.add(c.fips);try{drawSave()}", "try{drawSave()}"),
     "the range fallback doesn't redraw the Save list": ("NEEDUP.add(c.fips);try{drawSave()}catch(x)", "NEEDUP.add(c.fips);try{}catch(x)"),
     "the range fallback is reported every time": ("if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);", "if(PACKS.has(f)&&RANGE){OVF.add(f);"),
+    "the re-probe's redraw shows the whole panel again": ("if(!NOTDL.test(h))return false;l.innerHTML=h;", "if(!NOTDL.test(h))return false;show(...lastShow);"),
+    "the re-probe's redraw counts": ("if(!NOTDL.test(h))return false;l.innerHTML=h;", "if(!NOTDL.test(h))return false;l.innerHTML=h;countEv('map-check-'+LANDK,'x');"),
+    "the re-probe's redraw re-reads the land tiles": ("if(!NOTDL.test(h))return false;l.innerHTML=h;", "if(!NOTDL.test(h))return false;l.innerHTML=h;ovRetile();"),
+    "the re-probe's redraw never draws": ("if(!NOTDL.test(h))return false;l.innerHTML=h;", "if(!NOTDL.test(h))return false;"),
+    "any open block is redrawn": ("if(!lastShow||!l||!NOTDL.test(l.textContent||''))return false;", "if(!lastShow||!l)return false;"),
+    "an answer that needs the owner lookup is drawn without it": ("if(!NOTDL.test(h))return false;l.innerHTML=h;", "l.innerHTML=h;"),
+    "the re-probe's redraw changes the counted kind": ("finally{LANDK=k;LANDW=w}", "finally{LANDW=w}"),
+    "the re-probe's redraw clears the wait mark": ("finally{LANDK=k;LANDW=w}", "finally{LANDK=k;LANDW=false}"),
+    "focus inside the redrawn block is dropped": ("l.innerHTML=h;if(inl){l.tabIndex=-1;", "l.innerHTML=h;if(false){l.tabIndex=-1;"),
+    "the re-probe's redraw always takes the focus": ("l.innerHTML=h;if(inl){l.tabIndex=-1;", "l.innerHTML=h;if(a!==l){l.tabIndex=-1;"),
     "the redraw counts the spot again": ("if(!counted){if(!mine&&LAND_KINDS.includes(LANDK))countEv(", "if(true){if(!mine&&LAND_KINDS.includes(LANDK))countEv("),
     "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};", "a.get(fips).add(key)};"),
     "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
@@ -20725,7 +20761,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 127
+OFF1_MIN_CASES = 136
 
 
 def _off1_js(src):
@@ -20734,7 +20770,7 @@ def _off1_js(src):
     say = "\n".join(re.search(p_, src).group(0) for p_ in (r"const say=[^\n]*", r"const tileUrl=[^\n]*", r"function retile\(\)[^\n]*",
                                                            r"async function removeCounty\(c\)\{[\s\S]*?retile\(\);drawSave\(\)\}",
                                                            r"async function getFile\([\s\S]*?\n\}\n", r"async function openPacks\(c,onp,stall,keep\)\{[\s\S]*?throw keep\.err\}\}",
-                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*"))
+                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*"))
     return _pl4_pre(src) + r"""
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
 const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
@@ -20749,7 +20785,9 @@ const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const ONCE=[];map.once
 const REM={},ASKED=[],remote=f=>{if(!REM[f])throw new Error('no remote '+f);return REM[f]},REMOTE=new Map();
 // OFF1c: the view's bounds (VB: west, south, east, north) and the page's focus (landFocus).
 let VB=[LNG0-.02,LAT0-.02,LNG0+.02,LAT0+.02];map.getBounds=()=>{if(VB==='throw')throw new Error('no bounds');return {getWest:()=>VB[0],getSouth:()=>VB[1],getEast:()=>VB[2],getNorth:()=>VB[3]}};
-const BODY={},OTHER={};globalThis.document={body:BODY,activeElement:BODY};let FOC=0;EL.focus=()=>{FOC++;document.activeElement=EL};
+const BODY={},OTHER={},INSIDE={};globalThis.document={body:BODY,activeElement:BODY};let FOC=0;EL.focus=()=>{FOC++;document.activeElement=EL};EL.contains=a=>a===INSIDE||a===EL;
+// OFF1c: landRedraw is no tap: the panel is never shown again (SHOWS) and nothing is counted (COUNTS).
+let lastShow=null,SHOWS=0;const show=()=>{SHOWS++};
 let SAVING=false;const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{value:NAV,configurable:true,writable:true});
 """ + wt + "\n" + say + "\n" + st + r"""
 let N=0;const T=(c,ok)=>{N++;t(c,ok)};
@@ -20762,7 +20800,7 @@ const PEPIN={fips:'091',name:'Pepin',base:'b91',overlays:'o91',bbox:BB},VERNON={
 MAN={fresh:true,files:{b91:{},o91:{},b123:{},o123:{}},counties:[PEPIN,VERNON,{fips:'025',name:'Dane',status:'none'}]};
 REM.o91=file('r91',P91);REM.o123=file('r123',V123);
 const reset=()=>{OVOK.clear();OVBAD.clear();PACKS.clear();ASKED.length=0;HITS=[];SRC=true;Z=13.4;RANGE=true;MAN.fresh=true;CN='Vernon';EDGE=()=>Infinity;
-  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true;GEN=0;OVG=-1;OVW.clear();WARN.length=0;ONCE.length=0;MERGE=a=>a[0];EL.innerHTML='';TIMERS=[];LS.clear();COUNTS.length=0;LAND_KINDS.length=0;NAPI.on=false;SET.length=0;NEEDUP.clear();OVF.clear();DRAWN=0;NOHEAL=false;STORE.clear();FETCHED.length=0;DB=null;PEPIN.bbox=BB;VB=[LNG0-.02,LAT0-.02,LNG0+.02,LAT0+.02];RANGEBACK=false;BADSAID.clear();OLDF.clear();FOC=0;document.activeElement=BODY;delete EL.tabIndex};
+  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true;GEN=0;OVG=-1;OVW.clear();WARN.length=0;ONCE.length=0;MERGE=a=>a[0];EL.innerHTML='';TIMERS=[];LS.clear();COUNTS.length=0;LAND_KINDS.length=0;NAPI.on=false;SET.length=0;NEEDUP.clear();OVF.clear();DRAWN=0;NOHEAL=false;STORE.clear();FETCHED.length=0;DB=null;PEPIN.bbox=BB;VB=[LNG0-.02,LAT0-.02,LNG0+.02,LAT0+.02];RANGEBACK=false;BADSAID.clear();OLDF.clear();FOC=0;document.activeElement=BODY;delete EL.tabIndex;lastShow=null;SHOWS=0;EL.textContent='';LANDK=null;LANDW=false};
 const read=async(z=13,k='ov')=>{const [x,y]=tileXY(LNG0,LAT0,z);AC={signal:{aborted:false}};try{await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=${GEN}`},AC);return true}catch(e){return false}};
 const txt=()=>landHtml(LAT0,LNG0).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
 // What the page must never say about a spot whose land data isn't loaded.
@@ -20927,6 +20965,21 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   RANGEBACK=false;T('not downloaded, range reads never answered: no reload',!landHtml(LAT0,LNG0).includes('data-remap'));
   T('offMsg: the reload is named only once range reads are back, with a connection',(()=>{const a=offMsg('Vernon',[],true);RANGEBACK=true;const b=offMsg('Vernon',[],true);NAV.onLine=false;const c=offMsg('Vernon',[],true);NAV.onLine=true;const d=offMsg('Vernon',[],false);RANGEBACK=false;
     return a==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in the menu.'&&b==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Reload the map to see it, or download it from Save offline in the menu.'&&c===a&&!d.includes('Reload')})());
+  // OFF1c: range reads came back with an "isn't downloaded" block open (landRedraw, from reprobe): that block alone is
+  // drawn again with its reload. No tap: nothing counted, the panel not shown again, no tile asked for, the last draw's
+  // kind and wait mark kept.
+  const NOTD='Vernon County’s land data isn’t downloaded on this device. The map can’t tell',open=()=>{reset();RANGE=false;savePepin();lastShow=[LAT0,LNG0,'tap',undefined];EL.textContent=NOTD;EL.innerHTML='was';LAND_KINDS.push('public-dnr','private')};
+  open();await read();RANGEBACK=true;LANDK='private';LANDW=true;
+  {const ok=landRedraw();T('range reads back: the open not-downloaded block is drawn again with the reload',ok===true&&EL.innerHTML.includes('data-remap')&&EL.innerHTML.includes('isn’t downloaded on this device')&&!VERDICT.test(EL.innerHTML.replace(/<[^>]*>/g,' ')));
+    T('that redraw is no tap: nothing counted, the panel not shown again, no tile asked for',COUNTS.length===0&&SHOWS===0&&SET.length===0&&ONCE.length===0);
+    T('that redraw keeps the last draw’s kind and wait mark',LANDK==='private'&&LANDW===true&&FOC===0)}
+  open();await read();RANGEBACK=true;EL.textContent='No public land here';T('range reads back: another open block is left alone',landRedraw()===false&&EL.innerHTML==='was');
+  open();await read();RANGEBACK=true;lastShow=null;T('range reads back: no open spot, nothing drawn',landRedraw()===false&&EL.innerHTML==='was');
+  // The county was saved meanwhile: the answer is no longer "isn't downloaded", so the block waits for a tap (landAt's owner lookup).
+  open();PACKS.set('o123',file('pv123',V123));await read();RANGEBACK=true;LANDK='private';T('range reads back, the spot has an answer now: left for a tap, the kind kept',landRedraw()===false&&EL.innerHTML==='was'&&LANDK==='private'&&COUNTS.length===0);
+  open();await read();RANGEBACK=true;document.activeElement=INSIDE;landRedraw();T('focus inside the redrawn block: moved to the block',FOC===1&&document.activeElement===EL&&EL.tabIndex===-1);
+  open();await read();RANGEBACK=true;document.activeElement=OTHER;landRedraw();T('focus on another control during the redraw: left there',FOC===0&&document.activeElement===OTHER);
+  open();await read();RANGEBACK=true;document.activeElement=EL;landRedraw();T('focus on the block itself: not moved',FOC===0&&document.activeElement===EL);
   // OFF1c: after Try again the focus goes to the land block, unless another control has it.
   reset();landFocus();T('focus on the page body: moved to the land block',FOC===1&&EL.tabIndex===-1&&document.activeElement===EL);
   landFocus();T('focus already on the land block: stays',document.activeElement===EL);
@@ -21034,13 +21087,27 @@ OFF1C_MUTANTS = {
     "a failure while the map moved on is kept": ("catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');", "catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(f,pm,e);err=e||new Error('read');"),
     "the range fallback's failed read is kept": ("catch(e2){reopen(f,rm,e2);if(", "catch(e2){if("),
     "a failed low-zoom read is kept": ("rp.catch(e=>reopen(lf,lp,e));", "rp.catch(e=>{});"),
-    "a failed probe is kept": ("catch(e){if(!RANGE)REMOTE.clear();return false}", "catch(e){return false}"),
-    "a late probe drops a streaming map's open files": ("catch(e){if(!RANGE)REMOTE.clear();return false}", "catch(e){REMOTE.clear();return false}"),
+    "a failed probe is kept": ("if(!RANGE)REMOTE.clear();return false}", "return false}"),
+    "a late probe drops a streaming map's open files": ("if(!RANGE)REMOTE.clear();return false}", "REMOTE.clear();return false}"),
     "the probe after a move isn't held back": ("now!==true&&Date.now()-PROBET<PROBE_MS)return;", "false)return;"),
     "the online event is held back too": ("now!==true&&Date.now()-PROBET<PROBE_MS)return;", "Date.now()-PROBET<PROBE_MS)return;"),
     "a try isn't timed": ("PROBING=true;PROBET=Date.now();const m=MAN;", "PROBING=true;const m=MAN;"),
-    "an open not-downloaded block isn't shown again": ("if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(...lastShow)}}", "}}"),
-    "any open spot is shown again": ("if(lastShow&&l&&/isn’t downloaded on this device/.test(l.textContent||''))show(", "if(lastShow&&l)show("),
+    "the open land block isn't redrawn when range reads are back": ("try{landRedraw()}catch(e){", "try{}catch(e){"),
+    "a throw in the redraw rejects the re-probe": ("try{landRedraw()}catch(e){console.warn('Land map: open land block not redrawn after range reads came back:',e&&e.name)}}", "landRedraw()}"),
+    "a throw in the status line rejects the re-probe and loses the redraw": ("try{offNote()}catch(e){console.warn('Land map: status line not updated after range reads came back:',e&&e.name)}", "offNote();"),
+    "a throw in the redraw is logged as the status line's": ("'Land map: open land block not redrawn after range reads came back:'", "'Land map: status line not updated after range reads came back:'"),
+    "the re-probe runs in the iOS app's shell": ("async function reprobe(now){if(inShell()||RANGE||", "async function reprobe(now){if(RANGE||"),
+    "every page is the app's shell": ("&&location.protocol==='capacitor:';", "&&location.protocol!=='';"),
+    "the re-probe never stops on a host without range reads": ("||PROBING||PROBEN>=PROBE_MAX||!MAN||", "||PROBING||!MAN||"),
+    "the re-probe stops after its first failed try": ("||PROBING||PROBEN>=PROBE_MAX||!MAN||", "||PROBING||PROBEN>=1||!MAN||"),
+    "a try that asked nothing counts toward the stop": ("if(!ok){if(why){PROBEN++;", "if(!ok){if(true){PROBEN++;"),
+    "failed tries aren't counted": ("if(!ok){if(why){PROBEN++;", "if(!ok){if(why){"),
+    "a failed probe's cause is logged every time": ("if(!PROBEW.has(why)){PROBEW.add(why);", "if(true){PROBEW.add(why);"),
+    "a failed probe's cause is never logged": ("if(!PROBEW.has(why)){PROBEW.add(why);", "if(false){PROBEW.add(why);"),
+    "the probe's cause is lost": ("catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)", "catch(e){if(!RANGE)"),
+    "an earlier probe's cause is kept after one that asked nothing": ("async function probeRange(){PROBEWHY='';const c=", "async function probeRange(){const c="),
+    "the stop isn't logged": ("if(PROBEN===PROBE_MAX)console.warn(", "if(false)console.warn("),
+    "a failed probe for an older manifest counts toward the stop": ("  if(m!==MAN||RANGE)return;\n  if(!ok)", "  if(m!==MAN&&ok||RANGE)return;\n  if(!ok)"),
     "the kept status parts lose the unreadable-copy line": ("NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;", ""),
     "the earlier not-up-to-date line is dropped from the kept part": ("NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;", "NEEDSAID=t;"),
     "a Topo fallback note is stuck by the unreadable-copy line": ("if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}", "}"),
@@ -21053,17 +21120,17 @@ OFF1C_MUTANTS = {
     "said for a county that isn't saved": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||BADSAID.has(c.fips))return;"),
     "said over a Save's progress line": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(BADSAID.has(c.fips)||!savedSet().has(c.fips))return;"),
     "the unreadable-copy line replaces the status": ("say((m?m+' ':'')+t);if(dem)", "say(t);if(dem)"),
-    "the re-probe runs while streaming": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGEBACK||PROBING||!MAN||"),
+    "the re-probe runs while streaming": ("async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||", "async function reprobe(now){if(inShell()||RANGEBACK||PROBING||"),
     "the probe runs on the device's own manifest": ("const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;", "const c=MAN.counties.find(hasData);if(!c)return false;"),
-    "two probes at once": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGE||RANGEBACK||!MAN||"),
-    "the re-probe repeats after it answered": ("async function reprobe(now){if(RANGE||RANGEBACK||PROBING||!MAN||", "async function reprobe(now){if(RANGE||PROBING||!MAN||"),
-    "a probe that failed blocks the next one": ("finally{PROBING=false}}", "finally{}}"),
-    "a probe for an older manifest counts": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()){RANGEBACK=true;offNote();"),
-    "the re-probe never sets the mark": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){offNote();"),
-    "the re-probe turns streaming on mid-session": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){RANGE=RANGEBACK=true;offNote();"),
-    "the status line isn't re-checked after the re-probe": ("if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote();", "if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;"),
+    "two probes at once": ("if(inShell()||RANGE||RANGEBACK||PROBING||PROBEN", "if(inShell()||RANGE||RANGEBACK||PROBEN"),
+    "the re-probe repeats after it answered": ("if(inShell()||RANGE||RANGEBACK||PROBING||", "if(inShell()||RANGE||PROBING||"),
+    "a probe that failed blocks the next one": ("why=e&&e.name||'Error'}finally{PROBING=false}", "why=e&&e.name||'Error'}finally{}"),
+    "a probe for an older manifest counts": ("  if(m!==MAN||RANGE)return;\n  if(!ok)", "  if(RANGE)return;\n  if(!ok)"),
+    "the re-probe never sets the mark": ("  RANGEBACK=true;\n  try{offNote()}", "  try{offNote()}"),
+    "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
+    "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 49
+OFF1C_MIN_CASES = 62
 
 
 def _off1c_js(src):
@@ -21074,7 +21141,7 @@ def _off1c_js(src):
     a, b = src.index("let MAN=null,DB=null"), src.index("function retile(")
     return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
-let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null;const PZ=10,DATA='https://x.test/map/data/';
+let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null,REDRAWN=0,RTHROW=false,NTHROW=false,FERR='';const landRedraw=()=>{REDRAWN++;if(RTHROW)throw new RangeError('redraw')};const PZ=10,DATA='https://x.test/map/data/';
 const MST={textContent:''},LAND={textContent:''},SHOWN=[],show=(...a)=>{SHOWN.push(a.join())},$=id=>id==='land'?LAND:MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>true,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
 const LSV=new Map();globalThis.localStorage={getItem:k=>LSV.has(k)?LSV.get(k):null,setItem:(k,v)=>LSV.set(k,String(v))};
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const sleep=ms=>new Promise(f=>setTimeout(f,ms));
@@ -21082,17 +21149,17 @@ const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const sleep=ms=>new Pr
 // as a dropped connection does; HOLD delays every answer. Answers are real byte ranges of a real archive.
 const REQ={},FAIL=new Set();let HOLD=0;
 globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop();REQ[f]=(REQ[f]||0)+1;if(HOLD)await sleep(HOLD);
-  if(o&&o.signal&&o.signal.aborted)throw o.signal.reason;if(FAIL.has(f)||FAIL.has('*'))throw new TypeError('Failed to fetch');
+  if(o&&o.signal&&o.signal.aborted)throw o.signal.reason;if(FAIL.has(f)||FAIL.has('*'))throw FERR?Object.assign(new Error('x'),{name:FERR}):new TypeError('Failed to fetch');
   const m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');if(!m)return new Response(ARCH,{status:200,headers:{'content-length':String(ARCH.length)}});
   return new Response(ARCH.slice(+m[1],+m[2]+1),{status:206})};
 """ + src[a:b] + "\n" + r"""
-{const _on=offNote;offNote=()=>{NOTED++;return _on()}}
+{const _on=offNote;offNote=()=>{NOTED++;if(NTHROW)throw new SyntaxError('note');return _on()}}
 const r=[];let N=0;const T=(c,ok)=>{N++;if(!ok)r.push(c)};
 const D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},W={fips:'139',name:'Winnebago',base:'bW',overlays:'oW',bbox:[-89,43.8,-88,44.3]};
 const LOW={base:'lowB',overlays:'lowO',max:9},mk=()=>({fresh:true,files:Object.fromEntries(['bD','oD','bW','oW','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[D,W]});
 const BLOB={fail:false},pack=f=>new pmtiles.PMTiles(new pmtiles.FileSource({name:f,slice:(a,b)=>({arrayBuffer:async()=>{if(BLOB.fail)throw Object.assign(new Error('gone'),{name:'NotReadableError'});return ARCH.slice(a,b).buffer}})}));
 const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;LOWBAD=0;LOW_MS=6000;
-  for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4};
+  for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4;PROBEN=0;PROBE_MAX=5;PROBEW.clear();PROBEWHY='';REDRAWN=0;RTHROW=NTHROW=false;FERR='';delete globalThis.location};
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
 const ok=f=>!!(OVOK.get(f)&&OVOK.get(f).has('0/0/0')),bad=f=>!!(OVBAD.get(f)&&OVBAD.get(f).has('0/0/0')),served=d=>!!d&&!!d.data&&d.data.length>0;
@@ -21159,21 +21226,53 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   reset();RANGE=false;FAIL.add('*');await reprobe();T('after a move: the first try runs',REQ.oD===1&&PROBET>0);await reprobe();await reprobe({type:'moveend'});T('after a move: not again within PROBE_MS',REQ.oD===1);
   await reprobe(true);T('the online event tries at once',REQ.oD===2);PROBE_MS=10;await sleep(30);FAIL.clear();await reprobe();T('after a move, PROBE_MS later: tried again, and it answers',RANGEBACK===true);
   reset();RANGE=false;FAIL.add('*');await reprobe(true);{const n=REQ.oD;await reprobe();T('a failed online try holds back the next move’s try',REQ.oD===n)}
-  // An open "isn't downloaded" land block is shown again when range reads are back; any other open spot is left alone.
-  reset();RANGE=false;lastShow=[43.1,-89.4,'tap',undefined];LAND.textContent='Dane County’s land data isn’t downloaded on this device. The map can’t tell';await reprobe(true);T('range reads back: the open not-downloaded block is shown again',SHOWN.length===1&&SHOWN[0].startsWith('43.1,-89.4,tap'));
-  reset();RANGE=false;lastShow=[43.1,-89.4,'tap',undefined];LAND.textContent='No public land here';await reprobe(true);T('range reads back: another open spot is left alone',RANGEBACK===true&&SHOWN.length===0);
-  reset();RANGE=false;LAND.textContent='isn’t downloaded on this device';await reprobe(true);T('range reads back: no open spot, nothing shown',RANGEBACK===true&&SHOWN.length===0);
+  // Range reads back: the land block's own redraw runs once (landRedraw, tested in check_off1), never the whole panel
+  // (show); a failed or stale try redraws nothing. A throw in the status line or in the redraw is logged as that, the
+  // other still runs, and the probe's answer stands.
+  reset();RANGE=false;lastShow=[43.1,-89.4,'tap',undefined];await reprobe(true);T('range reads back: the land block’s redraw runs once, the panel is not shown again',RANGEBACK===true&&REDRAWN===1&&SHOWN.length===0&&WARN.length===0);
+  reset();RANGE=false;FAIL.add('*');await reprobe(true);T('a failed try redraws nothing',REDRAWN===0&&NOTED===0);
+  reset();RANGE=false;NTHROW=true;{const e=await reprobe(true).then(()=>null,x=>x);T('the status line throws: logged as that, the redraw still runs, the answer stands',e===null&&RANGEBACK===true&&REDRAWN===1&&PROBING===false&&WARN.length===1&&WARN[0]==='Land map: status line not updated after range reads came back: SyntaxError')}
+  reset();RANGE=false;RTHROW=true;{const e=await reprobe(true).then(()=>null,x=>x);T('the redraw throws: logged as that, not as a failed probe; the answer stands',e===null&&RANGEBACK===true&&NOTED===1&&PROBING===false&&PROBEN===0&&WARN.length===1&&WARN[0]==='Land map: open land block not redrawn after range reads came back: RangeError')}
+  // The iOS app's shell (capacitor://localhost): range reads of the site's files never answer there, so nothing is asked,
+  // on the online event or after a move. Any other page asks.
+  reset();RANGE=false;globalThis.location={protocol:'capacitor:'};await reprobe(true);await reprobe();T('in the iOS app’s shell: no probe, on the online event or after a move',Object.keys(REQ).length===0&&RANGEBACK===false&&PROBET===0&&PROBEN===0);
+  reset();RANGE=false;globalThis.location={protocol:'https:'};await reprobe(true);T('on the website: the probe runs',REQ.oD===1&&RANGEBACK===true);
+  // A host that never answers: PROBE_MAX tries that asked, then no more requests on this page, even when it would answer.
+  reset();RANGE=false;FAIL.add('*');for(let i=0;i<4;i++)await reprobe(true);T('failed tries below the limit: still trying',REQ.oD===4&&PROBEN===4);
+  await reprobe(true);T('the last allowed try is made',REQ.oD===5&&PROBEN===5);await reprobe(true);await reprobe();T('after PROBE_MAX failed tries: nothing more is asked',REQ.oD===5);
+  FAIL.clear();await reprobe(true);T('stopped means stopped, until start() runs again',REQ.oD===5&&RANGEBACK===false);
+  {const w=WARN.filter(x=>x.startsWith('Land map: range reads still not answering:')),s=WARN.filter(x=>x.startsWith('Land map: range reads not checked again until the map is reloaded'));
+    T('five tries with one cause: logged once by the error’s name, and the stop once',w.length===1&&w[0]==='Land map: range reads still not answering: TypeError'&&s.length===1&&s[0].endsWith('(5 tries)')&&WARN.length===2)}
+  PROBEN=0;await reprobe(true);T('the count cleared (start): the probe runs again and answers',REQ.oD===6&&RANGEBACK===true);
+  reset();RANGE=false;FAIL.add('*');for(let i=0;i<4;i++)await reprobe(true);FAIL.clear();await reprobe(true);T('four failed tries, then an answer: range reads are back',RANGEBACK===true&&REQ.oD===5);
+  reset();RANGE=false;FAIL.add('*');await reprobe(true);await reprobe(true);FERR='SomeOtherError';await reprobe(true);await reprobe(true);
+  T('a second cause is logged once too, names only',WARN.length===2&&WARN[0].endsWith(': TypeError')&&WARN[1]==='Land map: range reads still not answering: SomeOtherError');
+  // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
+  reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);
+  reset();RANGE=false;FAIL.add('*');HOLD=20;{const p=reprobe(true);MAN=mk();await p;T('a failed try for an older manifest: not counted, not logged',PROBEN===0&&WARN.length===0&&PROBING===false)}
   console.log(JSON.stringify({n:N,fail:r}))})().catch(x=>console.log(JSON.stringify({n:N,fail:['threw '+x.stack]})));""")
 
 
 def check_off1c():
     start = mp_src[mp_src.index("async function start(){"):]
-    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;" in start and mp_src.count("RANGE=") - mp_src.count("RANGE==") == 2
+    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();" in start and mp_src.count("RANGE=") - mp_src.count("RANGE==") == 2
           and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "RANGE=await probeRange();" in start,
           "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() sets RANGE")
     check(mp_src.count("window.addEventListener('online',()=>reprobe(true));") == 1 and "map.on('moveend',offNote);offNote();map.on('moveend',()=>reprobe());" in start
           and mp_src.count("reprobe(") == 3,
           "OFF1c: range reads are probed again on the browser's online event and (held back) after a map move, and nowhere else")
+    # AN2: the re-probe is no tap. Nothing on its path counts or shows the panel again (show counts a CWD station card);
+    # the land block is redrawn by landRedraw alone, which reads landHtml and never landAt (it counts map-check-<kind>).
+    _rp = re.search(r"async function reprobe\(now\)\{.*?\n(?=function |const |let |async function |//)", mp_src, re.S)
+    _lr = re.search(r"function landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*", mp_src)
+    _pr = re.search(r"async function probeRange\(\)\{[^\n]*\n[^\n]*\n[^\n]*", mp_src)
+    check(bool(_rp and _lr and _pr) and not re.search(r"countEv|countTap|\bshow\(|landAt\(|goatcounter", _rp.group(0) + _lr.group(0) + _pr.group(0))
+          and "try{landRedraw()}catch(e){" in _rp.group(0) and mp_src.count("landRedraw(") == 2 and "h=landHtml(lastShow[0],lastShow[1])" in _lr.group(0)
+          and "countEv" not in mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let LANDK=null;")]
+          and "countEv" not in mp_src[mp_src.index("function offNote("):mp_src.index("function offNote(") + 1200].split("\nfunction ")[0],
+          "OFF1c / AN2: the re-probe path (reprobe, probeRange, offNote, landRedraw, landHtml) counts nothing and never shows the panel or runs landAt")
+    check("const inShell=()=>typeof location!=='undefined'&&location.protocol==='capacitor:';" in mp_src and "let PROBET=0,PROBE_MS=6e4,PROBEN=0,PROBE_MAX=5;const PROBEW=new Set();" in mp_src,
+          "OFF1c: the re-probe never runs in the iOS app's shell and stops after PROBE_MAX (5) failed tries")
     # Every read of a county / low-zoom file in wiTile is followed by reopen on its failure (a new read site needs one).
     wt = re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", mp_src, re.S).group(0)
     check(wt.count(".getZxy(") == 4 and wt.count("reopen(") == 4 and mp_src.count("new pmtiles.PMTiles(DATA+") == 1,
