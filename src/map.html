@@ -1160,16 +1160,19 @@ async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();NAPI.pt.cle
   LBLN++;refreshLabels();NAPI.ui()}
 function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
 // Memory TTL: answers older than NAPI_TTL and map areas past SECTION_DAYS are dropped (run every minute and on idle).
-function napiAge(){const now=Date.now();let ch=false;
+// Label tiles are asked again from here only in a visible tab, and only when something drawn expired: a tile that named
+// nobody (public land, water) expires without a re-ask, and a hidden tab asks nothing (both would spend the network's
+// daily label tiles on an idle tab). Back in front, napiResume asks for what the view lacks.
+function napiAge(){const now=Date.now(),hid=typeof document!=='undefined'&&document.hidden;let ch=false;
   for(const [k,e] of NAPI.t)if(now-e.at>=NAPI_TTL){NAPI.t.delete(k);ch=true}
   for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
-  for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);ch=true}
+  for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);if(e.f.length)ch=true}
   for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
-  if(ch){LBLN++;refreshLabels();napiLabels()}else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
+  if(ch){LBLN++;refreshLabels();if(!hid)napiLabels()}else if(!hid&&NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
 // The page records when it went hidden; back in front after more than NAPI_HIDDEN it drops the answers, then re-checks names.
 function napiWatch(doc,recheck){let hidAt=0;doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();
   else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheck()}})}
-function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();LBLN++;refreshLabels();napiLabels()}napiAge()}
+function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();LBLN++;refreshLabels()}napiAge();napiLabels()}
 function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return e.n;
   for(const s of SECS)if(secUsable(s)&&Object.prototype.hasOwnProperty.call(s.names,pid))return okNames(s.names[pid]);return null}
 // Known = an answer for this parcel (name or null), or a parcel that is never looked up (its county's names are off, a
