@@ -77,6 +77,22 @@
     {
       "q": "Is there a Wisconsin shooting hours zone map?",
       "a": "When you pick a spot, a small map shows it with the Northern/Southern line and the zone lines A to F. The DNR's regulations have the official zone map."
+    },
+    {
+      "q": "Are the property lines on the land map exact?",
+      "a": "No. They come from county tax parcel maps and can be off by many feet. The land map is a guide, not a survey. Signs and postings on the ground override it, and owner names can be wrong or out of date."
+    },
+    {
+      "q": "Does public land on the land map mean I can hunt there?",
+      "a": "Not by itself. Tap a spot to see what kind of land it is, but posted signs and the DNR's rules decide: closed areas, refuges and property rules can apply on public land. Private land needs the owner's permission, and tribal land needs the tribe's. Check the DNR's public access lands maps and the hunting regulations."
+    },
+    {
+      "q": "Does the land map work without a signal?",
+      "a": "For counties you saved ahead of time, yes. While you have a signal, open the land map's More menu and tap \"Save this county offline\". A saved county shows its land and property lines. Saved county maps don’t keep owner names. The shooting hours on this page work without a signal once the page has been opened."
+    },
+    {
+      "q": "Why does the land map show my name, and how do I remove it?",
+      "a": "Tapping a parcel on the land map can show the owner name from the public county tax roll, as published by the Wisconsin Statewide Parcel Map Initiative (V12 parcel data). Names are never searchable, and we don’t show mailing or site addresses. To remove a name, tap the parcel and then “Request name removal.” You can also write to removals@wishootinghours.com yourself with the parcel number. We honor every request and don’t ask for proof of who you are. Removals take effect in our weekly map update, within 10 business days. The parcel then shows “Private” like any other, and its label is removed from the map too. Removing your name from our map doesn’t remove it from county records. Someone comparing the two could notice the difference."
     }
   ]
 }
