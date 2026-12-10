@@ -5558,7 +5558,7 @@ console.log(JSON.stringify(r));""")
     _lsm = "if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;"
     _lin = "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];"
     _lsp = "catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}"
-    _lsz = "zh>=16?lblShp(box,zh):null)}"
+    _lszm = "zh>=16?lblShp(box,zh):null)}"
     _lsb = "||(box&&(c<B0[0]||a>B1[0]||d<B0[1]||b>B1[1])))continue;"
     _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
@@ -5567,7 +5567,7 @@ console.log(JSON.stringify(r));""")
     _anc = "a:u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
     _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})"
     _kf = "k:r*1e4+(f?LBLMIN-1-d:"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lsz, _lsb)),
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5614,7 +5614,7 @@ console.log(JSON.stringify(r));""")
                        # in the warning; read at every zoom; a shape outside the build's box kept.
                        (_js5.replace(_lsp, "catch(err){throw err}}"), False),
                        (_js5.replace(_lsp, _lsp.replace("(err&&err.name||'Error')", "(err&&err.message||'Error')")), False),
-                       (_js5.replace(_lsz, "lblShp(box,zh))}"), False),
+                       (_js5.replace(_lszm, "lblShp(box,zh))}"), False),
                        (_js5.replace(_lsb, ")continue;"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
                        (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
