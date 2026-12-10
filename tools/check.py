@@ -5634,6 +5634,13 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
         files, man, out, by, lg
 
 
+def _s143_ok(lg):
+    """S143: the build log's removal-list line is the fixed words 'removal list: read', once, with no number on it (no
+    entry count, no pending-set count, no 'matched' count)."""
+    lines = [ln for ln in lg.splitlines() if ln.startswith("removal list:")]
+    return lines == ["removal list: read"] and not re.search(r"removal list: [^\n]*\d|\d+ parcels, \d+ pending", lg)
+
+
 def check_mbc1_pipeline():
     js = lambda out, n: json.loads((out / n).read_text(encoding="utf-8"))
     st, files, man, out, by, lg = _mbc1_build(_s([("FAKE01", "JACKSON")]), True, _site2())
@@ -5642,7 +5649,7 @@ def check_mbc1_pipeline():
           and _HANDED.get("081") == {"0811A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
           and not any(n.startswith("names-") for n in files) and by["053"]["names"] is None
           and by["081"]["removals"] == "K1" and man["base"] is None and "Jackson ok, Monroe ok" in lg
-          and "removal list: 1 parcels, 0 pending decoy sets" in lg and "matched" not in lg,
+          and _s143_ok(lg) and "matched" not in lg,
           f"map_data.main (mbC1): two counties build, each with its own names for the names API, manifest v2: {st} {files}")
     st, files, man, out, by, lg = _mbc1_build(_s([]), True, _site2(), names=("053",))
     check(st == ["map_status=ok"] and by["081"]["names"] is None and by["081"]["own"] is None and by["081"]["ids"] == "ids-081.json"
@@ -5838,7 +5845,7 @@ def check_mbc1b_matrix():
           and handed.get("053") == {"FAKE02": ["BRAVO B"], "FAKE04": ["DELTA D"]} and by["053"]["api"] == by["081"]["api"] == 1
           and handed.get("081") == {"0811A": ["MONROE M"]} and by["081"]["own"] == "own-081.pmtiles"
           and by["053"]["removals"] == "K1" and (out / "base-081.pmtiles").read_bytes() == b"NEWBASE081"
-          and "Jackson ok, Monroe ok" in lg and "removal list: 1 parcels, 0 pending decoy sets" in lg and "matched" not in lg
+          and "Jackson ok, Monroe ok" in lg and _s143_ok(lg) and "matched" not in lg
           and all("fragment: built" in c for c in cl.values()),
           f"map_data (mbC1b): county jobs + assemble publish what the one-job build does: {st} {files} vs {one[1]}")
     check("ownership lines (2 counties, totals):" in lg and not any("ownership lines" in c for c in cl.values())
@@ -6332,7 +6339,9 @@ def check_mbc1b_matrix():
     # (c) Production today: a one-county matrix (Jackson) gives what the one-job build gives.
     st, files, man, out, by, lg, cl, _ = _mbc1b(_s([("FAKE01", "JACKSON")]), build=("053",), names=("053",))
     tmp4 = Path(_tf.mkdtemp())
-    st1, _ = _mbc1b_run(["--out", str(tmp4)], _site2(), _s([("FAKE01", "JACKSON")]), True, ("053",), (), "K1", ("053",), one_job=True)
+    st1, lg1j = _mbc1b_run(["--out", str(tmp4)], _site2(), _s([("FAKE01", "JACKSON")]), True, ("053",), (), "K1", ("053",), one_job=True)
+    check(_s143_ok(lg1j) and "matched" not in lg1j and "in this county" not in lg1j,
+          "map_data (S143): the one-county, one-job build says 'removal list: read' only (no entry or matched count)")
     m1 = js(tmp4, "manifest.json")
     check(st == st1 == ["map_status=ok"] and files == sorted(p.name for p in tmp4.iterdir())
           and [c["fips"] for c in man["counties"]] == ["053"]
@@ -10683,7 +10692,8 @@ def check_na4():
     for f, tiles in sh.items():
         allt = {p: n for s_ in tiles.values() for p, n in s_["t"].items()}
         try:
-            map_data._shard_form({k: v for k, v in tiles.items() if v["l"] or v["t"]}, f, allt.get)
+            # v1's shards have no b (the Lambda reads that form too); the writer's form always carries one (S126A)
+            map_data._shard_form({k: dict(v, b=[]) for k, v in tiles.items() if v["l"] or v["t"]}, f, allt.get)
             ok = True
         except map_data.Fail:
             ok = False
@@ -10725,7 +10735,8 @@ def check_na4():
     supp = _s([(P(3), "JACKSON")])
     names = map_data.plan(rows, "JACKSON", supp, True)[0]
     parcels = [(P(i), "state" if i == 5 else None) for i in range(1, 8)]
-    labels = [(P(1), -90.8695, 44.3355, 40.0), (P(2), edge - 0.0002, 44.3355, 12.0), (P(3), -90.8655, 44.3345, 30.0)]
+    labels = [(P(1), -90.8695, 44.3355, 40.0, True), (P(2), edge - 0.0002, 44.3355, 12.0, True),
+              (P(3), -90.8655, 44.3345, 30.0, True)]
     tiles = map_data.name_shards(names, boxes, labels, "053")
     allp = {p for t in tiles.values() for p in t["t"]}
     # NA7bc: handover() hands a county to the names API staging (and so gives it the manifest marker) only with a
@@ -10769,7 +10780,9 @@ def check_na4():
           f"NA4: name_shards: named parcels in every tile they touch (a removed, disagreeing, unnamed, control-character or "
           f"other-county parcel never), label points only for named parcels: {v}")
     # verify_shards catches every privacy slip, re-derived from the raw rows.
-    def bad(mut, why):
+    def bad(mut, why, msg=""):
+        # msg: words the refusal must carry, so a label-row slip is refused by its own rule and not by the floor rules
+        # that an extra row also trips (S126A)
         t2 = json.loads(json.dumps(tiles))
         mut(t2)
         try:
@@ -10777,18 +10790,22 @@ def check_na4():
             check(False, f"NA4: verify_shards must refuse {why}")
         except map_data.Fail as e:
             check(not re.search(r"TEST|0539999", str(e)), "NA4: a verify_shards failure never quotes an ID or a name")
+            check(msg in str(e), f"NA4: verify_shards refuses {why} by its own rule ('{msg}'), got: {e}")
     k1 = map_data.tkey(*map_data.tile_of(-90.8695, 44.3355))
     bad(lambda t: t[k1]["t"].__setitem__(P(3), ["TEST GONE"]), "a removed parcel")
     bad(lambda t: t[k1]["t"].__setitem__(P(4), ["TEST X"]), "a parcel whose rows disagree")
     bad(lambda t: t[k1]["t"].__setitem__(P(1), ["TEST OTHER"]), "a wrong name")
     bad(lambda t: t[k1]["t"].__setitem__(P(1), ["TEST ONE", "TEST EXTRA"]), "an extra name")
     bad(lambda t: t[k1]["t"].pop(P(1)), "a named parcel missing from a tile it touches")
-    bad(lambda t: t.setdefault("2000-2900", {"l": [], "t": {}})["t"].__setitem__(P(1), ["TEST ONE"]), "a parcel in a tile it doesn't touch")
-    bad(lambda t: t[k1]["l"].append([P(5), -90.8635, 44.3315, 1.0, "TEST PUBLIC"]), "a label on a public parcel")
-    bad(lambda t: t[k1]["l"].append([P(1), -80.0, 44.3355, 1.0, "TEST ONE"]), "a label point outside its tile")
-    bad(lambda t: t[k1]["l"].insert(0, [P(1), -90.8695, 44.3355, 1.0, "TEST ONE"]), "label points out of r order")
-    bad(lambda t: t[k1].__setitem__("x", 1), "an extra field")
-    bad(lambda t: t[k1]["l"][0].append("TEST MORE"), "a label row with three names")
+    bad(lambda t: t.setdefault("2000-2900", {"l": [], "t": {}, "b": []})["t"].__setitem__(P(1), ["TEST ONE"]), "a parcel in a tile it doesn't touch")
+    bad(lambda t: t[k1]["l"].append([P(5), -90.8635, 44.3315, 1.0, "TEST PUBLIC"]), "a label on a public parcel",
+        "may not be labelled")
+    bad(lambda t: t[k1]["l"].append([P(1), -80.0, 44.3355, 1.0, "TEST ONE"]), "a label point outside its tile",
+        "out of its tile or out of order")
+    bad(lambda t: t[k1]["l"].append([P(1), -90.8695, 44.3355, 99.0, "TEST ONE"]), "label points out of r order",
+        "out of its tile or out of order")
+    bad(lambda t: t[k1].__setitem__("x", 1), "an extra field", "isn't {l, t, b}")
+    bad(lambda t: t[k1]["l"][0].append("TEST MORE"), "a label row with a name too many", "may not be labelled")
     # Raw rows the names file never names (redacted, SEE, unnormalized) and a placeholder ID: never in t, never labelled.
     PH = "053DEEDED ROW"
     rows2 = rows + [(P(8), ["TEST NOT AVAILABLE"]), (P(9), ["SEE 053-1"]), (P(10), ["TEST  DOUBLE"]), (PH, ["TEST ROAD"])]
@@ -10807,7 +10824,7 @@ def check_na4():
     for pid_, own_, why in ((P(8), ["TEST NOT AVAILABLE"], "a NOT AVAILABLE name"), (P(9), ["SEE 053-1"], "a SEE value"),
                             (P(10), ["TEST  DOUBLE"], "an unnormalized name")):
         t2 = json.loads(json.dumps(tiles2))
-        t2.setdefault(kb, {"l": [], "t": {}})["t"][pid_] = own_
+        t2.setdefault(kb, {"l": [], "t": {}, "b": []})["t"][pid_] = own_
         try:
             map_data.verify_shards(t2, rows2, "JACKSON", supp, "053", boxes2, parcels2)
             check(False, f"NA4: verify_shards must refuse {why}")
@@ -10843,7 +10860,7 @@ def check_na4():
         log = io.StringIO()
         with contextlib.redirect_stdout(log):
             plan = map_data.write_names_api(d, "123-2", "2026-12-07T12:00:00Z",
-                                            {"053": (tiles, names), "081": ({"1-1": {"l": [], "t": {"FAKE": ["X"]}}}, {})}, "")
+                                            {"053": (tiles, names), "081": ({"1-1": {"l": [], "t": {"FAKE": ["X"]}, "b": []}}, {})}, "")
         idx = json.loads((d / "123-2" / "sections.json").read_text())
         got = sorted(p.relative_to(d / "123-2").as_posix() for p in (d / "123-2").rglob("*") if p.is_file())
         check(plan["counties"] == ["053"] and plan["files"] == len(got) == len(tiles) + 1 and plan["run"] == "123-2"
@@ -10862,7 +10879,7 @@ def check_na4():
         os.environ["GITHUB_OUTPUT"] = str(mo)
         try:
             for exp_, api_, wd_, n_ in ((["053", "081"], {"053": (tiles, names)}, "", 1),
-                                        (["053", "081"], {"053": (tiles, names), "081": ({"1-1": {"l": [], "t": {"FAKE": ["X"]}}}, {})}, "", 1),
+                                        (["053", "081"], {"053": (tiles, names), "081": ({"1-1": {"l": [], "t": {"FAKE": ["X"]}, "b": []}}, {})}, "", 1),
                                         (["053"], {"053": (tiles, names)}, "", 0),
                                         (["053", "081"], {"053": (tiles, names)}, "removal-list problem", 0)):
                 mo.write_text("")
@@ -11472,7 +11489,7 @@ def check_na4():
     check(pl is None and not (frags / "053" / "shards.json").exists(), "NA4: names off: no shards, nothing staged")
     saved_ns = map_data.name_shards
     map_data.name_shards = lambda n_, b_, l_, f_: dict(saved_ns(n_, b_, l_, f_), **(
-        {"1-1": {"l": [], "t": {"0811A": ["MONROE M"]}}} if f_ == "081" else {}))
+        {"1-1": {"l": [], "t": {"0811A": ["MONROE M"]}, "b": []}} if f_ == "081" else {}))
     try:
         st, lg, pl, frags = run_na4(_s([("FAKE01", "JACKSON"), ("0811A", "MONROE")]))
     finally:
@@ -11850,6 +11867,357 @@ def check_na4():
 
 
 timed(check_na4)
+
+
+# Card S126A step 3: names shards carry the floor mark b (the indexes into l of the floor points), which the lookup
+# Lambda turns into the b of an answer's pt rows. Contract: data/api-contract-names-v1-points.json (the Lambda's fixture,
+# testdata/names-contract-v1-points.json in wi-hours-removals; the same bytes, sha256 pinned in both repos). Covers the
+# writer (ownership() -> name_shards()), the strict form (_shard_form), one floor per labelled parcel (shard_floors),
+# SecOps S140 (r bound, label rows per section) and S141 (b is ownership()'s own floor decision, carried: a removal
+# changes no row, name or floor mark outside the removed parcel's own owner group). Fake parcels and names only.
+NAMES_POINTS_CONTRACT_SHA256 = "1bdc59479f42c090f3557211ea46777d0fe6fbaac99dff270adea38981b48c09"
+S126A3_FLOOR = 34   # cases _s126a3_cases must report (a lost case reads as a failure)
+_S3P = lambda i: f"05399990002{i:03d}"
+# (parcel, owner, box x, y, w, h in 0.0001 degrees from -90.87, 44.33). ALPHA: two touching parcels (one merged shape)
+# and a deeper one on its own (the group's floor); BRAVO: one parcel, the deepest label of its tile; DELTA: one small
+# parcel; CHARLIE: two parcels in two z13 tiles, the deeper one in the other tile; the last has no owner name.
+_S3_FX = [(_S3P(1), ["TEST ALPHA"], (0, 0, 8, 8)), (_S3P(2), ["TEST ALPHA"], (8, 0, 8, 8)), (_S3P(3), ["TEST ALPHA"], (40, 0, 14, 14)),
+          (_S3P(4), ["TEST BRAVO"], (0, 20, 16, 16)), (_S3P(5), ["TEST DELTA"], (20, 20, 6, 6)),
+          (_S3P(6), ["TEST CHARLIE"], (0, 40, 8, 8)), (_S3P(7), ["TEST CHARLIE"], (400, 40, 10, 10)),
+          (_S3P(8), None, (20, 40, 8, 8))]
+_S3_GROUP = {"ALPHA": {_S3P(1), _S3P(2), _S3P(3)}, "BRAVO": {_S3P(4)}, "DELTA": {_S3P(5)}, "CHARLIE": {_S3P(6), _S3P(7)}}
+
+
+def _s3_box(x, y, w, h):
+    a, b, c, e = (round(-90.87 + x * 1e-4, 6), round(44.33 + y * 1e-4, 6), round(-90.87 + (x + w) * 1e-4, 6),
+                  round(44.33 + (y + h) * 1e-4, 6))
+    return {"type": "Polygon", "coordinates": [[[a, b], [c, b], [c, e], [a, e], [a, b]]]}
+
+
+def _s126a3_run(cmd, quiet=False, timeout=None):
+    """Fake ogr2ogr union for box parcels: per group, boxes on one row that share an edge become one box."""
+    src, dst, by = Path(cmd[-1]), Path(cmd[-2]), {}
+    for line in src.read_text(encoding="utf-8").splitlines():
+        ft = json.loads(line)
+        ring = ft["geometry"]["coordinates"][0]
+        xs, ys = [p[0] for p in ring], [p[1] for p in ring]
+        by.setdefault(ft["properties"]["gid"], []).append([min(xs), min(ys), max(xs), max(ys)])
+    out = []
+    for g, bx in by.items():
+        rows = []
+        for b in sorted(bx, key=lambda b: (b[1], b[3], b[0])):
+            if rows and rows[-1][1] == b[1] and rows[-1][3] == b[3] and rows[-1][2] == b[0]:
+                rows[-1][2] = b[2]
+            else:
+                rows.append(list(b))
+        polys = [[[[a, b], [c, b], [c, e], [a, e], [a, b]]] for a, b, c, e in rows]
+        out.append(json.dumps({"type": "Feature", "properties": {"gid": g}, "geometry": {"type": "MultiPolygon", "coordinates": polys}}))
+    dst.write_text("\n".join(out) + "\n")
+
+
+def _s126a3_build(md, removed=()):
+    """One county build of the fixture with these parcels on the removal list, through md's build_own (ownership groups,
+    union, label points) and name_shards. Returns {tiles, own: the own file's owner points {(p, lon, lat, floor)},
+    names, args: verify_shards' other arguments}."""
+    tmp, supp = Path(_tf.mkdtemp()), _s([(p, "JACKSON") for p in removed])
+    try:
+        rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, o, _ in _S3_FX]
+        names = map_data.plan(rows, "JACKSON", supp, True)[0]
+        pf = tmp / "parcel.geojson"
+        pf.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p}, _s3_box(*bx))) + "\n" for p, _, bx in _S3_FX),
+                      encoding="utf-8")
+        lbls = []
+        with contextlib.redirect_stdout(io.StringIO()):
+            _, pt, _ = md["build_own"](pf, names, rows, "JACKSON", supp, tmp, lbls=lbls, fips="053")
+        own = set()
+        for line in pt.read_text(encoding="utf-8").splitlines():
+            ft = json.loads(line)
+            if "p" in ft["properties"]:
+                own.add((ft["properties"]["p"], *ft["geometry"]["coordinates"], ft["properties"].get("b") == 1))
+        boxes = map_data.parcel_boxes(pf)
+        return {"tiles": md["name_shards"](names, boxes, lbls, "053"), "own": own, "names": names,
+                "args": (rows, "JACKSON", supp, "053", boxes, map_data.parcel_list(pf))}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _s3_rows(tiles):
+    """{(p, lon, lat, floor)} over every label row of a shards dict."""
+    return {(row[0], row[1], row[2], i in set(sh["b"])) for sh in tiles.values() for i, row in enumerate(sh["l"])}
+
+
+def _s3_outside(tiles, group, gone):
+    """The shards' bytes without the label rows of one owner group and without the removed parcel's own entry: rows
+    with their floor marks (b worked out again over the rows that stay), names, tiles."""
+    out = {}
+    for k, sh in tiles.items():
+        marked = set(sh["b"])
+        keep = [(row, i in marked) for i, row in enumerate(sh["l"]) if row[0] not in group]
+        t = {p: v for p, v in sh["t"].items() if p != gone}
+        if keep or t:
+            out[k] = {"l": [r for r, _ in keep], "t": t, "b": [i for i, (_, f) in enumerate(keep) if f]}
+    return json.dumps(out, sort_keys=True).encode()
+
+
+def _s126a3_cases(md, contract):
+    """Runs every S126A step 3 case against the functions in md (map_data's own namespace, or a copy holding a mutant).
+    {case: passed}."""
+    import copy
+    res, Fail = {}, map_data.Fail
+    P, A, B = _S3P, map_data.API_R_MAX, None
+
+    def refused(fn, msg):
+        try:
+            fn()
+        except Fail as e:
+            return msg in str(e) and not re.search(r"TEST|0539999", str(e))
+        return False
+
+    def passes(fn):
+        try:
+            fn()
+        except Fail:
+            return False
+        return True
+    saved, md["run"] = md["run"], _s126a3_run
+    try:
+        base = _s126a3_build(md)
+        T, args = base["tiles"], base["args"]
+        kA, kC = map_data.tkey(*map_data.tile_of(-90.869, 44.331)), map_data.tkey(*map_data.tile_of(-90.8295, 44.3345))
+        # ---- the writer
+        res["writer: every shard is exactly {l, t, b}, b a list"] = (
+            set(T) == {kA, kC} and all(set(sh) == {"l", "t", "b"} and isinstance(sh["b"], list) for sh in T.values()))
+        res["writer: b holds the floor rows' indexes after the sort"] = (
+            [r[0] for r in T[kA]["l"]] == [P(4), P(1), P(1), P(6), P(5)] and T[kA]["b"] == [0, 1, 4]
+            and [r[0] for r in T[kC]["l"]] == [P(6)] and T[kC]["b"] == [0])
+        res["floor rows are the own file's b points (one decision, in ownership())"] = (
+            _s3_rows(T) == base["own"] and sum(f for *_, f in base["own"]) == 4 and len(base["own"]) == 6)
+        res["a group over two tiles has one floor, on its deepest point"] = (
+            [f for p, _, _, f in sorted(_s3_rows(T), key=lambda r: r[1]) if p == P(6)] == [False, True])
+        res["verify_shards passes the build"] = passes(lambda: md["verify_shards"](T, *args)) \
+            and md["verify_shards"](T, *args)["labels"] == 6
+        res["check_shards passes the build"] = passes(lambda: md["check_shards"](T, base["names"], "053"))
+        res["the same input gives the same shard bytes"] = (
+            json.dumps(_s126a3_build(md)["tiles"], sort_keys=True) == json.dumps(T, sort_keys=True))
+        # ---- S141: built twice, without and with one removal. Outside the removed parcel's owner group every row, name
+        # and floor mark is the same (compared as bytes by _s3_outside, which writes b again over the rows that stay: b
+        # holds indexes into l, so a dropped row shifts the stored numbers of the floor rows after it).
+        for why, gone, grp in (("a one-parcel owner", P(4), "BRAVO"), ("a member on its own (the group's floor)", P(3), "ALPHA"),
+                               ("a member touching a mate", P(2), "ALPHA"), ("the group's first-listed member", P(1), "ALPHA"),
+                               ("the far member of a two-tile group", P(7), "CHARLIE")):
+            again = _s126a3_build(md, (gone,))
+            a, b = _s3_outside(T, _S3_GROUP[grp], gone), _s3_outside(again["tiles"], _S3_GROUP[grp], gone)
+            kept = json.loads(a)
+            res[f"neutral: {why} removed, every row, name and floor mark outside its owner group is the same"] = (
+                a == b and sum(len(sh["l"]) for sh in kept.values()) >= 3 and sum(len(sh["b"]) for sh in kept.values()) >= 2
+                and not any(gone in sh["t"] or any(r[0] == gone for r in sh["l"]) for sh in again["tiles"].values())
+                and passes(lambda: md["verify_shards"](again["tiles"], *again["args"])))
+            if gone == P(4):   # the whole group is the removed parcel: the second build is the first minus that parcel
+                res["neutral: a one-parcel owner removed, the second build is the first without it"] = (
+                    json.dumps(again["tiles"], sort_keys=True).encode() == a)
+            if gone == P(3):   # documented: inside the group the floor follows the group's shapes (docs/names-api.md)
+                merged = [r for r in _s3_rows(T) if r[0] == P(1) and not r[3]]
+                res["inside the group the floor moves with its shapes (as the label rows do)"] = (
+                    len(merged) == 1 and merged[0][:3] + (True,) in _s3_rows(again["tiles"]))
+        none = _s126a3_build(md, (P(8),))
+        res["neutral: a list entry for a parcel without a name changes no byte"] = (
+            json.dumps(none["tiles"], sort_keys=True) == json.dumps(T, sort_keys=True))
+        # ---- the strict form: each slip refused by its own rule
+        allt = {p: n for sh in T.values() for p, n in sh["t"].items()}
+
+        def slip(f, fn="verify_shards"):
+            t2 = copy.deepcopy(T)
+            f(t2)
+            if fn == "_shard_form":
+                return lambda: md["_shard_form"](t2, "053", allt.get)
+            if fn == "check_shards":
+                return lambda: md["check_shards"](t2, base["names"], "053")
+            return lambda: md["verify_shards"](t2, *args)
+        setb = lambda v: (lambda t: t[kA].__setitem__("b", v))
+        res["refused: a shard without b"] = refused(slip(lambda t: t[kA].pop("b"), "_shard_form"), "isn't {l, t, b}")
+        res["refused: b not a list"] = refused(slip(setb(None)), "floor list b")
+        res["refused: b with a float index"] = refused(slip(setb([0, 1.0, 4])), "floor list b")
+        res["refused: b with a bool index"] = refused(slip(setb([0, True, 4])), "floor list b")
+        res["refused: b past the end of l"] = refused(slip(setb([0, 1, 4, 5])), "floor list b")
+        res["refused: b with a negative index"] = refused(slip(setb([-1, 0, 1, 4])), "floor list b")
+        res["refused: b descending"] = refused(slip(setb([1, 0, 4])), "floor list b")
+        res["refused: b with a repeated index"] = refused(slip(setb([0, 1, 1, 4])), "floor list b")
+        res["refused: r over API_R_MAX"] = refused(slip(lambda t: t[kA]["l"][0].__setitem__(3, A + 0.01)), "over API_R_MAX")
+        res["refused: a labelled parcel with no floor"] = refused(slip(setb([0, 1])), "exactly one floor")
+        res["refused: two floors for one parcel in one tile"] = refused(slip(setb([0, 1, 2, 4])), "exactly one floor")
+        res["refused: two floors for one parcel across tiles"] = refused(slip(setb([0, 1, 3, 4])), "exactly one floor")
+        res["refused: two floors, by check_shards (assemble)"] = refused(slip(setb([0, 1, 2, 4]), "check_shards"), "exactly one floor")
+        # ---- S140: label rows per section against its named count; r clamped by the writer
+        Q, qb = P(50), [-90.861, 44.332, -90.86, 44.333]
+        qrows = [(Q, map_data.owner("TEST QUEBEC", ""))]
+        qnames = map_data.plan(qrows, "JACKSON", _s([]), True)[0]
+        qargs = (qrows, "JACKSON", _s([]), "053", {Q: qb}, [(Q, None)])
+        cap = map_data.SECTION_PT_PER_NAME + map_data.SECTION_PT_SLACK   # one named parcel in the section
+        many = lambda n, lon0: [(Q, round(lon0 + i * 1e-5, 6), 44.3325, 20.0, i == 0) for i in range(n)]
+        at = md["name_shards"](qnames, {Q: qb}, many(cap, -90.8609), "053")
+        over = md["name_shards"](qnames, {Q: qb}, many(cap + 1, -90.8609), "053")
+        far = md["name_shards"](qnames, {Q: qb}, many(cap + 1, -90.5), "053")   # another section in every grid
+        res["section: label rows at the bound pass"] = passes(lambda: md["verify_shards"](at, *qargs)) \
+            and sum(len(sh["l"]) for sh in at.values()) == cap
+        res["refused: a section with more label rows than its named parcels allow"] = refused(
+            lambda: md["verify_shards"](over, *qargs), "more label points than its named parcels allow")
+        res["section: rows of a parcel not named in that section don't count (the answer leaves them out)"] = (
+            len(far) == 2 and passes(lambda: md["verify_shards"](far, *qargs)))
+        cl = md["name_shards"](qnames, {Q: qb}, [(Q, -90.8605, 44.3325, 25000.0, True), (Q, -90.8604, 44.3325, -3.0, False)], "053")
+        res["writer: r clamped to 0..API_R_MAX"] = [r[3] for sh in cl.values() for r in sh["l"]] == [float(A), 0.0]
+        res["refused: a floor mark that isn't a bool"] = refused(
+            lambda: md["name_shards"](qnames, {Q: qb}, [(Q, -90.8605, 44.3325, 20.0, 1)], "053"), "floor mark isn't a bool")
+        # ---- the contract's own shard cases, through the writer's strict form
+        k0 = "2028-2968"
+        bad_ok = [refused(lambda s_=g["shard"]: md["_shard_form"]({k0: s_}, "053", s_["t"].get),
+                          "floor list b" if g["why"].startswith("b:") else "isn't {l, t, b}") for g in contract["bad_shards"]]
+        res["contract: every bad shard is refused by the b rule (or the key rule)"] = len(bad_ok) >= 17 and all(bad_ok)
+        good = [g for g in contract["good_shards"] if "b" in g["shard"]]
+        res["contract: good shards with b pass and mean the listed floors"] = len(good) >= 3 and all(
+            passes(lambda s_=g["shard"]: md["_shard_form"]({k0: s_}, "053", s_["t"].get)) and g["shard"]["b"] == g["floors"]
+            for g in good)
+        res["contract: a shard without b (the Lambda still reads it) is not the writer's form"] = all(
+            refused(lambda s_=g["shard"]: md["_shard_form"]({k0: s_}, "053", s_["t"].get), "isn't {l, t, b}")
+            for g in contract["good_shards"] if "b" not in g["shard"]) and len(good) < len(contract["good_shards"])
+    finally:
+        md["run"] = saved
+    return res
+
+
+_S3_BT = ('not isinstance(sh["b"], list) or any(type(i) is not int or not 0 <= i < len(sh["l"]) for i in sh["b"])')
+_S3_ASC = 'or any(a >= b_ for a, b_ in zip(sh["b"], sh["b"][1:]))'
+S126A3_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must go red through its own assertion)
+    ("b worked out after the names filter, per tile (each parcel's deepest kept row)",
+     (('sh["b"] = [i for i, rf in enumerate(sh["l"]) if rf[1]]',
+       'sh["b"] = [i for i, rf in enumerate(sh["l"]) if not any(q[0][0] == rf[0][0] for q in sh["l"][:i])]'),),
+     "a group over two tiles has one floor, on its deepest point"),
+    ("b worked out after the list from the tile's kept rows (its deepest row)",
+     (('sh["b"] = [i for i, rf in enumerate(sh["l"]) if rf[1]]', 'sh["b"] = [0] if sh["l"] else []'),),
+     "neutral: a one-parcel owner removed, every row, name and floor mark outside its owner group is the same"),
+    ("ownership() hands the shards another floor than the one it marks in the own file",
+     (("rad, i == top))", "rad, i == 0))"),), "floor rows are the own file's b points (one decision, in ownership())"),
+    ("name_shards takes any truthy floor mark", (("if type(floor) is not bool:", "if False:"),),
+     "refused: a floor mark that isn't a bool"),
+    ("r not clamped", (("round(min(max(0.0, r), float(API_R_MAX)), 2)", "round(max(0.0, r), 2)"),),
+     "writer: r clamped to 0..API_R_MAX"),
+    ("a shard without b accepted",
+     (('set(sh) != {"l", "t", "b"}', 'not {"l", "t"} <= set(sh) <= {"l", "t", "b"}'),
+      (_S3_BT, '"b" in sh and (' + _S3_BT + ")"),
+      (_S3_ASC, 'or any(a >= b_ for a, b_ in zip(sh.get("b", []), sh.get("b", [])[1:]))')),
+     "refused: a shard without b"),
+    ("b's order not checked", ((_S3_ASC, "or False"),), "refused: b descending"),
+    ("b may repeat an index", (("any(a >= b_ for a, b_", "any(a > b_ for a, b_"),), "refused: b with a repeated index"),
+    ("b's upper bound not checked", (('not 0 <= i < len(sh["l"])', "not 0 <= i"),), "refused: b past the end of l"),
+    ("b's lower bound not checked", (('not 0 <= i < len(sh["l"])', 'not i < len(sh["l"])'),), "refused: b with a negative index"),
+    ("a bool index accepted", (("type(i) is not int or", "not isinstance(i, int) or"),), "refused: b with a bool index"),
+    ("a float index accepted", (("type(i) is not int or", "not isinstance(i, (int, float)) or"),), "refused: b with a float index"),
+    ("r's upper bound not checked", (("if r > API_R_MAX:", "if False:"),), "refused: r over API_R_MAX"),
+    ("a labelled parcel without a floor accepted", (("if any(n != 1 for n in floors.values()):", "if any(n > 1 for n in floors.values()):"),),
+     "refused: a labelled parcel with no floor"),
+    ("two floors for one parcel accepted", (("if any(n != 1 for n in floors.values()):", "if any(n < 1 for n in floors.values()):"),),
+     "refused: two floors for one parcel across tiles"),
+    ("verify_shards doesn't count floors", (("    shard_floors(tiles)\n    section_rows_ok(tiles)\n", "    section_rows_ok(tiles)\n"),),
+     "refused: two floors for one parcel in one tile"),
+    ("check_shards doesn't count floors", (("    _shard_form(tiles, fips, names.get)\n    shard_floors(tiles)\n", "    _shard_form(tiles, fips, names.get)\n"),),
+     "refused: two floors, by check_shards (assemble)"),
+    ("verify_shards doesn't bound section rows", (("    section_rows_ok(tiles)\n    want =", "    want ="),),
+     "refused: a section with more label rows than its named parcels allow"),
+    ("the section bound is one row tighter", (("> SECTION_PT_PER_NAME * len(named[sec]) + SECTION_PT_SLACK", ">= SECTION_PT_PER_NAME * len(named[sec]) + SECTION_PT_SLACK"),),
+     "section: label rows at the bound pass"),
+    ("the section bound counts rows the answer leaves out", (("sum(p in named[sec] for p in ps) >", "len(ps) >"),),
+     "section: rows of a parcel not named in that section don't count (the answer leaves them out)"),
+)
+_S3_FUNCS = ("ownership", "build_own", "name_shards", "shard_floors", "section_rows_ok", "_shard_form", "verify_shards", "check_shards")
+
+
+def _s126a3_pt(rows, named):
+    """The Lambda's points() over (label row, floor) pairs: a [pid, lon, lat, r, b] row for every label row whose parcel
+    is in the answer's names; lon / lat to 6 decimals and r to whole metres (halves away from zero), ordered by the
+    numbers as sent (r desc, pid, lon, lat)."""
+    half = lambda v, n: math.copysign(math.floor(abs(v) * 10 ** n + 0.5) / 10 ** n, v) + 0.0
+    out = [[r[0], half(r[1], 6), half(r[2], 6), int(half(r[3], 0)), int(f)] for r, f in rows if r[0] in named]
+    return sorted(out, key=lambda r: (-r[3], r[0], r[1], r[2]))
+
+
+def check_s126a_shards():
+    import inspect
+    raw = (ROOT / "data" / "api-contract-names-v1-points.json").read_bytes()
+    check(_hl.sha256(raw).hexdigest() == NAMES_POINTS_CONTRACT_SHA256,
+          "S126A: data/api-contract-names-v1-points.json must be byte-identical to the lookup Lambda's points fixture "
+          "(sha256 pinned in tools/check.py and wi-hours-removals internal/names/points_test.go: change both together)")
+    c = json.loads(raw)
+    check(c.get("v") == 1 and "FAKE DATA ONLY" in c.get("about", "") and c.get("extends") == "names-contract-v1.json",
+          "S126A: the points contract fixture is v1 fake data, additive to the v1 contract")
+    # The contract's label and section answers, pt included, worked out again from its shards with our tile math: the
+    # writer's b (indexes into l) means what the Lambda reads. A shard without b: every point's b is 0.
+    live, sh = set(c["objects"]["control.json"]["counties"]), {}
+    for k, v in c["objects"].items():
+        m = re.fullmatch(r"names/[^/]+/(\d{3})/(\d+-\d+)\.json", k)
+        if m and m.group(1) in live:
+            sh.setdefault(m.group(1), {})[m.group(2)] = v
+    pairs = lambda s_: [(row, i in set(s_.get("b", []))) for i, row in enumerate(s_["l"])]
+    n_pt = 0
+    for cs in c["cases"]:
+        kind, *rest = cs["get"].split("?")[0].split("/")
+        if cs["status"] != 200 or kind == "p":
+            check("pt" not in cs["body"], f"S126A: contract case '{cs['why']}': a tap, a refusal or an error carries no pt")
+            continue
+        if kind == "l":
+            z, x, y = map(int, rest)
+            named = _na4_label(sh, z, x, y)
+            rows = [rf for t in sh.values() for rf in pairs(t.get(f"{x >> (z - 13)}-{y >> (z - 13)}", {"l": []}))
+                    if map_data.in_tile(rf[0][1], rf[0][2], x, y, z)]
+            want_n = cs["body"]["n"]
+        else:
+            x0, y0, n = map(int, rest)
+            tiles = [t[f"{xx}-{yy}"] for t in sh.values() for xx in range(x0, x0 + n) for yy in range(y0, y0 + n)
+                     if f"{xx}-{yy}" in t]
+            named = {p: v for s_ in tiles for p, v in s_["t"].items()}
+            rows = [rf for s_ in tiles for rf in pairs(s_)]
+            want_n = cs["body"]["names"]
+        n_pt += 1
+        check(named == want_n and _s126a3_pt(rows, named) == cs["body"]["pt"],
+              f"S126A: contract case '{cs['why']}': names and pt worked out again from the shards (b from the shard's floor list)")
+    check(n_pt >= 10, f"S126A: the points contract has label and section cases with pt to work out again: {n_pt}")
+    res = _s126a3_cases(vars(map_data), c)
+    bad = sorted(k for k, v in res.items() if v is not True)
+    check(not bad and len(res) >= S126A3_FLOOR,
+          f"S126A step 3: shards carry b (writer, strict form, one floor per labelled parcel, section and r bounds, a "
+          f"removal changes nothing outside its owner group): {len(bad)} failing of {len(res)} (floor {S126A3_FLOOR}): {bad}")
+    # Each rule removed once must turn its case red through the case's own assertion (not a crash).
+    src = "\n\n".join(inspect.getsource(getattr(map_data, f)) for f in _S3_FUNCS)
+    out = []
+    for what, swaps, case in S126A3_MUTANTS:
+        if any(src.count(old) != 1 for old, _ in swaps):
+            out.append(f"{what}: didn't apply (code drift)")
+            continue
+        mut, ns = src, dict(vars(map_data))
+        for old, new in swaps:
+            mut = mut.replace(old, new)
+        try:
+            exec(compile(mut, "map_data_s126a3_mutant", "exec"), ns)
+            got = _s126a3_cases(ns, c)
+        except Exception as e:
+            out.append(f"{what}: crashed ({type(e).__name__})")
+            continue
+        if case not in got or got[case] is not False:
+            out.append(f"{what}: survived ('{case}' still passes)")
+    check(not out and len(S126A3_MUTANTS) >= 20, f"S126A step 3 mutants: {len(out)} not killed of {len(S126A3_MUTANTS)}: {out}")
+    # S143: no removal-list entry count in the build log (the two print sites say the fixed words only).
+    md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    said = re.findall(r'print\(f?"(removal list:[^"]*)"', md_src)
+    check(said.count("removal list: read") == 2 and all(s_ == "removal list: read" or s_.startswith("removal list: not available")
+                                                         for s_ in said)
+          # no list count in any f-string but the names dry run's totals line (d[...], docs/map-data.md)
+          and not re.search(r"\{(?:st|lst)\[['\"](?:entries|pending|pending_sets|matched)['\"]\]", md_src),
+          f"S143: map_data.py prints 'removal list: read' (no entry, pending or matched count) at both sites: {said}")
+    doc = (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
+    check("S126A" in doc and "api-contract-names-v1-points.json" in doc and "shard_floors" in doc and "SECTION_PT_PER_NAME" in doc
+          and "API_R_MAX" in doc and "S3CH3" in doc,
+          "S126A: docs/names-api.md describes the shard floor list b, its checks and bounds, and FinOps' S3CH3 result")
+
+
+timed(check_s126a_shards)
 
 
 # Card S3CH: the names stage uploads nothing when the live run's objects are proven identical to this run's folder
@@ -12385,8 +12753,8 @@ def _s3ch_tied(shards):
     names = {pid: ["TEST ONE"]}
     boxes = {pid: [-90.87, 44.335, -90.869, 44.336]}
     # four label points of one parcel; the last ties only after the radius is rounded to 2 places
-    labels = [(pid, -90.8695, 44.3355, 40.0), (pid, -90.8694, 44.3355, 40.0), (pid, -90.8695, 44.3356, 40.0),
-              (pid, -90.8694, 44.3356, 40.004)]
+    labels = [(pid, -90.8695, 44.3355, 40.0, False), (pid, -90.8694, 44.3355, 40.0, False),
+              (pid, -90.8695, 44.3356, 40.0, False), (pid, -90.8694, 44.3356, 40.004, True)]   # one floor point (S126A)
     perms = list(itertools.permutations(labels))
     outs = [shards(names, boxes, list(pm), "053") for pm in perms]
     hashes = {_hl.sha256(json.dumps(o, sort_keys=True).encode()).hexdigest() for o in outs}
@@ -12424,7 +12792,7 @@ def check_s3ch():
     # one parcel that tie on the rounded radius, in every order, give one shard hash. The mutant puts the old key back.
     tied = _s3ch_tied(map_data.name_shards)
     import inspect
-    old_key, new_key = "(-row[3], row[0])", "(-row[3], row[0], row[1], row[2])"
+    old_key, new_key = "(-rf[0][3], rf[0][0])", "(-rf[0][3], rf[0][0], rf[0][1], rf[0][2], not rf[1])"
     ns_src, ns = inspect.getsource(map_data.name_shards), dict(vars(map_data))
     check(ns_src.count(new_key) == 1, "S3CH: the name_shards sort-key mutant didn't apply (code drift: update new_key)")
     exec(ns_src.replace(new_key, old_key), ns)
