@@ -4837,8 +4837,8 @@ check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
       and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);" in mp_src
       and mp_src.count("ownLabels(") == 4,   # the function, the empty set below OWNZ, the build, the cleared set after a failed build (OL1b)
-      "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels from "
-      "NAMES, refreshed (cleared first) by every loadNames")
+      "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels, "
+      "refreshed (cleared first) by every loadNames")
 if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b2 = mp_src.index("function dnrCard(")
@@ -4864,21 +4864,25 @@ let SET=null,Z=14;map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,
   getBounds:()=>({getWest:()=>-91,getSouth:()=>44.2,getEast:()=>-90.3,getNorth:()=>44.4}),querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?PTS:[]};OWN='pmtiles://own-053.pmtiles';
 const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
 (async()=>{
-  refreshLabels();t('no names, no labels',SET&&SET.features.length===0);
+  // S126A step 2: refreshLabels never reads a tile point with p, so the names-file path (dead since NA7bc, switched on
+  // here) draws no owner label; ownLabels itself is exercised on the same points (OL: what it would draw from them).
+  const OL=()=>ownLabels(PTS,nameOf,null,14,null).features,otxt=()=>OL().map(f=>f.properties.t).sort();
+  refreshLabels();t('no names, no labels',SET&&SET.features.length===0&&OL().length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
-  t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(txt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
-  t('only text props + placement order',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m,a,w'&&[0,1].includes(f.properties.a)&&[0,1,2].includes(f.properties.r)&&f.properties.k===f.properties.r*1e4+9599&&f.properties.m>0));
-  t('removed / redacted never labelled',!SET.features.some(f=>/0012|0013/.test(JSON.stringify(f))));
+  t('S126A2 names loaded, the own file has points with p: no owner label from them',NAMES.size===1&&nameOf(A)!==null&&SET.features.length===0);
+  t('labels from names, one per point (tile / zoom copies a few cm off dropped, MB-L1)',JSON.stringify(otxt())===JSON.stringify(['<b>DOE</b>','SMITH JOHN & SMITH JANE','SMITH JOHN & SMITH JANE']));
+  t('only text props + placement order',OL().every(f=>Object.keys(f.properties).join()==='t,r,k,m,a,w'&&[0,1].includes(f.properties.a)&&[0,1,2].includes(f.properties.r)&&f.properties.k===f.properties.r*1e4+9599&&f.properties.m>0));
+  t('removed / redacted never labelled',!OL().some(f=>/0012|0013/.test(JSON.stringify(f))));
   // Expired: offline (stored manifest) more than 30 days after the last fresh confirmation -> no labels.
   const stale=await man(false);STORE.get(NF).fetched=Date.now()-31*864e5;await loadNames('db',stale,stale.counties[0]);
-  t('expired, no labels',!NAMES.size&&SET.features.length===0);
+  t('expired, no labels',!NAMES.size&&SET.features.length===0&&OL().length===0);
   // Back on, then the kill switch (manifest names null) clears the label source.
-  const on=await man(true);await loadNames('db',on,on.counties[0]);t('back on',SET.features.length===3);
+  const on=await man(true);await loadNames('db',on,on.counties[0]);t('back on',OL().length===3);
   const off=await man(true,null);await loadNames('db',off,off.counties[0]);
-  t('kill switch clears labels',!NAMES.size&&SET.features.length===0&&!STORE.has(NF));
+  t('kill switch clears labels',!NAMES.size&&SET.features.length===0&&OL().length===0&&!STORE.has(NF));
   // A bad checksum: no names, no labels.
   const m2=await man(true);SITE[NF]=SITE[NF].replace('SMITH','SMYTH');await loadNames('db',m2,m2.counties[0]);
-  t('checksum, no labels',SET.features.length===0);
+  t('checksum, no labels',SET.features.length===0&&OL().length===0);
   console.log(JSON.stringify(r));
 })().catch(e=>console.log(JSON.stringify(['threw '+e])));""")
     with tempfile.TemporaryDirectory() as tmp:
@@ -4893,18 +4897,24 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
     # of points that stay in view), an idle with nothing changed does no work, a pan, an own tile of the zoom in use or
     # loadNames rebuilds (cached tiles come back without an event), built from OWNZ - .5, below that or without names
     # the source is emptied once.
-    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(),MAN=null,DB=null;const meets=()=>false;\n"
+    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(),MAN=null,DB=null;\n" + re.search(r"const meets=[^\n]*", mp_src).group(0) + "\n"
             + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
-            + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")].replace("const NAMES_FILES=false;", "const NAMES_FILES=true;") + "\n" + r"""
+            + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 let view={w:-87.995,s:43.04,e:-87.935,n:43.09},Z=13,SET=null,SETS=0,Q=0;
+// S126A step 2: the 95k owner points are names API points (NAPI.pt), their names answers in memory (NAPI.t); the own
+// tiles still hold the same points with p (a file from before the cut), which the page no longer reads.
 const PTS=[],names={};let seed=1;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
 for(let i=0;i<95000;i++){const p='079'+String(1e8+i);if(i%7)names[p]=['OWNER '+i];
   PTS.push({properties:{p,d:Math.round(20+600*rnd())},geometry:{type:'Point',coordinates:[-88.05+0.17*rnd(),42.99+0.14*rnd()]}})}
 map={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d;SETS++}}:undefined,getZoom:()=>Z,
   getBounds:()=>({getWest:()=>view.w,getSouth:()=>view.s,getEast:()=>view.e,getNorth:()=>view.n}),
   querySourceFeatures:(s,o)=>{Q++;return s==='own'&&o.sourceLayer==='ownpt'?PTS:[]}};
-NAMES.set('079',names);LBLG++;refreshLabels();
+NAPI.on=true;NAPI.fips=new Set(['079']);
+const NAMES_IN=()=>{const at=Date.now();for(const p in names)NAPI.t.set(p,{n:names[p],at})};NAMES_IN();
+LBLG++;refreshLabels();t('S126A2 names in memory, points only in the own tiles: no owner label',SET&&SET.features.length===0);
+NAPI.l.set('13/0/0',Date.now());NAPI.pt.set('13/0/0',{at:Date.now(),bb:[-88.05,42.99,-87.88,43.13],f:PTS.map(f=>ptFeat([f.properties.p,f.geometry.coordinates[0],f.geometry.coordinates[1],f.properties.d,0]))});
+LBLN++;refreshLabels();
 const inBox=(f,m)=>{const[x,y]=f.geometry.coordinates,dx=(view.e-view.w)*m,dy=(view.n-view.s)*m;
   return x>=view.w-dx&&x<=view.e+dx&&y>=view.s-dy&&y<=view.n+dy};
 const named=PTS.filter(f=>inBox(f,0)&&names[f.properties.p]).length;
@@ -4946,7 +4956,8 @@ s3=SETS;refreshLabels();refreshLabels();t('nothing changed: no retry, no setData
 LBLN++;refreshLabels();t('the key changed: tried again, still cleared (no second setData)',QB===2&&SETS===s3&&WARN.length===2&&SET.features.length===0);
 BAD=false;LBLG++;refreshLabels();t('it works again: labels back',QB===3&&SET.features.length>0&&SETS===s3+1&&!LBLR.err);
 map.querySourceFeatures=qsf;console.warn=cw;
-NAMES.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
+NAPI.t.clear();LBLG++;refreshLabels();t('no names, no labels',SET.features.length===0);
+NAMES_IN();NAPI.pt.clear();LBLN++;refreshLabels();t('S126A2 no points, no labels',SET.features.length===0);
 console.log(JSON.stringify(r));""")
     _rlc = "catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}"
     check(mp_src.count(_rlc) == 1, "map page: refreshLabels clears the labels when a build throws (OL1b review)")
@@ -4981,7 +4992,7 @@ const want='Jackson County|Jackson County Forest|State of Wisconsin|United State
 refreshLabels();t('names-file path, no names loaded: public labels from the tiles alone ('+txt()+')',txt()===want);
 t('no lookup for public labels',F===0);
 NAMES.set('053',{'053000000011':['DOE JANE'],'053000000010':['SECRET']});LBLN++;refreshLabels();
-t('with names: owner labels too, a point with p is never worded as public ('+txt()+')',txt()==='DOE JANE|'+want.replace('State of Wisconsin','SECRET|State of Wisconsin'));
+t('S126A2 with names: a tile point with p is never an owner label and never worded as public ('+txt()+')',nameOf('053000000011')!==null&&txt()===want);
 NAMES.clear();NAPI.on=true;NAPI.fips=new Set(['053']);LBLN++;refreshLabels();
 t('names API path, no answers yet: public labels, no lookup ('+txt()+')',txt()===want&&F===0);
 NAPI.off=true;LBLN++;refreshLabels();t('names API off: no labels',txt()==='');
@@ -14105,7 +14116,102 @@ def _na5_tapc():
     return json.loads((ROOT / "data" / "api-contract-names-v1-tap-header.json").read_text(encoding="utf-8"))
 
 
-def _na5_js(src, contract):
+def _na5_ptc():
+    return json.loads((ROOT / "data" / "api-contract-names-v1-points.json").read_text(encoding="utf-8"))
+
+
+# S126A step 2. The views whose label requests are compared, tile for tile, between the page and the released iOS 1.1.4
+# page (the pinned code below): the harness's own view at four zooms, and one wide enough to hit the LBL_TILES limit.
+LBL_VIEWS_JS = ("const LBLVIEWS=[['z13',13,{}],['z14',14,{}],['z15',15.3,{}],['z16',16.7,{}],"
+                "['wide',14,{w:-90.99,s:44.23,e:-90.75,n:44.4}]];\n")
+
+# The released iOS 1.1.4 app bundles the land map page of commit 6334d34. tools/fixtures/ios-1.1.4-map-labels.js is that
+# page's label and names code (ios114_pick of its src/map.html), byte for byte; its sha256 is pinned here, and wherever
+# the commit is in the clone (not in pr-check's shallow one) the file is derived again and compared.
+IOS114_COMMIT = "6334d34"
+IOS114_LABELS_SHA256 = "f565e551d15fa362eecfb96ed5b36157a22cdbb3b57fccbbbcf92dfd49c6f40d"
+
+
+def ios114_pick(src):
+    return "\n".join([re.search(p_, src).group(0) for p_ in (r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*")]
+                     + [src[src.index("let TRB=null;"):src.index("return hit}") + len("return hit}")],
+                        src[src.index("const NAMES=new Map()"):src.index("// Placeholder STATEIDs")]]) + "\n"
+
+
+def _ios114_js(pin):
+    """The released 1.1.4 label code against today's names API answers (they carry pt) and an own file with and without
+    owner points. Prints {"fail": [...], "urls": {view: [label paths]}}."""
+    return (NODE_CLOCK + "globalThis.window=globalThis;globalThis.location={origin:'https://wishootinghours.com',search:''};\n"
+            "let OWN='own',OWNF=new Set(['053','081']),DB=null,map=null;const DATA='https://wishootinghours.com/map/data/',TRIBAL=[];\n"
+            "let MAN={fresh:true,names_api:{v:1,run:'9000000001-1'},files:{},counties:[{fips:'053',name:'Jackson',bbox:[-91.2,44.04,-90.27,44.62],names:null,api:1},"
+            "{fips:'081',name:'Monroe',bbox:[-90.99,43.71,-90.27,44.2],names:null,api:1},{fips:'125',name:'Vilas',bbox:[-90.9,44.2,-90.8,44.4],names:null}]};\n"
+            + pin + "const PTC=" + json.dumps(_na5_ptc()) + ";\n" + LBL_VIEWS_JS + r"""
+const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
+const ROOT='https://wishootinghours.com/api/names/v1/';let ASKED=[],MODE='';const OVR={},TABLE={};for(const c of PTC.cases)TABLE[c.get]=c;
+globalThis.fetch=async u=>{if(!u.startsWith(ROOT))throw new Error('wrong host '+u);const path=u.slice(ROOT.length);ASKED.push(path);
+  const a=MODE==='off'?{status:200,body:PTC.off_body}:OVR[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{},pt:[]}}:{status:400,body:{err:'bad-request'}});
+  return {status:a.status,json:async()=>JSON.parse(JSON.stringify(a.body))}};
+const settle=()=>new Promise(k=>setTimeout(k,220));
+const ONE='05399990000001',TWO='05399990000002',FIVE='08199990000005',GONE='05399990000099',NINE='05399990000009';
+const pub=(c,f,x,y)=>({properties:{c,f,d:400},geometry:{type:'Point',coordinates:[x,y]}});
+const own=(p,x,y)=>({properties:{p,d:200},geometry:{type:'Point',coordinates:[x,y]}});
+// An own file after the cut (public points only) and before it (owner points with p too).
+const POST=[pub('state','053',-90.86,44.337),pub('county','053',-90.84,44.33),pub('cfl','053',-90.825,44.336)];
+const PRE=[...POST,own(ONE,-90.87,44.335),own(TWO,-90.865,44.33),own(FIVE,-90.81,44.33),own(GONE,-90.868,44.332),own(NINE,-90.872,44.328)];
+// Label answers as the names API sends them now: n and pt.
+OVR['l/14/4056/5936']={status:200,body:{n:{[ONE]:['TEST OWNER ONE'],[TWO]:['TEST OWNER TWO','TEST SECOND OWNER']},pt:[[ONE,-90.87,44.335,200,0],[TWO,-90.865,44.33,200,1]]}};
+OVR['l/14/4059/5936']={status:200,body:{n:{[FIVE]:['TEST OWNER FIVE']},pt:[[FIVE,-90.81,44.33,200,1]]}};
+let SET=null,Z=14,FILE=POST;const VIEW={w:-90.875,s:44.325,e:-90.805,n:44.34},V0={...VIEW};
+const MAP={getSource:k=>k==='ownlbl'?{setData:d=>{SET=d}}:undefined,getZoom:()=>Z,
+  getBounds:()=>({getWest:()=>VIEW.w,getSouth:()=>VIEW.s,getEast:()=>VIEW.e,getNorth:()=>VIEW.n}),
+  querySourceFeatures:(s,o)=>s==='own'&&o.sourceLayer==='ownpt'?FILE:[]};
+const F=()=>SET?SET.features:[],txt=()=>F().map(f=>f.properties.t).sort().join('|');
+const at=(x,y)=>F().filter(f=>f.geometry.coordinates[0]===x&&f.geometry.coordinates[1]===y).map(f=>f.properties.t).join();
+const PUB='Jackson County|Jackson County Forest|State of Wisconsin';
+(async()=>{
+  await napiSetup(MAN,null);map=MAP;namesInView();await settle();LBLN++;refreshLabels();
+  t('1.1.4 reads the names of answers that carry pt',!!NAPI.t.get(ONE)&&NAPI.t.get(ONE).n.join()==='TEST OWNER ONE'&&NAPI.t.has(TWO)&&NAPI.t.has(FIVE)&&nameOf(ONE)!==null);
+  t('1.1.4, own file without owner points: no owner label ('+txt()+')',F().length===3&&F().every(f=>f.properties.r===1));
+  t('1.1.4, own file without owner points: public labels intact',txt()===PUB);
+  const rec=secRecord(TABLE['s/2028/2968/2'].body,'s/2028/2968/2',1);
+  t('1.1.4 keeps the named fields of a section answer only (no pt)',!!rec&&Object.keys(rec).sort().join()==='built,names,refreshed,run,sec,tok'&&rec.names[ONE][0]==='TEST OWNER ONE');
+  // A saved county still holding a pre-cut own file: a label is the name of its own parcel, or nothing.
+  FILE=PRE;LBLG++;refreshLabels();
+  t('1.1.4, own file with owner points: each owner label is the name of its own parcel ('+txt()+')',at(-90.87,44.335)==='TEST OWNER ONE'&&at(-90.865,44.33)==='TEST OWNER TWO +1'&&at(-90.81,44.33)==='TEST OWNER FIVE');
+  t('1.1.4, own file with owner points: no label for a parcel without a name',at(-90.868,44.332)===''&&at(-90.872,44.328)===''&&F().filter(f=>f.properties.r===0).length===3&&F().length===6);
+  MODE='off';NAPI.l.clear();namesInView();await settle();MODE='';
+  t('1.1.4, names off: no label',NAPI.off&&F().length===0);
+  // The label tiles each view asks for (the page under test must ask for exactly these).
+  await napiSetup(MAN,null);FILE=POST;const U={};
+  for(const [nm,z,v] of LBLVIEWS){Object.assign(VIEW,V0,v);Z=z;NAPI.l.clear();NAPI.busyAt=0;ASKED=[];namesInView();await settle();U[nm]=ASKED.filter(p=>p[0]==='l')}
+  console.log(JSON.stringify({fail:r,urls:U}));
+})().catch(e=>console.log(JSON.stringify({fail:[...r,'threw '+e+' '+(e.stack||'').split('\n')[1]],urls:null})));""")
+
+
+# The guard's own mutants: the released code changed so that it would break the promise; each must fail by a named test.
+IOS114_MUTANTS = [
+    ("an owner name drawn at a point that carries no parcel ID", "const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;",
+     "const n=(look&&look('05399990000001'))||(pub&&pub(q.c,q.f,x,y));if(!n)continue;"),
+    ("a name joined to a point of another parcel", "const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;",
+     "const n=q.p?look&&look('05399990000001'):pub&&pub(q.c,q.f,x,y);if(!n)continue;"),
+    ("a label for a parcel without a name", "const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;",
+     "const n=q.p?look&&(look(p)||['NO NAME']):pub&&pub(q.c,q.f,x,y);if(!n)continue;"),
+]
+
+
+def ios114_verdict(code, out):
+    """(verdict, urls) of one guard run: passed / failed (named tests, no throw) / crashed."""
+    try:
+        got = json.loads(out) if code == 0 else None
+    except ValueError:
+        got = None
+    fail = got.get("fail") if isinstance(got, dict) else None
+    if not isinstance(fail, list) or not all(isinstance(x, str) for x in fail) or any(x.startswith("threw ") for x in fail):
+        return "crashed", None
+    return ("failed" if fail else "passed"), got.get("urls")
+
+
+def _na5_js(src, contract, oldurls=None):
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     a = src.index("const REMOVAL_EMAIL=")
     b = src.index("function dnrCard(")
@@ -14119,6 +14225,7 @@ def _na5_js(src, contract):
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
             + "\nconst CONTRACT=" + json.dumps(contract) + ";\nconst TAPC=" + json.dumps(_na5_tapc()) + ";\n"
+            + "const PTC=" + json.dumps(_na5_ptc()) + ";\nconst OLDURLS=" + json.dumps(oldurls) + ";\n" + LBL_VIEWS_JS
             + src[a:src.index("\n", b)] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
@@ -14273,24 +14380,75 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   napiResume(11*6e4);t('11 min hidden dropped',NAPI.t.size===0);
   // Labels: z14 tiles in view over counties with names, names only from the answers (never county 125), text only.
   // A label answer naming a parcel of a county without names, or a malformed value, is never shown.
-  OVR['l/14/4056/5936']={status:200,body:{n:{...TABLE['l/14/4056/5936'].body.n,[LIVE125]:['TEST COUNTY NOT LIVE'],'05399990000009':[1]}}};
+  // S126A step 2: owner points come only from the answers' pt rows [pid, lon, lat, r, b] (the points contract's shape).
+  // The own file's points with p (PTS: today's public files still carry them) are never read: THREE has a file point and a
+  // name in memory, and no label. A pt row is kept only for a parcel the same answer names (never GONE, a county
+  // without names, a malformed name, or THREE, named in memory but not by this answer).
+  const PT1=[[ONE,-90.87,44.335,200,0],[TWO,-90.865,44.33,200,1],[LIVE125,-90.866,44.333,200,0],['05399990000009',-90.869,44.332,200,0],[GONE,-90.868,44.334,200,0],[THREE,-90.862,44.3385,200,0]];
+  const L1={status:200,body:{n:{...TABLE['l/14/4056/5936'].body.n,[LIVE125]:['TEST COUNTY NOT LIVE'],'05399990000009':[1]},pt:PT1}};
+  OVR['l/14/4056/5936']=L1;OVR['l/14/4059/5936']={status:200,body:{n:TABLE['l/14/4059/5936'].body.n,pt:[[FIVE,-90.81,44.33,200,1]]}};
   map=MAP;OWN='own';ASKED=[];Z=14;namesInView();await settle();t('a 429 pauses labels for a minute',ASKED.length===0);NAPI.busyAt=0;
+  NAPI.t.set(THREE,{n:['TEST OWNER THREE'],at:Date.now()});
   ASKED=[];namesInView();await settle();
   t('label urls',ASKED.length>0&&ASKED.length<=16&&ASKED.every(u=>/^https:\/\/wishootinghours\.com\/api\/names\/v1\/l\/14\/\d+\/\d+$/.test(u)));
   t('labels',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO +1']));
   t('labels text only (+ placement order)',SET.features.every(f=>Object.keys(f.properties).join()==='t,r,k,m,a,w'&&[0,1,2].includes(f.properties.r)));
+  const at=(x,y)=>(SET?SET.features:[]).filter(f=>f.geometry.coordinates[0]===x&&f.geometry.coordinates[1]===y).map(f=>f.properties.t).join();
+  t('S126A2 each label is the name of its own parcel at its own point',at(-90.87,44.335)==='TEST OWNER ONE'&&at(-90.865,44.33)==='TEST OWNER TWO +1'&&at(-90.81,44.33)==='TEST OWNER FIVE');
+  t('S126A2 a file point with p is never read, even with its name in memory',napiName(THREE)!==null&&at(-90.86,44.336)==='');
+  t('S126A2 a point for a parcel its answer does not name is dropped, even with its name in memory',at(-90.862,44.3385)===''
+    &&JSON.stringify(NAPI.pt.get('14/4056/5936').f.map(f=>f.properties.p))===JSON.stringify([ONE,TWO]));
+  {const e=NAPI.t.get(FIVE);NAPI.t.delete(FIVE);LBLN++;refreshLabels();
+    t('S126A2 a point whose name is gone draws nothing',JSON.stringify(lbl())===JSON.stringify(['TEST OWNER ONE','TEST OWNER TWO +1']));NAPI.t.set(FIVE,e);LBLN++;refreshLabels()}
   ASKED=[];namesInView();await settle();t('label answers reused',ASKED.length===0);
   ASKED=[];Z=13.2;namesInView();t('label answers reused at 13.2',ASKED.length===0);Z=14;
+  // S126A step 2, the row check (okPt), through real label answers for one tile (K1).
+  {const K1='14/4056/5936',BX=tileBox(14,4056,5936),mx=(BX[0]+BX[2])/2,my=(BX[1]+BX[3])/2,N1={[ONE]:['TEST OWNER ONE']};
+    const feed=async(n,pt)=>{OVR['l/'+K1]={status:200,body:{n,pt}};NAPI.l.clear();NAPI.pt.clear();NAPI.busyAt=0;namesInView();await settle();
+      const e=NAPI.pt.get(K1);return e?e.f.map(f=>[f.properties.p,...f.geometry.coordinates,f.properties.d,f.properties.b]):null};
+    let g=await feed(N1,[[ONE,mx,my,200,0],[ONE,BX[0]-5e-7,my,200,0],[ONE,BX[2]+5e-7,BX[3]+5e-7,200,1],[ONE,BX[0]-2e-6,my,200,0],[ONE,BX[2]+2e-6,my,200,0],[ONE,mx,BX[1]-2e-6,200,0],[ONE,mx,BX[3]+2e-6,200,0]]);
+    t('S126A2 a row outside its tile is dropped, with 0.000001 degrees of slack',!!g&&g.length===3);
+    g=await feed(N1,[[ONE,mx,my,200,0],[ONE,mx+1e-4,my,-1,0],[ONE,mx+2e-4,my,'200',0],[ONE,mx+3e-4,my,null,0],[ONE,mx+4e-4,my,200,2],[ONE,mx+5e-4,my,200,true],[ONE,mx+6e-4,my,200],
+      [ONE,mx+7e-4,my,200,0,0],[ONE,String(mx),my,200,0],{p:ONE},null,[ONE,mx+8e-4,my,99999,1],[ONE,mx+9e-4,my,40.6,0]]);
+    t('S126A2 malformed rows dropped; r rounded and clamped to 10,000',JSON.stringify(g)===JSON.stringify([[ONE,mx,my,200,0],[ONE,mx+8e-4,my,1e4,1],[ONE,mx+9e-4,my,41,0]]));
+    t('S126A2 a non-finite number is no point',okPt([ONE,mx,my,Infinity,0],BX,new Set([ONE]))===null&&okPt([ONE,Infinity,my,5,0],BX,new Set([ONE]))===null&&okPt([ONE,mx,NaN,5,0],BX,new Set([ONE]))===null&&okPt([ONE,mx,my,5,0],BX,new Set([ONE]))!==null);
+    g=await feed(N1,[[ONE,mx,my,200,0],[ONE,mx,my,200,0],[ONE,mx,my,150,1]]);t('S126A2 one row per (pid, lon, lat)',!!g&&g.length===1);
+    {const rows=[];for(let i=0;i<PT_PER_NAME+PT_SLACK+25;i++)rows.push([ONE,BX[0]+(i+1)*1e-5,my,200,0]);g=await feed(N1,rows);
+      t('S126A2 rows read from one answer: at most 4 x its names + 64',!!g&&g.length===PT_PER_NAME+PT_SLACK&&PT_PER_NAME===4&&PT_SLACK===64)}
+    for(const junk of ['junk',null,undefined,{0:[ONE,mx,my,200,0],length:1}]){g=await feed(N1,junk);LBLN++;refreshLabels();
+      t('S126A2 pt that is not an array is ignored (names kept, no owner label there): '+JSON.stringify(junk),!!g&&g.length===0&&NAPI.t.has(ONE)&&!lbl().includes('TEST OWNER ONE'))}
+    // The 1 h limit and the 10-minute rule cover the points too.
+    g=await feed(N1,[[ONE,mx,my,200,0]]);LBLN++;refreshLabels();t('S126A2 a label from the point of an answer',lbl().includes('TEST OWNER ONE')&&at(Math.round(mx*1e5)/1e5,Math.round(my*1e5)/1e5)==='TEST OWNER ONE');
+t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1],BX[2],BX[3]]).some(f=>f.properties.p===ONE)&&napiPts([BX[2]+.5,BX[1],BX[2]+.6,BX[3]]).length===0&&NAPI.pt.size>1);
+    NAPI.pt.get(K1).at=Date.now()-NAPI_TTL-1;t('S126A2 points older than 1 h are not used',!napiPts().some(f=>f.properties.p===ONE));
+    napiAge();t('S126A2 points older than 1 h are swept',!NAPI.pt.has(K1));
+    g=await feed(N1,[[ONE,mx,my,200,0]]);NAPI.pt.set('14/1/1',{at:Date.now(),bb:tileBox(14,1,1),f:[]});napiResume(5*6e4);t('S126A2 5 min hidden: points kept',NAPI.pt.has(K1)&&NAPI.pt.has('14/1/1'));
+    napiResume(11*6e4);t('S126A2 11 min hidden: points dropped, also of tiles out of view',NAPI.pt.size===0);await settle();t('S126A2 points back once asked again',NAPI.pt.has(K1));
+    // A tile asked again loses its old points at once: when every tile is then refused, no owner label is left.
+    for(const k of [...NAPI.l.keys()])NAPI.l.set(k,Date.now()-NAPI_TTL);LBL429=true;namesInView();await settle();LBL429=false;
+    t('S126A2 refused label tiles: no points (the names still in memory)',NAPI.pt.size===0&&NAPI.t.has(ONE));t('S126A2 refused label tiles: no owner label left on the map',lbl().length===0);NAPI.busyAt=0;lblPaused(false,1);
+    // An answer that arrives after its tile was asked again stores no points.
+    {await napiSetup(man(),'db');const at0=Date.now()-5;OVR['l/'+K1]={status:200,body:{n:N1,pt:[[ONE,mx,my,200,0]]}};NAPI.l.set(K1,at0);NAPI.lq=[{k:K1,at:at0,z:14,x:4056,y:5936}];
+      HELD=[];HOLD=true;lblPump();await tick();NAPI.l.set(K1,at0+1);rel('l');await tick();HOLD=false;
+      t('S126A2 an answer for a tile asked again since stores no points',!NAPI.pt.has(K1)&&NAPI.t.has(ONE))}
+    // Names off: the point store is emptied.
+    await napiSetup(man(),'db');g=await feed(N1,[[ONE,mx,my,200,0]]);t('S126A2 points held',NAPI.pt.size>0&&napiPts().length>0);
+    NAPI.off=true;t('S126A2 names off: no point is given out',napiPts().length===0);NAPI.off=false;
+    MODE='off';await napiTap('05300000000210',T2.la,T2.lo);MODE='';
+    t('S126A2 an off answer empties the point store',NAPI.off&&NAPI.pt.size===0&&lbl().length===0);
+    NAPI.off=false;NAPI.t.set(ONE,{n:['TEST OWNER ONE'],at:Date.now()});LBLN++;refreshLabels();
+    t('S126A2 after an off answer no point is left to label',lbl().length===0);
+    OVR['l/'+K1]=L1;await napiSetup(man(),'db');namesInView();await settle()}
   // Off answer (names off, control missing, the 8-day cutoff): everything dropped, labels cleared, no more lookups.
   await secSave(2,T0.la,T0.lo);await napiTap(GONE,T0.la,T0.lo);t('section saved',SECST.size===1&&NAPI.t.size>0);
   NAPI.l.clear();MODE='off';namesInView();await settle();
-  t('off clears',NAPI.off&&NAPI.t.size===0&&SECS.length===0&&SECST.size===0&&lbl().length===0);
+  t('off clears',NAPI.off&&NAPI.t.size===0&&NAPI.pt.size===0&&SECS.length===0&&SECST.size===0&&lbl().length===0);
   MODE='';ASKED=[];await napiTap(TWO,T0.la,T0.lo);namesInView();t('off: no more lookups',ASKED.length===0&&ownerOf(TWO)==='Private');
   for(const c of CONTRACT.off_controls){await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);MODE='off';await napiTap('05300000000200',T2.la,T2.lo);MODE='';
     t('off: '+c.why,NAPI.off&&SECST.size===0&&ownerOf(THREE)==='Private')}
-  // Sections: the contract bundle, stored as {sec, run, built, refreshed, names, tok} only.
+  // Sections: the contract bundle, stored as {sec, run, built, refreshed, names, tok, pt} only (pt [] for an answer without one).
   await napiSetup(man(),'db');ASKED=[];t('save 2x2',await secSave(2,T0.la,T0.lo)==='ok'&&ASKED.join()===ROOT+'s/2028/2968/2');
-  const rec=SECST.get('s/2028/2968/2');t('record fields',Object.keys(rec).sort().join()==='built,names,refreshed,run,sec,tok'&&rec.names[THREE][0]==='TEST OWNER THREE');
+  const rec=SECST.get('s/2028/2968/2');t('record fields',Object.keys(rec).sort().join()==='built,names,pt,refreshed,run,sec,tok'&&rec.names[THREE][0]==='TEST OWNER THREE'&&Array.isArray(rec.pt)&&rec.pt.length===0);
   ASKED=[];await napiTap(THREE,T0.la,T0.lo);await napiTap(GONE,T0.la,T0.lo);
   t('section answers taps',ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE'&&ownerOf(GONE)==='Private');
   t('save again',await secSave(2,T0.la,T0.lo)==='have');
@@ -14514,6 +14672,50 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
   t('public owner: no lookup',ASKED.length===0);await napiTap('05300000000500',T0.la,T0.lo,false,'mfl-open');t('other class: looked up',ASKED.length===1);
   // QA NA6 B2: a saved area's row names a nearby town (nearest() takes degrees west).
   t('saved area town',secTown(T0.la,T0.lo)==='Black River Falls');
+  // S126A step 2: a saved area keeps the label points its section answer gave it.
+  {LS.clear();SECST.clear();await napiSetup(man(),'db');map=MAP;OWN='own';Z=14;const SK='s/2028/2968/2',pc=PTC.cases.find(c=>c.get===SK).body;
+    OVR[SK]={status:200,body:pc};t('S126A2 save with points',await secSave(2,T0.la,T0.lo)==='ok');const rec=SECST.get(SK);
+    t('S126A2 record fields',Object.keys(rec).sort().join()==='built,names,pt,refreshed,run,sec,tok');
+    t('S126A2 the record keeps the rows of the points contract section as sent',JSON.stringify(rec.pt)===JSON.stringify(pc.pt)&&pc.pt.length>=6);
+    // Rows for a parcel the record doesn't name (not in names, a county without names, a malformed name) or outside the area: not kept.
+    const big={...pc,names:{...pc.names,[LIVE125]:['TEST COUNTY NOT LIVE'],'05399990000009':[1]},pt:[[ONE,-90.87,44.335,200,0],[TWO,-90.865,44.33,200,1],[FIVE,-90.81,44.33,200,1],
+      [GONE,-90.868,44.334,200,0],[LIVE125,-90.866,44.333,200,0],['05399990000009',-90.869,44.332,200,0],[THREE,-95,44.3,200,0]]};
+    t('S126A2 a saved area keeps points only for parcels in its names, inside the area',JSON.stringify(secRecord(big,SK,1).pt.map(v=>v[0]))===JSON.stringify([ONE,TWO,FIVE]));
+    {const rows=[],nn=Object.keys(pc.names).length;for(let i=0;i<PT_PER_NAME*nn+PT_SLACK+30;i++)rows.push([ONE,-90.87+i*1e-5,44.335,200,0]);
+      t('S126A2 section rows: at most 4 x its names + 64',nn===7&&secRecord({...pc,pt:rows},SK,1).pt.length===PT_PER_NAME*nn+PT_SLACK)}
+    // Offline (and with a saved county whose own file still carries owner points): the area labels its owners from its own points.
+    const big2={...big,names:pc.names};OVR[SK]={status:200,body:big2};SECST.clear();await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({fresh:false}),'db');
+    const IN=/\/l\/14\/40(5[6-9])\/593[67]$/;ASKED=[];namesInView();await settle();LBLN++;refreshLabels();
+    t('S126A2 offline: a saved area labels its owners from its own points, no label tile of the area asked ('+ASKED.length+' asked, '+NAPI.pt.size+' held, '+lbl()+')',!ASKED.some(u=>IN.test(u))&&NAPI.pt.size===ASKED.length
+      &&JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO +1']));
+    t('S126A2 only areas that meet the view feed a label build',napiPts([-90.9,44.3,-90.8,44.35]).length>=3&&napiPts([-89.5,44.3,-89.4,44.35]).length===0);
+    NAPI.bad=true;NAPI.t.set(ONE,{n:['TEST OWNER ONE'],at:Date.now()});LBLN++;refreshLabels();
+    t('S126A2 an area that is not usable gives no points',!secUsable(SECS[0])&&nameOf(ONE)!==null&&lbl().length===0);NAPI.bad=false;NAPI.t.clear();
+    // An area saved before this change (no pt): offline it answers taps and draws no owner label; online it is refreshed once.
+    const o=JSON.parse(JSON.stringify(SECST.get(SK)));delete o.pt;SECST.clear();SECST.set(SK,o);OVR[SK+'?tok='+o.tok]={status:200,body:big2};
+    await napiSetup(man({fresh:false}),'db');ASKED=[];await napiTap(THREE,T0.la,T0.lo);LBLN++;refreshLabels();
+    t('S126A2 old area offline: taps answered, no owner label',SECS.length===1&&SECS[0].pt===null&&ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE'&&lbl().length===0);
+    await napiSetup(man(),'db');t('S126A2 old area online: not current, so not used',SECS.length===1&&!secUsable(SECS[0]));
+    ASKED=[];await secRefreshAll();
+    t('S126A2 old area refreshed once',ASKED.filter(u=>u.includes('?tok=')).length===1&&Array.isArray(SECST.get(SK).pt)&&SECST.get(SK).pt.length===3&&secUsable(SECS[0]));
+    ASKED=[];await secRefreshAll();t('S126A2 a refreshed area is not refreshed again',ASKED.length===0);
+    // A stored record's rows are checked again when read.
+    const bad=JSON.parse(JSON.stringify(SECST.get(SK)));bad.pt=(bad.pt||[]).concat([['05300000000999',-90.86,44.336,200,0],[ONE,-95,44,200,0],'x']);SECST.set(SK,bad);
+    await napiSetup(man(),'db');t('S126A2 the points of a stored record are checked again when read',SECS.length===1&&SECS[0].pt.length===3);
+    MODE='off';await napiTap('05300000000211',T2.la,T2.lo);MODE='';t('S126A2 off: saved points deleted',NAPI.off&&SECST.size===0&&SECS.length===0);
+    // Setup, a county switched off and a county switched on all empty the label-tile points.
+    MAN=man();await napiSetup(MAN,'db');const seed=()=>NAPI.pt.set('14/1/1',{at:Date.now(),bb:tileBox(14,1,1),f:[]});
+    seed();await napiSetup(MAN,'db');t('S126A2 setup empties the points',NAPI.pt.size===0);
+    seed();await namesApply(man({counties:man().counties.map(c=>c.fips==='053'?{...c,api:undefined}:c)}));t('S126A2 a county switched off empties the points',NAPI.pt.size===0);
+    MAN=man();await napiSetup(MAN,'db');map=null;seed();await namesApply(man({counties:man().counties.map(c=>c.fips==='125'?{...c,api:1}:c)}));map=MAP;
+    t('S126A2 a county switched on empties the points',NAPI.fips.has('125')&&NAPI.pt.size===0)}
+  // S126A step 2: the page asks for exactly the label tiles the released iOS 1.1.4 page asks for, view by view (the
+  // daily limit is per network; points ride on the same answers).
+  {SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;const V0={...VIEW},U={};
+    for(const [nm,z,v] of LBLVIEWS){Object.assign(VIEW,V0,v);Z=z;NAPI.l.clear();NAPI.busyAt=0;ASKED=[];namesInView();await settle();U[nm]=ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l')}
+    Object.assign(VIEW,V0);Z=14;
+    t('S126A2 label requests per view are those of the released iOS 1.1.4 page, tile for tile: '+JSON.stringify(Object.fromEntries(Object.entries(U).map(([k,v])=>[k,v.length]))),
+      !!OLDURLS&&JSON.stringify(U)===JSON.stringify(OLDURLS)&&U.wide.length===16&&U.z13.length>0&&U.z16.length>0)}
   // S88b: over the whole run, no names API URL holds a parcel ID any tap header carried, and every tap went to bare p.
   {const ids=[...TAPIDS].filter(x=>x.length>=4),pu=ALLURLS.filter(u=>/\/p(\/|$|\?)/.test(u.slice(ROOT.length-1)));
     t('no parcel ID in any URL ('+ids.length+' IDs, '+ALLURLS.length+' URLs)',ids.length>=20&&ALLURLS.length>=100&&ALLURLS.every(u=>!ids.some(x=>u.includes(x)))
@@ -14612,7 +14814,7 @@ NA5_MUTANTS = [
     ("areas expire in memory", "for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}", ""),
     ("bundle keeps only counties with names", "if(v&&napiAsk(p))names[p]=v}", "if(v)names[p]=v}"),
     ("areas need a names check within 30 min", "(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(", "(!NAPI.fresh||(true&&("),
-    ("re-check: API off / county off deletes areas", "NAPI.t.clear();NAPI.l.clear();await secSweep()}", "NAPI.t.clear();NAPI.l.clear()}"),
+    ("re-check: API off / county off deletes areas", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();await secSweep()}", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear()}"),
     ("re-check failure is offline, not confirmed", "if(st==='net'){NAPI.fresh=false;return}", "if(st==='net'){NAPI.checkedAt=Date.now();return}"),
     ("off: tombstone when the delete fails", "secDead(!await secClear(NAPI.db));", "await secClear(NAPI.db);"),
     ("tombstone honoured at open", "if(secDead()){if(await secClear(db))secDead(false);return}", ""),
@@ -14620,7 +14822,39 @@ NA5_MUTANTS = [
     ("Use my location never sent", "  if(mine)return;\n", ""),
     ("county removal deletes its areas", "if(ks.some(p=>fipsOf(p)===c.fips)||(!ks.length&&c.bbox&&meets(c.bbox,bb)))await secDrop(s)}}", "}}"),
     ("the API path is off by default", "NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);", "NAPI.on=true;"),
-    ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})", "NAPI.t.set(p,{n:n[p],at:t})"),
+    ("label names only for counties with names", "const v=okNames(n[p]);if(v&&napiAsk(p)){NAPI.t.set(p,{n:v,at:t});ok.add(p)}", "{NAPI.t.set(p,{n:n[p],at:t});ok.add(p)}"),
+    # S126A step 2: owner label points come only from names API answers.
+    ("S126A2: a tile point with p is never read", "const lblFeats=(fs,box)=>fs.filter(f=>!(f&&f.properties&&'p' in f.properties)).concat(napiPts(box));", "const lblFeats=(fs,box)=>fs.concat(napiPts(box));"),
+    ("S126A2: a point only for a parcel the same answer names", "if(typeof p!=='string'||!names.has(p))return null;", "if(typeof p!=='string')return null;"),
+    ("S126A2: a name joined to a point only by the equal parcel ID", "const ptFeat=v=>({properties:{p:v[0],d:v[3],b:v[4]},", "const ptFeat=v=>({properties:{p:[...NAPI.t.keys()][0]||v[0],d:v[3],b:v[4]},"),
+    ("S126A2: a point without a name draws nothing", "const n=q.p?look&&look(p):pub&&pub(q.c,q.f,x,y);if(!n)continue;", "const n=q.p?look&&(look(p)||['NO NAME']):pub&&pub(q.c,q.f,x,y);if(!n)continue;"),
+    ("S126A2: napiOff empties the point store", "NAPI.l.clear();NAPI.pt.clear();SECS.length=0;", "NAPI.l.clear();SECS.length=0;"),
+    ("S126A2: no point given out while names are off", "function napiPts(box){const out=[],now=Date.now();if(!NAPI.on||NAPI.off)return out;", "function napiPts(box){const out=[],now=Date.now();"),
+    ("S126A2: rows read per answer are capped", "const cap=Math.min(pt.length,PT_PER_NAME*names.size+PT_SLACK);", "const cap=pt.length;"),
+    ("S126A2: r is clamped", "Math.min(Math.round(r),PT_RMAX)", "Math.round(r)"),
+    ("S126A2: a point lies in the tile or area asked for", "\n    ||lon<box[0]-PT_EPS||lon>box[2]+PT_EPS||lat<box[1]-PT_EPS||lat>box[3]+PT_EPS)return null;", ")return null;"),
+    ("S126A2: the box test has 0.000001 degrees of slack", "PT_RMAX=1e4,PT_EPS=1e-6;", "PT_RMAX=1e4,PT_EPS=0;"),
+    ("S126A2: r is never negative", "||!Number.isFinite(r)||r<0||(b!==0&&b!==1))return null;", "||!Number.isFinite(r)||(b!==0&&b!==1))return null;"),
+    ("S126A2: b is 0 or 1", "||!Number.isFinite(r)||r<0||(b!==0&&b!==1))return null;", "||!Number.isFinite(r)||r<0)return null;"),
+    ("S126A2: a row has exactly five fields", "if(!Array.isArray(row)||row.length!==5)return null;", "if(!Array.isArray(row)||row.length<5)return null;"),
+    ("S126A2: one row per (pid, lon, lat)", "if(seen.has(k))continue;seen.add(k);out.push(v)}", "seen.add(k);out.push(v)}"),
+    ("S126A2: points older than 1 h are not used", "if(now-e.at<NAPI_TTL&&(!box||meets(e.bb,box)))for(const f of e.f)out.push(f);", "if(!box||meets(e.bb,box))for(const f of e.f)out.push(f);"),
+    ("S126A2: only tiles that meet the view feed a label build", "if(now-e.at<NAPI_TTL&&(!box||meets(e.bb,box)))for(const f of e.f)out.push(f);", "if(now-e.at<NAPI_TTL)for(const f of e.f)out.push(f);"),
+    ("S126A2: only areas that meet the view feed a label build", "if(s.pt&&secUsable(s)&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);", "if(s.pt&&secUsable(s))for(const f of s.pt)out.push(f);"),
+    ("S126A2: points older than 1 h are swept", "  for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);ch=true}\n", ""),
+    ("S126A2: points dropped after 10 min hidden", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();LBLN++;", "NAPI.t.clear();NAPI.l.clear();LBLN++;"),
+    ("S126A2: a tile asked again loses its old points", "NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();", "NAPI.l.set(k,now);"),
+    ("S126A2: labels are rebuilt when a tile's points are dropped", "NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();", "NAPI.l.set(k,now);NAPI.pt.delete(k);"),
+    ("S126A2: a late answer stores no points", "if(NAPI.l.get(k)===at){const bb=tileBox(lz,x,y);", "{const bb=tileBox(lz,x,y);"),
+    ("S126A2: a saved area keeps points only for parcels in its names", "tok:b.tok,pt:ptRows(b.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(names)))}}",
+     "tok:b.tok,pt:ptRows(b.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(names).concat((b.pt||[]).map(v=>v&&v[0]))))}}"),
+    ("S126A2: a stored record's points are checked again when read", "pt:Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(r.names))).map(ptFeat):null}", "pt:Array.isArray(r.pt)?r.pt.map(ptFeat):null}"),
+    ("S126A2: an area saved without points is refreshed", "const secCurrent=s=>!!s.pt&&(NAPI.run!==''", "const secCurrent=s=>(NAPI.run!==''"),
+    ("S126A2: an unusable area gives no points", "if(s.pt&&secUsable(s)&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);", "if(s.pt&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);"),
+    ("S126A2: setup empties the points", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();NAPI.ok.clear();", "NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();"),
+    ("S126A2: a county switched off empties the points", "if(lost){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();await secSweep()}", "if(lost){NAPI.t.clear();NAPI.l.clear();await secSweep()}"),
+    ("S126A2: a county switched on empties the points", "if(gained){NAPI.l.clear();NAPI.pt.clear();", "if(gained){NAPI.l.clear();"),
+    ("S126A2: label tiles per view stay capped", "LBL_TILES=16,", "LBL_TILES=24,"),
 ]
 
 
@@ -14727,7 +14961,51 @@ def check_na5():
           "clearTimeout(x);setTimeout(()=>{o.push('z');console.log(JSON.stringify([o,Date.now()-t0>=8000]))},8001);")
     ckr = node_many(node, [ck])[0]
     check(ckr[1] == '[["a","a2","b","c","z"],true]', f"dx-v: the Node harness's virtual clock: {ckr[1][:200]} {ckr[2][:200]}")
-    code, out, err = node_many(node, [_na5_js(mp_src, contract)])[0]
+    # S126A step 2, the iOS 1.1.4 guard: the released app's label code (pinned) against today's answers and an own file
+    # without owner points shows no owner label and never a name on another parcel's point; its mutants fail by name.
+    pin_raw = (ROOT / "tools" / "fixtures" / "ios-1.1.4-map-labels.js").read_bytes()
+    check(_hl.sha256(pin_raw).hexdigest() == IOS114_LABELS_SHA256,
+          "S126A2: tools/fixtures/ios-1.1.4-map-labels.js is the label code of the land map page in the released iOS 1.1.4 "
+          f"app (commit {IOS114_COMMIT}), byte for byte (sha256 pinned in tools/check.py; never edit it)")
+    old = subprocess.run(["git", "-C", str(ROOT), "show", f"{IOS114_COMMIT}:src/map.html"], capture_output=True)
+    if old.returncode == 0:
+        check(ios114_pick(old.stdout.decode("utf-8").replace("\r\n", "\n")).encode("utf-8") == pin_raw,
+              f"S126A2: the pinned iOS 1.1.4 label code is ios114_pick() of {IOS114_COMMIT}:src/map.html")
+        print(f"S126A2 iOS 1.1.4 pin: derived again from {IOS114_COMMIT} and compared")
+    else:
+        print(f"S126A2 iOS 1.1.4 pin: sha256 only ({IOS114_COMMIT} is not in this clone)")
+    pin = pin_raw.decode("utf-8")
+    g_drift = [why for why, a_, _ in IOS114_MUTANTS if pin.count(a_) != 1]
+    g_res = node_many(node, [_ios114_js(pin)] + [_ios114_js(pin.replace(a_, b_)) for _, a_, b_ in IOS114_MUTANTS])
+    g_verdict, oldurls = ios114_verdict(g_res[0][0], g_res[0][1])
+    check(g_verdict == "passed" and isinstance(oldurls, dict) and len(oldurls) >= 5 and all(oldurls.values()),
+          f"S126A2: the released iOS 1.1.4 label code, with an own file that has no owner points: no owner label, public "
+          f"labels intact, no wrong name: {g_res[0][1][:500]} {g_res[0][2][:300]}")
+    g_mut = [(why, ios114_verdict(rr[0], rr[1])[0]) for (why, _, _), rr in zip(IOS114_MUTANTS, g_res[1:])]
+    check([ios114_verdict(*c)[0] for c in ((0, '{"fail": [], "urls": {}}'), (0, '{"fail": ["a"], "urls": {}}'), (0, '{"fail": ["threw x"], "urls": null}'),
+                                           (1, '{"fail": ["a"], "urls": {}}'), (0, "[]"), (0, ""))]
+          == ["passed", "failed", "crashed", "crashed", "crashed", "crashed"],
+          "S126A2: a guard mutant counts as caught only when Node exits 0 with named failed tests and no 'threw' entry")
+    check(not g_drift and len(g_mut) >= 3 and all(v == "failed" for _, v in g_mut),
+          f"S126A2: every iOS 1.1.4 guard mutant must fail a named test (didn't apply: {g_drift}; verdicts: {g_mut})")
+    if g_verdict != "passed":
+        return
+    print("S126A2 label requests per view (the page must ask for exactly the iOS 1.1.4 page's tiles): "
+          + ", ".join(f"{k} {len(v)}" for k, v in oldurls.items()))
+    print(f"S126A2 iOS 1.1.4 guard mutants: {sum(v == 'failed' for _, v in g_mut)} caught of {len(g_mut)}")
+    # The page's row limits are at least the build's bound on a section answer (map_data.py), so a real answer is never cut.
+    pm = re.search(r"const PT_PER_NAME=(\d+),PT_SLACK=(\d+),PT_RMAX=1e4,PT_EPS=1e-6;", mp_src)
+    check(bool(pm) and int(pm.group(1)) >= map_data.SECTION_PT_PER_NAME and int(pm.group(2)) >= map_data.SECTION_PT_SLACK
+          and map_data.SECTION_PT_PER_NAME >= 4 and map_data.SECTION_PT_SLACK >= 64,
+          "S126A2 / S140: the page reads at most PT_PER_NAME x names + PT_SLACK rows of one answer, never fewer than the "
+          "build allows a section (SECTION_PT_PER_NAME, SECTION_PT_SLACK in tools/map_data.py); r clamps to 10,000 m and "
+          "the box test has 0.000001 degrees of slack")
+    check(mp_src.count("querySourceFeatures('own',{sourceLayer:'ownpt'})") == 1
+          and "LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box," in mp_src
+          and mp_src.count("ptFeat") == 3 and mp_src.count("NAPI.pt.set(") == 1,
+          "S126A2: the label layer reads the own tiles' points only through lblFeats (which drops every point with p); "
+          "owner points are made in one place (ptFeat, from checked rows) and stored by one line")
+    code, out, err = node_many(node, [_na5_js(mp_src, contract, oldurls)])[0]
     check(code == 0 and out == "[]", f"NA5: names API client tests failed: {out[:600]} {err[:300]}")
     # The QA flag: ?names=api turns the path on for the tab (sessionStorage), ?names=file off.
     flag = re.search(r"const NAPI_FLAG=.*?\}\)\(\);", mp_src, re.S).group(0)
@@ -14744,7 +15022,7 @@ def check_na5():
     # A mutant whose code drifted (not in the page exactly once) didn't apply: reported on its own line, never counted as killed.
     drift = [why for why, old, new in NA5_MUTANTS if mp_src.count(old) != 1]
     live = [(why, old, new) for why, old, new in NA5_MUTANTS if mp_src.count(old) == 1]
-    res = node_many(node, [_na5_js(mp_src.replace(old, new), contract) for _, old, new in live])
+    res = node_many(node, [_na5_js(mp_src.replace(old, new), contract, oldurls) for _, old, new in live])
     verdicts = [(why, na5_verdict(*rr)) for (why, _, _), rr in zip(live, res)]
     alive = [why for why, v in verdicts if v == "survived"]
     crashed = [why for why, v in verdicts if v == "crashed"]
