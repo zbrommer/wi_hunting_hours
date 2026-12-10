@@ -1152,7 +1152,7 @@ def check_faq8_land_map():
         ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
         ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
         ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
-        ("second disclosure sentence deleted", swap(removal_q, " Our map files are public too.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
+        ("second disclosure sentence deleted", swap(removal_q, " A removal also can’t reach a copy of the name that someone saved before it took effect.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
         ("privacy.html's disclosure grows a sentence", swap(removal_q, "ask your county as well.</p>", "ask your county as well. Your town may keep records too.</p>", "privacy"), "lacks sentence(s) of privacy.html's county-records paragraph"),
         ("privacy.html rewords a copied sentence", swap(removal_q, "We honor every request and", "We act on every request and", "privacy"), "aren't whole src/privacy.html sentences"),
         ("a removal promise in another answer", swap(lines_q, "The land map is a guide, not a survey.", "The land map is a guide, not a survey. You can hide yours."), "talks about removal or kept owner names in its own words"),
@@ -2494,20 +2494,21 @@ check("For landowners" in _pv and "10 business days" in _pv and "90 days" in _pv
 # S126G (owner, Dec 10 2026): no "weekly" batch in the words (a removal goes out with the next map build), and the
 # disclosure names the state parcel data and earlier copies of our own public map files, not only county records.
 _disc = ("Removing your name from our map doesn’t remove it from county records or from the state’s public parcel data. "
-         "Our map files are public too. Someone who compares them with those records, or who kept an earlier copy of our map, "
-         "could work out which parcels had a name removed, for a whole county at once. They would still have to get the name "
-         "from the county’s records, not from us. If you need your name out of public records, ask your county as well.")
+         "Someone who compares our map with those records, or with an earlier copy of our map, could work out which parcels "
+         "had a name removed, many at a time. A removal also can’t reach a copy of the name that someone saved before it took "
+         "effect. If you need your name out of public records, ask your county as well.")
 _wk = "Removals take effect the next time we rebuild the map. That is usually within a week and always within 10 business days."
-check(_disc in _pv and _wk in _pv and "weekly map update" not in _pv + mp_src and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
+check(_disc in _pv and _wk in _pv and "weekly map update" not in _pv + mp_src and "not from us" not in _pv + mp_src and mp_src.count("const REMOVAL_NOTE='" + _wk + " " + _disc + "';") == 1
       and '<summary><span>How removal works</span></summary><p class="sub">${REMOVAL_NOTE}</p></details>' in mp_src,
       "map page + privacy.html: removal fallback says the next map rebuild, always within 10 business days (never 'weekly map update'), and that "
-      "county records, the state's parcel data and earlier copies of our public map files can show a removal (mb19, S126G)")
+      "county records, the state's parcel data and earlier copies of our map can show a removal, which can't reach a copy saved earlier "
+      "(never 'not from us'; mb19, S126G)")
 # Owner, Dec 7 (UX-TP2, privacy round 2): under "Request name removal" the plain email fallback (with the parcel number) and
 # one short line stay visible; only the full REMOVAL_NOTE folds into a collapsed native <details> "How removal works".
 # Read from ownerHtml as written.
 _oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
 _ohs = _oh.group(0) if _oh else ""
-_rms = "Takes effect within 10 business days. County records keep the name, so someone comparing them, or an older copy of this map, could notice."
+_rms = "Takes effect within 10 business days. County records keep the name, and comparing this map with them or with an older copy of it can show the removal."
 _rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">Link not working\? Email \$\{esc\(REMOVAL_EMAIL\)\} with parcel \$\{esc\(pid\)\}\.</p>'
                  r'<p class="sub">\$\{REMOVAL_SHORT\}</p>`\+\n\s*`<details class="rmhow"><summary><span>How removal works</span></summary>'
                  r'<p class="sub">\$\{REMOVAL_NOTE\}</p></details>`', _ohs)
