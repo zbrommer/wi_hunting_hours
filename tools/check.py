@@ -4873,7 +4873,9 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
   // S126A step 2: refreshLabels never reads a tile point with p, so the names-file path (dead since NA7bc, switched on
   // here) draws no owner label and the label source stays empty in this harness. What is tested here is the names file
   // (loaded, expired, kill switch, checksum) through nameOf and ownLabels on the same points (OL: what it would draw from
-  // them). That refreshLabels clears the source when names go is tested where it is filled: MB-L4 below and check_na5.
+  // them). That refreshLabels empties the label source when names go is tested where the source is filled, in check_na5:
+  // 'off clears' (mutant "off clears the labels") and the S126A2 cases for a name that is gone, expired points and refused
+  // label tiles (mutants "the labels are rebuilt when answers expire", "labels are rebuilt when a tile's points are dropped").
   const OL=()=>ownLabels(PTS,nameOf,null,14,null).features,otxt=()=>OL().map(f=>f.properties.t).sort();
   refreshLabels();t('no names, no labels',OL().length===0);
   await loadNames('db',await man(true),(await man(true)).counties[0]);
@@ -14438,6 +14440,7 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
 t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1],BX[2],BX[3]]).some(f=>f.properties.p===ONE)&&napiPts([BX[2]+.5,BX[1],BX[2]+.6,BX[3]]).length===0&&NAPI.pt.size>1);
     NAPI.pt.get(K1).at=Date.now()-NAPI_TTL-1;t('S126A2 points older than 1 h are not used',!napiPts().some(f=>f.properties.p===ONE));
     napiAge();t('S126A2 points older than 1 h are swept',!NAPI.pt.has(K1));
+    t('S126A2 ... and the label drawn from them is taken off the map',!lbl().includes('TEST OWNER ONE'));
     g=await feed(N1,[[ONE,mx,my,200,0]]);NAPI.pt.set('14/1/1',{at:Date.now(),bb:tileBox(14,1,1),f:[]});napiResume(5*6e4);t('S126A2 5 min hidden: points kept',NAPI.pt.has(K1)&&NAPI.pt.has('14/1/1'));
     napiResume(11*6e4);t('S126A2 11 min hidden: points dropped, also of tiles out of view',NAPI.pt.size===0);await settle();t('S126A2 points back once asked again',NAPI.pt.has(K1));
     // A tile asked again loses its old points at once: when every tile is then refused, no owner label is left.
@@ -14715,7 +14718,8 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     // reads as offline while the lookup still answers): its labels come from the tiles' answers.
     ASKED=[];namesInView();await settle();
     t('S126A2 an area without points does not hold back its label tiles',secUsable(SECS[0])&&ASKED.some(u=>IN.test(u))&&JSON.stringify(lbl())===JSON.stringify(['TEST OWNER FIVE','TEST OWNER ONE','TEST OWNER TWO +1']));
-    await napiSetup(man(),'db');t('S126A2 old area online: not current, so not used',SECS.length===1&&!secUsable(SECS[0]));
+    await napiSetup(man(),'db');ASKED=[];await napiTap(THREE,T0.la,T0.lo);
+    t('S126A2 old area online, same run: still answers taps, waits for its points',SECS.length===1&&secUsable(SECS[0])&&!secCurrent(SECS[0])&&ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE');
     ASKED=[];await secRefreshAll();
     t('S126A2 old area refreshed once',ASKED.filter(u=>u.includes('?tok=')).length===1&&Array.isArray(SECST.get(SK).pt)&&SECST.get(SK).pt.length===3&&secUsable(SECS[0]));
     ASKED=[];await secRefreshAll();t('S126A2 a refreshed area is not refreshed again',ASKED.length===0);
@@ -14723,6 +14727,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     {const keep=SECST.get(SK),B429={status:429,body:{err:'unavailable'}};SECST.set(SK,o);await napiSetup(man(),'db');SEQ[SK+'?tok='+o.tok]=[B429,B429,B429];
       ASKED=[];await secRefreshAll();await secRefreshAll();await namesApply(man());await settle();
       t('S126A2 a refused points refresh is tried once an open',ASKED.filter(u=>u.includes('?tok=')).length===1&&SECS.length===1&&SECS[0].pt===null);
+      NAPI.t.clear();ASKED=[];await napiTap(THREE,T0.la,T0.lo);t('S126A2 ... and the area keeps answering taps',ASKED.length===0&&ownerOf(THREE)==='TEST OWNER THREE');
       NAPI.busyAt=0;lblPaused(false,1);await napiSetup(man(),'db');ASKED=[];await secRefreshAll();
       t('S126A2 the next open tries the points refresh again',ASKED.filter(u=>u.includes('?tok=')).length===1);
       SEQ[SK+'?tok='+o.tok]=[];NAPI.busyAt=0;lblPaused(false,1);SECST.set(SK,o);await napiSetup(man(),'db');OVR[SK+'?tok='+o.tok]={status:200,body:{...big2,pt:undefined}};WARN=[];
@@ -14730,6 +14735,19 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
       t('S126A2 a refresh answered without pt: logged, used for taps, not asked again this open',ASKED.filter(u=>u.includes('?tok=')).length===1&&SECST.get(SK).pt===null&&SECS[0].pt===null
         &&secUsable(SECS[0])&&WARN.includes('wi-names: section-points-missing'));
       ASKED=[];NAPI.busyAt=0;namesInView();await settle();t('S126A2 ... and its label tiles are asked',ASKED.some(u=>IN.test(u)));
+      // An area on an older run, without points, whose refresh brings the new run but still no pt: not asked again this open.
+      SEQ[SK+'?tok='+o.tok]=[];SECST.set(SK,{...o,run:'9000000000-1'});await napiSetup(man(),'db');NAPI.busyAt=0;ASKED=[];await secRefreshAll();await secRefreshAll();
+      t('S126A2 an old-run area refreshed without pt is not asked again this open',ASKED.filter(u=>u.includes('?tok=')).length===1&&SECST.get(SK).run==='9000000001-1'&&SECS[0].pt===null);
+      // An old-run area without points whose refresh is refused is asked again at the next re-check, as any old-run area is.
+      OVR[SK+'?tok='+o.tok]={status:200,body:big2};SEQ[SK+'?tok='+o.tok]=[B429];SECST.set(SK,{...o,run:'9000000000-1'});await napiSetup(man(),'db');NAPI.busyAt=0;ASKED=[];
+      await secRefreshAll();NAPI.busyAt=0;lblPaused(false,1);await secRefreshAll();
+      t('S126A2 an old-run area without points is refreshed again after a refused try',ASKED.filter(u=>u.includes('?tok=')).length===2&&SECS.length===1&&Array.isArray(SECS[0].pt)&&SECS[0].pt.length===3);
+      OVR[SK+'?tok='+o.tok]={status:200,body:{...big2,pt:undefined}};
+      // An area that names owners but holds no point for them does not hold back its label tiles; one that names nobody does.
+      SECST.set(SK,{...keep,pt:[]});await napiSetup(man({fresh:false}),'db');ASKED=[];namesInView();await settle();
+      t('S126A2 an area with names and no point does not hold back its label tiles',SECS.length===1&&SECS[0].hp===false&&ASKED.some(u=>IN.test(u)));
+      SECST.set(SK,{...keep,names:{},pt:[]});await napiSetup(man({fresh:false}),'db');ASKED=[];namesInView();await settle();
+      t('S126A2 an area that names nobody still holds back its label tiles',SECS.length===1&&SECS[0].hp===true&&!ASKED.some(u=>IN.test(u)));
       OVR[SK+'?tok='+o.tok]={status:200,body:big2};SECST.set(SK,keep);await napiSetup(man(),'db')}
     // A stored record's rows are checked again when read.
     const bad=JSON.parse(JSON.stringify(SECST.get(SK)));bad.pt=(bad.pt||[]).concat([['05300000000999',-90.86,44.336,200,0],[ONE,-95,44,200,0],'x']);SECST.set(SK,bad);
@@ -14839,7 +14857,7 @@ NA5_MUTANTS = [
     ("S88b: a failed tap fetch pauses labels", "if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}", "if(a&&(a.status===429||a.status>=500))napiBusy()}"),
     ("no cache, no cookies", "{cache:'no-store',credentials:'omit',", "{"),
     ("answers validated", "(a.body.n===null||okNames(a.body.n))", "true"),
-    ("saved area used online only when current", "&&(NAPI.ok.has(s.sec)||secCurrent(s))))", "))"),
+    ("saved area used online only when current", "&&(NAPI.ok.has(s.sec)||secRun(s))))", "))"),
     ("refused token deletes", "if(a&&(a.status===410||a.status===413)){await secDrop(s);return 'gone'}", ""),
     ("names-off manifest deletes areas", "NAPI.off||!NAPI.on||!NAPI.fips.size||(dead", "NAPI.off||(dead"),
     ("areas expire at open", "||now-s.refreshed>=SECTION_DAYS*864e5||Object.keys", "||Object.keys"),
@@ -14880,11 +14898,16 @@ NA5_MUTANTS = [
     ("S126A2: a late answer stores no points", "if(NAPI.l.get(k)===at){const bb=tileBox(lz,x,y);", "{const bb=tileBox(lz,x,y);"),
     ("S126A2: a saved area keeps points only for parcels in its names", "ptRows(b.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(names))):null}}",
      "ptRows(b.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(names).concat((b.pt||[]).map(v=>v&&v[0])))):null}}"),
-    ("S126A2: a stored record's points are checked again when read", "pt:Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(r.names))).map(ptFeat):null}", "pt:Array.isArray(r.pt)?r.pt.map(ptFeat):null}"),
+    ("S126A2: a stored record's points are checked again when read", "pt=Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(ks)).map(ptFeat):null;", "pt=Array.isArray(r.pt)?r.pt.map(ptFeat):null;"),
     ("S126A2: an area saved without points is refreshed", "const secCurrent=s=>!!s.pt&&secRun(s);", "const secCurrent=s=>secRun(s);"),
-    ("S126A2: the points refresh is tried once an open", "if(secRun(s)){if(NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}", ""),
+    ("S126A2: the points refresh is tried once an open", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}", ""),
+    ("S126A2: every try of an area without points is marked", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}", "if(!s.pt&&secRun(s)){if(NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}"),
+    ("S126A2: an old-run area is still refreshed after a marked try", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;", "if(!s.pt){if(NAPI.pr.has(s.sec))continue;"),
+    ("S126A2: the labels are rebuilt when answers expire", "  if(ch){LBLN++;refreshLabels();napiLabels()}else if", "  if(ch){napiLabels()}else if"),
+    ("S126A2: an area with names and no point does not hold back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt}};"),
+    ("S126A2: an area that names nobody holds back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt&&pt.length>0}};"),
     ("S126A2: each open tries the points refresh again", "NAPI.pw=false;NAPI.pr.clear();", "NAPI.pw=false;"),
-    ("S126A2: an area without points does not hold back its label tiles", "if(SECS.some(s=>s.pt&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;", "if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;"),
+    ("S126A2: an area without points does not hold back its label tiles", "if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;", "if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;"),
     ("S126A2: a section answer without pt stores no points list", "tok:b.tok,pt:Array.isArray(b.pt)?ptRows(", "tok:b.tok,pt:true?ptRows("),
     ("S126A2: an unusable area gives no points", "if(s.pt&&secUsable(s)&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);", "if(s.pt&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);"),
     ("S126A2: setup empties the points", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();NAPI.ok.clear();", "NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();"),
