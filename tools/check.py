@@ -15348,6 +15348,9 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
       globalThis.document={hidden:true};ASKED=[];napiAge();await settle();
       t('S126A2 hidden tab: expired points take their label off, no tile is asked',had&&!lbl().includes('TEST OWNER ONE')&&!NAPI.pt.has(K1)&&nl()===0);
       NAPI.busyAt=Date.now()-6e4-1;NAPI.lw=true;ASKED=[];napiAge();await settle();t('S126A2 hidden tab: paused labels do not resume',nl()===0);NAPI.lw=false;NAPI.busyAt=0;
+      // S126A5: the rebuilt labels lead to a map idle, which calls namesInView: still no tile while hidden.
+      ASKED=[];namesInView();await settle();t('S126A5 hidden tab: a map idle asks no label tile',nl()===0&&NAPI.lq.length===0&&!NAPI.l.has(K1));
+      ASKED=[];napiLabels();await settle();t('S126A5 hidden tab: napiLabels itself asks none',nl()===0&&NAPI.lq.length===0);
       globalThis.document={hidden:false};ASKED=[];napiResume(5*6e4);await settle();
       t('S126A2 back in front after a short hide: the tiles are asked',nl()>0&&NAPI.pt.has(K1));delete globalThis.document}
     g=await feed(N1,[[ONE,mx,my,200,0]]);NAPI.pt.set('14/1/1',{at:Date.now(),bb:tileBox(14,1,1),f:[]});napiResume(5*6e4);t('S126A2 5 min hidden: points kept',NAPI.pt.has(K1)&&NAPI.pt.has('14/1/1'));
@@ -15536,6 +15539,14 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
   await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=null;NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;namesInView();await tick();
   const lq0=NAPI.lq.length;t('labels: 2 in flight, the rest queued',nl()===2&&lq0>=2&&MAXINF.l===2);
   await drain();t('labels: all asked, never more than 2 at once',nl()===2+lq0&&MAXINF.l===2&&NAPI.lf===0&&NAPI.lq.length===0);
+  // S126A5: the tab is hidden with tiles still queued: the 2 in flight finish, the queue is dropped unasked; back in
+  // front (the real listener) the view's missing tiles are asked.
+  {await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;namesInView();await tick();const q0=NAPI.lq.length;
+    globalThis.document={hidden:true};await drain();
+    t('S126A5 hidden with a queue: the queued tiles are not asked ('+q0+')',q0>=2&&nl()===2&&NAPI.lq.length===0&&NAPI.lf===0&&NAPI.l.size===2);
+    const D2={hidden:true,h:null,addEventListener:(e,f)=>{if(e==='visibilitychange')D2.h=f}};let rc=0;napiWatch(D2,()=>{rc++});
+    HOLD=false;ASKED=[];globalThis.document={hidden:false};D2.hidden=false;D2.h();await settle();
+    t('S126A5 a page opened hidden: its first show asks the tiles the view lacks',nl()===q0&&rc===1);delete globalThis.document}
   // A tap goes out at once beside the 2 in flight; no queued label starts until it's answered.
   await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;HOLDP=true;namesInView();await tick();
   const tq=napiTap(TWO,T0.la,T0.lo);await tick();
@@ -15812,7 +15823,7 @@ NA5_MUTANTS = [
     ("S126A2: the points refresh is tried once an open", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}", ""),
     ("S126A2: every try of an area without points is marked", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}", "if(!s.pt&&secRun(s)){if(NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}"),
     ("S126A2: an old-run area is still refreshed after a marked try", "if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;", "if(!s.pt){if(NAPI.pr.has(s.sec))continue;"),
-    ("S126A2: the labels are rebuilt when answers expire", "  if(ch){LBLN++;refreshLabels();if(!hid)napiLabels()}else if", "  if(ch){if(!hid)napiLabels()}else if"),
+    ("S126A2: the labels are rebuilt when answers expire", "  if(ch){LBLN++;refreshLabels();napiLabels()}else if", "  if(ch){napiLabels()}else if"),
     ("S126A2: an area with names and no point does not hold back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt}};"),
     ("S126A2: an area that names nobody holds back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt&&pt.length>0}};"),
     ("S126A2: each open tries the points refresh again", "NAPI.pw=false;NAPI.pr.clear();", "NAPI.pw=false;"),
@@ -15824,8 +15835,9 @@ NA5_MUTANTS = [
     ("S126A2: a county switched on empties the points", "if(gained){NAPI.l.clear();NAPI.pt.clear();", "if(gained){NAPI.l.clear();"),
     ("S126A2: label tiles per view stay capped", "LBL_TILES=16,", "LBL_TILES=24,"),
     ("S126A2: a tile that named nobody expires without a re-ask", "{NAPI.pt.delete(k);if(e.f.length)ch=true}", "{NAPI.pt.delete(k);ch=true}"),
-    ("S126A2: a hidden tab asks no label tile when answers expire", "refreshLabels();if(!hid)napiLabels()}else if", "refreshLabels();napiLabels()}else if"),
-    ("S126A2: a hidden tab does not resume paused labels", "else if(!hid&&NAPI.lw&&", "else if(NAPI.lw&&"),
+    ("S126A5: a hidden tab asks no label tile (expiry, paused labels, a map idle)", "function napiLabels(){lblDrop();if(napiHid()||!map||", "function napiLabels(){lblDrop();if(!map||"),
+    ("S126A5: a queue left when the tab is hidden is not asked", "function lblPump(){if(napiHid()){lblDrop();return}", "function lblPump(){"),
+    ("S126A5: a page opened hidden asks on its first show", "let hidAt=doc.hidden?Date.now():0;", "let hidAt=0;"),
     ("S126A2: back in front the view's tiles are asked", "refreshLabels()}napiAge();napiLabels()}", "refreshLabels()}napiAge()}"),
     ("S126A2: a label answer without pt is logged", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;napiLog('label-points-missing')}", ""),
     ("S126A2: ... once an open", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){"),
