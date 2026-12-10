@@ -492,8 +492,10 @@ const BASEW=new Set(),BADSAID=new Set();
 // The line joins the status line's kept parts: it is (or extends) NEEDSAID, which a later Topo removal message keeps in
 // front of itself (withNeed), and while a Topo fallback note is the status (DEMSAID) that note's own bookkeeping follows
 // the new text, so it still leaves when Topo loads again and this line stays (DEMSB).
-function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
-    t=`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.`;
+// OFF1d (slow): a saved copy whose read was given up (it stalled) gets its own sentence, once per county the same way;
+// nothing is marked or offered for Update, since the copy may be fine.
+function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
+    t=slow?`Your saved ${c.name} County map is slow to open on this device, so the map is reading that county over your connection.`:`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.`;
   NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
 const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
@@ -515,12 +517,12 @@ const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.si
 const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
 async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac);
   const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
-  const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];
+  const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];let gave=null;
   const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
   // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
   // then comes from the statewide file below.
-  if(sb){const pm=PACKS.get(sb.base);try{const r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+  if(sb){const pm=PACKS.get(sb.base);try{await inTime(pm);const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
     if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
   // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
   if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
@@ -530,7 +532,7 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
-    try{r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal)}
+    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}
     catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
@@ -542,27 +544,28 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       const slow=e&&e.name==='TimeoutError';
       if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
-      if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{r=await inTime(s=>rm.getZxy(z,x,y,s),ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
-    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}continue}
+      if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}if(slow)badSay(c,true)}}
+    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(err.name==='TimeoutError')gave=err;continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
+  // OFF1d: a base or ownership tile a given-up file was part of is an error, never an empty or partial tile MapLibre
+  // would keep as loaded: it asks again later. (A land tile's given-up county is marked failed above: Try again.)
+  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;
   if(got.length<2)return {data:got[0]||new Uint8Array(0)};
   // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
   try{return {data:mergeMVT(got)}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
-// OFF1d: a county (or saved) read that stalls with no failure is given up after READ_MS and fails like any other read
-// (TimeoutError), so its open file is dropped (reopen) and Try again, the next tile or the range fallback asks afresh:
-// the library keeps a header read that never ends for the life of its object, and every later read would wait on it.
-// The given-up read's tile request is aborted (its own signal, which also follows MapLibre's), so it doesn't compete
-// with the reads that follow (the library reads a header or directory without a signal: that one ends on its own); a
-// late failure has nothing left to report (the empty catch). READ_MS is long (a weak signal reads a
-// tile slowly, and that is no stall). A saved copy that timed out is not reported as unreadable (wiTile: it may only
-// have been slow, e.g. a phone locked mid-read): the tile comes from the county's file and the copy is opened again.
+// OFF1d: a county file (streamed or saved) whose header read stalls with no failure is given up after READ_MS and fails
+// like any other read (TimeoutError), so its open object is dropped (reopen) and Try again, the next tile or the range
+// fallback asks afresh. Only the header read is limited: the library makes it without the caller's signal and keeps it
+// for the life of its object, so one that never ends holds up every later read of that file. It is one small read
+// (16 KB), so READ_MS passing means a stall; the tile read after it is never limited (a weak signal reads a tile
+// slowly, and a read that is still moving is never given up; MapLibre aborts it when the view moves on). The given-up
+// header read ends on its own; its late failure has nothing left to report (the empty catch). A saved copy that
+// timed out is never marked unreadable and nothing is deleted (wiTile): the tile comes from the county's file, the
+// copy is opened again, and the county is said once in the status line (badSay's slow sentence).
 let READ_MS=60e3;
-function inTime(run,sig){const ac=new AbortController(),ab=()=>ac.abort();let to;
-  if(sig&&sig.aborted)ac.abort();else if(sig&&sig.addEventListener)sig.addEventListener('abort',ab,{once:true});
-  const rp=run(ac.signal);rp.catch(()=>{});
-  return Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>{no(Object.assign(new Error('slow'),{name:'TimeoutError'}));ac.abort()},READ_MS)})])
-    .finally(()=>{clearTimeout(to);if(sig&&sig.removeEventListener)sig.removeEventListener('abort',ab)})}
+function inTime(pm){let to;const hp=pm.getHeader();hp.catch(()=>{});
+  return Promise.race([hp,new Promise((_,no)=>{to=setTimeout(()=>no(Object.assign(new Error('slow'),{name:'TimeoutError'})),READ_MS)})]).finally(()=>clearTimeout(to))}
 // Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
 // key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
 // their tags renumbered into the merged key / value tables; a layer only one tile has is copied byte for byte.
