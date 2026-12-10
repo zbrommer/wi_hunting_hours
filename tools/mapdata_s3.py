@@ -134,6 +134,7 @@ def scrub_manifest(m):
             if c.get(k):
                 drop.add(c[k])
                 c[k] = None
+        c.pop("ownv", None)   # S126A (C4): the own file's mode number goes with it
         c.pop("removals", None)
         c.pop("api", None)   # NA7bc: the client's per-county names gate goes with the names
         c.pop("api_run", None)
@@ -506,6 +507,7 @@ def strip_unstaged(m, counties, gone=None):
                 if gone is not None:
                     gone.append(c["own"])
                 c["own"] = None
+            c.pop("ownv", None)   # S126A (C4): never a mode number without its own file
             n += 1
     return n
 
