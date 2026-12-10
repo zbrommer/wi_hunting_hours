@@ -165,7 +165,7 @@ a{color:var(--blazeInk)}
 .col.low #checkgo{margin-right:auto}
 @media (forced-colors: active){.fab,.toprow select,.sheet,.mstat,.maphelp,.hours{border-color:ButtonText}}
 .panel{padding:0 0 6px}
-.panel:empty{display:none}.panel:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--ink)}
+.panel:empty{display:none}.panel:focus,#land:focus{outline:none}.panel p{margin:0 0 6px}.panel b{color:var(--ink)}
 .panel .warn{color:var(--mute);font-size:15px}.panel .soon{color:var(--mute);font-size:14px}
 .panel a.btn{display:flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px}
 /* UX-TP2 hours block (the home page's tag: blaze top edge): one row per hunt type, Opens / Closes as the big numbers
@@ -398,7 +398,7 @@ const savedMsg=(names,fresh)=>(fresh?'Showing':'Offline: showing')+' your '+(nam
   names.length===2?`saved ${names[0]} and ${names[1]} County maps.`:`${names.length} saved county maps.`);
 // OFF1: without range reads only saved counties show land. When the middle of the map is in a county with land data that
 // isn't on this device, the status line says so instead of "showing your saved … map" (which read as covering the view).
-const offMsg=(n,names,fresh)=>(fresh?`${n} County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in the menu.`
+const offMsg=(n,names,fresh)=>(fresh?`${n} County isn’t downloaded on this device, so its land isn’t shown. ${RANGEBACK&&onLine()?'Reload the map to see it, or download':'Download'} it from Save offline in the menu.`
   :`Offline: ${n} County isn’t saved on this device, so its land isn’t shown.`+(names.length===1?` Your saved ${names[0]} County map still works.`
     :names.length===2?` Your saved ${names[0]} and ${names[1]} County maps still work.`:names.length?` Your ${names.length} saved county maps still work.`:''));
 // Only from PZ in (closer out, several counties are in view and the saved one may be among them).
@@ -420,6 +420,20 @@ function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v
 async function probeRange(){const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
   try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(new Error('timeout')),8000))]);return true}
   catch(e){REMOTE.clear();return false}}
+// OFF1c: the pmtiles library keeps a failed header (or directory) read for the life of its PMTiles object, so every later
+// read of that file failed at once with no request (QA Dec 10: "Try again" could never recover a county whose first read
+// failed). After a read that failed for any reason but an abort (the map moved on: nothing is kept for those), the
+// file's streamed object goes and the next read opens a new one; a saved copy gets a new object over the same blob. Only
+// the object that failed (pm): a newer one that another tile already opened stays.
+function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm)REMOTE.delete(f);else if(PACKS.get(f)===pm&&pm.source)PACKS.set(f,new pmtiles.PMTiles(pm.source))}
+// OFF1c: the map opened with a fresh manifest but without range reads (RANGE false: the probe failed in a signal gap, or
+// the host has none), so only downloaded counties show. When the browser says the connection is back, the probe runs
+// again (one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
+// (a reload streams every county). RANGE itself is only set by start(): the Save paths, the status lines and Topo's
+// source were all built for the answer it got. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
+// On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
+async function reprobe(){if(RANGE||RANGEBACK||PROBING||!MAN)return;PROBING=true;const m=MAN;
+  try{if(await probeRange()&&m===MAN&&!RANGE){RANGEBACK=true;offNote()}}catch(e){console.warn('Land map: range reads not checked again:',e&&e.name)}finally{PROBING=false}}
 // keep (SV1, Save only): see getFile; with keep.stop the first file the device didn't keep ends it (throws keep.err), and
 // with no IndexedDB nothing is downloaded. keep.stale applies only to the base and overlays files (allow-list: never an
 // older ownership file or any other file).
@@ -448,6 +462,14 @@ async function openPacks(c,onp,stall,keep){const fs=filesOf(c),done={};if(keep&&
 // A read that fails is logged once per file (OVW), by error name only. ovBadTile: a land tile that was read but couldn't
 // be used (the merge threw, or MapLibre reported an error for it) is no answer for any county in it.
 const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;
+// OFF1c: BASEW: saved base files whose low-zoom read failure was logged; BADSAID: saved counties whose unreadable copy
+// was said in the status line (both cleared by start(); BADSAID also by a kept Save or a Remove of that county).
+const BASEW=new Set(),BADSAID=new Set();
+// Not during a Save (its progress line would replace it at the next step: the menu's "not up to date" and the console
+// line still say it, and a later file of that county says it then), and only for a county in the saved list (a Save's
+// own half-downloaded copy is not "your saved map").
+function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent;
+  say((m?m+' ':'')+`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.`)}
 const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
 const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
 function ovBadTile(g,z,x,y){if(!MAN)return;const bb=tileBox(z,x,y);for(const c of MAN.counties)if(hasData(c)&&c.bbox&&meets(c.bbox,bb))ovMark(g,c.fips,z+'/'+x+'/'+y,false)}
@@ -471,24 +493,28 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
   const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];
   const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
   const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
-  if(sb)try{const r=await PACKS.get(sb.base).getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e}
-  if(lo&&z<=lo.max)try{let to;
-    const r=await Promise.race([remote(k==='base'?lo.base:lo.overlays).getZxy(z,x,y,ac&&ac.signal),new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
+  // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
+  // then comes from the statewide file below.
+  if(sb){const pm=PACKS.get(sb.base);try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+    if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
+  // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
+  if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
+    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
     return {data:r&&r.data?new Uint8Array(r.data):new Uint8Array(0)}}
     catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;LOWBAD=Date.now()}
   for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
     const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
     const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
     try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}
-    catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
+    catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
       if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
       // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
       // first time per file (until a kept Save or a Remove) it is logged (error name only) and the county is marked not
       // up to date (NEEDUP: the menu offers Update, which downloads that file again), so the broken copy isn't hidden
-      // until the next time there is no signal.
+      // until the next time there is no signal. OFF1c: and said once per county in the status line (badSay).
       if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
-        NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
-      if(PACKS.has(f)&&RANGE)try{r=await remote(f).getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}
+        badSay(c);NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
+      if(PACKS.has(f)&&RANGE){const rm=remote(f);try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}}}
     if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
@@ -578,7 +604,7 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&saved
   if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk,nk!==lsErr);await dropUnkept(c,show,had,kp);if(was)NEEDUP.add(c.fips);
     say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
     try{retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return show}
-  NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);for(const f of filesOf(c))OVF.delete(f);
+  NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);for(const f of filesOf(c))OVF.delete(f);BADSAID.delete(c.fips);
   let dr='',cw=true;if(dp)try{cw=await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
   said=true;say(!dr?(only?`Topo for ${c.name} County saved on this device (${MB(tot)})${ctrSaid(cw)}.`:`${c.name} County map saved on this device (${MB(tot)})${ctrSaid(cw)}.`):
     only?`Topo for ${c.name} County didn’t save: ${dr}.`:`${c.name} County map saved on this device, but its Topo didn’t save: ${dr}.`);retile();drawSave();return true}
@@ -587,7 +613,9 @@ async function saveCounty(c,auto){const dp=auto?null:demNeed(c),only=!!dp&&saved
     console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
   finally{demLate()}}
 async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
-  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
+  // OFF1c: nothing of it is left to update (NEEDUP), to warn about (OLDF) or to report again (BADSAID).
+  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);
+  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
   await demDrop(c.fips);
   say(`${c.name} County map removed from this device.`);retile();drawSave()}
 // The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
@@ -1700,12 +1728,14 @@ function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
 const NODATA_NOT=['offline','unsaved','failed','badsave'];
 // LANDW: the last land block said "still loading" (landAt draws it once more on the next idle). NOHEAL: see landAt.
 let LANDW=false,NOHEAL=false;
+// OFF1c: see reprobe (range reads answered again after the map opened without them).
+let RANGEBACK=false,PROBING=false;
 const AGAIN='<button type="button" class="qbtn" data-reland>Try again</button>',REMAP='<button type="button" class="qbtn" data-remap>Reload the map</button>';
 const onLine=()=>typeof navigator==='undefined'||navigator.onLine!==false;
 // edge: the spot is in a county that is loaded, within EDGE_KM of county n's line (the ~100 m simplified border, QA MB4).
 function noDataHtml(n,st,edge){const co=`${esc(n)} County`,at=edge?`This spot is at the ${co} line. `:'';if(st==='wait')LANDW=true;
   const [b,s,btn]=st==='offline'?[`${at}${co}’s land data isn’t saved on this device.`,'The map opened without a connection, so it can’t tell what land this is or who owns it. With a signal again, reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']
-    :st==='unsaved'?[`${at}${co}’s land data isn’t downloaded on this device.`,'The map can’t tell what land this is or who owns it until it is. Move the map to this county, then download it from Save offline in the menu.','']
+    :st==='unsaved'?[`${at}${co}’s land data isn’t downloaded on this device.`,'The map can’t tell what land this is or who owns it until it is. '+(RANGEBACK&&onLine()?'Reload the map to see it, or move':'Move')+' the map to this county, then download it from Save offline in the menu.',RANGEBACK&&onLine()?REMAP:'']
     :st==='badsave'?[`${at}The ${co} map on this device couldn’t be read here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, remove this county in Save offline in the menu and save it again once you have a signal.',AGAIN]
     :st==='failed'?[`${at}${co}’s land data didn’t load here.`,'The map can’t tell what land this is or who owns it. Try again; if it keeps failing, check your signal or reload the map.',AGAIN]
     :['The land data for this spot is still loading.','The map can’t tell what land this is or who owns it yet. Try again in a moment.',AGAIN];
@@ -1721,8 +1751,14 @@ function edgeNoData(lat,lng,cn){for(const c of MAN.counties){if(c.name===cn||!ha
 // never for a failure somewhere else on the map.
 function relandRe(lat,lng){if(!MAN)return false;const cn=countyAt(lat,lng),c=MAN.counties.find(x=>x.name===cn&&hasData(x)),st=landState(c,lat,lng),ed=edgeNoData(lat,lng,cn),es=ed?ed[1]:'';
   if(st==='badsave'||es==='badsave')return true;
-  if(st==='wait'&&ovLoaded()&&!RANGE&&PACKS.has(c.overlays))return true;   // !RANGE: no streamed county's tiles are on the map
+  // !RANGE: no streamed county's tiles are on the map; OFF1c: with range reads, when every county in view is on the device.
+  if(st==='wait'&&ovLoaded()&&PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;
   return onLine()&&(st==='failed'||st==='wait'&&ovLoaded()||es==='failed')}
+// OFF1c: every county whose land tiles are in view (its data box meets the view's tiles at the map's tile zoom) is on
+// this device, so asking for the land tiles again with no connection loses no streamed tile. No answer = no (logged).
+function viewOnDevice(){try{const b=map.getBounds(),z=Math.min(TILEZ,Math.floor(map.getZoom())),[x0,y0]=tileXY(b.getWest(),b.getNorth(),z),[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),
+    a=tileBox(z,x0,y1),e=tileBox(z,x1,y0),bb=[a[0],a[1],e[2],e[3]];if(!bb.every(Number.isFinite))return false;
+    return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(c.overlays))}catch(e){console.warn('Land map: the view couldn’t be checked for saved counties:',e&&e.name);return false}}
 // Only the land source is asked again (new tile URLs: MapLibre asks again for its tiles in view that aren't mid-load,
 // so the empty ones it kept go); the base map stays.
 function ovRetile(){GEN++;if(map&&map.style){const s=map.getSource('ov');if(s&&s.setTiles)s.setTiles([tileUrl('ov')])}}
@@ -1841,6 +1877,10 @@ function landAt(lat,lng,mine){const tok=++landTok;if(!map||!$('land'))return;
     if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
+// OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
+// unless it has gone to another control meanwhile.
+function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+window.addEventListener('online',reprobe);
 $('panel').addEventListener('click',e=>{
   if(e.target.closest('a.rm'))countEv('name-removal-click','Name removal link');
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
@@ -1850,9 +1890,10 @@ $('panel').addEventListener('click',e=>{
     if(map.isMoving())map.once('moveend',go);else go()}
   // OFF1 "Try again": the land tiles are asked for again when that can change this spot's answer (relandRe), then the spot
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).
-  if(e.target.closest('[data-reland]')&&map&&lastShow){const [la,ln,w,ac]=lastShow;
-    if(relandRe(la,ln)){const g=spotGen;if($('land'))$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';ovRetile();map.once('idle',()=>{if(g===spotGen){NOHEAL=true;show(la,ln,w,ac);NOHEAL=false}})}
-    else show(la,ln,w,ac);return}
+  // OFF1c: the button is replaced with its block; when it had the focus, the focus goes to the land block (landFocus).
+  if(e.target.closest('[data-reland]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,kb=document.activeElement===e.target.closest('[data-reland]');
+    if(relandRe(la,ln)){const g=spotGen;if($('land'))$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';if(kb)landFocus();ovRetile();map.once('idle',()=>{if(g===spotGen){NOHEAL=true;show(la,ln,w,ac);NOHEAL=false;if(kb)landFocus()}})}
+    else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
@@ -2061,7 +2102,7 @@ const demOpen=(file,blob)=>new pmtiles.PMTiles(new pmtiles.FileSource(new File([
 // A stored pack record is good when its version is the sha256 its name ends with and the blob is there.
 const demRec=(k,rec)=>{const m=PACKK.exec(k);return !!m&&!!rec&&typeof rec.version==='string'&&HEX64.test(rec.version)&&rec.version.startsWith(m[2])&&!!rec.blob&&rec.blob.size>0};
 // Every saved Topo file off this device (?styles=0, or the kill switch seen twice); says so when packs went.
-async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMC.clear();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;let n=0;
+async function demPurge(why){DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();demForget();try{localStorage.removeItem('wiTopoGone')}catch(e){}if(!DB)return;let n=0;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()))if(/^layers\//.test(k)){if(PACKK.test(k))n++;await tx(DB,'readwrite',s=>s.delete(k))}
   if(n)DEMMSG=`${why==='off'?'Topo is off for this browser':'Topo was switched off on this site'}: removed its saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 async function demSetup(sv){
@@ -2115,7 +2156,7 @@ async function demSetup(sv){
     // Only on a fresh, usable index: packs no saved county draws (unsaved counties, replaced or broken copies) go.
     if(DB&&fresh&&dem){const keep=new Set([...open.values()].map(o=>'layers/'+o.file));
       for(const k of keys)if(PACKK.test(k)&&!keep.has(k))await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name))}
-    DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open;DEMWHY=fresh?'':why;DEMC.clear()}
+    DEM=dem;DEMFRESH=fresh&&!!dem;DEMR=null;DEMP=open;DEMWHY=fresh?'':why;demForget()}
   catch(e){console.warn('Topo: the layers index could not be used:',e&&e.name,e&&e.message);DEM=null;DEMFRESH=false;DEMP=new Map()}}
 // After the map exists (start, after its last status line): a removal message first (Topo on or off), then the choice,
 // the Save size, and Topo if it was picked before; views start on movestart.
@@ -2156,9 +2197,12 @@ const demKeepN=(w,h)=>(Math.ceil(w/512)+1)*(Math.ceil(h/512)+1);
 function demCap(){if(!map||!topoOn()||!map.style)return;let why='';
   try{const tm=map.style.tileManagers,m=tm&&tm.dem,el=map.getContainer(),w=el.clientWidth,h=el.clientHeight;
     if(!tm||m&&!('_maxTileCacheSize' in m))why='MapLibre has no such limit';
-    else if(m){if(w>0&&h>0)m._maxTileCacheSize=demKeepN(w,h);else why='the map has no size'}}
+    else if(m){if(w>0&&h>0)m._maxTileCacheSize=demKeepN(w,h);else why='the map has no size'}
+    // LY7n: Topo is on and the style has loaded, but it has no dem source to limit (while a style loads that is normal).
+    else if(typeof map.isStyleLoaded==='function'&&map.isStyleLoaded())why='the style has no dem tiles'}
   catch(e){why=e&&(e.message||e.name)||'error'}
-  if(why&&!demCap.said){demCap.said=1;console.warn('Topo: kept DEM tiles not limited:',why)}}
+  // LY7n: once per cause (a zero-size map at start no longer hides a missing limit later).
+  const sd=demCap.said||(demCap.said=new Set());if(why&&!sd.has(why)){sd.add(why);console.warn('Topo: kept DEM tiles not limited:',why)}}
 const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK='';demCap()};
 // A view note from an earlier view, when this view asked for no DEM tile (cached, zoomed out, Map): gone (DOM only).
 // LY7: the first idle with Topo showing and contours not still loading (CTR 1: their restyle comes next) clears the
@@ -2170,12 +2214,16 @@ const demLayer=C=>topoOn()?[{id:'hillshade',type:'hillshade',source:'dem',paint:
   'hillshade-accent-color':C.hsAccent,'hillshade-exaggeration':night()?.6:.7}}]:[];
 // k: offline (no signal), norange (this connection can't stream it), server (a read failed), absent (the archive has no tile).
 const demErr=k=>Object.assign(new Error('dem-'+k),{k});
+// LY7n (as OFF1c's reopen): the pmtiles library keeps a failed header or directory read for the life of its object, so
+// after a read that failed for any reason but an abort the statewide file (pm is DEMR) is opened again by the next
+// read, and a saved pack (o: its DEMP entry) gets a new object over the same blob.
+function demReopen(o,e){if(e&&e.name==='AbortError')return;if(o===DEMR)DEMR=null;else if(o&&o.pm&&o.pm.source)o.pm=new pmtiles.PMTiles(o.pm.source)}
 const demOff=()=>typeof navigator!=='undefined'&&navigator.onLine===false;
 async function demTile(z,x,y,sig){if(!DEM||!MAN)throw demErr('server');
   if(z>=8){const bb=tileBox(z,x,y);for(const [f,o] of DEMP){const c=MAN.counties.find(q=>q.fips===f);if(!c||!c.bbox||!meets(c.bbox,bb))continue;
-    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
-  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);let r;
-    try{r=await DEMR.getZxy(z,x,y,sig)}catch(e){if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
+    try{const r=await o.pm.getZxy(z,x,y,sig);if(r&&r.data)return r.data}catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;console.warn('Topo: saved pack read failed:',e&&e.name)}}}
+  if(RANGE&&DEMFRESH){if(!DEMR)DEMR=new pmtiles.PMTiles(LYR+DEM.file);const pm=DEMR;let r;
+    try{r=await pm.getZxy(z,x,y,sig)}catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(demOff()?'offline':'server')}
     if(r&&r.data)return r.data;throw demErr('absent')}
   throw demErr(demOff()?'offline':RANGE&&!DEMFRESH&&DEMWHY?'server':'norange')}
 const DEM_WHY={offline:'you’re offline and Topo for this area isn’t saved on this device',norange:'this connection can’t stream Topo; save the county offline to keep it',
@@ -2204,34 +2252,51 @@ function drawNote(){const t=STYLES&&(DEMNOTE||pickNote())||'';$('stylenote').tex
 // tiles count neither way; answers from an older attempt or view don't count there.
 async function demFetch(p,ac){if(/\?c=1$/.test(p.url))return demCont(p,ac);
   const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)$/.exec(p.url),g=m?+m[4]:-1,v=VE,sig=ac&&ac.signal,
-    mine=()=>g===DEMGEN,view=()=>mine()&&v===VE;let res='';
+    mine=()=>g===DEMGEN,view=()=>mine()&&v===VE;let res='',hit=false;
   if(mine()){APEND++;VPEND++;VN++}
-  try{if(!m)throw demErr('server');const k=m[1]+'/'+m[2]+'/'+m[3],h=DEMC.get(k);
-    // LY7m: a tile read before and still kept (its bytes not handed to a worker) is answered from DEMC with no read,
-    // so a tile MapLibre no longer keeps (demCap) comes back without a download, also offline.
-    const d=h&&h.done&&h.done.byteLength?(demKeep(k,h),h.done):await demKeep(k,demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
+  try{if(!m)throw demErr('server');
+    // LY7n: a tile the map dropped before this ran (its signal is already aborted) is not read, answered or counted.
+    if(sig&&sig.aborted)throw demErr('aborted');
+    const k=m[1]+'/'+m[2]+'/'+m[3],h=DEMC.get(k)||DEMN.get(k);
+    // LY7m: a tile read before and still kept (its bytes not handed to a worker) is answered from DEMC (or from the
+    // contour reads, DEMN) with no read, so a tile MapLibre no longer keeps (demCap) comes back without a download, also
+    // offline. LY7n: such an answer (hit) draws and counts for its view, but not as this attempt's proof that Topo can
+    // be read (AGOOD): Topo picked again with no signal draws what is kept, and the first view that needs a read and
+    // can't get one falls back to Map with the note in the status line (demFail), not a note only in the Layers sheet.
+    hit=!!(h&&h.done&&h.done.byteLength);
+    const d=hit?(demKeep(k,h),h.done):await demKeep(k,demTile(+m[1],+m[2],+m[3],sig));res='good';return {data:new Uint8Array(d)}}
   catch(e){if(!(sig&&sig.aborted))res=e&&e.k==='absent'?'':e&&e.k||'server';throw e}
   finally{if(res==='good'&&mine()&&DEMSAID&&$('mstat').textContent===DEMSAID){say(DEMSB);DEMSAID=DEMSB=''}
-    if(mine()){APEND--;if(res==='good')AGOOD++;else if(res){ABAD++;AK=res}
+    if(mine()){APEND--;if(res==='good'){if(!hit)AGOOD++}else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Topo isn’t available for ${VGOOD?'part of ':''}this view: ${DEM_WHY[VK]||DEM_WHY.server}.`:'')}}}
 // LY10: the hillshade's DEM reads (in flight, or among the last DEMC_N done), so the contour worker's read of the same
 // tile (wi://dem/z/x/y?c=1, demCont) doesn't fetch it again. A failed or aborted read leaves at once. LY7m: 32 (was 16),
 // about 130 KB each, since the hillshade's own second read of a tile is answered from here too (p.done, demFetch).
-const DEMC=new Map(),DEMC_N=32;
-function demKeep(k,p){DEMC.delete(k);DEMC.set(k,p);if(!('done' in p))p.then(d=>{p.done=d},()=>{p.done=null;if(DEMC.get(k)===p)DEMC.delete(k)});
-  while(DEMC.size>DEMC_N)DEMC.delete(DEMC.keys().next().value);return p}
+// LY7p: the contour worker's own reads (the ring of neighbour tiles round each contour tile: about 14 more DEM tiles for
+// one z12 phone view) are kept apart in DEMN (the last DEMN_N), so they no longer push the hillshade's tiles out of
+// DEMC: its 32 are hillshade tiles only (five z12 phone views of 6). Both are looked up by both kinds of read.
+// demForget: nothing kept answers after the set of files that can be read has changed (the index read at start, a pack
+// saved or removed: LY7n) or MapLibre couldn't use a tile (demBadTile).
+const DEMC=new Map(),DEMC_N=32,DEMN=new Map(),DEMN_N=32;
+function demKeep(k,p,M=DEMC,n=DEMC_N){M.delete(k);M.set(k,p);if(!('done' in p))p.then(d=>{p.done=d},()=>{p.done=null;for(const X of [DEMC,DEMN])if(X.get(k)===p)X.delete(k)});
+  while(M.size>n)M.delete(M.keys().next().value);return p}
+function demForget(){DEMC.clear();DEMN.clear()}
+// LY7n: MapLibre's error for a DEM tile (bytes that aren't an image, e.g. a sign-in page a hotspot answered with, or a
+// failed read): what is kept for that tile goes, so the next ask reads it again instead of the same bytes.
+function demBadTile(e){const id=e&&e.sourceId==='dem'&&e.tile&&e.tile.tileID&&e.tile.tileID.canonical;if(!id||!Number.isInteger(id.z))return;
+  const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k)}
 // A contour DEM read: the hillshade's answer for that tile when there is one (a copy: MapLibre hands the buffer to its
 // worker), else its own read through demTile (a saved pack first, else a range read; offline from a saved pack). Not
 // counted: the hillshade reads the same tiles, and its counts carry the notes and the fallback. Only while Topo shows.
 async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.exec(p.url),sig=ac&&ac.signal;
-  if(!m||!topoOn())throw demErr('server');const z=+m[1],x=+m[2],y=+m[3],h=DEMC.get(z+'/'+x+'/'+y);let absent=false;
+  if(!m||!topoOn())throw demErr('server');const z=+m[1],x=+m[2],y=+m[3],h=DEMC.get(z+'/'+x+'/'+y)||DEMN.get(z+'/'+x+'/'+y);let absent=false;
   // Its own abort still ends the wait; a read error of the shared read (offline, server) is the answer too (no second
   // download); an aborted hillshade read (or a buffer MapLibre already moved) means read it here.
   if(h)try{const b=await (sig?Promise.race([h,new Promise((_,no)=>{if(sig.aborted)no(demErr('aborted'));else sig.addEventListener('abort',()=>no(demErr('aborted')),{once:true})})]):h);
     return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(e&&e.k==='absent')absent=true;else if(e&&e.k)throw e}
-  // Its own reads are shared too (MapLibre's workers ask for the same neighbours).
-  if(!absent)try{return {data:new Uint8Array(await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig))).slice()}}catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}
+  // Its own reads are shared too (MapLibre's workers ask for the same neighbours), in DEMN (LY7p).
+  if(!absent)try{return {data:new Uint8Array(await demKeep(z+'/'+x+'/'+y,demTile(z,x,y,sig),DEMN,DEMN_N)).slice()}}catch(e){if(sig&&sig.aborted||!e||e.k!=='absent')throw e}
   // The archive has no such tile (outside the statewide rectangle: past the state line or out on the lake). The worker asks
   // for it only as a neighbour of a contour tile inside the data's bounds, and a failed neighbour fails that whole tile (the
   // library's sparse mode needs a 404 status, which MapLibre's worker forwarding doesn't carry). LY10b: it gets DEM_BLANK,
@@ -2258,15 +2323,17 @@ async function demSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   const blob=await getFile(null,key,{bytes:p.size,sha256:p.sha256},onp,LYR+p.file,SAVE_STALL);
   await tx(DB,'readwrite',s=>s.put({file:key,version:p.sha256,blob,fetched:Date.now()}));
   const back=await tx(DB,'readonly',s=>s.get(key));if(!back||back.version!==p.sha256||!back.blob||back.blob.size!==p.size)throw new Error('readback');
-  const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});
+  const old=DEMP.get(c.fips);DEMP.set(c.fips,{pm:demOpen(p.file,back.blob),file:p.file,size:p.size});demForget();
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Topo: old pack not removed:',e&&e.name));
   const cw=await ctrWarm();drawNote();return cw}
 // Why a pack didn't save, for the status line.
 const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room on this device (${MB(p.size)})`:e&&e.message==='nodb'?'this browser won’t let the map keep it offline'
   :e&&e.message==='readback'?'this device didn’t keep the file; try Save again':e&&/ (size|checksum|404|410)$/.test(e.message||'')?'its file is being updated; try Save again later'
   :'check your signal and press Save again';
-// Remove: every saved Topo file of that county (this set's and older ones).
-async function demDrop(f){DEMP.delete(f);if(STYLES)drawNote();if(!DB)return;
+// Remove: every saved Topo file of that county (this set's and older ones). LY7n: nothing read from it is kept
+// (demForget), and when that pack was the last thing Topo could draw from (no range reads) the map goes back to the Map
+// style, as the note under the picker says ("showing Map"); the stored choice stays Topo.
+async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){if(on&&!topoOn()){topoMark(false);drawStyles();demRestyle()}else drawNote()}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
 function drawStyles(){const ok=STYLES&&demAvail();$('stylepick').hidden=!ok;$('topobadge').hidden=!ok;$('stylecov').hidden=!ok;
   $('laybtn').setAttribute('aria-label',ok?'Map style (Map or Topo), layers and legend':'Layers and legend');$('demcr').hidden=!topoOn();drawNote();
@@ -2390,7 +2457,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
 $('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 async function start(){
-  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;
   if(!DB)try{DB=await idb()}catch(e){}
   try{MAN=await manifest(DB)}catch(e){say('Couldn’t load the land map. Check your signal and try again.');$('retry').hidden=false;return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
@@ -2464,7 +2531,7 @@ async function start(){
   map.on('moveend',offNote);offNote();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
-  map.on('error',e=>{ovErr(e);if(!ctrHook.on)console.error(e&&e.error||e)});
+  map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
   fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
   drawSave();secRefreshAll().catch(()=>{});
