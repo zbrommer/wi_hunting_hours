@@ -1044,7 +1044,7 @@ def faq8_problems(by_q, privacy_page, map_page):
     ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC))
     if len(pv_sent) < 40:
         bad.append(f"read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
-    if any(x.endswith("“Private”") for x in pv_sent):
+    if any(x.endswith(("“Private”", "“Private,”")) for x in pv_sent):
         bad.append("a privacy.html sentence was cut at a quoted word in mid-sentence, so half of it would pass as a whole one")
     for n in FAQ8_QUESTIONS:
         if "land map" not in n:
@@ -1161,7 +1161,7 @@ def check_faq8_land_map():
         ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
         ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
         ("an owner claim in our own words", swap(signal_q, "its land and property lines.", "its land and property lines. It also shows who owns each parcel."), "talks about names or owners in its own words"),
-        ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", ".”"), "aren't whole src/privacy.html sentences"),
+        ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", "”."), "aren't whole src/privacy.html sentences"),
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),
         ("the map rewords its Not a survey note", swap(lines_q, "Not a survey: lines are approximate", "Lines are approximate", "map"), "no longer has the 'Not a survey' note"),
