@@ -19518,13 +19518,14 @@ def _pl4_pre(src):
     """The PL4a / PL4d harness: the real land-card code and landAt with a fake map (see above), and the tap helpers."""
     pick = "\n".join(re.search(p, src).group(0) for p in (
         r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*", r"const tileBox=[^\n]*",
-        r"const meets=[^\n]*", r"const hasData=[^\n]*", r"const OVOK=[^\n]*", r"const ovMark=[^\n]*"))
+        r"const meets=[^\n]*", r"const hasData=[^\n]*", r"const OVOK=[^\n]*", r"const ovMark=[^\n]*", r"const ovForget=[^\n]*",
+        r"function ovBadTile[^\n]*", r"function ovErr[^\n]*"))
     la = re.search(r"function landAt\(lat,lng,mine\)\{.*?map\.once\('idle',run\)\}\}", src, re.S).group(0)
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
             "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={fresh:true,counties:[{fips:'035',name:'Eau Claire',api:1,base:'b35',overlays:'o35',bbox:[-92,44.3,-91,45.3]}],files:{o35:{}}};\n"
             # OFF1: the tap's county (CN), its land data state (PACKS / RANGE / the OVOK marks below) and the county-line distance (EDGE).
-            "const PACKS=new Map();let RANGE=true,CN='Eau Claire',EDGE=()=>Infinity;\n"
+            "const PACKS=new Map();let RANGE=true,GEN=0,CN='Eau Claire',EDGE=()=>Infinity;\n"
             "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=()=>CN,coverKm=()=>0,borderKm=(la,ln,pick)=>EDGE(pick),"
             "asofOf=()=>({dnr:'2026-12-01'}),tribalAt=()=>null,HL={};\n"
             "const LAT0=44.7953,LNG0=-91.5234,KX=111320*Math.cos(LAT0*Math.PI/180),KY=110574;let HITS=[],Z=16.5,SRC=true,W=800,H=600,LS=new Set(),BIG=null;\n"
@@ -19540,9 +19541,9 @@ def _pl4_pre(src):
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
             "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
-            + "let landTok=0;NAPI.on=false;const fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=()=>{},LAND_KINDS=[];\n"
+            + "let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
-            + "for(let z=PZ;z<=TILEZ;z++)ovMark('035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
+            + "for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
             + "const EL={innerHTML:''},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
@@ -20499,19 +20500,39 @@ OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}}", "if(false){}}"),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
-    "a tile never read reads loaded": ("has(OVBAD,c.fips)?'failed':'wait'}", "has(OVBAD,c.fips)?'failed':'ok'}"),
-    "a failed read is marked read": ("ovMark(c.fips,z+'/'+x+'/'+y,false);", "ovMark(c.fips,z+'/'+x+'/'+y,true);"),
-    "marked read before the read": ("const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(k==='ov')ovMark(c.fips,z+'/'+x+'/'+y,true);",
-                                    "if(k==='ov')ovMark(c.fips,z+'/'+x+'/'+y,true);const r=await pm.getZxy(z,x,y,ac&&ac.signal);"),
+    "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
+    "a failed read is marked read": ("if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);", "if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);"),
+    "marked read before the read": ("let r,err=null;\n    try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}",
+                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    # Round 1 (silent-failure-hunter): marks belong to one tile generation and go with a removed land file.
+    "marks outlive a retile": ("has=(m,f)=>OVG===GEN&&!!(", "has=(m,f)=>!!("),
+    "a late read from an older generation counts": ("if(g<OVG)return;", ""),
+    "a newer generation keeps the old marks": ("if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}", "if(g>OVG)OVG=g;"),
+    "marks outlive the removed land file": ("const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};", "const ovForget=c=>{};"),
+    "no range fallback for a broken saved copy": ("if(PACKS.has(f)&&RANGE)try{r=await remote(f)", "if(false)try{r=await remote(f)"),
+    "range fallback without range reads": ("if(PACKS.has(f)&&RANGE)try{r=await remote(f)", "if(PACKS.has(f))try{r=await remote(f)"),
+    "a failed merge counts as read": ("catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}", "catch(e){throw e}}"),
+    "a land tile error is ignored": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(GEN,id.z,id.x,id.y)}", "}"),
+    "a late tile error restarts the marks": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(", "if(id&&Number.isInteger(id.z))ovBadTile("),
+    "another source's error marks land tiles": ("const id=e&&e.sourceId==='ov'&&e.tile", "const id=e&&e.tile"),
+    "a failed read is logged every time": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(true){OVW.add(f);console.warn('Land map"),
+    "a failed read isn't logged": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(false){OVW.add(f);console.warn('Land map"),
+    "a saved copy's failure blames the signal": ("const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';", "const bad='failed';"),
+    "Try again can't re-read a saved copy offline": ("if(st==='badsave'||es==='badsave')return true;", ""),
+    "still loading is never drawn again": ("if(LANDW&&!again&&!ovLoaded()){again=true;map.once('idle',()=>run())}};", "};"),
+    "still loading redraws for ever": ("if(LANDW&&!again&&!ovLoaded()){again=true;", "if(LANDW&&!ovLoaded()){"),
+    "a redraw queued with the source loaded": ("if(LANDW&&!again&&!ovLoaded()){again=true;", "if(LANDW&&!again){again=true;"),
+    "the redraw skips the owner lookup": ("{again=true;map.once('idle',()=>run())}};", "{again=true;map.once('idle',()=>draw())}};"),
+    "the redraw counts the spot again": ("if(!counted){if(!mine&&LAND_KINDS.includes(LANDK))countEv(", "if(true){if(!mine&&LAND_KINDS.includes(LANDK))countEv("),
     "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};", "a.get(fips).add(key)};"),
     "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
-    "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>!!(m.get(f)&&m.get(f).size);"),
+    "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).size);"),
     "another county's read counts": ("return has(OVOK,c.fips)?'ok'", "return [...OVOK.keys()].some(f=>has(OVOK,f))?'ok'"),
     "no parcel said while the source loads": ("else own=ovLoaded()?`<h3>Owner</h3>", "else own=true?`<h3>Owner</h3>"),
     "no public land said while the source loads": ("if(!L.length&&!parcel){if(!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}", "if(!L.length&&!parcel){"),
     "county-line check off": ("if(NODATA_NOT.includes(st)&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "}"),
     "county-line check 3 km": ("borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "borderKm(lat,lng,n=>n===c.name)<=10*EDGE_KM)return [c.name,st]}"),
-    "a loading neighbour hides the answer": ("const NODATA_NOT=['offline','unsaved','failed'];", "const NODATA_NOT=['offline','unsaved','failed','wait'];"),
+    "a loading neighbour hides the answer": ("const NODATA_NOT=['offline','unsaved','failed','badsave'];", "const NODATA_NOT=['offline','unsaved','failed','badsave','wait'];"),
     "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'The map opened", "’s land data isn’t saved on this device.`,'Treat it as private. The map opened"),
     "failed line gives a verdict": ("’s land data didn’t load here.`,'The map", "’s land data didn’t load here.`,'No public land here. The map"),
     "status keeps the saved claim": ("if(mine){const lead=un?offMsg(n,names,MAN.fresh)", "if(mine){const lead=false?offMsg(n,names,MAN.fresh)"),
@@ -20521,16 +20542,16 @@ OFF1_MUTANTS = {
     "saved line replaces another message": ("if(mine){const lead=un?offMsg(", "if(mine||!SAVING){const lead=un?offMsg("),
     "a county is asked outside its data box": ("if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';", ""),
     "no data box reads loaded": ("if(!c.bbox)return 'failed';", "if(!c.bbox)return 'ok';"),
-    "Try again retiles for a failure elsewhere": ("return st==='failed'||st==='wait'&&ovLoaded()||", "return [...OVBAD.values()].some(s=>s.size)||st==='failed'||st==='wait'&&ovLoaded()||"),
-    "Try again retiles while the source loads": ("st==='wait'&&ovLoaded()||!!ed", "st==='wait'||!!ed"),
-    "Try again retiles with no connection": ("function relandRe(lat,lng){if(!onLine()||!MAN)return false;", "function relandRe(lat,lng){if(!MAN)return false;"),
-    "Try again never retiles": ("return st==='failed'||st==='wait'&&ovLoaded()||!!ed&&ed[1]==='failed'}", "return false}"),
+    "Try again retiles for a failure elsewhere": ("return onLine()&&(st==='failed'||", "return onLine()&&([...OVBAD.values()].some(s=>s.size)||st==='failed'||"),
+    "Try again retiles while the source loads": ("st==='wait'&&ovLoaded()||es==='failed')}", "st==='wait'||es==='failed')}"),
+    "Try again retiles with no connection": ("return onLine()&&(st==='failed'||", "return (st==='failed'||"),
+    "Try again never retiles": ("  return onLine()&&(st==='failed'||st==='wait'&&ovLoaded()||es==='failed')}", "  return false}"),
     "Try again drops the base map": ("const s=map.getSource('ov');if(s&&s.setTiles)s.setTiles([tileUrl('ov')])}}", "for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}}"),
     "reload offered with no connection": ("reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']", "reload the map to see it; save this county before you lose signal.',REMAP]"),
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 55
+OFF1_MIN_CASES = 85
 
 
 def _off1_js(src):
@@ -20538,9 +20559,10 @@ def _off1_js(src):
     st = src[src.index("const savedMsg="):src.index("const needMsg=")]
     say = re.search(r"const say=[^\n]*", src).group(0) + "\n" + re.search(r"const tileUrl=[^\n]*", src).group(0)
     return _pl4_pre(src) + r"""
-const OLDF=new Map(),OLDW=new Set(),lowOf=()=>null,mergeMVT=a=>a[0],demFetch=()=>{throw new Error('dem')};let LOWBAD=0;
+let MERGE=a=>a[0];const OLDF=new Map(),OLDW=new Set(),lowOf=()=>null,mergeMVT=a=>MERGE(a),demFetch=()=>{throw new Error('dem')};let LOWBAD=0;
+const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const ONCE=[];map.once=(e,f)=>ONCE.push([e,f]);const FIRE=()=>{if(ONCE[0])ONCE[0][1]()};
 const REM={},ASKED=[],remote=f=>{if(!REM[f])throw new Error('no remote '+f);return REM[f]};
-let GEN=0,SAVING=false;const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{value:NAV,configurable:true,writable:true});
+let SAVING=false;const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{value:NAV,configurable:true,writable:true});
 """ + wt + "\n" + say + "\n" + st + r"""
 let N=0;const T=(c,ok)=>{N++;t(c,ok)};
 // A county land file: v = 'none' (answers: no tile here), 'tile', 'fail' (the read throws) or 'abort' (the map moved on).
@@ -20552,8 +20574,8 @@ const PEPIN={fips:'091',name:'Pepin',base:'b91',overlays:'o91',bbox:BB},VERNON={
 MAN={fresh:true,files:{b91:{},o91:{},b123:{},o123:{}},counties:[PEPIN,VERNON,{fips:'025',name:'Dane',status:'none'}]};
 REM.o91=file('r91',P91);REM.o123=file('r123',V123);
 const reset=()=>{OVOK.clear();OVBAD.clear();PACKS.clear();ASKED.length=0;HITS=[];SRC=true;Z=13.4;RANGE=true;MAN.fresh=true;CN='Vernon';EDGE=()=>Infinity;
-  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true};
-const read=async(z=13,k='ov')=>{const [x,y]=tileXY(LNG0,LAT0,z);AC={signal:{aborted:false}};try{await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=0`},AC);return true}catch(e){return false}};
+  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true;GEN=0;OVG=-1;OVW.clear();WARN.length=0;ONCE.length=0;MERGE=a=>a[0];EL.innerHTML='';TIMERS=[];LS.clear();COUNTS.length=0;LAND_KINDS.length=0;NAPI.on=false};
+const read=async(z=13,k='ov')=>{const [x,y]=tileXY(LNG0,LAT0,z);AC={signal:{aborted:false}};try{await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=${GEN}`},AC);return true}catch(e){return false}};
 const txt=()=>landHtml(LAT0,LNG0).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
 // What the page must never say about a spot whose land data isn't loaded.
 const VERDICT=/public|private|no parcel|parcel map|treat it|permission|open to|closed|hunt/i;
@@ -20582,7 +20604,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   {const SET=[];map.style={};map.getSource=k=>({setTiles:u=>SET.push(k+' '+u[0])});const g=GEN;ovRetile();delete map.style;
    T('re-read: only the land source, at a new URL',SET.length===1&&SET[0]==='ov wi://ov/{z}/{x}/{y}?g='+(g+1)&&GEN===g+1)}
   // A failure elsewhere on the map (the next tile over) is no reason to re-read for a spot that has its answer or is loading.
-  {const [x,y]=tileXY(LNG0,LAT0,13);ovMark('123',`13/${x+1}/${y}`,false);V123.v='none';await read();ovMark('123',`13/${x+1}/${y}`,false);
+  {const [x,y]=tileXY(LNG0,LAT0,13);V123.v='none';await read();ovMark(GEN,'123',`13/${x+1}/${y}`,false);
    T('a failure elsewhere: Try again does not retile an answered spot',landState(VERNON,LAT0,LNG0)==='ok'&&!relandRe(LAT0,LNG0));
    OVOK.get('123').clear();SRC=false;T('a failure elsewhere: nor a spot whose source is loading',landState(VERNON,LAT0,LNG0)==='wait'&&!relandRe(LAT0,LNG0));
    SRC=true;T('source loaded but the spot has no mark: re-read',relandRe(LAT0,LNG0));V123.v='fail';await read()}
@@ -20595,7 +20617,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   reset();T('nothing read yet: still loading, no verdict',NOD(txt(),'The land data for this spot is still loading.')&&txt().includes('Try again'));
   await read(12);T('only the z12 tile read at z13: still loading',NOD(txt(),'still loading'));
   Z=12.9;T('the z12 tile at z12.9: answered',EMPTY(txt()));Z=13.4;
-  reset();{const [x,y]=tileXY(LNG0,LAT0,13);await wiTile({url:`wi://ov/13/${x+1}/${y}?g=0`},AC)}T('the next tile over read: still loading',NOD(txt(),'still loading'));
+  reset();{const [x,y]=tileXY(LNG0,LAT0,13);await wiTile({url:`wi://ov/13/${x+1}/${y}?g=${GEN}`},AC)}T('the next tile over read: still loading',NOD(txt(),'still loading'));
   reset();await read(13,'base');T('only the base tile read: still loading',NOD(txt(),'still loading'));
   reset();V123.v='abort';T('aborted read: wiTile throws',!(await read()));T('aborted read: nothing marked for it, still loading',landState(VERNON,LAT0,LNG0)==='wait'&&NOD(txt(),'still loading'));
   reset();Z=16.5;await read(15);T('z16.5 uses the z15 tile',EMPTY(txt()));
@@ -20617,6 +20639,46 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   reset();delete VERNON.bbox;await read();T('no data box: never read, no answer',landState(VERNON,LAT0,LNG0)==='failed'&&NOD(txt(),'Vernon County’s land data didn’t load here.'));VERNON.bbox=BB;
   reset();V123.v='fail';await read();CN='Pepin';EDGE=pick=>pick('Vernon')?.1:Infinity;T('at the line of a failed county: Try again re-reads',relandRe(LAT0,LNG0));
   reset();V123.v='fail';await read();CN='Pepin';EDGE=pick=>pick('Vernon')?.1:Infinity;T('at the line of a county whose read failed',NOD(txt(),'This spot is at the Vernon County line. Vernon County’s land data didn’t load here.'));
+  // 8b. Round 1: marks belong to one tile generation (GEN, the ?g= of the tile URLs) and go with a removed land file.
+  reset();await read();T('gen: read, answered',EMPTY(txt()));GEN++;T('gen: after a retile the old read is no answer',NOD(txt(),'still loading'));
+  {const [x,y]=tileXY(LNG0,LAT0,13);await wiTile({url:`wi://ov/13/${x+1}/${y}?g=${GEN}`},AC)}T('gen: another tile of the new generation does not bring the old mark back',NOD(txt(),'still loading'));
+  await read();T('gen: read again, answered',EMPTY(txt()));
+  {const [x,y]=tileXY(LNG0,LAT0,13);V123.v='fail';await wiTile({url:`wi://ov/13/${x}/${y}?g=${GEN-1}`},AC);V123.v='none'}T('gen: a late read of the older generation changes nothing',EMPTY(txt()));
+  {const [x,y]=tileXY(LNG0,LAT0,13);await wiTile({url:`wi://ov/13/${x}/${y}`},AC)}T('gen: a tile URL without a generation marks nothing new',OVG===GEN&&EMPTY(txt()));
+  // Save, look, Remove, Save again on a host without range reads: before the retile at the end of the second Save the pack
+  // is back but the tile on the map is the empty one from while the county was gone.
+  reset();RANGE=false;PACKS.set('o123',file('pv123',V123));await read();T('save: answered from the saved file',EMPTY(txt()));
+  PACKS.delete('o123');ovForget(VERNON);T('remove: not downloaded',NOD(txt(),'Vernon County’s land data isn’t downloaded on this device.'));
+  PACKS.set('o123',file('pv123',V123));T('saved again, tiles not re-read yet: no answer from the old read',landState(VERNON,LAT0,LNG0)==='wait'&&NOD(txt(),'still loading'));
+  // A saved copy that can't be read: the county's file on our domain while range reads work; without them it says so
+  // (not "check your signal"), and Try again may re-read with no connection.
+  reset();{const B={v:'fail'};PACKS.set('o123',file('pv123',B));await read();T('broken saved copy, range reads: read from our domain',ASKED.includes('pv123@13')&&ASKED.includes('r123@13')&&EMPTY(txt()));
+    RANGE=false;GEN++;await read();{const h=txt();T('broken saved copy, no range reads: said so, no verdict',landState(VERNON,LAT0,LNG0)==='badsave'&&NOD(h,'The Vernon County map on this device couldn’t be read here.')&&h.includes('Try again')&&h.includes('remove this county in Save offline')&&!/check your signal|didn’t load/.test(h))}
+    NAV.onLine=false;T('broken saved copy, no connection: Try again re-reads',relandRe(LAT0,LNG0));NAV.onLine=true}
+  // A failed read is logged once per file, by error name only.
+  reset();V123.v='fail';await read();await read(12);await read(14);{const w=WARN.filter(x=>x.startsWith('Land map: a county land file'));T('failed reads: one log line per file, the error name only',w.length===1&&w[0]==='Land map: a county land file couldn’t be read: Error')}
+  // A tile that was read but can't be used: the merge throws, or MapLibre reports an error for it.
+  reset();P91.v=V123.v='tile';MERGE=()=>{throw new Error('merge')};T('merge throws: wiTile throws',!(await read()));
+  T('merge throws: no county in the tile counts as read',landState(VERNON,LAT0,LNG0)==='failed'&&landState(PEPIN,LAT0,LNG0)==='failed'&&NOD(txt(),'didn’t load here'));
+  MERGE=a=>a[0];await read();T('merged on the next read: answered',EMPTY(txt()));
+  {const [x,y]=tileXY(LNG0,LAT0,13),ev=s=>({sourceId:s,tile:{tileID:{canonical:{z:13,x,y}}},error:new Error('parse')});
+   ovErr(ev('base'));ovErr(null);ovErr({});ovErr({sourceId:'ov'});T('map errors for other sources / without a tile: nothing marked',EMPTY(txt()));
+   GEN++;ovErr(ev('ov'));T('a land tile error after a retile: the marks are left alone',OVG===GEN-1&&OVOK.get('123').size===1&&[...OVBAD.values()].every(q=>!q.size));GEN--;
+   ovErr(ev('ov'));T('a map error for the land tile: no answer',landState(VERNON,LAT0,LNG0)==='failed'&&landState(PEPIN,LAT0,LNG0)==='failed'&&NOD(txt(),'didn’t load here'))}
+  // "Still loading" is drawn once more on the next idle (landAt), and only once.
+  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()};
+   // TM: the LOAD_WAIT fallback fires (landAt draws what is there while the source is still loading).
+   const TM=()=>{const q=TIMERS.filter(x=>x[0]&&x[1]===LOAD_WAIT).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0;napiTap=async()=>{LOOK++};
+   reset();SRC=false;NAPI.on=true;LOOK=0;landAt(LAT0,LNG0,false);await tick();TM();T('landAt: source loading: still loading, one redraw waiting for idle',EL.innerHTML.includes('still loading')&&ONCE.filter(x=>x[0]==='idle').length===1&&LOOK===1);
+   await read();SRC=true;FIRE();await tick();T('landAt: the redraw answers once the tile is there, after a new owner lookup',EL.innerHTML.includes('No public land here')&&ONCE.length===1&&LOOK===2);
+   reset();SRC=false;landAt(LAT0,LNG0,false);await tick();TM();FIRE();await tick();TM();T('landAt: still loading after the redraw: no further redraw queued',EL.innerHTML.includes('still loading')&&ONCE.length===1);
+   reset();await read();landAt(LAT0,LNG0,false);await tick();T('landAt: an answered spot queues no redraw',EL.innerHTML.includes('No public land here')&&ONCE.length===0);
+   reset();landAt(LAT0,LNG0,false);await tick();T('landAt: source loaded but no mark: nothing more is coming, no redraw queued',EL.innerHTML.includes('still loading')&&EL.innerHTML.includes('Try again')&&ONCE.length===0);
+   reset();SRC=false;landAt(LAT0,LNG0,false);await tick();TM();landTok++;await read();SRC=true;FIRE();await tick();T('landAt: a newer tap drops the redraw',EL.innerHTML.includes('still loading'));
+   // A land card with the parcel map still loading is counted on the first draw only.
+   reset();await read();SRC=false;HITS=[hit('fed',{name:'TEST REFUGE'})];LAND_KINDS.push('federal','private');landAt(LAT0,LNG0,false);await tick();TM();
+   T('landAt: a card while the parcel map loads: counted, redraw queued',EL.innerHTML.includes('The parcel map for this spot is still loading.')&&COUNTS.join()==='map-check-federal'&&ONCE.length===1);
+   SRC=true;FIRE();await tick();T('landAt: the redraw does not count the spot again',EL.innerHTML.includes('No parcel here in the')&&COUNTS.join()==='map-check-federal')}
   // 9. Not in the manifest's data / its land file not listed.
   T('landState: no county / no data = none',landState(undefined,LAT0,LNG0)==='none'&&landState(MAN.counties[2],LAT0,LNG0)==='none');
   reset();await read();delete MAN.files.o123;T('land file not listed: failed',landState(VERNON,LAT0,LNG0)==='failed');MAN.files.o123={};
@@ -20662,11 +20724,16 @@ def _off1_read(run):
 
 def check_off1():
     start = mp_src[mp_src.index("async function start(){"):]
-    check("NEEDSAID='';OVOK.clear();OVBAD.clear();OFFLEAD='';OFFCN=null;" in start,
+    check("NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVG=-1;OFFLEAD='';OFFCN=null;" in start,
           "OFF1: start() (Retry too) forgets which land tiles were read and the status note")
     check("OFFLEAD=!RANGE&&PACKS.size&&$('mstat').textContent===m?m:''}" in start and "map.on('moveend',offNote);offNote();" in start,
           "OFF1: the status note starts from the saved line start() said, and is re-checked at open and on every move")
-    check("maxzoom:TILEZ," in mp_src and "const OVOK=new Map(),OVBAD=new Map(),TILEZ=15;" in mp_src,
+    # Every place a land pack leaves PACKS forgets the county's marks (the only PACKS.delete calls), and MapLibre's tile
+    # errors reach ovErr.
+    check(mp_src.count("PACKS.delete(") == 2 and "{PACKS.delete(f);ovForget(c);" in mp_src
+          and "if(!show&&!had.has(f))PACKS.delete(f);" in mp_src and "PACKS.clear(" not in mp_src and "map.on('error',e=>{ovErr(e);if(!ctrHook.on)console.error(e&&e.error||e)});" in start,
+          "OFF1: a removed county's read marks go with its land file (the other PACKS.delete only takes back a Save's own packs); land tile errors reach ovErr")
+    check("maxzoom:TILEZ," in mp_src and "const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),TILEZ=15;let OVG=-1;" in mp_src,
           "OFF1: landState and the vector sources share one top tile zoom (TILEZ)")
     check("if(e.target.closest('[data-reland]')&&map&&lastShow){" in mp_src and "if(relandRe(la,ln)){" in mp_src
           and "ovRetile();map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}" in mp_src and "if(e.target.closest('[data-remap]')){location.reload();return}" in mp_src,
