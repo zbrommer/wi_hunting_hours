@@ -938,71 +938,154 @@ def faq8_unpinned(answer, privacy_sentences):
     return [x for x in faq8_sentences(answer) if x not in privacy_sentences]
 
 
+def faq8_paragraph(page, words):
+    """The sentences of the one privacy.html <p> that contains `words` ([] when there isn't exactly one)."""
+    hits = [b for b in re.findall(r"<p\b[^>]*>(.*?)</p>", page, re.S) if words in htmllib.unescape(b)]
+    return faq8_sentences(htmllib.unescape(re.sub(r"<[^>]+>", "", hits[0]))) if len(hits) == 1 else []
+
+
 FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public land on the land map mean I can hunt there?",
                   "Does the land map work without a signal?", "Why does the land map show my name, and how do I remove it?")
+# privacy.html's sentences on what a saved map keeps (its exact characters); the no-signal answer carries all three.
+FAQ8_SAVED = ("Saved county maps don’t keep owner names.",
+              "If you save an area of the land map for offline use, the owner names inside it are kept on your device only.",
+              "Map areas saved with owner names get the update the next time they’re online, and are deleted if they haven’t been updated for 14 days.")
+# The one FAQ8 sentence that says "names" in our own words (the land map's "Not a survey" note says the same).
+FAQ8_OWN_NAMES = "Signs and postings on the ground override it, and owner names can be wrong or out of date."
+FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
+                        r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
 
 
-def check_faq8_land_map():
-    """Card FAQ8: the four land map entries. What the FAQ says about owner names being shown, removed or kept is
-    privacy.html's own text, whole sentences word for word (that wording is the promise; change privacy.html first,
-    then copy it here), and the removal entry carries the 10-business-day and county-records sentences. The entries
-    say "land map", name no store app or device, and make no "only" / "first" claim (other free parcel maps exist)."""
-    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+def faq8_problems(by_q, privacy_page, map_page):
+    """Every FAQ8 rule, on a {question: answer} FAQ, privacy.html's text and map.html's text; returns the problems.
+    A function of its inputs so the check can run it on changed copies (the mutants in check_faq8_land_map)."""
+    bad = []
     missing = [n for n in FAQ8_QUESTIONS if n not in by_q]
-    check(not missing, f"FAQ8: the FAQ is missing the land map question(s) {missing}")
     if missing:
-        return
-    check(all("land map" in n for n in FAQ8_QUESTIONS), "FAQ8: every land map question says 'land map'")
-    pv_sent = faq8_privacy_sentences((ROOT / "src" / "privacy.html").read_text(encoding="utf-8"))
-    check(len(pv_sent) >= 40, f"FAQ8: read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
+        return [f"the FAQ is missing the land map question(s) {missing}"]
+    lines_q, public_q, signal_q, removal_q = FAQ8_QUESTIONS
+    pv_sent = faq8_privacy_sentences(privacy_page)
+    if len(pv_sent) < 40:
+        bad.append(f"read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
+    if any(x.endswith("“Private”") for x in pv_sent):
+        bad.append("a privacy.html sentence was cut at a quoted word in mid-sentence, so half of it would pass as a whole one")
     for n in FAQ8_QUESTIONS:
+        if "land map" not in n:
+            bad.append(f"{n!r} doesn't say 'land map'")
         hits = re.findall(r"\b(?:apps?|App Store|iPhones?|iPads?|iOS|Android|Google Play|TestFlight)\b", n + " " + by_q[n], re.I)
-        check(not hits, f"FAQ8: {n!r} has {hits}: no store app or device names (say 'land map')")
+        if hits:
+            bad.append(f"{n!r} has {hits}: no store app or device names (say 'land map')")
         # privacy.html's own sentences are exempt here: they are copied whole, and "only" there is no claim about rivals.
-        ours = n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent))
-        hits = re.findall(r"\b(?:only|first)\b", ours, re.I)
-        check(not hits, f"FAQ8: {n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
-    removal_q = FAQ8_QUESTIONS[3]
-    rem = faq8_sentences(by_q[removal_q])
-    check(len(rem) >= 6, f"FAQ8: the removal answer split into only {len(rem)} sentences")
-    loose = faq8_unpinned(by_q[removal_q], pv_sent)
-    check(not loose, f"FAQ8: the removal answer has sentences that aren't whole src/privacy.html sentences, word for word: {loose}")
-    for need in ("10 business days", "14 days", "county records", "removals@wishootinghours.com", "proof"):
-        check(any(need in x for x in rem), f"FAQ8: the removal answer has no sentence with {need!r}")
+        hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent)), re.I)
+        if hits:
+            bad.append(f"{n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
+        # In these four answers every sentence that says "names" is privacy.html's own, but for the one about wrong names.
+        for x in faq8_sentences(by_q[n]):
+            if re.search(r"\bnames?\b", x, re.I) and x not in pv_sent and x != FAQ8_OWN_NAMES:
+                bad.append(f"{n!r} talks about names in its own words: {x!r} (use a whole src/privacy.html sentence)")
     # Anywhere in the FAQ: a sentence about removal, "Private" parcels or what keeps owner names is privacy.html's own.
-    topic = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
-                       r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
     seen = 0
     for n, a in by_q.items():
         for x in faq8_sentences(a):
-            if topic.search(x):
+            if FAQ8_TOPIC.search(x):
                 seen += 1
-                check(x in pv_sent, f"FAQ8: {n!r} talks about removal or kept owner names in its own words: {x!r} "
-                                    "(use a whole src/privacy.html sentence)")
-    check(all(topic.search(x) for x in ("You can hide your name.", "We delete your name within a day.", "Saved maps keep owner names.")),
-          "FAQ8: the removal / kept-names topic words miss a plain sentence about hiding, deleting or keeping names")
-    check(seen >= 5, f"FAQ8: found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
-    check([n for n in by_q if re.search(r"remov", n, re.I)] == [removal_q], "FAQ8: one FAQ question is about removal")
-    # The measurement must be able to fail: a changed word, a sentence with its start dropped, and privacy.html moving
-    # on. (These start from the real answer, which is clean here: with problems above, they are already reported and
-    # these would only repeat them.)
-    real = by_q[removal_q]
-    if loose or len(rem) < 6:
-        return
-    last, tail = rem[-1], rem[-2].split(" ", 1)[1]
-    got = faq8_unpinned(real.replace(last, last[:-1] + " now."), pv_sent)
-    check(got == [last[:-1] + " now."], f"FAQ8: faq8_unpinned missed a changed sentence, got {got}")
-    got = faq8_unpinned(real.replace(rem[-2], tail), pv_sent)
-    check(got == [tail], f"FAQ8: faq8_unpinned missed a sentence with its start dropped, got {got}")
-    got = faq8_unpinned(real, pv_sent - {last})
-    check(got == [last], f"FAQ8: faq8_unpinned missed privacy.html changing under the FAQ, got {got}")
-    check(not any(x.endswith("“Private”") for x in pv_sent) and faq8_unpinned("The parcel then shows “Private”", pv_sent),
-          "FAQ8: a privacy.html sentence was cut at a quoted word in mid-sentence, so half of it would pass as a whole one")
-    menu = '"Save offline and map info"'
-    check(menu in by_q[FAQ8_QUESTIONS[2]] and f">{menu[1:-1]}</h2>" in (ROOT / "src" / "map.html").read_text(encoding="utf-8"),
-          f"FAQ8: the no-signal answer names the land map's menu as {menu}, the title src/map.html gives that sheet")
+                if x not in pv_sent:
+                    bad.append(f"{n!r} talks about removal or kept owner names in its own words: {x!r} (use a whole src/privacy.html sentence)")
+    if seen < 5:
+        bad.append(f"found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
+    if [n for n in by_q if re.search(r"remov", n, re.I)] != [removal_q]:
+        bad.append("exactly one FAQ question is about removal")
+    # Removal answer: privacy.html's sentences only, with the promise and the whole county-records paragraph.
+    rem = faq8_sentences(by_q[removal_q])
+    if len(rem) < 6:
+        bad.append(f"the removal answer split into only {len(rem)} sentences")
+    loose = faq8_unpinned(by_q[removal_q], pv_sent)
+    if loose:
+        bad.append(f"the removal answer has sentences that aren't whole src/privacy.html sentences, word for word: {loose}")
+    for need in ("10 business days", "14 days", "removals@wishootinghours.com", "proof"):
+        if not any(need in x for x in rem):
+            bad.append(f"the removal answer has no sentence with {need!r}")
+    disclosure = faq8_paragraph(privacy_page, "county records")
+    if len(disclosure) < 2:
+        bad.append(f"expected one src/privacy.html paragraph with 'county records', of 2 or more sentences; got {len(disclosure)} sentences")
+    gone = [x for x in disclosure if x not in rem]
+    if gone:
+        bad.append(f"the removal answer lacks sentence(s) of privacy.html's county-records paragraph: {gone}")
+    # No-signal answer: the three saved-map sentences, and the menu named as the map titles it.
+    sig = faq8_sentences(by_q[signal_q])
+    for x in FAQ8_SAVED:
+        if x not in pv_sent:
+            bad.append(f"src/privacy.html no longer has the sentence {x!r}: update FAQ8_SAVED and the no-signal answer together")
+        if x not in sig:
+            bad.append(f"the no-signal answer lacks privacy.html's sentence {x!r}")
+    menu = "Save offline and map info"
+    if f'"{menu}"' not in by_q[signal_q] or f">{menu}</h2>" not in map_page:
+        bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map.html gives that sheet")
+    if "clear saved maps" not in by_q[signal_q]:
+        bad.append("the no-signal answer says a browser can clear saved maps")
+    # Lines and public-land answers: no line is called exact and no spot open.
+    if not (by_q[lines_q].startswith("No. ") and "can be off by many feet" in by_q[lines_q] and "a guide, not a survey" in by_q[lines_q]
+            and "Not a survey: lines are approximate and can be off by many feet." in map_page):
+        bad.append("the lines answer starts 'No.' and says 'can be off by many feet' and 'a guide, not a survey' (the land map's own 'Not a survey' note)")
+    tribal = "non-members need the tribe's permission"
+    if not (by_q[public_q].startswith("Not by itself. ") and "the rules of whoever manages the land decide" in by_q[public_q]
+            and "Private land needs the owner's permission." in by_q[public_q]
+            and f"On tribal land, tribal rules apply and {tribal}." in by_q[public_q] and f"Tribal rules apply. N{tribal[1:]}" in map_page):
+        bad.append("the public-land answer starts 'Not by itself.', says whoever manages the land decides, that private land needs the "
+                   "owner's permission, and the land map's tribal card words (tribal rules apply, non-members need the tribe's permission)")
+    return bad
+
+
+def check_faq8_land_map():
+    """Card FAQ8: the four land map entries (faq8_problems). What the FAQ says about owner names being shown, removed
+    or kept is privacy.html's own text, whole sentences word for word (that wording is the promise; change privacy.html
+    first, then copy it here). The entries say "land map", name no store app or device, make no "only" / "first"
+    claim (other free parcel maps exist) and never call a line exact or a spot open."""
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    mp = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+    bad = faq8_problems(by_q, pv, mp)
+    for b in bad:
+        check(False, f"FAQ8: {b}")
     got = faq8_privacy_sentences("<h2>For landowners</h2>\n<p><b>To remove a name</b>, tap &ldquo;Go.&rdquo; Then wait.</p>")
     check(got == {"For landowners", "To remove a name, tap “Go.”", "Then wait."}, f"FAQ8: faq8_privacy_sentences cut a sample page into {sorted(got)}")
+    check(all(FAQ8_TOPIC.search(x) for x in ("You can hide your name.", "We delete your name within a day.", "Saved maps keep owner names.")),
+          "FAQ8: the removal / kept-names topic words miss a plain sentence about hiding, deleting or keeping names")
+    if bad:
+        return   # the mutants below start from a clean FAQ; its own problems are reported above
+    # The rules must be able to fail: each change to a clean copy is reported, by the problem it should raise.
+    lines_q, public_q, signal_q, removal_q = FAQ8_QUESTIONS
+
+    def swap(q, old, new, page="faq"):
+        def run():
+            src = {"faq": by_q[q], "privacy": pv, "map": mp}[page]
+            if src.count(old) != 1:
+                return [f"mutant text {old!r} found {src.count(old)} times"]
+            out = src.replace(old, new)
+            return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp)
+        return run
+    mutants = (
+        ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names in its own words"),
+        ("saved-area names said to stay on the phone", swap(signal_q, "are kept on your device only.", "stay on your phone."), "talks about names in its own words"),
+        ("saved-county sentence deleted", swap(signal_q, " Saved county maps don’t keep owner names.", ""), "the no-signal answer lacks"),
+        ("14-day sentence deleted from the no-signal answer", swap(signal_q, " " + FAQ8_SAVED[2], ""), "the no-signal answer lacks"),
+        ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
+        ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
+        ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
+        ("second disclosure sentence deleted", swap(removal_q, " Someone comparing the two could notice the difference.", ""), "lacks sentence(s) of privacy.html's county-records paragraph"),
+        ("privacy.html's disclosure grows a sentence", swap(removal_q, "could notice the difference.</p>", "could notice the difference. Older copies of the map also differ.</p>", "privacy"), "lacks sentence(s) of privacy.html's county-records paragraph"),
+        ("privacy.html rewords a copied sentence", swap(removal_q, "We honor every request and", "We act on every request and", "privacy"), "aren't whole src/privacy.html sentences"),
+        ("a removal promise in another answer", swap(lines_q, "The land map is a guide, not a survey.", "The land map is a guide, not a survey. You can hide yours."), "talks about removal or kept owner names in its own words"),
+        ("lines called exact", swap(lines_q, "can be off by many feet", "are exact to the inch"), "the lines answer starts 'No.'"),
+        ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer starts 'Not by itself.'"),
+        ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer starts 'Not by itself.'"),
+        ("a rival claim", swap(lines_q, "a guide, not a survey", "the first free guide, not a survey"), "no 'only' / 'first' claims"),
+        ("a store app named", swap(signal_q, "open the land map's menu", "open the iPhone app's land map menu"), "no store app or device names"),
+        ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map.html gives that sheet"),
+    )
+    for name, run, want in mutants:
+        got = run()
+        check(any(want in g for g in got), f"FAQ8: the mutant '{name}' wasn't reported as {want!r}, got {got[:3]}")
 
 
 timed(check_faq8_land_map)
