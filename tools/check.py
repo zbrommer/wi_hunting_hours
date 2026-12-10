@@ -776,7 +776,7 @@ def faq9_problems(section, want):
         bad.append(f"the second block's label is 'Questions ({len(want)})' and it holds only FAQ rows")
     else:
         m = re.search(r'<summary><h2 id="faqh">.*', section, re.S)
-        if len(re.findall(row_re, m.group(0).split("</details>\n</section>")[0], re.S)) != len(rows) or "<h3>" in rest.split('id="faqh"')[1]:
+        if len(re.findall(row_re, m.group(0).split("</details>\n</section>")[0], re.S)) != len(rows) or "<h3" in rest:
             bad.append("a FAQ row or question sits outside the 'Questions' block")
     return bad
 
@@ -823,6 +823,7 @@ def check_hp1_short_bottom():
                 ("a row is dropped", built.replace(row0, "", 1), "rows"),
                 ("a row sits outside 'Questions'", built.replace(row0, "", 1).replace("<details><summary><h2 id=\"faqh\"", row0 + "<details><summary><h2 id=\"faqh\"", 1), "outside"),
                 ("the old open list", re.sub(r'<details class="q"><summary>(.*?)</summary>(.*?)</details>', r"\1\2", built, flags=re.S), "rows"),
+                ("a loose question in the rules block", built.replace("</summary>\n", "</summary>\n<h3>Loose question?</h3><p>Loose answer.</p>\n", 1), "outside"),
                 ("the label count is stale", built.replace(f"Questions ({len(want)})", f"Questions ({len(want) - 1})", 1), "label"),
                 ("two rows swap answers", built.replace(ans[0], "\0", 1).replace(ans[1], ans[0], 1).replace("\0", ans[1], 1), "rows")):
             got = faq9_problems(mutant, want)
@@ -850,22 +851,22 @@ timed(check_hp1_short_bottom)
 def check_home_wave():
     """Cards HB1, LOC1, F1 and FAQ9's CSS, read from src/template.html (sizes on a phone are QA's to measure):
     HB1: the install banner's close button is 44 px wide and under 360 px the banner drops its icon and sub-line;
-    LOC1: a denied location points the iOS app (NATIVE) to Settings > WI Hours > Location and the website to the
+    LOC1: a denied location points the iOS app (NATIVE) to Settings > Apps > WI Hours > Location and the website to the
     browser's settings, in both the Here note and the panel line; F1: the land map row's sub-line names topo."""
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     css = tp.split("</style>", 1)[0]
     check(".promo .x{min-width:44px;min-height:44px;" in css and not re.search(r"\.promo \.x\{[^}]*min-(?:width|height):(?:[0-3]?\d|4[0-3])px", css),
           "HB1: the install banner's close button is at least 44 x 44 px")
-    narrow = re.findall(r"@media\(max-width:359px\)\{((?:[^{}]*\{[^{}]*\})*)\}", css)
+    narrow = re.findall(r"@media\(max-width:359\.98px\)\{((?:[^{}]*\{[^{}]*\})*)\}", css)
     check(len(narrow) == 1 and ".promo img,.promo-t small{display:none}" in narrow[0] and ".promo-t{flex:1;min-width:0}" in css
           and not re.search(r"\.promo-t b[^{]*\{[^}]*display:none|\.promo \.(?:go|x)[^{]*\{[^}]*display:none", css),
           "HB1: under 360 px the install banner hides only its icon and sub-line (title, button and close stay)")
     loc = re.search(r"\nfunction locate\(src\)\{.*?\n\}\n", tp, re.S)
     body = loc.group(0) if loc else ""
-    check("\nconst LOCSET=NATIVE?'Settings → WI Hours → Location':'your browser’s settings';\n" in tp
+    check("\nconst LOCSET=NATIVE?'Settings → Apps → WI Hours → Location (older iPhones: Settings → WI Hours)':'your browser’s settings';\n" in tp
           and "Location is blocked for this ${NATIVE?'app':'site'}, so your hours still show <b>${was()}</b>. Allow location in ${LOCSET}, or type a town.`" in body
           and "`Location permission was denied. Allow it in ${LOCSET}, or type a town instead.`" in body,
-          "LOC1: both location-denied lines name LOCSET (the app: Settings > WI Hours > Location; the website: the browser's settings)")
+          "LOC1: both location-denied lines name LOCSET (the app: Settings > Apps > WI Hours > Location; the website: the browser's settings)")
     check(bool(body) and not re.search(r"browser(?:’s)? settings", body) and len(re.findall(r"browser(?:’s)? settings", tp)) == 1,
           "LOC1: 'browser settings' appears only in LOCSET's website branch (the app has no browser settings)")
     check(tp.count("<small>Public land, property lines, topo</small>") == 1
