@@ -19522,7 +19522,7 @@ def _pl4_pre(src):
     la = re.search(r"function landAt\(lat,lng,mine\)\{.*?map\.once\('idle',run\)\}\}", src, re.S).group(0)
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
-            "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={fresh:true,counties:[{fips:'035',name:'Eau Claire',api:1,base:'b35',overlays:'o35'}],files:{o35:{}}};\n"
+            "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={fresh:true,counties:[{fips:'035',name:'Eau Claire',api:1,base:'b35',overlays:'o35',bbox:[-92,44.3,-91,45.3]}],files:{o35:{}}};\n"
             # OFF1: the tap's county (CN), its land data state (PACKS / RANGE / the OVOK marks below) and the county-line distance (EDGE).
             "const PACKS=new Map();let RANGE=true,CN='Eau Claire',EDGE=()=>Infinity;\n"
             "const COVER=new Set(['Eau Claire','Pepin','Vernon']),EDGE_KM=.3,countyAt=()=>CN,coverKm=()=>0,borderKm=(la,ln,pick)=>EDGE(pick),"
@@ -20504,31 +20504,43 @@ OFF1_MUTANTS = {
     "marked read before the read": ("const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(k==='ov')ovMark(c.fips,z+'/'+x+'/'+y,true);",
                                     "if(k==='ov')ovMark(c.fips,z+'/'+x+'/'+y,true);const r=await pm.getZxy(z,x,y,ac&&ac.signal);"),
     "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};", "a.get(fips).add(key)};"),
-    "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),k=z+'/'+tileXY(lng,lat,z).join('/')", "const z=12,k=z+'/'+tileXY(lng,lat,z).join('/')"),
-    "another spot's tile counts": ("k=z+'/'+tileXY(lng,lat,z).join('/'),has=(m,f)=>!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>!!(m.get(f)&&m.get(f).size);"),
+    "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
+    "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>!!(m.get(f)&&m.get(f).size);"),
     "another county's read counts": ("return has(OVOK,c.fips)?'ok'", "return [...OVOK.keys()].some(f=>has(OVOK,f))?'ok'"),
     "no parcel said while the source loads": ("else own=ovLoaded()?`<h3>Owner</h3>", "else own=true?`<h3>Owner</h3>"),
     "no public land said while the source loads": ("if(!L.length&&!parcel){if(!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}", "if(!L.length&&!parcel){"),
     "county-line check off": ("if(NODATA_NOT.includes(st)&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "}"),
     "county-line check 3 km": ("borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "borderKm(lat,lng,n=>n===c.name)<=10*EDGE_KM)return [c.name,st]}"),
     "a loading neighbour hides the answer": ("const NODATA_NOT=['offline','unsaved','failed'];", "const NODATA_NOT=['offline','unsaved','failed','wait'];"),
-    "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'You’re offline, so", "’s land data isn’t saved on this device.`,'Treat it as private. You’re offline, so"),
+    "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'The map opened", "’s land data isn’t saved on this device.`,'Treat it as private. The map opened"),
     "failed line gives a verdict": ("’s land data didn’t load here.`,'The map", "’s land data didn’t load here.`,'No public land here. The map"),
-    "status keeps the saved claim": ("lead=c&&!PACKS.has(c.overlays)?offMsg(n,names,MAN.fresh)", "lead=false?offMsg(n,names,MAN.fresh)"),
-    "status note replaces other messages": ("if(!m.startsWith(OFFLEAD)){OFFLEAD='';return}", ""),
+    "status keeps the saved claim": ("if(mine){const lead=un?offMsg(n,names,MAN.fresh)", "if(mine){const lead=false?offMsg(n,names,MAN.fresh)"),
+    "status note during a Save": ("else if(un&&moved&&!SAVING){", "else if(un&&moved){"),
+    "status note replaces a message without a move": ("else if(un&&moved&&!SAVING){", "else if(un&&!SAVING){"),
+    "status note at a wide zoom": ("const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n)", "const c=MAN.counties.find(x=>hasData(x)&&x.name===n)"),
+    "saved line replaces another message": ("if(mine){const lead=un?offMsg(", "if(mine||!SAVING){const lead=un?offMsg("),
+    "a county is asked outside its data box": ("if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';", ""),
+    "no data box reads loaded": ("if(!c.bbox)return 'failed';", "if(!c.bbox)return 'ok';"),
+    "Try again retiles for a failure elsewhere": ("return st==='failed'||st==='wait'&&ovLoaded()||", "return [...OVBAD.values()].some(s=>s.size)||st==='failed'||st==='wait'&&ovLoaded()||"),
+    "Try again retiles while the source loads": ("st==='wait'&&ovLoaded()||!!ed", "st==='wait'||!!ed"),
+    "Try again retiles with no connection": ("function relandRe(lat,lng){if(!onLine()||!MAN)return false;", "function relandRe(lat,lng){if(!MAN)return false;"),
+    "Try again never retiles": ("return st==='failed'||st==='wait'&&ovLoaded()||!!ed&&ed[1]==='failed'}", "return false}"),
+    "Try again drops the base map": ("const s=map.getSource('ov');if(s&&s.setTiles)s.setTiles([tileUrl('ov')])}}", "for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}}"),
+    "reload offered with no connection": ("reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']", "reload the map to see it; save this county before you lose signal.',REMAP]"),
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
-    "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN||!OFFLEAD)return;", "function offNote(){if(!map||!MAN||!OFFLEAD)return;"),
+    "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 40
+OFF1_MIN_CASES = 55
 
 
 def _off1_js(src):
     wt = re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", src, re.S).group(0)
     st = src[src.index("const savedMsg="):src.index("const needMsg=")]
-    say = re.search(r"const say=[^\n]*", src).group(0)
+    say = re.search(r"const say=[^\n]*", src).group(0) + "\n" + re.search(r"const tileUrl=[^\n]*", src).group(0)
     return _pl4_pre(src) + r"""
 const OLDF=new Map(),OLDW=new Set(),lowOf=()=>null,mergeMVT=a=>a[0],demFetch=()=>{throw new Error('dem')};let LOWBAD=0;
 const REM={},ASKED=[],remote=f=>{if(!REM[f])throw new Error('no remote '+f);return REM[f]};
+let GEN=0,SAVING=false;const NAV={onLine:true};Object.defineProperty(globalThis,'navigator',{value:NAV,configurable:true,writable:true});
 """ + wt + "\n" + say + "\n" + st + r"""
 let N=0;const T=(c,ok)=>{N++;t(c,ok)};
 // A county land file: v = 'none' (answers: no tile here), 'tile', 'fail' (the read throws) or 'abort' (the map moved on).
@@ -20540,7 +20552,7 @@ const PEPIN={fips:'091',name:'Pepin',base:'b91',overlays:'o91',bbox:BB},VERNON={
 MAN={fresh:true,files:{b91:{},o91:{},b123:{},o123:{}},counties:[PEPIN,VERNON,{fips:'025',name:'Dane',status:'none'}]};
 REM.o91=file('r91',P91);REM.o123=file('r123',V123);
 const reset=()=>{OVOK.clear();OVBAD.clear();PACKS.clear();ASKED.length=0;HITS=[];SRC=true;Z=13.4;RANGE=true;MAN.fresh=true;CN='Vernon';EDGE=()=>Infinity;
-  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD=''};
+  P91.v=V123.v='none';VERNON.bbox=BB;AC={signal:{aborted:false}};MST.textContent='';OFFLEAD='';OFFCN=null;SAVING=false;NAV.onLine=true};
 const read=async(z=13,k='ov')=>{const [x,y]=tileXY(LNG0,LAT0,z);AC={signal:{aborted:false}};try{await wiTile({url:`wi://${k}/${z}/${x}/${y}?g=0`},AC);return true}catch(e){return false}};
 const txt=()=>landHtml(LAT0,LNG0).replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
 // What the page must never say about a spot whose land data isn't loaded.
@@ -20552,18 +20564,28 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   // 1. The QA repro: offline (no range reads, the device's manifest), Pepin saved, a tap in Vernon with nothing under it.
   reset();RANGE=false;MAN.fresh=false;savePepin();T('repro: the tile is served',await read());
   T('repro: only the saved county was read',ASKED.join()==='p91@13');
-  {const h=txt();T('repro: not saved, no verdict, no parcel line',NOD(h,'Vernon County’s land data isn’t saved on this device.')&&h.includes('You’re offline')&&!h.includes('Try again'))}
+  NAV.onLine=false;{const h=txt();T('repro: not saved, no verdict, no parcel line',NOD(h,'Vernon County’s land data isn’t saved on this device.')&&h.includes('The map opened without a connection')&&!h.includes('Try again')&&!h.includes('Reload the map'))}
+  NAV.onLine=true;{const h=txt();T('opened offline, a connection again: the same line + Reload the map',NOD(h,'Vernon County’s land data isn’t saved on this device.')&&h.includes('Reload the map')&&landHtml(LAT0,LNG0).includes('data-remap'))}
+  T('offline county: Try again would not retile',!relandRe(LAT0,LNG0));
   T('repro: landState offline',landState(VERNON,LAT0,LNG0)==='offline'&&landState(PEPIN,LAT0,LNG0)==='ok');
   // The saved county itself still answers offline: an empty spot there is a real "nothing here".
   CN='Pepin';T('saved county offline: the empty answer stands',EMPTY(txt())&&txt().includes('No parcel here in the Pepin County parcel map.'));
   HITS=[hit('parcel',P(null,'091000000001'))];T('saved county offline: a parcel reads as before',txt().includes('Private land'));
   // 2. The same with a fresh manifest (a host without range reads): "not downloaded", and where to download it.
   reset();RANGE=false;savePepin();await read();
-  {const h=txt();T('no range reads: not downloaded, no verdict',NOD(h,'Vernon County’s land data isn’t downloaded on this device.')&&h.includes('Save offline in the menu')&&!h.includes('You’re offline'))}
+  {const h=txt();T('no range reads: not downloaded, no verdict',NOD(h,'Vernon County’s land data isn’t downloaded on this device.')&&h.includes('Save offline in the menu')&&!h.includes('without a connection')&&!h.includes('Reload the map'))}
   // 3. Online, the county's read fails: didn't load + Try again; the other county's read in the same tile doesn't count for it.
   reset();V123.v='fail';T('failed read: the tile is still served',await read());T('failed read: both counties asked',ASKED.join()==='r91@13,r123@13');
   {const h=txt();T('failed read: did not load, no verdict, Try again',NOD(h,'Vernon County’s land data didn’t load here.')&&h.includes('Try again')&&landHtml(LAT0,LNG0).includes('data-reland'))}
   T('failed read: the county that answered is fine',landState(PEPIN,LAT0,LNG0)==='ok'&&landState(VERNON,LAT0,LNG0)==='failed');
+  T('failed read: Try again re-reads the land tiles',relandRe(LAT0,LNG0));NAV.onLine=false;T('failed read, no connection: Try again leaves the map alone',!relandRe(LAT0,LNG0));NAV.onLine=true;
+  {const SET=[];map.style={};map.getSource=k=>({setTiles:u=>SET.push(k+' '+u[0])});const g=GEN;ovRetile();delete map.style;
+   T('re-read: only the land source, at a new URL',SET.length===1&&SET[0]==='ov wi://ov/{z}/{x}/{y}?g='+(g+1)&&GEN===g+1)}
+  // A failure elsewhere on the map (the next tile over) is no reason to re-read for a spot that has its answer or is loading.
+  {const [x,y]=tileXY(LNG0,LAT0,13);ovMark('123',`13/${x+1}/${y}`,false);V123.v='none';await read();ovMark('123',`13/${x+1}/${y}`,false);
+   T('a failure elsewhere: Try again does not retile an answered spot',landState(VERNON,LAT0,LNG0)==='ok'&&!relandRe(LAT0,LNG0));
+   OVOK.get('123').clear();SRC=false;T('a failure elsewhere: nor a spot whose source is loading',landState(VERNON,LAT0,LNG0)==='wait'&&!relandRe(LAT0,LNG0));
+   SRC=true;T('source loaded but the spot has no mark: re-read',relandRe(LAT0,LNG0));V123.v='fail';await read()}
   V123.v='none';await read();T('read again after the failure: the empty answer stands',EMPTY(txt())&&landState(VERNON,LAT0,LNG0)==='ok');
   V123.v='fail';await read();T('a failure after a good read: did not load',NOD(txt(),'Vernon County’s land data didn’t load here.'));
   // 4. Online, the county's file answers "no tile here": a real empty answer.
@@ -20588,7 +20610,12 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   T('at the line of a county not on the device: its no-data line',NOD(txt(),'This spot is at the Vernon County line. Vernon County’s land data isn’t saved on this device.'));
   EDGE=pick=>pick('Vernon')?.5:Infinity;T('500 m from that line: the empty answer stands',EMPTY(txt()));
   EDGE=pick=>pick('Vernon')?.2:Infinity;HITS=[hit('fed',{name:'TEST REFUGE'})];T('at the line with a land card: the card stands',txt().includes('Federal land'));
-  reset();VERNON.bbox=FAR;await read();CN='Pepin';EDGE=()=>.1;T('a neighbour whose tile was never asked for (wait) hides nothing',landState(VERNON,LAT0,LNG0)==='wait'&&EMPTY(txt()));
+  reset();V123.v='abort';await read();CN='Pepin';EDGE=()=>.1;T('a neighbour whose read was dropped (wait) hides nothing',landState(PEPIN,LAT0,LNG0)==='ok'&&landState(VERNON,LAT0,LNG0)==='wait'&&EMPTY(txt()));
+  // The tap's county by the simplified border, but the tile lies outside that county's data box (wiTile never asks it):
+  // its file has nothing there, so the answer isn't held back; a county with no data box at all is never read.
+  reset();VERNON.bbox=FAR;await read();T('tile outside the county data box: answered, not "still loading"',ASKED.join()==='r91@13'&&landState(VERNON,LAT0,LNG0)==='ok'&&EMPTY(txt()));
+  reset();delete VERNON.bbox;await read();T('no data box: never read, no answer',landState(VERNON,LAT0,LNG0)==='failed'&&NOD(txt(),'Vernon County’s land data didn’t load here.'));VERNON.bbox=BB;
+  reset();V123.v='fail';await read();CN='Pepin';EDGE=pick=>pick('Vernon')?.1:Infinity;T('at the line of a failed county: Try again re-reads',relandRe(LAT0,LNG0));
   reset();V123.v='fail';await read();CN='Pepin';EDGE=pick=>pick('Vernon')?.1:Infinity;T('at the line of a county whose read failed',NOD(txt(),'This spot is at the Vernon County line. Vernon County’s land data didn’t load here.'));
   // 9. Not in the manifest's data / its land file not listed.
   T('landState: no county / no data = none',landState(undefined,LAT0,LNG0)==='none'&&landState(MAN.counties[2],LAT0,LNG0)==='none');
@@ -20604,9 +20631,15 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   CN='';offNote();T('status: outside every county keeps the saved line',MST.textContent===SAVED);
   CN='Dane';offNote();T('status: a county with no land data keeps the saved line',MST.textContent===SAVED);
   reset();st('Vernon');MST.textContent=SAVED+' NEED';OFFLEAD=SAVED;offNote();T('status: what follows the line is kept',MST.textContent===NOT+' NEED');
-  reset();st('Vernon');MST.textContent='Saving the Pepin County map… 40%';OFFLEAD=SAVED;offNote();T('status: another message is left alone',MST.textContent==='Saving the Pepin County map… 40%'&&OFFLEAD==='');
-  MST.textContent=SAVED;offNote();T('status: and stays left alone afterwards',MST.textContent===SAVED);
-  reset();st('Vernon');OFFLEAD='';MST.textContent=SAVED;offNote();T('status: nothing to replace when start() did not say the saved line',MST.textContent===SAVED);
+  reset();st('Vernon');Z=9.5;MST.textContent=NOT;OFFLEAD=NOT;offNote();T('status: zoomed out past PZ, the saved line is back',MST.textContent===SAVED);
+  Z=13.4;offNote();T('status: zoomed back in over the unsaved county',MST.textContent===NOT);
+  // Another message in the status line (a Save, a Remove, the first open's download).
+  const SAVE='Saving the Pepin County map… 40%',DONE='Pepin County map saved on this device (29.6 MB).';
+  reset();st('Vernon');SAVING=true;MST.textContent=SAVE;OFFLEAD=SAVED;offNote();T('status: nothing replaces a Save in progress',MST.textContent===SAVE&&OFFLEAD==='');
+  reset();st('Pepin');MST.textContent=DONE;offNote();T('status: over a saved county another message stays',MST.textContent===DONE);
+  CN='Vernon';offNote();T('status: moving into a county that is not on the device replaces it',MST.textContent===NOT);
+  MST.textContent=DONE;offNote();T('status: a newer message is not replaced without a move',MST.textContent===DONE);
+  CN='Pepin';offNote();T('status: the saved line never replaces another message',MST.textContent===DONE);
   reset();st('Vernon');RANGE=true;MST.textContent=SAVED;OFFLEAD=SAVED;offNote();T('status: untouched while streaming',MST.textContent===SAVED);
   reset();st('Vernon',true);{const S2='Showing your saved Pepin County map.';MST.textContent=S2;OFFLEAD=S2;offNote();
     T('status: a host without range reads says download',MST.textContent==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in the menu.')}
@@ -20629,14 +20662,15 @@ def _off1_read(run):
 
 def check_off1():
     start = mp_src[mp_src.index("async function start(){"):]
-    check("NEEDSAID='';OVOK.clear();OVBAD.clear();OFFLEAD='';" in start,
+    check("NEEDSAID='';OVOK.clear();OVBAD.clear();OFFLEAD='';OFFCN=null;" in start,
           "OFF1: start() (Retry too) forgets which land tiles were read and the status note")
     check("OFFLEAD=!RANGE&&PACKS.size&&$('mstat').textContent===m?m:''}" in start and "map.on('moveend',offNote);offNote();" in start,
           "OFF1: the status note starts from the saved line start() said, and is re-checked at open and on every move")
     check("maxzoom:TILEZ," in mp_src and "const OVOK=new Map(),OVBAD=new Map(),TILEZ=15;" in mp_src,
           "OFF1: landState and the vector sources share one top tile zoom (TILEZ)")
-    check("if(e.target.closest('[data-reland]')&&map&&lastShow){" in mp_src and "retile();map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}" in mp_src,
-          "OFF1: Try again asks for the tiles again after a failed read, then checks the spot again")
+    check("if(e.target.closest('[data-reland]')&&map&&lastShow){" in mp_src and "if(relandRe(la,ln)){" in mp_src
+          and "ovRetile();map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}" in mp_src and "if(e.target.closest('[data-remap]')){location.reload();return}" in mp_src,
+          "OFF1: Try again re-reads the land tiles only when relandRe says so, then checks the spot again; Reload the map reloads")
     # Every "nothing here" sentence is in landHtml, after the OFF1 gate (a new path would need its own gate).
     lh = mp_src[mp_src.index("function landHtml(lat,lng){"):mp_src.index("let landTok=0;")]
     gate = lh.find("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}}")
