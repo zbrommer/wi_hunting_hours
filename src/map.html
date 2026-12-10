@@ -1380,7 +1380,7 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // with them) and the names API isn't off (pubLabel).
 // MB-L4 (Milwaukee has ~95k label points; sending all of them, JSON-compared, on every idle froze the page for up to
 // 2.6 s on a phone): labels are built from OWNZ - .5 (so they're ready when the layer starts at OWNZ), at most one per
-// LBLC cell (48 x 20 px, OL1) of a grid fixed to the map (Web Mercator world pixels at the zoom rounded down to a half step,
+// LBLC cell (48 x 20 px, OL1; from z16 LBLC16, 24 x 12 px, OL2) of a grid fixed to the map (Web Mercator world pixels at the zoom rounded down to a half step,
 // lblCell), only for whole cells inside the view plus LBLM of its size on each side (a cell is in or out as a whole, so
 // its label doesn't change as the edge moves), and rebuilt only when the view, the zoom, LBLG (an own tile of the zoom in
 // use loaded, ownTile) or LBLN (loadNames ran) changed since the last build (LBLR). The point a cell keeps: the lowest
@@ -1389,17 +1389,17 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // OL1 (owner Dec 6: labels should scale like onX; UI/UX 2026-12-06): every ownpt point carries d, the shape's inscribed
 // radius at the point in metres (the build's label_spot; a lower bound on the public label grid). A label shows only
 // where it has room on screen: 2 d in screen px (lblRoom, at the half-step zoom refreshLabels passes and the point's
-// latitude) >= lblFit(z) (60 px at z13 to 64 at z15; from z16 the text width, OL1b), so labels don't sit across property lines and zoomed out only
+// latitude) >= lblFit(z) (60 px at z13 to 64 at z15; from z16 LBLFIT16 and the fit of OL2 below), so labels don't sit across property lines and zoomed out only
 // the big blocks carry a name. A group's floor point (b = 1, its deepest pole, which MB-L1 always labels) skips the room
-// test from z16, so an owner whose only shape is a 5 m strip still gets its one label (still sorted by d). A point without a numeric d (an own file built before OL1: the deploy before the next Map
+// minimum from z16, so an owner whose only shape is a 5 m strip still gets its one label once it fits, at the top zoom at the latest (OL2; still sorted by d). A point without a numeric d (an own file built before OL1: the deploy before the next Map
 // data run, a restored last-good county, an offline save) keeps the pre-OL1 rules: always eligible, after every point
 // with d in its cell and in the sort, at the base size (m 0). d is no privacy gate (names are gated by nameOf / pubLabel).
 // OL1b (QA 2026-12-06): z13 showed 1 owner label on a phone, so the room needed rises from LBLFIT13 (60 px) at z13 to
 // LBLFIT (64 px) at z15 (lblFit). Not lower: at 44.86 N a 40-acre lot is ~59 px across at z13, so 48 px let in every 40
-// (14 labels, 7 wider than their lot, measured on the live data). At every zoom a label also needs the room its text
+// (14 labels, 7 wider than their lot, measured on the live data). Below z16 a label also needs the room its text
 // takes (lblW: LBLEM em per character at the zoom's base size, capped at its wrap w, lblWw), so a name doesn't spill
-// out of its lot (chief: <= 10 % wider than their lot at any half step). A floor point (b = 1) skips the room minimum
-// from z16, and the text test as a strip (d < LBLMIN) or at z17; a roomier floor point waits for the zoom its text fits.
+// out of its lot (chief: <= 10 % wider than their lot at any half step). From z16 the page lays the label out itself
+// (OL2, below lblText): a floor point (b = 1) skips only the LBLFIT16 minimum, never the fit.
 const LBLM=.25,LBLC=[48,20],LBLC16=[24,12],LBLFIT=64,LBLFIT13=60,LBLFIT16=28,LBLBIG=140,LBLMIN=15,LBLEM=.62;
 const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);
 // Room in screen px of a point with inscribed radius d metres at latitude y and zoom z (512 px tiles, like MapLibre's).
@@ -1430,8 +1430,8 @@ const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice
   return a.length>1&&j.length>26?a[0]+' +'+(a.length-1):j};
 // OL2 (owner Dec 10: in a subdivision at z16-17 labels wider than their lot sat across the property lines and the
 // collision then dropped the neighbours' labels; a third of the lots had no name). The harness count behind it (a made-up
-// subdivision, 1280 px, z17): 85 named lots, 85 passed the room rules, 82 left by the cell limit, 52 drawn, 33 of those
-// wider than their lot; at z16 388 / 353 / 242 / 72, all 72 wider. The cause was the two OL1b exemptions (a floor point
+// subdivision, 1280 px, z17): 77 named lots, 77 passed the room rules, 74 left by the cell limit, 46 drawn, 29 of those
+// wider than their lot; at z16 317 / 282 / 194 / 63, all 63 wider. The cause was the two OL1b exemptions (a floor point
 // under LBLMIN from z16, every floor point at z17, drawn at the full size whatever the lot), then the 48 x 20 px cell.
 // From z16 every point with a room number is laid out by the page to fit its own lot (lblLay) or is not drawn:
 // - room (lblRoomy): the label's box plus LBLPAD16 on each side (own-label's text-padding from z16) lies inside the
@@ -1529,9 +1529,9 @@ const LBLD=2e-4;
 // k = r * 10000 + 9999 - min(d, 9899) places lower r first and, within one r, the most room first (OL1: a 160-acre farm
 // beats the 1-acre homestead next door); the features are sorted the same way, so a public label never hides the owner
 // label next door. OL1b: from z16 a floor point under LBLMIN m (a strip lot's only label) wins its map cell over points
-// of its r and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
+// of its r (when its label fits, OL2) and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
 // with zoom, so k is rebuilt per half-step zoom). It keeps the cell limit, so a block of small town lots stays one label
-// per cell. a = 1: the label (up to 3 lines) fits shifted above or below its point inside the inscribed circle, so
+// per cell. a = 1: the label (up to 3 lines; from z16 its laid-out width and height) fits shifted above or below its point inside the inscribed circle, so
 // own-label may move it there.
 // Public land label grid (PL2): besides its pole label a big public shape has points on a lattice fixed to the map
 // (~500 m; g = 0..2: also on the 1 / 2 km lattice, public_grid in map_data.py). Only g >= lblGrid(z) are drawn (z = the
