@@ -121,6 +121,12 @@ on:
       names_none:
         description: S92e names health - how many NAMES_COUNTIES counties' raw V12 roll names no parcel at all ("" or 0 = none; raw roll only, never the removal list). map-alert puts it in the build issue.
         value: ${{ jobs.assemble.outputs.names_none }}
+      own_switch:
+        description: S126A (A4) - 1 when this build drew ownership outlines per tax parcel although the OWN_MERGE variable is true ("" otherwise). Fixed meaning, never a count.
+        value: ${{ jobs.assemble.outputs.own_switch }}
+      own_missing:
+        description: S126A - 1 when a county that serves owner names was built without its ownership file ("" otherwise). Fixed meaning, never a count.
+        value: ${{ jobs.assemble.outputs.own_missing }}
       names_switch:
         description: Names API switch (NA4) - misconfigured, skipped, flip-cleanup, or off/flip/nothing-<step outcome>.
         value: ${{ jobs.names-publish.outputs.result }}
@@ -327,6 +333,10 @@ jobs:
         id: map
         env:
           NAMES_LIVE: ${{ vars.NAMES_LIVE }}
+          # S126A (R1-auto): same-owner parcels are merged in the public own file only while this is exactly "true"
+          # AND this build read the removal list empty (map_data.py own_merged). Unset = unmerged. A variable, never a
+          # secret; map_data.py reads it from the environment (never interpolated into the script).
+          OWN_MERGE: ${{ vars.OWN_MERGE }}
           KEY: ${{ steps.removals.outputs.key }}
           SIMULATE: ${{ inputs.simulate }}
           NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
@@ -404,6 +414,8 @@ jobs:
       names_missing: ${{ steps.map.outputs.names_missing }}
       names_thin: ${{ steps.map.outputs.names_thin }}
       names_none: ${{ steps.map.outputs.names_none }}
+      own_switch: ${{ steps.map.outputs.own_switch }}
+      own_missing: ${{ steps.map.outputs.own_missing }}
       names_failclosed: ${{ steps.map.outputs.names_failclosed }}
       names_marked: ${{ steps.pointer.outputs.marked || steps.s3.outputs.marked }}
       names_list_stale: ${{ steps.pointer.outputs.list_stale || steps.s3.outputs.list_stale }}
@@ -518,6 +530,9 @@ jobs:
           NAMES_DRY_RUN: ${{ inputs.names_dry_run }}
           NAPI_READY: ${{ steps.ngate.outputs.ready }}
           CWD_HIDE: ${{ secrets.CWD_HIDE }}
+          # S126A: the assemble job works the own-file mode out again from the fragments' list state and this variable
+          # (map_data.py own_want); it reads no removal list.
+          OWN_MERGE: ${{ vars.OWN_MERGE }}
         run: |
           mkdir -p "$RUNNER_TEMP/frags"
           rm -f "$RUNNER_TEMP/listkey.txt"   # S66: no file = unknown list version (names-served then withdraws)

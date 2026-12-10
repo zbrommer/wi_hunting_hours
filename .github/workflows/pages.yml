@@ -743,6 +743,8 @@ jobs:
       NMISS: ${{ needs.map.outputs.names_missing }}
       NTHIN: ${{ needs.map.outputs.names_thin }}
       NNONE: ${{ needs.map.outputs.names_none }}
+      OWNSW: ${{ needs.map.outputs.own_switch }}
+      OWNMISS: ${{ needs.map.outputs.own_missing }}
       NSTAGE: ${{ needs.map.outputs.names_stage }}
       NSWITCH: ${{ needs.map.outputs.names_switch }}
       NPOINT: ${{ needs.map.outputs.names_pointer }}
@@ -817,6 +819,12 @@ jobs:
           # S92e: a NAMES_COUNTIES county whose raw roll names no parcel at all is a broken names build: the build issue
           # too (removal-free: the raw roll only), not only the names health issue below.
           if [ -n "$NNONE" ] && [ "$NNONE" != "0" ]; then names="$names NO OWNER NAMES: in $NNONE county(ies) in NAMES_COUNTIES the public V12 roll gives an owner name to no parcel at all (raw roll only, no removal list), so every parcel there reads Private. The names health error in the assemble log names the county FIPS; check that county's V12 owner fields (a changed or blanked roll, or a field our owner() no longer reads) before the next rollout step."; fi
+          # S126A (A4): fixed words, no count. The build drew ownership outlines per tax parcel while OWN_MERGE is true;
+          # the owner sets the variable to false, and it then stays false (A7).
+          if [ "$OWNSW" = "1" ]; then names="$names OWNERSHIP OUTLINES PER TAX PARCEL: this build drew ownership outlines per tax parcel although the repo variable OWN_MERGE is true. Owner: run 'gh variable set OWN_MERGE --body false' now and leave it false from here on; the next build then closes this issue."; fi
+          # S126A: a names county built without its ownership file (self-test, tiling or file check failed, or the
+          # modes didn't agree) still builds "ok": fixed words here, no count.
+          if [ "$OWNMISS" = "1" ]; then names="$names NO OWNERSHIP FILE: at least one county that serves owner names was built without its ownership file (ownership self-test, tiling or file check failed, or the county builds' ownership modes didn't agree), so it draws tax-parcel lines. The warnings in the county and assemble logs say which step; a build where every names county has its ownership file closes this issue."; fi
           # S92c / S92d: names health from the raw V12 roll only (no removal list), so it says nothing about removals. It
           # has its own issue (ht), never this one: a names-health warning alone doesn't make the map build "failing",
           # and each issue opens and closes on its own. Closed only by a run whose map data built ok (a failed or

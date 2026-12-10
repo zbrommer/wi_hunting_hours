@@ -15,8 +15,12 @@ Outputs (dist/map/data/, gitignored, never committed, never in the iOS bundle):
                              can be compared with the V12 roll to find its removals (mbC1b-2, NA7a / SecOps S46a). The
                              removals service only checks that a parcel exists. No "named" index is built or kept.
   names-<fips>-<hash>.json   {STATEID: [owner name, second owner?]} after removals, ONLY when NAMES_LIVE is true
-  own-<fips>.pmtiles         ownership lines (layer own, only a shape number o): touching parcels with the same owner name
-                             merged (mb16), ONLY with the names file; never removed / decoy / redacted / public parcels
+  own-<fips>.pmtiles         ownership lines (layer own, only a shape number o) + public land label points (layer
+                             ownpt), ONLY with names live; never an owner label point (S126A: those come only from
+                             the names API). Touching parcels of one owner name are merged (mb16) only in merged
+                             mode (repo variable OWN_MERGE exactly "true" AND the whole removal list read empty);
+                             otherwise every private parcel is its own shape and nothing in the file comes from
+                             names or the removal list (own_merged). Manifest county ownv: 2 merged, 3 unmerged
   low-base-<hash>.pmtiles    statewide low-zoom archives (SW-Z, build_low): base z0-9 + land layers z7-9 joined from
   low-ov-<hash>.pmtiles      every county file, no parcel / owner layers; manifest "low" (null if they couldn't be built)
   manifest.json              version 2: file names, sizes, sha256, and per county fips, name, bbox, status, files, as-of dates
@@ -555,7 +559,7 @@ def verify_names(b, rows, county, supp):
 
 
 def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label="", errs=None, lines=None, fips=None,
-                  pub_cache=None, water=None):
+                  pub_cache=None, water=None, key=""):
     """pages.yml manual-run input names_dry_run: builds the names file exactly as NAMES_LIVE=true would (plan() with
     names live + names_bytes()) and runs every privacy check on it (verify_names), in memory only: it's never written to
     the output folder, so it can't be published. With the parcel tile file (parcel) and a scratch folder
@@ -581,7 +585,7 @@ def names_dry_run(rows, county, supp, read_err, parcel=None, work=None, label=""
             try:
                 _, _, line = build_own(parcel, names, rows, county, supp, d, nums=nums, fips=fips,
                                        say=(lambda s: lines.append(gated(s))) if lines is not None else print,
-                                       pub_cache=pub_cache, water=water)
+                                       pub_cache=pub_cache, water=water, key=key)
             except Exception as e:
                 raise Fail(f"ownership lines: {where(e)}") from None
             finally:
@@ -879,12 +883,55 @@ def ownership_groups(parcels, names, hidden, fips=None):
                     "exempt": exempt, "phid": phid}
 
 
-def verify_ownership(groups, parcels, rows, county, supp, fips=None):
+def plain_groups(parcels, fips=None):
+    """Pure (S126A, unmerged mode): the grouping the public own file is drawn from when owner merging is off. Worked out
+    from each parcel's ID and tax-roll class ALONE: the public merge groups (public_key, PL1) and every other parcel on
+    its own. It takes no names and no removal list, so nothing a name or a removal changes can reach the file."""
+    groups, at = [], {}
+    for i, (pid, cls) in enumerate(parcels):
+        pk = public_key(pid, cls, fips)
+        if pk is None:
+            groups.append((False, [i]))
+            continue
+        if pk not in at:
+            at[pk] = len(groups)
+            groups.append(("public", []))
+        groups[at[pk]][1].append(i)
+    return groups
+
+
+OWN_MERGE_VAR = "OWN_MERGE"   # the repo variable (step env:); merging needs exactly "true"
+
+
+def own_merged(supp, key):
+    """The R1-auto gate (S126A, owner Dec 10), one decision per build, the same in every county: may the public own
+    file draw same-owner touching parcels as one shape? Only when the repo variable OWN_MERGE is exactly "true" AND this
+    build read the removal list with a version key AND the WHOLE list holds 0 entries and 0 pending sets. Never this
+    county's share of the list: a per-county gate would switch one county at a time and so place a removal in it.
+    Anything else (unset, "True", "1", no key, a list of another shape) is unmerged. So no public file ever holds a
+    removal next to an owner merge. Reads the environment; otherwise pure."""
+    if os.environ.get(OWN_MERGE_VAR) != "true" or not key or not isinstance(supp, dict):
+        return False
+    entries, pending = supp.get("parcels"), supp.get("pending_noise", [])
+    return isinstance(entries, list) and isinstance(pending, list) and len(entries) == 0 and len(pending) == 0
+
+
+def verify_ownership(groups, parcels, rows, county, supp, fips=None, drawn=False, key=""):
     """Independent privacy re-check of the ownership grouping before anything is built from it (live builds and the names
     dry run), worked out again from the raw rows and the removal list rather than trusting plan() / ownership_groups().
-    Pure; raises Fail (never quoting an ID or a name)."""
+    drawn=True (S126A): groups is the grouping the PUBLIC own file is drawn from. This check then works the R1-auto
+    rule out again by itself, from the whole list and the variable (never from own_merged()'s answer): any owner-name
+    group while the list holds an entry or a pending set, was read without a version key (key), or OWN_MERGE isn't
+    exactly "true", raises, and the county gets no own file. Pure but for that variable; raises Fail (never quoting an
+    ID or a name)."""
     if not isinstance(supp, dict):
         raise Fail("ownership check: no removal list (ownership lines need one, like names)")
+    if drawn and any(m is True for m, _ in groups):
+        listed = [supp.get(k, []) for k in ("parcels", "pending_noise")]
+        if os.environ.get(OWN_MERGE_VAR) != "true" or not key or "parcels" not in supp \
+                or any(not isinstance(x, list) or x for x in listed):
+            raise Fail("ownership check: an owner-name merge group in the public own file while owner merging is off "
+                       "(OWN_MERGE isn't true, or the removal list isn't empty)")
     by_id = {}
     for sid, own in rows:
         if sid:
@@ -942,67 +989,106 @@ def parcel_list(path, tally=None, areas=None):
     return out
 
 
-def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stats=None, say=print, pub_cache=None,
-              water=None):
-    """Builds the ownership shapes: merge groups unioned by number with ogr2ogr (SQLite dialect + ST_Union with the
-    DISSOLVE_CLOSE closing) and split into connected pieces; every other parcel copied as it is (a
-    parcel with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
+def parcel_geoms(parcel):
+    """The geometry of every feature of the parcel tile file, in file order (None for a feature without one)."""
+    return [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
+def union_groups(geoms, multi, work, tag="", timeout=None):
+    """ST_Union each group of multi {group number: [feature index]} in one ogr2ogr run (SQLite dialect, the
+    DISSOLVE_CLOSE closing), split into connected pieces: {group number: [polygon coordinates]}. GDAL sees only the
+    group number. Raises on any failure."""
+    if not multi:
+        return {}
+    tmp_in, tmp_out = work / f"own-in{tag}.geojsonl", work / f"own-out{tag}.geojsonl"
+    with open(tmp_in, "w", encoding="utf-8") as f:
+        for gid, ix in multi.items():
+            for i in ix:
+                if geoms[i]:
+                    f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": geoms[i]},
+                                       separators=(",", ":")) + "\n")
+    r = DISSOLVE_CLOSE
+    sql = (f'SELECT ST_Buffer(ST_Union(ST_Buffer(geometry, {r})), -{r}) AS geometry, gid '
+           f'FROM "{tmp_in.stem}" GROUP BY gid')
+    got = {}
+    try:
+        run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
+             str(tmp_out), str(tmp_in)], **({"timeout": timeout} if timeout else {}))
+        for line in tmp_out.read_text(encoding="utf-8").splitlines():
+            line = line.strip().lstrip("\x1e")
+            if line:
+                ft = json.loads(line)
+                gid = (ft.get("properties") or {}).get("gid")
+                if gid not in multi or gid in got:
+                    raise Fail("ownership: unexpected group in the merged output")
+                got[gid] = polygons(ft.get("geometry"))
+    finally:
+        tmp_in.unlink(missing_ok=True)
+        tmp_out.unlink(missing_ok=True)
+    if any(not got.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
+        raise Fail("ownership: GDAL didn't return every merge group")
+    return got
+
+
+def owner_multi(groups):
+    """Pure: {group number: [feature index]} of the owner-name groups with several parcels (the private owner union)."""
+    return {gid: ix for gid, (m, ix) in enumerate(groups) if m is True and len(ix) > 1}
+
+
+def owner_points(groups, parcels, geoms, pieces):
+    """Pure, PRIVATE (S126A): the owner label rows for the names API shards, [(p, lon, lat, inscribed radius m, floor)],
+    never written to a map file. One row per owner-name group shape with room for a label plus the group's deepest shape
+    (group_spots, MB-L1); p = the group's first-listed member; floor = True on the group's deepest row (the page labels
+    it from z16 whatever its room), decided from the group's own shapes alone. pieces: union_groups() of owner_multi().
+    The same in merged and unmerged mode: the owner union always runs in private, whatever the public own file draws."""
+    out = []
+    for gid, (m, ix) in enumerate(groups):
+        if m is not True:
+            continue
+        shapes = ([{"type": "Polygon", "coordinates": p} for p in pieces[gid]] if gid in pieces
+                  else [geoms[i] for i in ix if geoms[i]])
+        spots = group_spots([polygons(g) for g in shapes])
+        top = max(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1
+        for i, (_, pt, rad) in enumerate(spots):
+            out.append((parcels[ix[0]][0], pt[0], pt[1], rad, i == top))
+    return out
+
+
+OWN_SHAPES_MAX = 10 ** 7   # shape numbers of one county: obase (FIPS x 10^7) + 1 .. obase + 10^7 - 1
+
+
+def ownership(parcel, groups, work, parcels, obase=0, owner=None, fips=None, stats=None, say=print, pub_cache=None,
+              water=None, geoms=None):
+    """Writes the public own file's tile inputs from groups, the grouping it is drawn from (build_own: the owner-name
+    grouping in merged mode, plain_groups() otherwise): merge groups as their unioned, connected pieces (owner-name groups
+    from owner = union_groups() of owner_multi(groups), worked out by the caller; public groups unioned here), every
+    other parcel copied as it is (a parcel
+    with no ID gets a negative shape number: the page's own-line skips it because parcel-line already draws it,
     but a tap still outlines it through hl-own; mbC2b). Writes work/own.geojson
-    (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: label points from group_labels,
-    i.e. merge-group shapes with room for a label plus the group's deepest shape, never slivers, properties {p: one member STATEID, d: room} ONLY; the page looks the name up in
-    the verified names file; a public group's points carry {c: class, f: county FIPS, d} ONLY, worded by the page, PL1, plus
+    (layer own: properties {o: shape number} ONLY) and work/ownpt.geojson (layer ownpt: PUBLIC land label points only,
+    S126A: a public group's poles carry {c: class, f: county FIPS, d} ONLY, worded by the page, PL1, plus
     its label grid points {c, f, g: grid level, d}, public_grid, PL2; d = the inscribed radius in metres, OL1, room_m /
-    grid_room). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
-    any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
-    10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
-    gets (p, lon, lat, inscribed radius m, floor) per label point, for the names API shards (NA4; floor, S126A: True on the
-    one point that carries b = 1 here, decided from the group's own shapes, False on the others). fips: the built county (public
-    groups, PL1); stats (a dict) gets publoose = public parcels left unmerged because their union failed; say: where that
+    grid_room). NEVER an owner label point: no feature carries a parcel ID p (owner labels come only from the names
+    API, owner_points()). Raises on any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
+    10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). fips: the built
+    county (public groups, PL1); stats (a dict) gets publoose = public parcels left unmerged because their union failed; say: where that
     warning goes (build_county's, so county logs read alike). pub_cache (a dict, PL1f): the public union's result (or its
     failure) for this parcel file and public grouping is kept there and reused by a later call with the same ones (the
-    names dry run and the live build in one county job union public land once; it doesn't depend on names). Returns
+    names dry run and the live build in one county job union public land once; it doesn't depend on names). geoms:
+    parcel_geoms(parcel) when the caller has it. Returns
     (shapes file, points file, parcel features with a shape, ownership shapes, label points)."""
-    geoms = [json.loads(line).get("geometry") for line in parcel.read_text(encoding="utf-8").splitlines() if line.strip()]
+    geoms = parcel_geoms(parcel) if geoms is None else geoms
     if len(geoms) != sum(len(ix) for _, ix in groups):
         raise Fail("ownership: the parcel file and the groups disagree")
     merged, loose = {}, set()
+    for gid, ix in owner_multi(groups).items():
+        if not isinstance(owner, dict) or (not owner.get(gid) and any(geoms[i] for i in ix)):
+            raise Fail("ownership: an owner-name merge group came without its union")
+        if owner.get(gid):
+            merged[gid] = owner[gid]
 
-    def union(multi, tag, timeout=None):
-        """ST_Union each group (one ogr2ogr run) into merged; raises on any failure."""
-        if not multi:
-            return
-        tmp_in, tmp_out = work / f"own-in{tag}.geojsonl", work / f"own-out{tag}.geojsonl"
-        with open(tmp_in, "w", encoding="utf-8") as f:
-            for gid, ix in multi.items():
-                for i in ix:
-                    if geoms[i]:
-                        f.write(json.dumps({"type": "Feature", "properties": {"gid": gid}, "geometry": geoms[i]},
-                                           separators=(",", ":")) + "\n")
-        r = DISSOLVE_CLOSE
-        sql = (f'SELECT ST_Buffer(ST_Union(ST_Buffer(geometry, {r})), -{r}) AS geometry, gid '
-               f'FROM "{tmp_in.stem}" GROUP BY gid')
-        got = {}
-        try:
-            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", sql, "-lco", "COORDINATE_PRECISION=6",
-                 str(tmp_out), str(tmp_in)], **({"timeout": timeout} if timeout else {}))
-            for line in tmp_out.read_text(encoding="utf-8").splitlines():
-                line = line.strip().lstrip("\x1e")
-                if line:
-                    ft = json.loads(line)
-                    gid = (ft.get("properties") or {}).get("gid")
-                    if gid not in multi or gid in got:
-                        raise Fail("ownership: unexpected group in the merged output")
-                    got[gid] = polygons(ft.get("geometry"))
-        finally:
-            tmp_in.unlink(missing_ok=True)
-            tmp_out.unlink(missing_ok=True)
-        if any(not got.get(gid) for gid, ix in multi.items() if any(geoms[i] for i in ix)):
-            raise Fail("ownership: GDAL didn't return every merge group")
-        merged.update(got)
-
-    # Owner-name groups first (a failure fails the layer, as before); public groups (PL1: all the state / county land of
-    # a county, the biggest unions) in their own run, so if GDAL can't union them only they stay unmerged and unlabelled.
-    union({gid: ix for gid, (m, ix) in enumerate(groups) if m is True and len(ix) > 1}, "")
+    # Public groups (PL1: all the state / county land of a county, the biggest unions) in their own run, so if GDAL
+    # can't union them only they stay unmerged and unlabelled.
     pub = {gid: ix for gid, (m, ix) in enumerate(groups) if m == "public" and len(ix) > 1}
     # PL1f: public groups are keyed by tax-roll class and county only (never names or the removal list), so the same
     # parcel file gives the same public union; reuse it (gid numbers differ between calls, the member lists don't).
@@ -1011,11 +1097,11 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     hit = pub_cache.get(sig) if pub_cache is not None else None
     try:
         if hit is None:
-            before = set(merged)
-            union(pub, "-pub", PUB_UNION_SECS)
+            got = union_groups(geoms, pub, work, "-pub", PUB_UNION_SECS)
+            merged.update(got)
             if pub_cache is not None:
                 pub_cache.clear()   # one entry: the dry run's result is only for the live build right after it
-                pub_cache[sig] = ("ok", {tuple(pub[g]): merged[g] for g in set(merged) - before})
+                pub_cache[sig] = ("ok", {tuple(pub[g]): got[g] for g in got})
         elif hit[0] == "ok":
             merged.update({g: hit[1][tuple(ix)] for g, ix in pub.items() if tuple(ix) in hit[1]})
         else:
@@ -1032,9 +1118,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
         stats["publoose"] = sum(len(pub[g]) for g in loose)
     dst, pts, o, n_pt, n_grid, n_drop, grid_fail = work / "own.geojson", work / "ownpt.geojson", obase, 0, 0, 0, []
     land, pole_fail, pole_cnt = None, [], {}   # land_points(), built at the first public group's grid (PL2v); dry_spots errors (PL2w)
-    # OL1: grid_room errors; PUBLIC label points (poles + grid) and those that can never show (can_show). Public only, like
-    # the pole / grid counts: owner points drop with removals, so any count of them per county would reveal removals
-    # (mbC1b-2); owner points can't be unshowable anyway (>= LABEL_MIN_M, or the floor mark b).
+    # OL1: grid_room errors; public label points (poles + grid) and those that can never show (can_show). All removal-free:
+    # the file holds public land's points only (S126A).
     room_fail, n_pub, nofit = [], 0, 0
     move_cnt = {}   # PL3: public grid nodes past PUB_GRID_MOVES (coarse moves / not moved); public only, removal-free
     move_budget = {"left": PUB_GRID_MOVES}   # PL3: sub-lattice spots, per county (deterministic, like dry_budget)
@@ -1049,13 +1134,17 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                       else [geoms[i] for i in ix if geoms[i]])
             for g in shapes:
                 o += 1
+                if o - obase >= OWN_SHAPES_MAX:
+                    raise Fail("ownership: more shapes than one county's shape numbers")
                 f.write(json.dumps(feature("own", {"o": sign * o}, g), separators=(",", ":")) + "\n")
-            if m and gid not in loose:   # label points: the group's deepest piece, plus every other piece with room (group_labels)
-                pk = public_key(*parcels[ix[0]], fips) if m == "public" else None
-                props = {"c": pk[0], "f": pk[1]} if pk else {"p": parcels[ix[0]][0]}
+            # Label points: PUBLIC groups only (S126A: an owner-name group gets none here, in any mode). The group's
+            # deepest piece, plus every other piece with room (group_labels).
+            pk = public_key(*parcels[ix[0]], fips) if m == "public" and gid not in loose else None
+            if pk:
+                props = {"c": pk[0], "f": pk[1]}
                 polys = [polygons(g) for g in shapes]
                 spots = group_spots(polys)
-                if pk and water:   # PL2w: a public pole on a lake inside the tax parcel moves to dry land (or is dropped)
+                if water:   # PL2w: a public pole on a lake inside the tax parcel moves to dry land (or is dropped)
                     try:
                         spots = dry_spots(polys, spots, water, dry_budget, pole_cnt)
                     except PUB_GRID_ERRORS as e:   # the poles stay where they were; counted on their own
@@ -1065,47 +1154,42 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                     # OL1: the group's deepest pole (the one MB-L1 always labels) carries b = 1, so the page labels it
                     # from z16 even with less room than LBLFIT16 (a 5 m strip lot's only label).
                     q = dict(props, d=room_m(rad), **({"b": 1} if i == top else {}))
-                    if pk:
-                        n_pub += 1
-                        nofit += not can_show(q["d"], pt[1], i == top)
+                    n_pub += 1
+                    nofit += not can_show(q["d"], pt[1], i == top)
                     fp.write(json.dumps(feature("ownpt", q, {"type": "Point", "coordinates": pt}),
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
-                    if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
-                        # S126A (S141): the floor flag is the b decided above (i == top), from this group's shapes
-                        # alone. name_shards() only carries it: it never works a floor out from the names it keeps.
-                        lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad, i == top))
-                if pk:   # PL2: a public shape's label grid (public groups only; never in lbls)
-                    # Isolated like the public union: a failure skips this group's grid only (owner shapes, owner labels and
-                    # the pole labels still ship), and every point is checked before it's written (grid_ok); a bad one is
-                    # dropped and counted, so a grid bug can't cost the whole ownership layer at verify_own_file.
-                    try:
-                        if land is None:
-                            land = land_points(parcels, geoms)
-                        cand = public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget,
-                                           moves=water is not None)
-                        if len(cand) > PUB_GRID_MAX:
-                            raise ValueError("too many grid points")
-                        ok = grid_ok(polys, cand, water)
-                    except PUB_GRID_ERRORS as e:
-                        cand, ok = [], []
-                        grid_fail.append(where(e))
-                    try:   # OL1: a room failure keeps the checked points with grid_ok's guaranteed GRID_OK_M
-                        room = grid_room(polys, [pt for pt, _ in ok], water)
-                    except PUB_GRID_ERRORS as e:
-                        room = [GRID_OK_M] * len(ok)
-                        room_fail.append(where(e))
-                    # PL3: a grid point always has GRID_OK_M of room (grid_ok checked it); less means the two disagree:
-                    # dropped and counted, never written (verify_own_file would fail the whole layer on it)
-                    keep = [(q, d) for q, d in zip(ok, room) if type(d) is int and d >= GRID_OK_M]
-                    n_drop += len(cand) - len(keep)
-                    for (pt, g), d in keep:
-                        n_pub += 1
-                        nofit += not can_show(d, pt[1])
-                        fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
-                                            separators=(",", ":")) + "\n")
-                        n_pt += 1
-                        n_grid += 1
+                # PL2: a public shape's label grid (public groups only; never in the names API shards)
+                # Isolated like the public union: a failure skips this group's grid only (owner shapes, owner labels and
+                # the pole labels still ship), and every point is checked before it's written (grid_ok); a bad one is
+                # dropped and counted, so a grid bug can't cost the whole ownership layer at verify_own_file.
+                try:
+                    if land is None:
+                        land = land_points(parcels, geoms)
+                    cand = public_grid(polys, [s[1] for s in spots], land, water, move_cnt, move_budget,
+                                       moves=water is not None)
+                    if len(cand) > PUB_GRID_MAX:
+                        raise ValueError("too many grid points")
+                    ok = grid_ok(polys, cand, water)
+                except PUB_GRID_ERRORS as e:
+                    cand, ok = [], []
+                    grid_fail.append(where(e))
+                try:   # OL1: a room failure keeps the checked points with grid_ok's guaranteed GRID_OK_M
+                    room = grid_room(polys, [pt for pt, _ in ok], water)
+                except PUB_GRID_ERRORS as e:
+                    room = [GRID_OK_M] * len(ok)
+                    room_fail.append(where(e))
+                # PL3: a grid point always has GRID_OK_M of room (grid_ok checked it); less means the two disagree:
+                # dropped and counted, never written (verify_own_file would fail the whole layer on it)
+                keep = [(q, d) for q, d in zip(ok, room) if type(d) is int and d >= GRID_OK_M]
+                n_drop += len(cand) - len(keep)
+                for (pt, g), d in keep:
+                    n_pub += 1
+                    nofit += not can_show(d, pt[1])
+                    fp.write(json.dumps(feature("ownpt", dict(props, g=g, d=d), {"type": "Point", "coordinates": pt}),
+                                        separators=(",", ":")) + "\n")
+                    n_pt += 1
+                    n_grid += 1
     if grid_fail or n_drop:
         say(f"::warning::ownership: public land label grid: {len(grid_fail)} land groups skipped"
             + (f" ({grid_fail[0]})" if grid_fail else "") + f", {n_drop} points dropped by the check this build; "
@@ -1133,7 +1217,6 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                       "gridunmoved": move_cnt.get("unmoved", 0)})
     # The bound: never more shapes than parcel pieces (a union can't add pieces; a multi-part parcel kept as is is one shape).
     verify_own_file(dst, pts, sum(max(1, len(polygons(g))) for g in geoms if g),
-                    {parcels[i][0] for m, ix in groups if m is True for i in ix},
                     {public_key(*parcels[ix[0]], fips) for gid, (m, ix) in enumerate(groups) if m == "public" and gid not in loose})
     return dst, pts, sum(1 for g in geoms if g), o - obase, n_pt   # parcels incl. no-ID ones (counted as private)
 
@@ -1727,10 +1810,11 @@ def pm_zxy(tid):
     return z, x, y
 
 
-def pm_bytes(tiles, minz, maxz, bounds, name):
+def pm_bytes(tiles, minz, maxz, bounds, name, meta=None):
     """Pure: a PMTiles v3 file (MVT, gzip tiles and directories, one root directory, clustered) of {tile id: raw tile}.
-    Deterministic (gzip mtime 0), so its sha256 names it. Raises ValueError when the root directory doesn't fit in the
-    first 16 KB."""
+    Deterministic (gzip mtime 0), so its sha256 names it. meta: the metadata object instead of the low-zoom archives'
+    {name, attribution} (tools/check.py builds own-file fixtures with it). Raises ValueError when the root directory
+    doesn't fit in the first 16 KB."""
     ids = sorted(tiles)
     if not ids:
         raise ValueError("no tiles")
@@ -1751,8 +1835,8 @@ def pm_bytes(tiles, minz, maxz, bounds, name):
     root = gzip.compress(bytes(d), mtime=0)
     if len(root) > LOW_ROOT_MAX:
         raise ValueError("low-zoom archive: the root directory is too big")
-    meta = gzip.compress(json.dumps({"name": name, "attribution": "Protomaps © OpenStreetMap; Wisconsin DNR"},
-                                    sort_keys=True).encode("utf-8"), mtime=0)
+    meta = gzip.compress(json.dumps({"name": name, "attribution": "Protomaps © OpenStreetMap; Wisconsin DNR"}
+                                    if meta is None else meta, sort_keys=True).encode("utf-8"), mtime=0)
     rdo = 127
     mo = rdo + len(root)
     tdo = mo + len(meta)
@@ -2185,11 +2269,11 @@ def grid_ok(shapes, cand, water=None):
     return [(pt, g) for node, pt, g in good if node in inside]
 
 
-def verify_own_file(path, pts, n_parcels, labelable, public=()):
-    """The ownership tile inputs carry no names: shapes only geometry and a unique shape number o, never more shapes than
-    parcel pieces; label points only a member STATEID p of an owner-name merge group (never a removed, decoy, redacted,
-    blank, public or placeholder parcel), or only {c, f} = one public merge group's (class, county) (PL1), at most one
-    per shape; plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
+def verify_own_file(path, pts, n_parcels, public=()):
+    """The ownership tile inputs carry no names and no parcel IDs: shapes only geometry and a unique shape number o,
+    never more shapes than parcel pieces; label points only {c, f} = one public merge group's (class, county) (PL1), at
+    most one per shape, NEVER an owner label point (S126A: any point carrying a parcel ID p fails, whoever's it is; owner
+    labels come only from the names API); plus public label grid points (PL2): only {c, f, g} of a public group, exactly on a lattice node whose
     grid_level is g (or, PL3, one of its sub-lattice spots: on_grid), each node once per group, with d >= GRID_OK_M.
     Every point also carries d (OL1): its room, an int 0..ROOM_MAX_M (not a
     bool); a point without it fails. Every group with poles (not grid points) has exactly one carrying b = 1 (the int,
@@ -2212,8 +2296,11 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
             p, geo = ft.get("properties"), ft.get("geometry") or {}
             if not isinstance(p, dict) or type(p.get("d")) is not int or not 0 <= p["d"] <= ROOM_MAX_M:
                 raise Fail("ownership check: a label point has no room d (an int 0..ROOM_MAX_M)")
+            if "p" in p:   # S126A: its own message, before any other rule can refuse the point
+                raise Fail("ownership check: a label point carries a parcel ID (owner label points never go into the "
+                           "public own file)")
             d_, p = p["d"], {k: v for k, v in p.items() if k != "d"}
-            key = (p.get("p"), p.get("c"), p.get("f"))
+            key = (p.get("c"), p.get("f"))
             if "g" not in p:
                 poled.add(key)
             if "b" in p:   # OL1: a group's floor point; never on a grid point (g), once per group
@@ -2234,18 +2321,153 @@ def verify_own_file(path, pts, n_parcels, labelable, public=()):
                 if per[(p["c"], p["f"])] > PUB_GRID_MAX:
                     raise Fail("ownership check: more public label grid points than any county could hold")
                 continue
-            ok = isinstance(p, dict) and ((set(p) == {"p"} and p["p"] in labelable)
-                                          or (set(p) == {"c", "f"} and isinstance(p["c"], str) and isinstance(p["f"], str)
-                                              and (p["c"], p["f"]) in public))
+            ok = isinstance(p, dict) and set(p) == {"c", "f"} and isinstance(p["c"], str) and isinstance(p["f"], str) \
+                and (p["c"], p["f"]) in public
             if not ok or geo.get("type") != "Point":
-                raise Fail("ownership check: a label point isn't a point with only a mergeable parcel's ID or a public "
-                           "group's class and county")
+                raise Fail("ownership check: a label point isn't a point with only a public group's class and county")
             n_pt += 1
     if n_pt > len(os_):
         raise Fail("ownership check: more label points than shapes")
     if poled != tops:
         raise Fail("ownership check: a label group without its floor mark b")
     return len(os_), n_pt + len(grid)
+
+
+# S126A: what a built own-<fips>.pmtiles may hold, checked on the file itself (verify_own_tiles). No p (a parcel ID on a
+# label point) anywhere: tippecanoe's keep list (-y) is exactly OWN_TILE_KEYS, so p can't reach a tile even if a point
+# carrying it were written by mistake. No tilestats (C3 / S132: its per-layer feature count is a ready-made count of
+# owner shapes).
+OWN_TILE_KEYS = ("o", "c", "f", "g", "d", "b")
+OWN_TILE_FIELDS = {"own": frozenset(["o"]), "ownpt": frozenset(["c", "f", "g", "d", "b"])}
+OWN_META_MAX = 1 << 20   # bytes of (compressed) PMTiles metadata read at most
+OWNV = {True: 2, False: 3}   # manifest county ownv: 2 = no owner points, merged; 3 = no owner points, unmerged
+
+
+def own_tile_cmd(dst, src, pts, keep):
+    """Pure: the tippecanoe call that tiles the own file. Keeps only OWN_TILE_KEYS, writes no tilestats, -r1 keeps every
+    label point at every zoom (so the lowest zoom's tiles hold every point: verify_own_tiles reads them). The ownpt layer
+    only when there is a point (a county without public land has none since S126A)."""
+    return (["tippecanoe", "-o", str(dst), *keep, "--no-tile-stats", *[x for k in OWN_TILE_KEYS for x in ("-y", k)],
+             f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
+             "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
+             "-r1", "-L", f"own:{src}"] + (["-L", f"ownpt:{pts}"] if pts.stat().st_size else []))
+
+
+def pm_each(path, tid_end=None):
+    """Yields (tile id, decompressed tile bytes) of a PMTiles v3 vector file in directory order, each stored tile once
+    (a run of identical tiles is one entry), tile ids below tid_end only when given. Raises ValueError on anything that
+    isn't PMTiles v3 MVT."""
+    with open(path, "rb") as f:
+        head = f.read(127)
+        if len(head) < 127 or head[:7] != b"PMTiles" or head[7] != 3 or head[99] != 1:
+            raise ValueError("not a PMTiles v3 vector file")
+        rdo, rdl, _, _, ldo, _, tdo = struct.unpack("<7Q", head[8:64])
+        icomp, tcomp = head[97], head[98]
+        if icomp not in (1, 2) or tcomp not in (1, 2):
+            raise ValueError("unsupported PMTiles compression")
+
+        def read(off, ln, comp):
+            f.seek(off)
+            b = f.read(ln)
+            if len(b) != ln:
+                raise ValueError("truncated PMTiles file")
+            return gzip.decompress(b) if comp == 2 else b
+
+        def walk(off, ln, depth):
+            if depth > 4:
+                raise ValueError("PMTiles directories nested too deep")
+            for tid, rl, length, o in _pm_dir(read(off, ln, icomp)):
+                if tid_end is not None and tid >= tid_end:
+                    break
+                if rl == 0:
+                    yield from walk(ldo + o, length, depth + 1)
+                else:
+                    yield tid, read(tdo + o, length, tcomp)
+        yield from walk(rdo, rdl, 0)
+
+
+def verify_own_tiles(path, deep=False):
+    """S126A (C3, C4): the check on a built own-<fips>.pmtiles ITSELF, before it is tiled into a fragment, before the
+    assemble job moves it into the map data and stamps ownv, and before a restore keeps a deployed copy. The PMTiles
+    metadata lists only the layers own (fields exactly {o}) and ownpt (fields within {c, f, g, d, b}) and has no
+    tilestats; and the tiles themselves carry no other layer or property key: every tile of the file's lowest zoom
+    (with -r1 those hold every label point), or with deep=True every tile of the file (the county job). So a file with
+    a parcel ID p on a point (one built before the cut, or by a wrong keep list) never passes, whatever a manifest says
+    about it. Raises Fail (fixed words); returns how many tiles it read."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(127)
+            if len(head) < 127 or head[:7] != b"PMTiles" or head[7] != 3 or head[99] != 1:
+                raise ValueError("not a PMTiles v3 vector file")
+            mo, ml = struct.unpack("<2Q", head[24:40])
+            if not 0 < ml <= OWN_META_MAX or head[97] not in (1, 2):
+                raise ValueError("no metadata")
+            f.seek(mo)
+            raw = f.read(ml)
+        if len(raw) != ml:
+            raise ValueError("truncated PMTiles file")
+        raw = gzip.decompress(raw) if head[97] == 2 else raw
+        meta = json.loads(raw.decode("utf-8"))
+        seen, n = {}, 0
+        for _, tile in pm_each(path, None if deep else pm_tileid(head[100] + 1, 0, 0)):
+            n += 1
+            for name, keys in mvt_layer_keys(tile).items():
+                seen.setdefault(name, set()).update(keys)
+    except Fail:
+        raise
+    except Exception:   # noqa: BLE001  (any unreadable file is refused the same way; never the message)
+        raise Fail("ownership tiles: the own file isn't a readable PMTiles vector file") from None
+    if (isinstance(meta, dict) and "tilestats" in meta) or b"tilestats" in raw:
+        raise Fail("ownership tiles: the own file's metadata carries tilestats")
+    vl = meta.get("vector_layers") if isinstance(meta, dict) else None
+    if not isinstance(vl, list) or not vl or any(
+            not isinstance(x, dict) or not isinstance(x.get("id"), str) or not isinstance(x.get("fields"), dict) for x in vl):
+        raise Fail("ownership tiles: the own file's metadata has no layer list")
+    listed = {x["id"]: set(x["fields"]) for x in vl}
+    if len(listed) != len(vl) or "own" not in listed or listed["own"] != OWN_TILE_FIELDS["own"] \
+            or any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in listed.items()):
+        raise Fail("ownership tiles: the own file's metadata lists a layer or field other than own {o} and "
+                   "ownpt {c, f, g, d, b}")
+    if not n or "own" not in seen:
+        raise Fail("ownership tiles: the own file has no ownership tile at its lowest zoom")
+    if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):
+        raise Fail("ownership tiles: a tile carries a layer or property other than own {o} and ownpt {c, f, g, d, b}")
+    return n
+
+
+def own_want(lst):
+    """The assemble job's own answer to "which own-file mode may this run publish" (S126A, A1 / A3): the ownv number,
+    worked out from the run's whole removal-list state lst (merge_lists() / list_state(): read, version key, entries,
+    pending, err) and the repo variable, never from what a fragment or a county job says about itself. 2 (merged) only
+    when OWN_MERGE is exactly "true" and the list was read without a problem, with a version key, 0 entries and 0
+    pending sets; 3 (unmerged) otherwise; None when the list state or its counts aren't known (then no own file is
+    published or kept at all). finish(), restore() and guard() use it."""
+    if not isinstance(lst, dict) or type(lst.get("entries")) is not int or type(lst.get("pending")) is not int \
+            or lst["entries"] < 0 or lst["pending"] < 0:
+        return None
+    quiet = lst.get("read") is True and not lst.get("err") and bool(lst.get("key")) and lst["entries"] + lst["pending"] == 0
+    return 2 if quiet and os.environ.get(OWN_MERGE_VAR) == "true" else 3
+
+
+def own_file_ok(src):
+    """Does this own file (a path, or its bytes) pass verify_own_tiles? Never raises."""
+    import tempfile
+    try:
+        if isinstance(src, (bytes, bytearray)):
+            with tempfile.TemporaryDirectory() as td:
+                f = Path(td) / "own.pmtiles"
+                f.write_bytes(src)
+                verify_own_tiles(f)
+        else:
+            verify_own_tiles(src)
+        return True
+    except Exception:   # noqa: BLE001  (unreadable = not kept)
+        return False
+
+
+def ownv_ok(c):
+    """Pure: does county entry c carry an own-file mode number exactly as finish() writes it (the int 2 or 3)?"""
+    return isinstance(c, dict) and type(c.get("ownv")) is int and c["ownv"] in (2, 3)
 
 
 # S92: the only fields the ownership log line (and the assemble job's totals) may print. Every one is removal-free: worked
@@ -2293,20 +2515,91 @@ def own_line(d):
 
 
 def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=None, fips=None, say=print, pub_cache=None,
-              water=None):
-    """Groups, re-checks (verify_ownership) and builds the ownership shapes + label points from a names dict that passed
-    verify_names. Returns (shapes file, points file, log line); fills nums (own_nums) and lbls (label points with their
-    radius, see ownership()) when given; pub_cache: see ownership() (PL1f); water: water_index() of the county's basemap
-    (PL2w: public label points stay off water). Raises on any failure."""
+              water=None, key="", info=None):
+    """Groups, re-checks (verify_ownership) and builds the public own file's tile inputs and, in private, the owner label
+    rows, from a names dict that passed verify_names. S126A: (1) the owner-name grouping and its union always run, in
+    private, for the names API label rows (lbls: owner_points(), the same in both modes); (2) the gate own_merged(supp,
+    key) picks what the public file is drawn from: that same grouping (merged mode) or plain_groups(), which takes no
+    names and no list (unmerged mode); (3) verify_ownership(drawn=True) works the mode out again by itself and refuses
+    an owner merge the gate should not have allowed. Returns (shapes file, points file, log line); fills nums
+    (own_nums), lbls and info["merged"] (the mode built, for the fragment's ownm) when given; pub_cache: see
+    ownership() (PL1f); water: water_index() of the county's basemap (PL2w: public label points stay off water); key:
+    the removal list's version key this build read ("" = none: unmerged). Raises on any failure."""
     parcels = parcel_list(parcel)
     groups, st = ownership_groups(parcels, names, hidden_ids(supp, county), fips)
     verify_ownership(groups, parcels, rows, county, supp, fips)
+    geoms = parcel_geoms(parcel)
+    if len(geoms) != len(parcels):
+        raise Fail("ownership: the parcel file and the groups disagree")
+    pieces = union_groups(geoms, owner_multi(groups), work)   # private: label rows in every mode, shapes only if merged
+    rows_l = owner_points(groups, parcels, geoms, pieces)
+    merged = own_merged(supp, key)
+    drawn = groups if merged else plain_groups(parcels, fips)
+    verify_ownership(drawn, parcels, rows, county, supp, fips, drawn=True, key=key)
     ost = {}
-    f, fp, n_in, _, _ = ownership(parcel, groups, work, parcels, obase, lbls, fips, ost, say, pub_cache, water)
+    f, fp, n_in, _, _ = ownership(parcel, drawn, work, parcels, obase, pieces if merged else None, fips, ost, say,
+                                  pub_cache, water, geoms)
     d = own_nums(st, n_in, ost)
     if nums is not None:
         nums.update(d)
+    if lbls is not None:
+        lbls.extend(rows_l)
+    if info is not None:
+        info["merged"] = merged
     return f, fp, own_line(d)
+
+
+OWN_SELFTEST = {}   # the one result per process: True, or the reason it failed
+
+
+def own_selftest(work, keep):
+    """S126A (A2), with the real GDAL and tippecanoe, where the own files are built: in unmerged mode nothing in the
+    built own FILE comes from names, the removal list or an owner group. A tiny fake county (six square parcels: one
+    owner's touching pair, a second owner, a state pair) is built to its own.pmtiles three times through build_own +
+    own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
+    hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
+    files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
+    reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
+    no own file this build (tax-parcel lines)."""
+    if "r" in OWN_SELFTEST:
+        return OWN_SELFTEST["r"]
+    d = work / "own-selftest"
+    try:
+        x, y, c, fips, county = -90.5, 44.5, 0.002, "001", "SELFTEST"
+        sq = lambda i, j: {"type": "Polygon", "coordinates": [[[x + i * c, y + j * c], [x + (i + 1) * c, y + j * c],
+                                                               [x + (i + 1) * c, y + (j + 1) * c], [x + i * c, y + (j + 1) * c],
+                                                               [x + i * c, y + j * c]]]}
+        fx = [("001000000001", None, ["ALPHA TEST"], (0, 0)), ("001000000002", None, ["ALPHA TEST"], (1, 0)),
+              ("001000000003", None, ["BETA TEST"], (3, 0)), ("001000000004", None, ["ALPHA TEST"], (5, 0)),
+              ("001000000005", "state", ["STATE TEST"], (0, 2)), ("001000000006", "state", ["STATE TEST"], (1, 2))]
+        rows = [(p, o) for p, _, o, _ in fx]
+        got, lab = [], []
+        for hide in (["001000000003"], ["001000000002"], ["001000000001", "001000000002", "001000000003", "001000000004"]):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+            pf = d / "parcel.geojson"
+            pf.write_text("".join(json.dumps(feature("parcel", dict({"pid": p}, **({"cls": k} if k else {})), sq(*ij))) + "\n"
+                                  for p, k, _, ij in fx), encoding="utf-8")
+            supp = {"version": 1, "parcels": [{"id": h, "county": county} for h in hide], "pending_noise": []}
+            names = plan(rows, county, supp, True)[0]
+            rows_l, info = [], {}
+            src, pts, _ = build_own(pf, names, rows, county, supp, d, lbls=rows_l, fips=fips, say=lambda s: None,
+                                    key="selftest", info=info)
+            if info.get("merged") is not False:
+                raise Fail("the self-test built in merged mode")
+            run(own_tile_cmd(d / "own.pmtiles", src, pts, keep))
+            verify_own_tiles(d / "own.pmtiles", deep=True)
+            got.append((d / "own.pmtiles").read_bytes())
+            lab.append(sorted(rows_l))
+        why = ("the own file changes with the removal list" if len(set(got)) != 1 else
+               "the label rows didn't follow the removal list" if lab[0] == lab[1] or lab[2] else "")
+        r = True if not why else why
+    except Exception as e:   # noqa: BLE001  (any problem: no own file this build)
+        r = f"self-test failed ({where(e)})"
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    OWN_SELFTEST["r"] = r
+    return r
 
 
 # ---------- Names API shards (card NA4; design names-api-design.md §1, §2.5) ----------
@@ -2413,12 +2706,12 @@ def tkey(x, y):
 
 def name_shards(names, boxes, labels, fips):
     """Pure. names: the names file's dict (plan() with removals applied, verify_names passed); boxes: parcel_boxes();
-    labels: [(p, lon, lat, r, floor)] from the ownership build (merge-group label points; floor: ownership()'s own floor
+    labels: [(p, lon, lat, r, floor)] from owner_points() (owner merge-group label rows; floor: its own floor
     mark, a bool); fips: the county. Returns {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p, lon, lat, floor
     first: a total order), "t": {pid: names}, "b": [indexes into l of the floor points, ascending]}} for every z13 tile
     with anything in it. Parcels without geometry or failing api_ok() are left out. S126A (S141): b is carried, never
     worked out here: this function reads names only to drop a row and to copy a name, so a row that stays has the floor
-    mark ownership() gave it whatever else the names dict holds. r is clamped to 0..API_R_MAX (S140)."""
+    mark owner_points() gave it whatever else the names dict holds. r is clamped to 0..API_R_MAX (S140)."""
     out = {}
     new = lambda: {"l": [], "t": {}, "b": []}
     for pid, own in names.items():
@@ -2445,7 +2738,7 @@ def name_shards(names, boxes, labels, fips):
 
 def shard_floors(tiles):
     """Pure (S126A): across one county's shards (already through _shard_form), every parcel with a label row has exactly
-    one floor row (ownership() marks one point per merge group, and a group's rows all carry its first member's ID).
+    one floor row (owner_points() marks one row per merge group, and a group's rows all carry its first member's ID).
     Raises Fail (no ID in it). Returns how many parcels have label rows."""
     rows, floors = {}, {}
     for sh in tiles.values():
@@ -2605,6 +2898,7 @@ def unmark_all(out):
             (m.get("files") or {}).pop(c["own"], None)
             (Path(out) / c["own"]).unlink(missing_ok=True)
             c["own"] = None
+        c.pop("ownv", None)   # S126A (C4): the mode number never outlives the own file
     m.pop("names_api", None)
     write_json(f, m)
     return n
@@ -4612,19 +4906,24 @@ def pull(url, name, meta, fetch=None):
     return b
 
 
-def restore(url, out, names_key, fetch=None, names_fips=None):
+def restore(url, out, names_key, fetch=None, names_fips=None, lst=None):
     """Every county failed (or the run stopped before any county was built): put the deployed (last good) map data back
     into out/. A names file is never kept (NA7bc). A county's names API marker (api: 1) and ownership file are kept only
     if names_key (the removal list version read this run; passed only while NAMES_LIVE is true and the list parsed)
     equals the version they were built with (county "removals"), when names_fips is given the county is in
     NAMES_COUNTIES, and its ids file is an all-parcels index (S46 C2; a county whose index is dropped also loses status
-    ok); otherwise they're dropped and the manifest rewritten. Returns the status."""
+    ok); otherwise they're dropped and the manifest rewritten. S126A (C4, A3): an ownership file is kept only when, on
+    top of that, its ownv is exactly the mode number this run would build (own_want(lst): lst = this run's removal-list
+    state; unknown = none kept) and the pulled copy itself passes verify_own_tiles (a file built before the cut carries
+    owner points whatever the manifest says). An own file dropped for that reason alone doesn't count as lost names:
+    the county keeps its marker and draws tax-parcel lines. Returns the status."""
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     LIVE_STATE["down"] = False   # a whole-set restore is one try of the live host (live_get)
     m, raw = last_good(url, fetch)
     drop, changed, idx, lost, got = set(), False, 0, False, {}
     noidx = {}
+    want = own_want(lst)   # S126A: this run's own-file mode number, worked out here from the list state (None = unknown)
 
     def fetched(name):
         if name not in got:
@@ -4665,6 +4964,16 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
                 drop.add(c["own"])
                 c["own"] = None
             lost = lost or had
+        elif c.get("own") and not (want is not None and ownv_ok(c) and c["ownv"] == want and own_file_ok(fetched(c["own"]))):
+            got.pop(c["own"], None)
+            drop.add(c["own"])   # S126A: another mode, no mode number, or a file that fails its own check
+            c["own"] = None
+            changed = True
+        elif c.get("own"):
+            got.pop(c["own"], None)   # checked; the write loop pulls it again (never every county's own file in memory)
+        if not c.get("own") and "ownv" in c:   # the mode number never outlives the own file (C4)
+            c.pop("ownv")
+            changed = True
     if lost:
         # A restore that leaves any county without its names stages an empty names API plan (main(): withdraw), so no
         # county may keep its marker: the manifest and the names API must agree (code review).
@@ -4676,6 +4985,9 @@ def restore(url, out, names_key, fetch=None, names_fips=None):
                 if c.get("own"):
                     drop.add(c["own"])
                     c["own"] = None
+                changed = True
+            if "ownv" in c:
+                c.pop("ownv")
                 changed = True
     for c in m["counties"]:
         if noidx[id(c)]:   # a names index (or one that fails S46 C4) is never kept (NA7a, S46)
@@ -4771,6 +5083,7 @@ def restore_county(m, url, out, cfg, names_key, fetch=None):
     if e.get("names") or "api" in e or e.get("own"):
         st = "restored-no-names"
     e["names"], e["own"] = None, None
+    e.pop("ownv", None)   # S126A (C4): never an own file here, so never its mode number
     e.pop("api", None)
     e.pop("api_run", None)
     e.pop("removals", None)
@@ -4815,7 +5128,10 @@ def names_api_strip(m):
     return gone
 
 
-def guard(out, names_ok, names_fips=None, build=None):
+NO_LIST = object()   # guard(): "the caller has no removal-list state" (the S3 publish step), unlike None = unknown
+
+
+def guard(out, names_ok, names_fips=None, build=None, lst=NO_LIST):
     """Last line of defence: only expected files, every one listed in the manifest; never a names file or a county
     names entry (NA7bc: names only through the names API); the names API marker (county api, exactly 1) and an ownership
     file only when names may be published, only for a county in NAMES_COUNTIES (names_fips given), and an ownership
@@ -4823,7 +5139,10 @@ def guard(out, names_ok, names_fips=None, build=None):
     "all"): a names index ("named", or no kind) is refused for every county, names or not (NA7a / SecOps S46a: next to
     the public V12 roll it gives the county's removals). Then the S46 ids gate (ids_gate(): kind, coverage (every
     county with the marker or an ownership file needs its all-parcels index), content; the build list too when build,
-    this run's FIPS, is given): its first message is the Fail."""
+    this run's FIPS, is given): its first message is the Fail. S126A (C4, A3): an ownership file only next to its
+    mode number ownv (exactly the int 2 or 3) and the number only next to a file; one mode for the whole manifest; with
+    lst (this run's removal-list state) the number must be the one own_want(lst) allows (unknown = no own file at
+    all); and every own file passes verify_own_tiles here again."""
     got = sorted(p.name for p in out.iterdir())
     m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     listed = sorted(list(m["files"]) + ["manifest.json"])
@@ -4848,6 +5167,13 @@ def guard(out, names_ok, names_fips=None, build=None):
     if any(c.get("own") and (not county_api(c) or c["own"] != f"own-{c.get('fips')}.pmtiles") for c in cs) \
             or own != {n for n in m["files"] if n.startswith("own-")}:
         raise Fail("dist/map/data has an ownership file without its county's names API marker")
+    modes = {c["ownv"] for c in cs if ownv_ok(c)}
+    if any(bool(c.get("own")) != ("ownv" in c) or ("ownv" in c and not ownv_ok(c)) for c in cs) or len(modes) > 1 \
+            or (lst is not NO_LIST and modes and modes != {own_want(lst)}):
+        raise Fail("dist/map/data has an ownership file without this run's ownership mode number (ownv)")
+    if any(not own_file_ok(out / n) for n in sorted(own)):
+        raise Fail("dist/map/data has an ownership file that fails its file check (a field other than the shape number "
+                   "and public label fields, or tilestats)")
     # Every ids file is its own county's all-parcels index, and every county's ids entry is a listed file (no orphans).
     ref = [c["ids"] for c in cs if c.get("ids")]
     if sorted(ref) != sorted(n for n in m["files"] if n.startswith("ids-")) \
@@ -5021,9 +5347,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                          "some views may hold no public label)")
     if a.names_dry_run:
         a.dry_results.append(names_dry_run(rows, county, supp, a.read_err, parcel, work, label, dry_errs, lines, fips,
-                                           pub_cache, water))
-    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "shards": None, "err": None, "st": None,
-         "shown": 0,
+                                           pub_cache, water, getattr(a, "removals_key", "") or ""))
+    r = {"cfg": cfg, "asof": v12_asof, "names_b": None, "ids": None, "own": None, "ownm": None, "shards": None, "err": None,
+         "st": None, "shown": 0,
          "lines": lines if multi else []}   # the same list say() appends to
     names = None
     if not (a.read_err or a.simulate == "privacy"):
@@ -5042,10 +5368,13 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     lbls = []
     if pub and r["names_b"] is not None and not errs:
         # Ownership lines (mb16): only with a names file that passed its checks. Any failure ships tax-parcel lines only.
+        # S126A: no owner label point goes into it; the owner union still runs in private for the names API label rows
+        # (lbls), and the R1-auto gate (own_merged) decides whether the file draws that union or every parcel on its own.
         try:
-            nums = {}
+            nums, own_info = {}, {}
             own_src, own_pt, line = build_own(parcel, names, rows, county, supp, work, int(fips) * 10 ** 7, nums, lbls,
-                                              fips, say, pub_cache, water)
+                                              fips, say, pub_cache, water, getattr(a, "removals_key", "") or "", own_info)
+            own_mode = own_info["merged"]
             if multi:
                 lines.append({"k": "own", **nums})   # finish() prints only the totals (mbC1b-2)
             else:
@@ -5177,19 +5506,23 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     run(["tile-join", "-o", str(out / r["ov"]), "--force", "--quiet", "--no-tile-size-limit",
          "-n", "WI Shooting Hours land overlays", "-A", "Wisconsin DNR; Wisconsin Statewide Parcel Map Initiative V12",
          *map(str, parts)])
-    # Ownership lines + owner label points: their own file, published (and restored) only together with the names file.
-    # Built into work; build_all moves it into out only if the names file is published. -y keeps only the shape number /
-    # member ID / public class + county (PL1) / label grid level (PL2) / label room (OL1) in the tiles; -r1 keeps every
-    # label point at every zoom.
+    # Ownership lines + public land label points: their own file, published (and restored) only with names live. Built
+    # into work; finish() moves it into out only next to the county's names API marker. own_tile_cmd: -y keeps only the
+    # shape number / public class + county (PL1) / label grid level (PL2) / label room (OL1) / floor mark, never a
+    # parcel ID (S126A), no tilestats (C3); -r1 keeps every label point at every zoom. The built file is checked itself
+    # (verify_own_tiles, every tile) after the real-tools self-test passed (own_selftest: the unmerged file doesn't
+    # follow names or the removal list); either failing means no own file for this county.
     if own_src:
         own_mb = work / "own.pmtiles"
         try:
-            run(["tippecanoe", "-o", str(own_mb), *keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d", "-y", "b",
-                 f"-Z{PARCEL_ZOOMS[0]}", f"-z{PARCEL_ZOOMS[1]}",
-                 "-n", "WI Shooting Hours ownership lines", "-A", "Wisconsin Statewide Parcel Map Initiative V12",
-                 "-r1", "-L", f"own:{own_src}", "-L", f"ownpt:{own_pt}"])
-            r["own"] = own_mb
+            ok = own_selftest(work, keep)
+            if ok is not True:
+                raise Fail(f"the ownership self-test didn't pass: {ok}")
+            run(own_tile_cmd(own_mb, own_src, own_pt, keep))
+            verify_own_tiles(own_mb, deep=True)
+            r["own"], r["ownm"] = own_mb, 1 if own_mode else 0
         except Exception as e:
+            own_mb.unlink(missing_ok=True)
             say(f"::warning::map data:{label} couldn't tile the ownership lines ({where(e)}); the map shows tax-parcel lines")
     return r
 
@@ -5224,6 +5557,10 @@ def _n(x):
     return len(x) if isinstance(x, list) else 0
 
 
+def _len(x):
+    return len(x) if isinstance(x, list) else None
+
+
 LIST_VERSION_RE = re.compile(r"[A-Za-z0-9._+=-]{8,1024}")
 
 
@@ -5251,7 +5588,8 @@ def list_state(a, supp, errs, results):
     return {"read": supp is not None, "key": a.removals_key or "",
             "err": a.read_err or ("simulated removal-list failure (dry run)" if a.simulate == "privacy" else None)
             or (sorted(set(errs))[0] if errs else None),
-            "entries": _n(supp.get("parcels")) if ok else 0, "pending": _n(supp.get("pending_noise")) if ok else 0,
+            # S126A (A1): plain counts of the WHOLE list, or None when a part isn't a list (never 0 for "unknown")
+            "entries": _len(supp.get("parcels")) if ok else 0, "pending": _len(supp.get("pending_noise", [])) if ok else 0,
             "matched": sum(r["st"]["matched"] for r in results if r.get("st"))}
 
 
@@ -5291,6 +5629,19 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     a.names_list_err = bool(gerr)
     LIVE_STATE["down"] = False   # one run's live-host stop (live_get) starts here
     key, m_live, entries = lst["key"] or None, False, []
+    # S126A (A1, A3): the own-file mode this run may publish, worked out here from the run's whole list state and the
+    # repo variable (own_want), never taken from the fragments. Every fragment with an own file must have been built in
+    # exactly that mode; one that wasn't (a re-used fragment from an attempt with another variable value, a county job
+    # whose gate disagreed, an unknown list state) means NO own file in any county this run: tax-parcel lines, never a
+    # mix of modes and never a merged file next to a list entry.
+    want = own_want(lst)
+    built = [r.get("ownm") for r in results if not r.get("failed") and r.get("own")]
+    own_fit = want is not None and all(type(x) is int and x == (1 if want == 2 else 0) for x in built)
+    own_bad = own_none = 0   # own files that failed the assemble job's check; names counties built without one
+    if built and not own_fit:
+        print("::warning::map data: the county builds' ownership files don't all match this run's ownership mode (or "
+              "the removal list's state isn't known), so no ownership file is published this run; the map shows "
+              "tax-parcel lines")
     a.list_key = key if names_live and lst["read"] and not gerr else ""   # S66: the S3 publish compares live markers
     unsure = 0   # failed counties whose "none" isn't proven (live manifest unreadable, or the restore itself failed)
     shown = {"published": [0, 0], "not staged": [0, 0], "not listed": [0, 0], "not live": [0, 0]}   # [counties, parcels] (several counties)
@@ -5355,9 +5706,14 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
                     e["api_run"] = run_tag()   # the names API run holding its shards (names-publish checks control serves it)
                     if key:
                         e["removals"] = key   # the removal-list version these names were built with (restore() matches it)
-                    if r["own"] and r["own"].exists():
-                        e["own"] = f"own-{fips}.pmtiles"
-                        shutil.move(str(r["own"]), str(out / e["own"]))
+                    if r["own"] and r["own"].exists() and own_fit:
+                        # C4: stamped only next to a passing check of this exact file, here, not only in its county job
+                        if own_file_ok(r["own"]):
+                            e["own"], e["ownv"] = f"own-{fips}.pmtiles", want
+                            shutil.move(str(r["own"]), str(out / e["own"]))
+                        else:
+                            own_bad += 1
+                    own_none += not e.get("own")
                 if multi:
                     k = "published" if e.get("api") else "not staged"
                     shown[k] = [shown[k][0] + 1, shown[k][1] + r["shown"]]
@@ -5375,6 +5731,21 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
         e["status"] = st
         entries.append(e)
         r["names_b"] = None
+    if own_bad:
+        print(f"::warning::map data: the ownership file of {counties(own_bad)} failed its file check in the assemble job "
+              "and isn't published (tax-parcel lines there)")
+    # A county that serves names but got no ownership file this build (its self-test, tiling or file check failed, or
+    # the modes didn't agree) draws tax-parcel lines. The build still says ok, so map-alert gets a fixed flag (never a
+    # count): otherwise every county could lose its ownership lines with only warnings in the log.
+    if own_none:
+        emit_var("own_missing", 1)
+        print("::notice::map data: a county that serves owner names has no ownership file this build (tax-parcel lines there)")
+    # A4: owner merging is asked for (OWN_MERGE true) but this build's list state says unmerged. Fixed words, no count:
+    # map-alert asks the owner to set the variable to false, after which it stays false (A7).
+    if names_live and not gerr and want == 3 and os.environ.get(OWN_MERGE_VAR) == "true" and lst.get("read") is True \
+            and lst.get("key"):
+        emit_var("own_switch", 1)
+        print("::notice::map data: ownership outlines are drawn per tax parcel this build although OWN_MERGE is true")
     if multi:
         # S92 (mbC1b-2): county counts only, never a named-parcel total. Names are served only by the rate-limited names
         # API (NA7bc: no public names file), and a total over the counties published this run changes when a names county
@@ -5440,7 +5811,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     if cwd:
         manifest["cwd"] = cwd
     write_json(out / "manifest.json", manifest)
-    guard(out, names_ok=names_live and not gerr, names_fips=names_fips, build=[r["cfg"]["fips"] for r in results])
+    guard(out, names_ok=names_live and not gerr, names_fips=names_fips, build=[r["cfg"]["fips"] for r in results], lst=lst)
     print("sizes: " + ", ".join(f"{k} {v['bytes'] / 1e6:.2f} MB" for k, v in files.items()))
     print("counties: " + ", ".join(f"{e['name']} {e['status']}" for e in entries))
     a.finished = True   # the names API stages this run's counties (main()); not set if anything above raised
@@ -5638,8 +6009,9 @@ def write_fragment(a, cfg, frag, work, supp, names_live, names_fips, multi):
             write_json(frag / "ids.json", r["ids"])
         if pub and r["names_b"] is not None:
             (frag / "names.json").write_bytes(r["names_b"])
-            if r["own"] and r["own"].exists():
+            if r["own"] and r["own"].exists() and r.get("ownm") in (0, 1):
                 shutil.move(str(r["own"]), str(frag / "own.pmtiles"))
+                fr["ownm"] = r["ownm"]   # S126A: the mode this own file was built in (1 merged, 0 unmerged)
             if r.get("shards") and r["shards"].exists():   # names API shards (NA4): owner-derived like names.json
                 shutil.move(str(r["shards"]), str(frag / "shards.json"))
         r["names_b"] = None
@@ -5682,6 +6054,10 @@ def _read_one(d, cfg, out):
          "st": st if isinstance(st, dict) else None, "shown": int(fr.get("shown") or 0), "ids": ids,
          "names_b": (fd / "names.json").read_bytes() if (fd / "names.json").is_file() else None,
          "own": fd / "own.pmtiles" if (fd / "own.pmtiles").is_file() else None,
+         # S126A: exactly the int 1 or 0 next to an own file; anything else reads None (finish() then publishes no own
+         # file in any county)
+         "ownm": fr.get("ownm") if type(fr.get("ownm")) is int and fr.get("ownm") in (0, 1)
+         and (fd / "own.pmtiles").is_file() else None,
          "shards": fd / "shards.json" if (fd / "shards.json").is_file() else None,
          "lines": list(fr.get("lines") or []), "pub": fr.get("pub") is not False,
          "mfla": fr.get("mfla") is True,
@@ -5779,6 +6155,16 @@ def read_fragments(d, todo, out, names_live=True, ran=None):
     return results, lists, dry, dry_errs, rerun, refused
 
 
+def _list_count(lists, k):
+    """Pure: the largest of the county jobs' removal-list count k (entries / pending: the same list, so the same number
+    in every job that read it), 0 with no list state at all (the list is then not "read" either), None when any of them
+    isn't a plain non-negative int."""
+    vals = [x.get(k) for x in lists]
+    if any(type(v) is not int or v < 0 for v in vals):
+        return None
+    return max(vals, default=0)
+
+
 def merge_lists(a, lists, results):
     """The removal-list state of the whole run from the county jobs' (each read the list itself). One version for every
     county or the names layer waits (a list that changed between county jobs can't be matched to one version); any
@@ -5791,8 +6177,9 @@ def merge_lists(a, lists, results):
     sim = "simulated removal-list failure (dry run)" if a.simulate == "privacy" else None
     return {"read": bool(lists) and all(x.get("read") for x in lists), "key": next(iter(keys)) if len(keys) == 1 else "",
             "err": sim or (errs[0] if errs else None),
-            "entries": max((int(x.get("entries") or 0) for x in lists), default=0),
-            "pending": max((int(x.get("pending") or 0) for x in lists), default=0),
+            # S126A (A1): the whole list's counts as every county job counted them. A fragment whose list state has no
+            # plain int count makes them unknown (None): own_want() then allows no own file, never "empty".
+            "entries": _list_count(lists, "entries"), "pending": _list_count(lists, "pending"),
             "matched": sum(int(r["st"].get("matched") or 0) for r in results if r.get("st"))}
 
 
@@ -5849,14 +6236,15 @@ def pick_counties(cos, build_list, want):
     return out
 
 
-def fallback(a, out, key, names_fips, names_live, e):
-    """The build stopped before any county could be published: put the whole deployed (last good) set back. Returns the
-    status."""
+def fallback(a, out, key, names_fips, names_live, e, lst=None):
+    """The build stopped before any county could be published: put the whole deployed (last good) set back. lst: this
+    run's removal-list state when it is known (S126A: restore() keeps an own file only in the mode it allows). Returns
+    the status."""
     print(f"::warning::map data: the build failed ({where(e)}). The hours site still deploys; "
           f"restoring the last good map data from the live site.")
     try:
-        status = restore(a.last_good, out, key, names_fips=names_fips)
-        guard(out, names_ok=names_live and bool(key), names_fips=names_fips)
+        status = restore(a.last_good, out, key, names_fips=names_fips, lst=lst)
+        guard(out, names_ok=names_live and bool(key), names_fips=names_fips, lst=lst)
         m = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
         print(f"restored the map data built {m.get('built')} ({len(m['files'])} files, each checked by sha256)")
         return status
@@ -5994,7 +6382,7 @@ def main():
         except Exception as e:
             ok = lst and names_live and lst["read"] and not lst["err"]
             a.list_key = lst["key"] if ok else ""
-            status = fallback(a, out, a.list_key, names_fips, names_live, e)
+            status = fallback(a, out, a.list_key, names_fips, names_live, e, lst)
     else:
         work = Path(a.work)
         shutil.rmtree(work, ignore_errors=True)
@@ -6006,7 +6394,7 @@ def main():
             shutil.rmtree(work, ignore_errors=True)
             key = a.removals_key if names_live and supp is not None and not a.read_err else ""
             a.list_key = key
-            status = fallback(a, out, key, names_fips, names_live, e)
+            status = fallback(a, out, key, names_fips, names_live, e, list_state(a, supp, [], []))
         shutil.rmtree(work, ignore_errors=True)
     emit(status)
     cwd_mark_skipped()   # IN2: cwd_status is never empty when map_data.py ran to the end

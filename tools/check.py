@@ -1633,6 +1633,59 @@ os.environ.setdefault("GITHUB_RUN_ATTEMPT", "1")
 _HANDED = {}
 
 
+def _own_tile(shape=("o",), points=("c", "f", "g", "d", "b")):
+    """One fake vector tile: the layer own with these property keys, and ownpt with those (None: no ownpt layer)."""
+    lay = lambda name, keys: map_data._pfe(3, 2, map_data._pfe(1, 2, name.encode()) + b"".join(
+        map_data._pfe(3, 2, k.encode()) for k in keys) + map_data._pfe(15, 0, 2))
+    return lay("own", shape) + (lay("ownpt", points) if points is not None else b"")
+
+
+def _own_pm(points=("c", "f", "g", "d", "b"), shape=("o",), tilestats=False, layers=None, meta_points=None, minz=10, extra=None):
+    """A small own-<fips>.pmtiles as tippecanoe writes it (S126A fixtures; fake, no geometry): one tile at minz and one
+    at minz + 1, each with the layers own (property keys: shape) and ownpt (keys: points); metadata vector_layers list
+    the same fields (meta_points: other fields for ownpt in the metadata only; layers: the whole list instead);
+    tilestats: add a tilestats object; extra: more tiles {tile id: bytes}."""
+    tile = _own_tile(shape, points)
+    vl = layers if layers is not None else (
+        [{"id": "own", "fields": {k: "Number" for k in shape}}]
+        + ([{"id": "ownpt", "fields": {k: "Mixed" for k in (points if meta_points is None else meta_points)}}]
+           if points is not None else []))
+    meta = {"name": "WI Shooting Hours ownership lines", "format": "pbf", "type": "overlay", "vector_layers": vl}
+    if tilestats:
+        meta["tilestats"] = {"layerCount": 2, "layers": [{"layer": "own", "count": 7}]}
+    tiles = {map_data.pm_tileid(minz, 257, 368): tile, map_data.pm_tileid(minz + 1, 514, 736): tile}
+    tiles.update(extra or {})
+    return map_data.pm_bytes(tiles, minz, minz + 1, [-91, 44, -90, 45], "own", meta)
+
+
+_OWN_OK = _own_pm()            # a post-cut own file: passes map_data.verify_own_tiles
+_OWN_OLD = _own_pm(points=("p", "d", "b", "c", "f", "g"))   # as built before the cut: owner points carry p
+# S126A: build_county runs own_selftest() (real GDAL + tippecanoe) before it tiles an own file; the fake-tool builds
+# below start from "passed". check_s126a4 runs the self-test itself, on its own fake tools.
+map_data.OWN_SELFTEST["r"] = True
+os.environ.pop("OWN_MERGE", None)   # the tests set the repo variable themselves (_own_env); unset = unmerged
+_OWN_FAKE = {"bytes": _OWN_OK}      # what the faked ownership tippecanoe run writes (check_s126a4 swaps it)
+
+
+@contextlib.contextmanager
+def _own_env(v):
+    """OWN_MERGE as the build would read it from its step env (None = unset), put back afterwards."""
+    old = os.environ.pop("OWN_MERGE", None)
+    if v is not None:
+        os.environ["OWN_MERGE"] = v
+    try:
+        yield
+    finally:
+        os.environ.pop("OWN_MERGE", None)
+        if old is not None:
+            os.environ["OWN_MERGE"] = old
+
+
+def _fake_tiles(cmd, default):
+    """What a faked tippecanoe / tile-join run writes to its -o file: a valid own file for the ownership run."""
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(_OWN_FAKE["bytes"] if any(str(x).startswith("own:") for x in cmd) else default)
+
+
 _REAL_HANDOVER = map_data.handover
 
 
@@ -1656,8 +1709,8 @@ def _fake_site(names_key=None, corrupt=None, kind="all", legacy=False):
     if kind is not None:
         c["ids_kind"] = kind
     if names_key is not None:
-        fl["own-053.pmtiles"] = b"OWN"
-        c.update(api=1, api_run="100-1", own="own-053.pmtiles")
+        fl["own-053.pmtiles"] = _OWN_OK
+        c.update(api=1, api_run="100-1", own="own-053.pmtiles", ownv=3)
     if legacy:
         fl["names-053-0123456789ab.json"] = b'{"FAKE01":["ALPHA A"]}'
         c["names"] = "names-053-0123456789ab.json"
@@ -1682,13 +1735,18 @@ def _drop_warned(log, want, what):
     check(got == ([want] if want else []), f"{what}: dropped {want} ids file(s), warned {got}")
 
 
-def _restore(site, key):
-    """map_data.restore() on a fake deployed site: (status, files, manifest bytes, out folder, captured log)."""
+_LST = lambda key, entries=1, pending=0: {"read": True, "key": key, "err": None, "entries": entries, "pending": pending}
+
+
+def _restore(site, key, lst=...):
+    """map_data.restore() on a fake deployed site: (status, files, manifest bytes, out folder, captured log). lst: the
+    run's removal-list state (S126A: an own file is kept only in the mode it allows); by default a list read with this
+    key and one entry (unmerged, ownv 3, as _fake_site's own file)."""
     d = Path(_tf.mkdtemp()) / "data"
     log = io.StringIO()
     try:
         with contextlib.redirect_stdout(log):
-            st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}))
+            st = map_data.restore("L/", d, key, fetch=lambda u: (site[u], {}), lst=_LST(key) if lst is ... else lst)
         before = json.loads(site["L/manifest.json"])["counties"]
         after = {c.get("fips"): c for c in json.loads((d / "manifest.json").read_bytes())["counties"]}
         _drop_warned(log.getvalue(), sum(1 for a in before if a.get("ids") and not after.get(a.get("fips"), {}).get("ids")),
@@ -1788,7 +1846,7 @@ def _fake_build(supp, live, site, v12_fail=False, simulate="", dry=False):
         dest.write_bytes(b"NEWBASE")
 
     def run(cmd, quiet=False, timeout=None):
-        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWOVER")
+        _fake_tiles(cmd, b"NEWOVER")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
     map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
@@ -3431,7 +3489,9 @@ try:
 
 
     def _own_build(fail=False):
-        """map_data.build_own on the fixture with GDAL faked (_box_run): 053F01 + 053F02 become one shape, 053F08 stays its own."""
+        """map_data.build_own on the fixture with GDAL faked (_box_run). The fixture's removal list has entries, so the
+        file is unmerged (S126A): every private parcel its own shape; in private 053F01 + 053F02 are one owner shape and
+        053F08 its own (the label rows)."""
         saved, tmp = map_data.run, Path(_tf.mkdtemp())
 
         def run(cmd, quiet=False, timeout=None):
@@ -3477,7 +3537,7 @@ try:
           f"map_data.ownership: label points carry their room d (OL1): {sorted({f['properties']['d'] for f in _pts + _gpts})}")
     # OL1 floor mark: exactly one pole per group (its deepest, MB-L1's always-labelled one) carries b = 1; grid points never.
     _tops = [(f["properties"].get("p"), f["properties"].get("c")) for f in _pts if f["properties"].get("b") == 1]
-    check(sorted(_tops, key=str) == sorted([("053F01", None), (None, "county"), (None, "state")], key=str)
+    check(sorted(_tops, key=str) == sorted([(None, "county"), (None, "state")], key=str)
           and not any("b" in f["properties"] for f in _gpts),
           f"map_data.ownership: one floor point (b = 1) per merge group, none on the grid (OL1): {_tops}")
     # OL1 sanity counts: a grid_room failure is counted and warned (grid points keep GRID_OK_M); label points that can
@@ -3540,13 +3600,13 @@ try:
         pf = tmp / "parcel.geojson"
         pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _osq(*xy))) + "\n"
                               for p, c, _, xy in _s92_fx), encoding="utf-8")
-        nums, log, saved = {}, io.StringIO(), map_data.run
+        nums, log, saved, lb = {}, io.StringIO(), map_data.run, []
         map_data.run = _box_run
         try:
             with contextlib.redirect_stdout(log):
-                sh, pt, line = map_data.build_own(pf, names, _s92_rows, "JACKSON", supp, tmp, nums=nums, fips="053")
+                sh, pt, line = map_data.build_own(pf, names, _s92_rows, "JACKSON", supp, tmp, nums=nums, lbls=lb, fips="053")
             shapes = sum(1 for x in sh.read_text(encoding="utf-8").splitlines() if x.strip())
-            owner_pts = sum('"p":' in x for x in pt.read_text(encoding="utf-8").splitlines())
+            owner_pts = len(lb)   # S126A: the private label rows (no owner point is in the file)
         finally:
             map_data.run = saved
             shutil.rmtree(tmp, ignore_errors=True)
@@ -3563,8 +3623,9 @@ try:
         """The S92 invariance tests; returns the names of those that failed (none with the real code)."""
         a, b = _s92_build(_s92_base), _s92_build(_s92_more)
         bad = []
-        if not (a[3] != b[3] and a[4] != b[4] and a[5] != b[5]):
-            bad.append("fixture: the extra removals don't change the shapes, owner points and Private")
+        # S126A: both lists have entries, so both files are unmerged: the shape count no longer follows the list
+        if not (a[3] == b[3] and a[4] != b[4] and a[5] != b[5]):
+            bad.append("fixture: the extra removals must change the owner label rows and Private (and not the shapes)")
         if a[1] != b[1] or map_data.own_line(a[0]) != map_data.own_line(b[0]):
             bad.append("own_line changes with the removal list")
         if re.sub(r"check\.py:\d+", "", a[2]) != re.sub(r"check\.py:\d+", "", b[2]):
@@ -3618,8 +3679,9 @@ try:
     # Mutants that keep own_nums' keys (so only the two-list comparison can catch them): Private folded into the
     # placeholder count, all label points as the public ones, the shape count as the grid count.
     for _x, _ed in (("private", ("own_nums", '"placeholder": st["phid"]}', '"placeholder": st["phid"] + st["private"]}')),
-                    ("points", ("build_own", "f, fp, n_in, _, _ = ownership(", 'f, fp, n_in, _, ost["pubpoints"] = ownership(')),
-                    ("shapes", ("build_own", "f, fp, n_in, _, _ = ownership(", 'f, fp, n_in, ost["pubgrid"], _ = ownership('))):
+                    ("points", ("build_own", "    d = own_nums(st, n_in, ost)", '    ost["pubpoints"] = len(rows_l)\n    d = own_nums(st, n_in, ost)')),
+                    ("shapes", ("build_own", "    d = own_nums(st, n_in, ost)",   # the labelled owner shapes (floor rows)
+                                '    ost["pubgrid"] = sum(1 for x in rows_l if x[4])\n    d = own_nums(st, n_in, ost)'))):
         _mv = _s92_mutant([_ed])
         check(_mv != "drift" and "own_line changes with the removal list" in _mv,
               f"map_data (S92): the key-keeping mutant that counts {_x} must fail the removal-invariance test: {_mv}")
@@ -3637,15 +3699,15 @@ try:
           "map page: LBLMIN (floor points placed first from z16, OL1b) is map_data's LABEL_MIN_M")
     check(map_data.room_m(5.4) == 5 and map_data.room_m(15.6) == 16 and map_data.room_m(1e6) == map_data.ROOM_MAX_M
           and map_data.room_m(-3) == 0 and type(map_data.room_m(7.0)) is int, "map_data.room_m: whole metres, 0..ROOM_MAX_M (OL1)")
-    check(len(_shp) == 13 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
+    check(len(_shp) == 14 and len(_shp) <= len(_ofx) and all(set(f["properties"]) == {"o"} for f in _shp)
           and len({f["properties"]["o"] for f in _shp}) == len(_shp),
           f"map_data.ownership: shapes <= parcels, each with only its number o: {len(_shp)} shapes")
-    check(sorted(f["properties"]["p"] for f in _pts if "p" in f["properties"]) == ["053F01", "053F01"]
-          and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts if "p" not in f["properties"])
+    check(not any("p" in f["properties"] for f in _pts + _gpts)
+          and sorted((f["properties"].get("c"), f["properties"].get("f")) for f in _pts)
           == [("county", "053"), ("county", "053"), ("state", "053"), ("state", "053")]
-          and all(set(f["properties"]) - {"b"} in ({"p", "d"}, {"c", "f", "d"}) for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
-          f"map_data.ownership: label points only for merge-group shapes: a member ID p (owner names) or only class + county "
-          f"(public, PL1): {[f['properties'] for f in _pts]}")
+          and all(set(f["properties"]) - {"b"} == {"c", "f", "d"} for f in _pts) and all(f["geometry"]["type"] == "Point" for f in _pts),
+          f"map_data.ownership (S126A): label points only for public merge-group shapes, only class + county (PL1); no owner "
+          f"label point (no parcel ID p) in the file: {[f['properties'] for f in _pts]}")
     # PL1: public label points never reach the names API shards (lbls), which stay owner-name points only.
     _olb = []
     _saved_run, map_data.run = map_data.run, _box_run
@@ -3700,57 +3762,61 @@ try:
         _f = _otmp / "bad.geojson"
         _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": _osq(0, 0)}) + "\n")
         try:
-            map_data.verify_own_file(_f, _opt, 99, {"053F01"})
+            map_data.verify_own_file(_f, _opt, 99, {("state", "053"), ("county", "053")})
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
     _f = _otmp / "badpt.geojson"
     _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F03", "d": 20}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
-    try:
-        map_data.verify_own_file(_osh, _f, 99, {"053F01", "053F02", "053F08"})
-        check(False, "map_data.verify_own_file: must fail on a label point for a removed parcel")
-    except map_data.Fail:
-        pass
+    for _pp in ("053F03", "053F01"):   # S126A: a removed parcel's or a named, mergeable one's: no parcel ID on any point
+        _f.write_text(json.dumps({"type": "Feature", "properties": {"p": _pp, "d": 20, "b": 1}, "geometry": {"type": "Point", "coordinates": [2.5, .5]}}) + "\n")
+        try:
+            map_data.verify_own_file(_osh, _f, 99, {("state", "053")})
+            check(False, "map_data.verify_own_file (S126A): must fail on an owner label point (a parcel ID p)")
+        except map_data.Fail as _e:
+            check("carries a parcel ID" in str(_e) and "053F" not in str(_e),
+                  f"map_data.verify_own_file (S126A): an owner label point fails by the parcel-ID rule: {_e}")
     for _bad, _why in (({"c": "state", "f": "053", "d": 20}, "a public point without a public group"),
                        ({"c": "exempt", "f": "053", "d": 20}, "an exempt point"), ({"c": "state", "f": "081", "d": 20}, "another county's public point"),
                        ({"c": "state", "f": "053", "p": "053P1", "d": 20}, "a parcel ID on a public point"),
                        ({"c": "state", "f": "053", "n": "STATE OF WISCONSIN", "d": 20}, "a name on a public point")):
         _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
         try:
-            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")} if _why != "a public point without a public group" else set())
+            map_data.verify_own_file(_osh, _f, 99, {("state", "053")} if _why != "a public point without a public group" else set())
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
     _f.write_text(json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": 20, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
-    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053")})[1] == 1, "map_data.verify_own_file: a public group's point passes")
     # OL1: every label point the build writes carries its room d, an int 0..ROOM_MAX_M; without it (or a bool, float,
     # negative or too big value) the ownership layer fails its check. (The page itself still labels a point without d, from
     # an older own file, by the pre-OL1 rules; d is no privacy gate.)
-    for _bad, _why in (({"p": "053F01"}, "an owner point without d"), ({"c": "state", "f": "053"}, "a public point without d"),
-                       ({"p": "053F01", "d": True}, "a boolean d"), ({"p": "053F01", "d": 20.5}, "a fractional d"),
-                       ({"p": "053F01", "d": -1}, "a negative d"), ({"p": "053F01", "d": map_data.ROOM_MAX_M + 1}, "d over ROOM_MAX_M"),
-                       ({"p": "053F01", "d": "20"}, "a text d"), ({"c": "state", "f": "053", "g": 0, "d": None}, "a grid point without d")):
+    _cy = {"c": "county", "f": "053"}
+    for _bad, _why in (({"c": "state", "f": "053"}, "a public point without d"),
+                       ({**_cy, "d": True}, "a boolean d"), ({**_cy, "d": 20.5}, "a fractional d"),
+                       ({**_cy, "d": -1}, "a negative d"), ({**_cy, "d": map_data.ROOM_MAX_M + 1}, "d over ROOM_MAX_M"),
+                       ({**_cy, "d": "20"}, "a text d"), ({"c": "state", "f": "053", "g": 0, "d": None}, "a grid point without d")):
         _f.write_text(json.dumps({"type": "Feature", "properties": _bad, "geometry": {"type": "Point", "coordinates": map_data.grid_node(1, 13)}}) + "\n")
         try:
-            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})
             check(False, f"map_data.verify_own_file: must fail on {_why} (OL1)")
         except map_data.Fail as _e:
             check("room d" in str(_e), f"map_data.verify_own_file: fails on {_why} for the room rule (OL1): {_e}")
-    _f.write_text(json.dumps({"type": "Feature", "properties": {"p": "053F01", "d": 0, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
+    _f.write_text(json.dumps({"type": "Feature", "properties": {**_cy, "d": 0, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, .5]}}) + "\n"
                   + json.dumps({"type": "Feature", "properties": {"c": "state", "f": "053", "d": map_data.ROOM_MAX_M, "b": 1}, "geometry": {"type": "Point", "coordinates": [.5, 3.5]}}) + "\n")
-    check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: d 0 and ROOM_MAX_M pass (OL1)")
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})[1] == 2, "map_data.verify_own_file: d 0 and ROOM_MAX_M pass (OL1)")
     # OL1 floor mark b: only the int 1, only on a pole (never a grid point), at most once per group.
     _bp = lambda q, xy: json.dumps({"type": "Feature", "properties": q, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
-    _f.write_text(_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9, "b": 1}, [.5, 3.5]))
-    check(map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})[1] == 2, "map_data.verify_own_file: one floor mark per group passes (OL1)")
-    for _bad, _why in ((_bp({"p": "053F01", "d": 5, "b": True}, [.5, .5]), "a boolean b"), (_bp({"p": "053F01", "d": 5, "b": 2}, [.5, .5]), "b = 2"),
-                       (_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) * 2, "two floor marks in one group"),
-                       (_bp({"p": "053F01", "d": 50}, [.5, .5]), "an owner group without its floor mark"),
-                       (_bp({"p": "053F01", "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9}, [.5, 3.5]), "a public group without its floor mark"),
+    _f.write_text(_bp({**_cy, "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9, "b": 1}, [.5, 3.5]))
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})[1] == 2, "map_data.verify_own_file: one floor mark per group passes (OL1)")
+    for _bad, _why in ((_bp({**_cy, "d": 5, "b": True}, [.5, .5]), "a boolean b"), (_bp({**_cy, "d": 5, "b": 2}, [.5, .5]), "b = 2"),
+                       (_bp({**_cy, "d": 5, "b": 1}, [.5, .5]) * 2, "two floor marks in one group"),
+                       (_bp({**_cy, "d": 50}, [.5, .5]), "a county group without its floor mark"),
+                       (_bp({**_cy, "d": 5, "b": 1}, [.5, .5]) + _bp({"c": "state", "f": "053", "d": 9}, [.5, 3.5]), "a public group without its floor mark"),
                        (_bp({"c": "state", "f": "053", "g": 0, "d": 100, "b": 1}, map_data.grid_node(1, 13)), "a floor mark on a grid point")):
         _f.write_text(_bad)
         try:
-            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})
             check(False, f"map_data.verify_own_file: must fail on {_why} (OL1)")
         except map_data.Fail:
             pass
@@ -3759,17 +3825,17 @@ try:
     _gp = lambda q, xy: json.dumps({"type": "Feature", "properties": {"d": 100, **q}, "geometry": {"type": "Point", "coordinates": xy}}) + "\n"
     _gok = [_gp({"c": "state", "f": "053", "g": map_data.grid_level(i, 14)}, map_data.grid_node(i, 14)) for i in range(1, 40)]
     _f.write_text("".join(_gok))
-    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 39,
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053")})[1] == 39,
           "map_data.verify_own_file: public label grid points pass, more of them than shapes")
     # PL3: a node's label may sit on a sub-lattice spot up to PUB_GRID_REACH sub-steps from it (with the node's level).
     _f.write_text(_gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12, 3, -3))
                   + _gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(5, 12, -2, 1)))
-    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 2
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053")})[1] == 2
           and map_data.on_grid(map_data.grid_node(4, 12, 3, -3)) == (4, 12) and map_data.on_grid(map_data.grid_node(4, 12, 4, 0)) is None
           and map_data.on_grid(map_data.grid_node(4, 12, 1, 4)) is None and map_data.on_grid([map_data.grid_node(4, 12, 1, 1)[0] + 1e-4, map_data.grid_node(4, 12, 1, 1)[1]]) is None,
           "map_data.verify_own_file / on_grid (PL3): a moved spot within PUB_GRID_REACH sub-steps passes as its node's")
     _f.write_text(_gp({"c": "county", "f": "053", "g": 2}, map_data.grid_node(4, 12)) + _gp({"c": "state", "f": "053", "g": 2}, map_data.grid_node(4, 12)))
-    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053"), ("county", "053")})[1] == 2,
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})[1] == 2,
           "map_data.verify_own_file: two public groups may share a lattice node")
     for _bad, _why in ((_gp({"c": "state", "f": "053", "g": 0}, map_data.grid_node(4, 12)), "a wrong grid level"),
                        (_gp({"c": "state", "f": "053", "g": True}, map_data.grid_node(1, 13)), "a boolean grid level"),
@@ -3786,17 +3852,17 @@ try:
                        (_gp({"c": "state", "f": "053", "g": 0, "p": "053P1"}, map_data.grid_node(1, 13)), "a parcel ID on a grid point")):
         _f.write_text(_bad)
         try:
-            map_data.verify_own_file(_osh, _f, 99, {"053F01"}, {("state", "053")})
+            map_data.verify_own_file(_osh, _f, 99, {("state", "053"), ("county", "053")})
             check(False, f"map_data.verify_own_file: must fail on {_why}")
         except map_data.Fail:
             pass
     # PL3b: a grid point's room d must be >= GRID_OK_M, with its own message (not the lattice one); GRID_OK_M itself passes.
     _f.write_text(_gp({"c": "state", "f": "053", "g": 2, "d": map_data.GRID_OK_M}, map_data.grid_node(4, 12)))
-    check(map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})[1] == 1,
+    check(map_data.verify_own_file(_osh, _f, 99, {("state", "053")})[1] == 1,
           "map_data.verify_own_file (PL3b): a grid point with d = GRID_OK_M passes")
     _f.write_text(_gp({"c": "state", "f": "053", "g": 2, "d": map_data.GRID_OK_M - 1}, map_data.grid_node(4, 12)))
     try:
-        map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})
+        map_data.verify_own_file(_osh, _f, 99, {("state", "053")})
         _dm = "passed"
     except map_data.Fail as e:
         _dm = str(e)
@@ -3840,7 +3906,7 @@ try:
         _PUBT.clear()
         _r = _pub_fail(_exc)
         _ok = not isinstance(_r, Exception)
-        check(_ok and len(_r[0]) == 14 and [{k: v for k, v in q.items() if k not in ("d", "b")} for q in _r[1]] == [{"p": "053F01"}, {"p": "053F01"}] and len(_r[3]) == 1
+        check(_ok and len(_r[0]) == 15 and _r[1] == [] and len(_r[3]) == 1
               and "public land not merged" in _r[3][0] and not _r[4] and _r[5].get("publoose") == 5
               and "0 public parcels merged by land class" in _r[2] and "5 public parcels left unmerged this build" in _r[2]
               and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[2] + "".join(_r[3])) and _PUBT == [map_data.PUB_UNION_SECS],
@@ -3866,11 +3932,16 @@ try:
         check(False, "map_data.run: a run past its time limit must raise Fail")
     except map_data.Fail as e:
         check("timed out" in str(e), f"map_data.run: a run past its time limit raises Fail: {e}")
-    check('union(pub, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
+    check('union_groups(geoms, pub, work, "-pub", PUB_UNION_SECS)' in _mdsrc and "except (Fail, OSError, ValueError) as e:   # GDAL failed" in _mdsrc
           and 10 * 60 <= map_data.PUB_UNION_SECS <= 30 * 60,
           "map_data.ownership: the public union has a time limit and only expected failures fall back to unmerged")
-    check(re.search(r'run\(\["tippecanoe", "-o", str\(own_mb\), \*keep, "-y", "o", "-y", "p", "-y", "c", "-y", "f", "-y", "g", "-y", "d", "-y", "b",\n\s+f"-Z', _mdsrc) is not None,
-          "map_data: the ownership tippecanoe run keeps o, p, the public points' c / f / g and the label room d (-y), nothing else")
+    _tc = map_data.own_tile_cmd(Path("o.pmtiles"), _osh, _opt, ["--force"])
+    check(_tc[:4] == ["tippecanoe", "-o", "o.pmtiles", "--force"] and "--no-tile-stats" in _tc
+          and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-y"] == ["o", "c", "f", "g", "d", "b"]
+          and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-L"] == [f"own:{_osh}", f"ownpt:{_opt}"] and "-r1" in _tc
+          and _mdsrc.count("run(own_tile_cmd(own_mb, own_src, own_pt, keep))") == 1 and '"-y", "p"' not in _mdsrc,
+          "map_data (S126A): the ownership tippecanoe run keeps o and the public points' c / f / g / d / b (-y), never a "
+          f"parcel ID p, and writes no tilestats: {_tc}")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
     for _run, _want in ((_box_run, "pass"), (lambda cmd, quiet=False, timeout=None: None, "fail")):
         _dl = io.StringIO()
@@ -3922,8 +3993,8 @@ try:
           f"map_data.ownership (PL1f): a public union that failed in the dry run isn't retried by the live build (one "
           f"time limit, not two), which still warns and counts it: {_pc[0]} runs, {_pc[5]}, {_pc[4][:160]}")
     check("pub_cache = {}" in _bsrc
-          and re.search(r"names_dry_run\(rows, county, supp, a\.read_err, parcel, work, label, dry_errs, lines, fips,\s+pub_cache, water\)", _bsrc)
-          and re.search(r"fips, say, pub_cache, water\)", _bsrc),
+          and re.search(r"names_dry_run\(rows, county, supp, a\.read_err, parcel, work, label, dry_errs, lines, fips,\s+pub_cache, water, ", _bsrc)
+          and re.search(r"fips, say, pub_cache, water, ", _bsrc),
           "map_data.build_county (PL1f): the dry run and the live ownership build share one pub_cache")
 
     # PL2 review: the label grid is isolated like the public union. A public_grid error (or too many points) skips that
@@ -3957,7 +4028,7 @@ try:
     for _exc in (ZeroDivisionError("x"), IndexError("x"), ValueError("x"), TypeError("x")):
         _r = _grid_run(_grid_raise(_exc))
         _ok = not isinstance(_r, Exception)
-        check(_ok and sorted(q.get("p", "~") for q in _r[0]) == ["053F01", "053F01", "~", "~", "~", "~"]
+        check(_ok and sorted(q.get("p", "~") for q in _r[0]) == ["~", "~", "~", "~"]
               and not any("g" in q for q in _r[0]) and _r[3].get("gridfail") == 2 and _r[3].get("pubgrid") == 0
               and len(_r[2]) == 1 and "label grid: 2 land groups skipped" in _r[2][0] and type(_exc).__name__ in _r[2][0]
               and "2 public label grid groups / points skipped" in _r[1] and not re.search(r"F0\d|053P|SMITH|WISCONSIN", _r[1] + _r[2][0]),
@@ -4051,7 +4122,7 @@ try:
                                       "geometry": {"type": "Point", "coordinates": map_data.grid_node(i, 14)}}) + "\n" for i in range(1, 8)))
     _saved_max, map_data.PUB_GRID_MAX = map_data.PUB_GRID_MAX, 6
     try:
-        map_data.verify_own_file(_osh, _f, 99, set(), {("state", "053")})
+        map_data.verify_own_file(_osh, _f, 99, {("state", "053")})
         check(False, "map_data.verify_own_file: must fail on more grid points per group than PUB_GRID_MAX")
     except map_data.Fail:
         pass
@@ -4557,8 +4628,8 @@ check("land = land_points(parcels, geoms)" in _mdsrc and "public_grid(polys, [s[
 # water, read from the county's own Protomaps extract (water_index: a stdlib PMTiles v3 + vector tile reader).
 check(map_data.PUB_GRID_MIN_M <= 100 and map_data.PUB_GRID_POLE <= 0.4 and map_data.PUB_GRID_LAND_M >= 200
       and "spots = dry_spots(polys, spots, water, dry_budget, pole_cnt)" in _mdsrc and "ok = grid_ok(polys, cand, water)" in _mdsrc
-      and "water = water_index(out / r_base, cfg[\"bbox\"])" in _mdsrc and "pub_cache, water)" in _mdsrc
-      and "                                              fips, say, pub_cache, water)" in _mdsrc,
+      and "water = water_index(out / r_base, cfg[\"bbox\"])" in _mdsrc and "pub_cache, water, getattr(a, \"removals_key\", \"\") or \"\"))" in _mdsrc
+      and "fips, say, pub_cache, water, getattr(a, \"removals_key\", \"\") or \"\", own_info)" in _mdsrc,
       "map_data (PL2w): 100 m from the edge, 0.35 steps from a pole, the county's basemap water passed to the dry run "
       "and the live ownership build (poles moved off water, grid points not on it)")
 
@@ -4798,12 +4869,12 @@ except map_data.Fail:
     pass
 # NA7bc guard: own only next to its county's api marker; api only exactly 1, only with names allowed and in NAMES_COUNTIES.
 for _cnt, _fl, _ok, _nf, _why in (
-        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles", "ids": "ids-053.json", "ids_kind": "all"},
-         ["own-053.pmtiles", "ids-053.json"], True, {"053"}, None),   # S46 C2: with its all-parcels index
-        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles"}, ["own-053.pmtiles"], True, {"053"},
+        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles", "ownv": 3, "ids": "ids-053.json", "ids_kind": "all"},
+         ["own-053.pmtiles", "ids-053.json"], True, {"053"}, None),   # S46 C2: with its all-parcels index; S126A: ownv + a post-cut file
+        ({"fips": "053", "api": 1, "api_run": "100-1", "own": "own-053.pmtiles", "ownv": 3}, ["own-053.pmtiles"], True, {"053"},
          "the marker without an all-parcels index (S46 C2)"),
-        ({"fips": "053", "own": "own-053.pmtiles"}, ["own-053.pmtiles"], True, {"053"}, "an ownership file without the marker"),
-        ({"fips": "053", "api": 1, "own": "own-081.pmtiles"}, ["own-081.pmtiles"], True, {"053", "081"}, "another county's ownership file"),
+        ({"fips": "053", "own": "own-053.pmtiles", "ownv": 3}, ["own-053.pmtiles"], True, {"053"}, "an ownership file without the marker"),
+        ({"fips": "053", "api": 1, "own": "own-081.pmtiles", "ownv": 3}, ["own-081.pmtiles"], True, {"053", "081"}, "another county's ownership file"),
         ({"fips": "053", "api": True}, [], True, {"053"}, "api true instead of 1"),
         ({"fips": "053", "api": 2}, [], True, {"053"}, "api 2"),
         ({"fips": "053", "api": 1, "api_run": "100-1"}, [], False, {"053"}, "the marker while names aren't allowed"),
@@ -4816,7 +4887,7 @@ for _cnt, _fl, _ok, _nf, _why in (
         ({"fips": "053", "names": "names-053-0123456789ab.json"}, ["names-053-0123456789ab.json"], True, {"053"}, "a names file")):
     _d = Path(_tf.mkdtemp())
     for _n in _fl:
-        (_d / _n).write_bytes(b'["053A","053B"]' if _n.startswith("ids-") else b"x")
+        (_d / _n).write_bytes(b'["053A","053B"]' if _n.startswith("ids-") else _OWN_OK if _n.startswith("own-") else b"x")
     (_d / "manifest.json").write_text(json.dumps({"counties": [_cnt], "files": {n: {} for n in _fl}}))
     try:
         map_data.guard(_d, names_ok=_ok, names_fips=_nf)
@@ -5556,8 +5627,9 @@ def _check_cf_dup(jr, mr, nbj, nbm):
           f"map_data.clip: a MultiPolygon with a hole comes back from the GeoJSON text with its hole (CF-DUP2): {nh}")
 
 
-def _site2(monroe=True, key="K1", jackson_names=True):
-    """A fake deployed /map/data/ with Jackson and (optionally) Monroe, manifest v2."""
+def _site2(monroe=True, key="K1", jackson_names=True, ownv=3, own=None):
+    """A fake deployed /map/data/ with Jackson and (optionally) Monroe, manifest v2. Monroe has an own file: ownv its
+    mode number (S126A; None = a manifest from before the cut), own its bytes (a post-cut file by default)."""
     fl = {"base-053.pmtiles": b"BASE", "overlays-053.pmtiles": b"OVER", "ids-053.json": b'["FAKE01","FAKE09"]'}
     cs = [{"fips": "053", "name": "Jackson", "status": "ok", "base": "base-053.pmtiles", "overlays": "overlays-053.pmtiles",
            "ids": "ids-053.json", "ids_kind": "all", "names": None, "own": None}]
@@ -5565,10 +5637,10 @@ def _site2(monroe=True, key="K1", jackson_names=True):
         cs[0].update(api=1, api_run="100-1", removals=key)
     if monroe:
         fl.update({"base-081.pmtiles": b"MBASE", "overlays-081.pmtiles": b"MOVER", "ids-081.json": b'["0811A","0811B"]',
-                   "own-081.pmtiles": b"MOWN"})
+                   "own-081.pmtiles": _OWN_OK if own is None else own})
         cs.append({"fips": "081", "name": "Monroe", "status": "ok", "base": "base-081.pmtiles", "overlays": "overlays-081.pmtiles",
                    "ids": "ids-081.json", "ids_kind": "all", "names": None, "api": 1, "api_run": "100-1", "own": "own-081.pmtiles",
-                   "removals": key})
+                   "removals": key, **({"ownv": ownv} if ownv is not None else {})})
     man = {"version": 2, "built": "2026-12-01T00:00:00Z", "base": None, "overlays": None, "own": None, "counties": cs,
            "files": {k: {"bytes": len(v), "sha256": _hl.sha256(v).hexdigest()} for k, v in fl.items()}}
     site = {"L/" + k: v for k, v in fl.items()}
@@ -5597,7 +5669,7 @@ def _mbc1_build(supp, live, site, names=("053", "081"), fail=(), dry=False, simu
         dest.write_bytes(b"NEWBASE")
 
     def run(cmd, quiet=False, timeout=None):
-        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
+        _fake_tiles(cmd, b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.basemap, map_data.run = v12, lambda c, k: ("2026-12-01", {}), basemap, run
     map_data.water_index = lambda path, bbox, z=13: None   # the fake basemap isn't a PMTiles file (PL2w)
@@ -5756,7 +5828,7 @@ def _mbc1b_run(args, site, supp=None, live=True, names=("053", "081"), fail=(), 
         dest.write_bytes(b"NEWBASE" + cfg["fips"].encode())
 
     def run(cmd, quiet=False, timeout=None):
-        Path(cmd[cmd.index("-o") + 1]).write_bytes(b"NEWTILES")
+        _fake_tiles(cmd, b"NEWTILES")
 
     map_data.v12, map_data.dnr_layers, map_data.run = v12, lambda c, k: ("2026-12-01", {}), run
     map_data.basemap = _MBC_HOOK.get("basemap") or basemap   # PL3b: check_s92c's fetch failure before the ownership build
@@ -5981,7 +6053,9 @@ def check_mbc1b_matrix():
     check(_emit_np == {"staged", "run", "built", "counties", "switched", "refused"}   # NS1b refused: the word "true" only
           and _nstage <= {"staged", "run", "built", "counties", "refused"}
           and _emit_md == {"names_missing", "cwd_status", "status_words", "none_why", "refused", "names_failclosed",
-                           "names_thin", "names_none"}   # S92c / S92e: county counts from the raw roll only
+                           "names_thin", "names_none",   # S92c / S92e: county counts from the raw roll only
+                           "own_switch",   # S126A (A4): the fixed value 1 (OWN_MERGE true, the build unmerged); never a count
+                           "own_missing"}   # S126A: the fixed value 1 (a names county built without its own file); never a count
           and not re.search(r"API_FILES|names_files|nstage\.outputs\.files", _wf92 + _np92)
           and "MARK_RE.fullmatch" in _np92,
           f"S92b: step outputs / env carry no removal-dependent count (pinned output names): {_emit_np} {_nstage} {_emit_md}")
@@ -11710,7 +11784,18 @@ def check_na4():
                         # S92e: a names county with no names at all goes in the build issue too.
                         ({"NTHIN": "1", "NNONE": "1"}, ["--title Map data build failing", "NO OWNER NAMES: in 1 county(ies)",
                                                         "--title Map data: names health"], [], False, False),
-                        ({"NTHIN": "1", "NNONE": "0"}, [], ["NO OWNER NAMES"], True, False)):
+                        ({"NTHIN": "1", "NNONE": "0"}, [], ["NO OWNER NAMES", "OWNERSHIP OUTLINES"], True, False),
+                        # S126A (A4): the mode-switch alert, fixed words with the owner's command and no count.
+                        ({"NTHIN": "1", "NNONE": "0", "OWNSW": "1"},
+                         ["--title Map data build failing", "OWNERSHIP OUTLINES PER TAX PARCEL: this build drew ownership "
+                          "outlines per tax parcel although the repo variable OWN_MERGE is true. Owner: run 'gh variable set "
+                          "OWN_MERGE --body false' now"], ["NO OWNER NAMES"], False, False),
+                        ({"NTHIN": "1", "NNONE": "0", "OWNSW": "0"}, [], ["OWNERSHIP OUTLINES"], True, False),
+                        # S126A: a names county without its ownership file opens the build issue, fixed words.
+                        ({"NTHIN": "1", "NNONE": "0", "OWNMISS": "1"},
+                         ["--title Map data build failing", "NO OWNERSHIP FILE: at least one county that serves owner names "
+                          "was built without its ownership file"], ["OWNERSHIP OUTLINES"], False, False),
+                        ({"NTHIN": "1", "NNONE": "0", "OWNMISS": "0"}, [], ["NO OWNERSHIP FILE"], True, False)):
                     log_.unlink(missing_ok=True)
                     for fl in Path(td).glob("log.fl.*"):
                         fl.unlink()
@@ -11917,8 +12002,9 @@ def _s126a3_run(cmd, quiet=False, timeout=None):
 
 def _s126a3_build(md, removed=()):
     """One county build of the fixture with these parcels on the removal list, through md's build_own (ownership groups,
-    union, label points) and name_shards. Returns {tiles, own: the own file's owner points {(p, lon, lat, floor)},
-    names, args: verify_shards' other arguments}."""
+    union, label rows) and name_shards. Returns {tiles, own: owner_points' label rows {(p, lon, lat, floor)} (S126A
+    step 4: they are in no map file), rads: {(p, lon, lat): radius}, filep: parcel IDs found on the own file's points
+    (none), names, args: verify_shards' other arguments}."""
     tmp, supp = Path(_tf.mkdtemp()), _s([(p, "JACKSON") for p in removed])
     try:
         rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, o, _ in _S3_FX]
@@ -11929,13 +12015,11 @@ def _s126a3_build(md, removed=()):
         lbls = []
         with contextlib.redirect_stdout(io.StringIO()):
             _, pt, _ = md["build_own"](pf, names, rows, "JACKSON", supp, tmp, lbls=lbls, fips="053")
-        own = set()
-        for line in pt.read_text(encoding="utf-8").splitlines():
-            ft = json.loads(line)
-            if "p" in ft["properties"]:
-                own.add((ft["properties"]["p"], *ft["geometry"]["coordinates"], ft["properties"].get("b") == 1))
+        own = {(r[0], r[1], r[2], r[4]) for r in lbls}
+        filep = [1 for line in pt.read_text(encoding="utf-8").splitlines() if "p" in json.loads(line)["properties"]]
         boxes = map_data.parcel_boxes(pf)
-        return {"tiles": md["name_shards"](names, boxes, lbls, "053"), "own": own, "names": names,
+        return {"tiles": md["name_shards"](names, boxes, lbls, "053"), "own": own, "names": names, "filep": len(filep),
+                "rads": {(r[0], r[1], r[2]): r[3] for r in lbls},
                 "args": (rows, "JACKSON", supp, "053", boxes, map_data.parcel_list(pf))}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
@@ -11990,8 +12074,11 @@ def _s126a3_cases(md, contract):
         res["writer: b holds the floor rows' indexes after the sort"] = (
             [r[0] for r in T[kA]["l"]] == [P(4), P(1), P(1), P(6), P(5)] and T[kA]["b"] == [0, 1, 4]
             and [r[0] for r in T[kC]["l"]] == [P(6)] and T[kC]["b"] == [0])
-        res["floor rows are the own file's b points (one decision, in ownership())"] = (
-            _s3_rows(T) == base["own"] and sum(f for *_, f in base["own"]) == 4 and len(base["own"]) == 6)
+        res["floor rows are owner_points' floor marks (one decision; no owner point in the own file)"] = (
+            _s3_rows(T) == base["own"] and sum(f for *_, f in base["own"]) == 4 and len(base["own"]) == 6
+            and base["filep"] == 0
+            and all(f == (base["rads"][(p, x, y)] == max(v for k, v in base["rads"].items() if k[0] == p))
+                    for p, x, y, f in base["own"]))
         res["a group over two tiles has one floor, on its deepest point"] = (
             [f for p, _, _, f in sorted(_s3_rows(T), key=lambda r: r[1]) if p == P(6)] == [False, True])
         res["verify_shards passes the build"] = passes(lambda: md["verify_shards"](T, *args)) \
@@ -12094,8 +12181,10 @@ S126A3_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that m
     ("b worked out after the list from the tile's kept rows (its deepest row)",
      (('sh["b"] = [i for i, rf in enumerate(sh["l"]) if rf[1]]', 'sh["b"] = [0] if sh["l"] else []'),),
      "neutral: a one-parcel owner removed, every row, name and floor mark outside its owner group is the same"),
-    ("ownership() hands the shards another floor than the one it marks in the own file",
-     (("rad, i == top))", "rad, i == 0))"),), "floor rows are the own file's b points (one decision, in ownership())"),
+    ("owner_points marks the floor on the group's shallowest row",
+     (("        top = max(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1\n        for i, (_, pt, rad) in enumerate(spots):\n            out.append(",
+       "        top = min(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1\n        for i, (_, pt, rad) in enumerate(spots):\n            out.append("),),
+     "floor rows are owner_points' floor marks (one decision; no owner point in the own file)"),
     ("name_shards takes any truthy floor mark", (("if type(floor) is not bool:", "if False:"),),
      "refused: a floor mark that isn't a bool"),
     ("r not clamped", (("round(min(max(0.0, r), float(API_R_MAX)), 2)", "round(max(0.0, r), 2)"),),
@@ -12127,7 +12216,7 @@ S126A3_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that m
     ("the section bound counts rows the answer leaves out", (("sum(p in named[sec] for p in ps) >", "len(ps) >"),),
      "section: rows of a parcel not named in that section don't count (the answer leaves them out)"),
 )
-_S3_FUNCS = ("ownership", "build_own", "name_shards", "shard_floors", "section_rows_ok", "_shard_form", "verify_shards", "check_shards")
+_S3_FUNCS = ("union_groups", "owner_points", "ownership", "build_own", "name_shards", "shard_floors", "section_rows_ok", "_shard_form", "verify_shards", "check_shards")
 
 
 def _s126a3_pt(rows, named):
@@ -12218,6 +12307,816 @@ def check_s126a_shards():
 
 
 timed(check_s126a_shards)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Card S126A step 4, "the cut" (arch 2026-12-10 design + R1-auto addendum; SecOps C3, C4, A1-A7). Fake parcels, names and
+# tools only. (1) No owner label point (a parcel ID p) in the public own file: not in the tile inputs, not in the keep
+# list, not in a built file's tiles or metadata, and no tilestats (C3). (2) The R1-auto gate: owner merging in the public
+# file only while OWN_MERGE is exactly "true" AND the whole list was read empty; own_merged(), verify_ownership(drawn) and
+# own_want() each work that out themselves (A1). (3) Unmerged mode is name-free: the tile inputs and the built tile file
+# are byte-identical whatever is removed or named (A2). (4) A county's own file is published or kept only when it was
+# built in this run's mode, next to a passing check of the file itself, with ownv stamped there (C4, A3). (5) The private
+# owner union still feeds the names API label rows in every mode. Each S126A4_MUTANTS entry must turn its named case red.
+S126A4_FLOOR = 102   # cases _s126a4_cases must report over all groups (a lost case reads as a failure)
+S126A4_MUTANT_FLOOR = 50
+_S4P = lambda i: f"05399990004{i:03d}"
+# (parcel, class, owner, box in 0.0001 degrees from -90.87, 44.33). ALPHA: two touching parcels and, listed after BRAVO,
+# one on its own; BRAVO: one parcel; one parcel without a name; a state pair (public land: merges by class in every
+# mode); a parcel without an ID; GOLF: 22 touching parcels of one owner (one shape in merged mode).
+_S4_FX = ([(_S4P(1), None, ["TEST ALPHA"], (0, 0, 8, 8)), (_S4P(2), None, ["TEST ALPHA"], (8, 0, 8, 8)),
+           (_S4P(4), None, ["TEST BRAVO"], (0, 20, 16, 16)), (_S4P(3), None, ["TEST ALPHA"], (40, 0, 14, 14)),
+           (_S4P(5), None, None, (20, 40, 8, 8)), (_S4P(6), "state", ["STATE TEST"], (0, 60, 8, 8)),
+           (_S4P(7), "state", ["STATE TEST"], (8, 60, 8, 8)), ("", None, None, (60, 60, 8, 8))]
+          + [(_S4P(100 + i), None, ["TEST GOLF"], (i * 8, 80, 8, 8)) for i in range(22)])
+_S4_ROWS = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _S4_FX]
+_S4_OBASE = 53 * 10 ** 7
+
+
+def _s4_tippe(cmd):
+    """Fake tippecanoe for own_tile_cmd: honours -y (only those properties reach a tile or the metadata), -L and
+    --no-tile-stats, and writes a deterministic PMTiles file of its inputs' bytes (a feature = its JSON line with the
+    kept properties), so two builds give the same file exactly when their tile inputs and arguments say the same."""
+    keep = {cmd[i + 1] for i, x in enumerate(cmd) if x == "-y"}
+    tile, vl, n = b"", [], 0
+    for spec in [cmd[i + 1] for i, x in enumerate(cmd) if x == "-L"]:
+        name, path = spec.split(":", 1)
+        keys, feats = [], []
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                ft = json.loads(line)
+                ft["properties"] = {k: v for k, v in ft["properties"].items() if k in keep}
+                keys += [k for k in ft["properties"] if k not in keys]
+                feats.append(json.dumps(ft, sort_keys=True).encode())
+        n += len(feats)
+        tile += map_data._pfe(3, 2, map_data._pfe(1, 2, name.encode()) + b"".join(map_data._pfe(2, 2, f) for f in feats)
+                              + b"".join(map_data._pfe(3, 2, k.encode()) for k in keys) + map_data._pfe(15, 0, 2))
+        vl.append({"id": name, "fields": {k: "Mixed" for k in keys}})
+    meta = {"name": cmd[cmd.index("-n") + 1], "vector_layers": vl}
+    if "--no-tile-stats" not in cmd:
+        meta["tilestats"] = {"layerCount": len(vl), "layers": [{"layer": v["id"], "count": n} for v in vl]}
+    z = map_data.PARCEL_ZOOMS[0]
+    Path(cmd[cmd.index("-o") + 1]).write_bytes(
+        map_data.pm_bytes({map_data.pm_tileid(z, 257, 368): tile}, z, z, [-91, 44, -90, 45], "own", meta))
+
+
+def _s4_run(cmd, quiet=False, timeout=None):
+    _s4_tippe(cmd) if Path(cmd[0]).name == "tippecanoe" else _s126a3_run(cmd)
+
+
+def _s4_look(b):
+    """(metadata object, {layer: property keys over every tile}) of PMTiles bytes, read with map_data's own reader."""
+    import gzip, struct
+    with _tf.TemporaryDirectory() as td:
+        f = Path(td) / "x.pmtiles"
+        f.write_bytes(b)
+        keys = {}
+        for _, t in map_data.pm_each(f):
+            for name, ks in map_data.mvt_layer_keys(t).items():
+                keys.setdefault(name, set()).update(ks)
+    mo, ml = struct.unpack("<2Q", b[24:40])
+    raw = b[mo:mo + ml]
+    return json.loads(gzip.decompress(raw) if b[97] == 2 else raw), keys
+
+
+def _s4_names(removed=()):
+    return map_data.plan(_S4_ROWS, "JACKSON", _s([(p, "JACKSON") for p in removed]), True)[0]
+
+
+def _s4_build(removed=(), var=None, key="K1", supp=None, names=None, force_gate=None):
+    """One county build of the fixture to its tile inputs and (fake tippecanoe) its own.pmtiles: build_own, then
+    own_tile_cmd. removed: parcels on the removal list (supp: another list object instead; names: another names dict);
+    var: OWN_MERGE (None = unset); force_gate: what own_merged() answers instead of the real gate. Returns {err, own, pt
+    (the tile inputs' bytes as written, also after a failure), tiles, lbls, merged, line}."""
+    tmp = Path(_tf.mkdtemp())
+    supp = _s([(p, "JACKSON") for p in removed]) if supp is None else supp
+    names = _s4_names(removed) if names is None else names
+    pf = tmp / "parcel.geojson"
+    pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p} if p else {}, **({"cls": c} if c else {})),
+                                                      _s3_box(*bx))) + "\n" for p, c, _, bx in _S4_FX), encoding="utf-8")
+    res = {"err": None, "tiles": b"", "lbls": None, "merged": None, "line": None}
+    saved = (map_data.run, map_data.own_merged)
+    map_data.run = _s4_run
+    if force_gate is not None:
+        map_data.own_merged = lambda supp_, key_: force_gate
+    try:
+        with _own_env(var), contextlib.redirect_stdout(io.StringIO()):
+            lb, info = [], {}
+            sh, pt, line = map_data.build_own(pf, names, _S4_ROWS, "JACKSON", supp, tmp, _S4_OBASE, None, lb, "053",
+                                              key=key, info=info)
+            map_data.run(map_data.own_tile_cmd(tmp / "own.pmtiles", sh, pt, ["--force"]))
+        res.update(tiles=(tmp / "own.pmtiles").read_bytes(), lbls=lb, merged=info.get("merged"), line=line)
+    except map_data.Fail as e:
+        res["err"] = str(e)
+    finally:
+        map_data.run, map_data.own_merged = saved
+        res["own"] = (tmp / "own.geojson").read_bytes() if (tmp / "own.geojson").is_file() else b""
+        res["pt"] = (tmp / "ownpt.geojson").read_bytes() if (tmp / "ownpt.geojson").is_file() else b""
+        shutil.rmtree(tmp, ignore_errors=True)
+    return res
+
+
+def _s4_shapes(res):
+    return [json.loads(x) for x in res["own"].decode("utf-8").splitlines() if x.strip()]
+
+
+def _s4_frag(supp, var=None, own_bytes=None, selftest=True, key="K1"):
+    """One county job (--fragment, Jackson) with the tools faked: (fragment.json, its files, log). own_bytes: what the
+    faked ownership tippecanoe run writes; selftest: own_selftest()'s cached result."""
+    d = Path(_tf.mkdtemp()) / "053"
+    _OWN_FAKE["bytes"], map_data.OWN_SELFTEST["r"] = (_OWN_OK if own_bytes is None else own_bytes), selftest
+    try:
+        with _own_env(var):
+            _, lg = _mbc1b_run(["--counties", "053", "--fragment", str(d)], _site2(), supp, True, ("053", "081"), (), key)
+    finally:
+        _OWN_FAKE["bytes"], map_data.OWN_SELFTEST["r"] = _OWN_OK, True
+    return json.loads((d / "fragment.json").read_text(encoding="utf-8")), sorted(p.name for p in d.iterdir()), lg
+
+
+def _s4_matrix(supp, var=None, asm_var=..., tamper=None, site=None, fail=(), key="K1"):
+    """The matrix end to end for Jackson + Monroe (as _mbc1b), with OWN_MERGE as the county jobs (var) and the assemble
+    job (asm_var, default the same) read it, and tamper(frags folder) run between them. Returns (status lines, manifest
+    counties by fips, files, assemble log, out)."""
+    site = _site2() if site is None else site
+    tmp = Path(_tf.mkdtemp())
+    frags, out, build = tmp / "frags", tmp / "out", ("053", "081")
+    with _own_env(var):
+        for fips in build:
+            _mbc1b_run(["--counties", fips, "--fragment", str(frags / fips)], site, supp, True, build, fail, key)
+    if tamper:
+        tamper(frags)
+    (tmp / "ran.txt").write_text("".join(f"map / county {map_data.load_counties()[0][f]['name']}\nmap / assemble\n" for f in build))
+    with _own_env(var if asm_var is ... else asm_var):
+        st, lg = _mbc1b_run(["--assemble", str(frags), "--out", str(out), "--ran-file", str(tmp / "ran.txt")],
+                            site, None, True, build, (), "")
+    man = json.loads((out / "manifest.json").read_text()) if (out / "manifest.json").exists() else {}
+    return (st, {c["fips"]: c for c in man.get("counties", [])}, sorted(p.name for p in out.iterdir()) if out.exists() else [],
+            lg, out)
+
+
+def _s4_site(ownv=3, own=None):
+    """_fake_site("K1") (Jackson on the names API with an own file) with this ownv (None = no key) and these own bytes."""
+    site = _fake_site("K1")
+    m = json.loads(site["L/manifest.json"])
+    c = m["counties"][0]
+    c.pop("ownv", None)
+    if ownv is not None:
+        c["ownv"] = ownv
+    if own is not None:
+        site["L/own-053.pmtiles"] = own
+        m["files"]["own-053.pmtiles"] = {"bytes": len(own), "sha256": _hl.sha256(own).hexdigest()}
+    site["L/manifest.json"] = json.dumps(m).encode()
+    return site
+
+
+S126A4_GROUPS = ("gate", "file", "tiles", "county", "assemble", "restore", "selftest")
+
+
+def _s126a4_cases(group):
+    """Runs one group of the S126A step 4 cases against map_data as it is now (the real code, or with a mutant swapped
+    in by _s4_mutant). {case: passed}."""
+    res, Fail, P = {}, map_data.Fail, _S4P
+    J, n_par = "JACKSON", len(_S4_FX)
+    E0, E1 = _s([]), _s([(P(2), J)])
+    EO, EP = _s([("00199990000001", "ADAMS")]), _s([], pending=("ADAMS",))
+
+    if group == "gate":
+        with _own_env("true"):
+            res["gate: an empty list, OWN_MERGE true and a version key: merged"] = map_data.own_merged(E0, "K1") is True
+            res["gate: one entry for a parcel of this county: unmerged"] = map_data.own_merged(E1, "K1") is False
+            res["gate: one entry for another county: unmerged (the whole list, never this county's share)"] = \
+                map_data.own_merged(EO, "K1") is False
+            res["gate: a pending set alone: unmerged"] = map_data.own_merged(EP, "K1") is False
+            res["gate: a list read without a version key: unmerged"] = map_data.own_merged(E0, "") is False
+            res["gate: no list, or one without a parcels list: unmerged"] = not any(
+                map_data.own_merged(x, "K1") for x in (None, [], {"version": 1}, {"version": 1, "parcels": None},
+                                                       {"version": 1, "parcels": [], "pending_noise": None}))
+        got = []
+        for v in (None, "", "True", "TRUE", "1", "yes", " true", "true ", "false"):
+            with _own_env(v):
+                got.append(map_data.own_merged(E0, "K1"))
+        res["gate: OWN_MERGE unset, empty, True, TRUE, 1, yes, padded or false: unmerged"] = got == [False] * 9
+        m, u = _s4_build(var="true"), _s4_build()
+        res["merged build: the touching pair, the 22-parcel owner and the state pair are one shape each"] = (
+            m["err"] is None and m["merged"] is True and len(_s4_shapes(m)) == n_par - 1 - 21 - 1)
+        res["unmerged build (variable unset, empty list): only the state pair merges"] = (
+            u["err"] is None and u["merged"] is False and len(_s4_shapes(u)) == n_par - 1)
+        # verify_ownership works the rule out again: own_merged() forced to say "merged" must not get a merged file out.
+        for why, kw in (("an entry in this county", {"removed": (P(2),)}), ("an entry in another county", {"supp": EO}),
+                        ("a pending set", {"supp": EP}), ("OWN_MERGE 'True'", {"var": "True"}),
+                        ("OWN_MERGE unset", {"var": None}), ("no version key", {"key": ""})):
+            b = _s4_build(force_gate=True, **{"var": "true", **kw})
+            res[f"re-check: a gate that wrongly says merged with {why} is refused by verify_ownership, no own file"] = (
+                b["err"] is not None and "owner merging is off" in b["err"] and not b["tiles"] and not b["own"]
+                and not re.search(r"TEST|0539999", b["err"]))
+        ok = _s4_build(force_gate=True, var="true")
+        res["re-check: the same forced gate with an empty list and OWN_MERGE true passes (the rule, not a blanket no)"] = (
+            ok["err"] is None and ok["own"] == m["own"] and len(ok["own"]) > 500)
+
+    if group == "file":
+        base = _s4_build(removed=(P(5),))   # one unrelated entry: a parcel that never had a name
+        same = lambda b: (base["err"] is None and b["err"] is None and b["merged"] is False and len(base["tiles"]) > 500
+                          and b["own"] == base["own"] and b["pt"] == base["pt"] and b["tiles"] == base["tiles"])
+        for why, gone in (("a member that touches a mate", (P(2),)), ("a whole owner", (P(1), P(2), P(3))),
+                          ("a one-parcel owner", (P(4),)), ("a member in the middle of a 22-parcel owner", (P(110),)),
+                          ("two parcels of two owners", (P(2), P(4)))):
+            b = _s4_build(removed=gone)
+            res[f"unmerged is name-free: {why} removed, tile inputs and the built own file are byte-identical"] = (
+                same(b) and b["lbls"] != base["lbls"])   # the removal did reach the private label rows
+        two = [(P(2), J), (P(4), J)]
+        b1, b2 = _s4_build(supp=_s(two), names=_s4_names((P(2), P(4)))), _s4_build(supp=_s(two[::-1]), names=_s4_names((P(2), P(4))))
+        res["unmerged is name-free: two entries give the same bytes in either order"] = same(b1) and same(b2)
+        b = _s4_build(removed=(P(5),), names={})
+        res["unmerged is name-free: the names dict emptied, byte-identical (and no label row)"] = same(b) and b["lbls"] == []
+        res["unmerged is name-free: OWN_MERGE true changes nothing while the list has an entry"] = same(_s4_build(removed=(P(2),), var="true"))
+        u, m = _s4_build(), _s4_build(var="true")
+        res["unmerged is name-free: an empty list with the variable unset gives the same file as a list with entries"] = same(u)
+        res["the two modes differ (the merged file draws the owner shapes)"] = (
+            m["err"] is None and m["merged"] is True and m["own"] != u["own"] and m["tiles"] != u["tiles"])
+        geoms = [f["geometry"] for f in _s4_shapes(u)]
+        res["unmerged shapes are raw copies of their tax parcels (every parcel but the public pair)"] = len(geoms) > 5 and all(
+            (_s3_box(*bx) in geoms) == (c != "state") for _, c, _, bx in _S4_FX)
+        for nm, r in (("merged", m), ("unmerged", u)):
+            txt = (r["own"] + r["pt"]).decode("utf-8")
+            res[f"no owner point: the {nm} build's tile inputs carry no parcel ID and no name"] = (
+                r["err"] is None and len(r["own"]) > 500 and b'"state"' in r["pt"] and '"p"' not in txt
+                and "0539999" not in txt and "TEST" not in txt)
+            os_ = [f["properties"]["o"] for f in _s4_shapes(r)]
+            noid = [f["properties"]["o"] for f in _s4_shapes(r) if f["geometry"] == _s3_box(60, 60, 8, 8)]
+            res[f"numbers: the {nm} build's shape numbers are unique, inside the county's range, negative only for the parcel without an ID"] = (
+                r["err"] is None and len(os_) > 5 and len(set(map(abs, os_))) == len(os_)
+                and all(_S4_OBASE < abs(o) < _S4_OBASE + 10 ** 7 for o in os_) and [o for o in os_ if o < 0] == noid and len(noid) == 1)
+        res["label rows: the same in merged and unmerged mode for the same names and list (the private union always runs)"] = (
+            m["err"] is None and u["err"] is None and m["lbls"] == u["lbls"] and len(m["lbls"]) == 4 and sum(1 for x in m["lbls"] if x[4]) == 3
+            and sorted({x[0] for x in m["lbls"]}) == [P(1), P(4), P(100)])
+        res["log line: identical in both modes and whatever is removed (S92)"] = (
+            m["line"] == u["line"] == base["line"] and bool(base["line"]) and base["line"].startswith(f"{n_par} parcels; "))
+        saved, map_data.OWN_SHAPES_MAX = map_data.OWN_SHAPES_MAX, 5
+        try:
+            b = _s4_build()
+        finally:
+            map_data.OWN_SHAPES_MAX = saved
+        res["numbers: more shapes than a county's range of shape numbers fails the layer"] = (
+            b["err"] is not None and "more shapes than one county's shape numbers" in b["err"] and not b["tiles"])
+        d = Path(_tf.mkdtemp())
+        (d / "own.geojson").write_text(json.dumps(map_data.feature("own", {"o": 1}, _s3_box(0, 0, 8, 8))) + "\n")
+        said = []
+        for props in ({"p": P(1), "d": 20, "b": 1}, {"p": P(1), "c": "state", "f": "053", "d": 20, "b": 1}):
+            (d / "pt.geojson").write_text(json.dumps(map_data.feature("ownpt", props, {"type": "Point", "coordinates": [-90.8696, 44.3304]})) + "\n")
+            try:
+                map_data.verify_own_file(d / "own.geojson", d / "pt.geojson", 99, {("state", "053")})
+                said.append("passed")
+            except Fail as e:
+                said.append(str(e))
+        res["verify_own_file refuses any point carrying a parcel ID, by that rule, quoting nothing"] = len(said) == 2 and all(
+            "carries a parcel ID" in x and "0539999" not in x for x in said)
+        shutil.rmtree(d, ignore_errors=True)
+
+    if group == "tiles":
+        m, u = _s4_build(var="true"), _s4_build(removed=(P(2),))
+        pts_ok = lambda ks: {"c", "f", "d", "b"} <= ks <= {"c", "f", "g", "d", "b"}
+        for nm, r in (("merged", m), ("unmerged", u)):
+            meta, keys = _s4_look(r["tiles"]) if r["tiles"] else ({}, {})
+            fields = {x["id"]: set(x["fields"]) for x in meta.get("vector_layers", [])}
+            res[f"built file ({nm}): tiles and metadata hold only own {{o}} and ownpt {{c, f, g, d, b}}, no parcel ID"] = (
+                set(keys) == {"own", "ownpt"} and keys["own"] == {"o"} and pts_ok(keys["ownpt"]) and fields == keys)
+            res[f"built file ({nm}): no tilestats in the metadata (C3)"] = bool(meta) and "tilestats" not in meta
+        d = Path(_tf.mkdtemp())
+        (d / "o.geojson").write_text(json.dumps(map_data.feature("own", {"o": 1, "p": P(1)}, _s3_box(0, 0, 8, 8))) + "\n")
+        pt = lambda q: json.dumps(map_data.feature("ownpt", q, {"type": "Point", "coordinates": [-90.86, 44.33]})) + "\n"
+        (d / "p.geojson").write_text(pt({"p": P(1), "d": 20, "b": 1}) + pt({"c": "state", "f": "053", "d": 30, "b": 1, "g": 0}))
+        _s4_tippe(map_data.own_tile_cmd(d / "x.pmtiles", d / "o.geojson", d / "p.geojson", ["--force"]))
+        meta, keys = _s4_look((d / "x.pmtiles").read_bytes())
+        res["keep list: a parcel ID written on a point or a shape by mistake reaches no tile and no metadata field"] = (
+            keys == {"own": {"o"}, "ownpt": {"c", "f", "g", "d", "b"}}
+            and {x["id"]: set(x["fields"]) for x in meta["vector_layers"]} == keys)
+        res["keep list: own_tile_cmd asks for no tilestats"] = "tilestats" not in meta
+        (d / "e.geojson").write_text("")
+        c0 = map_data.own_tile_cmd(d / "x.pmtiles", d / "o.geojson", d / "e.geojson", [])
+        res["own_tile_cmd leaves the ownpt layer out when the county has no public label point"] = (
+            [c0[i + 1] for i, x in enumerate(c0) if x == "-L"] == [f"own:{d / 'o.geojson'}"])
+
+        def vt(b, deep=False):
+            (d / "v.pmtiles").write_bytes(b)
+            try:
+                map_data.verify_own_tiles(d / "v.pmtiles", deep)
+                return "ok"
+            except Fail as e:
+                return str(e)
+        z = 10   # _own_pm's lowest zoom
+        hi = {map_data.pm_tileid(z + 2, 1030, 1474): _own_tile(points=("p", "d"))}
+        res["verify_own_tiles passes a post-cut file, with or without an ownpt layer, lowest zoom or every tile"] = (
+            [vt(_OWN_OK), vt(_OWN_OK, True), vt(_own_pm(points=None)), vt(_own_pm(points=None), True)] == ["ok"] * 4
+            and vt(m["tiles"], True) == vt(u["tiles"], True) == "ok")
+        res["verify_own_tiles refuses a file built before the cut (p in the metadata's fields)"] = "metadata lists a layer or field" in vt(_OWN_OLD)
+        res["verify_own_tiles refuses p in a tile even when the metadata doesn't list it"] = (
+            "a tile carries a layer or property" in vt(_own_pm(points=("p", "d"), meta_points=("d",))))
+        res["verify_own_tiles (every tile) refuses p in a tile above the lowest zoom"] = (
+            vt(_own_pm(extra=hi)) == "ok" and "a tile carries a layer or property" in vt(_own_pm(extra=hi), True))
+        res["verify_own_tiles refuses tilestats"] = "tilestats" in vt(_own_pm(tilestats=True))
+        res["verify_own_tiles refuses a parcel ID on a shape"] = "metadata lists a layer or field" in vt(_own_pm(shape=("o", "p")))
+        res["verify_own_tiles refuses a shape layer without its number"] = "metadata lists a layer or field" in vt(_own_pm(shape=()))
+        res["verify_own_tiles refuses another layer"] = "metadata lists a layer or field" in vt(_own_pm(layers=[
+            {"id": "own", "fields": {"o": "Number"}}, {"id": "parcel", "fields": {}}]))
+        res["verify_own_tiles refuses a file without a layer list"] = "no layer list" in vt(_own_pm(layers=[]))
+        res["verify_own_tiles refuses metadata that isn't an object, as a missing layer list"] = all(
+            "no layer list" in vt(map_data.pm_bytes({map_data.pm_tileid(10, 257, 368): _own_tile()}, 10, 10, [-91, 44, -90, 45], "own", x))
+            for x in ([], 7, "x"))
+        res["verify_own_tiles refuses bytes that aren't a PMTiles file, or a cut-off one"] = all(
+            "isn't a readable PMTiles vector file" in vt(x) for x in (b"OWN", b"", _OWN_OK[:150])) and (
+            "isn't a readable PMTiles vector file" in vt(_OWN_OK[:-40], True))   # its last tile cut: seen when every tile is read
+        res["own_file_ok: yes for a post-cut file (path or bytes), no for a pre-cut or unreadable one, never raising"] = (
+            map_data.own_file_ok(_OWN_OK) is True and map_data.own_file_ok(_OWN_OLD) is False
+            and map_data.own_file_ok(b"x") is False and map_data.own_file_ok(d / "missing.pmtiles") is False)
+        shutil.rmtree(d, ignore_errors=True)
+
+    if group == "county":
+        one, none = _s([("FAKE01", J)]), _s([])
+        fr, files, _ = _s4_frag(one)
+        res["county job: with an entry on the list the fragment's own file is unmerged (ownm 0)"] = (
+            "own.pmtiles" in files and type(fr.get("ownm")) is int and fr["ownm"] == 0 and not fr.get("failed"))
+        fr, files, _ = _s4_frag(none, var="true")
+        res["county job: an empty list and OWN_MERGE true give a merged own file (ownm 1)"] = (
+            "own.pmtiles" in files and type(fr.get("ownm")) is int and fr["ownm"] == 1)
+        fr, files, _ = _s4_frag(none)
+        res["county job: an empty list with the variable unset is unmerged (ownm 0)"] = (
+            "own.pmtiles" in files and type(fr.get("ownm")) is int and fr["ownm"] == 0)
+        fr, files, lg = _s4_frag(one, own_bytes=_OWN_OLD)
+        res["county job: a tiled own file that carries p is dropped (no own file, no ownm; names still go out)"] = (
+            "own.pmtiles" not in files and "ownm" not in fr and "names.json" in files and not fr.get("failed")
+            and "couldn't tile the ownership lines (ownership tiles: " in json.dumps(fr["lines"]))
+        fr, files, lg = _s4_frag(one, own_bytes=_own_pm(tilestats=True))
+        res["county job: a tiled own file with tilestats is dropped"] = (
+            "own.pmtiles" not in files and "ownm" not in fr and "metadata carries tilestats" in json.dumps(fr["lines"]))
+        fr, files, lg = _s4_frag(one, selftest="the own file changes with the removal list")
+        res["county job: a failed ownership self-test means no own file"] = (
+            "own.pmtiles" not in files and "ownm" not in fr and "names.json" in files
+            and "the ownership self-test didn't pass" in json.dumps(fr["lines"]))
+
+    if group == "assemble":
+        one, none = _s([("FAKE01", J)]), _s([])
+        both = lambda by, v: all(by.get(f, {}).get("own") == f"own-{f}.pmtiles" and type(by[f].get("ownv")) is int
+                                 and by[f]["ownv"] == v for f in ("053", "081"))
+        nown = lambda by, files: (not any(c.get("own") or "ownv" in c for c in by.values())
+                                  and not any(n.startswith("own-") for n in files) and len(by) == 2)
+        st, by, files, lg, out = _s4_matrix(one)
+        res["assemble: list with an entry: both counties publish an unmerged own file, ownv 3"] = (
+            st == ["map_status=ok"] and both(by, 3) and (out / "own-053.pmtiles").read_bytes() == _OWN_OK)
+        res["assemble: no mode alert without OWN_MERGE"] = st == ["map_status=ok"] and "OWN_MERGE" not in lg
+        res["assemble: no missing-file alert when every names county has its own file"] = (
+            st == ["map_status=ok"] and "has no ownership file this build" not in lg)
+        st, by, files, lg, _ = _s4_matrix(none, var="true")
+        res["assemble: empty list and OWN_MERGE true: merged own files, ownv 2, no mode alert"] = (
+            st == ["map_status=ok"] and both(by, 2) and "OWN_MERGE" not in lg)
+        st, by, files, lg, _ = _s4_matrix(one, var="true")
+        note = [x for x in lg.splitlines() if "OWN_MERGE" in x]
+        res["assemble: OWN_MERGE true with an entry on the list: unmerged (ownv 3) and the mode alert, fixed words, no count"] = (
+            sorted(st) == ["map_status=ok", "own_switch=1"] and both(by, 3) and len(note) == 1 and not re.search(r"\d", note[0])
+            and note[0] == "::notice::map data: ownership outlines are drawn per tax parcel this build although OWN_MERGE is true")
+
+        def ownm(fips, v):
+            def f(frags):
+                p_ = frags / fips / "fragment.json"
+                fr = json.loads(p_.read_text(encoding="utf-8"))
+                fr["ownm"] = v
+                p_.write_text(json.dumps(fr), encoding="utf-8")
+            return f
+        st, by, files, lg, _ = _s4_matrix(one, tamper=ownm("081", 1))
+        res["assemble: names counties left without an own file raise the missing-file alert (fixed words, no count)"] = (
+            sorted(st) == ["map_status=ok", "own_missing=1"] and not re.search(r"\d", "".join(
+                x for x in lg.splitlines() if "has no ownership file this build" in x) or "0"))
+        st = [x for x in st if x != "own_missing=1"]
+        res["assemble: fragments that disagree on the mode: no own file in any county, no ownv"] = (
+            st == ["map_status=ok"] and nown(by, files) and "don't all match this run's ownership mode" in lg
+            and all(c.get("api") == 1 for c in by.values()))
+        st, by, files, lg, _ = _s4_matrix(none, var="true", asm_var=None)
+        st = [x for x in st if x != "own_missing=1"]
+        res["assemble: fragments built merged, the assemble job's own answer unmerged: no own file in any county"] = (
+            st == ["map_status=ok"] and nown(by, files))
+        st, by, files, lg, _ = _s4_matrix(none, var=None, asm_var="true")
+        st = [x for x in st if x != "own_missing=1"]
+        res["assemble: fragments built unmerged, the assemble job's own answer merged: no own file in any county"] = (
+            st == ["map_status=ok"] and nown(by, files))
+        st, by, files, lg, _ = _s4_matrix(one, tamper=ownm("081", False))
+        st = [x for x in st if x != "own_missing=1"]
+        res["assemble: a mode that isn't the int 0 or 1 (false) counts as no mode: no own file in any county"] = (
+            st == ["map_status=ok"] and nown(by, files))
+
+        def old_own(frags):
+            (frags / "053" / "own.pmtiles").write_bytes(_OWN_OLD)
+        st, by, files, lg, _ = _s4_matrix(one, tamper=old_own)
+        res["assemble: a fragment's own file that carries p is not published or stamped; the other county's is"] = (
+            sorted(st) == ["map_status=ok", "own_missing=1"] and len(by) == 2 and not by["053"].get("own") and "ownv" not in by["053"]
+            and by["053"].get("api") == 1 and by["081"].get("own") == "own-081.pmtiles" and by["081"].get("ownv") == 3
+            and "own-053.pmtiles" not in files and "the ownership file of 1 count" in lg and "failed its file check" in lg)
+        # A3: the switch build (the list just got its first entry, OWN_MERGE still true) with one county failing: the
+        # failed county's live merged file (ownv 2) is not kept; nothing merged is published.
+        st, by, files, lg, _ = _s4_matrix(one, var="true", site=_site2(key="K0", ownv=2), fail=("MONROE",))
+        res["switch build with a failed county: its live merged own file is not kept, no county publishes ownv 2"] = (
+            len(by) == 2 and by["081"].get("status", "").startswith("restored") and not by["081"].get("own")
+            and "ownv" not in by["081"] and "own-081.pmtiles" not in files and by["053"].get("ownv") == 3
+            and by["053"].get("own") == "own-053.pmtiles" and "own_switch=1" in st)
+        W = map_data.own_want
+        L = lambda **k: {"read": True, "key": "K1", "err": None, "entries": 0, "pending": 0, **k}
+        with _own_env("true"):
+            t = [W(L()), W(L(entries=1)), W(L(pending=1)), W(L(key="")), W(L(err="x")), W(L(read=False)), W(L(read=1))]
+            unk = [W(None), W({}), W(L(entries=None)), W(L(pending=None)), W(L(entries=True)), W(L(entries="0")),
+                   W(L(entries=0.0)), W(L(entries=-1)), W("x")]
+        res["own_want: merged (2) only for a list read clean with a key, 0 entries and 0 pending sets"] = t == [2, 3, 3, 3, 3, 3, 3]
+        res["own_want: a list state without plain int counts is unknown (None), never empty"] = unk == [None] * 9
+        got = []
+        for v in (None, "", "True", "TRUE", "1", " true"):
+            with _own_env(v):
+                got.append(W(L()))
+        res["own_want: OWN_MERGE unset, empty, True, TRUE, 1 or padded: unmerged (3)"] = got == [3] * 6
+        ns = type("A", (), {"simulate": ""})()
+        ml = lambda *ls: map_data.merge_lists(ns, list(ls), [])
+        res["merge_lists: the whole list's counts, the largest any county job counted; none known = unknown"] = (
+            (ml(L(entries=2), L(entries=2))["entries"], ml(L(), L(pending=1))["pending"]) == (2, 1)
+            and ml(L(), {"read": True, "key": "K1"})["entries"] is None and ml(L(), L(entries="3"))["entries"] is None
+            and ml(L(), L(pending=None))["pending"] is None and ml(L(entries=True))["entries"] is None)
+        with _own_env("true"):
+            res["merge_lists + own_want: a county job that reports no count can't make the list read empty (merged)"] = (
+                W(ml(L(), {"read": True, "key": "K1", "err": None})) is None and W(ml(L(), L())) == 2)
+        lsa = type("A", (), {"removals_key": "K1", "read_err": None, "simulate": ""})()
+        res["list_state: counts of the whole list; a part that isn't a list is unknown"] = (
+            [map_data.list_state(lsa, x, [], [])["entries"] for x in (E0, _s([("A", "ADAMS"), ("B", J)]), {"version": 1, "parcels": None})]
+            == [0, 2, None] and map_data.list_state(lsa, EP, [], [])["pending"] == 1
+            and map_data.list_state(lsa, {"version": 1, "parcels": [], "pending_noise": 3}, [], [])["pending"] is None)
+
+    if group == "restore":
+        cnt = lambda r: (json.loads(r[2])["counties"][0] if r[2] else {})
+        kept = lambda r, v: (r[0] == "restored" and "own-053.pmtiles" in r[1] and cnt(r).get("own") == "own-053.pmtiles"
+                             and type(cnt(r).get("ownv")) is int and cnt(r)["ownv"] == v and cnt(r).get("api") == 1)
+        # an own file dropped for its mode or its bytes: the county keeps its marker (not "lost names"), no ownv left
+        gone = lambda r: (r[0] == "restored" and "own-053.pmtiles" not in r[1] and cnt(r).get("own") is None
+                          and "ownv" not in cnt(r) and cnt(r).get("api") == 1 and cnt(r).get("removals") == "K1"
+                          and "own-053.pmtiles" not in json.loads(r[2])["files"])
+        res["restore: same list, this run's mode (3) and a file that passes: kept with its ownv"] = kept(_restore(_s4_site(), "K1"), 3)
+        with _own_env("true"):
+            res["restore: a live merged file (2) kept by a run that would build merged"] = kept(
+                _restore(_s4_site(ownv=2), "K1", _LST("K1", 0)), 2)
+            res["restore: a live unmerged file (3) while this run would build merged (2): dropped, marker kept"] = gone(
+                _restore(_s4_site(), "K1", _LST("K1", 0)))
+            res["restore: a live merged file (2) while this run would build unmerged (an entry): dropped, marker kept"] = gone(
+                _restore(_s4_site(ownv=2), "K1", _LST("K1", 1)))
+        res["restore: a live merged file (2) with OWN_MERGE unset: dropped"] = gone(_restore(_s4_site(ownv=2), "K1", _LST("K1", 0)))
+        res["restore: an own file without ownv (a manifest from before the cut): dropped"] = gone(_restore(_s4_site(ownv=None), "K1"))
+        res["restore: ownv says 3 but the file carries p: dropped"] = gone(_restore(_s4_site(own=_OWN_OLD), "K1"))
+        res["restore: ownv says 3 but the file isn't readable: dropped"] = gone(_restore(_s4_site(own=b"OWN"), "K1"))
+        for v in (True, "3", 3.0, [3]):
+            res[f"restore: ownv {v!r} isn't the int 3: dropped"] = gone(_restore(_s4_site(ownv=v), "K1"))
+        res["restore: an unknown list state (none, or no plain counts): dropped"] = (
+            gone(_restore(_s4_site(), "K1", None)) and gone(_restore(_s4_site(), "K1", _LST("K1", None))))
+        site = _s4_site()
+        m = json.loads(site["L/manifest.json"])
+        d = Path(_tf.mkdtemp())
+        e, st, _ = _restore_county(m, "L/", d, {"fips": "053", "name": "Jackson", "bbox": [0, 0, 1, 1]}, "K1", fetch=lambda u: (site[u], {}))
+        res["restore_county never keeps an own file or its ownv (same list or not)"] = (
+            isinstance(e, dict) and e.get("own") is None and "ownv" not in e and "api" not in e and st == "restored-no-names"
+            and not (d / "own-053.pmtiles").exists())
+        r = _restore(_s4_site(), "K1")
+
+        def g(edit=None, lst=..., own=None, drop_own=False):
+            """guard() on a copy of the restored folder after edit(manifest county): '' or its Fail text."""
+            t = Path(_tf.mkdtemp()) / "data"
+            shutil.copytree(r[3], t)
+            mm = json.loads((t / "manifest.json").read_text())
+            if edit:
+                edit(mm["counties"][0])
+            if drop_own:
+                mm["files"].pop("own-053.pmtiles")
+                mm["counties"][0]["own"] = None
+                (t / "own-053.pmtiles").unlink()
+            (t / "manifest.json").write_text(json.dumps(mm))
+            if own is not None:
+                (t / "own-053.pmtiles").write_bytes(own)
+            try:
+                map_data.guard(t, True, **({} if lst is ... else {"lst": lst}))
+                return ""
+            except Fail as e_:
+                return str(e_)
+        res["guard passes the restored folder, with this run's list state or without one (the S3 step)"] = (
+            kept(r, 3) and g(lst=_LST("K1")) == "" and g() == "" and g(drop_own=True, edit=lambda c: c.pop("ownv", None)) == "")
+        res["guard refuses an own file without ownv"] = "mode number (ownv)" in g(lambda c: c.pop("ownv", None))
+        res["guard refuses an ownv that isn't the int 2 or 3"] = all(
+            "mode number (ownv)" in g(lambda c, v=v: c.update(ownv=v)) for v in (True, "3", 3.0, 4, None))
+        res["guard refuses an ownv other than the one this run's list state allows, or an unknown state"] = (
+            "mode number (ownv)" in g(lambda c: c.update(ownv=2), lst=_LST("K1"))
+            and "mode number (ownv)" in g(lst=None) and "mode number (ownv)" in g(lst=_LST("K1", None)))
+        res["guard refuses an own file that carries p, whatever its ownv says"] = "fails its file check" in g(own=_OWN_OLD)
+        res["guard refuses an ownv left on a county without an own file"] = "mode number (ownv)" in g(drop_own=True)
+        t3 = Path(_tf.mkdtemp()) / "data"
+        shutil.copytree(r[3], t3)
+        n = map_data.unmark_all(t3)
+        c3 = json.loads((t3 / "manifest.json").read_text())["counties"][0]
+        import mapdata_s3 as ms
+        sc = ms.scrub_manifest(json.loads(r[2]))[0]["counties"][0]
+        su = json.loads(r[2])
+        ms.strip_unstaged(su, [])
+        res["ownv is cleared wherever own is: unmark_all, the S3 scrub, strip_unstaged"] = (
+            n == 1 and c3.get("own") is None and "ownv" not in c3 and not (t3 / "own-053.pmtiles").exists()
+            and sc.get("own") is None and "ownv" not in sc and su["counties"][0].get("own") is None and "ownv" not in su["counties"][0])
+
+    if group == "selftest":
+        saved, keep = (map_data.run, dict(map_data.OWN_SELFTEST)), ["--force"]
+        tmp = Path(_tf.mkdtemp())
+        try:
+            map_data.run = _s4_run
+            map_data.OWN_SELFTEST.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                r1 = map_data.own_selftest(tmp, keep)
+                with _own_env("true"):
+                    map_data.OWN_SELFTEST.clear()
+                    r2 = map_data.own_selftest(tmp, keep)
+            res["self-test: the real code passes (three removal lists, one own file), with OWN_MERGE unset or true"] = r1 is True and r2 is True
+            res["self-test: leaves nothing behind"] = not (tmp / "own-selftest").exists()
+
+            def bad(cmd, quiet=False, timeout=None):
+                raise map_data.Fail("tippecanoe failed (exit 1)")
+            map_data.run = bad
+            r3 = map_data.own_selftest(tmp, keep)   # cached
+            map_data.OWN_SELFTEST.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                r4 = map_data.own_selftest(tmp, keep)
+            res["self-test: one result per process; failing tools give a reason, never an exception"] = (
+                r3 is r2 and isinstance(r4, str) and r4.startswith("self-test failed (") and map_data.own_selftest(tmp, keep) == r4)
+
+            def stats(cmd, quiet=False, timeout=None):   # a tippecanoe that ignores --no-tile-stats
+                _s4_run([x for x in cmd if x != "--no-tile-stats"])
+            map_data.run = stats
+            map_data.OWN_SELFTEST.clear()
+            with contextlib.redirect_stdout(io.StringIO()):
+                r5 = map_data.own_selftest(tmp, keep)
+            res["self-test: a built file that fails verify_own_tiles fails the self-test"] = isinstance(r5, str) and "tilestats" in r5
+        finally:
+            map_data.run = saved[0]
+            map_data.OWN_SELFTEST.clear()
+            map_data.OWN_SELFTEST.update(saved[1])
+            shutil.rmtree(tmp, ignore_errors=True)
+    return res
+
+
+_S4_GATE_VAR = 'os.environ.get(OWN_MERGE_VAR) != "true"'
+_S4_LOOSE = 'str(os.environ.get(OWN_MERGE_VAR)).strip().lower() != "true"'
+_S4_DRAWN = "    drawn = groups if merged else plain_groups(parcels, fips)"
+_S4_BY_OWNER = ('    drawn = groups if merged else [g for m, ix in groups for g in '
+                '([(m, ix)] if m == "public" else [(False, [i]) for i in ix])]')
+_S4_THIS_COUNTY = 'isinstance(e, dict) and str(e.get("county", "")).upper() == "JACKSON"'
+S126A4_MUTANTS = (   # (what the mutant does, ((function, old, new), ...), group, the case that must go red by its own assertion)
+    ("gate counts only this county's entries",
+     (("own_merged", "len(entries) == 0 and len(pending) == 0",
+       f"not any({_S4_THIS_COUNTY} for e in entries) and len(pending) == 0"),),
+     "gate", "gate: one entry for another county: unmerged (the whole list, never this county's share)"),
+    ("gate ignores pending sets", (("own_merged", " and len(entries) == 0 and len(pending) == 0", " and len(entries) == 0"),),
+     "gate", "gate: a pending set alone: unmerged"),
+    ("gate off (always merged with a list)", (("own_merged", "    return isinstance(entries, list)", "    return True or isinstance(entries, list)"),),
+     "gate", "gate: one entry for a parcel of this county: unmerged"),
+    ("gate needs no version key", (("own_merged", " or not key or not isinstance(supp, dict)", " or not isinstance(supp, dict)"),),
+     "gate", "gate: a list read without a version key: unmerged"),
+    ("gate compares the variable loosely", (("own_merged", _S4_GATE_VAR, _S4_LOOSE),),
+     "gate", "gate: OWN_MERGE unset, empty, True, TRUE, 1, yes, padded or false: unmerged"),
+    ("gate on by default (unset = merged)", (("own_merged", _S4_GATE_VAR, 'os.environ.get(OWN_MERGE_VAR, "true") != "true"'),),
+     "gate", "gate: OWN_MERGE unset, empty, True, TRUE, 1, yes, padded or false: unmerged"),
+    ("verify_ownership's raise removed",
+     (("verify_ownership", '            raise Fail("ownership check: an owner-name merge group in the public own file while owner merging is off "\n'
+       '                       "(OWN_MERGE isn\'t true, or the removal list isn\'t empty)")', "            pass"),),
+     "gate", "re-check: a gate that wrongly says merged with an entry in this county is refused by verify_ownership, no own file"),
+    ("verify_ownership counts only this county's entries",
+     (("verify_ownership", 'listed = [supp.get(k, []) for k in ("parcels", "pending_noise")]',
+       f'listed = [[e for e in supp.get("parcels", []) if {_S4_THIS_COUNTY}], supp.get("pending_noise", [])]'),),
+     "gate", "re-check: a gate that wrongly says merged with an entry in another county is refused by verify_ownership, no own file"),
+    ("verify_ownership ignores pending sets",
+     (("verify_ownership", 'for k in ("parcels", "pending_noise")]', 'for k in ("parcels",)]'),),
+     "gate", "re-check: a gate that wrongly says merged with a pending set is refused by verify_ownership, no own file"),
+    ("verify_ownership compares the variable loosely", (("verify_ownership", _S4_GATE_VAR, _S4_LOOSE),),
+     "gate", "re-check: a gate that wrongly says merged with OWN_MERGE 'True' is refused by verify_ownership, no own file"),
+    ("verify_ownership on by default (unset = merged)",
+     (("verify_ownership", _S4_GATE_VAR, 'os.environ.get(OWN_MERGE_VAR, "true") != "true"'),),
+     "gate", "re-check: a gate that wrongly says merged with OWN_MERGE unset is refused by verify_ownership, no own file"),
+    ("verify_ownership needs no version key", (("verify_ownership", ' != "true" or not key or "parcels" not in supp', ' != "true" or "parcels" not in supp'),),
+     "gate", "re-check: a gate that wrongly says merged with no version key is refused by verify_ownership, no own file"),
+    ("the gate's answer passed through to the re-check (not worked out again)",
+     (("build_own", "supp, fips, drawn=True, key=key)", "supp, fips, drawn=not merged, key=key)"),),
+     "gate", "re-check: a gate that wrongly says merged with an entry in this county is refused by verify_ownership, no own file"),
+    ("unmerged file follows the owner groups' order (reads the names dict)", (("build_own", _S4_DRAWN, _S4_BY_OWNER),),
+     "file", "unmerged is name-free: a whole owner removed, tile inputs and the built own file are byte-identical"),
+    ("an owner union piece written in unmerged mode",
+     (("build_own", _S4_DRAWN, "    drawn = groups"),
+      ("build_own", "pieces if merged else None, fips", "pieces, fips"),
+      ("verify_ownership", "    if drawn and any(m is True for m, _ in groups):", "    if False:")),
+     "file", "unmerged is name-free: a member that touches a mate removed, tile inputs and the built own file are byte-identical"),
+    ("plain_groups sees the removal list (a hidden parcel changes the order)",
+     (("build_own", _S4_DRAWN,
+       "    drawn = groups if merged else sorted(plain_groups(parcels, fips), "
+       "key=lambda g: bool(parcels[g[1][0]][0]) and parcels[g[1][0]][0] in hidden_ids(supp, county))"),),
+     "file", "unmerged is name-free: a one-parcel owner removed, tile inputs and the built own file are byte-identical"),
+    ("ownership() writes owner points again",
+     (("ownership", "            pk = public_key(*parcels[ix[0]], fips) if m == \"public\" and gid not in loose else None",
+       '            if m is True:\n                fp.write(json.dumps(feature("ownpt", {"p": parcels[ix[0]][0], "d": 20, "b": 1}, '
+       '{"type": "Point", "coordinates": [0, 0]})) + "\\n")\n'
+       "            pk = public_key(*parcels[ix[0]], fips) if m == \"public\" and gid not in loose else None"),),
+     "file", "no owner point: the merged build's tile inputs carry no parcel ID and no name"),
+    ("verify_own_file's parcel-ID rule removed",
+     (("verify_own_file", '            if "p" in p:   # S126A', '            if False:   # S126A'),),
+     "file", "verify_own_file refuses any point carrying a parcel ID, by that rule, quoting nothing"),
+    ("the owner union skipped in unmerged mode (label rows per tax parcel)",
+     (("build_own", "pieces = union_groups(geoms, owner_multi(groups), work)",
+       "pieces = union_groups(geoms, owner_multi(groups) if own_merged(supp, key) else {}, work)"),),
+     "file", "label rows: the same in merged and unmerged mode for the same names and list (the private union always runs)"),
+    ("an owner-shape count in the log line (merged mode)",
+     (("build_own", "    d = own_nums(st, n_in, ost)", '    ost["pubgrid"] = n_in - len(drawn)\n    d = own_nums(st, n_in, ost)'),),
+     "file", "log line: identical in both modes and whatever is removed (S92)"),
+    ("two shapes share a number", (("ownership", "                o += 1\n", "                o += 1 if o == obase else 0\n"),),
+     "file", "numbers: the unmerged build's shape numbers are unique, inside the county's range, negative only for the parcel without an ID"),
+    ("the shape-number range isn't checked", (("ownership", "                if o - obase >= OWN_SHAPES_MAX:", "                if False:"),),
+     "file", "numbers: more shapes than a county's range of shape numbers fails the layer"),
+    ("p back in the keep list", (("own_tile_cmd", "for k in OWN_TILE_KEYS for x", 'for k in OWN_TILE_KEYS + ("p",) for x'),),
+     "tiles", "keep list: a parcel ID written on a point or a shape by mistake reaches no tile and no metadata field"),
+    ("the no-tilestats flag removed", (("own_tile_cmd", '*keep, "--no-tile-stats", ', "*keep, "),),
+     "tiles", "keep list: own_tile_cmd asks for no tilestats"),
+    ("verify_own_tiles: the tilestats test removed",
+     (("verify_own_tiles", 'if (isinstance(meta, dict) and "tilestats" in meta) or b"tilestats" in raw:', "if False:"),),
+     "tiles", "verify_own_tiles refuses tilestats"),
+    ("verify_own_tiles: the metadata field test removed",
+     (("verify_own_tiles", "            or any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in listed.items()):", "            or False:"),),
+     "tiles", "verify_own_tiles refuses a file built before the cut (p in the metadata's fields)"),
+    ("verify_own_tiles: the shape layer's fields aren't pinned",
+     (("verify_own_tiles", 'or listed["own"] != OWN_TILE_FIELDS["own"] \\\n', "\\\n"),),
+     "tiles", "verify_own_tiles refuses a shape layer without its number"),
+    ("verify_own_tiles: the tiles aren't read",
+     (("verify_own_tiles", "    if any(k not in OWN_TILE_FIELDS or not v <= OWN_TILE_FIELDS[k] for k, v in seen.items()):", "    if False:"),),
+     "tiles", "verify_own_tiles refuses p in a tile even when the metadata doesn't list it"),
+    ("verify_own_tiles: deep reads only the lowest zoom",
+     (("verify_own_tiles", "pm_each(path, None if deep else pm_tileid(", "pm_each(path, pm_tileid("),),
+     "tiles", "verify_own_tiles (every tile) refuses p in a tile above the lowest zoom"),
+    ("county job: the built file isn't checked",
+     (("build_county", "            verify_own_tiles(own_mb, deep=True)\n", ""),),
+     "county", "county job: a tiled own file that carries p is dropped (no own file, no ownm; names still go out)"),
+    ("county job: the self-test's answer is ignored",
+     (("build_county", "            ok = own_selftest(work, keep)\n", "            ok = True\n"),),
+     "county", "county job: a failed ownership self-test means no own file"),
+    ("county job: ownm always says unmerged", (("build_county", "own_mb, 1 if own_mode else 0", "own_mb, 0"),),
+     "county", "county job: an empty list and OWN_MERGE true give a merged own file (ownm 1)"),
+    ("assemble takes the mode from the fragments (flag passed through)",
+     (("finish", "    want = own_want(lst)\n", "    want = own_want(lst)\n    want = next((2 if r.get('ownm') == 1 else 3 for r in results if r.get('own')), want)\n"),),
+     "assemble", "assemble: fragments built merged, the assemble job's own answer unmerged: no own file in any county"),
+    ("assemble: the agreement test removed",
+     (("finish", "all(type(x) is int and x == (1 if want == 2 else 0) for x in built)", "True"),),
+     "assemble", "assemble: fragments that disagree on the mode: no own file in any county, no ownv"),
+    ("assemble: a bool mode accepted",
+     (("finish", "all(type(x) is int and x == (1 if want == 2 else 0) for x in built)", "all(x == (1 if want == 2 else 0) for x in built)"),
+      ("_read_one", 'if type(fr.get("ownm")) is int and fr.get("ownm") in (0, 1)', 'if fr.get("ownm") in (0, 1)')),
+     "assemble", "assemble: a mode that isn't the int 0 or 1 (false) counts as no mode: no own file in any county"),
+    ("assemble: the file isn't checked before the stamp",
+     (("finish", 'if own_file_ok(r["own"]):', "if True:"),
+      ("guard", "    if any(not own_file_ok(out / n) for n in sorted(own)):", "    if False:")),
+     "assemble", "assemble: a fragment's own file that carries p is not published or stamped; the other county's is"),
+    ("assemble: no mode alert", (("finish", '        emit_var("own_switch", 1)\n', ""),),
+     "assemble", "assemble: OWN_MERGE true with an entry on the list: unmerged (ownv 3) and the mode alert, fixed words, no count"),
+    ("assemble: no missing-file alert", (("finish", '        emit_var("own_missing", 1)\n', ""),),
+     "assemble", "assemble: names counties left without an own file raise the missing-file alert (fixed words, no count)"),
+    ("assemble: the missing-file alert on every build", (("finish", "    if own_none:\n", "    if True:\n"),),
+     "assemble", "assemble: no missing-file alert when every names county has its own file"),
+    ("own_want ignores pending sets", (("own_want", 'lst["entries"] + lst["pending"] == 0', 'lst["entries"] == 0'),),
+     "assemble", "own_want: merged (2) only for a list read clean with a key, 0 entries and 0 pending sets"),
+    ("own_want compares the variable loosely",
+     (("own_want", 'os.environ.get(OWN_MERGE_VAR) == "true"', 'str(os.environ.get(OWN_MERGE_VAR)).strip().lower() == "true"'),),
+     "assemble", "own_want: OWN_MERGE unset, empty, True, TRUE, 1 or padded: unmerged (3)"),
+    ("own_want reads an unknown count as 0",
+     (("own_want", '    if not isinstance(lst, dict) or type(lst.get("entries")) is not int or type(lst.get("pending")) is not int \\\n'
+       '            or lst["entries"] < 0 or lst["pending"] < 0:\n        return None\n',
+       '    if not isinstance(lst, dict):\n        return None\n    lst = dict(lst, entries=lst.get("entries") or 0, pending=lst.get("pending") or 0)\n'
+       '    if type(lst["entries"]) is not int or type(lst["pending"]) is not int:\n        return None\n'),),
+     "assemble", "own_want: a list state without plain int counts is unknown (None), never empty"),
+    ("merge_lists reads a missing count as 0",
+     (("_list_count", "    if any(type(v) is not int or v < 0 for v in vals):\n        return None\n    return max(vals, default=0)",
+       "    return max((v for v in vals if type(v) is int), default=0)"),),
+     "assemble", "merge_lists + own_want: a county job that reports no count can't make the list read empty (merged)"),
+    ("restore_county keeps the own file",
+     (("restore_county", '    e["names"], e["own"] = None, None\n    e.pop("ownv", None)', '    e["names"] = None'),),
+     "restore", "restore_county never keeps an own file or its ownv (same list or not)"),
+    ("restore: the mode test removed", (("restore", 'ownv_ok(c) and c["ownv"] == want and', "ownv_ok(c) and"),),
+     "restore", "restore: a live merged file (2) while this run would build unmerged (an entry): dropped, marker kept"),
+    ("restore: the file isn't checked", (("restore", ' and own_file_ok(fetched(c["own"]))', ""),),
+     "restore", "restore: ownv says 3 but the file carries p: dropped"),
+    ("restore: an unknown mode keeps the file",
+     (("restore", 'not (want is not None and ownv_ok(c) and c["ownv"] == want and', "not (ownv_ok(c) and (want is None or c[\"ownv\"] == want) and"),),
+     "restore", "restore: an unknown list state (none, or no plain counts): dropped"),
+    ("ownv accepted loosely (3.0, True)", (("ownv_ok", 'type(c.get("ownv")) is int and c["ownv"] in (2, 3)', 'c.get("ownv") in (2, 3)'),),
+     "restore", "restore: ownv 3.0 isn't the int 3: dropped"),
+    ("restore: a dropped own file leaves its ownv behind",
+     (("restore", '        if not c.get("own") and "ownv" in c:', "        if False:"),),
+     "restore", "restore: a live merged file (2) with OWN_MERGE unset: dropped"),
+    ("guard: own without ownv allowed",
+     (("guard", 'any(bool(c.get("own")) != ("ownv" in c) or ("ownv" in c and not ownv_ok(c)) for c in cs)', 'any("ownv" in c and not ownv_ok(c) for c in cs)'),),
+     "restore", "guard refuses an own file without ownv"),
+    ("guard: ownv without own allowed",
+     (("guard", 'any(bool(c.get("own")) != ("ownv" in c) or ("ownv" in c and not ownv_ok(c)) for c in cs)',
+       'any((bool(c.get("own")) and "ownv" not in c) or ("ownv" in c and not ownv_ok(c)) for c in cs)'),),
+     "restore", "guard refuses an ownv left on a county without an own file"),
+    ("guard: the run's mode isn't compared", (("guard", "(lst is not NO_LIST and modes and modes != {own_want(lst)})", "False"),),
+     "restore", "guard refuses an ownv other than the one this run's list state allows, or an unknown state"),
+    ("guard: own files aren't checked", (("guard", "    if any(not own_file_ok(out / n) for n in sorted(own)):", "    if False:"),),
+     "restore", "guard refuses an own file that carries p, whatever its ownv says"),
+    ("unmark_all leaves ownv", (("unmark_all", '        c.pop("ownv", None)', "        pass"),),
+     "restore", "ownv is cleared wherever own is: unmark_all, the S3 scrub, strip_unstaged"),
+    ("the unmerged file follows the owner groups (caught by the county job's self-test)", (("build_own", _S4_DRAWN, _S4_BY_OWNER),),
+     "selftest", "self-test: the real code passes (three removal lists, one own file), with OWN_MERGE unset or true"),
+    ("the self-test doesn't check its built files",
+     (("own_selftest", "            verify_own_tiles(d / \"own.pmtiles\", deep=True)\n", ""),),
+     "selftest", "self-test: a built file that fails verify_own_tiles fails the self-test"),
+)
+
+
+def _s4_mutant(edits, group):
+    """_s126a4_cases(group) with map_data's functions edited (each old text exactly once); "drift" if one didn't apply."""
+    import inspect
+    fns = {fn for fn, _, _ in edits}
+    src, saved = {fn: inspect.getsource(getattr(map_data, fn)) for fn in fns}, {fn: getattr(map_data, fn) for fn in fns}
+    for fn, old, new in edits:
+        if src[fn].count(old) != 1:
+            return f"didn't apply (code drift in {fn})"
+        src[fn] = src[fn].replace(old, new)
+    try:
+        for fn in src:
+            exec(src[fn], vars(map_data))
+        return _s126a4_cases(group)
+    except Exception as e:   # noqa: BLE001  (a crash isn't a kill: reported as such)
+        return f"crashed ({type(e).__name__}: {str(e)[:80]})"
+    finally:
+        for fn, v in saved.items():
+            setattr(map_data, fn, v)
+
+
+def check_s126a4():
+    res = {}
+    for grp in S126A4_GROUPS:
+        got = _s126a4_cases(grp)
+        check(not set(got) & set(res), f"S126A step 4: case names repeat across groups: {sorted(set(got) & set(res))}")
+        res.update({k: (grp, v) for k, v in got.items()})
+    bad = sorted(k for k, (_, v) in res.items() if v is not True)
+    check(not bad and len(res) >= S126A4_FLOOR,
+          f"S126A step 4 (the cut, R1-auto): {len(bad)} failing of {len(res)} (floor {S126A4_FLOOR}): {bad}")
+    out = []
+    for what, edits, grp, case in S126A4_MUTANTS:
+        if case not in res or res[case][0] != grp:
+            out.append(f"{what}: its case isn't in group {grp}")
+            continue
+        got = _s4_mutant(edits, grp)
+        if isinstance(got, str):
+            out.append(f"{what}: {got}")
+        elif got.get(case) is not False:
+            out.append(f"{what}: survived ('{case}' still passes)")
+    check(not out and len(S126A4_MUTANTS) >= S126A4_MUTANT_FLOOR,
+          f"S126A step 4 mutants: {len(out)} not killed of {len(S126A4_MUTANTS)} (floor {S126A4_MUTANT_FLOOR}): {out}")
+    print(f"S126A step 4: {len(res) - len(bad)} of {len(res)} cases pass, {len(S126A4_MUTANTS) - len(out)} of {len(S126A4_MUTANTS)} mutants killed")
+    # The self-test against the real GDAL and tippecanoe, where they are installed (the county job always runs it).
+    if shutil.which("ogr2ogr") and shutil.which("tippecanoe"):
+        saved = dict(map_data.OWN_SELFTEST)
+        map_data.OWN_SELFTEST.clear()
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                r = map_data.own_selftest(Path(_tf.mkdtemp()), ["--force", "--quiet"])
+        finally:
+            map_data.OWN_SELFTEST.clear()
+            map_data.OWN_SELFTEST.update(saved)
+        check(r is True, f"S126A step 4: own_selftest against the real GDAL and tippecanoe: {r}")
+    else:
+        print("  (ogr2ogr / tippecanoe not installed: the own-file self-test on real tools runs in the county build)")
+    # The workflows: OWN_MERGE reaches map_data.py through step env only, in the county and assemble steps, never
+    # interpolated into a script and never as an argument.
+    md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    wf = {p.name: p.read_text(encoding="utf-8") for p in sorted((ROOT / ".github" / "workflows").glob("*.yml"))}
+    uses = {n: t.count("vars.OWN_MERGE") for n, t in wf.items() if "vars.OWN_MERGE" in t}
+    mj = wf["map-data.yml"]
+    env_lines = re.findall(r"^ +OWN_MERGE: \$\{\{ vars\.OWN_MERGE \}\}$", mj, re.M)
+    county, assemble = mj[mj.index("\n  county:"):mj.index("\n  assemble:")], mj[mj.index("\n  assemble:"):]
+    check(uses == {"map-data.yml": 2} and len(env_lines) == 2
+          and county.count("OWN_MERGE: ${{ vars.OWN_MERGE }}") == 1 and assemble.count("OWN_MERGE: ${{ vars.OWN_MERGE }}") == 1
+          and md_src.count('OWN_MERGE_VAR = "OWN_MERGE"') == 1 and md_src.count("os.environ.get(OWN_MERGE_VAR") == 4
+          and "own-merge" not in md_src and "own-merge" not in mj,
+          f"S126A step 4: OWN_MERGE reaches map_data.py only through the county and assemble steps' env (never ${{{{ }}}} in a "
+          f"run script, never an argument or an output): {uses} {len(env_lines)}")
+    pj = wf["pages.yml"]
+    check("own_switch: ${{ steps.map.outputs.own_switch }}" in assemble and "value: ${{ jobs.assemble.outputs.own_switch }}" in mj
+          and "OWNSW: ${{ needs.map.outputs.own_switch }}" in pj
+          and re.search(r'if \[ "\$OWNSW" = "1" \]; then names="\$names OWNERSHIP OUTLINES PER TAX PARCEL: [^$"]*"; fi', pj) is not None
+          and "own_missing: ${{ steps.map.outputs.own_missing }}" in assemble and "value: ${{ jobs.assemble.outputs.own_missing }}" in mj
+          and "OWNMISS: ${{ needs.map.outputs.own_missing }}" in pj
+          and re.search(r'if \[ "\$OWNMISS" = "1" \]; then names="\$names NO OWNERSHIP FILE: [^$"]*"; fi', pj) is not None,
+          "S126A step 4 (A4): the mode alert and the missing-file alert go assemble output -> map-alert, fixed words with "
+          "no variable in them")
+    docs = {n: (ROOT / "docs" / n).read_text(encoding="utf-8") for n in ("ownership.md", "map-data.md", "workflows.md", "checks.md")}
+    claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    check(all("OWN_MERGE" in t for t in docs.values()) and "verify_own_tiles" in docs["ownership.md"] and "ownv" in docs["map-data.md"]
+          and "own_selftest" in docs["ownership.md"] and "check_s126a4" in docs["checks.md"] and "own_switch" in docs["workflows.md"] and "own_missing" in docs["workflows.md"]
+          and "OWN_MERGE" in claude and "gh variable set OWN_MERGE --body false" in claude and "fixed forward" in claude,
+          "S126A step 4: docs/ownership.md, map-data.md, workflows.md, checks.md and CLAUDE.md describe the cut, OWN_MERGE "
+          "and ownv")
+
+
+timed(check_s126a4)
 
 
 # Card S3CH: the names stage uploads nothing when the live run's objects are proven identical to this run's folder
