@@ -955,7 +955,8 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
     grid_room). Shapes of never-merged parcels get no point, so they never get an owner label. Raises on
     any failure (the caller then ships tax-parcel lines and no labels). Shape numbers start after obase (county FIPS x
     10^7 in a build: unique across counties, so a tap highlight never lights up a neighbor county's shape). lbls (a list)
-    gets (p, lon, lat, inscribed radius m) per label point, for the names API shards (NA4). fips: the built county (public
+    gets (p, lon, lat, inscribed radius m, floor) per label point, for the names API shards (NA4; floor, S126A: True on the
+    one point that carries b = 1 here, decided from the group's own shapes, False on the others). fips: the built county (public
     groups, PL1); stats (a dict) gets publoose = public parcels left unmerged because their union failed; say: where that
     warning goes (build_county's, so county logs read alike). pub_cache (a dict, PL1f): the public union's result (or its
     failure) for this parcel file and public grouping is kept there and reused by a later call with the same ones (the
@@ -1071,7 +1072,9 @@ def ownership(parcel, groups, work, parcels, obase=0, lbls=None, fips=None, stat
                                         separators=(",", ":")) + "\n")
                     n_pt += 1
                     if lbls is not None and not pk:   # names API shards: owner-name points only, never public ones
-                        lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad))
+                        # S126A (S141): the floor flag is the b decided above (i == top), from this group's shapes
+                        # alone. name_shards() only carries it: it never works a floor out from the names it keeps.
+                        lbls.append((parcels[ix[0]][0], pt[0], pt[1], rad, i == top))
                 if pk:   # PL2: a public shape's label grid (public groups only; never in lbls)
                     # Isolated like the public union: a failure skips this group's grid only (owner shapes, owner labels and
                     # the pole labels still ship), and every point is checked before it's written (grid_ok); a bad one is
@@ -2310,12 +2313,14 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
 # The names lookup Lambda (wi-hours-removals, internal/names) answers label / tap / section requests from private weekly
 # shards in the names bucket, written by tools/names_publish.py:
 #   names/<run>/<fips>/<x>-<y>.json   one z13 tile of one county: {l: [[p, lon, lat, r, name, name2?], ...] by r desc,
-#                                     t: {pid: [name, name2?]}} (l = ownership label points, the point in the tile;
-#                                     t = every named parcel whose bbox touches the tile)
+#                                     t: {pid: [name, name2?]}, b: [i, ...]} (l = ownership label points, the point
+#                                     in the tile; t = every named parcel whose bbox touches the tile; b, S126A = the
+#                                     indexes into l of the floor points, ascending, [] when none: always written)
 #   names/<run>/sections.json         {v: 1, run, tiles: {"x-y": [fips, ...]}, sec: {"n": {"x0-y0": named count}}} for
 #                                     the fixed section grid (n = 2, 3, 4; x0, y0 multiples of n)
 #   control.json                      {live, run, built, counties}, written last by the publisher
-# The format is pinned by data/api-contract-names-v1.json (the Lambda's fixture; its sha256 is pinned in both repos). The
+# The format is pinned by data/api-contract-names-v1.json and, for b and the answers' pt rows, by
+# data/api-contract-names-v1-points.json (the Lambda's fixtures; each sha256 is pinned in both repos). The
 # shards hold exactly the names file's entries (same names, same removals), so they're built only where a names file is
 # (NAMES_LIVE, NAMES_COUNTIES, every names check passed), re-derived from the raw rows by verify_shards(), and checked
 # against the published names file again by the assemble job (check_shards()).
@@ -2324,6 +2329,10 @@ SECTION_SIZES = (2, 3, 4)
 API_PID = re.compile(r"[0-9]{3}[0-9A-Za-z .\-/]{1,40}")   # the Lambda's reParcel (contract.go)
 API_NAME_MAX = 200                                          # runes per name field (contract.go MaxNameLen)
 API_RUN = re.compile(r"[0-9]{1,20}-[0-9]{1,3}")             # a run tag the Lambda's control parser accepts
+# S140 (SecOps, S126A): bounds of their own on what a shard's label rows can make an answer carry.
+API_R_MAX = 10000          # a label row's r (inscribed radius, metres): name_shards() clamps to it, _shard_form() refuses more
+SECTION_PT_PER_NAME = 4    # label rows a section answer can carry (its pt) per named parcel of the section ...
+SECTION_PT_SLACK = 64      # ... plus this many (a small section of many-part parcels); verify_shards() refuses more
 
 
 def api_name_ok(x):
@@ -2404,29 +2413,74 @@ def tkey(x, y):
 
 def name_shards(names, boxes, labels, fips):
     """Pure. names: the names file's dict (plan() with removals applied, verify_names passed); boxes: parcel_boxes();
-    labels: [(p, lon, lat, r)] from the ownership build (merge-group label points); fips: the county. Returns
-    {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p, lon, lat: a total order), "t": {pid: names}}} for every z13 tile with anything in
-    it. Parcels without geometry or failing api_ok() are left out."""
+    labels: [(p, lon, lat, r, floor)] from the ownership build (merge-group label points; floor: ownership()'s own floor
+    mark, a bool); fips: the county. Returns {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p, lon, lat, floor
+    first: a total order), "t": {pid: names}, "b": [indexes into l of the floor points, ascending]}} for every z13 tile
+    with anything in it. Parcels without geometry or failing api_ok() are left out. S126A (S141): b is carried, never
+    worked out here: this function reads names only to drop a row and to copy a name, so a row that stays has the floor
+    mark ownership() gave it whatever else the names dict holds. r is clamped to 0..API_R_MAX (S140)."""
     out = {}
+    new = lambda: {"l": [], "t": {}, "b": []}
     for pid, own in names.items():
         if pid in boxes and api_ok(pid, own, fips):
             for x, y in box_tiles(boxes[pid]):
-                out.setdefault(tkey(x, y), {"l": [], "t": {}})["t"][pid] = list(own)
-    for p, lon, lat, r in labels:
+                out.setdefault(tkey(x, y), new())["t"][pid] = list(own)
+    for p, lon, lat, r, floor in labels:
+        if type(floor) is not bool:
+            raise Fail("names API shards: a label point's floor mark isn't a bool")
         own = names.get(p)
         if own and api_ok(p, own, fips) and all(isinstance(v, (int, float)) and math.isfinite(v) for v in (lon, lat, r)):
             x, y = tile_of(lon, lat)
-            out.setdefault(tkey(x, y), {"l": [], "t": {}})["l"].append([p, lon, lat, round(max(0.0, r), 2), *own])
+            # l holds (row, floor) pairs until the sort below
+            out.setdefault(tkey(x, y), new())["l"].append(
+                ([p, lon, lat, round(min(max(0.0, r), float(API_R_MAX)), 2), *own], floor))
     for sh in out.values():
         # A total order (S3CH): two label points of one parcel with the same rounded radius used to keep their input
         # order, so the same data could give different shard bytes (and a full names upload every run).
-        sh["l"].sort(key=lambda row: (-row[3], row[0], row[1], row[2]))
+        sh["l"].sort(key=lambda rf: (-rf[0][3], rf[0][0], rf[0][1], rf[0][2], not rf[1]))
+        sh["b"] = [i for i, rf in enumerate(sh["l"]) if rf[1]]
+        sh["l"] = [rf[0] for rf in sh["l"]]
     return out
+
+
+def shard_floors(tiles):
+    """Pure (S126A): across one county's shards (already through _shard_form), every parcel with a label row has exactly
+    one floor row (ownership() marks one point per merge group, and a group's rows all carry its first member's ID).
+    Raises Fail (no ID in it). Returns how many parcels have label rows."""
+    rows, floors = {}, {}
+    for sh in tiles.values():
+        marked = set(sh["b"])
+        for i, row in enumerate(sh["l"]):
+            rows[row[0]] = rows.get(row[0], 0) + 1
+            floors[row[0]] = floors.get(row[0], 0) + (i in marked)
+    if any(n != 1 for n in floors.values()):
+        raise Fail("names API check: a labelled parcel doesn't have exactly one floor point")
+    return len(rows)
+
+
+def section_rows_ok(tiles):
+    """Pure (S140): for every fixed-grid section (SECTION_SIZES) of one county's shards, the label rows a section answer
+    would carry (rows of the section's tiles whose parcel is named in the section: the Lambda's pt) number at most
+    SECTION_PT_PER_NAME x the section's named parcels + SECTION_PT_SLACK. Raises Fail. Returns the sections looked at."""
+    n_sec = 0
+    for n in SECTION_SIZES:
+        named, rows = {}, {}
+        for k, sh in tiles.items():
+            x, y = map(int, k.split("-"))
+            sec = (x - x % n, y - y % n)
+            named.setdefault(sec, set()).update(sh["t"])
+            rows.setdefault(sec, []).extend(row[0] for row in sh["l"])
+        for sec, ps in rows.items():
+            if sum(p in named[sec] for p in ps) > SECTION_PT_PER_NAME * len(named[sec]) + SECTION_PT_SLACK:
+                raise Fail("names API check: a section holds more label points than its named parcels allow")
+        n_sec += len(rows)
+    return n_sec
 
 
 def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
     """Shared strict checks of a shards dict (verify_shards / check_shards). own_of(pid) -> the only names this parcel may
-    carry, or None (not allowed). Returns (pairs {(pid, tile)}, label count). Raises Fail (never quoting an ID or name)."""
+    carry, or None (not allowed). Each shard is exactly {l, t, b} (b: S126A, the writer always writes it; the Lambda also
+    reads a shard without one), every r within 0..API_R_MAX (S140). Returns (pairs {(pid, tile)}, label count). Raises Fail (never quoting an ID or name)."""
     if not isinstance(tiles, dict):
         raise Fail("names API check: shards aren't a tile map")
     pairs, n_l = set(), 0
@@ -2435,9 +2489,13 @@ def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
         if not m or max(int(m.group(1)), int(m.group(2))) >= 2 ** SHARD_ZOOM:
             raise Fail("names API check: a shard key isn't a z13 tile")
         x, y = int(m.group(1)), int(m.group(2))
-        if not isinstance(sh, dict) or set(sh) != {"l", "t"} or not isinstance(sh["l"], list) \
+        if not isinstance(sh, dict) or set(sh) != {"l", "t", "b"} or not isinstance(sh["l"], list) \
                 or not isinstance(sh["t"], dict) or not (sh["l"] or sh["t"]):
-            raise Fail("names API check: a shard isn't {l, t} (no other fields, never empty)")
+            raise Fail("names API check: a shard isn't {l, t, b} (no other fields, never empty)")
+        # S126A: b as the Lambda's floors() reads it: ints (never a bool or a float), each a row of l, strictly ascending.
+        if not isinstance(sh["b"], list) or any(type(i) is not int or not 0 <= i < len(sh["l"]) for i in sh["b"]) \
+                or any(a >= b_ for a, b_ in zip(sh["b"], sh["b"][1:])):
+            raise Fail("names API check: a shard's floor list b isn't ascending indexes into l")
         for pid, own in sh["t"].items():
             if not api_ok(pid, own, fips) or own != own_of(pid):
                 raise Fail("names API check: a shard names a parcel that may not have that name here")
@@ -2452,6 +2510,8 @@ def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
             if not all(isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in (lon, lat, r)) \
                     or r < 0 or r > last or not in_tile(lon, lat, x, y):
                 raise Fail("names API check: a label point is out of its tile or out of order")
+            if r > API_R_MAX:   # S140
+                raise Fail("names API check: a label point's r is over API_R_MAX")
             if not api_ok(p, own, fips) or own != own_of(p) or (labelable is not None and p not in labelable):
                 raise Fail("names API check: a label point names a parcel that may not be labelled")
             last, n_l = r, n_l + 1
@@ -2463,7 +2523,9 @@ def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
     rows, the removal list and the parcel file rather than trusting plan() / name_shards(): exactly verify_names'
     expected named set (agreeing, unredacted names minus removals, api_ok), each parcel in exactly the tiles its outline
     touches, label points only for parcels that may merge (not removed / decoy / redacted / disagreeing / public /
-    placeholder) and inside their tile. Pure; raises Fail. Returns counts (tiles, parcels, labels)."""
+    placeholder) and inside their tile; exactly one floor row per labelled parcel (shard_floors, S126A) and no section
+    with more label rows than its named parcels allow (section_rows_ok, S140). Pure; raises Fail. Returns counts (tiles,
+    parcels, labels)."""
     if not isinstance(supp, dict):
         raise Fail("names API check: no removal list (names need one, even an empty one)")
     if supp.get("pending_noise"):
@@ -2483,6 +2545,8 @@ def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
             cls.setdefault(pid, set()).add(c)
     labelable = {k for k in expect if k in cls and not placeholder_id(k) and not (cls[k] & PUBLIC_CLS)}
     pairs, n_l = _shard_form(tiles, fips, expect.get, labelable, boxes)
+    shard_floors(tiles)
+    section_rows_ok(tiles)
     want = {(k, tkey(x, y)) for k in expect if k in boxes for x, y in box_tiles(boxes[k])}
     if pairs != want:
         raise Fail("names API check: the shards don't hold exactly the named parcels of each tile")
@@ -2491,8 +2555,10 @@ def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
 
 def check_shards(tiles, names, fips):
     """Assemble job: a county's shards against the names file it publishes (verify_names passed in the county job): only
-    its parcels, with its exact names, in the contract's form. Raises Fail. Returns the named parcel IDs per tile."""
+    its parcels, with its exact names, in the contract's form, one floor row per labelled parcel. Raises Fail. Returns
+    the named parcel IDs per tile."""
     _shard_form(tiles, fips, names.get)
+    shard_floors(tiles)
     return {k: set(sh["t"]) for k, sh in tiles.items()}
 
 
@@ -5032,8 +5098,9 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
             print("removal list: not available (" + ("no names are published from this run" if names_live_any(a) else
                   "owner names are not live, so continuing without names") + ")")
         elif not multi:
-            print(f"removal list: {st['entries']} parcels, {st['pending_sets']} pending decoy sets; "
-                  f"matched {st['matched']} in this county")
+            # S143: fixed words, no number. Decoys are off, so an entry count here is the exact number of removed
+            # parcels, in a public log on every build: it would step by one per approval or restore.
+            print("removal list: read")
 
     del water
     dnr_asof, layers = dnr_layers(cfg, cache)
@@ -5219,7 +5286,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     if multi and lst["read"]:
         # No "matched" count with several counties: it covers only the counties that built this run, so two runs'
         # numbers subtracted would give one county's removals (mbC1b-2 review).
-        print(f"removal list: {lst['entries']} parcels, {lst['pending']} pending decoy sets")
+        print("removal list: read")   # S143: no entry count (see build_county's line)
     gerr = lst["err"]
     a.names_list_err = bool(gerr)
     LIVE_STATE["down"] = False   # one run's live-host stop (live_get) starts here
