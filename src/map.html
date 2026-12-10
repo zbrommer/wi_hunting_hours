@@ -1476,7 +1476,7 @@ const LBLSMIN=10,LBLPAD16=2,LBLLH=1.1,LBLLS=.03,LBLLINES=4,LBLWRAP16=7,LBLW16=40
 const LBLADV={A:.625,B:.625,C:.625,D:.708,E:.542,F:.5,G:.708,H:.708,I:.333,J:.25,K:.625,L:.5,M:.917,N:.75,O:.75,P:.583,Q:.75,R:.625,S:.542,T:.542,U:.708,V:.583,
   W:.917,X:.583,Y:.542,Z:.542,0:.542,1:.542,2:.542,3:.542,4:.542,5:.542,6:.542,7:.542,8:.542,9:.542,' ':.25,'&':.708,'+':.542,'.':.25,',':.25,'-':.292,"'":.208,'/':.375,'…':.792};
 // Width of a string in em as own-label draws it (upper case).
-const lblEm=t=>{let w=0;for(const c of String(t).toUpperCase())w+=(Object.hasOwn(LBLADV,c)?LBLADV[c]:LBLEM)+LBLLS;return w};
+const lblEm=t=>{let w=0;for(const c of String(t).toUpperCase())w+=(LBLADV[c]||LBLEM)+LBLLS;return w};
 const lblWords=t=>String(t).split(/\s+/).filter(Boolean);
 // The ways to set t's words on lines, in the order lblLay tries them, each {ls: the lines, mx: the widest in em} and as
 // narrow as its line count allows: first LBLWRAP16 em wide (wider for a longer word, or to keep it under LBLLINES
@@ -1495,7 +1495,7 @@ const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.len
 // diameter in px; poly: the test of the own shape under the point (lblShapes), or null.
 const lblRoomy=(R,poly)=>{const A=R-2*LBLPAD16;return (W,H)=>(W<=A&&H<=A)||!!(poly&&poly(W+2*LBLPAD16,H+2*LBLPAD16))};
 // c cut to m em with an ellipsis (at least its first character).
-const lblClip=(c,m)=>{let p=String(c);do p=p.slice(0,-1).trimEnd();while(p.length>1&&lblEm(p+'…')>m);return p+'…'};
+const lblClip=(c,m)=>{let p=String(c);do p=p.length>1?p.slice(0,-1).trimEnd():p;while(p.length>1&&lblEm(p+'…')>m);return p+'…'};
 // t on at most L lines of m em: a word wider than m is cut, and so is the last line when words are left over.
 function lblCutTo(t,m,L){const ws=lblWords(t),ls=[];let i=0;
   while(i<ws.length&&ls.length<L){let c=ws[i++];if(lblEm(c)>m)c=lblClip(c,m);else while(i<ws.length&&lblEm(c+' '+ws[i])<=m)c+=' '+ws[i++];

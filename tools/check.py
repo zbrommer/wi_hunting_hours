@@ -5348,7 +5348,7 @@ t('OL2: a floor point waits for the zoom its label fits; cut only at the top zoo
 const cutOk=d=>{const f=ownLabels([{properties:{p:'073000000010',d,b:1},geometry:{type:'Point',coordinates:[-89.93,44.86]}}],nameOf,null,17,null).features[0],A=lblRoom(d-.5,44.86,17)-2*LBLPAD16;
   if(!f)return false;const ls=f.properties.t.split('\n'),W=Math.max(...ls.map(realEm))*f.properties.s,H=ls.length*1.1*f.properties.s;return f.properties.s===10&&f.properties.t.includes('…')&&W<=A&&H<=A};
 t('OL2: a cut label is inside its room ('+lay('073000000010',14,17,true).replace(/\n/g,'/')+' '+lay('073000000010',3,17,true)+')',[6,8,10,12,14].every(cutOk)&&!cutOk(5)&&lay('073000000010',14,17,true)==='MAMIE W\nMCMAMM…\n+1@10'
-  &&lay('073000000010',3,17,true)==='M…@10'&&lay('073000000010',20,17,true)==='MAMIE W\nMCMAMMOTH\n+1@12'&&lblClip('ABC',0)==='A…'&&lblCutTo('BO OAK',9,1).join()==='BO OAK'&&lblCutTo('MAMIE W MCMAMMOTH +1',3,2).join('/')==='MA…/W M…');
+  &&lay('073000000010',3,17,true)==='M…@10'&&lay('073000000010',20,17,true)==='MAMIE W\nMCMAMMOTH\n+1@12'&&lblClip('ABC',0)==='A…'&&lblClip('A',0)==='A…'&&lblClip('AB CD',9)==='AB C…'&&lblEm('constructor')>0&&lblCutTo('BO OAK',9,1).join()==='BO OAK'&&lblCutTo('MAMIE W MCMAMMOTH +1',3,2).join('/')==='MA…/W M…');
 // OL1b (QA: a 5-10 m strip lot's only label lost the collision at z16 to a roomier neighbour 45-90 px away): from z16 a
 // floor point under LBLMIN (15 m) wins its map cell over points of its r and sorts first within its r
 // (k = r * 10000 + LBLMIN - 1 - d: the wider strip first); a block of small lots keeps one label per cell; a roomier
@@ -5530,7 +5530,7 @@ console.log(JSON.stringify(r));""")
     _txw = "else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"
     _l16 = "let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?shp(x,y):null),fl&&z>=LBLTOP);if(!L)continue;L.R=R}"
     _rmy = "const lblRoomy=(R,poly)=>{const A=R-2*LBLPAD16;return (W,H)=>(W<=A&&H<=A)||!!(poly&&poly(W+2*LBLPAD16,H+2*LBLPAD16))};"
-    _lem = "w+=(Object.hasOwn(LBLADV,c)?LBLADV[c]:LBLEM)+LBLLS;"
+    _lem = "w+=(LBLADV[c]||LBLEM)+LBLLS;"
     _lst = "if(F(l.mx*s,l.ls.length*LBLLH*s))return lblOut(l.ls,s);if(s<=LBLSMIN)break}}"
     _lsh = "for(const t of T===S?[T]:[T,S]){const C=lblLays(t);"
     _lct = "return last?lblCut(S,F):null}"
