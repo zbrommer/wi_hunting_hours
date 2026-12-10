@@ -14270,7 +14270,7 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   if(MODE==='net')throw new TypeError('Failed to fetch');
   if(MODE==='slow')return new Promise((_,no)=>o.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';no(e)}));
   const ans=bad?{status:400,body:{err:'bad-request'}}:MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
-    OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{}}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
+    OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{},pt:[]}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
   const fin=SEQ[path]&&SEQ[path].length?SEQ[path].shift():LBL429&&path[0]==='l'?{status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}}:ans;
   const res={status:fin.status,json:async()=>JSON.parse(JSON.stringify(fin.body))},w=path[0];
   if((HOLD&&w==='l')||(HOLDP&&w==='p')){INF[w]++;MAXINF[w]=Math.max(MAXINF[w],INF[w]);return new Promise(k=>HELD.push({path,go:()=>{INF[w]--;k(res)}}))}
@@ -14421,8 +14421,13 @@ const shape=(h,pid,txt)=>h.split(pid).join('PID').replace(txt,'TXT');
     g=await feed(N1,[[ONE,mx,my,200,0],[ONE,mx,my,200,0],[ONE,mx,my,150,1]]);t('S126A2 one row per (pid, lon, lat)',!!g&&g.length===1);
     {const rows=[];for(let i=0;i<PT_PER_NAME+PT_SLACK+25;i++)rows.push([ONE,BX[0]+(i+1)*1e-5,my,200,0]);g=await feed(N1,rows);
       t('S126A2 rows read from one answer: at most 4 x its names + 64',!!g&&g.length===PT_PER_NAME+PT_SLACK&&PT_PER_NAME===4&&PT_SLACK===64)}
+    await napiSetup(man(),'db');WARN=[];
     for(const junk of ['junk',null,undefined,{0:[ONE,mx,my,200,0],length:1}]){g=await feed(N1,junk);LBLN++;refreshLabels();
       t('S126A2 pt that is not an array is ignored (names kept, no owner label there): '+JSON.stringify(junk),!!g&&g.length===0&&NAPI.t.has(ONE)&&!lbl().includes('TEST OWNER ONE'))}
+    t('S126A2 an answer without a pt array is logged, once an open ('+WARN+')',WARN.filter(w=>w==='wi-names: label-points-missing').length===1);
+    WARN=[];g=await feed(N1,[]);t('S126A2 an empty pt array is not logged',WARN.length===0);
+    WARN=[];secRecord({...TABLE['s/2028/2968/2'].body,pt:undefined},'s/2028/2968/2',1);secRecord({...TABLE['s/2028/2968/2'].body,pt:[]},'s/2028/2968/2',1);
+    t('S126A2 a section answer without a pt array is logged',WARN.join()==='wi-names: section-points-missing');
     // The 1 h limit and the 10-minute rule cover the points too.
     g=await feed(N1,[[ONE,mx,my,200,0]]);LBLN++;refreshLabels();t('S126A2 a label from the point of an answer',lbl().includes('TEST OWNER ONE')&&at(Math.round(mx*1e5)/1e5,Math.round(my*1e5)/1e5)==='TEST OWNER ONE');
 t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1],BX[2],BX[3]]).some(f=>f.properties.p===ONE)&&napiPts([BX[2]+.5,BX[1],BX[2]+.6,BX[3]]).length===0&&NAPI.pt.size>1);
@@ -14861,6 +14866,9 @@ NA5_MUTANTS = [
     ("S126A2: a county switched off empties the points", "if(lost){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();await secSweep()}", "if(lost){NAPI.t.clear();NAPI.l.clear();await secSweep()}"),
     ("S126A2: a county switched on empties the points", "if(gained){NAPI.l.clear();NAPI.pt.clear();", "if(gained){NAPI.l.clear();"),
     ("S126A2: label tiles per view stay capped", "LBL_TILES=16,", "LBL_TILES=24,"),
+    ("S126A2: a label answer without pt is logged", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;napiLog('label-points-missing')}", ""),
+    ("S126A2: ... once an open", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){"),
+    ("S126A2: a section answer without pt is logged", "  if(!Array.isArray(b.pt))napiLog('section-points-missing');\n", ""),
 ]
 
 
@@ -14973,8 +14981,11 @@ def check_na5():
     check(_hl.sha256(pin_raw).hexdigest() == IOS114_LABELS_SHA256,
           "S126A2: tools/fixtures/ios-1.1.4-map-labels.js is the label code of the land map page in the released iOS 1.1.4 "
           f"app (commit {IOS114_COMMIT}), byte for byte (sha256 pinned in tools/check.py; never edit it)")
-    old = subprocess.run(["git", "-C", str(ROOT), "show", f"{IOS114_COMMIT}:src/map.html"], capture_output=True)
-    if old.returncode == 0:
+    try:
+        old = subprocess.run(["git", "-C", str(ROOT), "show", f"{IOS114_COMMIT}:src/map.html"], capture_output=True)
+    except OSError:
+        old = None
+    if old is not None and old.returncode == 0:
         check(ios114_pick(old.stdout.decode("utf-8").replace("\r\n", "\n")).encode("utf-8") == pin_raw,
               f"S126A2: the pinned iOS 1.1.4 label code is ios114_pick() of {IOS114_COMMIT}:src/map.html")
         print(f"S126A2 iOS 1.1.4 pin: derived again from {IOS114_COMMIT} and compared")
