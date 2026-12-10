@@ -916,6 +916,88 @@ def check_faq7_late_season():
 
 timed(check_faq7_late_season)
 
+
+def faq8_sentences(text):
+    """Plain text cut into sentences: after . ? ! or a closing curly quote, at whitespace."""
+    return [x for x in re.split(r"(?<=[.?!”])\s+", " ".join(text.split())) if x]
+
+
+def faq8_privacy_sentences(page):
+    """Every sentence a reader sees in privacy.html: cut into blocks at </p>, </h*>, </li>, </title> and <br> first (a
+    heading has no full stop, so it must not run into the paragraph under it), tags dropped, entities decoded."""
+    import html
+    out = set()
+    for block in re.split(r"</(?:p|h\d|li|title)>|<br\s*/?>", page):
+        out.update(faq8_sentences(html.unescape(re.sub(r"<[^>]+>", "", block))))
+    return out
+
+
+def faq8_unpinned(answer, privacy_sentences):
+    """The sentences of a FAQ answer that are not a whole privacy.html sentence, word for word. Part of a sentence
+    doesn't count: dropping its start or end can change what it promises."""
+    return [x for x in faq8_sentences(answer) if x not in privacy_sentences]
+
+
+FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public land on the land map mean I can hunt there?",
+                  "Does the land map work without a signal?", "Why does the land map show my name, and how do I remove it?")
+
+
+def check_faq8_land_map():
+    """Card FAQ8: the four land map entries. What the FAQ says about owner names being shown, removed or kept is
+    privacy.html's own text, whole sentences word for word (that wording is the promise; change privacy.html first,
+    then copy it here), and the removal entry carries the 10-business-day and county-records sentences. The entries
+    say "land map", name no store app or device, and make no "only" / "first" claim (other free parcel maps exist)."""
+    by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
+    missing = [n for n in FAQ8_QUESTIONS if n not in by_q]
+    check(not missing, f"FAQ8: the FAQ is missing the land map question(s) {missing}")
+    if missing:
+        return
+    check(all("land map" in n for n in FAQ8_QUESTIONS), "FAQ8: every land map question says 'land map'")
+    for n in FAQ8_QUESTIONS:
+        both = n + " " + by_q[n]
+        hits = re.findall(r"\b(?:only|first|apps?|App Store|iPhones?|iPads?|iOS|Android|Google Play|TestFlight)\b", both, re.I)
+        check(not hits, f"FAQ8: {n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses "
+                        "too) and no store app or device names (say 'land map')")
+    pv_sent = faq8_privacy_sentences((ROOT / "src" / "privacy.html").read_text(encoding="utf-8"))
+    check(len(pv_sent) >= 40, f"FAQ8: read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
+    removal_q = FAQ8_QUESTIONS[3]
+    rem = faq8_sentences(by_q[removal_q])
+    check(len(rem) >= 6, f"FAQ8: the removal answer split into only {len(rem)} sentences")
+    loose = faq8_unpinned(by_q[removal_q], pv_sent)
+    check(not loose, f"FAQ8: the removal answer has sentences that aren't whole src/privacy.html sentences, word for word: {loose}")
+    for need in ("10 business days", "county records", "removals@wishootinghours.com", "proof"):
+        check(any(need in x for x in rem), f"FAQ8: the removal answer has no sentence with {need!r}")
+    # Anywhere in the FAQ: a sentence about removal, "Private" parcels or what keeps owner names is privacy.html's own.
+    topic = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|keep owner names|owner names? (?:is|are) (?:kept|saved|hidden|deleted)", re.I)
+    seen = 0
+    for n, a in by_q.items():
+        for x in faq8_sentences(a):
+            if topic.search(x):
+                seen += 1
+                check(x in pv_sent, f"FAQ8: {n!r} talks about removal or kept owner names in its own words: {x!r} "
+                                    "(use a whole src/privacy.html sentence)")
+    check(seen >= 5, f"FAQ8: found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
+    check([n for n in by_q if re.search(r"remov", n, re.I)] == [removal_q], "FAQ8: one FAQ question is about removal")
+    # The measurement must be able to fail: a changed number, half a sentence, and privacy.html moving on. (These start
+    # from the real answer, so they run only when it is clean: its own problems are already reported above.)
+    real = by_q[removal_q]
+    if loose or "within 10 business days" not in real:
+        return
+    got = faq8_unpinned(real.replace("within 10 business days", "within 5 business days"), pv_sent)
+    check(len(got) == 1 and "within 5 business days" in got[0], f"FAQ8: faq8_unpinned missed a changed number, got {got}")
+    got = faq8_unpinned(real.replace("We honor every request and don’t ask", "We don’t ask"), pv_sent)
+    check(len(got) == 1 and got[0].startswith("We don’t ask"), f"FAQ8: faq8_unpinned missed a sentence with words dropped, got {got}")
+    got = faq8_unpinned("Its label is removed from the map too.", pv_sent | {"The parcel then shows “Private” like any other, and its label is removed from the map too."})
+    check(got == ["Its label is removed from the map too."], f"FAQ8: faq8_unpinned took part of a sentence for a whole one, got {got}")
+    moved = {x for x in pv_sent if "county records" not in x}
+    got = faq8_unpinned(real, moved)
+    check(len(got) == 1 and "county records" in got[0], f"FAQ8: faq8_unpinned missed privacy.html changing under the FAQ, got {got}")
+    got = faq8_privacy_sentences("<h2>For landowners</h2>\n<p><b>To remove a name</b>, tap &ldquo;Go.&rdquo; Then wait.</p>")
+    check(got == {"For landowners", "To remove a name, tap “Go.”", "Then wait."}, f"FAQ8: faq8_privacy_sentences cut a sample page into {sorted(got)}")
+
+
+timed(check_faq8_land_map)
+
 # App privacy ("Data Not Collected"): Google Fonts and GoatCounter are only requested from if(!wiApp){...} blocks inside a
 # <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
 third = [m.start() for m in re.finditer(r"fonts\.googleapis\.com|fonts\.gstatic\.com|gc\.zgo\.at|goatcounter\.com/count", html)]
