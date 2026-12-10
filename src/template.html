@@ -213,7 +213,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .promo .go{min-height:44px;padding:0 16px;border:0;border-radius:10px;background:var(--blaze);color:var(--spruce);font:700 16px var(--sans);cursor:pointer}
 .promo .x{min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer}.addhome small{display:block;font-weight:500;font-size:14px;color:var(--mute)}
 /* HB1: under 360 px the banner keeps its title, button and close only (the icon and sub-line squeezed the title to five lines at 320) */
-@media(max-width:359px){.promo{gap:10px;padding:8px 2px 8px 10px}.promo img,.promo-t small{display:none}.promo .go{padding:0 14px}}
+@media(max-width:359.98px){.promo{gap:10px;padding:8px 2px 8px 10px}.promo img,.promo-t small{display:none}.promo .go{padding:0 14px}}
 .dayrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}
 .nav{font-size:24px;line-height:1}
 .dpick{position:relative;flex:1;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:17px;border-radius:10px;text-align:center}
@@ -1029,7 +1029,7 @@ $('q').addEventListener('input',suggest);
 // locate.tok: a fix that arrives after the spot was picked by hand or the panel was opened (picked(), setOpen) is dropped.
 let fix=null;
 // LOC1: where a denied location is turned back on. In the iOS app that is the app's own Settings page, listed under the icon label (brand rule).
-const LOCSET=NATIVE?'Settings → WI Hours → Location':'your browser’s settings';
+const LOCSET=NATIVE?'Settings → Apps → WI Hours → Location (older iPhones: Settings → WI Hours)':'your browser’s settings';
 function locate(src){
   const here=src==='here',f=$('found'),b=$(here?'here':'loc');if(b.disabled)return;
   if(here)countEv('here-row','Here row');else countEv('use-location','Use my location');
