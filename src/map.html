@@ -1041,14 +1041,15 @@ const noFips=pid=>{const id=String(pid||'').trim();return /^\d{3}/.test(id)&&!WI
 // names off = no lookups at all.
 // Lookups: a tapped parcel (p/{z13 x}/{z13 y}/{STATEID}, the ID percent-encoded; placeholder IDs like 053DEEDED ROW / 053WATER,
 // FIPS + letters, are never sent: SecOps S42) and owner labels (l/{z}/{x}/{y}, z14-16, the names of the top label points
-// of a tile in view). Answers live in memory only (NAPI.t, pid -> {n, at}), for at most NAPI_TTL (1 h), all dropped when
+// of a tile in view and, in pt, where those labels go: S126A step 2, okPt below). Answers live in memory only (NAPI.t,
+// pid -> {n, at}; NAPI.pt, label tile -> its points), for at most NAPI_TTL (1 h), all dropped when
 // the page comes back after more than NAPI_HIDDEN (10 min) hidden. Any answer with off: true (names off, control missing,
 // or the live run more than 8 days old) drops every answer, clears the labels and deletes every saved map area (napiOff).
 // A parcel the server answers null for (no name, redacted, removed, decoy) reads "Private" like every other; a failed
 // lookup reads the same NAPI_DOWN text for every parcel (never "Private"). Names reach the page only through ownerOf (esc)
 // and the label layer's text, one parcel at a time; there is no owner-name search.
 // Saved map areas (NA5b, design section 5): an n x n block of z13 tiles on the fixed grid (n 4, then 3 / 2 if too many
-// properties) with every owner name in it, in IndexedDB store sections. Used only within SECTION_DAYS (14) of its last
+// properties) with every owner name in it and those owners' label points, in IndexedDB store sections. Used only within SECTION_DAYS (14) of its last
 // successful refresh, and while online only once refreshed to the current run (the manifest's names_api.run, else a
 // refresh this open). Deleted at open when expired, when the API path or a county's names are off, on a refused token
 // (410) or an over-cap refresh (413), with its county's saved map, and on any off answer.
@@ -1056,7 +1057,7 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,note:()=>{}};
+const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,note:()=>{}};
 const SECS=[];
 // A saved area's row names the town nearest its middle (shared.js nearest() takes degrees west, positive; QA NA6 B2).
 const secTown=(la,lo)=>PLACES[nearest(la,-lo)][0];
@@ -1064,6 +1065,43 @@ const napiRoot=()=>new URL('../../api/names/v1/',DATA).href;
 // The Lambda's parcel ID shape (contract.go reParcel); placeholders (FIPS + letters only, or no county code: TL2) are never looked up.
 const napiAsk=pid=>typeof pid==='string'&&!noFips(pid)&&NAPI.fips.has(fipsOf(pid))&&pid.length<=43&&/^\d{3}[0-9A-Za-z .\-\/]{1,40}$/.test(pid)&&!/^\d{3}\s*[A-Z][A-Z .&\/'\u2019-]*$/i.test(pid);
 const okNames=v=>Array.isArray(v)&&v.length>=1&&v.length<=2&&v.every(x=>typeof x==='string'&&x.length>0&&x.length<=200)?v.slice():null;
+// Owner label points (S126A step 2): the label layer's owner points come only from names API answers, never from the own
+// tiles. A label answer (l/) and a saved-area answer (s/) carry pt, rows [pid, lon, lat, r, b] (r: the room at the point
+// in whole metres, b: 1 = the owner's floor point), for parcels named in that same answer (the points contract in data/).
+// A row is kept only as exactly that shape: its pid named in the same answer (names: the pids that passed okNames and
+// napiAsk there, so a point never arrives without its name,
+// and a name is joined to a point only by the equal parcel ID, at draw time, through nameOf), inside the tile or area
+// asked for (PT_EPS: the server picks rows by the shard's own numbers, so a sent point can lie 0.0000005 degrees outside),
+// r finite and >= 0 (clamped to PT_RMAX, so a point always has a room number and never falls under ownLabels' "no d"
+// rule), b 0 or 1; one row per (pid, lon, lat). At most PT_PER_NAME x the answer's names + PT_SLACK rows of one answer
+// are read (the build's own bound on a section, SECTION_PT_PER_NAME / SECTION_PT_SLACK in map_data.py: SecOps S140), so
+// a malformed answer can't stall the label build. Label-tile points live in NAPI.pt (tile key -> {at, bb, f}) exactly as
+// long as the tile's entry in NAPI.l (1 h, hidden 10 min, names off, a county or the path switched off); a saved
+// area's points are in its record. No answer, a refused or failed one, names off: no points, so no owner labels.
+const PT_PER_NAME=4,PT_SLACK=64,PT_RMAX=1e4,PT_EPS=1e-6;
+function okPt(row,box,names){if(!Array.isArray(row)||row.length!==5)return null;const [p,lon,lat,r,b]=row;
+  if(typeof p!=='string'||!names.has(p))return null;
+  if(typeof lon!=='number'||typeof lat!=='number'||!Number.isFinite(lon)||!Number.isFinite(lat)
+    ||lon<box[0]-PT_EPS||lon>box[2]+PT_EPS||lat<box[1]-PT_EPS||lat>box[3]+PT_EPS)return null;
+  if(typeof r!=='number'||!Number.isFinite(r)||r<0||(b!==0&&b!==1))return null;
+  return [p,lon,lat,Math.min(Math.round(r),PT_RMAX),b]}
+// The checked rows of one answer's pt (names: a Set of the pids that answer names; box: [w, s, e, n]).
+function ptRows(pt,box,names){const out=[],seen=new Set();if(!Array.isArray(pt))return out;
+  const cap=Math.min(pt.length,PT_PER_NAME*names.size+PT_SLACK);
+  for(let i=0;i<cap;i++){const v=okPt(pt[i],box,names);if(!v)continue;const k=v[0]+'|'+v[1]+'|'+v[2];if(seen.has(k))continue;seen.add(k);out.push(v)}
+  return out}
+// A checked row as the point feature ownLabels reads (p: its parcel ID, d: room, b: floor mark).
+const ptFeat=v=>({properties:{p:v[0],d:v[3],b:v[4]},geometry:{type:'Point',coordinates:[v[1],v[2]]}});
+// Every owner point the page may label now: fresh label-tile answers and usable saved areas; none while names are off.
+// box ([w, s, e, n], the label build's view + margin): only tiles and areas that meet it are handed over, so one build's
+// work follows the view, not everything looked at in the last hour.
+function napiPts(box){const out=[],now=Date.now();if(!NAPI.on||NAPI.off)return out;
+  for(const e of NAPI.pt.values())if(now-e.at<NAPI_TTL&&(!box||meets(e.bb,box)))for(const f of e.f)out.push(f);
+  for(const s of SECS)if(s.pt&&secUsable(s)&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);
+  return out}
+// The label layer's input: the own tiles' public points (a tile point carrying a parcel ID p is never read, whatever the
+// file's age) plus the names API's owner points.
+const lblFeats=(fs,box)=>fs.filter(f=>!(f&&f.properties&&'p' in f.properties)).concat(napiPts(box));
 // z13 tile math, the Lambda's inTile (west / north edges in, east / south out).
 const tLon=(x,z)=>x/2**z*360-180,tLat=(y,z)=>Math.atan(Math.sinh(Math.PI*(1-2*y/2**z)))*180/Math.PI;
 function tileXY(lon,lat,z){const n=2**z,x=Math.min(n-1,Math.max(0,Math.floor((lon+180)/360*n))),
@@ -1075,7 +1113,7 @@ async function napiSetup(m,db){const cs=(m&&m.counties)||[];
   NAPI.on=NAPI_FLAG||!!(m&&m.names_api&&m.names_api.v===1);NAPI.off=NAPI.off&&!(m&&m.fresh);NAPI.fresh=!!(m&&m.fresh);NAPI.checkedAt=NAPI.fresh?Date.now():0;NAPI.db=db||null;
   NAPI.run=NAPI.on&&m&&m.names_api&&typeof m.names_api.run==='string'?m.names_api.run:'';
   NAPI.fips=new Set(NAPI.on?cs.filter(apiOn).map(c=>c.fips):[]);NAPI.box=cs.filter(c=>NAPI.fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
-  NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;lblPaused(false,1);await secSweep()}
+  NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();NAPI.ok.clear();NAPI.down='';NAPI.busyAt=0;lblPaused(false,1);await secSweep()}
 // A 429 / 5xx pauses label lookups for a minute (napiBusy; NAPI.lw makes napiAge ask the view again after it); a tap
 // (quiet) decides that itself, after its one retry.
 const napiBusy=()=>{NAPI.busyAt=Date.now();NAPI.lw=true};
@@ -1105,7 +1143,7 @@ async function napiGet(path,quiet,tap){const ac=typeof AbortController==='functi
   catch(e){const xo=napiXo()&&!napiOffline()&&!(ac&&ac.signal.aborted);
     if(tap){napiLog('tap-fetch-failed');NAPI.down=xo?'busy':'net';NAPI.downAt=Date.now()}return xo?{status:0}:null}
   finally{if(tm)clearTimeout(tm)}}
-// Names off (an off answer): nothing held in memory, no labels, no saved map areas.
+// Names off (an off answer): nothing held in memory (names, label tiles, label points), no labels, no saved map areas.
 // If the saved areas can't be deleted (no database this open, or the clear fails twice), localStorage wiSecDead marks them
 // dead: secSweep never loads any saved area while it's set and deletes them all at the next chance.
 // One area whose delete failed (Remove, a sweep) goes on the same marker as a list of area ids ('1' = every area).
@@ -1116,7 +1154,7 @@ const secDead=v=>{if(v===undefined)return deadGet()===true;deadSet(v?true:[]);re
 const secDeadAdd=sec=>{const d=deadGet();if(typeof sec==='string'&&d!==true&&!d.includes(sec))deadSet(d.concat(sec))};
 const secDeadDel=sec=>{const d=deadGet();if(d!==true&&d.includes(sec))deadSet(d.filter(x=>x!==sec))};
 async function secClear(db){for(let i=0;i<2&&db;i++)try{await stx(db,'readwrite',s=>s.clear());return true}catch(e){}return false}
-async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();SECS.length=0;lblPaused(false,1);
+async function napiOff(){NAPI.off=true;NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();SECS.length=0;lblPaused(false,1);
   secDead(!await secClear(NAPI.db));
   LBLN++;refreshLabels();NAPI.ui()}
 function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refreshLabels()},150)}
@@ -1124,12 +1162,13 @@ function napiBump(){if(!NAPI.bt)NAPI.bt=setTimeout(()=>{NAPI.bt=0;LBLN++;refresh
 function napiAge(){const now=Date.now();let ch=false;
   for(const [k,e] of NAPI.t)if(now-e.at>=NAPI_TTL){NAPI.t.delete(k);ch=true}
   for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
+  for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);ch=true}
   for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
   if(ch){LBLN++;refreshLabels();napiLabels()}else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
 // The page records when it went hidden; back in front after more than NAPI_HIDDEN it drops the answers, then re-checks names.
 function napiWatch(doc,recheck){let hidAt=0;doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();
   else{if(hidAt){napiResume(Date.now()-hidAt);hidAt=0}recheck()}})}
-function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();LBLN++;refreshLabels();napiLabels()}napiAge()}
+function napiResume(ms){if(ms>NAPI_HIDDEN){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();LBLN++;refreshLabels();napiLabels()}napiAge()}
 function napiName(pid){if(!NAPI.on||NAPI.off||!napiAsk(pid))return null;const e=NAPI.t.get(pid);if(e&&Date.now()-e.at<NAPI_TTL)return e.n;
   for(const s of SECS)if(secUsable(s)&&Object.prototype.hasOwnProperty.call(s.names,pid))return okNames(s.names[pid]);return null}
 // Known = an answer for this parcel (name or null), or a parcel that is never looked up (its county's names are off, a
@@ -1154,6 +1193,8 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
     if(a&&(a.status===429||a.status===0||a.status>=500))napiBusy()}
   finally{NAPI.tp--;lblPump()}
   if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
+// A tile's points are dropped the moment the tile is asked again (napiLabels, which then rebuilds the labels), so
+// NAPI.pt only ever holds points of tiles with an entry in NAPI.l, and a queued, refused or failed tile has none.
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
 // center first), only from OWNZ (where the label layer draws), only over counties with names and not inside a usable saved
 // area; an answer is used for NAPI_TTL, a failure retried after a minute, no label asked for a minute after a refusal (429 /
@@ -1170,7 +1211,7 @@ function napiLabels(){lblDrop();if(!map||!NAPI.on||NAPI.off||!NAPI.box.length)re
   for(const [x,y] of want.slice(0,LBL_TILES)){const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)continue;
     const bb=tileBox(lz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))continue;
     if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
-    NAPI.l.set(k,now);NAPI.lq.push({k,at:now,z:lz,x,y})}
+    NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();NAPI.lq.push({k,at:now,z:lz,x,y})}
   lblPump()}
 function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
   while(!NAPI.tp&&NAPI.lf<LBL_MAX&&NAPI.lq.length){const {k,at,z:lz,x,y}=NAPI.lq.shift();if(NAPI.l.get(k)!==at)continue;
@@ -1182,23 +1223,31 @@ function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NA
       // A label fetch rejected cross-origin while online (status 0, the app) is a throttle like a 429 (S88b round 2).
       if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);if(a.status===0)napiBusy()}else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);
       if(!n||typeof n!=='object'||Array.isArray(n)){if(NAPI.l.get(k)===at)NAPI.l.set(k,at-NAPI_TTL+6e4);return}
-      const t=Date.now();for(const p in n){const v=okNames(n[p]);if(v&&napiAsk(p))NAPI.t.set(p,{n:v,at:t})}napiBump()}).finally(()=>{NAPI.lf--;lblPump()})}}
+      const t=Date.now(),ok=new Set();for(const p in n){const v=okNames(n[p]);if(v&&napiAsk(p)){NAPI.t.set(p,{n:v,at:t});ok.add(p)}}
+      // The tile's points, only while this answer is still the tile's current one (not dropped or asked again since).
+      if(NAPI.l.get(k)===at){const bb=tileBox(lz,x,y);NAPI.pt.set(k,{at:t,bb,f:ptRows(a.body.pt,bb,ok).map(ptFeat)})}napiBump()}).finally(()=>{NAPI.lf--;lblPump()})}}
 // ---- Saved map areas (NA5b) ----
+// pt: the record's label points, checked again as read (ptRows: only pids in its names, inside its box), as point
+// features; null for a record saved before S126A step 2 (no pt), which secCurrent sends to one refresh.
+const secBox=(x,y,n)=>[tLon(x,13),tLat(y+n,13),tLon(x+n,13),tLat(y,13)];
 const secParse=r=>{const m=r&&typeof r.sec==='string'&&/^s\/(\d{1,5})\/(\d{1,5})\/([234])$/.exec(r.sec);
   return m&&typeof r.run==='string'&&typeof r.tok==='string'&&Number.isFinite(r.refreshed)&&r.names&&typeof r.names==='object'&&!Array.isArray(r.names)?
-    {sec:r.sec,run:r.run,built:r.built,refreshed:r.refreshed,names:r.names,tok:r.tok,x:+m[1],y:+m[2],n:+m[3]}:null};
+    {sec:r.sec,run:r.run,built:r.built,refreshed:r.refreshed,names:r.names,tok:r.tok,x:+m[1],y:+m[2],n:+m[3],
+      pt:Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(r.names))).map(ptFeat):null}:null};
 const secHas=(s,x,y)=>x>=s.x&&x<s.x+s.n&&y>=s.y&&y<s.y+s.n;
 const secForget=()=>{for(const [k,e] of NAPI.t)if(e.s)NAPI.t.delete(k)};
-const secCurrent=s=>NAPI.run!==''?s.run===NAPI.run:Date.now()-s.refreshed<216e5;
+const secCurrent=s=>!!s.pt&&(NAPI.run!==''?s.run===NAPI.run:Date.now()-s.refreshed<216e5);
 // Saved areas work offline (the check couldn't reach the server) for up to 14 days since their last refresh. Online they're
 // used within NAPI_RECHECK (30 min) of the last good names check and once refreshed to the current run; after a check the
 // server answered badly (5xx, malformed: NAPI.bad) they aren't used until a good one. Any check or answer saying off wipes them.
 const secUsable=s=>!NAPI.bad&&Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secCurrent(s))));
-// A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape).
-function secRecord(b,sec,now){if(!b||b.v!==1||b.sec!==sec||typeof b.run!=='string'||!/^\d{1,20}(-\d{1,3})?$/.test(b.run)||typeof b.tok!=='string'||b.tok.length>300
+// A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape;
+// pt: its checked label point rows [pid, lon, lat, r, b], only for parcels in the record's names and inside the area;
+// [] when the answer carries none).
+function secRecord(b,sec,now){const m=/^s\/(\d{1,5})\/(\d{1,5})\/([234])$/.exec(sec);if(!m||!b||b.v!==1||b.sec!==sec||typeof b.run!=='string'||!/^\d{1,20}(-\d{1,3})?$/.test(b.run)||typeof b.tok!=='string'||b.tok.length>300
     ||!Number.isFinite(Date.parse(b.built))||!b.names||typeof b.names!=='object'||Array.isArray(b.names))return null;
   const names={};for(const p in b.names){const v=okNames(b.names[p]);if(v&&napiAsk(p))names[p]=v}
-  return {sec,run:b.run,built:b.built,refreshed:now,names,tok:b.tok}}
+  return {sec,run:b.run,built:b.built,refreshed:now,names,tok:b.tok,pt:ptRows(b.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(names)))}}
 async function secPut(rec){const s=secParse(rec);if(!s||!NAPI.db)return false;
   try{await stx(NAPI.db,'readwrite',q=>q.put(rec))}catch(e){return false}
   // Names went off (or the area's county did) while it was being written: delete it again (else mark it dead).
@@ -1278,8 +1327,8 @@ async function namesApply(m,st){st=m&&m.fresh?'ok':st||'net';
   // Turned on or a county added: labels asked again (and no names file kept on the API path); lost: wiped as before.
   const gained=on&&(!was||[...fips].some(f=>!NAPI.fips.has(f)));
   NAPI.on=on;NAPI.fips=fips;NAPI.box=(m.counties||[]).filter(c=>fips.has(c.fips)&&c.bbox).map(c=>c.bbox);
-  if(lost){NAPI.t.clear();NAPI.l.clear();await secSweep()}
-  if(gained){NAPI.l.clear();if(!was)await namesFilesDrop();napiLabels()}
+  if(lost){NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();await secSweep()}
+  if(gained){NAPI.l.clear();NAPI.pt.clear();if(!was)await namesFilesDrop();napiLabels()}
   LBLN++;refreshLabels();NAPI.ui();if(NAPI.on&&!NAPI.off)secRefreshAll().catch(()=>{})}
 async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}
 async function namesFile(db,m,c){
@@ -1305,10 +1354,11 @@ function namesInView(){if(NAPI.on){napiAge();napiLabels();return}if(!NAMES_FILES
 // The one read of a parcel's names: from its own county's file (the STATEID starts with the county FIPS code).
 function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null;const N=pid?NAMES.get(fipsOf(pid)):null,n=N&&Object.prototype.hasOwnProperty.call(N,pid)?N[pid]:null;
   return Array.isArray(n)&&n.length?n:null}
-// Owner labels (mb16): one point per ownership shape in the own tiles (layer ownpt, only a member parcel ID p, set only
-// for parcels that may carry a name), the text from the verified names file. No names -> no labels; a parcel absent from
-// the names file (blank, redacted, removed, decoy) -> no label. Rebuilt on idle and whenever loadNames runs (kill switch,
-// expiry and checksum failures clear them).
+// Owner labels (mb16; S126A step 2): one point per ownership shape, from the names API's answers only (lblFeats: label
+// tiles' and saved areas' pt rows, a member parcel ID p each; an own tile's point with p is dropped unread), the text
+// from nameOf for that same parcel ID at draw time. No name -> no label: a parcel the lookup doesn't name (blank,
+// redacted, removed, decoy), an answer that expired, names off, a lookup that was refused or failed. Rebuilt on idle and
+// whenever the names in memory change (LBLN: an answer, the TTL, names off, a saved area written or dropped).
 // Public land (PL1): a merged public shape's point carries only its tax-roll class c and county f, worded by publicOwner
 // (no names file, no names API lookup), and only while the manifest lists that county's names (the own file comes only
 // with them) and the names API isn't off (pubLabel).
@@ -1434,7 +1484,7 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   // OL1b review: a build that throws clears the labels (once: no stale names stay drawn) and records its key, so it is
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
-  try{LBL=ownLabels(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),priv?nameOf:null,[w-dx,so-dy,e+dx,n+dy],Math.floor(z*2)/2,pub?pubLabel:null)}
+  try{const box=[w-dx,so-dy,e+dx,n+dy];LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,Math.floor(z*2)/2,pub?pubLabel:null)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
