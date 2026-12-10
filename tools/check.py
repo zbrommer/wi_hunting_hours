@@ -7918,7 +7918,7 @@ t('identical features once (CF-DUP)',dec(mergeMVT([A,A])).parcel.feats.length===
 // The router: base from the first county file with the tile, overlays merged across the line, ownership lines only for
 // counties with names, nothing from a county whose box misses the tile, range reads only when streaming works.
 const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
-const fake=u=>({getZxy:async()=>u?{data:u.buffer}:undefined});
+const fake=u=>({getHeader:async()=>({}),getZxy:async()=>u?{data:u.buffer}:undefined});
 MAN={fresh:true,files:{b1:{sha256:'a'.repeat(64)},o1:{sha256:'b'.repeat(64)},w1:{},b2:{},o2:{sha256:'c'.repeat(64)},w2:{}},counties:[
   {fips:'053',bbox:[-91.2,44.04,-90.27,44.62],base:'b1',overlays:'o1',own:'w1',api:1},
   {fips:'081',bbox:[-90.99,43.71,-90.27,44.2],base:'b2',overlays:'o2',own:'w2',names:'n2'},{fips:'025',name:'Dane',status:'none'}]};
@@ -21195,7 +21195,7 @@ t('refresh offline with older copies: shown from them, marked',sz('b1.pmtiles')=
 reset();OFFLINE=true;recPM('b1.pmtiles','old');rec('o1.pmtiles','old',10);await refresh([C],new Set(['053']));
 t('refresh offline: an older record that isn’t a PMTiles archive isn’t used',sz('b1.pmtiles')===10&&!PACKS.has('o1.pmtiles')&&NEEDUP.has('053'));
 // wiTile: an older saved copy that can't be read is logged once per county.
-{reset();OLDF.set('b1.pmtiles','053');PACKS.set('b1.pmtiles',{getZxy:async()=>{throw new Error('bad')}});
+{reset();OLDF.set('b1.pmtiles','053');PACKS.set('b1.pmtiles',{getHeader:async()=>({}),getZxy:async()=>{throw new Error('bad')}});
  const z=10,x=Math.floor((-90.8+180)/360*1024),y=Math.floor((1-Math.asinh(Math.tan(44.3*Math.PI/180))/Math.PI)/2*1024);
  await wiTile({url:`wi://base/${z}/${x}/${y}`});await wiTile({url:`wi://base/${z}/${x}/${y}`});
  t('wiTile: an unreadable older copy logged once',WARN.filter(w=>w.startsWith('Saved map: an older saved copy can’t be read')).length===1)}
@@ -22520,8 +22520,8 @@ OFF1_MUTANTS = {
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
     "a failed read is marked read": ("if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);", "if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);"),
-    "marked read before the read": ("let r,err=null;\n    try{r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal)}",
-                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal)}"),
+    "marked read before the read": ("let r,err=null;\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}",
+                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
     # Round 1 (silent-failure-hunter): marks belong to one tile generation and go with a removed land file.
     "marks outlive a retile": ("has=(m,f)=>OVG===GEN&&!!(", "has=(m,f)=>!!("),
     "a late read from an older generation counts": ("if(g<OVG)return;", ""),
@@ -22621,7 +22621,7 @@ def _off1_js(src):
     say = "\n".join(re.search(p_, src).group(0) for p_ in (r"const say=[^\n]*", r"const tileUrl=[^\n]*", r"function retile\(\)[^\n]*",
                                                            r"async function removeCounty\(c\)\{[\s\S]*?retile\(\);drawSave\(\)\}",
                                                            r"async function getFile\([\s\S]*?\n\}\n", r"async function openPacks\(c,onp,stall,keep\)\{[\s\S]*?throw keep\.err\}\}",
-                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*"))
+                                                           r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c,slow\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*"))
     return _pl4_pre(src) + r"""
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
 const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
@@ -22643,7 +22643,7 @@ let SAVING=false;const NAV={onLine:true};Object.defineProperty(globalThis,'navig
 """ + wt + "\n" + say + "\n" + st + r"""
 let N=0;const T=(c,ok)=>{N++;t(c,ok)};
 // A county land file: v = 'none' (answers: no tile here), 'tile', 'fail' (the read throws) or 'abort' (the map moved on).
-const file=(name,m)=>({getZxy:async(z,x,y,sig)=>{ASKED.push(name+'@'+z);if(m.v==='fail')throw new Error('net');
+const file=(name,m)=>({getHeader:async()=>({}),getZxy:async(z,x,y,sig)=>{ASKED.push(name+'@'+z);if(m.v==='fail')throw new Error('net');
   if(m.v==='abort'){AC.signal.aborted=true;throw new Error('AbortError')}return m.v==='tile'?{data:new Uint8Array([26,0]).buffer}:undefined}});
 let AC={signal:{aborted:false}};
 const BB=[LNG0-.5,LAT0-.5,LNG0+.5,LAT0+.5],FAR=[LNG0+5,LAT0-.5,LNG0+6,LAT0+.5],P91={v:'none'},V123={v:'none'};
@@ -22972,15 +22972,17 @@ OFF1C_MUTANTS = {
     "an unreadable saved copy isn't said": ("if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);", "if(PACKS.has(f)&&RANGE){const rm=remote(f);"),
     "OFF1d: a saved copy that was only slow is said as unreadable": ("if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);", "if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);"),
     "OFF1d: a saved copy that was only slow is listed not up to date": ("if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);", "if(PACKS.has(f)&&RANGE&&!OVF.has(f)){OVF.add(f);"),
-    "OFF1d: a given-up read is left running": ("{name:'TimeoutError'}));ac.abort()},READ_MS)", "{name:'TimeoutError'}))},READ_MS)"),
-    "OFF1d: a read the map aborted keeps running": ("else if(sig&&sig.addEventListener)sig.addEventListener('abort',ab,{once:true});", ""),
-    "OFF1d: a stalled county read is waited for": ("try{r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal)}", "try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    "OFF1d: a stalled county read is waited for": ("try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}", "try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    "OFF1d: the whole read is limited, so a slow but moving read is given up": ("try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}", "try{r=await inTime({getHeader:()=>pm.getZxy(z,x,y,ac&&ac.signal)})}"),
+    "OFF1d: a saved copy that stalls is never said": ("if(slow)badSay(c,true)}}", "}}"),
+    "OFF1d: a saved copy that stalls is said as unreadable, after the fallback": ("if(slow)badSay(c,true)}}", "if(slow)badSay(c)}}"),
+    "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;\n", ""),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
-    "OFF1d: a stalled range fallback is waited for": ("try{r=await inTime(s=>rm.getZxy(z,x,y,s),ac&&ac.signal);err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
-    "OFF1d: a stalled saved base copy is waited for": ("try{const r=await inTime(s=>pm.getZxy(z,x,y,s),ac&&ac.signal);if(r&&r.data)", "try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)"),
-    "an unreadable saved copy is said for every file": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||!savedSet().has(c.fips))return;"),
-    "said for a county that isn't saved": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||BADSAID.has(c.fips))return;"),
-    "said over a Save's progress line": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(BADSAID.has(c.fips)||!savedSet().has(c.fips))return;"),
+    "OFF1d: a stalled range fallback is waited for": ("try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
+    "OFF1d: a stalled saved base copy is waited for": ("try{await inTime(pm);const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)", "try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)"),
+    "an unreadable saved copy is said for every file": ("function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c,slow){if(SAVING||!savedSet().has(c.fips))return;"),
+    "said for a county that isn't saved": ("function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c,slow){if(SAVING||BADSAID.has(c.fips))return;"),
+    "said over a Save's progress line": ("function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(BADSAID.has(c.fips)||!savedSet().has(c.fips))return;"),
     "the unreadable-copy line replaces the status": ("say((m?m+' ':'')+t);if(dem)", "say(t);if(dem)"),
     "the re-probe runs while streaming": ("async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||", "async function reprobe(now){if(inShell()||RANGEBACK||PROBING||"),
     "the probe runs on the device's own manifest": ("const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;", "const c=MAN.counties.find(hasData);if(!c)return false;"),
@@ -22992,7 +22994,7 @@ OFF1C_MUTANTS = {
     "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
     "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 74
+OFF1C_MIN_CASES = 76
 
 
 def _off1c_js(src):
@@ -23009,22 +23011,24 @@ const LSV=new Map();globalThis.localStorage={getItem:k=>LSV.has(k)?LSV.get(k):nu
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));const sleep=ms=>new Promise(f=>setTimeout(f,ms));
 // The network: every request is counted per file (REQ); FAIL names the files whose requests are rejected ('*' = all),
 // as a dropped connection does; HOLD delays every answer. Answers are real byte ranges of a real archive.
-const REQ={},FAIL=new Set();let HOLD=0,ABORTS=0;
+// DRIP (ms): a range answer's bytes arrive in 8 steps that far apart (a slow but moving read).
+const REQ={},FAIL=new Set();let HOLD=0,DRIP=0;const drip=(b,ms)=>new ReadableStream({async start(c){for(let i=0;i<8;i++){await sleep(ms);const q=b.slice(Math.floor(i*b.length/8),Math.floor((i+1)*b.length/8));if(q.length)c.enqueue(q)}c.close()}});
 globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop();REQ[f]=(REQ[f]||0)+1;if(HOLD)await sleep(HOLD);
-  if(o&&o.signal&&o.signal.aborted){ABORTS++;throw o.signal.reason}if(FAIL.has(f)||FAIL.has('*'))throw FERR?Object.assign(new Error('x'),{name:FERR}):new TypeError('Failed to fetch');
+  if(o&&o.signal&&o.signal.aborted)throw o.signal.reason;if(FAIL.has(f)||FAIL.has('*'))throw FERR?Object.assign(new Error('x'),{name:FERR}):new TypeError('Failed to fetch');
   const m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');if(!m)return new Response(ARCH,{status:200,headers:{'content-length':String(ARCH.length)}});
-  return new Response(ARCH.slice(+m[1],+m[2]+1),{status:206})};
+  return new Response(DRIP?drip(ARCH.slice(+m[1],+m[2]+1),DRIP):ARCH.slice(+m[1],+m[2]+1),{status:206})};
 """ + src[a:b] + "\n" + r"""
 {const _on=offNote;offNote=()=>{NOTED++;if(NTHROW)throw new SyntaxError('note');return _on()}}
 const r=[];let N=0;const T=(c,ok)=>{N++;if(!ok)r.push(c)};
 const D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},W={fips:'139',name:'Winnebago',base:'bW',overlays:'oW',bbox:[-89,43.8,-88,44.3]};
 const LOW={base:'lowB',overlays:'lowO',max:9},mk=()=>({fresh:true,files:Object.fromEntries(['bD','oD','bW','oW','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[D,W]});
 const BLOB={fail:false},pack=f=>new pmtiles.PMTiles(new pmtiles.FileSource({name:f,slice:(a,b)=>({arrayBuffer:async()=>{if(BLOB.fail)throw Object.assign(new Error('gone'),{name:'NotReadableError'});return ARCH.slice(a,b).buffer}})}));
-const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;LOWBAD=0;LOW_MS=6000;READ_MS=60e3;
+const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;DRIP=0;LOWBAD=0;LOW_MS=6000;READ_MS=60e3;
   for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4;PROBEN=0;PROBE_MAX=5;PROBEW.clear();PROBEWHY='';REDRAWN=0;RTHROW=NTHROW=false;FERR='';ONL=true;delete globalThis.location};
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
 const ok=f=>!!(OVOK.get(f)&&OVOK.get(f).has('0/0/0')),bad=f=>!!(OVBAD.get(f)&&OVBAD.get(f).has('0/0/0')),served=d=>!!d&&!!d.data&&d.data.length>0;
+const SLOWLINE='Your saved Dane County map is slow to open on this device, so the map is reading that county over your connection.';
 const BADLINE='Your saved Dane County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.';
 (async()=>{
   // 1. The QA repro: the county file's first read fails (as a dropped connection does), then the connection is back.
@@ -23063,19 +23067,22 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
     await read();await read('base');T('OFF1d ... once per county',MST.textContent===BADLINE&&WARN.length===w&&DRAWN===2)}
   // OFF1d: a county read that stalls (no failure; here an answer far slower than READ_MS): given up, marked failed, the
   // open file dropped; once the connection answers, the next read reaches the file with a new header read.
-  reset();READ_MS=15;HOLD=150;ABORTS=0;d=await read();T('OFF1d stalled county read: given up after READ_MS, both counties marked failed, their open files dropped',!(d instanceof Error)&&!served(d)&&bad('025')&&bad('139')&&!REMOTE.has('oD')&&!REMOTE.has('oW'));
+  reset();READ_MS=15;HOLD=150;d=await read();T('OFF1d stalled county read: given up after READ_MS, both counties marked failed, their open files dropped',!(d instanceof Error)&&!served(d)&&bad('025')&&bad('139')&&!REMOTE.has('oD')&&!REMOTE.has('oW'));
   await sleep(400);HOLD=0;READ_MS=60e3;{const n=REQ.oD;d=await read();T('OFF1d after a stall: the next read reaches the file again and is marked read',served(d)&&ok('025')&&ok('139')&&REQ.oD>=n+2)}
-  // A saved copy whose read stalls: the county's file over the connection answers (and the copy is reported like one that can't be read).
+  // A saved copy whose header read stalls: the county's file over the connection answers and the copy is opened again.
+  // It is never marked unreadable or listed for Update (nothing is deleted); the county is said once, in its own sentence.
   reset();LSV.set('wiMapSaved','["025"]');{const slow=new pmtiles.PMTiles(new pmtiles.FileSource({name:'oD',slice:(a,b)=>({arrayBuffer:async()=>{await sleep(500);return ARCH.slice(a,b).buffer}})}));PACKS.set('oD',slow);READ_MS=100;
-    d=await read();T('OFF1d stalled saved copy: the county’s file answers and the copy is opened again; a copy that was only slow is not listed or said as unreadable',served(d)&&ok('025')&&REQ.oD>0&&!OVF.has('oD')&&!NEEDUP.has('025')&&MST.textContent===''&&BADSAID.size===0&&PACKS.get('oD')!==slow&&PACKS.get('oD').source===slow.source)}
+    d=await read();T('OFF1d stalled saved copy: the county’s file answers, the copy is opened again and not marked unreadable; said once in its own sentence',served(d)&&ok('025')&&REQ.oD>0&&!OVF.has('oD')&&!NEEDUP.has('025')&&DRAWN===0&&MST.textContent===SLOWLINE&&PACKS.get('oD')!==slow&&PACKS.get('oD').source===slow.source);
+    d=await read();T('OFF1d a saved copy that stalls again: served, not said twice, still not marked',served(d)&&MST.textContent===SLOWLINE&&!OVF.has('oD')&&!NEEDUP.has('025')&&DRAWN===0)}
   // A range fallback that stalls is given up too.
   reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;READ_MS=15;HOLD=150;d=await read();T('OFF1d stalled range fallback: given up, the county marked failed',!(d instanceof Error)&&bad('025')&&!REMOTE.has('oD'));await sleep(400);HOLD=0;READ_MS=60e3;
   // A saved base copy at a low zoom that stalls: the statewide file answers.
-  // A read MapLibre aborts is aborted through to the request, as before (the read's own signal follows the map's).
-  // (The library reads a file's header and directories without the caller's signal, so these two start from open files.)
-  reset();await read();HOLD=60;{const ac=new AbortController(),a0=ABORTS,p=read('ov',ac);await sleep(10);ac.abort();const e=await p;await sleep(120);T('OFF1d a read the map aborts: thrown as an abort, the request aborted',!!e&&e.name==='AbortError'&&ABORTS>a0)}
-  // A given-up tile read is aborted: its request ends with the abort, so it doesn't compete with the reads after it.
-  reset();await read();READ_MS=15;HOLD=150;{const a0=ABORTS;d=await read();await sleep(300);T('OFF1d a given-up tile read is aborted (both counties’ requests)',bad('025')&&bad('139')&&ABORTS>=a0+2)}
+  // A slow but moving tile read is never given up: the file is open (its header was read) and the tile's bytes arrive
+  // a chunk every 30 ms until well past READ_MS (only the header read is limited).
+  reset();await read();READ_MS=50;DRIP=30;{const t0=Date.now();d=await read();const ms=Date.now()-t0;T('OFF1d a slow but moving read past the limit succeeds',served(d)&&ok('025')&&ok('139')&&ms>READ_MS*2&&REMOTE.has('oD')&&REMOTE.has('oW'))}DRIP=0;
+  // A given-up base tile is an error (MapLibre asks again later), never an empty tile it would keep as loaded.
+  reset();READ_MS=15;HOLD=150;d=await read('base');T('OFF1d a given-up base tile is thrown, not answered empty',d instanceof Error&&d.name==='TimeoutError');
+  await sleep(400);HOLD=0;READ_MS=60e3;d=await read('base');T('OFF1d ... and the next ask for it is served',served(d));
   reset();MAN.low=LOW;{const slow=new pmtiles.PMTiles(new pmtiles.FileSource({name:'bD',slice:(a,b)=>({arrayBuffer:async()=>{await sleep(500);return ARCH.slice(a,b).buffer}})}));PACKS.set('bD',slow);READ_MS=100;
     d=await read('base');T('OFF1d stalled saved base copy at a low zoom: the statewide file answers',served(d)&&REQ.lowB>0&&PACKS.get('bD')!==slow&&WARN.some(x=>x.endsWith(': TimeoutError')))}
   reset();
