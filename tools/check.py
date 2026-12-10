@@ -850,7 +850,9 @@ timed(check_hp1_short_bottom)
 
 HW_BANNER_MAX = "max-width:429.98px"   # HB1 / HW1: the install banner's compact layout applies under 430 px
 HW_SUB_MAX = "max-width:359.98px"      # F1 / HW1: the land map row's short sub-line applies under 360 px
-HW_HIDES = re.compile(r"display\s*:\s*none|visibility|opacity\s*:\s*0(?![.\d])|(?<![-\w])(?:max-)?(?:width|height)\s*:\s*0(?![.\d])|font-size\s*:\s*0(?![.\d])")
+HW_HIDES = re.compile(r"display\s*:\s*none|visibility|opacity\s*:\s*0?(?:\.0+)?(?![.\d])|(?<![-\w])(?:width|height)\s*:\s*0(?:\.0+)?(?![.\d])|max-(?:width|height)|font-size\s*:\s*0(?:\.0+)?(?![.\d])"
+                      r"|transform|clip|position\s*:|text-indent|overflow|transparent")
+HW_BANNER = re.compile(r"promo|\.go\b|\.x\b")   # a selector that can reach the banner: its classes, also written bare
 
 
 def hw_css_rules(css):
@@ -871,7 +873,7 @@ def hw_css_problems(tp):
     css = tp.split("</style>", 1)[0]
     rules = hw_css_rules(css)
     out = []
-    promo = [r for r in rules if "promo" in r[1]]
+    promo = [r for r in rules if HW_BANNER.search(r[1])]
     hides = [r for r in promo if HW_HIDES.search(r[2])]
     if hides != [(HW_BANNER_MAX, ".promo img,.promo-t small", "display:none")]:
         out.append("HB1 hide: the banner's rules hide exactly its icon and sub-line, once, in the compact block; found %d hiding rule(s): %s"
@@ -884,21 +886,19 @@ def hw_css_problems(tp):
         out.append("HB1 sub-line: the base rule .promo-t small starts with display:block")
     if not base.get(".promo-t b", "").startswith("display:block;") or base.get(".promo-t") != "flex:1;min-width:0":
         out.append("HB1 title: the base rules .promo-t{flex:1;min-width:0} and .promo-t b{display:block;...}")
-    close = sorted(r for r in promo if any("promo" in part and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
+    close = sorted(r for r in promo if any(HW_BANNER.search(part) and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
     if close != sorted([("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer"),
                         ("", ".night .promo .x", "color:var(--ink)")]):
         out.append("HB1 close: the close button has exactly its 44 x 44 px base rule and the night colour; found %d rule(s)" % len(close))
-    sub = sorted(r for r in rules if re.search(r"\.(?:wide|nar)\b", r[1]))
-    if sub != sorted([("", ".spotacts .land small .nar", "display:none"),
-                      (HW_SUB_MAX, ".spotacts .land small .wide", "display:none"),
-                      (HW_SUB_MAX, ".spotacts .land small .nar", "display:inline")]):
-        out.append("F1 sub-line css: the short sub-line shows only under 360 px and the long one only from 360 px; found %d rule(s)" % len(sub))
+    sub = [r for r in rules if re.search(r"\.wide\b|landrow|\.land\b[^,]*\bspan\s+\S|\.land\b[^,]*\bsmall\s+\S", r[1])]
+    if sub != [(HW_SUB_MAX, ".spotacts .land small .wide", "display:none")]:
+        out.append("F1 sub-line css: one rule reaches inside the sub-line, hiding 'property ' under 360 px; found %d rule(s)" % len(sub))
     if not base.get(".spotacts .land small", "").startswith("display:block;"):
         out.append("F1 sub-line css: the base rule .spotacts .land small starts with display:block")
-    small = '<small><span class="wide">Public land, property lines, topo</span><span class="nar">Public land, lines, topo</span></small>'
-    if tp.count(small) != 1 or tp.count('class="wide"') != 1 or tp.count('class="nar"') != 1 \
+    small = '<small>Public land, <span class="wide">property </span>lines, topo</small>'
+    if tp.count(small) != 1 or tp.count('class="wide"') != 1 \
             or not re.search(r'<a class="land" id="landrow" href="map/">[^\n]*?' + re.escape(small) + "</span>", tp):
-        out.append("F1 sub-line text: the land map row reads 'Public land, property lines, topo' (under 360 px 'Public land, lines, topo')")
+        out.append("F1 sub-line text: the land map row reads 'Public land, property lines, topo' (under 360 px, without the one .wide span, 'Public land, lines, topo')")
     return out
 
 
@@ -953,7 +953,10 @@ def hw_loc_problems(tp, node):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "hw1.js"
             f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8")
+            try:
+                rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+            except subprocess.TimeoutExpired:
+                return out + ["LOC1 run: Node took over 30 s"]
         try:
             out += ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[:300]]
         except ValueError:
@@ -969,7 +972,9 @@ def check_home_wave():
     the website to the browser's settings, and the app never says "browser" or "site"). Each has mutants."""
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     css = tp.split("</style>", 1)[0]
+    import os
     node = shutil.which("node")
+    check(bool(node) or os.environ.get("GITHUB_ACTIONS") != "true", "LOC1: Node is missing on the runner, so the location texts were not run")
     got = hw_css_problems(tp)
     check(not got, f"HB1 / F1: {len(got)} problem(s): {'; '.join(got)[:500]}")
     got = hw_loc_problems(tp, node)
@@ -980,16 +985,23 @@ def check_home_wave():
             ("button hidden when narrow", blk, blk + ".promo .go{display:none}", "HB1 hide"),
             ("whole banner hidden when narrow", blk, blk + ".promo{display:none}", "HB1 hide"),
             ("banner hidden by id", blk, blk + "#promo{visibility:hidden}", "HB1 hide"),
+            ("banner moved off screen", blk, blk + ".promo{position:absolute;left:-999px}", "HB1 hide"),
             ("close button hidden when narrow", blk, blk + ".promo .x{display:none}", "HB1 hide"),
             ("close button shrunk by another rule", blk, blk + ".promo .x{min-width:30px}", "HB1 close"),
+            ("button hidden through its bare class", blk, blk + ".go{display:none}", "HB1 hide"),
+            ("close button shrunk through its bare class", ".promo-t{flex:1;min-width:0}", ".promo-t{flex:1;min-width:0}button.x{min-width:20px}", "HB1 close"),
+            ("title with zero opacity", blk, blk + ".promo-t b{opacity:0.0}", "HB1 hide"),
+            ("title clipped to a pixel", blk, blk + ".promo-t b{max-height:1px;overflow:hidden}", "HB1 hide"),
+            ("title transparent", blk, blk + ".promo-t b{color:transparent}", "HB1 hide"),
             ("close button shrunk through button", ".promo-t{flex:1;min-width:0}", ".promo-t{flex:1;min-width:0}.promo button{max-width:30px}", "HB1 close"),
             ("close button base rule under 44 px", ".promo .x{min-width:44px;", ".promo .x{min-width:40px;", "HB1 close"),
             ("sub-line not a block", ".promo-t small{display:block;", ".promo-t small{", "HB1 sub-line"),
             ("a second banner width block", blk, "@media(max-width:500px){.promo .go{padding:0}}" + blk, "HB1 block"),
             ("the old 360 px banner block", blk, "@media(max-width:359.98px){", "HB1 hide"),
-            ("short sub-line at every width", ".spotacts .land small .nar{display:none}", "", "F1 sub-line css"),
-            ("both sub-lines hidden when narrow", ".spotacts .land small .nar{display:inline}", "", "F1 sub-line css"),
-            ("the long sub-line only", '<span class="nar">Public land, lines, topo</span>', "", "F1 sub-line text")):
+            ("long sub-line at every width", "@media(%s){.spotacts .land small .wide{display:none}}" % HW_SUB_MAX, "", "F1 sub-line css"),
+            ("short sub-line at every width", "@media(%s){.spotacts .land small .wide{display:none}}" % HW_SUB_MAX, ".spotacts .land small .wide{display:none}", "F1 sub-line css"),
+            ("another rule shows the hidden word", ".spotacts .land small{", "#landrow small span{display:inline}.spotacts .land small{", "F1 sub-line css"),
+            ("sub-line without the span", '<span class="wide">property </span>', "property ", "F1 sub-line text")):
         mut = tp.replace(old, new, 1)
         got = hw_css_problems(mut)
         check(mut != tp and any(g.startswith(word) for g in got), f"HB1 / F1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
