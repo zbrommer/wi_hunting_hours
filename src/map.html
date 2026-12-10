@@ -1194,8 +1194,9 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
   finally{NAPI.tp--;lblPump()}
   if(!NAPI.off&&a&&a.status===200&&a.body&&'n' in a.body&&(a.body.n===null||okNames(a.body.n))){NAPI.t.set(pid,{n:a.body.n===null?null:okNames(a.body.n),at:Date.now()});napiBump()}}
 // A tile's points are dropped the moment the tile is asked again (napiLabels, which then rebuilds the labels), so a
-// queued, refused or failed tile has none. A saved area holds back its label tiles only when it has points of its own
-// (s.pt): one without (saved before S126A step 2, or its answer carried no pt) gets its labels from the tiles.
+// queued, refused or failed tile has none. A saved area holds back its label tiles only when its own points cover it
+// (s.hp: it has points, or it names nobody); one without a points list (saved before S126A step 2, or its answer
+// carried no pt), or with names and no point, gets its labels from the tiles.
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
 // center first), only from OWNZ (where the label layer draws), only over counties with names and not inside a usable saved
 // area; an answer is used for NAPI_TTL, a failure retried after a minute, no label asked for a minute after a refusal (429 /
@@ -1211,7 +1212,7 @@ function napiLabels(){lblDrop();if(!map||!NAPI.on||NAPI.off||!NAPI.box.length)re
   want.sort((a,c)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(c[0]-cx,c[1]-cy));
   for(const [x,y] of want.slice(0,LBL_TILES)){const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)continue;
     const bb=tileBox(lz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))continue;
-    if(SECS.some(s=>s.pt&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
+    if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
     NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();NAPI.lq.push({k,at:now,z:lz,x,y})}
   lblPump()}
 function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
@@ -1232,12 +1233,13 @@ function lblPump(){if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NA
 // ---- Saved map areas (NA5b) ----
 // pt: the record's label points, checked again as read (ptRows: only pids in its names, inside its box), as point
 // features; null for a record without them (saved before S126A step 2, or its answer carried no pt array): such an
-// area still answers taps, draws no label of its own and isn't current, so it is refreshed, once an open (NAPI.pr).
+// area answers taps as before (secUsable looks at the run only), draws no label of its own and is refreshed for its
+// points, once an open (secCurrent, NAPI.pr). hp: its points cover its labels (it has some, or it names nobody).
 const secBox=(x,y,n)=>[tLon(x,13),tLat(y+n,13),tLon(x+n,13),tLat(y,13)];
 const secParse=r=>{const m=r&&typeof r.sec==='string'&&/^s\/(\d{1,5})\/(\d{1,5})\/([234])$/.exec(r.sec);
-  return m&&typeof r.run==='string'&&typeof r.tok==='string'&&Number.isFinite(r.refreshed)&&r.names&&typeof r.names==='object'&&!Array.isArray(r.names)?
-    {sec:r.sec,run:r.run,built:r.built,refreshed:r.refreshed,names:r.names,tok:r.tok,x:+m[1],y:+m[2],n:+m[3],
-      pt:Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(Object.keys(r.names))).map(ptFeat):null}:null};
+  if(!(m&&typeof r.run==='string'&&typeof r.tok==='string'&&Number.isFinite(r.refreshed)&&r.names&&typeof r.names==='object'&&!Array.isArray(r.names)))return null;
+  const ks=Object.keys(r.names),pt=Array.isArray(r.pt)?ptRows(r.pt,secBox(+m[1],+m[2],+m[3]),new Set(ks)).map(ptFeat):null;
+  return {sec:r.sec,run:r.run,built:r.built,refreshed:r.refreshed,names:r.names,tok:r.tok,x:+m[1],y:+m[2],n:+m[3],pt,hp:!!pt&&(pt.length>0||!ks.length)}};
 const secHas=(s,x,y)=>x>=s.x&&x<s.x+s.n&&y>=s.y&&y<s.y+s.n;
 const secForget=()=>{for(const [k,e] of NAPI.t)if(e.s)NAPI.t.delete(k)};
 const secRun=s=>NAPI.run!==''?s.run===NAPI.run:Date.now()-s.refreshed<216e5;
@@ -1245,7 +1247,7 @@ const secCurrent=s=>!!s.pt&&secRun(s);
 // Saved areas work offline (the check couldn't reach the server) for up to 14 days since their last refresh. Online they're
 // used within NAPI_RECHECK (30 min) of the last good names check and once refreshed to the current run; after a check the
 // server answered badly (5xx, malformed: NAPI.bad) they aren't used until a good one. Any check or answer saying off wipes them.
-const secUsable=s=>!NAPI.bad&&Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secCurrent(s))));
+const secUsable=s=>!NAPI.bad&&Date.now()-s.refreshed<SECTION_DAYS*864e5&&(!NAPI.fresh||(Date.now()-NAPI.checkedAt<NAPI_RECHECK&&(NAPI.ok.has(s.sec)||secRun(s))));
 // A section bundle from the server -> the stored record (only names of counties with names on, in the contract's shape;
 // pt: its checked label point rows [pid, lon, lat, r, b], only for parcels in the record's names and inside the area;
 // null when the answer has no pt array, logged).
@@ -1285,11 +1287,11 @@ async function secRefresh(s){const a=await napiGet(s.sec+'?tok='+encodeURICompon
   if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}
   NAPI.ok.add(s.sec);return 'ok'}
 // Online at open: refresh the areas not already on the current run (each one counts against a weekly refresh budget).
-// An area on the current run that only lacks its points is tried once an open (NAPI.pr), whatever the answer: a
-// refused or point-less refresh isn't asked again at every names re-check.
+// An area on the current run that only lacks its points list is tried once an open (NAPI.pr, marked at every try of
+// an area without one), whatever the answer: a refused or point-less refresh isn't asked again at every names re-check.
 let SECRF=null;
 function secRefreshAll(){return SECRF||(SECRF=(async()=>{if(!NAPI.on||NAPI.off||!NAPI.fresh)return;
-  for(const s of SECS.slice()){if(secCurrent(s)||NAPI.off)continue;if(secRun(s)){if(NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}await secRefresh(s)}})().finally(()=>{SECRF=null}))}
+  for(const s of SECS.slice()){if(secCurrent(s)||NAPI.off)continue;if(!s.pt){if(secRun(s)&&NAPI.pr.has(s.sec))continue;NAPI.pr.add(s.sec)}await secRefresh(s)}})().finally(()=>{SECRF=null}))}
 // Save a new area holding (lat, lng): ok | have | big (over the cap: try a smaller n) | busy | net | off.
 async function secSave(n,lat,lng){if(!NAPI.on||NAPI.off)return 'off';if(!NAPI.db||secDead())return 'nodb';const [x,y]=tileXY(lng,lat,13),sec=`s/${x-x%n}/${y-y%n}/${n}`;
   if(SECS.some(s=>s.sec===sec))return 'have';
