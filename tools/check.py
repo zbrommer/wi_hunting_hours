@@ -15351,6 +15351,9 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
       // S126A5: the rebuilt labels lead to a map idle, which calls namesInView: still no tile while hidden.
       ASKED=[];namesInView();await settle();t('S126A5 hidden tab: a map idle asks no label tile',nl()===0&&NAPI.lq.length===0&&!NAPI.l.has(K1));
       ASKED=[];napiLabels();await settle();t('S126A5 hidden tab: napiLabels itself asks none',nl()===0&&NAPI.lq.length===0);
+      // ... and takes no drawn points away for a tile it would ask (they stay until the tab is back in front).
+      {const [kz,kx,ky]=K1.split('/').map(Number);NAPI.l.delete(K1);NAPI.pt.set(K1,{at:Date.now(),bb:tileBox(kz,kx,ky),f:[]});napiLabels();
+        t('S126A5 hidden tab: the points of a tile not asked stay',NAPI.pt.has(K1)&&!NAPI.l.has(K1)&&nl()===0);NAPI.pt.delete(K1)}
       globalThis.document={hidden:false};ASKED=[];napiResume(5*6e4);await settle();
       t('S126A2 back in front after a short hide: the tiles are asked',nl()>0&&NAPI.pt.has(K1));delete globalThis.document}
     g=await feed(N1,[[ONE,mx,my,200,0]]);NAPI.pt.set('14/1/1',{at:Date.now(),bb:tileBox(14,1,1),f:[]});napiResume(5*6e4);t('S126A2 5 min hidden: points kept',NAPI.pt.has(K1)&&NAPI.pt.has('14/1/1'));
@@ -15740,7 +15743,7 @@ NA5_MUTANTS = [
     ("a 429 tap retried at most once (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur());i++){"),
     ("a 429 tap retried (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "if(a&&a.status===0&&!NAPI.off&&(!cur||cur())){"),
     ("label 429 never pauses taps (NA6 B1)", "async function napiTap(pid,lat,lng,mine,cls,cur){", "async function napiTap(pid,lat,lng,mine,cls,cur){if(Date.now()-NAPI.busyAt<6e4)return;"),
-    ("labels resume after a pause (NA6 B1)", "else if(!hid&&NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}", "}"),
+    ("labels resume after a pause (NA6 B1)", "else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}", "}"),
     ("only an outdated tap skips the retry (NA6 B1)", "(!cur||cur())){await", "(!cur)){await"),
     ("no labels below the draw zoom (NA6 L1)", "const z=map.getZoom();if(z<OWNZ)return;", "const z=map.getZoom();if(z<OWNZ-1)return;"),
     ("public owners never looked up (NA6 L2)", "||!napiAsk(pid)||publicOwner(cls))return;", "||!napiAsk(pid))return;"),
@@ -20043,7 +20046,9 @@ def check_ly4():
           "LY4: no service-worker CACHE bump with the /map/layers/ pass-through (a bump deletes the cached map page and vendor "
           "files that open saved counties offline); change this pin on purpose with the next vendor bump")
     check('<div class="stylepick" id="stylepick" role="group" aria-labelledby="stylelbl" hidden>' in body
-          and '<p class="fine" id="stylenote" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
+          and '<p class="fine" id="stylenote" role="status" hidden></p>' in body and ".stylepick[hidden]{display:none}" in css
+          and "#stylenote.fail{color:var(--ink);padding-left:10px;border-left:3px solid var(--blazeInk)}" in css
+          and ".layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}" in css
           and '<p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>' in body
           and body.index('id="stylepick"') < body.index('id="stylecov"') < body.index('id="stylenote"') < body.index('id="layers"')
           and body.count("?styles=") == 1 and '<p class="fine" id="styleoff" hidden>Topo is off for this browser · <a href="?styles=1">turn on</a></p>' in body
@@ -20182,6 +20187,9 @@ globalThis.fetch=async(u,o)=>{FETCH.push(u);const sg=o&&o.signal;if(sg&&sg.abort
   const go=(async()=>{if(u.endsWith('/index.json'))return IXR();if(FILES[u])return FILES[u]();throw new TypeError('net')})();
   return sg?Promise.race([go,new Promise((_,no)=>sg.addEventListener('abort',()=>no(sg.reason)))]):go};
 const PMT=[];let RDATA=async()=>undefined,PACK=()=>undefined;
+// UX-L1: the three fallback sentences (server, this connection, offline), as the page must say them.
+const FBS=['Topo didn’t load, so you’re seeing Map. Try again later.','Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.','Topo didn’t load: you’re offline and this area isn’t saved on this device. Showing Map.'],fbEnd=s=>FBS.some(f=>s.endsWith(f));
+const EVT=(s,z,x,y)=>({sourceId:s,tile:{tileID:{canonical:{z,x,y}}}});
 const pmtiles={PMTiles:class{constructor(src){this.src=src;PMT.push(src)}async getZxy(z,x,y,sig){return typeof this.src==='string'?RDATA(z,x,y,sig):PACK(this.src,z,x,y)}},
   FileSource:class{constructor(f){this.name=f.name}}};
 const xy=(z,lat,lon)=>[Math.floor((lon+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*2**z)];
@@ -20269,6 +20277,19 @@ topoVis();t('LY7: visible after that idle: no mark',!LS.has('wiTopoStart'));
 t('AN-topo: the restored choice is not counted',!EVS.some(x=>x.startsWith('map-style')));t('shown: choice, Topo picked before, credit, views hooked',!EL.stylepick.hidden&&topoOn()&&!EL.demcr.hidden&&SETS===1&&BTN.topo._a['aria-pressed']==='true'&&typeof ONS.movestart==='function'&&typeof ONS.idle==='function');
 t('LY7: on: no "Topo is off" line',EL.styleoff.hidden);
 t('LY7: the Wisconsin-only coverage line shows with the choice',!EL.stylecov.hidden&&EL.stylecov.hidden===EL.stylepick.hidden);
+// UX-L1 (L2): the coverage line's second sentence, only where contour lines can't draw (no OffscreenCanvas), by device.
+{const N0=navigator,O0=globalThis.OffscreenCanvas,COV='Topo covers Wisconsin only.',IOS=COV+' Contour lines need iOS 16.4 or later.',
+    nav=(ua,tp)=>Object.defineProperty(globalThis,'navigator',{value:{...N0,userAgent:ua,maxTouchPoints:tp||0},configurable:true,writable:true});
+  globalThis.OffscreenCanvas=function(){};nav('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)');drawStyles();t('UX-L1: contour lines can draw: the coverage line alone',EL.stylecov.textContent===COV&&!EL.stylecov.hidden);
+  delete globalThis.OffscreenCanvas;nav('Mozilla/5.0 (iPhone; CPU iPhone OS 16_3 like Mac OS X)');drawStyles();t('UX-L1: no OffscreenCanvas on an iPhone: contour lines need iOS 16.4',EL.stylecov.textContent===IOS&&!EL.stylecov.hidden);
+  nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',5);drawStyles();t('UX-L1: ... and on an iPad that says it is a Mac',EL.stylecov.textContent===IOS);
+  nav('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',0);drawStyles();t('UX-L1: ... another browser: not supported in this browser',EL.stylecov.textContent===COV+' Contour lines aren’t supported in this browser.');
+  location.protocol='capacitor:';drawStyles();t('UX-L1: ... the iOS app: contour lines need iOS 16.4',EL.stylecov.textContent===IOS);delete location.protocol;
+  // (L1) a fail note is marked (ink, blaze rule) and stands alone; a view note is plain and the coverage line stays.
+  const m0=MSTAT.textContent,s0=SAY.length;MSTAT.textContent='Downloading x';demNote('A fail note.','fail');t('UX-L1: a fail note: marked, the coverage line hidden while it shows',EL.stylenote.className==='fine fail'&&EL.stylecov.hidden&&!EL.stylenote.hidden&&!EL.stylepick.hidden);
+  demNote('A view note.','view');t('UX-L1: a view note: plain, the coverage line back',EL.stylenote.className==='fine'&&!EL.stylecov.hidden&&!EL.stylenote.hidden);
+  demNote('');t('UX-L1: no note: plain; none of it touched the status line',EL.stylenote.className==='fine'&&!EL.stylecov.hidden&&EL.stylenote.hidden===!EL.stylenote.textContent&&MSTAT.textContent==='Downloading x'&&SAY.length===s0);MSTAT.textContent=m0;
+  if(O0)globalThis.OffscreenCanvas=O0;Object.defineProperty(globalThis,'navigator',{value:N0,configurable:true,writable:true});drawStyles()}
 t('LY10: a Topo tag on the Layers button and its name says Map style',!EL.topobadge.hidden&&EL.laybtn._a['aria-label']==='Map style (Map or Topo), layers and legend');
 t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
 const S=demSrc().dem;
@@ -20387,7 +20408,7 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   RDATA=good;await demFetch(U(64,1));demNote('');AGOOD=ABAD=APEND=0;AK='';ONS.movestart();RDATA=fail;MSTAT.textContent='';{const g=DEMGEN,s0=SETS,b=await demFetch(U(64,1)).catch(e=>e);
     t('LY7n: a new attempt, a kept tile: drawn, counted for the view, no fallback, not the attempt’s read',!!b.data&&topoOn()&&AGOOD===0&&ABAD===0&&VGOOD===1&&!DEMNOTE&&SETS===s0);
     const c=await demFetch(U(64,2)).catch(e=>e);
-    t('LY7n: then a tile that needs a read and fails: back to Map, said in the status line too',c instanceof Error&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&EL.stylenote.textContent===MSTAT.textContent);
+    t('LY7n: then a tile that needs a read and fails: back to Map, said in the status line too',c instanceof Error&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent==='Topo didn’t load, so you’re seeing Map. Try again later.'&&EL.stylenote.textContent===MSTAT.textContent);
     TOPO='topo';DEMGEN=g;SETS=s0;demNote('');MSTAT.textContent='';drawStyles()}
   // LY7n: Remove of the last pack Topo could draw from (no range reads): the kept tiles go and the map goes back to Map
   // (style, picker, note, attempt); demFail has nothing left to do. Saving a pack again brings Topo back (demSave).
@@ -20420,13 +20441,29 @@ t('whole view later: note, no fallback',topoOn()&&SETS===1&&DEMNOTE==='Topo isn�
 // A tile asked before the view changed doesn't count for the new view.
 ONS.movestart();let rel;RDATA=()=>new Promise((f,no)=>{rel=no});const late=demFetch({url:'wi://dem/6/16/5?g=0'}).catch(e=>e);ONS.movestart();rel(new Error('500'));await late;
 t('old view answer: not this view',VBAD===0&&VPEND===0);
+// OFF1d: a tile demFetch counted as read that MapLibre then can't use (its 'error' event): counted failed instead.
+{const one=async()=>({data:new Uint8Array([1]).buffer}),U6=(x,y)=>({url:`wi://dem/6/${x}/${y}?g=${DEMGEN}`});
+  ONS.movestart();RDATA=one;const a0=AGOOD,b0=ABAD;await demFetch(U6(17,1));await demFetch(U6(17,2));t('OFF1d: two tiles read: counted, no note',a0>0&&AGOOD===a0+2&&VGOOD===2&&!DEMNOTE);
+  demBadTile(EVT('ov',6,17,2));t('OFF1d: another source’s error counts nothing',AGOOD===a0+2&&ABAD===b0&&VGOOD===2);
+  demBadTile(EVT('dem',6,17,2));
+  t('OFF1d: MapLibre could not use one: no longer a read, and the view note says part of this view',AGOOD===a0+1&&ABAD===b0+1&&VGOOD===1&&VBAD===1&&topoOn()
+    &&DEMNOTE==='Topo isn’t available for part of this view: the Topo files couldn’t be read right now; try again later.'&&EL.stylenote.className==='fine'&&MSTAT.textContent==='');
+  demBadTile(EVT('dem',6,17,2));t('OFF1d: the same error again counts nothing',AGOOD===a0+1&&ABAD===b0+1&&VBAD===1);
+  ONS.movestart();demBadTile(EVT('dem',6,17,1));t('OFF1d: an error for an older view’s tile: the attempt’s count only',AGOOD===a0&&ABAD===b0+2&&VBAD===0&&VGOOD===0);
+  // A tile read once, then asked again and failed: demFetch counted that failure; MapLibre's error for it adds nothing.
+  await demFetch(U6(17,3));demForget();RDATA=async()=>{throw new Error('500')};await demFetch(U6(17,3)).catch(e=>e);{const a1=AGOOD,b1=ABAD;demBadTile(EVT('dem',6,17,3));t('OFF1d: a failed read is counted once',AGOOD===a1&&ABAD===b1)}
+  // The attempt's only read can't be drawn: back to Map with the fallback sentence, as when every read fails.
+  {const g=DEMGEN,s0=SETS;AGOOD=ABAD=APEND=0;AK='';ONS.movestart();demNote('');RDATA=one;await demFetch(U6(18,1));const pre=AGOOD===1&&topoOn()&&SETS===s0;demBadTile(EVT('dem',6,18,1));
+    t('OFF1d: the attempt’s only read can’t be drawn: back to Map, said in the status line',pre&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent===FBS[0]&&EL.stylenote.textContent===FBS[0]&&EL.stylenote.className==='fine fail');
+    TOPO='topo';DEMGEN=g;SETS=s0;demNote('');MSTAT.textContent='';drawStyles()}
+  AGOOD=a0;ABAD=b0;ONS.movestart();RDATA=one;await demFetch(U6(17,4));t('OFF1d: a clean view after it: no note',!DEMNOTE&&MSTAT.textContent==='')}
 // Fallback: a new attempt where every tile fails: back to Map once, with the cause.
 const E0=EVS.length;pickS('map');t('pick map',!topoOn()&&LS.get('wiMapStyle')==='map'&&SETS===2&&EL.demcr.hidden&&!DEMNOTE);
 pickS('topo');t('pick topo: new attempt',topoOn()&&DEMGEN===1&&SETS===3);pickS('topo');t('same pick: no restyle',SETS===3);
 t('AN-topo: a changed pick counts map-style-map / map-style-topo, the same pick nothing',JSON.stringify(EVS.slice(E0))==='["map-style-map","map-style-topo"]');
 const E1=EVS.length;RANGE=false;const f3=[0,1,2].map(i=>demFetch({url:`wi://dem/6/16/${20+i}?g=1`}).catch(e=>e));await Promise.all(f3);
 t('all failed: back to Map once, cause named',!topoOn()&&TOPO==='map'&&SETS===4&&!EL.stylenote.hidden
-  &&DEMNOTE==='Topo couldn’t load: this connection can’t stream Topo; save the county offline to keep it. Showing Map.'&&EL.stylenote.textContent.startsWith(DEMNOTE)&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');
+  &&DEMNOTE==='Topo didn’t load on this connection. Showing Map. Save the county offline to use Topo here.'&&EL.stylenote.className==='fine fail'&&EL.stylecov.hidden&&EL.stylenote.textContent.startsWith(DEMNOTE)&&MSTAT.textContent===DEMNOTE&&BTN.map._a['aria-pressed']==='true');
 await demFetch({url:'wi://dem/6/16/30?g=1'}).catch(e=>e);t('a late failure of that attempt: no second restyle',SETS===4&&LS.get('wiMapStyle')==='topo');
 t('AN-topo: the fallback to Map counts nothing',EVS.length===E1);
 // Pending: a failure while another read is out doesn't fall back; a success ends it for good. Aborted reads don't count.
@@ -20440,23 +20477,23 @@ pickS('map');pickS('topo');const ac={signal:{aborted:true}};RDATA=async()=>{thro
 await demFetch({url:`wi://dem/6/16/5?g=${DEMGEN}`},ac).catch(e=>e);t('aborted: no count',topoOn()&&ABAD===0&&APEND===0);
 // LY4b (QA Dec 7): the fallback note leaves #mstat once Topo loads again (a good tile), even without a pick.
 RDATA=async()=>{throw new Error('500')};await demFetch({url:`wi://dem/6/16/6?g=${DEMGEN}`}).catch(e=>e);
-t('LY4b: fallback said in an empty #mstat',!topoOn()&&MSTAT.textContent.endsWith('Showing Map.'));
+t('LY4b: fallback said in an empty #mstat',!topoOn()&&MSTAT.textContent===FBS[0]);
 say('Jackson County map saved on this device (12.0 MB).');TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;await demFetch({url:`wi://dem/6/16/6?g=${DEMGEN}`}).catch(e=>e);
-t('LY4b review: the fallback is said over a leftover result line (not hidden in the closed sheet)',!topoOn()&&MSTAT.textContent.endsWith('Showing Map.'));
+t('LY4b review: the fallback is said over a leftover result line (not hidden in the closed sheet)',!topoOn()&&MSTAT.textContent===FBS[0]);
 const gOld=DEMGEN-1;await demFetch({url:`wi://dem/6/16/6?g=${gOld}`}).catch(e=>e);RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/7?g=${gOld}`});
-t('LY4b review: a late good tile from an older attempt leaves the fallback note',MSTAT.textContent.endsWith('Showing Map.'));RDATA=async()=>{throw new Error('500')};
+t('LY4b review: a late good tile from an older attempt leaves the fallback note',MSTAT.textContent===FBS[0]);RDATA=async()=>{throw new Error('500')};
 TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;ONS.movestart();RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/7?g=${DEMGEN}`});
 t('LY4b: Topo loads again: the fallback note leaves #mstat',MSTAT.textContent==='');
 say('Downloading the Monroe County map (4.0 MB): 10%');RDATA=async()=>{throw new Error('500')};DEMGEN++;AGOOD=ABAD=APEND=0;
 await demFetch({url:`wi://dem/6/16/8?g=${DEMGEN}`}).catch(e=>e);
-t('LY4b: the fallback never overwrites Save progress (note under the picker only)',!topoOn()&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%'&&DEMNOTE.endsWith('Showing Map.'));
+t('LY4b: the fallback never overwrites Save progress (note under the picker only)',!topoOn()&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%'&&FBS.includes(DEMNOTE));
 RDATA=async()=>({data:new Uint8Array([1]).buffer});await demFetch({url:`wi://dem/6/16/9?g=${DEMGEN}`});
 t('LY4b: a good tile leaves Save progress alone',MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 10%');
 // LY4c: a fallback during Save progress waits (DEMLATE) and is added after the Save's final line (demLate).
 pickS('topo');say('Downloading the Monroe County map (4.0 MB): 20%');RDATA=async()=>{throw new Error('500')};await demFetch({url:`wi://dem/6/16/10?g=${DEMGEN}`}).catch(e=>e);
 t('LY4c: the fallback during Save progress waits',!topoOn()&&DEMLATE===true&&MSTAT.textContent==='Downloading the Monroe County map (4.0 MB): 20%');
 say('Monroe County map saved on this device (4.0 MB).');demLate();
-t('LY4c: after the Save’s final line the waiting fallback is added to it',DEMLATE===false&&MSTAT.textContent==='Monroe County map saved on this device (4.0 MB). '+DEMNOTE&&DEMNOTE.endsWith('Showing Map.'));
+t('LY4c: after the Save’s final line the waiting fallback is added to it',DEMLATE===false&&MSTAT.textContent==='Monroe County map saved on this device (4.0 MB). '+DEMNOTE&&FBS.includes(DEMNOTE));
 pickS('topo');t('LY4c: a pick takes the fallback off, the Save line stays',topoOn()&&MSTAT.textContent==='Monroe County map saved on this device (4.0 MB).'&&!DEMNOTE);
 demLate();t('LY4c: demLate with nothing waiting: no change',MSTAT.textContent==='Monroe County map saved on this device (4.0 MB).');
 say('Downloading the Monroe County map (4.0 MB): 30%');await demFetch({url:`wi://dem/6/16/11?g=${DEMGEN}`}).catch(e=>e);
@@ -20500,7 +20537,7 @@ t('LY10: the contour script not cached: the Save line says so ('+SAY[SAY.length-
 await demDrop('081');if(!topoOn())pickS('topo');const R0=RDATA;RDATA=async()=>{throw new Error('500')};
 FILES[LYR+P81.file]=async()=>{await demFetch({url:`wi://dem/6/16/12?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
 await saveCounty(MAN.counties[1],false);
-t('LY4c: a fallback during the real Save follows its final line',!topoOn()&&!DEMLATE&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE&&DEMNOTE.endsWith('Showing Map.'));
+t('LY4c: a fallback during the real Save follows its final line',!topoOn()&&!DEMLATE&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE&&FBS.includes(DEMNOTE));
 pickS('topo');t('LY4c: a pick then leaves the Save line',MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB).');
 say('Downloading the Monroe County map (4.0 MB): 50%');await demFetch({url:`wi://dem/6/16/13?g=${DEMGEN}`}).catch(e=>e);const SV0=SVD;SVD=5;
 await saveCounty({fips:'999',name:'Test'},false);SVD=SV0;RDATA=R0;
@@ -20536,7 +20573,7 @@ await demDrop('081');if(!topoOn())pickS('topo');const R1=RDATA;RDATA=async()=>{t
 FILES[LYR+P81.file]=async()=>{EL.save._click();TAP=MSTAT.textContent;await demFetch({url:`wi://dem/6/16/14?g=${DEMGEN}`}).catch(e=>e);return resp(200,[1,2,3,4])};
 EL.save.dataset.f='081';EL.save._click();for(let i=0;i<200&&SAVING;i++)await tick();RDATA=R1;
 t('LY4c: a tap during a Save is told, and the fallback after it waits for the Save’s final line',typeof EL.save._click==='function'&&TAP==='A save is already running.'
-  &&!SAVING&&!DEMLATE&&DEMNOTE.endsWith('Showing Map.')&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE);
+  &&!SAVING&&!DEMLATE&&FBS.includes(DEMNOTE)&&MSTAT.textContent==='Topo for Monroe County saved on this device (0.0 MB). '+DEMNOTE);
 pickS('topo');say('');
 // Index variants: a rejected or unreadable v1 index is Map only and removes nothing.
 const sv2=['053','081'],run=async(f,sv=sv2)=>{IXR=f;await demSetup(new Set(sv));drawStyles();return DEM};
@@ -20672,7 +20709,7 @@ t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revok
   map.setStyle=()=>{throw new Error('boom4')};say('');demNote('');TOPO='topo';DEMGEN++;AGOOD=ABAD=APEND=0;const R5=RDATA;RDATA=async()=>{throw new Error('500')};
   const e5=await demFetch({url:`wi://dem/6/16/40?g=${DEMGEN}`}).catch(e=>e);RDATA=R5;
   t('LY7: demFail whose restyle throws: truthful note, the tile\'s own error only',TOPO==='map'&&e5&&e5.k==='server'
-    &&DEMNOTE==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. The map couldn’t switch back; reload the page.'&&MSTAT.textContent===DEMNOTE);
+    &&DEMNOTE==='Topo didn’t load. The map couldn’t switch back; reload the page.'&&MSTAT.textContent===DEMNOTE);
   map.setStyle=ss;demNote('');say('');
   // WebGL context lost: with Topo on, back to Map, the stored choice Map (no crash-loop on the next open), said; restored = restyled.
   TOPO='topo';LS.set('wiMapStyle','topo');drawStyles();const S6=SETS;glLost();
@@ -20762,7 +20799,22 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LYS1: buttons not redrawn", "drawStyles();return}", "return}", ""),
            ("LY7n: a kept tile counts as the attempt's read", "if(res==='good'){if(!hit)AGOOD++}", "if(res==='good'){AGOOD++}", ""),
            ("LY7n: an aborted ask answered from the kept tiles", "if(sig&&sig.aborted)throw demErr('aborted');", "", ""),
-           ("LY7n: a tile MapLibre couldn't use stays kept", "const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k)}", "}", ""),
+           ("LY7n: a tile MapLibre couldn't use stays kept", "const k=id.z+'/'+id.x+'/'+id.y;DEMC.delete(k);DEMN.delete(k);const o=", "const k=id.z+'/'+id.x+'/'+id.y;const o=", ""),
+           ("OFF1d: a tile MapLibre couldn't use stays counted as read", "if(!o.hit)AGOOD--;ABAD++;AK='server';", "ABAD++;AK='server';", ""),
+           ("OFF1d: ... and stays counted for its view", "if(vw){VGOOD--;VBAD++;VK='server'}", "", ""),
+           ("OFF1d: an undrawable tile never leads to the fallback", "if(!APEND&&!AGOOD)demFail(AK);else if(vw&&", "if(vw&&", ""),
+           ("OFF1d: an undrawable tile never leads to the view note", "demFail(AK);else if(vw&&!VPEND&&AGOOD)demNote(", "demFail(AK);else if(false)demNote(", ""),
+           ("OFF1d: an older view's tile counts for this view", "const vw=o.v===VE;", "const vw=true;", ""),
+           ("OFF1d: a failed read is counted again by MapLibre's error", "DEMOK.delete(k);if(res==='good'){DEMOK.set(", "if(res==='good'){DEMOK.set(", ""),
+           ("OFF1d: counted answers aren't remembered", "if(res==='good'){DEMOK.set(k,", "if(false){DEMOK.set(k,", ""),
+           ("UX-L1: a fail note isn't marked", "n.className=fail?'fine fail':'fine';", "n.className='fine';", ""),
+           ("UX-L1: every note is marked", "fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail'", "fail=!!DEMNOTE&&t===DEMNOTE", ""),
+           ("UX-L1: the coverage line stays under a fail note", "$('stylecov').hidden=!(STYLES&&demAvail())||fail}", "$('stylecov').hidden=!(STYLES&&demAvail())}", ""),
+           ("UX-L1: the contour sentence shows where contours can draw", "const ctrNeed=()=>typeof OffscreenCanvas!=='undefined'?'':", "const ctrNeed=()=>false?'':", ""),
+           ("UX-L1: no contour sentence", "$('stylecov').textContent='Topo covers Wisconsin only.'+ctrNeed();", "$('stylecov').textContent='Topo covers Wisconsin only.';", ""),
+           ("UX-L1: every browser is an iPhone", "':ctrIos()?' Contour lines need iOS 16.4 or later.'", "':true?' Contour lines need iOS 16.4 or later.'", ""),
+           ("UX-L1: a desktop Mac reads as an iPad", "/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1", "/Macintosh/.test(navigator.userAgent||'')", ""),
+           ("UX-L1: the iOS app isn't an iPhone", "const ctrIos=()=>location.protocol==='capacitor:'||", "const ctrIos=()=>", ""),
            ("LY7n: another source's error drops a kept tile", "const id=e&&e.sourceId==='dem'&&e.tile&&", "const id=e&&e.tile&&", ""),
            ("LY7n: a failed range read keeps the open file", "if(o===DEMR)DEMR=null;else if(", "if(", ""),
            ("LY7n: an aborted range read drops the open file", "function demReopen(o,e){if(e&&e.name==='AbortError')return;", "function demReopen(o,e){", ""),
@@ -20802,8 +20854,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 
 def _ly_tag(name):
-    """The test tag a Topo mutant's name starts with (a failing test of that tag must catch it); LY10 when it has none."""
-    return next((p for p in ("LYS1", "LY7m", "LY7n", "LY7p", "LY7") if name.startswith(p)), "LY10")
+    """The test tag a Topo mutant's name starts with (a failing test of that tag must catch it: LY..., OFF1d, UX-L1); LY10 when it has none."""
+    return next((p for p in ("LYS1", "LY7m", "LY7n", "LY7p", "LY7", "OFF1d", "UX-L1") if name.startswith(p)), "LY10")
 
 
 timed(check_ly4)
@@ -22314,15 +22366,15 @@ OFF1_MUTANTS = {
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
     "a failed read is marked read": ("if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);", "if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);"),
-    "marked read before the read": ("let r,err=null;\n    try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}",
-                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    "marked read before the read": ("let r,err=null;\n    try{r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal))}",
+                                    "let r,err=null;if(k==='ov')ovMark(g,c.fips,z+'/'+x+'/'+y,true);\n    try{r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal))}"),
     # Round 1 (silent-failure-hunter): marks belong to one tile generation and go with a removed land file.
     "marks outlive a retile": ("has=(m,f)=>OVG===GEN&&!!(", "has=(m,f)=>!!("),
     "a late read from an older generation counts": ("if(g<OVG)return;", ""),
     "a newer generation keeps the old marks": ("if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}", "if(g>OVG)OVG=g;"),
     "marks outlive the removed land file": ("const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};", "const ovForget=c=>{};"),
-    "no range fallback for a broken saved copy": ("if(PACKS.has(f)&&RANGE){const rm=remote(f);", "if(false){const rm=remote(f);"),
-    "range fallback without range reads": ("if(PACKS.has(f)&&RANGE){const rm=remote(f);", "if(PACKS.has(f)){const rm=remote(f);"),
+    "no range fallback for a broken saved copy": ("if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);", "if(false){badSay(c);const rm=remote(f);"),
+    "range fallback without range reads": ("if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);", "if(PACKS.has(f)){badSay(c);const rm=remote(f);"),
     "a failed merge counts as read": ("catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}", "catch(e){throw e}}"),
     "a land tile error is ignored": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(GEN,id.z,id.x,id.y)}", "}"),
     "a late tile error restarts the marks": ("if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(", "if(id&&Number.isInteger(id.z))ovBadTile("),
@@ -22763,7 +22815,11 @@ OFF1C_MUTANTS = {
     "an unreadable saved base copy isn't logged": ("if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn(", "if(false){BASEW.add(sb.base);console.warn("),
     "an unreadable saved base copy is logged every time": ("if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn(", "if(true){BASEW.add(sb.base);console.warn("),
     "an unreadable saved base copy is never reopened": ("throw e;reopen(sb.base,pm,e);", "throw e;"),
-    "an unreadable saved copy isn't said": ("badSay(c);NEEDUP.add(c.fips);", "NEEDUP.add(c.fips);"),
+    "an unreadable saved copy isn't said": ("if(PACKS.has(f)&&RANGE){badSay(c);const rm=remote(f);", "if(PACKS.has(f)&&RANGE){const rm=remote(f);"),
+    "OFF1d: a stalled county read is waited for": ("try{r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal))}", "try{r=await pm.getZxy(z,x,y,ac&&ac.signal)}"),
+    "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
+    "OFF1d: a stalled range fallback is waited for": ("try{r=await inTime(rm.getZxy(z,x,y,ac&&ac.signal));err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
+    "OFF1d: a stalled saved base copy is waited for": ("try{const r=await inTime(pm.getZxy(z,x,y,ac&&ac.signal));if(r&&r.data)", "try{const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)"),
     "an unreadable saved copy is said for every file": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||!savedSet().has(c.fips))return;"),
     "said for a county that isn't saved": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(SAVING||BADSAID.has(c.fips))return;"),
     "said over a Save's progress line": ("function badSay(c){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;", "function badSay(c){if(BADSAID.has(c.fips)||!savedSet().has(c.fips))return;"),
@@ -22778,7 +22834,7 @@ OFF1C_MUTANTS = {
     "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
     "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 64
+OFF1C_MIN_CASES = 72
 
 
 def _off1c_js(src):
@@ -22806,7 +22862,7 @@ const r=[];let N=0;const T=(c,ok)=>{N++;if(!ok)r.push(c)};
 const D={fips:'025',name:'Dane',base:'bD',overlays:'oD',bbox:[-90,42.8,-89,43.3]},W={fips:'139',name:'Winnebago',base:'bW',overlays:'oW',bbox:[-89,43.8,-88,44.3]};
 const LOW={base:'lowB',overlays:'lowO',max:9},mk=()=>({fresh:true,files:Object.fromEntries(['bD','oD','bW','oW','lowB','lowO'].map((f,i)=>[f,{sha256:String(i).repeat(64)}])),counties:[D,W]});
 const BLOB={fail:false},pack=f=>new pmtiles.PMTiles(new pmtiles.FileSource({name:f,slice:(a,b)=>({arrayBuffer:async()=>{if(BLOB.fail)throw Object.assign(new Error('gone'),{name:'NotReadableError'});return ARCH.slice(a,b).buffer}})}));
-const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;LOWBAD=0;LOW_MS=6000;
+const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();BASEW.clear();BADSAID.clear();NEEDUP.clear();OLDF.clear();PACKS.clear();REMOTE.clear();FAIL.clear();HOLD=0;LOWBAD=0;LOW_MS=6000;READ_MS=30e3;
   for(const k in REQ)delete REQ[k];WARN.length=0;MST.textContent='';SAVING=false;RANGEBACK=false;PROBING=false;LSV.clear();DRAWN=0;NOTED=0;BLOB.fail=false;NEEDSAID='';DEMSAID=DEMSB='';lastShow=null;LAND.textContent='';SHOWN.length=0;PROBET=0;PROBE_MS=6e4;PROBEN=0;PROBE_MAX=5;PROBEW.clear();PROBEWHY='';REDRAWN=0;RTHROW=NTHROW=false;FERR='';ONL=true;delete globalThis.location};
 // One z0 tile (it meets every county's data box): the answer, or the error wiTile threw.
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
@@ -22841,6 +22897,25 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));PACKS.set('bD',pack('bD'));BLOB.fail=true;SAVING=true;MST.textContent='Downloading: 40%';await read();
   T('during a Save: the progress line stays, the menu still offers Update',MST.textContent==='Downloading: 40%'&&NEEDUP.has('025')&&DRAWN===1&&BADSAID.size===0);
   SAVING=false;MST.textContent='';await read('base');T('after the Save: the county’s next unreadable file says it',MST.textContent===BADLINE);
+  // OFF1d: both of the county's files were found unreadable during the Save (each logged and listed once): the next
+  // unreadable read after it still says it, once.
+  reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));PACKS.set('bD',pack('bD'));BLOB.fail=true;SAVING=true;MST.textContent='Downloading: 40%';await read();await read('base');
+  T('OFF1d during a Save, both files unreadable: the progress line stays',MST.textContent==='Downloading: 40%'&&OVF.has('oD')&&OVF.has('bD')&&BADSAID.size===0&&DRAWN===2);
+  SAVING=false;MST.textContent='';{const w=WARN.length;await read();T('OFF1d after the Save: the next unreadable read of a file already logged says it',MST.textContent===BADLINE&&WARN.length===w&&DRAWN===2);
+    await read();await read('base');T('OFF1d ... once per county',MST.textContent===BADLINE&&WARN.length===w&&DRAWN===2)}
+  // OFF1d: a county read that stalls (no failure; here an answer far slower than READ_MS): given up, marked failed, the
+  // open file dropped; once the connection answers, the next read reaches the file with a new header read.
+  reset();READ_MS=15;HOLD=150;d=await read();T('OFF1d stalled county read: given up after READ_MS, both counties marked failed, their open files dropped',!(d instanceof Error)&&!served(d)&&bad('025')&&bad('139')&&!REMOTE.has('oD')&&!REMOTE.has('oW'));
+  await sleep(400);HOLD=0;READ_MS=30e3;{const n=REQ.oD;d=await read();T('OFF1d after a stall: the next read reaches the file again and is marked read',served(d)&&ok('025')&&ok('139')&&REQ.oD>=n+2)}
+  // A saved copy whose read stalls: the county's file over the connection answers (and the copy is reported like one that can't be read).
+  reset();LSV.set('wiMapSaved','["025"]');{const slow=new pmtiles.PMTiles(new pmtiles.FileSource({name:'oD',slice:(a,b)=>({arrayBuffer:async()=>{await sleep(500);return ARCH.slice(a,b).buffer}})}));PACKS.set('oD',slow);READ_MS=100;
+    d=await read();T('OFF1d stalled saved copy: the county’s file answers, the copy is listed not up to date and said',served(d)&&ok('025')&&REQ.oD>0&&OVF.has('oD')&&NEEDUP.has('025')&&MST.textContent===BADLINE&&PACKS.get('oD')!==slow)}
+  // A range fallback that stalls is given up too.
+  reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;READ_MS=15;HOLD=150;d=await read();T('OFF1d stalled range fallback: given up, the county marked failed',!(d instanceof Error)&&bad('025')&&!REMOTE.has('oD'));await sleep(400);HOLD=0;READ_MS=30e3;
+  // A saved base copy at a low zoom that stalls: the statewide file answers.
+  reset();MAN.low=LOW;{const slow=new pmtiles.PMTiles(new pmtiles.FileSource({name:'bD',slice:(a,b)=>({arrayBuffer:async()=>{await sleep(500);return ARCH.slice(a,b).buffer}})}));PACKS.set('bD',slow);READ_MS=100;
+    d=await read('base');T('OFF1d stalled saved base copy at a low zoom: the statewide file answers',served(d)&&REQ.lowB>0&&PACKS.get('bD')!==slow&&WARN.some(x=>x.endsWith(': TimeoutError')))}
+  reset();
   // The line joins the parts other writers keep: after start()'s not-up-to-date line both stay in front of a Topo message,
   // and a Topo fallback note that is the status still leaves when Topo loads again (its DEMSAID / DEMSB follow the text).
   reset();LSV.set('wiMapSaved','["025"]');PACKS.set('oD',pack('oD'));BLOB.fail=true;NEEDSAID='OLD.';MST.textContent='Hi. OLD.';await read();
