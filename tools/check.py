@@ -5364,9 +5364,11 @@ const ST=ownLabels([fpt('073000000002',3,cx+.005),fpt('073000000008',13,cx+.007)
 t('OL1b: the wider strip first ('+ST.map(f=>f.properties.k)+')',ST.map(f=>f.properties.t).join('|')==='BO|B…'&&ST.map(f=>f.properties.k).join()==='1,11');
 // OL2: cells from z16 are LBLC16 (24 x 12 px, diagonal under LBLFIT16), so two lots with room never share one: points
 // 4 px apart still do (one label), points 38 px apart (2e-4 degrees at z17) both show; below z16 the 48 x 20 px cell.
+// DX16: a step east of cx (under 48 px at z17) that crosses a 24 px column line but no 48 px one.
+const DX16=[1,2,3,4,5,6,7,8,9].map(i=>i*4e-5).find(dx=>{const W=512*2**17,a=(cx+180)/360*W,b=(cx+dx+180)/360*W;return Math.floor(a/24)!==Math.floor(b/24)&&Math.floor(a/48)===Math.floor(b/48)})||0;
 t('OL2: small lots keep one label per 24 x 12 px cell from z16',n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-5)],17,CB).join()==='BO'
   &&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-4)],17,CB).join()==='BO,BRAVO'&&Math.hypot(...LBLC16)<LBLFIT16&&LBLC16.join()==='24,12'&&LBLC.join()==='48,20'
-  &&lblCell(cx,cy,16).join()!==lblCell(cx+2.5e-4,cy,16).join()&&lblCell(cx,cy,15.5).join()===lblCell(cx+2.5e-4,cy,15.5).join());
+  &&DX16>0&&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+DX16)],17,CB).join()==='BO,BRAVO');
 const PF=ownLabels([{properties:{c:'state',f:'053',d:9,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}},own('053000000011',100,-90.71,44.3)],nameOf,null,17,pubLabel).features;
 t('OL1b: a public floor point stays after owner labels ('+PF.map(f=>f.properties.k)+')',PF.map(f=>f.properties.r).join()==='0,1'&&PF[1].properties.k===10005);
 const BF=ownLabels([{properties:{p:'073000000008',d:20,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-6,cy+1e-6)],nameOf,CB,16,null).features;
@@ -5383,7 +5385,8 @@ t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000004',24,16),AA(
 // without b it can't show; below z16 the 64 px rule still holds for it.
 const fl=(b,z)=>n1([{properties:Object.assign({p:'073000000003',d:5},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,42.5]}}],z).join();
 t('OL1: a d = 5 floor point at 42.5 N is labelled at z17 (not at z16, not without b, not at z15)',fl(true,17)==='C…'&&fl(true,16)===''&&fl(false,17)===''&&fl(true,15)===''
-  &&lblRoom(5,42.5,17)<LBLFIT16&&n1([{properties:{p:'073000000008',d:5,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='BO');
+  &&lblRoom(5,42.5,17)<LBLFIT16&&n1([{properties:{p:'073000000008',d:5,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='BO'
+  &&n1([{properties:{p:'073000000008',d:26,b:1},geometry:{type:'Point',coordinates:[-89.93,44.86]}}],15).join()===''&&n1([own('073000000008',56,-89.93,44.86)],15).join()==='BO');
 t('OL1: room by latitude (same d, farther north = more px)',lblRoom(100,46.5,14)>lblRoom(100,43,14)&&Math.abs(lblRoom(100,0,0)*78271.517/2-100)<1e-9);
 // The roomiest point wins a map cell (not the lowest parcel ID); an owner still beats a roomier public pole in its cell.
 // A mixed file (old points without d next to new ones): a new point wins a shared cell, a lone old point keeps its
@@ -5426,11 +5429,12 @@ t('OL2: a lot wider than deep has its real room ('+[sh([],'073000000001'),sh([LO
   &&sh([LOT],'073000000010',17)==='MAMIE W/MCMAMMOTH/+1@12'&&sh([],'073000000010',17)==='MAMIE W/MCMAM…/+1@10'&&Math.abs(realEm('MCMAMMOTH')-7.188)<.01);
 // Fallbacks to the circle: no shape under the point; a lot cut by a tile edge (two pieces, each with a little buffer,
 // neither holds the box); a hole or a notch in the way; a shape over more than LBLSMAX grid cells (a farm: left out).
-// A MultiPolygon part works like a polygon; features without a usable ring are skipped, not thrown on.
+// An L-shaped neighbour whose bounding box (not its shape) holds the point is no room. A MultiPolygon part works like a polygon; features without a usable ring are skipped, not thrown on.
 const C115='ALPHA/FARMS@10.5',C135='ALPHA/FARMS@13.5';
 t('OL2: shape fallbacks ('+[sh([poly(ring(-19.5,5,-13,13)),poly(ring(-5,19.5,-13,13))],'073000000001'),sh([poly(ring(-19.5,19.5,-13,13),ring(8,10,-2,2))],'073000000001')]+')',
   sh([poly(ring(30,69,-13,13))],'073000000001')===C115&&sh([poly(ring(-19.5,5,-13,13)),poly(ring(-5,19.5,-13,13))],'073000000001')===C115
   &&sh([poly(ring(-19.5,19.5,-13,13),ring(8,10,-2,2))],'073000000001')===C115&&sh([poly(ring(-19.5,19.5,-13,13),ring(17,18,-2,2))],'073000000001')===C135
+  &&sh([poly([[PX-50/MX,PY-40/MY],[PX+50/MX,PY-40/MY],[PX+50/MX,PY+40/MY],[PX+45/MX,PY+40/MY],[PX+45/MX,PY-35/MY],[PX-50/MX,PY-35/MY],[PX-50/MX,PY-40/MY]])],'073000000001')===C115
   &&sh([poly(ring(-900,900,-900,900))],'073000000001')===C115&&lblShapes([poly(ring(-900,900,-900,900))],16.5)(PX,PY)===null
   &&sh([{geometry:{type:'MultiPolygon',coordinates:[[ring(100,120,0,9)],[ring(-19.5,19.5,-13,13)]]}}],'073000000001')===C135
   &&sh([null,{},{geometry:null},{geometry:{type:'Point',coordinates:[PX,PY]}},{geometry:{type:'Polygon',coordinates:[]}},{geometry:{type:'Polygon',coordinates:[[[PX,PY]]]}},LOT],'073000000001')===C135
@@ -5442,32 +5446,66 @@ t('OL2: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,
 // lot in 7 unnamed; made-up names). The labels ownLabels gives are placed like MapLibre does (in k order, a box of the
 // text's width by the font's own advances and 1.1 em lines, plus the layer's padding, dropped when it meets one already
 // placed; a = 1 may sit above or below). At every half step from z16: no label is lost to another, and every label's
-// box is inside its own lot. At z17 every named lot has its label. Before OL2 this view drew 11 of 41 at z16 (all 11
-// wider than their lot), 15 at z16.5 (15) and 26 at z17 (17).
+// box is inside its own lot. At z17 every named lot has its label. With the pre-OL2 rules (the first OL2 mutant
+// below) this view draws 14 of 32 labels at z16 (13 wider than their lot), 19 of 34 at z16.5 (12) and 30 of 41 at z17 (12).
 const SUBN=[['AVA ASH'],['BO OAK','JO OAK'],['CHARLOTTE M BIRCHWOOD'],['DELPHINE W WILLOWBROOKE','ED ELM'],['ED ELM'],['FITZGERALD J FIRMANN','NAN FIRMANN'],['GUS HAZEL'],
   ['MAMIE W MCMAMMOTH'],['IKE K KATSURA REV TRUST'],['JO JUNIPER','LEO JUNIPER']],SUB=[],SUBP=[],SUBF=[],SX=-89.63;
 [[39,26],[26,30],[50,45],[18,40]].forEach(([w,h],bi)=>{for(let row=0;row<2;row++)for(let i=0;i<6;i++){const n=SUB.length,p='073'+String(100000+n).padStart(9,'0'),
   x0=i*w,y0=bi*110+row*h,lot={p,x0,y0,w,h,x:SX+(x0+w/2)/MX,y:PY+(y0+h/2)/MY,named:n%7!==3};SUB.push(lot);
   SUBP.push({geometry:{type:'Polygon',coordinates:[[[SX+x0/MX,PY+y0/MY],[SX+(x0+w)/MX,PY+y0/MY],[SX+(x0+w)/MX,PY+(y0+h)/MY],[SX+x0/MX,PY+(y0+h)/MY],[SX+x0/MX,PY+y0/MY]]]}});
   if(lot.named){NAMES.get('073')[p]=SUBN[n%SUBN.length];SUBF.push({properties:{p,d:Math.round(Math.min(w,h)/2),b:1},geometry:{type:'Point',coordinates:[lot.x,lot.y]}})}}});
+// MapLibre's own line breaking (v5 determineLineBreaks: breaks after a space, &, ), +, - or /, a line break forced, the
+// lines evened out around text width / ceil(text width / text-max-width)), with the font's advances, in em: what the
+// map draws from a label's t and w, whoever chose them.
+const MLB=new Set([10,32,38,41,43,45,47]),mlAdv=c=>c==='\n'?0:REAL[c]+.03;
+function mlLines(t,maxW){t=String(t).toUpperCase();let tot=0;for(const c of t)tot+=mlAdv(c);const target=tot/Math.max(1,Math.ceil(tot/maxW));
+  const bad=(lw,pen,last)=>{const v=(lw-target)**2;return last?(lw<target?v/2:v*2):v+Math.abs(pen)*pen};
+  const ev=(i,x,pen,last,pb)=>{let best=null,bb=bad(x,pen,last);for(const q of pb){const v=bad(x-q.x,pen,last)+q.badness;if(v<=bb){best=q;bb=v}}return {index:i,x,prior:best,badness:bb}};
+  const pb=[];let x=0;for(let i=0;i<t.length;i++){x+=mlAdv(t[i]);if(i<t.length-1&&MLB.has(t.charCodeAt(i)))pb.push(ev(i+1,x,t[i]==='\n'?-10000:0,false,pb))}
+  const cuts=[];for(let l=ev(t.length,x,0,true,pb);l;l=l.prior)cuts.unshift(l.index);
+  const out=[];let a=0;for(const c of cuts){out.push(t.slice(a,c).replace(/\n/g,'').trim());a=c}return out}
+t('OL2: MapLibre adds no line break to a laid-out label',mlLines('FOXTROT ALPHA\nLONGNAME +2',LBLW16).join('/')==='FOXTROT ALPHA/LONGNAME +2'&&mlLines('IKE K KATSURA-OAK REV TRUST',LBLW16).length===1
+  &&mlLines('FOXTROT ALPHA LONGNAME +2',7).length===3&&mlLines('BO',7).join()==='BO');
 // World pixels at zoom z (Web Mercator, 512 px tiles), worked out here on its own.
 const wpx=(x,y,z)=>{const W=512*2**z,r=y*Math.PI/180;return [(x+180)/360*W,(.5-Math.log(Math.tan(Math.PI/4+r/2))/(2*Math.PI))*W]};
 const subRun=(z,noShape)=>{const fc=ownLabels(SUBF,nameOf,[SX-.01,PY-.01,SX+.01,PY+.01],z,null,noShape?null:lblShapes(SUBP,z)).features,placed=[];
-  let drawn=0,inside=0,cut=0;for(const f of fc){const q=f.properties,[x,y]=f.geometry.coordinates,lot=SUB.find(l=>Math.abs(l.x-x)<1e-5&&Math.abs(l.y-y)<1e-5),ls=q.t.split('\n'),
-      s=q.s,W=Math.max(...ls.map(realEm))*s,H=ls.length*1.1*s,[X,Y]=wpx(x,y,z),[lx0,ly1]=wpx(SX+lot.x0/MX,PY+lot.y0/MY,z),[lx1,ly0]=wpx(SX+(lot.x0+lot.w)/MX,PY+(lot.y0+lot.h)/MY,z);
+  let drawn=0,inside=0,cut=0,wide=0;for(const f of fc){const q=f.properties,[x,y]=f.geometry.coordinates,lot=SUB.find(l=>Math.abs(l.x-x)<1e-5&&Math.abs(l.y-y)<1e-5),ls=mlLines(q.t,q.w),
+      s=q.s!=null?q.s:lblPx(z,q.m*2**z>=LBLBIG),W=Math.max(...ls.map(realEm))*s,H=ls.length*1.1*s,[X,Y]=wpx(x,y,z),[lx0,ly1]=wpx(SX+lot.x0/MX,PY+lot.y0/MY,z),[lx1,ly0]=wpx(SX+(lot.x0+lot.w)/MX,PY+(lot.y0+lot.h)/MY,z);
     let ok=null;for(const o of q.a===1?[0,H/2,-H/2]:[0]){const b=[X-W/2-LBLPAD16,Y+o-H/2-LBLPAD16,X+W/2+LBLPAD16,Y+o+H/2+LBLPAD16];if(!placed.some(v=>b[0]<v[2]&&b[2]>v[0]&&b[1]<v[3]&&b[3]>v[1])){ok=b;break}}
-    if(!ok)continue;placed.push(ok);drawn++;if(q.t.includes('…'))cut++;
+    if(!ok)continue;placed.push(ok);drawn++;if(q.t.includes('…'))cut++;if(W>lx1-lx0)wide++;
     if(lot&&ok[0]>=lx0&&ok[2]<=lx1&&ok[1]>=ly0&&ok[3]<=ly1)inside++}
-  return {n:fc.length,drawn,inside,cut}};
+  return {n:fc.length,drawn,inside,cut,wide}};
 const SR=[16,16.5,17].map(z=>subRun(z)),SNAMED=SUB.filter(l=>l.named).length;
-t('OL2: subdivision, no label lost to a neighbour and none across a line ('+SNAMED+' named; z16 / 16.5 / 17: '+SR.map(v=>v.n+' labels, '+v.drawn+' drawn, '+v.inside+' inside, '+v.cut+' cut').join('; ')+')',
-  SNAMED===41&&SR.every(v=>v.drawn===v.n&&v.inside===v.n)&&SR[2].n===SNAMED&&SR[0].n>=1&&SR[0].n<=SR[1].n&&SR[1].n<SR[2].n&&SR[0].cut===0&&SR[1].cut===0&&SR[2].cut<SNAMED/2);
+t('OL2: subdivision, no label lost to a neighbour and none across a line ('+SNAMED+' named; z16 / 16.5 / 17: '+SR.map(v=>v.n+' labels, '+v.drawn+' drawn, '+v.wide+' wider than the lot, '+v.inside+' inside, '+v.cut+' cut').join('; ')+')',
+  SNAMED===41&&SR.every(v=>v.drawn===v.n&&v.inside===v.n&&v.wide===0)&&SR[2].n===SNAMED&&SR[0].n>=1&&SR[0].n<=SR[1].n&&SR[1].n<SR[2].n&&SR[0].cut===0&&SR[1].cut===0&&SR[2].cut<SNAMED/2);
 const SC=[16,16.5,17].map(z=>subRun(z,true));
 t('OL2: subdivision without the shapes (circle room only): the same promises, fewer or smaller labels ('+SC.map(v=>v.n+'/'+v.cut)+')',
   SC.every(v=>v.drawn===v.n&&v.inside===v.n)&&SC[2].n===SNAMED&&SC[1].n<=SR[1].n&&SC[2].cut>=SR[2].cut);
 console.log(JSON.stringify(r));""")
     _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
     check("'text-max-width':['coalesce',['get','w'],7]" in _ol, "map page: own-label wraps at each label's w (OL1b)")
+    # OL2: the style side of the fit. The padding from z16 is the LBLPAD16 the layout leaves free on each side, the
+    # letter spacing and line height are the ones the layout counts, the size reads a label's own s, and LBLTOP (the
+    # one zoom a cut label is drawn at) is the map's maxZoom.
+    _c2 = {k: re.search(r"\b%s=(\d+(?:\.\d+)?|\.\d+)(?=[,;])" % k, mp_src) for k in ("LBLPAD16", "LBLLH", "LBLLS", "LBLTOP", "LBLSMIN", "LBLW16")}
+    check(all(_c2.values()) and "'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16]" in _ol
+          and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _ol and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _ol
+          and "'text-transform':'uppercase'" in _ol and "'text-size':lblSize()" in _ol and "'text-allow-overlap':false" in _ol
+          and float(_c2["LBLLS"].group(1)) == .03 and float(_c2["LBLLH"].group(1)) == 1.1 and float(_c2["LBLSMIN"].group(1)) == 10
+          and "['case',['has','s'],['get','s'],['>=',['get','m'],LBLBIG/2**z],b,a]" in mp_src,
+          "map page: own-label's padding from z16, letter spacing, line height and per-label size are the ones lblLay lays out with (OL2)")
+    _mz2 = re.findall(r"\bmaxZoom:(\d+(?:\.\d+)?)(?=[,}\s])", mp_src)
+    check(all(_c2.values()) and len(_mz2) == 1 and float(_c2["LBLTOP"].group(1)) == float(_mz2[0]),
+          "map page: LBLTOP (the zoom a label that doesn't fit is drawn cut) is the map's maxZoom (OL2, MB-L1)")
+    # LBLADV is noto-medium's own advances (3 decimals), for every capital, digit and the marks a label can carry.
+    _advm = re.search(r"const LBLADV=\{(.*?)\};", mp_src, re.S)
+    _advp = {}
+    for _m in re.finditer(r"""(?:'(.)'|"(.)"|([A-Za-z0-9])):(\d*\.\d+)""", _advm.group(1) if _advm else ""):
+        _advp[_m.group(1) or _m.group(2) or _m.group(3)] = float(_m.group(4))
+    _need = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 &+.,-'/\u2026")
+    _advbad = sorted(c for c in _need | set(_advp) if c not in _advp or c not in _REAL or abs(_advp[c] - _REAL[c]) > .0006)
+    check(len(_advp) == len(_need) and not _advbad,
+          f"map page: LBLADV equals the vendored noto-medium glyph advances for capitals, digits and label marks (OL2): {len(_advp)} entries, off: {len(_advbad)}")
     check("'symbol-sort-key':['get','k']" in _ol and "k:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899))" in mp_src
           and "'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]" in _ol,
           "map page: own-label places by the sort key k = r * 10000 + 9999 - min(d, 9899) (owner names before public labels, "
@@ -5475,15 +5513,25 @@ console.log(JSON.stringify(r));""")
     _flt = "if(q.g!=null&&!(q.g>=lblGrid(z)))continue;"
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
     _fit = "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"
-    _txw = "if(d>=0&&z!=null&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"
+    _txw = "else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"
+    _l16 = "let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?shp(x,y):null),fl&&z>=LBLTOP);if(!L)continue;L.R=R}"
+    _rmy = "const lblRoomy=(R,poly)=>{const A=R-2*LBLPAD16;return (W,H)=>(W<=A&&H<=A)||!!(poly&&poly(W+2*LBLPAD16,H+2*LBLPAD16))};"
+    _lem = "w+=(Object.hasOwn(LBLADV,c)?LBLADV[c]:LBLEM)+LBLLS;"
+    _lst = "if(F(l.mx*s,l.ls.length*LBLLH*s))return lblOut(l.ls,s);if(s<=LBLSMIN)break}}"
+    _lsh = "for(const t of T===S?[T]:[T,S]){const C=lblLays(t);"
+    _lct = "return last?lblCut(S,F):null}"
+    _lcl = "C=z>=16?LBLC16:LBLC,"
+    _lbx = "return hit.some(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d))))"
+    _lsm = "if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;"
+    _lin = "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];"
     _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
-    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp);continue}"
+    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}"
     _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
-    _anc = "a:u*u/4>=lblW(t,s,w)**2/4+h*h?1:0"
-    _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp})"
+    _anc = "a:u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
+    _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})"
     _kf = "k:r*1e4+(f?LBLMIN-1-d:"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww)),
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5497,21 +5545,39 @@ console.log(JSON.stringify(r));""")
                        # first; labels never / always free to move.
                        (_js5.replace(_lfz, "const lblFit=z=>z>=16?LBLFIT16:LBLFIT;"), False),
                        (_js5.replace(_txw, ""), False),
-                       (_js5.replace(_txw, "if(d>=0&&z>=16&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>7;"), False),
                        (_js5.replace(_lww, "const lblW=(t,s,w=7)=>Math.min(t.length*LBLEM,w)*s;"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>Math.round(Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3))*10)/10;"), False),
-                       (_js5.replace(_txw, "if(d>=0&&z!=null&&!fl){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
-                       (_js5.replace(_txw, "if(d>=0&&z!=null&&!(fl&&d<LBLMIN)){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
+                       # OL2 mutants: the pre-OL2 rules back (from z16 the old text test with its two floor-point
+                       # exemptions, no layout: oversize labels, the owner's bug); every layout "fits"; no room left for
+                       # the padding; the rounding half metre not taken off; the average width for every letter; no
+                       # size step; no short text; no cut label at the top zoom; a cut label for a point that is not
+                       # a floor point; a cut label below the top zoom; the 48 x 20 px cell from z16; the shape test
+                       # by its bounding box only (a hole or notch ignored); a farm-size shape kept; a shape that only
+                       # has the point in its bounding box.
+                       (_js5.replace(_l16 + "\n    " + _txw, "let L=null;if(d>=0&&z!=null&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
+                       (_js5.replace(_rmy, "const lblRoomy=(R,poly)=>(W,H)=>true;"), False),
+                       (_js5.replace(_rmy, "const lblRoomy=(R,poly)=>{const A=R;return (W,H)=>(W<=A&&H<=A)||!!(poly&&poly(W,H))};"), False),
+                       (_js5.replace(_l16, _l16.replace("lblRoom(Math.max(0,d-.5),y,z)", "lblRoom(d,y,z)")), False),
+                       (_js5.replace(_lem, "w+=LBLEM+LBLLS;"), False),
+                       (_js5.replace(_lst, _lst.replace("if(s<=LBLSMIN)break", "break")), False),
+                       (_js5.replace(_lsh, "for(const t of [T]){const C=lblLays(t);"), False),
+                       (_js5.replace(_lct, "return null}"), False),
+                       (_js5.replace(_l16, _l16.replace("fl&&z>=LBLTOP", "z>=LBLTOP")), False),
+                       (_js5.replace(_l16, _l16.replace("fl&&z>=LBLTOP", "fl")), False),
+                       (_js5.replace(_lcl, "C=LBLC,"), False),
+                       (_js5.replace(_lbx, "return hit.some(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d)"), False),
+                       (_js5.replace(_lsm, ""), False),
+                       (_js5.replace(_lin, "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d):[];"), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
-                       (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c){add(n,x,y,r,d,fp);continue}"), False),
-                       (_js5.replace(_win, "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d,fp})"), False),
+                       (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp,L);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
+                       (_js5.replace(_win, "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d,fp,L})"), False),
                        (_js5.replace(_kf, "k:r*1e4+(f?d:"), False),
                        (_js5.replace(_anc, "a:0"), False),
                        (_js5.replace(_anc, "a:1"), False),
-                       (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d})"), False))):
+                       (_js5.replace(_win, "if(!o||p<o.p)win.set(k,{p,n,x,y,r,d,L})"), False))):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
             f.write_text(_js, encoding="utf-8")
