@@ -5,7 +5,7 @@ description: Land green Engineering PRs on main for WI Shooting Hours (rebase, w
 
 # Merger
 
-One Engineering agent lands PRs one at a time. Nobody else merges. The GitHub merge button and `gh pr merge` aren't used: main must carry a rebuilt `dist/`, which PRs never contain.
+PRs land one at a time, by the Engineering agent the chief gave the turn to (a PR's author, or one agent for a batch). Nobody else merges. The GitHub merge button and `gh pr merge` aren't used: main must carry a rebuilt `dist/`, which PRs never contain.
 
 ## Before you start
 - Your brief lists the PRs in order. `gh pr view <n> --json title,body,headRefName,mergeable,statusCheckRollup` for each.
@@ -14,20 +14,8 @@ One Engineering agent lands PRs one at a time. Nobody else merges. The GitHub me
 - Work in a clean checkout of main: `git status --short` must be empty apart from `.claude/` and `store/` noise. Never in another agent's worktree.
 - **Local main must equal origin/main**: `git fetch origin && git log --oneline origin/main..main` must print nothing. If it lists commits (the chief's agent/skill edits), stop and ask the chief to push them first. A rebase onto local main carries them into your push unreviewed (PR #52 picked up four chief commits this way, Dec 4).
 
-## Review gate (the chief runs it, before dispatching the merger)
-The merger is a subagent and can't start other agents, so the chief runs the `pr-review-toolkit` agents as soon as a PR is opened (pr-check takes ~9 min; the reviews run alongside it), in the background and in parallel (Agent tool, `subagent_type` below). Brief each one: "Review PR #<n> only: `gh pr diff <n>` against main, files via `gh pr view <n> --json files`. Guidelines: CLAUDE.md and `.claude/company-rules.md`. Report only: don't edit files, commit, push, or comment on GitHub (public repo)." Don't use the `review-pr` command for this: it reviews the local working tree, not a PR. Never run `code-simplifier` here (it edits code).
-
-| Agent | When | Blocks the merge |
-|---|---|---|
-| `pr-review-toolkit:code-reviewer` | every PR | any issue at confidence 80 or more |
-| `pr-review-toolkit:silent-failure-hunter` | every PR | CRITICAL or HIGH, unless the fallback is a documented design (CLAUDE.md / `docs/map-data.md`: the map never blocks the hours deploy, `restore()`, names withheld fail-closed, `configure-aws-credentials` `continue-on-error`). Then note it and move on. |
-| `pr-review-toolkit:pr-test-analyzer` | `tools/check.py` changes, or the PR touches `tools/map_data.py`, `tools/mapdata_s3.py`, `tools/site_deploy.py` or names/removals code | a gap rated 8 or more on owner names, removals, shooting times or deploy safety; others become a card |
-| `pr-review-toolkit:comment-analyzer` | `CLAUDE.md`, a `docs/*.md` file or a skill/agent file changes | never; a wrong CLAUDE.md or docs sentence becomes a card for the same branch |
-| `pr-review-toolkit:type-design-analyzer` | new or changed Swift types in `app/widget/` (`HuntAttributes`, `ContentState`, `WidgetModel`) | never; becomes a card |
-
-The verdict goes into the merger brief, one line per PR, naming the head it reviewed: `#<n> <head sha7> review: clear` or `#<n> <head sha7> review: blocked (<agent>: <file:line>, <one line>)`. Give a verdict only for a PR whose body has the branch agent's `Self-review:` line (`engineering.md`); without it, send the PR back for the self-review first (PR 156 landed 5 minutes after it opened, before its self-review had reported). The merger lands a PR only when `gh pr view <n> --json headRefOid` still starts with that sha and its pr-check is green; a newer head (fixes pushed after the review) needs a fresh verdict. A blocked PR goes back to its branch agent with every finding of that round in one brief (the blocking ones, plus the MEDIUMs you want folded), and is reviewed again after the fix.
-
-Re-reviews (round 2 on) cover the delta: brief each agent "Review only `git diff <reviewed sha>..<new head>` of PR #<n> and the code those lines call". From round 2, a finding blocks only when it is CRITICAL or HIGH in the delta, or touches owner names, removals, shooting times or deploy safety at any level. Every other finding goes on one follow-up card for the same card id (as SV2, PL4l, LY4c did), and the PR lands. Dec 7: LY4b went 4 rounds, NS1c 5 and IOS-CP1 3, mostly on MEDIUMs in code that the previous round's fix had just added.
+## Review gate
+The verdict comes from the `review-gate` skill: one `reviewer` run per PR on its finished head, started by the chief while pr-check runs. Your brief carries it, one line per PR: `#<n> <head sha7> review: clear` or `... review: blocked (...)`. Land a PR only when `gh pr view <n> --json headRefOid` still starts with that sha and its pr-check is green; a newer head needs a fresh verdict.
 
 ## Per PR (wi_hunting_hours)
 1. Rebase on a temp branch cut from the reviewed head, each command as its own call:

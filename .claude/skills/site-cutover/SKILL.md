@@ -37,7 +37,7 @@ QA, on `https://<DistributionDomain>/` (now `dlg8edefzrpf7.cloudfront.net`): the
 2. The owner replaces the apex A ×4 with ANAME → `<DistributionDomain>` and points www at it. Write down the save time.
 3. Within 15 min: `dns-change` §4 checks. `curl -sI https://wishootinghours.com/` shows CloudFront. assetlinks returns 200 `application/json`. Then the Digital Asset Links API (read-only): `https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://wishootinghours.com&relation=delegate_permission/common.handle_all_urls`.
 4. Merger lands the held PR (#24). Watch `site.yml`. Then QA: the TWA opens with no browser bar, the iOS land map loads, the service worker moves to the new `CACHE`, and GoatCounter counts.
-5. site-ops adds "Pages removal: <date + 7 days>" to `store/company/ops/calendar.md`.
+5. the chief adds "Pages removal: <date + 7 days>" to `store/company/ops/calendar.md`.
 
 ## 4. Rollback (any time in the 7 days)
 - Trigger: the site, assetlinks or the map is broken on the new host and the fix isn't a quick push.
