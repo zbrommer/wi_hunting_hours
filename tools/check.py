@@ -18559,7 +18559,7 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
     _clk = re.search(r"\$\('save'\)\.addEventListener\('click',.*?\}\}\);\n", mp_src, re.S)
     save_js = ("let SVD=new Set(['053']),FC=null,SAVE_STALL=60,SAVING=false;const EVS=[],countEv=p=>{EVS.push(p)};EL.save.addEventListener=(k,f)=>{EL.save._click=f};\n"
                + (_clk.group(0) if _clk else "") + "\n"
-               + "const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{},filesOf=()=>[],NEEDUP=new Set(),withNeed=t=>t;\n"
+               + "const savedSet=()=>new Set(SVD),setSaved=x=>{SVD=new Set(x)},sizeOf=()=>100,namesOf=()=>'',openPacks=async()=>{},filesOf=()=>[],NEEDUP=new Set(),BADSAID=new Set(),withNeed=t=>t;\n"
                "const focusCounty=()=>FC,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],SECN=4,tileXY=()=>[0,0],countyAt=()=>'',secHas=()=>false,secKm=()=>1;\n"
                "map.getCenter=()=>({lat:44.3,lng:-90.8});\n" + _save.group(0) + "\n" + _ds.group(0) + "\n")
     # off: turned off earlier (wiStylesOff kept, no query); off0: ?styles=0 now (an old flag user's wiStyles too); on: the
@@ -18744,16 +18744,16 @@ RDATA=async()=>undefined;const e0=await demFetch({url:'wi://dem/6/16/23?g=0'}).c
   // LY7n: an answer from the kept tiles isn't the attempt's proof that Topo can be read. A new attempt (as a pick starts
   // it) with every read failing: the kept view draws, no fallback, no note; the first tile that needs a read falls back
   // to Map with the note in the status line.
-  RDATA=good;await demFetch(U(64,1));AGOOD=ABAD=APEND=0;AK='';ONS.movestart();RDATA=fail;MSTAT.textContent='';{const g=DEMGEN,s0=SETS,b=await demFetch(U(64,1)).catch(e=>e);
+  RDATA=good;await demFetch(U(64,1));demNote('');AGOOD=ABAD=APEND=0;AK='';ONS.movestart();RDATA=fail;MSTAT.textContent='';{const g=DEMGEN,s0=SETS,b=await demFetch(U(64,1)).catch(e=>e);
     t('LY7n: a new attempt, a kept tile: drawn, counted for the view, no fallback, not the attempt’s read',!!b.data&&topoOn()&&AGOOD===0&&ABAD===0&&VGOOD===1&&!DEMNOTE&&SETS===s0);
     const c=await demFetch(U(64,2)).catch(e=>e);
     t('LY7n: then a tile that needs a read and fails: back to Map, said in the status line too',c instanceof Error&&TOPO==='map'&&SETS===s0+1&&DEMGEN===g+1&&MSTAT.textContent==='Topo couldn’t load: the Topo files couldn’t be read right now; try again later. Showing Map.'&&EL.stylenote.textContent===MSTAT.textContent);
-    TOPO='topo';DEMGEN=g;demNote('');MSTAT.textContent='';drawStyles()}
+    TOPO='topo';DEMGEN=g;SETS=s0;demNote('');MSTAT.textContent='';drawStyles()}
   // LY7n: Remove of the last pack Topo could draw from (no range reads): the kept tiles go and the map goes back to Map.
   {const D0=DEMP,s0=SETS;DEMP=new Map([['999',{pm:null,file:'x',size:1}],['998',{pm:null,file:'y',size:1}]]);RANGE=false;demKeep('k',Promise.resolve(new ArrayBuffer(1)));demKeep('n',Promise.resolve(new ArrayBuffer(1)),DEMN,DEMN_N);
     await demDrop('998');t('LY7n: Remove forgets the kept tiles; another pack is left: Topo stays',DEMC.size===0&&DEMN.size===0&&topoOn()&&SETS===s0);
     await demDrop('999');t('LY7n: Remove of the last pack with no range reads: the map goes back to Map, the choice stays Topo',!topoOn()&&TOPO==='topo'&&SETS===s0+1&&EL.stylepick.hidden);
-    DEMP=new Map([['999',{pm:null,file:'x',size:1}]]);RANGE=true;drawStyles();const s1=SETS;await demDrop('999');t('LY7n: Remove with range reads: Topo stays',topoOn()&&SETS===s1);DEMP=D0;drawStyles()}
+    DEMP=new Map([['999',{pm:null,file:'x',size:1}]]);RANGE=true;drawStyles();const s1=SETS;await demDrop('999');t('LY7n: Remove with range reads: Topo stays',topoOn()&&SETS===s1);DEMP=D0;SETS=s0;demNote('');drawStyles()}
   demForget();[AGOOD,ABAD,APEND,AK]=S;RDATA=R0;PACK=P0}
 // Partial: after Topo has loaded, a view with failures says so (by cause); a clean view clears it; a whole view failing
 // later is a note, not a fallback.
@@ -18785,7 +18785,8 @@ await demFetch({url:'wi://dem/6/16/30?g=1'}).catch(e=>e);t('a late failure of th
 t('AN-topo: the fallback to Map counts nothing',EVS.length===E1);
 // Pending: a failure while another read is out doesn't fall back; a success ends it for good. Aborted reads don't count.
 RANGE=true;pickS('topo');t('picked again: note gone, from #mstat too (QA: "Showing Map" stayed)',topoOn()&&!DEMNOTE&&MSTAT.textContent===''&&DEMGEN===3);
-RDATA=(z,x,y)=>y===1?new Promise(f=>{rel=f}):Promise.reject(new Error('500'));
+// (demForget: tile 6/16/1 was read above, and a kept tile would be answered at once and not count as this attempt's read, LY7n.)
+demForget();RDATA=(z,x,y)=>y===1?new Promise(f=>{rel=f}):Promise.reject(new Error('500'));
 const pa=demFetch({url:'wi://dem/6/16/1?g=3'}),pb=demFetch({url:'wi://dem/6/16/2?g=3'}).catch(e=>e),pc=demFetch({url:'wi://dem/6/16/3?g=3'}).catch(e=>e);
 await pb;await pc;await tick();t('one read pending: no fallback yet',topoOn()&&SETS===5);
 rel({data:new Uint8Array([1]).buffer});await pa;t('one good tile: no fallback',topoOn()&&SETS===5);
@@ -19175,7 +19176,7 @@ def check_sv1():
         tx_ = re.search(r"const tx=\(db,mode,fn,st='files'\)=>new Promise\(.*?\}\);", src, re.S).group(0).replace("const tx=", "const rtx=", 1)
         swp = re.search(r"  if\(DB\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", src)
         rfr = re.search(r"  for\(const c of have\)if\(sv\.has\(c\.fips\)\)\{const kp=\{stale:true\};[^\n]*\n[^\n]*\n[^\n]*\n", src)
-        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*"))
+        pick = "\n".join(re.search(p, src).group(0) for p in (r"const hex=[^\n]*", r"const MB=[^\n]*", r"const apiOn=[^\n]*", r"const needMsg=[^\n]*\n[^\n]*", r"const withNeed=[^\n]*", r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"function reopen\(f,pm,e\)[^\n]*"))
         return (pick + "\n" + tx_ + "\n" + src[a:b] + "\n" + src[c:d] + "\n" + src[e:f] + "\n" + src[g:h] + "\n"
                 + src[i:j].replace("function drawSave(){", "function drawSaveReal(){", 1) + "\n"
                 + "async function sweep(have,sv){const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays,c.own,c.names])),nm=new Set();\n"
@@ -19210,7 +19211,7 @@ globalThis.fetch=async(u,o)=>{FETCH.push(u);if(OFFLINE)throw new TypeError('Fail
   const go=(async()=>{if(FILES[u])return FILES[u]();throw new TypeError('net')})();
   return sg?Promise.race([go,new Promise((_,no)=>sg.addEventListener('abort',()=>no(sg.reason)))]):go};
 const pmtiles={PMTiles:class{constructor(s){this.s=s}},FileSource:class{constructor(f){this.name=f.name;this.f=f}}};
-const PACKS=new Map(),NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set(),SAY=[],WARN=[];let NEEDSAID='';
+const PACKS=new Map(),REMOTE=new Map(),NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set(),SAY=[],WARN=[];let NEEDSAID='';
 const lowOf=()=>null,remote=()=>null,mergeMVT=a=>a[0],demFetch=async()=>({}),LOWBAD=0,PZ=12;const say=x=>SAY.push(x),last=()=>SAY[SAY.length-1];console.warn=(...a)=>WARN.push(a.map(String).join(' '));
 let RT=0,DS=0,RTFAIL=false;const retile=()=>{RT++;if(RTFAIL)throw new Error('rt')},drawSave=()=>{DS++};
 let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d');return true},ctrSaid=ok=>ok?'':' (contour script not cached)';
