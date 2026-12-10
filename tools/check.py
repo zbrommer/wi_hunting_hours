@@ -754,9 +754,31 @@ faq = ld.get("FAQPage", {}).get("mainEntity", [])
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
-    check(f"<h3>{q['name']}</h3><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
+    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
 about = re.search(r'<section class="about".*?</section>', html, re.S)
 check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
+
+
+def faq9_problems(section, want):
+    """Card FAQ9, on the built page's about section and the FAQ as [(question, answer)]: "Questions" holds one closed
+    <details class="q"> row per entry, in order, with the question in the row's summary and the answer under it; nothing
+    of the FAQ sits outside the rows; the summary says "Questions (N)". Returns the problems (the mutants run it too)."""
+    bad = []
+    row_re = r'<details class="q"><summary><h3>(.*?)</h3></summary><p>(.*?)</p></details>'
+    rows = [(htmllib.unescape(a), htmllib.unescape(b)) for a, b in re.findall(row_re, section, re.S)]
+    if rows != want:
+        bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
+    rest = re.sub(row_re + r"\n?", "", section, flags=re.S)
+    blocks = re.findall(r"<details>(.*?)</details>", rest, re.S)
+    if len(blocks) != 2 or "<details" in "".join(blocks) or re.search(r"<details[^>]*\bopen", section):
+        bad.append(f"outside the FAQ rows the section is two closed <details> blocks (found {len(blocks)}, or an open / unmatched one)")
+    elif blocks[1].strip() != f'<summary><h2 id="faqh">Questions ({len(want)})</h2></summary>':
+        bad.append(f"the second block's label is 'Questions ({len(want)})' and it holds only FAQ rows")
+    else:
+        m = re.search(r'<summary><h2 id="faqh">.*', section, re.S)
+        if len(re.findall(row_re, m.group(0).split("</details>\n</section>")[0], re.S)) != len(rows) or "<h3>" in rest.split('id="faqh"')[1]:
+            bad.append("a FAQ row or question sits outside the 'Questions' block")
+    return bad
 
 
 def check_hp1_short_bottom():
@@ -781,15 +803,30 @@ def check_hp1_short_bottom():
         check(blocks[0].startswith('<summary><h2 id="abouth">How Wisconsin shooting hours work</h2></summary>\n')
               and all(c in blocks[0] for c in NORTH) and "Town search uses ZIP-code town centers, so it's approximate" in blocks[0],
               "HP1: the first block is the rules text, summary 'How Wisconsin shooting hours work', with every Northern county and the ZIP-center caveat")
-        check(blocks[1] == '<summary><h2 id="faqh">Questions</h2></summary>\n__SEO_FAQ__\n',
-              "HP1: the second block is the FAQ (__SEO_FAQ__) under the summary 'Questions'")
+        check(blocks[1] == '<summary><h2 id="faqh">Questions (__SEO_FAQ_N__)</h2></summary>\n__SEO_FAQ__\n',
+              "HP1: the second block is the FAQ (__SEO_FAQ__) under the summary 'Questions (__SEO_FAQ_N__)'")
     check(".about summary{min-height:44px;" in tp and ".about summary::-webkit-details-marker{display:none}" in tp,
           "HP1: the rules / FAQ summaries are 44 px tap targets with one marker (the CSS chevron)")
-    # Built page: both blocks closed there too, and every FAQ entry inside the second one.
+    # Built page: both blocks closed there too, and every FAQ entry is a closed row inside the second one (FAQ9).
     sec_d = re.search(r'<section class="about".*?</section>', html, re.S)
-    d_blocks = re.findall(r"<details>(.*?)</details>", sec_d.group(0) if sec_d else "", re.S)
-    check(len(d_blocks) == 2 and all(f"<h3>{q['name']}</h3>" in htmllib.unescape(d_blocks[1]) for q in faq),
-          "HP1: the built page shows every FAQ question inside the closed 'Questions' block")
+    seo_n = len(json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))["faq"])
+    want = [(q["name"], q["acceptedAnswer"]["text"]) for q in faq]
+    check(len(want) == seo_n, f"FAQ9: the FAQPage JSON-LD has {len(want)} questions, src/seo.json has {seo_n}")
+    built = sec_d.group(0) if sec_d else ""
+    for b in faq9_problems(built, want):
+        check(False, f"HP1/FAQ9: {b}")
+    if sec_d and want and not faq9_problems(built, want):
+        row0 = re.search(r'<details class="q">.*?</details>', built, re.S).group(0)
+        ans = re.findall(r'</summary><p>(.*?)</p></details>', built, re.S)[:2]   # the first two answers as built
+        for name, mutant, word in (
+                ("a row starts open", built.replace('<details class="q">', '<details class="q" open>', 1), "rows"),
+                ("a row is dropped", built.replace(row0, "", 1), "rows"),
+                ("a row sits outside 'Questions'", built.replace(row0, "", 1).replace("<details><summary><h2 id=\"faqh\"", row0 + "<details><summary><h2 id=\"faqh\"", 1), "outside"),
+                ("the old open list", re.sub(r'<details class="q"><summary>(.*?)</summary>(.*?)</details>', r"\1\2", built, flags=re.S), "rows"),
+                ("the label count is stale", built.replace(f"Questions ({len(want)})", f"Questions ({len(want) - 1})", 1), "label"),
+                ("two rows swap answers", built.replace(ans[0], "\0", 1).replace(ans[1], ans[0], 1).replace("\0", ans[1], 1), "rows")):
+            got = faq9_problems(mutant, want)
+            check(mutant != built and any(word in g for g in got), f"FAQ9: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
     fines = re.findall(r'<p class="fine">(.*?)</p>', tp, re.S)
     check(len(fines) == 1, f"HP1: one fine-print paragraph on the home page, found {len(fines)}")
     fine = fines[0] if fines else ""
@@ -808,6 +845,38 @@ def check_hp1_short_bottom():
 
 
 timed(check_hp1_short_bottom)
+
+
+def check_home_wave():
+    """Cards HB1, LOC1, F1 and FAQ9's CSS, read from src/template.html (sizes on a phone are QA's to measure):
+    HB1: the install banner's close button is 44 px wide and under 360 px the banner drops its icon and sub-line;
+    LOC1: a denied location points the iOS app (NATIVE) to Settings > WI Hours > Location and the website to the
+    browser's settings, in both the Here note and the panel line; F1: the land map row's sub-line names topo."""
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    css = tp.split("</style>", 1)[0]
+    check(".promo .x{min-width:44px;min-height:44px;" in css and not re.search(r"\.promo \.x\{[^}]*min-(?:width|height):(?:[0-3]?\d|4[0-3])px", css),
+          "HB1: the install banner's close button is at least 44 x 44 px")
+    narrow = re.findall(r"@media\(max-width:359px\)\{((?:[^{}]*\{[^{}]*\})*)\}", css)
+    check(len(narrow) == 1 and ".promo img,.promo-t small{display:none}" in narrow[0] and ".promo-t{flex:1;min-width:0}" in css
+          and not re.search(r"\.promo-t b[^{]*\{[^}]*display:none|\.promo \.(?:go|x)[^{]*\{[^}]*display:none", css),
+          "HB1: under 360 px the install banner hides only its icon and sub-line (title, button and close stay)")
+    loc = re.search(r"\nfunction locate\(src\)\{.*?\n\}\n", tp, re.S)
+    body = loc.group(0) if loc else ""
+    check("\nconst LOCSET=NATIVE?'Settings → WI Hours → Location':'your browser’s settings';\n" in tp
+          and "Location is blocked for this ${NATIVE?'app':'site'}, so your hours still show <b>${was()}</b>. Allow location in ${LOCSET}, or type a town.`" in body
+          and "`Location permission was denied. Allow it in ${LOCSET}, or type a town instead.`" in body,
+          "LOC1: both location-denied lines name LOCSET (the app: Settings > WI Hours > Location; the website: the browser's settings)")
+    check(bool(body) and not re.search(r"browser(?:’s)? settings", body) and len(re.findall(r"browser(?:’s)? settings", tp)) == 1,
+          "LOC1: 'browser settings' appears only in LOCSET's website branch (the app has no browser settings)")
+    check(tp.count("<small>Public land, property lines, topo</small>") == 1
+          and re.search(r'<a class="land" id="landrow" href="map/">.*?<small>Public land, property lines, topo</small></span>', tp),
+          "F1: the land map row's sub-line reads 'Public land, property lines, topo'")
+    check(".about .q{border-bottom:0;border-top:1px solid var(--line)}.about .q summary h3{margin:0;color:var(--ink)}" in css
+          and ".about summary{min-height:44px;" in css and ".about details[open]>summary::after{" in css,
+          "FAQ9: the question rows use the 44 px summary and chevron of the two blocks, with the question in ink")
+
+
+timed(check_home_wave)
 robots = (ROOT / "dist" / "robots.txt").read_text(encoding="utf-8")
 check("Allow: /" in robots and "Sitemap: https://wishootinghours.com/sitemap.xml" in robots, "robots.txt must allow all and point to the sitemap")
 import xml.etree.ElementTree as ET  # noqa: E402

@@ -34,7 +34,10 @@ def fill_seo(t: str, year: int) -> str:
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
     t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(faq))
-    return t.replace("__SEO_FAQ__", "\n".join(f"<h3>{esc(f['q'])}</h3><p>{esc(f['a'])}</p>" for f in s["faq"]))
+    # FAQ9: one closed <details> row per question (the text stays in the HTML for search and the FAQPage JSON-LD).
+    t = t.replace("__SEO_FAQ_N__", str(len(s["faq"])))
+    return t.replace("__SEO_FAQ__", "\n".join(
+        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{esc(f['a'])}</p></details>" for f in s["faq"]))
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
 
 # Chart kinds: key in the page data -> PDF file name part. Both use the same zones/offsets.
