@@ -1,0 +1,111 @@
+{
+  "about": "Names lookup contract v1, label points (card S126A). FAKE DATA ONLY: no real owner names or parcels. Additive to names-contract-v1.json, which stays byte-identical (its sha256 pin is unchanged): a label answer and a section answer also carry 'pt', one [pid, lon, lat, r, b] row for every label row whose pid is a key of the same answer's 'n' / 'names' (least data: lon and lat rounded to 6 decimals and r to whole metres, halves away from zero, whatever the shard holds; b 1 for a floor point, else 0; order by the numbers as sent: r descending, then pid, lon, lat; always an array, [] when there is no row; rows are picked by the shard's own numbers, so a sent point can lie up to 0.0000005 degrees outside the tile or section asked for and a client's box test allows 0.000001 degrees of slack). A shard's keys are exactly 'l', 't' and optionally 'b' (case-exact, each once). 'b' lists the indexes into 'l' of its floor points (integers, 0 <= i < len(l), strictly ascending); a shard without 'b' has no floor point; a shard in 'bad_shards' is refused whole (the lookup answers 429 unavailable, never a partial answer). Taps, every refusal and error (400, 410, 413, 429) and the off answer are as in v1 and never carry 'pt'. A v1 client reads 'n' / 'names' and ignores 'pt'. This file is self-contained (its own objects and cases). Its sha256 is pinned in wi-hours-removals (PointsContractSHA256 in internal/names/points_test.go) and in wi_hunting_hours (NAMES_POINTS_CONTRACT_SHA256 in tools/check.py): change both together.",
+  "v": 1,
+  "extends": "names-contract-v1.json",
+  "now": "2026-12-03T18:00:00Z",
+  "viewer": "192.0.2.10:443",
+  "token_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "prefix": "/api/names/v1/",
+  "objects": {
+    "control.json": {"live": true, "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "counties": ["053", "081"]},
+    "names/9000000001-1/sections.json": {
+      "v": 1,
+      "run": "9000000001-1",
+      "tiles": {
+        "2028-2968": ["053"],
+        "2029-2968": ["053", "081"],
+        "2028-2969": ["053", "125"],
+        "2029-2969": ["081"]
+      },
+      "sec": {
+        "2": {"2028-2968": 7},
+        "4": {"2028-2968": 7}
+      }
+    },
+    "names/9000000001-1/053/2028-2968.json": {
+      "l": [
+        ["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"],
+        ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"],
+        ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO", "TEST SECOND OWNER"],
+        ["05399990000008", -90.8725004, 44.3360006, 3.5, "TEST OWNER EIGHT"]
+      ],
+      "t": {
+        "05399990000001": ["TEST OWNER ONE"],
+        "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"],
+        "05399990000003": ["TEST OWNER THREE"],
+        "05399990000008": ["TEST OWNER EIGHT"]
+      },
+      "b": [1, 2, 3]
+    },
+    "names/9000000001-1/053/2029-2968.json": {
+      "l": [["05399990000004", -90.80, 44.32, 22.0, "TEST OWNER FOUR"]],
+      "t": {
+        "05399990000001": ["TEST OWNER ONE"],
+        "05399990000004": ["TEST OWNER FOUR"]
+      },
+      "b": [0]
+    },
+    "names/9000000001-1/081/2029-2968.json": {
+      "l": [["08199990000005", -90.81, 44.33, 30.0, "TEST OWNER FIVE"]],
+      "t": {"08199990000005": ["TEST OWNER FIVE"]}
+    },
+    "names/9000000001-1/053/2028-2969.json": {
+      "l": [],
+      "t": {"05399990000006": ["TEST OWNER SIX"]},
+      "b": []
+    },
+    "names/9000000001-1/125/2028-2969.json": {
+      "l": [["12599990000007", -90.86, 44.30, 50.0, "TEST COUNTY NOT LIVE"]],
+      "t": {"12599990000007": ["TEST COUNTY NOT LIVE"]},
+      "b": [0]
+    },
+    "names/9000000001-1/081/2029-2969.json": {"l": [], "t": {}}
+  },
+  "cases": [
+    {"why": "labels, z14 tile: two points of one parcel, both returned; b from the shard's floor list", "get": "l/14/4056/5936", "status": 200, "body": {"n": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000008": ["TEST OWNER EIGHT"]}, "pt": [["05399990000001", -90.87, 44.335, 41, 0], ["05399990000001", -90.868, 44.3345, 18, 1], ["05399990000002", -90.865, 44.33, 12, 1], ["05399990000008", -90.8725, 44.336001, 4, 1]]}},
+    {"why": "labels, z16 tile holding both points of one parcel", "get": "l/16/16225/23745", "status": 200, "body": {"n": {"05399990000001": ["TEST OWNER ONE"]}, "pt": [["05399990000001", -90.87, 44.335, 41, 0], ["05399990000001", -90.868, 44.3345, 18, 1]]}},
+    {"why": "labels, z15 tile with one floor point", "get": "l/15/8113/11873", "status": 200, "body": {"n": {"05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"]}, "pt": [["05399990000002", -90.865, 44.33, 12, 1]]}},
+    {"why": "labels, z16 tile: lon and lat sent at 6 decimals, r in whole metres", "get": "l/16/16225/23744", "status": 200, "body": {"n": {"05399990000008": ["TEST OWNER EIGHT"]}, "pt": [["05399990000008", -90.8725, 44.336001, 4, 1]]}},
+    {"why": "labels above z16", "get": "l/17/32450/47489", "status": 400, "body": {"err": "bad-request"}},
+    {"why": "labels, shard without b (staged before the writer knew b): every b is 0", "get": "l/14/4059/5936", "status": 200, "body": {"n": {"08199990000005": ["TEST OWNER FIVE"]}, "pt": [["08199990000005", -90.81, 44.33, 30, 0]]}},
+    {"why": "labels, z15 tile, shard with b", "get": "l/15/8119/11874", "status": 200, "body": {"n": {"05399990000004": ["TEST OWNER FOUR"]}, "pt": [["05399990000004", -90.8, 44.32, 22, 1]]}},
+    {"why": "labels, county not live: no name and no point", "get": "l/14/4056/5938", "status": 200, "body": {"n": {}, "pt": []}},
+    {"why": "labels, empty tile", "get": "l/14/4056/5937", "status": 200, "body": {"n": {}, "pt": []}},
+    {"why": "new section 2x2: pt holds the label rows of its shards whose pid is in names", "get": "s/2028/2968/2", "status": 200, "body": {"v": 1, "sec": "s/2028/2968/2", "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "names": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000003": ["TEST OWNER THREE"], "05399990000008": ["TEST OWNER EIGHT"], "05399990000006": ["TEST OWNER SIX"], "05399990000004": ["TEST OWNER FOUR"], "08199990000005": ["TEST OWNER FIVE"]}, "pt": [["05399990000001", -90.87, 44.335, 41, 0], ["08199990000005", -90.81, 44.33, 30, 0], ["05399990000004", -90.8, 44.32, 22, 1], ["05399990000001", -90.868, 44.3345, 18, 1], ["05399990000002", -90.865, 44.33, 12, 1], ["05399990000008", -90.8725, 44.336001, 4, 1]], "tok": "1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ"}},
+    {"why": "refresh with last run's token: same bundle, pt included", "get": "s/2028/2968/2?tok=1.9000000000-1.1795521600.SslQwbpiTWBEq4Rkl8QIHg", "status": 200, "body": {"v": 1, "sec": "s/2028/2968/2", "run": "9000000001-1", "built": "2026-12-01T12:00:00Z", "names": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO", "TEST SECOND OWNER"], "05399990000003": ["TEST OWNER THREE"], "05399990000008": ["TEST OWNER EIGHT"], "05399990000006": ["TEST OWNER SIX"], "05399990000004": ["TEST OWNER FOUR"], "08199990000005": ["TEST OWNER FIVE"]}, "pt": [["05399990000001", -90.87, 44.335, 41, 0], ["08199990000005", -90.81, 44.33, 30, 0], ["05399990000004", -90.8, 44.32, 22, 1], ["05399990000001", -90.868, 44.3345, 18, 1], ["05399990000002", -90.865, 44.33, 12, 1], ["05399990000008", -90.8725, 44.336001, 4, 1]], "tok": "1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ"}},
+    {"why": "tap, one name: no pt", "get": "p/2028/2968/05399990000001", "status": 200, "body": {"n": ["TEST OWNER ONE"]}},
+    {"why": "tap, parcel with a label point but asked by tap: no pt", "get": "p/2028/2968/05399990000008", "status": 200, "body": {"n": ["TEST OWNER EIGHT"]}},
+    {"why": "tap, no name / redacted / removed: the uniform null, no pt", "get": "p/2028/2968/05399990000099", "status": 200, "body": {"n": null}},
+    {"why": "token of another section: no pt", "get": "s/2028/2968/4?tok=1.9000000001-1.1796126400.V3JJtQ1i9lltkyFLUKr-dQ", "status": 410, "body": {"err": "token"}},
+    {"why": "labels below z14", "get": "l/13/2028/2968", "status": 400, "body": {"err": "bad-request"}}
+  ],
+  "good_shards": [
+    {"why": "b absent", "floors": [], "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}}},
+    {"why": "b empty", "floors": [], "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": []}},
+    {"why": "b lists some rows", "floors": [1, 3], "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1, 3]}},
+    {"why": "b lists every row", "floors": [0, 1, 2, 3], "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [0, 1, 2, 3]}}
+  ],
+  "bad_shards": [
+    {"why": "b: a fraction", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1.5]}},
+    {"why": "b: a negative index", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [-1]}},
+    {"why": "b: an index past the end of l", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [4]}},
+    {"why": "b: descending", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [2, 1]}},
+    {"why": "b: a repeated index", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1, 1]}},
+    {"why": "b: a string index", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": ["1"]}},
+    {"why": "b: an integer written with a decimal point", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1.0]}},
+    {"why": "b: an integer written with an exponent", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1e0]}},
+    {"why": "b: a boolean", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [true]}},
+    {"why": "b: a nested array", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [[1]]}},
+    {"why": "b: null", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": null}},
+    {"why": "b: a number, not an array", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": 1}},
+    {"why": "b: an object", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": {}}},
+    {"why": "b: a string", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": "1"}},
+    {"why": "b: ascending but the last index is len(l)", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1, 2, 3, 4]}},
+    {"why": "b: repeated last index", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [0, 1, 2, 3, 3]}},
+    {"why": "an unknown key beside l, t, b", "shard": {"l": [["05399990000001", -90.87, 44.335, 40.5, "TEST OWNER ONE"], ["05399990000001", -90.868, 44.3345, 18.0, "TEST OWNER ONE"], ["05399990000002", -90.865, 44.33, 12.25, "TEST OWNER TWO"], ["05399990000008", -90.8725, 44.336, 3.5, "TEST OWNER EIGHT"]], "t": {"05399990000001": ["TEST OWNER ONE"], "05399990000002": ["TEST OWNER TWO"], "05399990000008": ["TEST OWNER EIGHT"]}, "b": [1, 2, 3], "c": []}}
+  ],
+  "off_controls": [
+    {"why": "names off", "control": {"live": false, "run": "9000000002-1", "built": "2026-12-03T17:00:00Z", "counties": []}}
+  ],
+  "off_body": {"n": null, "off": true}
+}
