@@ -1518,18 +1518,19 @@ function lblLay(n,z,big,F,last){const s0=lblPx(z,big),T=lblText(n),S=n.length>1?
 // The own shapes (fs: the own layer's polygon features, lon / lat) as a room test by point: (x, y) -> null (no shape
 // there) or (W, H) -> a box of W x H px at zoom z centred on the point lies inside one shape (no edge of it meets the
 // box). Shapes are kept in world pixels at z in a LBLSG px grid; a shape over more than LBLSMAX cells (a farm, a
-// forest) is left out: the circle's room is plenty there. A lot cut by a tile edge is two features, each with the
+// forest) is left out: the circle's room is plenty there; so is a shape wholly outside box ([w, s, e, n], the label
+// build's view + margin). A lot cut by a tile edge is two features, each with the
 // tile's buffer; a box that fits neither falls back to the circle. Shapes only: no name or ID is read here.
 const LBLSG=128,LBLSMAX=64;
 const lblSeg=(x1,y1,x2,y2,a,b,c,d)=>{if((x1<a&&x2<a)||(x1>c&&x2>c)||(y1<b&&y2<b)||(y1>d&&y2>d))return false;let t0=0,t1=1;const dx=x2-x1,dy=y2-y1;
   for(const [p,q] of [[-dx,x1-a],[dx,c-x1],[-dy,y1-b],[dy,d-y1]]){if(p===0){if(q<0)return false}else{const r=q/p;if(p<0){if(r>t1)return false;if(r>t0)t0=r}else{if(r<t0)return false;if(r<t1)t1=r}}}
   return true};
-function lblShapes(fs,z){const W=512*2**z,cells=new Map(),px=(x,y)=>{const sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
-    return [(x+180)/360*W,(.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W]};
+function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),px=(x,y)=>{const sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
+    return [(x+180)/360*W,(.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W]},B0=box&&px(box[0],box[3]),B1=box&&px(box[2],box[1]);
   for(const f of fs||[]){const g=f&&f.geometry,ps=!g?[]:g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
     for(const rings of ps){if(!Array.isArray(rings)||!Array.isArray(rings[0])||rings[0].length<4)continue;
       const P=rings.map(r=>r.map(c=>px(c[0],c[1])));let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;
-      for(const [X,Y] of P[0]){if(X<a)a=X;if(X>c)c=X;if(Y<b)b=Y;if(Y>d)d=Y}if(!Number.isFinite(a+b+c+d))continue;
+      for(const [X,Y] of P[0]){if(X<a)a=X;if(X>c)c=X;if(Y<b)b=Y;if(Y>d)d=Y}if(!Number.isFinite(a+b+c+d)||(box&&(c<B0[0]||a>B1[0]||d<B0[1]||b>B1[1])))continue;
       const i0=Math.floor(a/LBLSG),i1=Math.floor(c/LBLSG),j0=Math.floor(b/LBLSG),j1=Math.floor(d/LBLSG);if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;
       const o={P,a,b,c,d};for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){const k=i+'/'+j,v=cells.get(k);if(v)v.push(o);else cells.set(k,[o])}}}
   const inside=(P,X,Y)=>{let h=false;for(const r of P)for(let i=0,j=r.length-1;i<r.length;j=i++)if((r[i][1]>Y)!==(r[j][1]>Y)&&X<(r[j][0]-r[i][0])*(Y-r[i][1])/(r[j][1]-r[i][1])+r[i][0])h=!h;return h};
@@ -1601,6 +1602,10 @@ function tribalCard(n){return `<div class="lc stop"><p><b>${n?'Tribal land: '+es
 // Any other spot inside a reservation (not off-reservation trust land, whose outline is looser than a parcel): a note.
 // priv: true on a private parcel, 'exempt' on a tax-exempt one (TL2: church, school, town or tribal land).
 const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,[priv==='exempt'?"Tax-exempt land (a church, school, town or the tribe): get the owner's permission.":priv?"Private land: get the landowner's permission.":'',"Nearby tribal land needs the tribe's permission."]);
+// OL2: the own shapes for a label build from z16. A failure to read them leaves the circle's room (every label still
+// fits its lot; some show later or smaller) and warns with the error's type only, no name or ID.
+function lblShp(box,z){try{return lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),z,box)}
+  catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
@@ -1610,7 +1615,7 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
-    zh>=16?lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),zh):null)}
+    zh>=16?lblShp(box,zh):null)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
