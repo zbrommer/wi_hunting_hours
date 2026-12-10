@@ -848,33 +848,169 @@ def check_hp1_short_bottom():
 timed(check_hp1_short_bottom)
 
 
-def check_home_wave():
-    """Cards HB1, LOC1, F1 and FAQ9's CSS, read from src/template.html (sizes on a phone are QA's to measure):
-    HB1: the install banner's close button is 44 px wide and under 360 px the banner drops its icon and sub-line;
-    LOC1: a denied location points the iOS app (NATIVE) to Settings > Apps > WI Hours > Location and the website to the
-    browser's settings, in both the Here note and the panel line; F1: the land map row's sub-line names topo."""
-    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+HW_BANNER_MAX = "max-width:429.98px"   # HB1 / HW1: the install banner's compact layout applies under 430 px
+HW_SUB_MAX = "max-width:359.98px"      # F1 / HW1: the land map row's short sub-line applies under 360 px
+HW_HIDES = re.compile(r"display\s*:\s*none|visibility|opacity\s*:\s*0(?![.\d])|(?<![-\w])(?:max-)?(?:width|height)\s*:\s*0(?![.\d])|font-size\s*:\s*0(?![.\d])")
+
+
+def hw_css_rules(css):
+    """Every CSS rule as (media, selector, declarations); media is "" outside a plain @media(...) block."""
+    block = r"@media\(([^)]*)\)\{((?:[^{}]*\{[^{}]*\})*)\}"
+    rule = r"([^{}]+)\{([^{}]*)\}"
+    out = [("", sel.strip(), dec) for sel, dec in re.findall(rule, re.sub(block, "", css))]
+    for media, inner in re.findall(block, css):
+        out += [(media, sel.strip(), dec) for sel, dec in re.findall(rule, inner)]
+    return out
+
+
+def hw_css_problems(tp):
+    """HB1 and F1 (card HW1), read from the template's CSS and the land row's markup. Returns the problems; the mutants in
+    check_home_wave run it too. The banner (#promo) may hide exactly its icon and sub-line, only in the one compact block;
+    its title, button, close button and the banner itself are never hidden by any rule, and the close button has exactly
+    its 44 px base rule and the night colour."""
     css = tp.split("</style>", 1)[0]
-    check(".promo .x{min-width:44px;min-height:44px;" in css and not re.search(r"\.promo \.x\{[^}]*min-(?:width|height):(?:[0-3]?\d|4[0-3])px", css),
-          "HB1: the install banner's close button is at least 44 x 44 px")
-    narrow = re.findall(r"@media\(max-width:359\.98px\)\{((?:[^{}]*\{[^{}]*\})*)\}", css)
-    check(len(narrow) == 1 and ".promo img,.promo-t small{display:none}" in narrow[0] and ".promo-t{flex:1;min-width:0}" in css
-          and not re.search(r"\.promo-t b[^{]*\{[^}]*display:none|\.promo \.(?:go|x)[^{]*\{[^}]*display:none", css),
-          "HB1: under 360 px the install banner hides only its icon and sub-line (title, button and close stay)")
+    rules = hw_css_rules(css)
+    out = []
+    promo = [r for r in rules if "promo" in r[1]]
+    hides = [r for r in promo if HW_HIDES.search(r[2])]
+    if hides != [(HW_BANNER_MAX, ".promo img,.promo-t small", "display:none")]:
+        out.append("HB1 hide: the banner's rules hide exactly its icon and sub-line, once, in the compact block; found %d hiding rule(s): %s"
+                   % (len(hides), "; ".join("@%s %s" % (m or "base", sel) for m, sel, _ in hides)[:200]))
+    medias = sorted({r[0] for r in promo if r[0]})
+    if medias != [HW_BANNER_MAX]:
+        out.append("HB1 block: the banner has one width block, (%s); found %s" % (HW_BANNER_MAX, medias))
+    base = {sel: dec for m, sel, dec in rules if not m}
+    if not base.get(".promo-t small", "").startswith("display:block;"):
+        out.append("HB1 sub-line: the base rule .promo-t small starts with display:block")
+    if not base.get(".promo-t b", "").startswith("display:block;") or base.get(".promo-t") != "flex:1;min-width:0":
+        out.append("HB1 title: the base rules .promo-t{flex:1;min-width:0} and .promo-t b{display:block;...}")
+    close = sorted(r for r in promo if any("promo" in part and re.search(r"\.x\b|promox|button", part) for part in r[1].split(",")))
+    if close != sorted([("", ".promo .x", "min-width:44px;min-height:44px;border:0;background:none;color:#fff;opacity:.75;font-size:20px;cursor:pointer"),
+                        ("", ".night .promo .x", "color:var(--ink)")]):
+        out.append("HB1 close: the close button has exactly its 44 x 44 px base rule and the night colour; found %d rule(s)" % len(close))
+    sub = sorted(r for r in rules if re.search(r"\.(?:wide|nar)\b", r[1]))
+    if sub != sorted([("", ".spotacts .land small .nar", "display:none"),
+                      (HW_SUB_MAX, ".spotacts .land small .wide", "display:none"),
+                      (HW_SUB_MAX, ".spotacts .land small .nar", "display:inline")]):
+        out.append("F1 sub-line css: the short sub-line shows only under 360 px and the long one only from 360 px; found %d rule(s)" % len(sub))
+    if not base.get(".spotacts .land small", "").startswith("display:block;"):
+        out.append("F1 sub-line css: the base rule .spotacts .land small starts with display:block")
+    small = '<small><span class="wide">Public land, property lines, topo</span><span class="nar">Public land, lines, topo</span></small>'
+    if tp.count(small) != 1 or tp.count('class="wide"') != 1 or tp.count('class="nar"') != 1 \
+            or not re.search(r'<a class="land" id="landrow" href="map/">[^\n]*?' + re.escape(small) + "</span>", tp):
+        out.append("F1 sub-line text: the land map row reads 'Public land, property lines, topo' (under 360 px 'Public land, lines, topo')")
+    return out
+
+
+HW_LOC_LINE = ("const LOCAPP=NATIVE?'app':'browser',LOCSET=!NATIVE?'your browser’s settings':(CAP.getPlatform?CAP.getPlatform()==='ios':isIOS)?"
+               "'Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)':'your phone’s settings for this app';")
+HW_LOC_JS = r"""
+const W='<b>Wausau</b>',IOS='Settings → Apps → WI Hours → Location (before iOS 18: Settings → WI Hours)';
+const want=(code,thing,app,set)=>[
+  code===1?`Location is blocked for this ${thing}, so your hours still show ${W}. Allow location in ${set}, or type a town.`:`Couldn’t get a location fix (weak signal?). Your hours still show ${W}.`,
+  code===1?`Location permission was denied. Allow it in ${set}, or type a town instead.`:'Couldn’t get your location. Try again, or type a town instead.',
+  `Location isn’t available in this ${app}, so your hours still show ${W}.`,`Location isn’t available in this ${app}. Type a town instead.`];
+const r=[];
+for(const [name,NATIVE,plat,isIOS,thing,app,set] of [
+  ['website',false,null,false,'site','browser','your browser’s settings'],
+  ['website on an iPhone',false,null,true,'site','browser','your browser’s settings'],
+  ['iOS app',true,'ios',true,'app','app',IOS],
+  ['iOS app, iPad desktop UA',true,'ios',false,'app','app',IOS],
+  ['iOS app, no getPlatform',true,null,true,'app','app',IOS],
+  ['other app',true,'android',false,'app','app','your phone’s settings for this app'],
+  ['other app, no getPlatform',true,null,false,'app','app','your phone’s settings for this app']])
+  for(const code of [1,2,3]){
+    let got;try{got=run(NATIVE,NATIVE?(plat?{getPlatform:()=>plat}:{}):undefined,isIOS,code)}catch(e){got=['threw '+e]}
+    const w=want(code,thing,app,set),all=got.join(' ');
+    if(JSON.stringify(got)!==JSON.stringify(w))r.push(name+' code '+code+': wording');
+    if(NATIVE&&/browser|\bsite\b/i.test(all))r.push(name+' code '+code+': the app says browser or site');
+    if(!NATIVE&&/\bapp\b|Settings →|WI Hours|phone’s/.test(all))r.push(name+' code '+code+': the website gets app wording');
+    if(code!==1&&/settings/i.test(got.slice(0,2).join(' ')))r.push(name+' code '+code+': names settings without a denial');
+  }
+console.log(JSON.stringify(r));"""
+
+
+def hw_loc_problems(tp, node):
+    """LOC1 (card HW1): the LOCAPP / LOCSET line and locate()'s four location-failure texts, cut from the template and run in
+    Node as the website, the iOS app and another native shell, with error codes 1 (denied), 2 and 3. Returns the problems.
+    Without Node only the pins run."""
+    out = []
     loc = re.search(r"\nfunction locate\(src\)\{.*?\n\}\n", tp, re.S)
     body = loc.group(0) if loc else ""
-    check("\nconst LOCSET=NATIVE?'Settings → Apps → WI Hours → Location (older iPhones: Settings → WI Hours)':'your browser’s settings';\n" in tp
-          and "Location is blocked for this ${NATIVE?'app':'site'}, so your hours still show <b>${was()}</b>. Allow location in ${LOCSET}, or type a town.`" in body
-          and "`Location permission was denied. Allow it in ${LOCSET}, or type a town instead.`" in body,
-          "LOC1: both location-denied lines name LOCSET (the app: Settings > Apps > WI Hours > Location; the website: the browser's settings)")
-    check(bool(body) and not re.search(r"browser(?:’s)? settings", body) and len(re.findall(r"browser(?:’s)? settings", tp)) == 1,
-          "LOC1: 'browser settings' appears only in LOCSET's website branch (the app has no browser settings)")
-    check(tp.count("<small>Public land, property lines, topo</small>") == 1
-          and re.search(r'<a class="land" id="landrow" href="map/">.*?<small>Public land, property lines, topo</small></span>', tp),
-          "F1: the land map row's sub-line reads 'Public land, property lines, topo'")
-    check(".about .q{border-bottom:0;border-top:1px solid var(--line)}.about .q summary h3{margin:0;color:var(--ink)}" in css
+    if tp.count("\n" + HW_LOC_LINE + "\n") != 1:
+        out.append("LOC1 line: the LOCAPP / LOCSET line isn't the pinned one")
+    if re.search(r"browser(?:’s)? settings|this (?:browser|site)\b", body) or len(re.findall(r"browser(?:’s)? settings", tp)) != 1:
+        out.append("LOC1 browser: locate() names no browser or site itself (LOCAPP / LOCSET do), and 'browser settings' appears once")
+    here = re.search(r"if\(here\)fail\((err\.code===1\?`[^`]*`:\s*`[^`]*`),err\.code!==1\);", body)
+    panel = re.search(r"else f\.textContent=(err\.code===1\?`[^`]*`:\s*'[^']*');", body)
+    nogeo = re.search(r"if\(!navigator\.geolocation\)\{if\(here\)fail\((`[^`]*`)\);else f\.textContent=(`[^`]*`);return\}", body)
+    if not (here and panel and nogeo):
+        out.append("LOC1 texts: locate()'s denied (err.code===1) and no-geolocation texts weren't found")
+        return out
+    if node:
+        js = ("const run=(NATIVE,CAP,isIOS,code)=>{const was=()=>'Wausau',err={code};\n%s\nreturn [%s,%s,%s,%s]};"
+              % (HW_LOC_LINE, here.group(1), panel.group(1), nogeo.group(1), nogeo.group(2))) + HW_LOC_JS
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "hw1.js"
+            f.write_text(js, encoding="utf-8")
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8")
+        try:
+            out += ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[:300]]
+        except ValueError:
+            out.append("LOC1 run: unreadable Node output: " + rr.stdout.strip()[:200])
+    return out
+
+
+def check_home_wave():
+    """Cards HB1, LOC1, F1 and FAQ9's CSS, with HW1's follow-ups, read from src/template.html (sizes on a phone are QA's
+    to measure). HB1: hw_css_problems (the install banner under 430 px drops only its icon and sub-line; 44 px close button);
+    F1: the land map row's sub-line names topo and is shorter under 360 px; LOC1: hw_loc_problems (run in Node: a denied
+    location points the iOS app to Settings > Apps > WI Hours > Location, another native shell to the phone's settings and
+    the website to the browser's settings, and the app never says "browser" or "site"). Each has mutants."""
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    css = tp.split("</style>", 1)[0]
+    node = shutil.which("node")
+    got = hw_css_problems(tp)
+    check(not got, f"HB1 / F1: {len(got)} problem(s): {'; '.join(got)[:500]}")
+    got = hw_loc_problems(tp, node)
+    check(not got, f"LOC1: {len(got)} problem(s): {'; '.join(got)[:500]}")
+    blk = "@media(%s){" % HW_BANNER_MAX
+    for name, old, new, word in (
+            ("title hidden when narrow", blk, blk + ".promo-t b{display:none}", "HB1 hide"),
+            ("button hidden when narrow", blk, blk + ".promo .go{display:none}", "HB1 hide"),
+            ("whole banner hidden when narrow", blk, blk + ".promo{display:none}", "HB1 hide"),
+            ("banner hidden by id", blk, blk + "#promo{visibility:hidden}", "HB1 hide"),
+            ("close button hidden when narrow", blk, blk + ".promo .x{display:none}", "HB1 hide"),
+            ("close button shrunk by another rule", blk, blk + ".promo .x{min-width:30px}", "HB1 close"),
+            ("close button shrunk through button", ".promo-t{flex:1;min-width:0}", ".promo-t{flex:1;min-width:0}.promo button{max-width:30px}", "HB1 close"),
+            ("close button base rule under 44 px", ".promo .x{min-width:44px;", ".promo .x{min-width:40px;", "HB1 close"),
+            ("sub-line not a block", ".promo-t small{display:block;", ".promo-t small{", "HB1 sub-line"),
+            ("a second banner width block", blk, "@media(max-width:500px){.promo .go{padding:0}}" + blk, "HB1 block"),
+            ("the old 360 px banner block", blk, "@media(max-width:359.98px){", "HB1 hide"),
+            ("short sub-line at every width", ".spotacts .land small .nar{display:none}", "", "F1 sub-line css"),
+            ("both sub-lines hidden when narrow", ".spotacts .land small .nar{display:inline}", "", "F1 sub-line css"),
+            ("the long sub-line only", '<span class="nar">Public land, lines, topo</span>', "", "F1 sub-line text")):
+        mut = tp.replace(old, new, 1)
+        got = hw_css_problems(mut)
+        check(mut != tp and any(g.startswith(word) for g in got), f"HB1 / F1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
+    for name, old, new, word in (
+            ("the old 'older iPhones' wording", "(before iOS 18: Settings", "(older iPhones: Settings", "LOC1 line"),
+            ("the app told 'this browser'", "Location isn’t available in this ${LOCAPP}. Type", "Location isn’t available in this browser. Type", "LOC1 browser"),
+            ("denied text on the wrong error code", "if(here)fail(err.code===1?", "if(here)fail(err.code===2?", "LOC1 texts"),
+            ("panel denied text on every error", "else f.textContent=err.code===1?", "else f.textContent=err.code!==9?", "LOC1 texts"),
+            ("'site' said in the app", "${NATIVE?'app':'site'}", "site", "LOC1 run"),
+            ("panel line without LOCSET", "Allow it in ${LOCSET}, or", "Allow it in Settings, or", "LOC1 run"),
+            ("no-geolocation line with NATIVE flipped", "in this ${LOCAPP}, so", "in this ${NATIVE?'browser':'app'}, so", "LOC1 run")):
+        if word == "LOC1 run" and not node:
+            continue
+        mut = tp.replace(old, new, 1)
+        got = hw_loc_problems(mut, node)
+        check(mut != tp and any(g.startswith(word) for g in got), f"LOC1: the mutant '{name}' wasn't reported ({word!r}), got {got[:2]}")
+    check(tp.count("(older iPhones") == 0 and tp.count("(before iOS 18: ") == 2,
+          "HW1: the Settings paths for older phones read '(before iOS 18: ...)' (location and notification help), never 'older iPhones'")
+    check(".about .q{border-bottom:0;border-top:1px solid var(--line)}.about .q summary h3{margin:0;color:var(--ink)}.about .q p{margin:0 0 12px}" in css
           and ".about summary{min-height:44px;" in css and ".about details[open]>summary::after{" in css,
-          "FAQ9: the question rows use the 44 px summary and chevron of the two blocks, with the question in ink")
+          "FAQ9: the question rows use the 44 px summary and chevron of the two blocks, with the question in ink and 12 px under each answer")
 
 
 timed(check_home_wave)
