@@ -1615,9 +1615,9 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 // - the top zoom's last resort (lblCut) is one line: the key word cut to as many letters as fit, never under LBLCUT (3)
 //   and an ellipsis, level or turned; when even that doesn't fit, those LBLCUT letters and the ellipsis are drawn anyway
 //   (MB-L1: every named owner is labelled once, but where two of them collide on lots under about 9 m at 20-60
-//   degrees), turned when the lot's longest edge runs within about 40 degrees of
-//   upright, placed after every label that fits, and can reach a few px over the lot (4 to 8 px on 7-8 m lots in the harness; its box with the padding is about
-//   38 x 15 px, 16 x 6 m at the top zoom).
+//   degrees), turned when the lot's longest edge runs within about 40 degrees of upright, placed after every label
+//   that fits (round 4: public land's too), and can reach a few px over the lot (4 to 8 px on 7-8 m lots in the
+//   harness; its box with the padding is about 38 x 15 px, 16 x 6 m at the top zoom).
 const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 // Round 3 (QA on live, Dec 11: of 212 key-word labels in 7 counties about 9 % were a given name, 15 of those 19 from a
 // trust named after a person; 5 % a generic word: WEST, EAST, IN, BIG, CO, FIRST, BANK; 3 % two letters: HW, LE):
@@ -1633,15 +1633,30 @@ const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 //   two-word name ending in a word that can also be a surname (LBLWEAK: CHURCH, NATION, BANK ...) may be a person:
 //   it votes like one and has no key word (it waits whole: neither a bare JOHN nor a bare BANK);
 // - a key word of two letters or fewer is drawn only as a person's surname by position.
+// Round 4 (QA on live, Dec 11, main 9131dad: two trusts written "... RV TRUST" / "... LV TRUST" showed RV and LV):
+// - trust type codes are trust words (RV, LV, LT, RT, RLT, JRT, IRRV, REVOC ...); any other word of two letters or
+//   fewer right before a trust word is a code or a short surname, so it is shown with the word before it (OAKLEAF QX,
+//   BO NG), alone only when it is the person's only word (NG TRUST);
+// - BROS, BROTHERS, SONS, SISTERS and DAUGHTERS (LBLKIN) in a name with no organisation word: the people are the
+//   words before the first of them (OAKLEAF BROS, JOHN OAKLEAF & SONS: OAKLEAF); when one of those words is generic
+//   (WEST BEND BROS) they are shown together or, one word, not at all. The kin word itself is never a key word, and
+//   such a name doesn't vote. With an organisation word (LITTLE SISTERS OF THE ..., ... BROS LLC): the leading words;
+// - the owner's name ends at C/O, DBA, D/B/A, AKA, FKA, NKA, ATTN or % (LBLSTOP; a name that starts with one starts
+//   after it): what follows is a care-of address or another name, so no key word, comma or vote comes from it. The
+//   label's whole text is unchanged.
+// - a last resort that doesn't fit (lblCut's x) is placed after every label that fits, public land's too (k from
+//   30100: the roomier of two last resorts first), and in a map cell it loses to any label that fits.
 const LBLSUF=/^(?:JR|SR|II|III|IV|ETAL|ETUX|ETVIR|HW|H&W|H\/W|JT|JTWROS|JTS|TTEE|TTEES|TRUSTEES?|DTD|DATED|UTD|UAD|UTA|U\/A|U\/D\/T|U\/T\/A|UNDER|AS|NO|AKA|FKA|NKA|DBA|AND)$/,LBLTAIL=/^(?:EST|INT|LIV|TR|SURV|ETC)$/,LBLSOFT=/^(?:LE|IN)$/;
-const LBLTRUST=/^(?:TRUST|TR|TRST|ESTATE|EST|LIVING|LIV|REVOCABLE|REV|IRREVOCABLE|IRREV|IRR|FAMILY|FAM|JOINT|MARITAL|SURVIVORS?|SURVIVORSHIP|LIFE|TESTAMENTARY|DECLARATION|AGREEMENT|HEIRS|DECEASED|DECD)$/;
+const LBLTRUST=/^(?:TRUST|TR|TRST|ESTATE|EST|LIVING|LIV|REVOCABLE|REV|IRREVOCABLE|IRREV|IRR|FAMILY|FAM|JOINT|MARITAL|SURVIVORS?|SURVIVORSHIP|LIFE|TESTAMENTARY|DECLARATION|AGREEMENT|HEIRS|DECEASED|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC)$/,LBLKIN=/^(?:BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;
 const LBLWEAKW='BANK|CHURCH|PARISH|CLUB|LODGE|LEGION|FARM|HOMES|UNION|FUND|GROUP|CREDIT|SOCIETY|NATION|COMMUNITY|TRIBE|CITY|VILLAGE|TOWN|COUNTY|STATE|SCHOOL|DISTRICT|COLLEGE|AMERICA|AMERICAN|NATIONAL|UNITED|DAIRY|RANCH|ACRES';
 const LBLORGW='LLC|LLP|LLLP|LP|INC|CORP|CORPORATION|CO|COMPANY|LTD|DIOCESE|CONGREGATION|MINISTRIES|LUTHERAN|CATHOLIC|METHODIST|BAPTIST|CEMETERY|ASSN|ASSOC|ASSOCIATION|ASSOCIATES|FARMS|ORCHARDS|PROPERTIES|HOLDINGS|INVESTMENTS|PARTNERS|PARTNERSHIP|ENTERPRISES|VENTURES|REALTY|RENTALS|APARTMENTS|CONDOMINIUMS?|DEVELOPMENT|MANAGEMENT|CONSTRUCTION|BUILDERS|SERVICES|INDUSTRIES|MUTUAL|INSURANCE|INS|SAVINGS|FOUNDATION|COOP|COOPERATIVE|UTILITIES|ELECTRIC|RAILROAD|RAILWAY|DIST|UNIVERSITY|HOSPITAL|AUTHORITY|COMMISSION|CONSERVANCY|DEPARTMENT|DEPT|WISCONSIN|USA|OF|THE|'+LBLWEAKW;
 const LBLORGX=new RegExp('^(?:'+LBLORGW+')$'),LBLWEAK=new RegExp('^(?:'+LBLWEAKW+')$');
 const LBLGEN=/^(?:WEST|EAST|NORTH|SOUTH|NORTHERN|SOUTHERN|EASTERN|WESTERN|NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|CENTRAL|MIDWEST|UPPER|LOWER|BIG|LITTLE|GREAT|NEW|OLD|FIRST|SECOND|THIRD|ONE|TWO|ALL|HILL|HILLS|LAKE|LAKES|RIVER|VALLEY|RIDGE|ESTATE|ESTATES|MC|MAC|ST|SAINT|MT|MOUNT|FORT|PORT|LAND|LANDS|FOR|AT|ON|BY|TO|IN|AN|MY|OUR)$/;
 // A name's words for the key word: upper case, punctuation dropped, without initials, "&", "ET AL" / "ET UX" / "ET VIR"
 // and LBLSUF words; then without its LBLTAIL end.
-const lblNameWords=v=>{const w=String(v).toUpperCase().replace(/[.,;]/g,' ').replace(/(?:^| )ET +(?:AL|UX|VIR)(?= |$)/g,' ').split(/\s+/).filter(w=>w.length>1&&!LBLSUF.test(w)&&/[A-Z]/.test(w));
+const LBLSTOPW='(?:(?:^|\\s)(?:C\\/O|D\\/B\\/A|DBA|A\\/K\\/A|AKA|F\\/K\\/A|FKA|N\\/K\\/A|NKA|ATTN)(?=[\\s:.]|$)|%)',LBLSTOP=new RegExp(LBLSTOPW+'.*$'),LBLSTOP0=new RegExp('^'+LBLSTOPW+'[:.]?\\s*');
+const lblHead=v=>String(v).toUpperCase().replace(LBLSTOP0,'').replace(LBLSTOP,'').replace(/[\s,;]+$/,'');
+const lblNameWords=v=>{const w=lblHead(v).replace(/[.,;]/g,' ').replace(/(?:^| )ET +(?:AL|UX|VIR)(?= |$)/g,' ').split(/\s+/).filter(w=>w.length>1&&!LBLSUF.test(w)&&/[A-Z]/.test(w));
   while(w.length>2&&LBLTAIL.test(w[w.length-1]))w.pop();return w};
 // Name words w are an organisation's (not a person's, not a trust on a person): an organisation word, but for a two-word
 // name that only ends in one that is also a surname (JOHN CHURCH), and but for OF / THE next to a trust word.
@@ -1650,8 +1665,8 @@ const lblOrgish=w=>{const t=w.some(x=>LBLTRUST.test(x)),o=w.filter(x=>LBLORGX.te
 // A two-word name that ends in such a word (JOHN CHURCH or MAPLE BANK: a surname or not) has no key word: it waits whole.
 const lblWeak2=w=>w.length===2&&LBLWEAK.test(w[1])&&!LBLORGX.test(w[0])&&!LBLTRUST.test(w[0]);
 // One vote on a county's word order from two owners of one parcel: 'l' surname last, 'f' surname first, '' none.
-function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
-  if(a.length<2||b.length<2||[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x))))return '';const f=a[0]===b[0],l=a[a.length-1]===b[b.length-1];return f===l?'':l?'l':'f'}
+function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(lblHead(v))))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
+  if(a.length<2||b.length<2||[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)||LBLKIN.test(x))))return '';const f=a[0]===b[0],l=a[a.length-1]===b[b.length-1];return f===l?'':l?'l':'f'}
 // The key forms of owner names n, longest first (last: the county's people are written surname last): one word or a
 // surname with its particle for a person, a comma name and a trust named after a person; the leading words for any
 // other organisation; none for a name of initials or an organisation whose first words say nothing alone.
@@ -1659,15 +1674,16 @@ function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)))return '';const 
 // WISCONSIN waits); a surname particle (LBLPART) keeps the word it belongs to (VAN DYKE, ST PAUL, MC DONALD; MC and
 // MAC only with two words after them, so "MAC, JOHN" is MAC).
 const LBLOF=/^(?:CITY|TOWN|VILLAGE|COUNTY|STATE|UNIVERSITY|DIOCESE|ARCHDIOCESE|BOARD|DEPARTMENT|DEPT)$/,LBLPART=/^(?:VAN|VON|DE|DEN|DER|DU|DI|DEL|LA|LE|ST|TEN|TER|MC|MAC)$/;
-const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);
-function lblKeys(n,last){const v=String(n[0]),comma=/,/.test(v);let w=lblNameWords(v);if(w[0]==='THE')w.shift();if(!w.length)return [];
+const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLKIN.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);
+function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);let w=lblNameWords(v);if(w[0]==='THE')w.shift();if(!w.length)return [];
   if(w[1]==='OF'&&LBLOF.test(w[0]))return w.length>3||(w.length===3&&!lblGeneric(w[2]))?[w.slice(2).join(' ')]:[];
   const first=()=>{let i=0;while(i<w.length-1&&LBLPART.test(w[i])&&!(/^MA?C$/.test(w[i])&&w.length-i<3))i++;return [w.slice(0,i+1).join(' ')]};
   if(lblOrgish(w)){const out=[];for(let k=Math.min(w.length-1,4);k>=1;k--){const e=w[k-1];if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||LBLPART.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}
   if(comma)return first();if(lblWeak2(w))return [];
-  const ti=w.findIndex(x=>LBLTRUST.test(x));if(ti>=0){const strip=a=>a.filter(x=>!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)),b=strip(w.slice(0,ti));w=b.length?b:strip(w.slice(ti));if(!w.length)return []}
+  const ki=w.findIndex(x=>LBLKIN.test(x));if(ki>=0){const b=w.slice(0,ki);if(!b.length)return [];if(b.some(x=>lblGeneric(x)&&!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)))return b.length>1?[b.join(' ')]:[];w=b}
+  let two=false;const ti=w.findIndex(x=>LBLTRUST.test(x));if(ti>=0){const strip=a=>a.filter(x=>!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)),b=strip(w.slice(0,ti));two=b.slice(-1).some(x=>x.length<=LBLFRAG);w=b.length?b:strip(w.slice(ti));if(!w.length)return []}
   if(!last)return first();
-  if(w.length>2&&LBLSOFT.test(w[w.length-1]))return [w.slice(-2).join(' ')];
+  if(two||(w.length>2&&LBLSOFT.test(w[w.length-1])))return [w.slice(-2).join(' ')];
   let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}
 // The key word: the shortest key form ('' when there is none).
 const lblKey=(n,last)=>{const k=lblKeys(n,last);return k.length?k[k.length-1]:''};
@@ -1676,7 +1692,10 @@ function lblForms(n,last){const T=lblText(n),N=n.length-1,S=N?lblText([n[0]])+' 
   for(const t of [S].concat(...ks.map(k=>[N?k+' +'+N:'',k])))if(t&&lblEm(t)<lblEm(out[out.length-1]))out.push(t);return {out,K}}
 // The top zoom's last resort: the key word K on one line at LBLSMIN, cut to the most letters (LBLCUT at least) that fit
 // the room F with an ellipsis, level or turned; nothing fits: LBLCUT letters and the ellipsis (K whole when that is no
-// longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k) and wins no cell. It is
+// longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k from 30100: after
+// public land's labels too; of two last resorts the roomier first) and loses its cell to any label that fits (e). It
+// is still drawn however far it reaches (QA on live, Dec 11: 31 of 42 such labels in one view reached 2.5 to 3.5 px
+// over the line; a lot without a name is worse; text along the lot is the fix). It is
 // turned when the longest edge of the lot's shape runs within about 40 degrees of upright (F.up: its rise over LBLUP 1.2
 // times its run; every lot of a block alike, so neighbours don't mix, and not 45 degrees, where many street grids
 // lie): the label then reaches less far over the line and into the neighbour's label.
@@ -1749,7 +1768,7 @@ const LBLD=2e-4;
 // k = r * 10000 + 9999 - min(d, 9899) places lower r first and, within one r, the most room first (OL1: a 160-acre farm
 // beats the 1-acre homestead next door); the features are sorted the same way, so a public label never hides the owner
 // label next door. OL1b: from z16 a floor point under LBLMIN m (a strip lot's only label) wins its map cell over points
-// of its r (when its label fits, OL4) and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
+// of its r (when its label fits, OL4; one that doesn't, lblCut's x, gets k = 39999 - min(d, 9899), after every r) and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
 // with zoom, so k is rebuilt per half-step zoom). It keeps the cell limit, so a block of small town lots stays one label
 // per cell. a = 1: the label (up to 3 lines; from z16 its laid-out width and height) fits shifted above or below its point inside the inscribed circle, so
 // own-label may move it there.
@@ -1761,7 +1780,7 @@ const LBLD=2e-4;
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
 function ownLabels(feats,look,box,z,pub,shp,keep){const out=[],seen=new Map(),win=new Map(),lc=new Map(),ord=z>=16?lblOrder(feats,look,keep):null;if(!look&&!pub)return {type:'FeatureCollection',features:out};
   const add=(n,x,y,r,d,f,L)=>{const t=L?L.t:lblText(n),u=d<0||z==null?0:L?L.R:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=L?L.H:3.3*s,w=L?LBLW16:lblWw(t,z);
-    out.push({type:'Feature',properties:{t,r,k:r*1e4+(L&&L.x?9999:f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
+    out.push({type:'Feature',properties:{t,r,k:L&&L.x?39999-Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
@@ -1774,8 +1793,8 @@ function ownLabels(feats,look,box,z,pub,shp,keep){const out=[],seen=new Map(),wi
     let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?()=>shp(x,y):null),fl&&!!q.p&&z>=LBLTOP,lc,!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p);if(!L)continue;L.R=R}
     else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}
     if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
-    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN&&!(L&&L.x);if(!c){add(n,x,y,r,d,fp,L);continue}
-    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})}
+    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}
+    const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k),e=L&&L.x?3:r;if(!o||e<o.e||(e===o.e&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,e,d,fp,L})}
   for(const o of win.values())add(o.n,o.x,o.y,o.r,o.d,o.fp,o.L);
   out.sort((a,b)=>a.properties.k-b.properties.k);return {type:'FeatureCollection',features:out}}
 // A public shape's label text (PL1), or null: only for a county whose names (and so own file) the manifest lists.
