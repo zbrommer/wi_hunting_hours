@@ -1454,7 +1454,7 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // latitude) >= lblFit(z) (60 px at z13 to 64 at z15; from z16 LBLFIT16 and the fit of OL4 below), so labels don't sit across property lines and zoomed out only
 // the big blocks carry a name. A group's floor point (b = 1, its deepest pole, which MB-L1 always labels) skips the room
 // minimum from z16, so an owner whose only shape is a 5 m strip still gets its one label once it fits, at the top zoom at the latest (OL4; still sorted by d;
-// but some lots under about 11 m wide lying 20-60 degrees to the map have no label at the top zoom, where the cut label would reach over the lot line by more than LBLOVER px or two of them collide: the tap names the owner). A point without a numeric d (an own file built before OL1: the deploy before the next Map
+// but some lots under about 9 m wide lying 20-60 degrees to the map have no label at the top zoom, where two last resorts collide: the tap names the owner). A point without a numeric d (an own file built before OL1: the deploy before the next Map
 // data run, a restored last-good county, an offline save) keeps the pre-OL1 rules: always eligible, after every point
 // with d in its cell and in the sort, at the base size (m 0). d is no privacy gate (names are gated by nameOf / pubLabel).
 // OL1b (QA 2026-12-06): z13 showed 1 owner label on a phone, so the room needed rises from LBLFIT13 (60 px) at z13 to
@@ -1510,9 +1510,8 @@ const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice
 //   whole label text is tried at every size first, then the shorter forms of round 2 (below);
 // - nothing fits: the label waits for the zoom where it does. Only an owner's floor point (b = 1) at the map's top zoom
 //   (LBLTOP = maxZoom, MB-L1: every named owner is labelled once) is still drawn, cut (lblCut, round 2 below); the tap
-//   panel has the full name. Not every one: a lot under about 11 m wide lying 20-60 degrees to the map has none when
-//   even 3 letters would reach more than LBLOVER px over its line (round 4), and some lose that label to a
-//   neighbour's (two last resorts don't fit side by side there). Public land's label is never cut.
+//   panel has the full name. Not every one: some lots under about 9 m wide lying 20-60 degrees to the map lose that
+//   label to a neighbour's (two last resorts don't fit side by side there). Public land's label is never cut.
 // Cells from z16 are LBLC16 (12 x 12 px: its diagonal is under LBLFIT16, so two lots with room never share one; 24 x 12
 // before round 2, which dropped 8 of 82 labels turned up 9-10 m lots in the harness's city blocks at z17).
 const LBLSMIN=10,LBLPAD16=2,LBLLH=1.1,LBLLS=.03,LBLLINES=4,LBLWRAP16=7,LBLW16=40,LBLTOP=17;
@@ -1538,12 +1537,8 @@ const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.len
 // fit. R: the inscribed circle's diameter in px (the box's corners stay inside the circle, so it holds for a lot at any
 // angle); poly: () -> the test of the own shapes under the point (lblShapes) or null, asked only when the circle is too
 // small. With poly the test has v: the same for the label turned a quarter turn (its box H wide and W tall, in the shape),
-// and up(): the shape's longest edge runs within about 40 degrees of upright (LBLUP). x(W, H, v): the last resort's
-// test (round 4): a text box of W x H px (v: turned), without the padding, reaches no more than LBLOVER px over the
-// circle or the shape at any angle: the box made LBLOVER * sqrt 2 smaller each way fits, so each corner of the real
-// box is at most LBLOVER px from a point inside (a lot square to the map: 1.8 px over a side at most).
+// and up(): the shape's longest edge runs within about 40 degrees of upright (LBLUP).
 const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):P,F=(W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};
-  F.x=(W,H,v)=>{const m=LBLOVER*Math.SQRT2,w=Math.max(1,(v?H:W)-m),h=Math.max(1,(v?W:H)-m);if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};
   if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.up=()=>{const q=sh();return !!(q&&q.up)}}return F};
 // OL4 round 2 (QA on live, Dec 10: with the fit alone a subdivision showed 3 of 235 names at z16, about 20 % at z16.5
 // and all of them only at z17; and on narrow lots the cut labels were one- and two-letter fragments). Shorter forms are
@@ -1563,11 +1558,11 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 // - no line of LBLFRAG (2) characters or fewer (an initial alone on a line), except "+N", unless it is the whole label;
 // - the top zoom's last resort (lblCut) is one line: the key word cut to as many letters as fit, never under LBLCUT (3)
 //   and an ellipsis, level or turned; when even that doesn't fit, those LBLCUT letters and the ellipsis are drawn anyway
-//   (MB-L1: every named owner is labelled once) where they reach no more than LBLOVER px over the lot line (round 4;
-//   before it 4 to 8 px on 7-8 m lots in the harness: its box with the padding is about 38 x 15 px, 16 x 6 m at the
-//   top zoom), turned when the lot's longest edge runs within about 40 degrees of upright, and placed after every
-//   label that fits. Where they would reach farther the lot has no label: the tap names the owner.
-const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2,LBLOVER=2.5;
+//   (MB-L1: every named owner is labelled once, but where two of them collide on lots under about 9 m at 20-60
+//   degrees), turned when the lot's longest edge runs within about 40 degrees of upright, placed after every label
+//   that fits (round 4: public land's too), and can reach a few px over the lot (4 to 8 px on 7-8 m lots in the
+//   harness; its box with the padding is about 38 x 15 px, 16 x 6 m at the top zoom).
+const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 // Round 3 (QA on live, Dec 11: of 212 key-word labels in 7 counties about 9 % were a given name, 15 of those 19 from a
 // trust named after a person; 5 % a generic word: WEST, EAST, IN, BIG, CO, FIRST, BANK; 3 % two letters: HW, LE):
 // - LBLSUF words are never part of a name: JR, HW, JT, DATED, "ET AL" and the like; LBLTAIL words are dropped from a
@@ -1593,7 +1588,8 @@ const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2,LBLOVER=2.5;
 // - the owner's name ends at C/O, DBA, D/B/A, AKA, FKA, NKA, ATTN or % (LBLSTOP; a name that starts with one starts
 //   after it): what follows is a care-of address or another name, so no key word, comma or vote comes from it. The
 //   label's whole text is unchanged.
-// - in a map cell a last resort that doesn't fit (lblCut's x) loses to any label that fits, public land's too.
+// - a last resort that doesn't fit (lblCut's x) is placed after every label that fits, public land's too (k from
+//   30100: the roomier of two last resorts first), and in a map cell it loses to any label that fits.
 const LBLSUF=/^(?:JR|SR|II|III|IV|ETAL|ETUX|ETVIR|HW|H&W|H\/W|JT|JTWROS|JTS|TTEE|TTEES|TRUSTEES?|DTD|DATED|UTD|UAD|UTA|U\/A|U\/D\/T|U\/T\/A|UNDER|AS|NO|AKA|FKA|NKA|DBA|AND)$/,LBLTAIL=/^(?:EST|INT|LIV|TR|SURV|ETC)$/,LBLSOFT=/^(?:LE|IN)$/;
 const LBLTRUST=/^(?:TRUST|TR|TRST|ESTATE|EST|LIVING|LIV|REVOCABLE|REV|IRREVOCABLE|IRREV|IRR|FAMILY|FAM|JOINT|MARITAL|SURVIVORS?|SURVIVORSHIP|LIFE|TESTAMENTARY|DECLARATION|AGREEMENT|HEIRS|DECEASED|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC)$/,LBLKIN=/^(?:BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;
 const LBLWEAKW='BANK|CHURCH|PARISH|CLUB|LODGE|LEGION|FARM|HOMES|UNION|FUND|GROUP|CREDIT|SOCIETY|NATION|COMMUNITY|TRIBE|CITY|VILLAGE|TOWN|COUNTY|STATE|SCHOOL|DISTRICT|COLLEGE|AMERICA|AMERICAN|NATIONAL|UNITED|DAIRY|RANCH|ACRES';
@@ -1640,17 +1636,17 @@ function lblForms(n,last){const T=lblText(n),N=n.length-1,S=N?lblText([n[0]])+' 
   for(const t of [S].concat(...ks.map(k=>[N?k+' +'+N:'',k])))if(t&&lblEm(t)<lblEm(out[out.length-1]))out.push(t);return {out,K}}
 // The top zoom's last resort: the key word K on one line at LBLSMIN, cut to the most letters (LBLCUT at least) that fit
 // the room F with an ellipsis, level or turned; nothing fits: LBLCUT letters and the ellipsis (K whole when that is no
-// longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k = 30000: after public
-// land's labels too) and loses its cell to any label that fits (e); and only where it reaches no more than LBLOVER (2.5) px over the lot line
-// (F.x; QA on live, Dec 11: 31 of 42 such labels in one view reached 2.5 to 3.5 px over), else null: no label. It is
+// longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k from 30100: after
+// public land's labels too; of two last resorts the roomier first) and loses its cell to any label that fits (e). It
+// is still drawn however far it reaches (QA on live, Dec 11: 31 of 42 such labels in one view reached 2.5 to 3.5 px
+// over the line; a lot without a name is worse; text along the lot is the fix). It is
 // turned when the longest edge of the lot's shape runs within about 40 degrees of upright (F.up: its rise over LBLUP 1.2
 // times its run; every lot of a block alike, so neighbours don't mix, and not 45 degrees, where many street grids
 // lie): the label then reaches less far over the line and into the neighbour's label.
 function lblCut(K,F){const s=LBLSMIN,c=[...String(K).replace(/\s+/g,' ').trim()],H=LBLLH*s,j=k=>c.slice(0,k).join('').trimEnd()+'…';if(!c.length)return null;
   const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();
   for(let k=c.length-1;k>=k0;k--){const t=j(k),W=lblEm(t)*s;if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}
-  const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s),up=!!(F.up&&F.up());o.x=1;
-  return !F.x||!F.x(o.W,o.H,up)?null:up?Object.assign(o,{ro:-90}):o}
+  const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s);o.x=1;return F.up&&F.up()?Object.assign(o,{ro:-90}):o}
 // The layout of owner names n at zoom z (the half step ownLabels works at) in the room F (lblRoomy): {t, s, W, H, ro?}
 // (text with its line breaks, size, width and height in px, ro -90 when turned), or null when nothing fits (cut: then
 // draw the key word, or a name of initials, cut, the owner's floor point at LBLTOP). big: the room step of lblPx. last: the county's word
@@ -1716,7 +1712,7 @@ const LBLD=2e-4;
 // k = r * 10000 + 9999 - min(d, 9899) places lower r first and, within one r, the most room first (OL1: a 160-acre farm
 // beats the 1-acre homestead next door); the features are sorted the same way, so a public label never hides the owner
 // label next door. OL1b: from z16 a floor point under LBLMIN m (a strip lot's only label) wins its map cell over points
-// of its r (when its label fits, OL4; one that doesn't, lblCut's x, gets k = 30000, after every r) and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
+// of its r (when its label fits, OL4; one that doesn't, lblCut's x, gets k = 39999 - min(d, 9899), after every r) and gets k = r * 10000 + LBLMIN - 1 - d, first within its r (the wider strip first; symbol-sort-key can't vary
 // with zoom, so k is rebuilt per half-step zoom). It keeps the cell limit, so a block of small town lots stays one label
 // per cell. a = 1: the label (up to 3 lines; from z16 its laid-out width and height) fits shifted above or below its point inside the inscribed circle, so
 // own-label may move it there.
@@ -1728,7 +1724,7 @@ const LBLD=2e-4;
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
 function ownLabels(feats,look,box,z,pub,shp,keep){const out=[],seen=new Map(),win=new Map(),lc=new Map(),ord=z>=16?lblOrder(feats,look,keep):null;if(!look&&!pub)return {type:'FeatureCollection',features:out};
   const add=(n,x,y,r,d,f,L)=>{const t=L?L.t:lblText(n),u=d<0||z==null?0:L?L.R:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=L?L.H:3.3*s,w=L?LBLW16:lblWw(t,z);
-    out.push({type:'Feature',properties:{t,r,k:L&&L.x?3e4:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
+    out.push({type:'Feature',properties:{t,r,k:L&&L.x?39999-Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
