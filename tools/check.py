@@ -1811,6 +1811,8 @@ _OWN_OLD = _own_pm(points=("p", "d", "b", "c", "f", "g"))   # as built before th
 # S126A: build_county runs own_selftest() (real GDAL + tippecanoe) before it tiles an own file; the fake-tool builds
 # below start from "passed". check_s126a4 runs the self-test itself, on its own fake tools.
 map_data.OWN_SELFTEST["r"] = True
+# OL6: likewise rows_selftest() (the label rows' removal drill on the real GDAL); check_ol6 runs it on its own fake union.
+map_data.ROWS_SELFTEST["r"] = True
 os.environ.pop("OWN_MERGE", None)   # the tests set the repo variable themselves (_own_env); unset = unmerged
 _OWN_FAKE = {"bytes": _OWN_OK}      # what the faked ownership tippecanoe run writes (check_s126a4 swaps it)
 
@@ -13743,7 +13745,7 @@ timed(check_s126a4)
 # (member_at), each ID's deepest row floor-marked; verify_shards() checks every row against its own parcel's box; the
 # public own file's tile inputs don't change (group_spots / LABEL_MIN_M / LABEL_FLOOR_M untouched). Fake parcels and
 # names only; each OL6_MUTANTS entry must turn its named case red through the case's own assertion.
-OL6_FLOOR = 37          # cases _ol6_cases must report (a lost case reads as a failure)
+OL6_FLOOR = 41          # cases _ol6_cases must report (a lost case reads as a failure)
 OL6_MUTANT_FLOOR = 24
 _O6P = lambda i: f"05399990006{i:03d}"
 _O6X = "05599990006011"   # an ID with another county's prefix: named by the roll, never in this county's names API
@@ -13930,10 +13932,11 @@ def _ol6_cases(md):
         sorted((r[0], r[4]) for r in multi) == [(A, False), (A, True), (B, True)]
         and max((r for r in multi if r[0] == A), key=lambda r: r[3])[4] is True
         and passes(lambda: md["shard_floors"](mt)) and md["shard_floors"](mt) == 2)
-    # a one-parcel group with two parts stays one row, at its deeper part (rule G, unchanged)
+    # the same parcel as its owner's only one (no union): the same two rows, so hiding the owner's other parcel changes
+    # neither of them
     one = _o6_rows(md, [(A, mp)], [0], None)
-    res["a one-parcel owner with two parts keeps one row, at its deeper part"] = (
-        len(one) == 1 and one[0][0] == A and one[0][4] is True and 19.5 < one[0][3] < 20.5)
+    res["a two-part parcel has the same rows alone as inside a group (hiding the owner's other parcel changes neither)"] = (
+        len(one) == 2 and sorted(one) == sorted(r for r in multi if r[0] == A))
     res["a member without an ID under the pole: no row"] = _o6_rows(md, [("", box(0, 0, 20, 40))], [0], None) == []
     # a big owner: the member index gives what a search of every member gives
     n = map_data.MEMBER_SMALL + 8
@@ -13958,19 +13961,66 @@ def _ol6_cases(md):
         sw(4, [R(1, 0.0, 80.0, False), R(3, .007)]))
     res["self-test drill: one row for the whole owner is refused"] = "one floor row per owner piece" in md["selftest_drill"](
         sw(0, [R(4, .011, 160.0)]))
-    keep_, old = dict(md["OWN_SELFTEST"]), md["run"]
+    keep_, old = dict(md["ROWS_SELFTEST"]), md["run"]
     tmp = Path(_tf.mkdtemp())
     try:
-        md["run"] = _s4_run
-        md["OWN_SELFTEST"].clear()
+        md["run"] = _s126a3_run
+        md["ROWS_SELFTEST"].clear()
         with contextlib.redirect_stdout(io.StringIO()):
-            r1 = md["own_selftest"](tmp, ["--force"])
-        res["self-test: passes on fake tools with the drill (five builds)"] = r1 is True
+            r1 = md["rows_selftest"](tmp)
+        res["rows self-test: passes on the fake union (five builds), cached, nothing left behind"] = (
+            r1 is True and md["ROWS_SELFTEST"] == {"r": True} and not (tmp / "rows-selftest").exists())
+
+        def bad(cmd, quiet=False, timeout=None):
+            raise Fail("ogr2ogr failed (exit 1)")
+        md["run"] = bad
+        md["ROWS_SELFTEST"].clear()
+        r2 = md["rows_selftest"](tmp)
+        res["rows self-test: a failing union gives a reason, never an exception"] = (
+            isinstance(r2, str) and r2.startswith("self-test failed (") and md["rows_selftest"](tmp) is r2)
     finally:
         md["run"] = old
-        md["OWN_SELFTEST"].clear()
-        md["OWN_SELFTEST"].update(keep_)
+        md["ROWS_SELFTEST"].clear()
+        md["ROWS_SELFTEST"].update(keep_)
+    # ---- the self-test must see a wrong build: every row keyed to one parcel
+    real = md["owner_points"]
+    try:
+        md["owner_points"] = lambda *a: (lambda rows_: [(rows_[0][0],) + r[1:] for r in rows_])(real(*a))
+        md["run"] = _s126a3_run
+        md["ROWS_SELFTEST"].clear()
+        r3 = md["rows_selftest"](tmp)
+        res["rows self-test: rows keyed to another parcel fail it, with a reason"] = isinstance(r3, str) and "label row" in r3
+    finally:
+        md["owner_points"], md["run"] = real, old
+        md["ROWS_SELFTEST"].clear()
+        md["ROWS_SELFTEST"].update(keep_)
         shutil.rmtree(tmp, ignore_errors=True)
+    return res
+
+
+def _o6_county_cases(build_county):
+    """The county job (fake tools) with this build_county: a failed rows self-test withholds the label rows, nothing else."""
+    res, one_ = {}, _s([("FAKE01", "JACKSON")])
+
+    def frag(ok):
+        d = Path(_tf.mkdtemp()) / "053"
+        saved_fn, keep_r = map_data.build_county, map_data.ROWS_SELFTEST.get("r")
+        map_data.build_county, map_data.ROWS_SELFTEST["r"] = build_county, ok
+        try:
+            _mbc1b_run(["--counties", "053", "--fragment", str(d)], _site2(), one_, True, ("053", "081"), (), "K1")
+        finally:
+            map_data.build_county, map_data.ROWS_SELFTEST["r"] = saved_fn, keep_r
+        fr = json.loads((d / "fragment.json").read_text(encoding="utf-8"))
+        sh = json.loads((d / "shards.json").read_text(encoding="utf-8"))["tiles"] if (d / "shards.json").is_file() else None
+        return fr, sorted(q.name for q in d.iterdir()), sh
+    fr, files, sh = frag(True)
+    res["county job: with the rows self-test passed the shards carry label rows"] = (
+        sum(len(t["l"]) for t in (sh or {}).values()) > 0 and "didn't pass their self-test" not in json.dumps(fr["lines"]))
+    fr, files, sh = frag("a removal changed the label row of another piece of the same owner")
+    res["county job: a failed rows self-test withholds the label rows only (taps, names and the own file stay)"] = (
+        sh is not None and sum(len(t["l"]) for t in sh.values()) == 0 and sum(len(t["t"]) for t in sh.values()) > 0
+        and all(t["b"] == [] for t in sh.values()) and "own.pmtiles" in files and "names.json" in files
+        and not fr.get("failed") and "the owner label rows didn't pass their self-test" in json.dumps(fr["lines"]))
     return res
 
 
@@ -13989,14 +14039,14 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
      "drill: the owner's first-listed parcel hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
     ("the row keyed to the group's first-listed member (the row-on-parcel check)", ((_O6_ID, "            i = mem[0]\n"),),
      "verify_shards passes the build"),
-    ("the row keyed to the first member, own_selftest", ((_O6_ID, "            i = mem[0]\n"),),
-     "self-test: passes on fake tools with the drill (five builds)"),
+    ("the row keyed to the first member, rows_selftest", ((_O6_ID, "            i = mem[0]\n"),),
+     "rows self-test: passes on the fake union (five builds), cached, nothing left behind"),
     ("one floor for the whole owner group (its deepest row)",
      ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
      "drill: the owner's deepest piece hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
-    ("one floor for the whole owner group, own_selftest",
+    ("one floor for the whole owner group, rows_selftest",
      ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
-     "self-test: passes on fake tools with the drill (five builds)"),
+     "rows self-test: passes on the fake union (five builds), cached, nothing left behind"),
     ("each ID's shallowest row floor-marked", (("row[3] > rows[deep[row[0]]][3]", "row[3] < rows[deep[row[0]]][3]"),),
      "a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"),
     ("every row floor-marked", ((_O6_FL, "        out.extend(row + (True,) for k, row in enumerate(rows))\n"),),
@@ -14023,6 +14073,11 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
      "refused: a row at another parcel's point (the old first-member key)"),
     ("a row's parcel box with 10 m of slack", (("    slack = ROW_BOX_SLACK_M if slack is None else slack\n", "    slack = 10\n"),),
      "on_box: inside, within the slack, past it, no box"),
+    ("a one-parcel owner's two-part parcel taken as one shape (its deeper part only)",
+     (("else [[p] for i in mem for p in polygons(geoms[i])]", "else [polygons(geoms[i]) for i in mem]"),),
+     "a two-part parcel has the same rows alone as inside a group (hiding the owner's other parcel changes neither)"),
+    ("the rows self-test's result ignored", (("        r = selftest_drill(lab) or True\n", "        r = True\n"),),
+     "rows self-test: rows keyed to another parcel fail it, with a reason"),
     ("the drill accepts a row with every parcel hidden", (("    if none:\n", "    if False:\n"),),
      "self-test drill: a row left with every named parcel hidden is refused"),
     ("the drill doesn't compare another piece's point", (("abs(a[1] - b[1]) <= SELFTEST_PT_DEG", "True"),),
@@ -14030,7 +14085,7 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
     ("the drill doesn't look at floor marks", (("    if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):", "    if False:"),),
      "self-test drill: a floor mark that moved is refused"),
 )
-_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "own_selftest", "name_shards",
+_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "rows_selftest", "name_shards",
              "shard_floors", "section_rows_ok", "on_box", "_shard_form", "verify_shards", "check_shards")
 # C1: what OL6 must not touch (the public own file's label rule): sha256 of each function's source
 _O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547233377a6a153", "group_labels": "8e8bdf9cc172d007ff51954d31e1d830647cefcaf2d1a5180ea7e098f21a3520", "dry_spots": "9739af6afb3792d90da4a3010264da02443221b0a06c1a185a8578e5c5544ecf",
@@ -14040,6 +14095,7 @@ _O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547
 def check_ol6():
     import inspect
     res = _ol6_cases(vars(map_data))
+    res.update(_o6_county_cases(map_data.build_county))
     bad = sorted(k for k, v in res.items() if v is not True)
     check(not bad and len(res) >= OL6_FLOOR,
           f"OL6: owner label rows per connected piece (own ID, own floor, 3 m floor, the row-on-parcel check, the removal "
@@ -14051,7 +14107,7 @@ def check_ol6():
             out.append(f"{what}: didn't apply (code drift)")
             continue
         mut, ns = src, dict(vars(map_data))
-        ns["OWN_SELFTEST"] = {}
+        ns["ROWS_SELFTEST"] = {}
         for old, new in swaps:
             mut = mut.replace(old, new)
         try:
@@ -14064,14 +14120,25 @@ def check_ol6():
             out.append(f"{what}: survived ('{case}' still passes)")
     check(not out and len(OL6_MUTANTS) >= OL6_MUTANT_FLOOR,
           f"OL6 mutants: {len(out)} not killed of {len(OL6_MUTANTS)}: {out}")
+    # the county job's wiring: with the withholding line removed the county case must go red
+    bc, old_, loc = inspect.getsource(map_data.build_county), "            if ok is not True:\n                lbls = []\n", {}
+    if bc.count(old_) == 1:
+        exec(compile(bc.replace(old_, "            if ok is not True:\n"), "map_data_ol6_county_mutant", "exec"), vars(map_data), loc)
+        got = _o6_county_cases(loc["build_county"])
+    check(bc.count(old_) == 1 and got.get("county job: a failed rows self-test withholds the label rows only (taps, names and the "
+                                          "own file stay)") is False
+          and got.get("county job: with the rows self-test passed the shards carry label rows") is True,
+          "OL6 mutant: a county job that ships the label rows after a failed rows self-test must fail its case")
     pins = {f: _hl.sha256(inspect.getsource(getattr(map_data, f)).encode()).hexdigest() for f in _O6_PINS}
     check(pins == _O6_PINS and map_data.LABEL_MIN_M == 15 and map_data.LABEL_FLOOR_M == 5,
           f"OL6 (C1): group_spots, group_labels, dry_spots and ownership() (public land's label rule and the own file) and "
           f"LABEL_MIN_M / LABEL_FLOOR_M are as before OL6: {sorted(f for f in pins if pins[f] != _O6_PINS[f])}")
     md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
-    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and md_src.count("               selftest_drill(lab))\n") == 1
+    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and md_src.count("            ok = rows_selftest(work)\n") == 1
+          and _hl.sha256(inspect.getsource(map_data.own_selftest).encode()).hexdigest() == "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"
           and map_data.ROW_BOX_SLACK_M > map_data.OWNER_NEAR_M,
-          "OL6: ownership() never reads the owner floor; own_selftest runs its drill; the row check's slack covers member_at's reach")
+          "OL6: ownership() never reads the owner floor; build_county runs the rows self-test; own_selftest is as before OL6; "
+          "the row check's slack covers member_at's reach")
     own, napi = (ROOT / "docs" / "ownership.md").read_text(encoding="utf-8"), (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
     check("OWNER_FLOOR_M" in own and "member_at" in own and "OL6" in napi
           and "labelled pieces of one owner ≥ 30 m apart" not in own and "narrower than about 10 m never get a label row" not in napi

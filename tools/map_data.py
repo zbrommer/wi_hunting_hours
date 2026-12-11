@@ -1110,21 +1110,25 @@ def member_index(mem, geoms):
 def owner_points(groups, parcels, geoms, pieces):
     """Pure, PRIVATE (S126A): the owner label rows for the names API shards, [(p, lon, lat, inscribed radius m, floor)],
     never written to a map file. OL6: one row per connected piece of an owner-name group (pieces: union_groups() of
-    owner_multi(); a one-parcel group is one piece, at its deepest part) whose inscribed radius at its pole is at least
+    owner_multi(); a one-parcel group: each part of its parcel) whose inscribed radius at its pole is at least
     OWNER_FLOOR_M; p = the group member the pole is on (member_at: looked up among this group's own members only, so
     the row names a parcel of this owner that the point lies on, never the group's first-listed member somewhere
     else); a pole on no member within reach, or on a member without an ID, gets no row. floor = True on each ID's
     deepest row (the first of equal ones), so an ID has exactly one floor row (shard_floors) and nearly every row is
     one: the page labels a floor point from z16 whatever its room, which is what each separately outlined lot gets. A
     piece's row is worked out from that piece alone (its shape and its members), so hiding a parcel changes the rows of
-    the piece that held it and no other row of that owner. The same in merged and unmerged mode: the owner union
+    the piece that held it and no other row of that owner, with one exception: a parcel with rows in two pieces (its
+    parts lie apart) has ONE floor, on its deepest row, so a change to one of those pieces can move that parcel's floor
+    mark to or from its row in the other (the row's ID, point and room stay). The same in merged and unmerged mode: the owner union
     always runs in private, whatever the public own file draws."""
     out = []
     for gid, (m, ix) in enumerate(groups):
         if m is not True:
             continue
         mem = [i for i in ix if geoms[i]]
-        shapes = [[p] for p in pieces[gid]] if gid in pieces else [polygons(geoms[i]) for i in mem]
+        # A group without a union (one parcel) is taken part by part, as the union would give them: a two-part parcel
+        # has the same rows whether or not its owner has another parcel (so hiding that other parcel changes neither).
+        shapes = [[p] for p in pieces[gid]] if gid in pieces else [[p] for i in mem for p in polygons(geoms[i])]
         find, rows = member_index(mem, geoms), []
         for polys in shapes:
             cand = [label_spot(p) for p in polys if p and len(p[0]) >= 4]
@@ -2641,16 +2645,22 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
 
 
 OWN_SELFTEST = {}   # the one result per process: True, or the reason it failed
-SELFTEST_PT_DEG, SELFTEST_R_M = 1e-4, 2.0   # own_selftest's drill: how far a kept piece's pole and room may differ
+# OL6 (C5): the removal drill on the owner label rows, with the real GDAL, where the rows are built. Its own result
+# (the own file's self-test above the tiling step is a different proof, about the public file): a failure withholds
+# this build's label rows (a tap still names the owner) and leaves the own file alone.
+ROWS_SELFTEST = {}   # the one result per process: True, or the reason it failed
+SELFTEST_PT_DEG, SELFTEST_R_M = 1e-4, 2.0   # how far a kept piece's pole (degrees) and room (metres) may differ
 
 
 def selftest_drill(lab):
-    """Pure (OL6, C5): own_selftest's removal drill over its five builds' label rows (lab: [hide BETA, hide pair member
-    2, hide every named parcel, hide the first-listed 1, hide the deepest piece 4], each a sorted list of (p, lon, lat,
-    r, floor)). Returns "" or the first rule broken (fixed words, no data)."""
+    """Pure (OL6, C5): rows_selftest's rules over its five builds' label rows (lab: [hide BETA, hide pair member 2,
+    hide every named parcel, hide the first-listed 1, hide the deepest piece 4], each a sorted list of (p, lon, lat, r,
+    floor)). Returns "" or the first rule broken (fixed words, no data)."""
     P = lambda n: f"00100000000{n}"
     same = lambda a, b: (a[0] == b[0] and a[4] is b[4] and abs(a[1] - b[1]) <= SELFTEST_PT_DEG
                          and abs(a[2] - b[2]) <= SELFTEST_PT_DEG and abs(a[3] - b[3]) <= SELFTEST_R_M)
+    if len(lab) != 5:
+        return "the label rows' self-test didn't run its five builds"
     ids = [sorted(r[0] for r in rows) for rows in lab]
     base, no2, none, no1, no4 = lab
     pair = [r for r in base if r[0] in (P(1), P(2))]
@@ -2663,12 +2673,55 @@ def selftest_drill(lab):
         return "a hidden parcel kept a label row, or a piece that stayed lost its own"
     if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):
         return "a piece's floor mark moved with a removal elsewhere"
-    # The lone square's pole is its centre: its row must be the same row. The pair is a 2 x 1 box whose every point on
-    # its middle line is equally deep, so its row is compared by parcel (either member), floor mark and room only.
+    # The lone parcel is square on the ground, so its pole is its centre: its row must be the same row. The pair is a
+    # 2 x 1 box whose every point on its middle line is equally deep, so its row is compared by parcel (either member),
+    # floor mark and room only.
     if not all(same(lone[0], r) for rows in (no2, no1) for r in rows if r[0] == P(4)) \
             or not any(r[0] in (P(1), P(2)) and abs(r[3] - pair[0][3]) <= SELFTEST_R_M for r in no4):
         return "a removal changed the label row of another piece of the same owner"
     return ""
+
+
+def rows_selftest(work):
+    """OL6 (C5), with the real GDAL: hiding a parcel changes the label rows of the piece that held it and no other row
+    of that owner. A tiny fake county (ALPHA: a touching pair, 1 and 2, and apart from it parcel 4, twice as wide: the
+    owner's deepest piece; BETA: parcel 3; every parcel square on the ground) goes through build_own five times with
+    five removal lists: BETA hidden (the reference), then a pair member, every parcel, ALPHA's first-listed parcel, and
+    its deepest piece. selftest_drill reads the rows: one floor row per piece, keyed to a parcel of that piece; the
+    other pieces' rows as in the reference (the same parcel ID and floor mark, the lone square's point within
+    SELFTEST_PT_DEG and room within SELFTEST_R_M: a real union may write a ring from another start, which can move a
+    pole by the search's precision); no row for a hidden parcel; none at all with every parcel hidden. Returns True, or
+    why not (a short reason, no data); cached per process. A failure means no owner label rows this build."""
+    if "r" in ROWS_SELFTEST:
+        return ROWS_SELFTEST["r"]
+    d = work / "rows-selftest"
+    try:
+        x, y, c, fips, county = -90.5, 44.5, 0.002, "001", "SELFTEST"
+        cx = round(c / math.cos(math.radians(y)), 6)   # as long on the ground as c degrees of latitude
+        sq = lambda i, j, n=1: {"type": "Polygon", "coordinates": [[[x + i * cx, y + j * c], [x + (i + n) * cx, y + j * c],
+                                                                    [x + (i + n) * cx, y + (j + n) * c],
+                                                                    [x + i * cx, y + (j + n) * c], [x + i * cx, y + j * c]]]}
+        fx = [("001000000001", ["ALPHA TEST"], (0, 0)), ("001000000002", ["ALPHA TEST"], (1, 0)),
+              ("001000000003", ["BETA TEST"], (3, 0)), ("001000000004", ["ALPHA TEST"], (5, 0, 2))]
+        rows, lab = [(p, o) for p, o, _ in fx], []
+        for hide in ((3,), (2,), (1, 2, 3, 4), (1,), (4,)):
+            shutil.rmtree(d, ignore_errors=True)
+            d.mkdir(parents=True)
+            pf = d / "parcel.geojson"
+            pf.write_text("".join(json.dumps(feature("parcel", {"pid": p}, sq(*ij))) + "\n" for p, _, ij in fx),
+                          encoding="utf-8")
+            supp = {"version": 1, "parcels": [{"id": f"00100000000{h}", "county": county} for h in hide], "pending_noise": []}
+            rows_l = []
+            build_own(pf, plan(rows, county, supp, True)[0], rows, county, supp, d, lbls=rows_l, fips=fips,
+                      say=lambda s: None, key="selftest")
+            lab.append(sorted(rows_l))
+        r = selftest_drill(lab) or True
+    except Exception as e:   # noqa: BLE001  (any problem: no label rows this build)
+        r = f"self-test failed ({where(e)})"
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    ROWS_SELFTEST["r"] = r
+    return r
 
 
 def own_selftest(work, keep):
@@ -2678,28 +2731,22 @@ def own_selftest(work, keep):
     own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
     hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
     files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
-    reach the private side). OL6 (C5), the removal drill on the same real tools, two more builds: hiding the pair
-    owner's first-listed parcel, a pair member or the parcel that is its deepest piece leaves the rows of that owner's
-    other pieces as they were (the same parcel ID and floor mark, the point within SELFTEST_PT_DEG and the room within
-    SELFTEST_R_M: a real union may write a piece's ring from another start, which can move its pole by the search's
-    precision; the pair's own row by parcel, floor mark and room, selftest_drill), the hidden parcel has no row, and with every member hidden there is no row at all. Returns True, or
-    why not (a short reason, no data); cached per process. A failure means no own file this build (tax-parcel lines)."""
+    reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
+    no own file this build (tax-parcel lines)."""
     if "r" in OWN_SELFTEST:
         return OWN_SELFTEST["r"]
     d = work / "own-selftest"
     try:
         x, y, c, fips, county = -90.5, 44.5, 0.002, "001", "SELFTEST"
-        sq = lambda i, j, n=1: {"type": "Polygon", "coordinates": [[[x + i * c, y + j * c], [x + (i + n) * c, y + j * c],
-                                                                    [x + (i + n) * c, y + (j + n) * c],
-                                                                    [x + i * c, y + (j + n) * c], [x + i * c, y + j * c]]]}
-        # ALPHA: a touching pair (1, 2) and, apart from it, a parcel twice as wide (4: the owner's deepest piece)
+        sq = lambda i, j: {"type": "Polygon", "coordinates": [[[x + i * c, y + j * c], [x + (i + 1) * c, y + j * c],
+                                                               [x + (i + 1) * c, y + (j + 1) * c], [x + i * c, y + (j + 1) * c],
+                                                               [x + i * c, y + j * c]]]}
         fx = [("001000000001", None, ["ALPHA TEST"], (0, 0)), ("001000000002", None, ["ALPHA TEST"], (1, 0)),
-              ("001000000003", None, ["BETA TEST"], (3, 0)), ("001000000004", None, ["ALPHA TEST"], (5, 0, 2)),
-              ("001000000005", "state", ["STATE TEST"], (0, 3)), ("001000000006", "state", ["STATE TEST"], (1, 3))]
+              ("001000000003", None, ["BETA TEST"], (3, 0)), ("001000000004", None, ["ALPHA TEST"], (5, 0)),
+              ("001000000005", "state", ["STATE TEST"], (0, 2)), ("001000000006", "state", ["STATE TEST"], (1, 2))]
         rows = [(p, o) for p, _, o, _ in fx]
         got, lab = [], []
-        for hide in (["001000000003"], ["001000000002"], ["001000000001", "001000000002", "001000000003", "001000000004"],
-                     ["001000000001"], ["001000000004"]):
+        for hide in (["001000000003"], ["001000000002"], ["001000000001", "001000000002", "001000000003", "001000000004"]):
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True)
             pf = d / "parcel.geojson"
@@ -2717,8 +2764,7 @@ def own_selftest(work, keep):
             got.append((d / "own.pmtiles").read_bytes())
             lab.append(sorted(rows_l))
         why = ("the own file changes with the removal list" if len(set(got)) != 1 else
-               "the label rows didn't follow the removal list" if lab[0] == lab[1] or lab[2] else
-               selftest_drill(lab))
+               "the label rows didn't follow the removal list" if lab[0] == lab[1] or lab[2] else "")
         r = True if not why else why
     except Exception as e:   # noqa: BLE001  (any problem: no own file this build)
         r = f"self-test failed ({where(e)})"
@@ -5521,6 +5567,12 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         except Exception as e:
             own_src, lbls = None, []
             say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
+        if lbls:   # OL6 (C5): the label rows' removal drill on the real GDAL; a failure withholds the rows, nothing else
+            ok = rows_selftest(work)
+            if ok is not True:
+                lbls = []
+                say(f"::warning::map data:{label} the owner label rows didn't pass their self-test ({ok}); no owner "
+                    "labels this build (a tap still names the owner)")
         # Names API shards (NA4): the same names as the names file, re-derived and checked here (verify_shards) while the
         # raw rows are still in memory. Any failure: this county isn't in the names API this run (its names file is).
         try:
