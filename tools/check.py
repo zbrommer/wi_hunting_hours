@@ -5346,21 +5346,27 @@ t('OL4: label forms and the key word ('+FM(['MAMIE W MCMAMMOTH','WILMA M MCMAMMO
 // Round 3 (QA on live: of 212 key-word labels about 9 % were a given name, most from a trust named after a person, 5 %
 // a generic word, 3 % two letters, HW or LE). Made-up names, surname-last county unless said:
 // a trust, estate or living trust on a person's name gives that person's surname; suffixes (JR, HW, H&W, JT, LE, EST,
-// INT, LIV, IN at the end) are never the key word, but LE BLANC and a surname LE or IN by position stay.
+// INT, LIV at the end) are never the key word; LE BLANC and a two-word name's LE or IN stay, and LE or IN after two
+// words or more shows with the word before it (OAK LE, ANN LE: a life estate or a surname). A trust's person is the
+// words before its first trust word. A two-word name ending in CHURCH, NATION or BANK has no key word.
 const KW=(n,l)=>lblKey([n],l!==false),KS=(n,l)=>lblKeys([n],l!==false).join('|');
 t('OL4: a trust on a person gives the surname, a suffix is never the key word ('+[KW('IKE K KATSURA REV TRUST'),KW('JO OAK HW'),KW('BO OAK LE')]+')',
   ['IKE K KATSURA REV TRUST','NAN FIRMANN LIVING TRUST','THE LEO JUNIPER REVOCABLE TRUST','CY ASH TRUST','DEE ASH FAMILY TRUST','ASH FAMILY TRUST','AL ELM ESTATE','EV ELM LIV TR','ANA DE LA CRUZ TRUST',
     'JOHN AND JANE BIRCHWOOD JOINT REVOCABLE TRUST','JANE BIRCHWOOD IRREV TRUST DTD 2019','ESTATE OF GUS HAZEL'].map(n=>KW(n)).join('|')==='KATSURA|FIRMANN|JUNIPER|ASH|ASH|ASH|ELM|ELM|DE LA CRUZ|BIRCHWOOD|BIRCHWOOD|HAZEL'
-  &&['JO OAK HW','BO OAK LE','ED ELM JT','GUS HAZEL H&W','AVA ASH JR','MAPLE ELM INT','CY ASH EST','DEE ELM IN','NAN ELM LIV','ED ELM ET UX'].map(n=>KW(n)).join('|')==='OAK|OAK|ELM|HAZEL|ASH|ELM|ASH|ELM|ELM|ELM'
+  &&['JO OAK HW','BO OAK LE','ED ELM JT','GUS HAZEL H&W','AVA ASH JR','MAPLE ELM INT','CY ASH EST','DEE ELM IN','NAN ELM LIV','ED ELM ET UX','MARY ANN LE','TRAN VAN LE'].map(n=>KW(n)).join('|')==='OAK|OAK LE|ELM|HAZEL|ASH|ELM|ASH|ELM IN|ELM|ELM|ANN LE|VAN LE'
   &&['JO LI','BO NG HW','LEO LE','ED IN','JOHN LE BLANC','JANE MC MAPLE','NAN ST MAPLE','AVA WEST','GUS HILL','IKE LAKE JR'].map(n=>KW(n)).join('|')==='LI|NG|LE|IN|LE BLANC|MC MAPLE|ST MAPLE|WEST|HILL|LAKE'
   &&KW('KATSURA IKE K REV TRUST',false)==='KATSURA'&&KW('HAZEL TRUST')==='HAZEL'&&KW('LIVING TRUST')===''&&KS('FAMILY TRUST')===''
-  &&[lblVote(['JO OAK HW','BO OAK HW']),lblVote(['JO OAK LE','BO OAK']),lblVote(['OAK JO HW','ELM BO HW']),lblVote(['OAK JO','OAK BO JT'])].join()==='l,l,,f');
+  &&[lblVote(['JO OAK HW','BO OAK HW']),lblVote(['JO OAK LE','BO OAK']),lblVote(['OAK JO HW','ELM BO HW']),lblVote(['OAK JO','OAK BO JT']),lblVote(['JO NATION','BO NATION']),lblVote(['JO OAK TRUST','BO OAK TRUST']),lblVote(['JO OAK FARMS','BO OAK FARMS'])].join()==='l,,,f,l,,'
+  &&['JOHN OAK REV TRUST DATED 1/2/2003','OAK TRUST NO 5','JOHN OAK U/A DTD 2010','JOHN OAK AS TRUSTEE','JOHN OAK TRUST FBO BO ELM'].map(n=>KW(n)).join('|')==='OAK|OAK|OAK|OAK|OAK'
+  &&['JOHN NATION','JOHN CHURCH','MAPLE BANK','BANK MAPLE','JOHN NATION JR'].map(n=>KS(n)).join('/')==='////'&&KS('MAC, JOHN')==='MAC'&&KS('MAC JOHN A',false)==='MAC'&&KS('MC DONALD JOHN',false)==='MC DONALD'&&KS('OAK, JOHN LLC')==='OAK JOHN|OAK');
 // Any other organisation: its leading words, as many as fit, down to two; down to one only when that word is over two
 // letters and no generic, direction or legal word. No bare WEST, EAST, BIG, FIRST, WISCONSIN, BANK, UNITED, ESTATE,
 // PROPERTIES, FARMS, MC, ST or CO; a name whose first words say nothing alone has no key form and waits.
 t('OL4: an organisation shows its leading words, never a bare generic word ('+KS('WEST BEND MAPLE INSURANCE CO')+')',KS('WEST BEND MAPLE INSURANCE CO')==='WEST BEND MAPLE INSURANCE|WEST BEND MAPLE|WEST BEND'
   &&['EAST SIDE HOLDINGS LLC','BIG SKY FARMS LLC','FIRST MAPLE BANK','WISCONSIN MAPLE CORP','UNITED MAPLE CHURCH','MC MAPLE PROPERTIES LLC','ST MAPLE LUTHERAN CHURCH','ESTATE HOMES INC','FARMS UNITED INC','CO OP MAPLE INC'].map(n=>KW(n)).join('|')
     ==='EAST SIDE|BIG SKY|FIRST MAPLE|WISCONSIN MAPLE|UNITED MAPLE|MC MAPLE|ST MAPLE|ESTATE HOMES|FARMS UNITED|CO OP'
+  &&['VAN HANDEL FARMS LLC','DEL MAPLE CORP','FRIENDS OF THE MAPLE RIVER','LADIES OF THE LAKE','WEST BEND MUTUAL, INC','BIG SKY FARMS, LLC','WEST SIDE DAIRY','STATE OF WISCONSIN','UNIVERSITY OF WISCONSIN','UNIVERSITY OF WISCONSIN MAPLE'].map(n=>KS(n)).join('/')
+    ==='VAN HANDEL FARMS|VAN HANDEL/DEL MAPLE/FRIENDS OF THE MAPLE|FRIENDS/LADIES/WEST BEND MUTUAL|WEST BEND/BIG SKY FARMS|BIG SKY/WEST SIDE///WISCONSIN MAPLE'
   &&KS('BANK OF MAPLETON')===''&&KS('PROPERTIES OF MAPLE LLC')==='PROPERTIES OF MAPLE'&&KS('MAPLEWOOD PROPERTIES LLC')==='MAPLEWOOD PROPERTIES|MAPLEWOOD'&&KS('ALPHA FARMS')==='ALPHA'&&KS('HW LLC')===''&&KS('WEST LLC')===''
   &&FM(['WEST BEND MAPLE CO','X CO'],true)==='WEST BEND MAPLE CO & X CO|WEST BEND MAPLE CO +1|WEST BEND MAPLE +1|WEST BEND MAPLE|WEST BEND +1|WEST BEND#WEST BEND'&&FM(['BANK OF MAPLETON'],true)==='BANK OF MAPLETON#'
   &&['WEST','EAST','IN','BIG','CO','FIRST','WISCONSIN','BANK','ESTATE','PROPERTIES','FARMS','UNITED','MC','ST','HW','LE','JT','LI'].every(lblGeneric)&&!lblGeneric('MAPLEWOOD')&&!lblGeneric('OAK'));
@@ -5368,7 +5374,7 @@ t('OL4: an organisation shows its leading words, never a bare generic word ('+KS
 // fits, d 16 and less: nothing; at the top zoom its floor point is the cut whole text), and no form is a suffix.
 NAMES.get('073')['073400000001']=['WEST BEND MAPLE CO'];NAMES.get('073')['073400000002']=['BANK OF MAPLETON'];NAMES.get('073')['073400000003']=['JO OAK HW'];
 t('OL4: no bare generic word on the map ('+[at16('073400000001',18),at16('073400000001',16),lay('073400000002',6,17,true)].join().replace(/\n/g,'/')+')',at16('073400000001',18).replace(/\n/g,'/')==='WEST/BEND@10'
-  &&at16('073400000001',16)===''&&at16('073400000001',10)===''&&at16('073400000002',14)===''&&lay('073400000002',6,17,true)==='BAN…@10'&&FM(['JO OAK HW'],true)==='JO OAK HW|OAK#OAK'&&FM(['BO NG LE','JO NG'],true)==='BO NG LE & JO NG|BO NG LE +1|NG +1|NG#NG');
+  &&at16('073400000001',16)===''&&at16('073400000001',10)===''&&at16('073400000002',14)===''&&lay('073400000002',6,17,true)==='BAN…@10'&&FM(['JO OAK HW'],true)==='JO OAK HW|OAK#OAK'&&FM(['BO NG LE','JO NG'],true)==='BO NG LE & JO NG|BO NG LE +1|NG LE +1|NG LE#NG LE'&&FM(['BO NG HW','JO NG'],true)==='BO NG HW & JO NG|BO NG HW +1|NG +1|NG#NG');
 // The word order of people's names is voted per county in each label build: two owners of one parcel who share their
 // last word but not their first say "surname last", the reverse "surname first"; LBLVOTE (3) votes at least and
 // twice the other side's, else the first word is the key word. Companies, names with a comma and single owners don't
@@ -5695,14 +5701,16 @@ console.log(JSON.stringify(r));""")
     _lpj = "return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))};"
     _lov = "if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);"
     _lup = "T.up=ey>ex*LBLUP;return T}}"
-    _ltr = "if(w.some(x=>LBLTRUST.test(x))){w=w.filter(x=>!LBLTRUST.test(x));if(!w.length)return []}"
+    _ltr = "const ti=w.findIndex(x=>LBLTRUST.test(x));if(ti>=0){const strip=a=>a.filter(x=>!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)),b=strip(w.slice(0,ti));w=b.length?b:strip(w.slice(ti));if(!w.length)return []}"
     _ltl = "while(w.length>2&&LBLTAIL.test(w[w.length-1]))w.pop();return w};"
-    _lgk = "if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}"
-    _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w);"
+    _lgk = "if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||LBLPART.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}"
+    _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);"
     _lk0 = "const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();"
-    _lky = "if(!last)return first();\n  let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _ltr, _ltl, _lgk, _lgn, _lk0)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("if(comma)return first();") == 1 and mp_src.count("for(let k=Math.min(w.length-1,4);k>=1;k--)") == 1 and mp_src.count("if(!p||did.has(String(p)))continue;") == 1 and mp_src.count("out=keep||new Set(),did=new Set();") == 1
-          and mp_src.count("ord=z>=16?lblOrder(feats,look,keep):null;") == 1 and mp_src.count("LBLORG.test(String(v).toUpperCase().replace(/[.;]/g,' '))") == 1,
+    _lky = "let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}"
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _ltr, _ltl, _lgk, _lgn, _lk0)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
+          and mp_src.count("if(w.length>2&&LBLSOFT.test(w[w.length-1]))return [w.slice(-2).join(' ')];") == 1 and mp_src.count("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)") == 1 and mp_src.count("if(lblOrgish(w)){const out=[];") == 1
+          and mp_src.count("return w.length>3||(w.length===3&&!lblGeneric(w[2]))?") == 1 and mp_src.count("return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};") == 1 and mp_src.count("for(let k=Math.min(w.length-1,4);k>=1;k--)") == 1 and mp_src.count("if(!p||did.has(String(p)))continue;") == 1 and mp_src.count("out=keep||new Set(),did=new Set();") == 1
+          and mp_src.count("ord=z>=16?lblOrder(feats,look,keep):null;") == 1 and mp_src.count("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)))") == 1,
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5765,7 +5773,18 @@ console.log(JSON.stringify(r));""")
                        # LE / EST / IN kept; HW a name word; an organisation's bare first word whatever it is; only one
                        # key form for an organisation; a two-letter word no generic; a cut counting spaces as letters
                        (_js5.replace(_ltr, ""), False),
-                       (_js5.replace(_ltr, _ltr.replace("w=w.filter(x=>!LBLTRUST.test(x));", "")), False),
+                       (_js5.replace(_ltr, _ltr.replace("w=b.length?b:strip(w.slice(ti));", "w=strip(w);")), False),
+                       # review mutants: LE after two words popped like a suffix / taken alone; a two-word CHURCH name
+                       # given a key word; a comma organisation its first word; an organisation form ending in a particle;
+                       # MAC always a particle; STATE OF WISCONSIN a bare WISCONSIN; a weak word always an organisation
+                       (_js5.replace("LBLTAIL=/^(?:EST|INT|", "LBLTAIL=/^(?:LE|IN|EST|INT|"), False),
+                       (_js5.replace("if(w.length>2&&LBLSOFT.test(w[w.length-1]))return [w.slice(-2).join(' ')];", ""), False),
+                       (_js5.replace("if(comma)return first();if(lblWeak2(w))return [];", "if(comma)return first();"), False),
+                       (_js5.replace("if(comma)return first();if(lblWeak2(w))return [];", "if(lblWeak2(w))return [];").replace("if(lblOrgish(w)){const out=[];", "if(comma)return first();if(lblOrgish(w)){const out=[];"), False),
+                       (_js5.replace("||LBLPART.test(e)||(k===1&&lblGeneric(e))", "||(k===1&&lblGeneric(e))"), False),
+                       (_js5.replace("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)", ""), False),
+                       (_js5.replace("return w.length>3||(w.length===3&&!lblGeneric(w[2]))?", "return w.length>2?"), False),
+                       (_js5.replace("return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};", "return o.length>0};"), False),
                        (_js5.replace(_ltl, "return w};"), False),
                        (_js5.replace("|ETVIR|HW|H&W|", "|ETVIR|H&W|"), False),
                        (_js5.replace(_lgk, _lgk.replace("||(k===1&&lblGeneric(e))", "")), False),
@@ -5773,8 +5792,8 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lgn, _lgn.replace("w.length<=LBLFRAG||", "")), False),
                        (_js5.replace(_lgn, _lgn.replace("LBLGEN.test(w)||", "")), False),
                        (_js5.replace(_lk0, "const k0=LBLCUT;"), False),
-                       (_js5.replace("if(comma)return first();", ""), False),
-                       (_js5.replace(_lky, _lky.replace("if(!last)return first();", "return first();")), False),
+                       (_js5.replace("if(comma)return first();if(lblWeak2(w))", "if(lblWeak2(w))"), False),
+                       (_js5.replace("  if(!last)return first();", "  return first();"), False),
                        (_js5.replace(_lky, _lky.replace("while(i>0&&LBLPART.test(w[i-1]))i--;", "")), False),
                        (_js5.replace(_l16, _l16.replace("!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p)", "false,!!q.p)")), False),
                        (_js5.replace(_l16, _l16.replace("!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p)", "!!q.p&&ord.has(String(q.p).slice(0,3)),true)")), False),
@@ -5793,7 +5812,7 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lov, _lov).replace("if(!p||did.has(String(p)))continue;", "if(!p)continue;"), False),
                        (_js5.replace("out=keep||new Set(),did=new Set();", "out=new Set(),did=new Set();"), False),
                        (_js5.replace("ord=z>=16?lblOrder(feats,look,keep):null;", "ord=z>=16?lblOrder(feats,look):null;"), False),
-                       (_js5.replace("LBLORG.test(String(v).toUpperCase().replace(/[.;]/g,' '))", "LBLORG.test(String(v).toUpperCase())"), False),
+                       (_js5.replace("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)))", "false"), False),
                        (_js5.replace(_lck, "for(let k=c.length-1;k>=1;k--){"), False),
                        (_js5.replace(_lpj, _lpj.replace("g.length>1?2:0", "0")), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
