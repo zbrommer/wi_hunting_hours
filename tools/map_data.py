@@ -1115,7 +1115,8 @@ def owner_points(groups, parcels, geoms, pieces):
     the row names a parcel of this owner that the point lies on, never the group's first-listed member somewhere
     else); a pole on no member within reach, or on a member without an ID, gets no row. floor = True on each ID's
     deepest row (the first of equal ones), so an ID has exactly one floor row (shard_floors) and nearly every row is
-    one: the page labels a floor point from z16 whatever its room, which is what each separately outlined lot gets. A
+    one: the page labels a floor point from z16 whatever its room, which is what each separately outlined lot gets. An
+    ID has at most SECTION_PT_PER_NAME rows, its deepest (a parcel with more roomy parts labels only those). A
     piece's row is worked out from that piece alone (its shape and its members), so hiding a parcel changes the rows of
     the piece that held it and no other row of that owner, with one exception: a parcel with rows in two pieces (its
     parts lie apart) has ONE floor, on its deepest row, so a change to one of those pieces can move that parcel's floor
@@ -1141,6 +1142,14 @@ def owner_points(groups, parcels, geoms, pieces):
             if i is None or not parcels[i][0]:
                 continue
             rows.append((parcels[i][0], pt[0], pt[1], rad))
+        # At most SECTION_PT_PER_NAME rows per parcel ID, its deepest ones (of equal ones the earlier row): what a
+        # section answer may carry per named parcel (section_rows_ok), so a parcel of many roomy parts can't fail the
+        # county's shards. An ID is in one group only, so this is the whole county's cap.
+        by = {}
+        for k, row in enumerate(rows):
+            by.setdefault(row[0], []).append(k)
+        keep = {k for ks in by.values() for k in sorted(ks, key=lambda k: (-rows[k][3], k))[:SECTION_PT_PER_NAME]}
+        rows = [row for k, row in enumerate(rows) if k in keep]
         deep = {}
         for k, row in enumerate(rows):
             if row[0] not in deep or row[3] > rows[deep[row[0]]][3]:

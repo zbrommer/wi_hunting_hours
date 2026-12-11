@@ -13792,8 +13792,8 @@ timed(check_s126a4)
 # (member_at), each ID's deepest row floor-marked; verify_shards() checks every row against its own parcel's box; the
 # public own file's tile inputs don't change (group_spots / LABEL_MIN_M / LABEL_FLOOR_M untouched). Fake parcels and
 # names only; each OL6_MUTANTS entry must turn its named case red through the case's own assertion.
-OL6_FLOOR = 42          # cases _ol6_cases must report (a lost case reads as a failure)
-OL6_MUTANT_FLOOR = 28
+OL6_FLOOR = 43          # cases _ol6_cases must report (a lost case reads as a failure)
+OL6_MUTANT_FLOOR = 30
 _O6P = lambda i: f"05399990006{i:03d}"
 _O6X = "05599990006011"   # an ID with another county's prefix: named by the roll, never in this county's names API
 _O6KX, _O6KY = 111320 * math.cos(math.radians(44.33)), 110540
@@ -13986,6 +13986,19 @@ def _ol6_cases(md):
     # a parcel of no owner group stacked on the lot (a removed, blank or public parcel) is never the row's ID
     hid = _o6_rows(md, [(C, box(0, 0, 20, 40)), (A, box(0, 0, 20, 40))], [1], None)
     res["a parcel outside the owner group under the pole is never the row's ID"] = [r[0] for r in hid] == [A]
+    # a parcel of 90 roomy parts, alone in its section: at most SECTION_PT_PER_NAME rows, its deepest, and the shards pass
+    cap = md["SECTION_PT_PER_NAME"]
+    sizes = [10 + (k * 7) % 30 for k in range(90)]   # sides 10-39 m, each value three times: ties at the cut
+    many = {"type": "MultiPolygon", "coordinates": [co(k * 50, 0, w, w) for k, w in enumerate(sizes)]}
+    mrows = _o6_rows(md, [(A, many)], [0], None)
+    want = sorted(range(90), key=lambda k: (-sizes[k], k))[:cap]
+    lon_of = lambda k: _o6_box(k * 50 + sizes[k] / 2, 0, 0.01, 0.01)["coordinates"][0][0][0]
+    box90 = {A: [-90.87, 44.33, -90.80, 44.34]}
+    res["a parcel of 90 roomy parts: its deepest rows only (the cap, earlier part on a tie), one floor, the shards pass"] = (
+        cap == 4 and len(mrows) == cap and all(r[0] == A for r in mrows) and sum(r[4] is True for r in mrows) == 1
+        and sorted(min(range(90), key=lambda k: abs(lon_of(k) - r[1])) for r in mrows) == sorted(want)
+        and passes(lambda: md["verify_shards"](md["name_shards"]({A: ["TEST INDIA"]}, box90, mrows, "053"),
+                                               [(A, ["TEST INDIA"])], "JACKSON", _s([]), "053", box90, [(A, None)])))
     # a multi-part parcel inside a multi-parcel group: each part its own piece
     mp = {"type": "MultiPolygon", "coordinates": [co(0, 0, 20, 20), co(100, 0, 40, 40)]}
     multi = _o6_rows(md, [(A, mp), (B, box(200, 0, 20, 40))], [0, 1], [co(0, 0, 20, 20), co(100, 0, 40, 40), co(200, 0, 20, 40)])
@@ -14135,6 +14148,10 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
      "refused: a row at another parcel's point (the old first-member key)"),
     ("a row's parcel box with 10 m of slack", (("    slack = ROW_BOX_SLACK_M if slack is None else slack\n", "    slack = 10\n"),),
      "on_box: inside, within the slack, past it, no box"),
+    ("no cap on a parcel's rows", (("[:SECTION_PT_PER_NAME]}", "}"),),
+     "a parcel of 90 roomy parts: its deepest rows only (the cap, earlier part on a tie), one floor, the shards pass"),
+    ("the cap keeps a parcel's first rows, not its deepest", (("key=lambda k: (-rows[k][3], k))[:SECTION_PT_PER_NAME]", "key=lambda k: k)[:SECTION_PT_PER_NAME]"),),
+     "a parcel of 90 roomy parts: its deepest rows only (the cap, earlier part on a tie), one floor, the shards pass"),
     ("a one-parcel owner's two-part parcel taken as one shape (its deeper part only)",
      (("else [[p] for i in mem for p in polygons(geoms[i])]", "else [polygons(geoms[i]) for i in mem]"),),
      "a two-part parcel has the same rows alone as inside a group (hiding the owner's other parcel changes neither)"),
