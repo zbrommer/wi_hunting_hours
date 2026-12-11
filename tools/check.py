@@ -5377,12 +5377,14 @@ t('OL4: an organisation shows its leading words, never a bare generic word ('+KS
 t('OL4: trust type codes, kin words, C/O and DBA ('+[KW('JOHN OAKLEAF RV TRUST'),KW('JOHN OAKLEAF QX TRUST'),KW('OAKLEAF & SONS'),KW('JOHN OAKLEAF DBA MAPLE RIDGE'),KS('WEST BEND BROS LLC')]+')',
   ['JOHN OAKLEAF RV TRUST','JANE OAKLEAF LV TRUST','IKE OAKLEAF LT','NAN OAKLEAF RT','LEO OAKLEAF IRRV TRUST','AVA OAKLEAF REVOC TRUST','GUS OAKLEAF RLT','DEE OAKLEAF JRT','ED OAKLEAF IRREVOC TR','MAMIE OAKLEAF RV TR DTD 2011','JOHN & JANE OAKLEAF RV LV TRUST'].every(n=>KW(n)==='OAKLEAF'&&KW(n,false)===n.split(' ')[0])
   &&KW('JOHN OAKLEAF QX TRUST')==='OAKLEAF QX'&&KW('BO NG TRUST')==='BO NG'&&KW('NG TRUST')==='NG'&&KW('JO LI FAMILY TRUST')==='JO LI'&&KW('LI FAMILY TRUST')==='LI'&&KW('JOHN OAKLEAF QX TRUST',false)==='JOHN'&&KW('JOHN OAK LE TRUST')==='OAK LE'&&KW('BO NG')==='NG'
-  &&['OAKLEAF BROS','OAKLEAF BROTHERS','OAKLEAF & SONS','OAKLEAF SISTERS','JOHN OAKLEAF & SONS','OAKLEAF & DAUGHTERS'].every(n=>KW(n)==='OAKLEAF')&&KS('WEST BEND BROS LLC')==='WEST BEND BROS|WEST BEND'&&KW('BROS')===''&&KW('SONS OF MAPLETON')==='MAPLETON'
+  &&['OAKLEAF BROS','OAKLEAF BROTHERS','OAKLEAF & SONS','OAKLEAF SISTERS','JOHN OAKLEAF & SONS','OAKLEAF & DAUGHTERS'].every(n=>KW(n)==='OAKLEAF')&&KS('WEST BEND BROS LLC')==='WEST BEND BROS|WEST BEND'&&KW('BROS')===''&&lblKeys(['BROS'],true).length===0&&lblKeys(['SONS OAKLEAF'],true).length===0&&KW('SONS OF MAPLETON')===''
+  &&KS('LITTLE SISTERS OF THE POOR')==='LITTLE SISTERS'&&KS('NEW HOPE BROTHERS OF MARY')==='NEW HOPE BROTHERS|NEW HOPE'&&KS('WEST BEND BROS')==='WEST BEND'&&KS('WEST BEND BROS',false)==='WEST BEND'&&KW('BIG BROTHERS BIG SISTERS')===''&&KW('OAKLEAF BROS TRUST')==='OAKLEAF'&&KW('ESTATE OF OAKLEAF BROS')==='OAKLEAF'&&KW('JOHN OAKLEAF & SONS',false)==='JOHN'
   &&['BROS','BROTHERS','SONS','SISTERS','DAUGHTERS','RV','LV','LT','RT','RLT','IRRV','REVOC'].every(lblGeneric)
   &&['JOHN OAKLEAF C/O JANE BIRCHWOOD','JOHN OAKLEAF DBA MAPLE RIDGE','JOHN OAKLEAF D/B/A BIG MAPLE','JOHN OAKLEAF FKA JOHN ELMHURST','JOHN OAKLEAF AKA JOHN ELM','JOHN OAKLEAF % MAPLE BANK','JOHN OAKLEAF %MAPLE BANK','JOHN OAKLEAF ATTN: JANE ELM','JOHN OAKLEAF C/O ELM, INC'].every(n=>KW(n)==='OAKLEAF')
-  &&KW('OAKLEAF FARMS LLC C/O ELM BANK')==='OAKLEAF'&&KW('C/O JOHN OAKLEAF')===''&&KW('OAKLEAF, JOHN C/O JANE ELM')==='OAKLEAF'&&KW('JOHN DBARTH')==='DBARTH'&&KW('JOHN ATTNER')==='ATTNER'&&KW('JOHN FKAMP')==='FKAMP'
-  &&lblVote(['JOHN OAKLEAF C/O ELM BANK','JANE OAKLEAF'])==='l'&&lblVote(['JOHN OAKLEAF RV','JANE OAKLEAF RV'])===''&&lblVote(['OAKLEAF BROS','ELM BROS'])===''
-  &&FM(['JOHN OAKLEAF RV TRUST'],true)==='JOHN OAKLEAF RV TRUST|OAKLEAF#OAKLEAF'&&FM(['C/O JOHN OAKLEAF'],true)==='C/O JOHN OAKLEAF#');
+  &&['JOHN OAKLEAF C/O: JANE ELM','JOHN OAKLEAF ATTN:JANE ELM','JOHN OAKLEAF, C/O JANE ELM','JOHN OAKLEAF DBA. ELM','C/O JOHN OAKLEAF','% JOHN OAKLEAF','C/O: JOHN OAKLEAF','ATTN JOHN OAKLEAF C/O JANE ELM'].every(n=>KW(n)==='OAKLEAF')
+  &&KW('OAKLEAF FARMS LLC C/O ELM BANK')==='OAKLEAF'&&KW('C/O')===''&&KW('OAKLEAF, JOHN C/O JANE ELM')==='OAKLEAF'&&KW('JOHN DBARTH')==='DBARTH'&&KW('JOHN ATTNER')==='ATTNER'&&KW('JOHN FKAMP')==='FKAMP'
+  &&lblVote(['JOHN OAKLEAF C/O ELM BANK','JANE OAKLEAF'])==='l'&&lblVote(['JOHN OAKLEAF C/O ELM, INC','JANE OAKLEAF'])==='l'&&lblVote(['OAKLEAF, JOHN C/O ELM','OAKLEAF, JANE'])===''&&lblVote(['JOHN BROTHERS','JANE BROTHERS'])===''&&lblVote(['JOHN OAKLEAF RV','JANE OAKLEAF RV'])===''&&lblVote(['OAKLEAF BROS','ELM BROS'])===''
+  &&FM(['JOHN OAKLEAF RV TRUST'],true)==='JOHN OAKLEAF RV TRUST|OAKLEAF#OAKLEAF'&&FM(['C/O JOHN OAKLEAF'],true)==='C/O JOHN OAKLEAF|OAKLEAF#OAKLEAF');
 // What a lot shows: a waiting organisation has no label where only a bare generic word would fit (d 18: WEST BEND
 // fits, d 16 and less: nothing; at the top zoom its floor point is the cut whole text), and no form is a suffix.
 NAMES.get('073')['073400000001']=['WEST BEND MAPLE CO'];NAMES.get('073')['073400000002']=['BANK OF MAPLETON'];NAMES.get('073')['073400000003']=['JO OAK HW'];
@@ -5421,7 +5423,7 @@ t('OL4: a floor point waits for the zoom a form fits; cut only at the top zoom (
 // the top zoom every floor point from 1 to 24 m has a label; none has a line of LBLFRAG characters or fewer (but "+N")
 // and none is the ellipsis alone; a cut label is one line of LBLCUT letters at least and the ellipsis; a label that is
 // not cut is inside its room, and so is a cut one of more than LBLCUT letters (the font's advances, padding included).
-// Only the last resort, LBLCUT letters and the ellipsis where the room holds less (under about 9 m), reaches over; it
+// Only the last resort, LBLCUT letters and the ellipsis where the room holds less (under about 11 m at an angle), reaches over, by LBLOVER px at most (round 4), or is not drawn; it
 // is turned when the lot's longest edge runs within about 40 degrees of upright (F.up), so on a narrow lot it reaches
 // over the line less and stays off the neighbour's label.
 const L3=R=>(realEm('MAM…')*10-LBLOVER*Math.SQRT2)**2+(11-LBLOVER*Math.SQRT2)**2<=R*R;
@@ -5459,9 +5461,12 @@ t('OL1b: the wider strip first ('+ST.map(f=>f.properties.k)+')',ST.map(f=>f.prop
 // A last resort that doesn't fit is placed after every label that does, public land's too (k = 30000, above every r;
 // not the strip lot's first place) and wins no cell: next to a 13 m strip whose label fits, the 3 m strip's is second; alone in a cell with a
 // roomy point that fits, it loses the cell.
+// In one cell with a public label point the last resort loses (the public label fits; a cut label that fits, d 9, wins as r 0).
+const XP=d=>ownLabels([fpt('073000000003',d,cx),{properties:{c:'025',f:'s',d:300},geometry:{type:'Point',coordinates:[cx+2e-5,cy]}}],nameOf,CB,17,()=>['STATE']).features.map(f=>f.properties.t);
 const XKd=d=>ownLabels([fpt('073000000003',d,cx+.005),fpt('073000000008',13,cx+.007),own('073000000004',300,cx+.009,cy)],nameOf,CB,17,null).features.map(f=>f.properties.t+':'+f.properties.k).join(),XK=XKd(7);
 t('OL4: a last resort that does not fit is placed last ('+XK+')',XK==='BO:1,DELTA:9699,CHA…:30000'&&XKd(3)==='BO:1,DELTA:9699'&&XKd(9)==='BO:1,CHA…:5,DELTA:9699'&&n1([fpt('073000000003',7,cx),own('073000000004',300,cx+2e-5,cy)],17,CB).join()==='DELTA'
-  &&n1([fpt('073000000008',11,cx),own('073000000004',300,cx+2e-5,cy)],17,CB).join()==='BO');
+  &&n1([fpt('073000000008',11,cx),own('073000000004',300,cx+2e-5,cy)],17,CB).join()==='BO'
+  &&XP(7).join()==='STATE'&&XP(9).join()==='CHA…'&&ownLabels([fpt('073000000003',7,cx)],nameOf,CB,17,()=>['STATE']).features.map(f=>f.properties.t).join()==='CHA…');
 // OL4: cells from z16 are LBLC16 (12 x 12 px since round 2: a label turned up a 9 m lot is 15 px wide with its padding,
 // and 24 px columns dropped 8 of 82 such labels in the harness's city blocks), so two lots with room never share one: points 4 px apart still do (one
 // label), points 38 px apart (2e-4 degrees at z17) both show; below z16 the 48 x 20 px cell.
@@ -5715,10 +5720,10 @@ console.log(JSON.stringify(r));""")
     _lsb = "||(box&&(c<B0[0]||a>B1[0]||d<B0[1]||b>B1[1])))continue;"
     _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
-    _pri = "fp=fl&&d>=0&&d<LBLMIN&&!(L&&L.x);if(!c){add(n,x,y,r,d,fp,L);continue}"
+    _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}"
     _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
     _anc = "a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
-    _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})"
+    _win = "if(!o||e<o.e||(e===o.e&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,e,d,fp,L})"
     _kf = "k:L&&L.x?3e4:r*1e4+(f?LBLMIN-1-d:"
     # OL4 round 2 pins: level before turned; the turned box; no stray short line; the cut's last resort and its
     # shortest cut; the pieces of one shape joined; the shapes every one of which must hold the box; the vote; the key word.
@@ -5730,7 +5735,8 @@ console.log(JSON.stringify(r));""")
     # OL4 round 4 pins: the last resort's overflow test; the two-letter word before a trust word; the name's end at C/O
     _lox = "F.x=(W,H,v)=>{const m=LBLOVER*Math.SQRT2,w=Math.max(1,(v?H:W)-m),h=Math.max(1,(v?W:H)-m);if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};"
     _ltw = "two=b.slice(-1).some(x=>x.length<=LBLFRAG);"
-    _lhd = "lblHead=v=>String(v).toUpperCase().replace(LBLSTOP,'');"
+    _lhd = "const lblHead=v=>String(v).toUpperCase().replace(LBLSTOP0,'').replace(LBLSTOP,'').replace(/[\\s,;]+$/,'');"
+    _lkn = "const ki=w.findIndex(x=>LBLKIN.test(x));if(ki>=0){const b=w.slice(0,ki);if(!b.length)return [];if(b.some(x=>lblGeneric(x)&&!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)))return b.length>1?[b.join(' ')]:[];w=b}"
     _lck = "for(let k=c.length-1;k>=k0;k--){"
     _lpj = "return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))};"
     _lov = "if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);"
@@ -5738,14 +5744,14 @@ console.log(JSON.stringify(r));""")
     _ltr = "const ti=w.findIndex(x=>LBLTRUST.test(x));if(ti>=0){const strip=a=>a.filter(x=>!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)),b=strip(w.slice(0,ti));two=b.slice(-1).some(x=>x.length<=LBLFRAG);w=b.length?b:strip(w.slice(ti));if(!w.length)return []}"
     _ltl = "while(w.length>2&&LBLTAIL.test(w[w.length-1]))w.pop();return w};"
     _lgk = "if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||LBLPART.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}"
-    _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);"
+    _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLKIN.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);"
     _lk0 = "const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();"
     _lky = "let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}"
     check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _ltr, _ltl, _lgk, _lgn, _lk0, _lox, _ltw, _lhd)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
-          and mp_src.count("if(two||(w.length>2&&LBLSOFT.test(w[w.length-1])))return [w.slice(-2).join(' ')];") == 1 and mp_src.count("|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC|BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;") == 1
-          and mp_src.count("const lblNameWords=v=>{const w=lblHead(v).replace(") == 1 and mp_src.count("function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);") == 1 and mp_src.count("|ATTN:?)(?=\\s|$)|%).*$/,") == 1 and mp_src.count("LBLUP=1.2,LBLOVER=2.5;") == 1 and mp_src.count("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)") == 1 and mp_src.count("if(lblOrgish(w)){const out=[];") == 1
+          and mp_src.count("if(two||(w.length>2&&LBLSOFT.test(w[w.length-1])))return [w.slice(-2).join(' ')];") == 1 and mp_src.count("|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC)$/,LBLKIN=/^(?:BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;") == 1 and mp_src.count("o=win.get(k),e=L&&L.x?3:r;") == 1 and mp_src.count(_lkn) == 1 and mp_src.count("n.some(v=>/,/.test(lblHead(v)))") == 1
+          and mp_src.count("const lblNameWords=v=>{const w=lblHead(v).replace(") == 1 and mp_src.count("function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);") == 1 and mp_src.count("|NKA|ATTN)(?=[\\\\s:.]|$)|%)',") == 1 and mp_src.count("LBLUP=1.2,LBLOVER=2.5;") == 1 and mp_src.count("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)") == 1 and mp_src.count("if(lblOrgish(w)){const out=[];") == 1
           and mp_src.count("return w.length>3||(w.length===3&&!lblGeneric(w[2]))?") == 1 and mp_src.count("return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};") == 1 and mp_src.count("for(let k=Math.min(w.length-1,4);k>=1;k--)") == 1 and mp_src.count("if(!p||did.has(String(p)))continue;") == 1 and mp_src.count("out=keep||new Set(),did=new Set();") == 1
-          and mp_src.count("ord=z>=16?lblOrder(feats,look,keep):null;") == 1 and mp_src.count("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)))") == 1,
+          and mp_src.count("ord=z>=16?lblOrder(feats,look,keep):null;") == 1 and mp_src.count("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)||LBLKIN.test(x)))") == 1,
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5817,11 +5823,19 @@ console.log(JSON.stringify(r));""")
                        # round 4 mutants: RV / the kin words not trust words; a two-letter word before a trust word
                        # taken alone; the name not ended at C/O, at %, or its comma read past C/O
                        (_js5.replace("|DECD|TRUSTS|RV|LV|", "|DECD|TRUSTS|LV|"), False),
-                       (_js5.replace("|REVOC|BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;", "|REVOC)$/;"), False),
+                       (_js5.replace(_lkn, ""), False),
+                       (_js5.replace(_lkn, _lkn.replace("if(b.some(x=>lblGeneric(x)&&!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)))return b.length>1?[b.join(' ')]:[];", "")), False),
+                       (_js5.replace(_lkn, _lkn.replace("if(!b.length)return [];", "")), False),
+                       (_js5.replace("LBLTRUST.test(w)||LBLKIN.test(w)||LBLSUF.test(w)", "LBLTRUST.test(w)||LBLSUF.test(w)"), False),
+                       (_js5.replace("||w.some(x=>LBLTRUST.test(x)||LBLKIN.test(x)))", "||w.some(x=>LBLTRUST.test(x)))"), False),
+                       (_js5.replace("n.some(v=>/,/.test(lblHead(v)))", "n.some(v=>/,/.test(v))"), False),
+                       (_js5.replace(_lhd, _lhd.replace(".replace(LBLSTOP0,'')", "")), False),
+                       (_js5.replace(_lhd, _lhd.replace(".replace(/[\\s,;]+$/,'')", "")), False),
+                       (_js5.replace("|NKA|ATTN)(?=[\\\\s:.]|$)|%)',", "|NKA|ATTN)(?=\\\\s|$)|%)',"), False),
                        (_js5.replace("if(two||(w.length>2&&LBLSOFT", "if((w.length>2&&LBLSOFT"), False),
                        (_js5.replace(_ltw, "two=b.slice(-1).some(x=>x.length<=LBLFRAG+1);"), False),
-                       (_js5.replace(_lhd, "lblHead=v=>String(v).toUpperCase();"), False),
-                       (_js5.replace("|ATTN:?)(?=\\s|$)|%).*$/,", "|ATTN:?)(?=\\s|$)).*$/,"), False),
+                       (_js5.replace(_lhd, _lhd.replace(".replace(LBLSTOP,'')", "")), False),
+                       (_js5.replace("|NKA|ATTN)(?=[\\\\s:.]|$)|%)',", "|NKA|ATTN)(?=[\\\\s:.]|$))',"), False),
                        (_js5.replace("function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);", "function lblKeys(n,last){const v=String(n[0]),comma=/,/.test(v);"), False),
                        (_js5.replace("const lblNameWords=v=>{const w=lblHead(v).replace(", "const lblNameWords=v=>{const w=String(v).toUpperCase().replace("), False),
                        (_js5.replace("if(comma)return first();if(lblWeak2(w))return [];", "if(comma)return first();"), False),
@@ -5871,17 +5885,18 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lov, _lov).replace("if(!p||did.has(String(p)))continue;", "if(!p)continue;"), False),
                        (_js5.replace("out=keep||new Set(),did=new Set();", "out=new Set(),did=new Set();"), False),
                        (_js5.replace("ord=z>=16?lblOrder(feats,look,keep):null;", "ord=z>=16?lblOrder(feats,look):null;"), False),
-                       (_js5.replace("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)))", "false"), False),
+                       (_js5.replace("[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x)||LBLKIN.test(x)))", "false"), False),
                        (_js5.replace(_lck, "for(let k=c.length-1;k>=1;k--){"), False),
                        (_js5.replace(_lpj, _lpj.replace("g.length>1?2:0", "0")), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
                        (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN&&!(L&&L.x);if(!c||fp){add(n,x,y,r,d,fp,L);continue}"), False),
-                       (_js5.replace(_pri, "fp=fl&&d>=0&&!(L&&L.x);if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp,L);continue}"), False),
+                       (_js5.replace(_pri, "fp=fl&&d>=0;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
                        # a last resort that doesn't fit keeping the strip lot's first place / its cell
-                       (_js5.replace(_kf, "k:r*1e4+(f?LBLMIN-1-d:").replace(_pri, _pri.replace("&&!(L&&L.x)", "")), False),
-                       (_js5.replace(_pri, _pri.replace("&&!(L&&L.x)", "")), False),
-                       (_js5.replace(_win, "if(!o||r<o.r||(r===o.r&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,d,fp,L})"), False),
+                       (_js5.replace(_kf, "k:r*1e4+(f?LBLMIN-1-d:"), False),
+                       (_js5.replace(_win, "if(!o||e<o.e||(e===o.e&&(d>o.d||(d===o.d&&p<o.p))))win.set(k,{p,n,x,y,r,e,d,fp,L})"), False),
+                       # round 4: a last resort winning its cell from a public label
+                       (_js5.replace("o=win.get(k),e=L&&L.x?3:r;", "o=win.get(k),e=r;"), False),
                        (_js5.replace(_kf, "k:L&&L.x?3e4:r*1e4+(f?d:"), False),
                        (_js5.replace(_anc, "a:0"), False),
                        (_js5.replace(_anc, "a:1"), False),
@@ -5893,7 +5908,7 @@ console.log(JSON.stringify(r));""")
             check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
                   f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
                   f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
-    check(_mi == 102, f"map page: the label tests run 102 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
+    check(_mi == 110, f"map page: the label tests run 110 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
     _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
