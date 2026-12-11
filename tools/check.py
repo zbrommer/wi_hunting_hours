@@ -2716,7 +2716,7 @@ check(_disc in _pv and _wk in _pv and "weekly map update" not in _pv + mp_src an
 # Read from ownerHtml as written.
 _oh = re.search(r"\nfunction ownerHtml\(pid,cls,tribal\)\{.*?\n(?=// A spot in a county without land data)", mp_src, re.S)
 _ohs = _oh.group(0) if _oh else ""
-_rms = "Takes effect within 10 business days. County records keep the name, and comparing this map with them or with an older copy of it can show the removal."
+_rms = "Takes effect within 10 business days. County records keep the name, and comparing this map with them or an older copy can show the removal."
 _rmd = re.search(r'Request name removal</a>`\+\n\s*`<p class="sub">Link not working\? Email \$\{esc\(REMOVAL_EMAIL\)\} with parcel \$\{esc\(pid\)\}\.</p>'
                  r'<p class="sub">\$\{REMOVAL_SHORT\}</p>`\+\n\s*`<details class="rmhow"><summary><span>How removal works</span></summary>'
                  r'<p class="sub">\$\{REMOVAL_NOTE\}</p></details>`', _ohs)
