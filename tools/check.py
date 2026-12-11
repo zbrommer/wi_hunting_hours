@@ -12359,7 +12359,7 @@ timed(check_na4)
 # writer (ownership() -> name_shards()), the strict form (_shard_form), one floor per labelled parcel (shard_floors),
 # SecOps S140 (r bound, label rows per section) and S141 (b is ownership()'s own floor decision, carried: a removal
 # changes no row, name or floor mark outside the removed parcel's own owner group). Fake parcels and names only.
-NAMES_POINTS_CONTRACT_SHA256 = "1bdc59479f42c090f3557211ea46777d0fe6fbaac99dff270adea38981b48c09"
+NAMES_POINTS_CONTRACT_SHA256 = "a382909b469d92a6233762831ad53a3567b46e806f76629b0e7b98abd99a7abb"
 S126A3_FLOOR = 34   # cases _s126a3_cases must report (a lost case reads as a failure)
 _S3P = lambda i: f"05399990002{i:03d}"
 # (parcel, owner, box x, y, w, h in 0.0001 degrees from -90.87, 44.33). ALPHA: two touching parcels (one merged shape)
@@ -15409,8 +15409,11 @@ def _na5_ptc():
 
 # S126A step 2. The views whose label requests are compared, tile for tile, between the page and the released iOS 1.1.4
 # page (the pinned code below): the harness's own view at four zooms, and one wide enough to hit the LBL_TILES limit.
+# OL5: two more at map zoom 16.5 and up, where the page may also ask z17 tiles (only under a full z16 answer, and none
+# of the lookup's answers here is full): a wide one whose z17 tiles don't fit in LBL_TILES, and one small enough that they do.
 LBL_VIEWS_JS = ("const LBLVIEWS=[['z13',13,{}],['z14',14,{}],['z15',15.3,{}],['z16',16.7,{}],"
-                "['wide',14,{w:-90.99,s:44.23,e:-90.75,n:44.4}]];\n")
+                "['wide',14,{w:-90.99,s:44.23,e:-90.75,n:44.4}],['wide165',16.5,{w:-90.885,s:44.325,e:-90.855,n:44.345}],"
+                "['fine',16.9,{w:-90.8745,s:44.3325,e:-90.8665,n:44.3375}]];\n")
 
 # The released iOS 1.1.4 app bundles the land map page of commit 6334d34. tools/fixtures/ios-1.1.4-map-labels.js is that
 # page's label and names code (ios114_pick of its src/map.html), byte for byte; its sha256 is pinned here, and wherever
@@ -15535,6 +15538,11 @@ const APP=on=>{globalThis.location={origin:on?'capacitor://localhost':'https://w
 // QA NA6 B1 helpers: HOLD / HOLDP keep label / tap requests open until released (HELD), INF / MAXINF count them in
 // flight, SEQ[path] = answers given in turn, LBL429 = every label tile refused.
 let HOLD=false,HOLDP=false,HELD=[],LBL429=false;const INF={l:0,p:0},MAXINF={l:0,p:0},SEQ={};
+// OL5: the fake takes label tiles of z14..17 like the Lambda (OLDL: an older Lambda, z14..16; anything else is 400).
+// FULL16: every z16 tile without an answer of its own comes back full (FULLN(64): 64 made-up parcels); F17: the status
+// every z17 tile gets instead of its answer (429: the network's z17 allowance is used up).
+let OLDL=false,FULL16=false,F17=0;const FULLN=n=>{const o={};for(let i=0;i<n;i++)o['0539999'+(1000000+i)]=['TEST OWNER '+i];return o};
+const lblZ=path=>{const m=/^l\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(path);return m?+m[1]:-1};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
 // The lookup sends pt on every section answer (S126A step 1); the v1 contract's section cases predate it, so they get an
 // empty one here. Answers without a pt array are tested on their own (S126A2 cases below).
@@ -15550,11 +15558,13 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   if(path==='p'){if(TAPOK(tap)){path='p/'+tap;tapId(tap)}else bad=true}
   else if(tap!==null)bad=true;
   else if(path.startsWith('p/')){const q=path.slice(2);tapId(q.split('?')[0]);bad=q.includes('?')||!TAPOK(q)}
+  else if(path[0]==='l'){const z=lblZ(path);bad=z<14||z>(OLDL?16:17)}
   ASKED.push(ROOT+path);OPTS.push(o);
   if(MODE==='net')throw new TypeError('Failed to fetch');
   if(MODE==='slow')return new Promise((_,no)=>o.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';no(e)}));
   const ans=bad?{status:400,body:{err:'bad-request'}}:MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
-    OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:{},pt:[]}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
+    F17&&lblZ(path)===17?{status:F17,body:{err:'unavailable'}}:
+    OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:FULL16&&lblZ(path)===16?FULLN(64):{},pt:[]}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
   const fin=SEQ[path]&&SEQ[path].length?SEQ[path].shift():LBL429&&path[0]==='l'?{status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}}:ans;
   const res={status:fin.status,json:async()=>JSON.parse(JSON.stringify(fin.body))},w=path[0];
   if((HOLD&&w==='l')||(HOLDP&&w==='p')){INF[w]++;MAXINF[w]=Math.max(MAXINF[w],INF[w]);return new Promise(k=>HELD.push({path,go:()=>{INF[w]--;k(res)}}))}
@@ -16066,7 +16076,75 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     for(const [nm,z,v] of LBLVIEWS){Object.assign(VIEW,V0,v);Z=z;NAPI.l.clear();NAPI.busyAt=0;ASKED=[];namesInView();await settle();U[nm]=ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l')}
     Object.assign(VIEW,V0);Z=14;
     t('S126A2 label requests per view are those of the released iOS 1.1.4 page, tile for tile: '+JSON.stringify(Object.fromEntries(Object.entries(U).map(([k,v])=>[k,v.length]))),
-      !!OLDURLS&&JSON.stringify(U)===JSON.stringify(OLDURLS)&&U.wide.length===16&&U.z13.length>0&&U.z16.length>0)}
+      !!OLDURLS&&JSON.stringify(U)===JSON.stringify(OLDURLS)&&U.wide.length===16&&U.z13.length>0&&U.z16.length>0
+        &&U.wide165.length===16&&U.fine.length>0&&Object.values(U).every(v=>v.every(p=>lblZ(p)>=14&&lblZ(p)<=16)))}
+  // ---- OL5: z17 label tiles ----
+  // From map zoom 16.5 the page also asks z17 tiles, only under a z16 tile whose held answer came back full (64 names),
+  // only when the view's z17 tiles fit in LBL_TILES, never under the z16 tile holding a "Use my location" fix; a 400 to a
+  // z17 tile turns z17 off for the open, a 429 holds z17 back for a while and pauses nothing.
+  {const K16='16/16225/23745',KIDS=['l/17/32450/47490','l/17/32450/47491','l/17/32451/47490','l/17/32451/47491'],E=1e-5,V0={...VIEW};
+    const VONE={w:tLon(16225,16)+E,e:tLon(16226,16)-E,n:tLat(23745,16)-E,s:tLat(23746,16)+E};      // one z16 tile, its 4 z17 tiles
+    const VNINE={w:tLon(32449,17)+E,e:tLon(32453,17)-E,n:tLat(47489,17)-E,s:tLat(47493,17)+E};     // 9 z16 tiles, 16 z17 tiles
+    const mine=[];const ovr=(k,v)=>{OVR[k]=v;mine.push(k)};
+    const reset=async(v,z)=>{SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;NAPI.fo=false;NAPI.fb=0;NAPI.fw=false;NAPI.fu.clear();NAPI.busyAt=0;NAPI.lw=false;
+      OLDL=false;FULL16=false;F17=0;MODE='';APP(false);HOLD=false;for(const k of mine.splice(0))delete OVR[k];Object.assign(VIEW,v);Z=z;ASKED=[];WARN=[]};
+    const pass=async()=>{namesInView();await settle();await settle()};
+    const L=()=>ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l'),L17=()=>L().filter(p=>lblZ(p)===17),L16=()=>L().filter(p=>lblZ(p)===16);
+    const full={status:200,body:{n:FULLN(64),pt:[]}},par=p=>{const m=p.split('/');return '16/'+(m[2]>>1)+'/'+(m[3]>>1)};
+    t('OL5 harness: 64 made-up parcels the page would ask',Object.keys(FULLN(64)).length===64&&Object.keys(FULLN(64)).every(napiAsk)&&LBL_FULL===64&&LBL_FINE===17&&LBL_FINEZ===16.5);
+    // M1: nothing full, nothing finer.
+    await reset(VONE,16.7);await pass();t('OL5 no z17 tile under a z16 answer that is not full',L().join()==='l/'+K16);
+    await reset(VONE,16.7);ovr('l/'+K16,{status:200,body:{n:FULLN(63),pt:[]}});await pass();t('OL5 63 names is not full',L().join()==='l/'+K16&&!lblFull(K16,Date.now()));
+    // A full z16 answer: its z17 tiles in view, after it, once.
+    await reset(VONE,16.7);ovr('l/'+K16,full);await pass();
+    t('OL5 z17 tiles under a full z16 answer: '+L16().length+' z16 + '+L17().length+' z17',L()[0]==='l/'+K16&&L16().length===1&&L17().slice().sort().join()===KIDS.join()&&lblFull(K16,Date.now()));
+    ASKED=[];await pass();t('OL5 held tiles are not asked again',L().length===0);
+    // A re-asked parent is not full until its new answer is in: no z17 goes out beside it.
+    NAPI.l.clear();NAPI.pt.clear();HELD=[];HOLD=true;ASKED=[];namesInView();await tick();
+    t('OL5 a parent asked again is not full until it answers',HELD.length===1&&HELD[0].path==='l/'+K16&&!lblFull(K16,Date.now()));await drain();HOLD=false;await settle();
+    NAPI.l.delete(K16);napiAge();t('OL5 a dropped parent leaves no full mark',NAPI.fu.size===0);
+    // Below map zoom 16.5: never.
+    await reset(VONE,16.4);FULL16=true;await pass();t('OL5 no z17 tile below map zoom 16.5',L().join()==='l/'+K16);
+    await reset(VONE,16.5);FULL16=true;await pass();t('OL5 z17 tiles from map zoom 16.5',L17().length===4);
+    // Several parents: only the full one's z17 tiles; all full: every z17 tile in view, each under a full parent.
+    await reset(VNINE,16.9);ovr('l/'+K16,full);await pass();t('OL5 only the full parent has z17 tiles asked',L16().length===9&&L17().slice().sort().join()===KIDS.join());
+    await reset(VNINE,16.9);FULL16=true;await pass();
+    t('OL5 a view of full tiles: '+L16().length+' z16 + '+L17().length+' z17',L16().length===9&&L17().length===16&&new Set(L17()).size===16&&L17().every(p=>lblFull(par(p),Date.now())));
+    // C2: a view whose z17 tiles don't fit in LBL_TILES stays on z16, tile for tile what iOS 1.1.4 asks, even when every answer is full.
+    await reset(LBLVIEWS.find(v=>v[0]==='wide165')[2],16.5);FULL16=true;await pass();
+    t('OL5 a wide view at 16.5 stays on z16 (the 1.1.4 tiles)',!!OLDURLS&&JSON.stringify(L())===JSON.stringify(OLDURLS.wide165)&&L17().length===0&&L().length===16);
+    // The answers: a z17 tile's points are kept under its own key, only inside that tile.
+    await reset(VONE,16.7);ovr('l/'+K16,{status:200,body:{n:{...FULLN(63),[ONE]:['TEST OWNER ONE']},pt:[[ONE,-90.87,44.335,41,0]]}});
+    ovr(KIDS[2],{status:200,body:{n:{[ONE]:['TEST OWNER ONE']},pt:[[ONE,-90.87,44.335,41,0],[ONE,-90.868,44.3345,18,1],[ONE,-90.8725,44.336,4,1]]}});await pass();
+    t('OL5 z17 points kept, in their tile only',NAPI.pt.has('17/32451/47490')&&NAPI.pt.get('17/32451/47490').f.length===2&&NAPI.pt.get(K16).f.length===1&&napiName(ONE).join()==='TEST OWNER ONE');
+    // C4: a 400 to a z17 tile (a lookup that doesn't know z17): z17 off for the open, logged once, nothing paused, z16 kept.
+    await reset(VONE,16.7);FULL16=true;OLDL=true;await pass();
+    t('OL5 z17 refused with 400: off for this open, logged once ('+L17().length+' asked)',NAPI.fo===true&&L17().length>=1&&L17().length<=LBL_MAX
+      &&WARN.filter(w=>w==='wi-names: label-z17-refused').length===1&&NAPI.busyAt===0&&!NAPI.lp&&!NAPI.lw&&NAPI.pt.has(K16)&&![...NAPI.l.keys()].some(k=>k.startsWith('17/')));
+    ASKED=[];await new Promise(k=>setTimeout(k,2*6e4));await pass();Object.assign(VIEW,VNINE);await pass();OLDL=false;await pass();
+    t('OL5 after the 400 no z17 tile is asked again',L17().length===0&&L16().length===8&&WARN.filter(w=>w==='wi-names: label-z17-refused').length===1);
+    await reset(VONE,16.7);ovr('l/'+K16,{status:400,body:{err:'bad-request'}});await pass();t('OL5 a 400 to a z16 tile changes nothing',!NAPI.fo&&L().join()==='l/'+K16&&WARN.length===0);
+    // A z17 tile refused with 429 (the z17 allowance): z17 held back, no pause, no note, z16 labels and requests go on.
+    await reset(VONE,16.7);FULL16=true;F17=429;await pass();
+    t('OL5 z17 refused with 429: no pause, z17 on hold ('+L17().length+' asked)',!NAPI.fo&&NAPI.fb>0&&L17().length>=1&&L17().length<=LBL_MAX&&NAPI.busyAt===0&&!NAPI.lp&&!NAPI.lw
+      &&NAPI.pt.has(K16)&&WARN.length===0&&![...NAPI.l.keys()].some(k=>k.startsWith('17/')));
+    ASKED=[];Object.assign(VIEW,VNINE);await pass();t('OL5 z17 on hold: z16 tiles still asked, no z17',L16().length===8&&L17().length===0);
+    F17=0;ASKED=[];await pass();t('OL5 z17 stays on hold for its wait',L().length===0);
+    NAPI.fb=Date.now()-LBL_FINE_WAIT-1;ASKED=[];await pass();t('OL5 z17 asked again after the hold',L17().length===16&&L16().length===0);
+    // 5xx, a rejected fetch in the app and an off answer on a z17 tile: today's paths, never the z16 fallback.
+    await reset(VONE,16.7);FULL16=true;F17=503;await pass();t('OL5 z17 5xx pauses labels like any label tile',!NAPI.fo&&NAPI.fb===0&&NAPI.busyAt>0);
+    await reset(VONE,16.7);{const at=Date.now();NAPI.l.set(K16,at);NAPI.fu.set(K16,at)}APP(true);MODE='net';await pass();MODE='';APP(false);
+    t('OL5 z17 fetch rejected in the app: a throttle like any label tile',!NAPI.fo&&NAPI.fb===0&&NAPI.busyAt>0&&NAPI.lp&&L17().length>=1);
+    await reset(VONE,16.7);{const at=Date.now();NAPI.l.set(K16,at);NAPI.fu.set(K16,at)}MODE='off';await pass();MODE='';
+    t('OL5 z17 off answer: names off',NAPI.off&&!NAPI.fo&&NAPI.fb===0&&NAPI.l.size===0&&NAPI.pt.size===0&&L17().length>=1);
+    // C6, "Use my location": neither the z16 tile holding the fix nor any z17 tile under it is asked.
+    await reset(VNINE,16.9);FULL16=true;NAPI.gps=[-90.87,44.335];await pass();
+    t('OL5 gps: its z16 tile and the z17 tiles under it never asked ('+L17().length+' z17)',!L().includes('l/'+K16)&&L16().length===8&&L17().length===12&&!L17().some(p=>par(p)===K16));
+    await reset(VONE,16.7);FULL16=true;await pass();for(const k of [...NAPI.l.keys()])if(k.startsWith('17/')){NAPI.l.delete(k);NAPI.pt.delete(k)}
+    NAPI.gps=[-90.87,44.335];ASKED=[];await pass();t('OL5 gps after its z16 tile answered: no z17 tile under it',L().length===0);
+    NAPI.gps=null;ASKED=[];await pass();t('OL5 (without the fix they are asked)',L17().length===4);
+    await reset(V0,14)}
+
   // S88b: over the whole run, no names API URL holds a parcel ID any tap header carried, and every tap went to bare p.
   {const ids=[...TAPIDS].filter(x=>x.length>=4),pu=ALLURLS.filter(u=>/\/p(\/|$|\?)/.test(u.slice(ROOT.length-1)));
     t('no parcel ID in any URL ('+ids.length+' IDs, '+ALLURLS.length+' URLs)',ids.length>=20&&ALLURLS.length>=100&&ALLURLS.every(u=>!ids.some(x=>u.includes(x)))
@@ -16115,7 +16193,7 @@ NA5_MUTANTS = [
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
-    ("gps tile never asked", "if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}", ""),
+    ("gps tile never asked", "if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}", "}"),
     ("label requests capped in flight (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(!NAPI.tp&&"),
     ("taps go ahead of queued labels (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(NAPI.lf<LBL_MAX&&"),
     ("a 429 tap retried at most once (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur());i++){"),
@@ -16208,7 +16286,7 @@ NA5_MUTANTS = [
     ("S126A2: an area with names and no point does not hold back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt}};"),
     ("S126A2: an area that names nobody holds back its label tiles", "hp:!!pt&&(pt.length>0||!ks.length)}};", "hp:!!pt&&pt.length>0}};"),
     ("S126A2: each open tries the points refresh again", "NAPI.pw=false;NAPI.pr.clear();", "NAPI.pw=false;"),
-    ("S126A2: an area without points does not hold back its label tiles", "if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;", "if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;"),
+    ("S126A2: an area without points does not hold back its label tiles", "if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(tz-13),y>>(tz-13))))return;", "if(SECS.some(s=>secUsable(s)&&secHas(s,x>>(tz-13),y>>(tz-13))))return;"),
     ("S126A2: a section answer without pt stores no points list", "tok:b.tok,pt:Array.isArray(b.pt)?ptRows(", "tok:b.tok,pt:true?ptRows("),
     ("S126A2: an unusable area gives no points", "if(s.pt&&secUsable(s)&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);", "if(s.pt&&(!box||meets(secBox(s.x,s.y,s.n),box)))for(const f of s.pt)out.push(f);"),
     ("S126A2: setup empties the points", "NAPI.t.clear();NAPI.l.clear();NAPI.pt.clear();NAPI.ok.clear();", "NAPI.t.clear();NAPI.l.clear();NAPI.ok.clear();"),
@@ -16223,6 +16301,24 @@ NA5_MUTANTS = [
     ("S126A2: a label answer without pt is logged", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;napiLog('label-points-missing')}", ""),
     ("S126A2: ... once an open", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;", "if(!Array.isArray(a.body.pt)&&!NAPI.pw){"),
     ("S126A2: a section answer without pt is logged", "  if(!Array.isArray(b.pt))napiLog('section-points-missing');\n", ""),
+    # OL5 (z17 label tiles; reviewer's C2 to C6)
+    ("OL5 M1: z17 only under a full z16 answer", "for(const [x,y] of w)if(lblFull((LBL_FINE-1)+'/'+(x>>1)+'/'+(y>>1),now))ask(LBL_FINE,x,y)}", "for(const [x,y] of w)ask(LBL_FINE,x,y)}"),
+    ("OL5 M1: full means the 64 an answer can carry", "LBL_FULL=64,", "LBL_FULL=63,"),
+    ("OL5 M1: a full mark is good only for the answer still held", "return at!==undefined&&NAPI.l.get(k)===at&&now-at<NAPI_TTL};", "return at!==undefined&&now-at<NAPI_TTL};"),
+    ("OL5: a dropped parent's full mark is swept", "  for(const [k,at] of NAPI.fu)if(NAPI.l.get(k)!==at)NAPI.fu.delete(k);\n", ""),
+    ("OL5: no z17 tile below map zoom 16.5", "LBL_FINEZ=16.5,", "LBL_FINEZ=16,"),
+    ("OL5 C2: a view whose z17 tiles don't fit stays on z16", "if(w.length<=LBL_TILES)for(const [x,y] of w)", "for(const [x,y] of w)"),
+    ("OL5 C4: the z16 fallback on a 400 to a z17 tile", "        if(a.status===400){if(!NAPI.fo){NAPI.fo=true;napiLog('label-z17-refused')}if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}\n", ""),
+    ("OL5 C4: the fallback never fires on a 429", "if(a.status===400){if(!NAPI.fo){", "if(a.status===400||a.status===429){if(!NAPI.fo){"),
+    ("OL5 C4: the fallback is logged", "{NAPI.fo=true;napiLog('label-z17-refused')}", "{NAPI.fo=true}"),
+    ("OL5 C4: ... once an open", "if(!NAPI.fo){NAPI.fo=true;napiLog('label-z17-refused')}", "{NAPI.fo=true;napiLog('label-z17-refused')}"),
+    ("OL5 C4: after the fallback no z17 tile is asked", "const lblFineOn=()=>!NAPI.fo&&Date.now()-NAPI.fb>=LBL_FINE_WAIT;", "const lblFineOn=()=>Date.now()-NAPI.fb>=LBL_FINE_WAIT;"),
+    ("OL5: a refused z17 tile pauses nothing (napiGet quiet)", "napiGet('l/'+k,fine).then(", "napiGet('l/'+k).then("),
+    ("OL5: a refused z17 tile shows no paused note", "        if(a.status===429){NAPI.fb=Date.now();if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}\n", ""),
+    ("OL5: a refused z17 tile holds z17 back", "if(a.status===429){NAPI.fb=Date.now();if(", "if(a.status===429){if("),
+    ("OL5: a z17 tile still queued at a refusal is not sent", "    if(fine&&!lblFineOn()){NAPI.l.delete(k);continue}\n", ""),
+    ("OL5 C4: a z17 5xx pauses like any label tile", "        if(a.status>=500)napiBusy()}\n", "        }\n"),
+    ("OL5 C6: no z17 tile under the z16 tile holding the fix", "if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}", "if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}"),
 ]
 
 
@@ -16379,6 +16475,18 @@ def check_na5():
           and mp_src.count("ptFeat") == 3 and mp_src.count("NAPI.pt.set(") == 1,
           "S126A2: the label layer reads the own tiles' points only through lblFeats (which drops every point with p); "
           "owner points are made in one place (ptFeat, from checked rows) and stored by one line")
+    # OL5: the 64 the page calls a full answer is the limit the points contract states, the finest label tile the page
+    # asks is the finest the contract answers, and below map zoom 16.5 the tile zoom is the released 1.1.4 page's line.
+    ptc = _na5_ptc()
+    lim = re.search(r"the same (\d+)-name limit", ptc.get("about", ""))
+    lz_ok = {c["get"].split("/")[1]: c["status"] for c in ptc["cases"] if c["get"].startswith("l/")}
+    fm = re.search(r"LBL_TILES=16,LBL_MAX=2,LBL_FINE=(\d+),LBL_FINEZ=([0-9.]+),LBL_FULL=(\d+),LBL_FINE_WAIT=18e5;", mp_src)
+    lzl = "const lz=Math.min(16,Math.max(14,Math.floor(z))),"
+    check(bool(lim) and bool(fm) and int(fm.group(3)) == int(lim.group(1)) == 64 and fm.group(1) == "17" and fm.group(2) == "16.5"
+          and lz_ok.get("17") == 200 and lz_ok.get("18") == 400 and lz_ok.get("13") == 400 and lz_ok.get("14") == 200 and lz_ok.get("16") == 200
+          and mp_src.count(lzl) == 1 and pin.count(lzl) == 1 and mp_src.count("napiLog('label-z17-refused')") == 1,
+          "OL5: a full label answer is the contract's 64 names (LBL_FULL), the finest label tile is the contract's z17 "
+          "(answered; z18 and z13 are 400), z17 starts at map zoom 16.5, and the z14..16 tile zoom is the iOS 1.1.4 line")
     code, out, err = node_many(node, [_na5_js(mp_src, contract, oldurls)])[0]
     check(code == 0 and out == "[]", f"NA5: names API client tests failed: {out[:600]} {err[:300]}")
     # The QA flag: ?names=api turns the path on for the tab (sessionStorage), ?names=file off.
