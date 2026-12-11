@@ -15679,7 +15679,7 @@ let HOLD=false,HOLDP=false,HELD=[],LBL429=false;const INF={l:0,p:0},MAXINF={l:0,
 // OL5: the fake takes label tiles of z14..17 like the Lambda (OLDL: an older Lambda, z14..16; anything else is 400).
 // FULL16: every z16 tile without an answer of its own comes back full (FULLN(64): 64 made-up parcels); F17: the status
 // every z17 tile gets instead of its answer (429: the network's z17 allowance is used up).
-let OLDL=false,FULL16=false,F17=0;const FULLN=n=>{const o={};for(let i=0;i<n;i++)o['0539999'+(1000000+i)]=['TEST OWNER '+i];return o};
+let OLDL=false,FULL16=false,F17=0,F17B={err:'unavailable'};const FULLN=n=>{const o={};for(let i=0;i<n;i++)o['0539999'+(1000000+i)]=['TEST OWNER '+i];return o};
 const lblZ=path=>{const m=/^l\/(0|[1-9]\d*)\/(0|[1-9]\d*)\/(0|[1-9]\d*)$/.exec(path);return m?+m[1]:-1};
 const TABLE={};for(const c of CONTRACT.cases)TABLE[c.get]=c;
 // The lookup sends pt on every section answer (S126A step 1); the v1 contract's section cases predate it, so they get an
@@ -15701,7 +15701,7 @@ globalThis.fetch=async(u,o)=>{if(u===DATA+'manifest.json'){if(MANRESP==='net')th
   if(MODE==='net')throw new TypeError('Failed to fetch');
   if(MODE==='slow')return new Promise((_,no)=>o.signal.addEventListener('abort',()=>{const e=new Error('aborted');e.name='AbortError';no(e)}));
   const ans=bad?{status:400,body:{err:'bad-request'}}:MODE==='off'?{status:200,body:CONTRACT.off_body}:MODE==='busy'?{status:429,body:{err:'unavailable'}}:
-    F17&&lblZ(path)===17?{status:F17,body:{err:'unavailable'}}:
+    F17&&lblZ(path)===17?{status:F17,body:F17B}:
     OVR[path]||TAPT[path]||TABLE[path]||(path[0]==='l'?{status:200,body:{n:FULL16&&lblZ(path)===16?FULLN(64):{},pt:[]}}:path[0]==='p'?{status:200,body:{n:null}}:{status:400,body:{err:'bad-request'}});
   const fin=SEQ[path]&&SEQ[path].length?SEQ[path].shift():LBL429&&path[0]==='l'?{status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}}:ans;
   const res={status:fin.status,json:async()=>JSON.parse(JSON.stringify(fin.body))},w=path[0];
@@ -16225,7 +16225,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     const VNINE={w:tLon(32449,17)+E,e:tLon(32453,17)-E,n:tLat(47489,17)-E,s:tLat(47493,17)+E};     // 9 z16 tiles, 16 z17 tiles
     const mine=[];const ovr=(k,v)=>{OVR[k]=v;mine.push(k)};
     const reset=async(v,z)=>{SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;NAPI.fo=false;NAPI.fb=0;NAPI.fw=false;NAPI.fu.clear();NAPI.busyAt=0;NAPI.lw=false;
-      OLDL=false;FULL16=false;F17=0;MODE='';APP(false);HOLD=false;for(const k of mine.splice(0))delete OVR[k];Object.assign(VIEW,v);Z=z;ASKED=[];WARN=[]};
+      OLDL=false;FULL16=false;F17=0;F17B={err:'unavailable'};delete MAP.isMoving;MODE='';APP(false);HOLD=false;for(const k of mine.splice(0))delete OVR[k];Object.assign(VIEW,v);Z=z;ASKED=[];WARN=[]};
     const pass=async()=>{namesInView();await settle();await settle()};
     const L=()=>ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l'),L17=()=>L().filter(p=>lblZ(p)===17),L16=()=>L().filter(p=>lblZ(p)===16);
     const full={status:200,body:{n:FULLN(64),pt:[]}},par=p=>{const m=p.split('/');return '16/'+(m[2]>>1)+'/'+(m[3]>>1)};
@@ -16267,8 +16267,16 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     t('OL5 z17 refused with 429: no pause, z17 on hold ('+L17().length+' asked)',!NAPI.fo&&NAPI.fb>0&&L17().length>=1&&L17().length<=LBL_MAX&&NAPI.busyAt===0&&!NAPI.lp&&!NAPI.lw
       &&NAPI.pt.has(K16)&&WARN.length===0&&![...NAPI.l.keys()].some(k=>k.startsWith('17/')));
     ASKED=[];Object.assign(VIEW,VNINE);await pass();t('OL5 z17 on hold: z16 tiles still asked, no z17',L16().length===8&&L17().length===0);
-    F17=0;ASKED=[];await pass();t('OL5 z17 stays on hold for its wait',L().length===0);
+    F17=0;ASKED=[];await pass();await new Promise(k=>setTimeout(k,LBL_FINE_RETRY+1e3));await pass();t('OL5 z17 stays on hold for its wait',L().length===0);
     NAPI.fb=Date.now()-LBL_FINE_WAIT-1;ASKED=[];await pass();t('OL5 z17 asked again after the hold',L17().length===16&&L16().length===0);
+    // A 429 that isn't the lookup's own refusal (a passing throttle): the same, but z17 is tried again after a minute.
+    await reset(VONE,16.7);FULL16=true;F17=429;F17B={Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'};await pass();
+    t('OL5 z17 throttled: no pause, a short hold',!NAPI.fo&&NAPI.fb>0&&NAPI.busyAt===0&&!NAPI.lp&&!NAPI.lw&&L17().length>=1&&L17().length<=LBL_MAX);
+    F17=0;ASKED=[];await pass();const th0=L().length;await new Promise(k=>setTimeout(k,LBL_FINE_RETRY+1e3));await pass();
+    t('OL5 z17 throttled: asked again after a minute',th0===0&&L17().length===4&&L16().length===0);
+    // The z17 pass that follows the z16 answers waits for the map to stop.
+    await reset(VONE,16.7);FULL16=true;MAP.isMoving=()=>true;await pass();t('OL5 no z17 pass while the map moves',L().join()==='l/'+K16);
+    MAP.isMoving=()=>false;ASKED=[];await pass();t('OL5 the next idle asks the z17 tiles',L17().length===4);
     // 5xx, a rejected fetch in the app and an off answer on a z17 tile: today's paths, never the z16 fallback.
     await reset(VONE,16.7);FULL16=true;F17=503;await pass();t('OL5 z17 5xx pauses labels like any label tile',!NAPI.fo&&NAPI.fb===0&&NAPI.busyAt>0);
     await reset(VONE,16.7);{const at=Date.now();NAPI.l.set(K16,at);NAPI.fu.set(K16,at)}APP(true);MODE='net';await pass();MODE='';APP(false);
@@ -16452,8 +16460,11 @@ NA5_MUTANTS = [
     ("OL5 C4: ... once an open", "if(!NAPI.fo){NAPI.fo=true;napiLog('label-z17-refused')}", "{NAPI.fo=true;napiLog('label-z17-refused')}"),
     ("OL5 C4: after the fallback no z17 tile is asked", "const lblFineOn=()=>!NAPI.fo&&Date.now()-NAPI.fb>=LBL_FINE_WAIT;", "const lblFineOn=()=>Date.now()-NAPI.fb>=LBL_FINE_WAIT;"),
     ("OL5: a refused z17 tile pauses nothing (napiGet quiet)", "napiGet('l/'+k,fine).then(", "napiGet('l/'+k).then("),
-    ("OL5: a refused z17 tile shows no paused note", "        if(a.status===429){NAPI.fb=Date.now();if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}\n", ""),
-    ("OL5: a refused z17 tile holds z17 back", "if(a.status===429){NAPI.fb=Date.now();if(", "if(a.status===429){if("),
+    ("OL5: a refused z17 tile shows no paused note", "        if(a.status===429){NAPI.fb=Date.now()-(a.body&&a.body.err==='unavailable'?0:LBL_FINE_WAIT-LBL_FINE_RETRY);if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}\n", ""),
+    ("OL5: a refused z17 tile holds z17 back", "if(a.status===429){NAPI.fb=Date.now()-(a.body&&a.body.err==='unavailable'?0:LBL_FINE_WAIT-LBL_FINE_RETRY);if(", "if(a.status===429){if("),
+    ("OL5: the lookup's own refusal holds z17 back for the long wait", "(a.body&&a.body.err==='unavailable'?0:LBL_FINE_WAIT-LBL_FINE_RETRY)", "(LBL_FINE_WAIT-LBL_FINE_RETRY)"),
+    ("OL5: a passing throttle holds z17 back for a minute only", "(a.body&&a.body.err==='unavailable'?0:LBL_FINE_WAIT-LBL_FINE_RETRY)", "0"),
+    ("OL5: no z17 pass while the map moves", "&&!(map.isMoving&&map.isMoving()))napiLabels()", ")napiLabels()"),
     ("OL5: a z17 tile still queued at a refusal is not sent", "    if(fine&&!lblFineOn()){NAPI.l.delete(k);continue}\n", ""),
     ("OL5 C4: a z17 5xx pauses like any label tile", "        if(a.status>=500)napiBusy()}\n", "        }\n"),
     ("OL5 C6: no z17 tile under the z16 tile holding the fix", "if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}", "if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}"),
@@ -16618,7 +16629,7 @@ def check_na5():
     ptc = _na5_ptc()
     lim = re.search(r"the same (\d+)-name limit", ptc.get("about", ""))
     lz_ok = {c["get"].split("/")[1]: c["status"] for c in ptc["cases"] if c["get"].startswith("l/")}
-    fm = re.search(r"LBL_TILES=16,LBL_MAX=2,LBL_FINE=(\d+),LBL_FINEZ=([0-9.]+),LBL_FULL=(\d+),LBL_FINE_WAIT=18e5;", mp_src)
+    fm = re.search(r"LBL_TILES=16,LBL_MAX=2,LBL_FINE=(\d+),LBL_FINEZ=([0-9.]+),LBL_FULL=(\d+),LBL_FINE_WAIT=18e5,LBL_FINE_RETRY=6e4;", mp_src)
     lzl = "const lz=Math.min(16,Math.max(14,Math.floor(z))),"
     check(bool(lim) and bool(fm) and int(fm.group(3)) == int(lim.group(1)) == 64 and fm.group(1) == "17" and fm.group(2) == "16.5"
           and lz_ok.get("17") == 200 and lz_ok.get("18") == 400 and lz_ok.get("13") == 400 and lz_ok.get("14") == 200 and lz_ok.get("16") == 200
