@@ -1545,7 +1545,7 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 // tried before a label waits, and the text may run up the lot:
 // - forms, in order (lblForms): the whole label text; the first owner + " +N"; the owner's key word + " +N"; the key
 //   word alone. The key word (lblKey) is the first owner's surname where the page can tell, else the first word: a
-//   company or public body (LBLORG) and a name with a comma keep their first word; for people the word order is voted
+//   company or public body and a name with a comma keep their first word (round 3 below: an organisation its leading words); for people the word order is voted
 //   per county in each label build (lblOrder: two owners of one parcel who share their last word but not their first
 //   say "surname last", the reverse says "surname first"; LBLVOTE votes and twice the other side, else the first word);
 //   initials and suffixes (LBLSUF) are never the key word;
@@ -1565,40 +1565,53 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 // Round 3 (QA on live, Dec 11: of 212 key-word labels in 7 counties about 9 % were a given name, 15 of those 19 from a
 // trust named after a person; 5 % a generic word: WEST, EAST, IN, BIG, CO, FIRST, BANK; 3 % two letters: HW, LE):
-// - LBLSUF words are never part of a name: JR, HW, JT, "ET AL" and the like; LBLTAIL words are dropped from a name's
-//   end while three words or more are left (LE, EST, INT, LIV, IN: "LE BLANC" and a surname LE stay);
-// - a trust, estate or living trust named after a person (LBLTRUST words and no other LBLORG word) is that person: the
-//   trust words are dropped and the surname is taken by the county's order, like any person's;
-// - any other organisation has no single key word unless its first word says something: its key forms are its leading
-//   words, as many as fit, down to two; down to one only when that word is over two letters and no generic, direction
-//   or legal word (LBLGEN, LBLORG). Else the label waits for a longer form;
+// - LBLSUF words are never part of a name: JR, HW, JT, DATED, "ET AL" and the like; LBLTAIL words are dropped from a
+//   name's end while three words or more are left (EST, INT, LIV, TR). LE and IN at the end of three words or more can
+//   be a suffix (life estate) or the surname, so the key word is then the last two words (OAK LE, ANN LE);
+// - a trust, estate or living trust named after a person (an LBLTRUST word and no organisation word) is that person:
+//   the words before the first trust word (after it when none come before: ESTATE OF ...), and the surname by the
+//   county's order, like any person's;
+// - any other organisation (lblOrgish) has no single key word unless its first word says something: its key forms are
+//   its leading words, as many as fit, down to two; down to one only when that word is over two letters and no generic,
+//   direction or legal word (lblGeneric); never ending in OF or a surname particle (VAN). Else the label waits. A
+//   two-word name ending in a word that can also be a surname (LBLWEAK: CHURCH, NATION, BANK ...) may be a person:
+//   it votes like one and has no key word (it waits whole: neither a bare JOHN nor a bare BANK);
 // - a key word of two letters or fewer is drawn only as a person's surname by position.
-const LBLSUF=/^(?:JR|SR|II|III|IV|ETAL|ETUX|ETVIR|HW|H&W|H\/W|JT|JTWROS|JTS|TTEE|TTEES|TRUSTEES?|DTD|UTD|UAD|UTA|AKA|FKA|NKA|DBA|AND)$/,LBLTAIL=/^(?:LE|EST|INT|LIV|IN|TR|SURV|ETC)$/;
-const LBLTRUST=/^(?:TRUST|TR|TRST|ESTATE|EST|LIVING|LIV|REVOCABLE|REV|IRREVOCABLE|IRREV|IRR|FAMILY|FAM|JOINT|MARITAL|SURVIVORS?|SURVIVORSHIP|LIFE|TESTAMENTARY|DECLARATION|AGREEMENT|HEIRS|DECEASED|DECD|THE|OF)$/;
-const LBLORGW='LLC|LLP|LLLP|LP|INC|CORP|CORPORATION|CO|COMPANY|LTD|BANK|CHURCH|PARISH|DIOCESE|CONGREGATION|MINISTRIES|LUTHERAN|CATHOLIC|METHODIST|BAPTIST|CEMETERY|ASSN|ASSOC|ASSOCIATION|ASSOCIATES|CLUB|LODGE|LEGION|FARMS?|PROPERTIES|HOLDINGS|INVESTMENTS|PARTNERS|PARTNERSHIP|ENTERPRISES|VENTURES|REALTY|RENTALS|APARTMENTS|HOMES|CONDOMINIUMS?|DEVELOPMENT|MANAGEMENT|CONSTRUCTION|BUILDERS|SERVICES|INDUSTRIES|MUTUAL|INSURANCE|INS|SAVINGS|CREDIT|UNION|FOUNDATION|SOCIETY|FUND|GROUP|COOP|COOPERATIVE|UTILITIES|ELECTRIC|RAILROAD|RAILWAY|CITY|VILLAGE|TOWN|COUNTY|STATE|SCHOOL|DISTRICT|DIST|UNIVERSITY|COLLEGE|HOSPITAL|AUTHORITY|COMMISSION|CONSERVANCY|TRIBE|NATION|COMMUNITY|DEPARTMENT|DEPT|WISCONSIN|AMERICA|AMERICAN|NATIONAL|UNITED|USA|OF|THE';
-const LBLORG=new RegExp('(?:^| )(?:'+LBLORGW+'|TRUST|TR|TRUSTEES?|ESTATE)(?: |$)'),LBLORGX=new RegExp('^(?:'+LBLORGW+')$');
+const LBLSUF=/^(?:JR|SR|II|III|IV|ETAL|ETUX|ETVIR|HW|H&W|H\/W|JT|JTWROS|JTS|TTEE|TTEES|TRUSTEES?|DTD|DATED|UTD|UAD|UTA|U\/A|U\/D\/T|U\/T\/A|UNDER|AS|NO|AKA|FKA|NKA|DBA|AND)$/,LBLTAIL=/^(?:EST|INT|LIV|TR|SURV|ETC)$/,LBLSOFT=/^(?:LE|IN)$/;
+const LBLTRUST=/^(?:TRUST|TR|TRST|ESTATE|EST|LIVING|LIV|REVOCABLE|REV|IRREVOCABLE|IRREV|IRR|FAMILY|FAM|JOINT|MARITAL|SURVIVORS?|SURVIVORSHIP|LIFE|TESTAMENTARY|DECLARATION|AGREEMENT|HEIRS|DECEASED|DECD)$/;
+const LBLWEAKW='BANK|CHURCH|PARISH|CLUB|LODGE|LEGION|FARM|HOMES|UNION|FUND|GROUP|CREDIT|SOCIETY|NATION|COMMUNITY|TRIBE|CITY|VILLAGE|TOWN|COUNTY|STATE|SCHOOL|DISTRICT|COLLEGE|AMERICA|AMERICAN|NATIONAL|UNITED|DAIRY|RANCH|ACRES';
+const LBLORGW='LLC|LLP|LLLP|LP|INC|CORP|CORPORATION|CO|COMPANY|LTD|DIOCESE|CONGREGATION|MINISTRIES|LUTHERAN|CATHOLIC|METHODIST|BAPTIST|CEMETERY|ASSN|ASSOC|ASSOCIATION|ASSOCIATES|FARMS|ORCHARDS|PROPERTIES|HOLDINGS|INVESTMENTS|PARTNERS|PARTNERSHIP|ENTERPRISES|VENTURES|REALTY|RENTALS|APARTMENTS|CONDOMINIUMS?|DEVELOPMENT|MANAGEMENT|CONSTRUCTION|BUILDERS|SERVICES|INDUSTRIES|MUTUAL|INSURANCE|INS|SAVINGS|FOUNDATION|COOP|COOPERATIVE|UTILITIES|ELECTRIC|RAILROAD|RAILWAY|DIST|UNIVERSITY|HOSPITAL|AUTHORITY|COMMISSION|CONSERVANCY|DEPARTMENT|DEPT|WISCONSIN|USA|OF|THE|'+LBLWEAKW;
+const LBLORGX=new RegExp('^(?:'+LBLORGW+')$'),LBLWEAK=new RegExp('^(?:'+LBLWEAKW+')$');
 const LBLGEN=/^(?:WEST|EAST|NORTH|SOUTH|NORTHERN|SOUTHERN|EASTERN|WESTERN|NORTHWEST|NORTHEAST|SOUTHWEST|SOUTHEAST|CENTRAL|MIDWEST|UPPER|LOWER|BIG|LITTLE|GREAT|NEW|OLD|FIRST|SECOND|THIRD|ONE|TWO|ALL|HILL|HILLS|LAKE|LAKES|RIVER|VALLEY|RIDGE|ESTATE|ESTATES|MC|MAC|ST|SAINT|MT|MOUNT|FORT|PORT|LAND|LANDS|FOR|AT|ON|BY|TO|IN|AN|MY|OUR)$/;
 // A name's words for the key word: upper case, punctuation dropped, without initials, "&", "ET AL" / "ET UX" / "ET VIR"
 // and LBLSUF words; then without its LBLTAIL end.
 const lblNameWords=v=>{const w=String(v).toUpperCase().replace(/[.,;]/g,' ').replace(/(?:^| )ET +(?:AL|UX|VIR)(?= |$)/g,' ').split(/\s+/).filter(w=>w.length>1&&!LBLSUF.test(w)&&/[A-Z]/.test(w));
   while(w.length>2&&LBLTAIL.test(w[w.length-1]))w.pop();return w};
+// Name words w are an organisation's (not a person's, not a trust on a person): an organisation word, but for a two-word
+// name that only ends in one that is also a surname (JOHN CHURCH), and but for OF / THE next to a trust word.
+const lblOrgish=w=>{const t=w.some(x=>LBLTRUST.test(x)),o=w.filter(x=>LBLORGX.test(x)&&!(t&&/^(?:OF|THE)$/.test(x)));
+  return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};
+// A two-word name that ends in such a word (JOHN CHURCH or MAPLE BANK: a surname or not) has no key word: it waits whole.
+const lblWeak2=w=>w.length===2&&LBLWEAK.test(w[1])&&!LBLORGX.test(w[0])&&!LBLTRUST.test(w[0]);
 // One vote on a county's word order from two owners of one parcel: 'l' surname last, 'f' surname first, '' none.
-function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)||LBLORG.test(String(v).toUpperCase().replace(/[.;]/g,' '))))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
-  if(a.length<2||b.length<2)return '';const f=a[0]===b[0],l=a[a.length-1]===b[b.length-1];return f===l?'':l?'l':'f'}
+function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
+  if(a.length<2||b.length<2||[a,b].some(w=>lblOrgish(w)||w.some(x=>LBLTRUST.test(x))))return '';const f=a[0]===b[0],l=a[a.length-1]===b[b.length-1];return f===l?'':l?'l':'f'}
 // The key forms of owner names n, longest first (last: the county's people are written surname last): one word or a
 // surname with its particle for a person, a comma name and a trust named after a person; the leading words for any
 // other organisation; none for a name of initials or an organisation whose first words say nothing alone.
-// A leading THE is skipped; "CITY OF X" (LBLOF) gives X, all its words; a surname particle (LBLPART) keeps the word it
-// belongs to (VAN DYKE, ST PAUL, MC DONALD).
+// A leading THE is skipped; "CITY OF X" (LBLOF) gives X, all its words (none when X is one generic word: STATE OF
+// WISCONSIN waits); a surname particle (LBLPART) keeps the word it belongs to (VAN DYKE, ST PAUL, MC DONALD; MC and
+// MAC only with two words after them, so "MAC, JOHN" is MAC).
 const LBLOF=/^(?:CITY|TOWN|VILLAGE|COUNTY|STATE|UNIVERSITY|DIOCESE|ARCHDIOCESE|BOARD|DEPARTMENT|DEPT)$/,LBLPART=/^(?:VAN|VON|DE|DEN|DER|DU|DI|DEL|LA|LE|ST|TEN|TER|MC|MAC)$/;
-const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w);
+const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);
 function lblKeys(n,last){const v=String(n[0]),comma=/,/.test(v);let w=lblNameWords(v);if(w[0]==='THE')w.shift();if(!w.length)return [];
-  if(w[1]==='OF'&&LBLOF.test(w[0]))return w.length>2?[w.slice(2).join(' ')]:[];
-  const first=()=>{let i=0;while(i<w.length-1&&LBLPART.test(w[i]))i++;return [w.slice(0,i+1).join(' ')]};
-  if(comma)return first();
-  if(w.some(x=>LBLORGX.test(x)&&!LBLTRUST.test(x))){const out=[];for(let k=Math.min(w.length-1,4);k>=1;k--){const e=w[k-1];if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}
-  if(w.some(x=>LBLTRUST.test(x))){w=w.filter(x=>!LBLTRUST.test(x));if(!w.length)return []}
+  if(w[1]==='OF'&&LBLOF.test(w[0]))return w.length>3||(w.length===3&&!lblGeneric(w[2]))?[w.slice(2).join(' ')]:[];
+  const first=()=>{let i=0;while(i<w.length-1&&LBLPART.test(w[i])&&!(/^MA?C$/.test(w[i])&&w.length-i<3))i++;return [w.slice(0,i+1).join(' ')]};
+  if(lblOrgish(w)){const out=[];for(let k=Math.min(w.length-1,4);k>=1;k--){const e=w[k-1];if(/^(?:OF|THE|FOR|AT|ON|BY|TO|IN)$/.test(e)||LBLPART.test(e)||(k===1&&lblGeneric(e)))continue;out.push(w.slice(0,k).join(' '))}return out}
+  if(comma)return first();if(lblWeak2(w))return [];
+  const ti=w.findIndex(x=>LBLTRUST.test(x));if(ti>=0){const strip=a=>a.filter(x=>!LBLTRUST.test(x)&&!/^(?:OF|THE)$/.test(x)),b=strip(w.slice(0,ti));w=b.length?b:strip(w.slice(ti));if(!w.length)return []}
   if(!last)return first();
+  if(w.length>2&&LBLSOFT.test(w[w.length-1]))return [w.slice(-2).join(' ')];
   let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}
 // The key word: the shortest key form ('' when there is none).
 const lblKey=(n,last)=>{const k=lblKeys(n,last);return k.length?k[k.length-1]:''};
