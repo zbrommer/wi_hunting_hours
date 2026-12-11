@@ -125,10 +125,27 @@ DISSOLVE_CLOSE = 1e-5
 # piece, and the pole of inaccessibility of a strip a metre wide is on the line. So a piece gets a label only if the
 # biggest circle inside it at the label point (its inscribed radius) is at least LABEL_MIN_M metres (a label needs room);
 # the deepest piece of every merge group is always labelled, unless even that one is under LABEL_FLOOR_M (a strip that
-# draws as a line at every zoom: no label at all; the tap still names the owner). Two labelled pieces of one owner are
-# then always >= 2 x LABEL_MIN_M apart, which the page's dedupe (ownLabels, ~20 m) relies on.
+# draws as a line at every zoom: no label at all). Since OL6 this rule (group_spots) places PUBLIC land's poles only.
 LABEL_MIN_M = 15
 LABEL_FLOOR_M = 5
+# OL6 (owner Dec 11 2026: zoomed in on a subdivision many lots showed no owner name; arch 2026-12-11-ol6 design,
+# reviewer's read review/2026-12-11-ol6-design.md, both private). Owner label rows (owner_points(), names API shards
+# only) no longer follow the rule above: an owner-name group is one per name text over the whole county, so a house lot
+# whose owner's name also sat on a deeper piece anywhere in the county got no row (5-15 m of room, not the deepest),
+# and a 30 ft city lot (4.6 m of room) never did. Now every connected piece of an owner group with at least
+# OWNER_FLOOR_M of room gets its own row, keyed to the member parcel the point is on (member_at), each ID's deepest row
+# floor-marked. 3 m of room is a lot 6 m wide, the narrowest the page can label at its top zoom (10 px text plus
+# padding, turned up the lot); narrower pieces are the tax roll's sliver strips (MB-L1): no row, the tap still names the
+# owner. The page draws a label only where it fits its own lot (OL1 / OL4), so the build no longer decides that.
+# Two rows of one parcel ID (a multi-part parcel whose parts lie in two pieces, or two features with one ID) can be
+# closer than the page's same-ID dedupe distance (ownLabels, LBLD ~16 x 22 m): one of them is then dropped on the
+# page, which is one label for one parcel. Rows of different IDs are never deduped.
+OWNER_FLOOR_M = 3
+# A pole can sit on a line between two members of its piece, or in a gap the union closed (DISSOLVE_CLOSE, under ~2 m):
+# then it belongs to the nearest member within OWNER_NEAR_M metres. verify_shards checks every row against its own
+# parcel's box with ROW_BOX_SLACK_M of slack (the same reach plus coordinate rounding).
+OWNER_NEAR_M = 3
+ROW_BOX_SLACK_M = OWNER_NEAR_M + 1
 # OL1 (owner Dec 6: owner labels should scale like onX; UI/UX 2026-12-06): every label point carries d, its shape's
 # inscribed radius at the point in whole metres (room_m, at most ROOM_MAX_M), so the page shows a label only where it
 # has room on screen and lets the roomiest shape win. A size of the published shape: no name, no ID, not in the names API.
@@ -1035,22 +1052,95 @@ def owner_multi(groups):
     return {gid: ix for gid, (m, ix) in enumerate(groups) if m is True and len(ix) > 1}
 
 
+def member_at(pt, cand, geoms):
+    """Pure (OL6): which member feature of ONE owner group a label point is on. cand: that group's feature indexes in
+    ascending order (never any other parcel: a removed, blank or public parcel is in no owner group, so it can never be
+    picked). The lowest-index member whose shape holds the point (even-odd over the rings of any of its polygons); if
+    none holds it (the point is on a shared line, or in a gap the union closed), the member whose edge is nearest
+    within OWNER_NEAR_M metres, the lowest index on a tie; else None. The fixed order keeps the shard bytes the same
+    from run to run (S3CH)."""
+    x, y = pt
+    kx, ky = 111320 * math.cos(math.radians(y)), 110540
+    px, py, near = x * kx, y * ky, None
+    for i in cand:
+        for poly in polygons(geoms[i]):
+            if not poly or len(poly[0]) < 4:
+                continue
+            xs, ys = [q[0] for q in poly[0]], [q[1] for q in poly[0]]
+            if (min(xs) - x) * kx > OWNER_NEAR_M or (x - max(xs)) * kx > OWNER_NEAR_M \
+                    or (min(ys) - y) * ky > OWNER_NEAR_M or (y - max(ys)) * ky > OWNER_NEAR_M:
+                continue
+            d = _sdist(px, py, [[[q[0] * kx, q[1] * ky] for q in ring] for ring in poly])
+            if d > 0:
+                return i
+            if -d <= OWNER_NEAR_M and (near is None or -d < near[0]):
+                near = (-d, i)
+    return near[1] if near else None
+
+
+MEMBER_CELL = 0.002    # member_index's grid cell (degrees, ~160 x 220 m)
+MEMBER_SMALL = 32      # groups up to this many members are searched whole
+MEMBER_SPAN = 256      # a member whose box covers more cells than this is a candidate everywhere
+
+
+def member_index(mem, geoms):
+    """Pure (OL6): f(pt) -> the members of one owner group (mem: feature indexes, ascending) whose box, plus a margin
+    wider than OWNER_NEAR_M, holds pt, ascending. Only a speed-up for member_at over an owner with thousands of
+    parcels: the answer is the same as searching every member."""
+    if len(mem) <= MEMBER_SMALL:
+        return lambda pt: mem
+    pad, grid, wide = 1e-4, {}, []   # 1e-4 degrees is 8-11 m: more than OWNER_NEAR_M in both directions
+    for i in mem:
+        b = [math.inf, math.inf, -math.inf, -math.inf]
+        _walk_xy((geoms[i] or {}).get("coordinates"), b)
+        if b[0] > b[2]:
+            continue
+        c0, r0 = math.floor((b[0] - pad) / MEMBER_CELL), math.floor((b[1] - pad) / MEMBER_CELL)
+        c1, r1 = math.floor((b[2] + pad) / MEMBER_CELL), math.floor((b[3] + pad) / MEMBER_CELL)
+        if (c1 - c0 + 1) * (r1 - r0 + 1) > MEMBER_SPAN:
+            wide.append(i)
+            continue
+        for c in range(c0, c1 + 1):
+            for r in range(r0, r1 + 1):
+                grid.setdefault((c, r), []).append(i)
+    return lambda pt: sorted(grid.get((math.floor(pt[0] / MEMBER_CELL), math.floor(pt[1] / MEMBER_CELL)), []) + wide)
+
+
 def owner_points(groups, parcels, geoms, pieces):
     """Pure, PRIVATE (S126A): the owner label rows for the names API shards, [(p, lon, lat, inscribed radius m, floor)],
-    never written to a map file. One row per owner-name group shape with room for a label plus the group's deepest shape
-    (group_spots, MB-L1); p = the group's first-listed member; floor = True on the group's deepest row (the page labels
-    it from z16 whatever its room), decided from the group's own shapes alone. pieces: union_groups() of owner_multi().
-    The same in merged and unmerged mode: the owner union always runs in private, whatever the public own file draws."""
+    never written to a map file. OL6: one row per connected piece of an owner-name group (pieces: union_groups() of
+    owner_multi(); a one-parcel group is one piece, at its deepest part) whose inscribed radius at its pole is at least
+    OWNER_FLOOR_M; p = the group member the pole is on (member_at: looked up among this group's own members only, so
+    the row names a parcel of this owner that the point lies on, never the group's first-listed member somewhere
+    else); a pole on no member within reach, or on a member without an ID, gets no row. floor = True on each ID's
+    deepest row (the first of equal ones), so an ID has exactly one floor row (shard_floors) and nearly every row is
+    one: the page labels a floor point from z16 whatever its room, which is what each separately outlined lot gets. A
+    piece's row is worked out from that piece alone (its shape and its members), so hiding a parcel changes the rows of
+    the piece that held it and no other row of that owner. The same in merged and unmerged mode: the owner union
+    always runs in private, whatever the public own file draws."""
     out = []
     for gid, (m, ix) in enumerate(groups):
         if m is not True:
             continue
-        shapes = ([{"type": "Polygon", "coordinates": p} for p in pieces[gid]] if gid in pieces
-                  else [geoms[i] for i in ix if geoms[i]])
-        spots = group_spots([polygons(g) for g in shapes])
-        top = max(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1
-        for i, (_, pt, rad) in enumerate(spots):
-            out.append((parcels[ix[0]][0], pt[0], pt[1], rad, i == top))
+        mem = [i for i in ix if geoms[i]]
+        shapes = [[p] for p in pieces[gid]] if gid in pieces else [polygons(geoms[i]) for i in mem]
+        find, rows = member_index(mem, geoms), []
+        for polys in shapes:
+            cand = [label_spot(p) for p in polys if p and len(p[0]) >= 4]
+            if not cand:
+                continue
+            pt, rad = max(cand, key=lambda c: c[1])
+            if rad < OWNER_FLOOR_M:
+                continue
+            i = member_at(pt, find(pt), geoms)
+            if i is None or not parcels[i][0]:
+                continue
+            rows.append((parcels[i][0], pt[0], pt[1], rad))
+        deep = {}
+        for k, row in enumerate(rows):
+            if row[0] not in deep or row[3] > rows[deep[row[0]]][3]:
+                deep[row[0]] = k
+        out.extend(row + (deep[row[0]] == k,) for k, row in enumerate(rows))
     return out
 
 
@@ -2550,6 +2640,34 @@ def build_own(parcel, names, rows, county, supp, work, obase=0, nums=None, lbls=
 
 
 OWN_SELFTEST = {}   # the one result per process: True, or the reason it failed
+SELFTEST_PT_DEG, SELFTEST_R_M = 1e-4, 2.0   # own_selftest's drill: how far a kept piece's pole and room may differ
+
+
+def selftest_drill(lab):
+    """Pure (OL6, C5): own_selftest's removal drill over its five builds' label rows (lab: [hide BETA, hide pair member
+    2, hide every named parcel, hide the first-listed 1, hide the deepest piece 4], each a sorted list of (p, lon, lat,
+    r, floor)). Returns "" or the first rule broken (fixed words, no data)."""
+    P = lambda n: f"00100000000{n}"
+    same = lambda a, b: (a[0] == b[0] and a[4] is b[4] and abs(a[1] - b[1]) <= SELFTEST_PT_DEG
+                         and abs(a[2] - b[2]) <= SELFTEST_PT_DEG and abs(a[3] - b[3]) <= SELFTEST_R_M)
+    ids = [sorted(r[0] for r in rows) for rows in lab]
+    base, no2, none, no1, no4 = lab
+    pair = [r for r in base if r[0] in (P(1), P(2))]
+    lone = [r for r in base if r[0] == P(4)]
+    if len(base) != 2 or len(pair) != 1 or len(lone) != 1 or not all(r[4] is True for r in base):
+        return "the label rows aren't one floor row per owner piece"
+    if none:
+        return "a label row was left with every named parcel hidden"
+    if ids[1] != [P(1), P(3), P(4)] or ids[3] != [P(2), P(3), P(4)] or len(no4) != 2 or P(4) in ids[4] or P(3) not in ids[4]:
+        return "a hidden parcel kept a label row, or a piece that stayed lost its own"
+    if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):
+        return "a piece's floor mark moved with a removal elsewhere"
+    # The lone square's pole is its centre: its row must be the same row. The pair is a 2 x 1 box whose every point on
+    # its middle line is equally deep, so its row is compared by parcel (either member), floor mark and room only.
+    if not all(same(lone[0], r) for rows in (no2, no1) for r in rows if r[0] == P(4)) \
+            or not any(r[0] in (P(1), P(2)) and abs(r[3] - pair[0][3]) <= SELFTEST_R_M for r in no4):
+        return "a removal changed the label row of another piece of the same owner"
+    return ""
 
 
 def own_selftest(work, keep):
@@ -2559,22 +2677,28 @@ def own_selftest(work, keep):
     own_tile_cmd, each with another non-empty removal list (so each is unmerged whatever OWN_MERGE says): an entry that
     hides the lone owner; one that hides a member of the touching pair; one that hides both owners' parcels. The three
     files must be byte-identical, pass verify_own_tiles (every tile), and the label rows must differ (the lists did
-    reach the private side). Returns True, or why not (a short reason, no data); cached per process. A failure means
-    no own file this build (tax-parcel lines)."""
+    reach the private side). OL6 (C5), the removal drill on the same real tools, two more builds: hiding the pair
+    owner's first-listed parcel, a pair member or the parcel that is its deepest piece leaves the rows of that owner's
+    other pieces as they were (the same parcel ID and floor mark, the point within SELFTEST_PT_DEG and the room within
+    SELFTEST_R_M: a real union may write a piece's ring from another start, which can move its pole by the search's
+    precision; the pair's own row by parcel, floor mark and room, selftest_drill), the hidden parcel has no row, and with every member hidden there is no row at all. Returns True, or
+    why not (a short reason, no data); cached per process. A failure means no own file this build (tax-parcel lines)."""
     if "r" in OWN_SELFTEST:
         return OWN_SELFTEST["r"]
     d = work / "own-selftest"
     try:
         x, y, c, fips, county = -90.5, 44.5, 0.002, "001", "SELFTEST"
-        sq = lambda i, j: {"type": "Polygon", "coordinates": [[[x + i * c, y + j * c], [x + (i + 1) * c, y + j * c],
-                                                               [x + (i + 1) * c, y + (j + 1) * c], [x + i * c, y + (j + 1) * c],
-                                                               [x + i * c, y + j * c]]]}
+        sq = lambda i, j, n=1: {"type": "Polygon", "coordinates": [[[x + i * c, y + j * c], [x + (i + n) * c, y + j * c],
+                                                                    [x + (i + n) * c, y + (j + n) * c],
+                                                                    [x + i * c, y + (j + n) * c], [x + i * c, y + j * c]]]}
+        # ALPHA: a touching pair (1, 2) and, apart from it, a parcel twice as wide (4: the owner's deepest piece)
         fx = [("001000000001", None, ["ALPHA TEST"], (0, 0)), ("001000000002", None, ["ALPHA TEST"], (1, 0)),
-              ("001000000003", None, ["BETA TEST"], (3, 0)), ("001000000004", None, ["ALPHA TEST"], (5, 0)),
-              ("001000000005", "state", ["STATE TEST"], (0, 2)), ("001000000006", "state", ["STATE TEST"], (1, 2))]
+              ("001000000003", None, ["BETA TEST"], (3, 0)), ("001000000004", None, ["ALPHA TEST"], (5, 0, 2)),
+              ("001000000005", "state", ["STATE TEST"], (0, 3)), ("001000000006", "state", ["STATE TEST"], (1, 3))]
         rows = [(p, o) for p, _, o, _ in fx]
         got, lab = [], []
-        for hide in (["001000000003"], ["001000000002"], ["001000000001", "001000000002", "001000000003", "001000000004"]):
+        for hide in (["001000000003"], ["001000000002"], ["001000000001", "001000000002", "001000000003", "001000000004"],
+                     ["001000000001"], ["001000000004"]):
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True)
             pf = d / "parcel.geojson"
@@ -2592,7 +2716,8 @@ def own_selftest(work, keep):
             got.append((d / "own.pmtiles").read_bytes())
             lab.append(sorted(rows_l))
         why = ("the own file changes with the removal list" if len(set(got)) != 1 else
-               "the label rows didn't follow the removal list" if lab[0] == lab[1] or lab[2] else "")
+               "the label rows didn't follow the removal list" if lab[0] == lab[1] or lab[2] else
+               selftest_drill(lab))
         r = True if not why else why
     except Exception as e:   # noqa: BLE001  (any problem: no own file this build)
         r = f"self-test failed ({where(e)})"
@@ -2706,7 +2831,7 @@ def tkey(x, y):
 
 def name_shards(names, boxes, labels, fips):
     """Pure. names: the names file's dict (plan() with removals applied, verify_names passed); boxes: parcel_boxes();
-    labels: [(p, lon, lat, r, floor)] from owner_points() (owner merge-group label rows; floor: its own floor
+    labels: [(p, lon, lat, r, floor)] from owner_points() (one row per owner piece with room; floor: its own floor
     mark, a bool); fips: the county. Returns {"x-y": {"l": [[p, lon, lat, r, *names]...] (r desc, then p, lon, lat, floor
     first: a total order), "t": {pid: names}, "b": [indexes into l of the floor points, ascending]}} for every z13 tile
     with anything in it. Parcels without geometry or failing api_ok() are left out. S126A (S141): b is carried, never
@@ -2738,7 +2863,7 @@ def name_shards(names, boxes, labels, fips):
 
 def shard_floors(tiles):
     """Pure (S126A): across one county's shards (already through _shard_form), every parcel with a label row has exactly
-    one floor row (owner_points() marks one row per merge group, and a group's rows all carry its first member's ID).
+    one floor row (owner_points() marks each ID's deepest row; OL6: a row carries the ID of the parcel its point is on).
     Raises Fail (no ID in it). Returns how many parcels have label rows."""
     rows, floors = {}, {}
     for sh in tiles.values():
@@ -2768,6 +2893,16 @@ def section_rows_ok(tiles):
                 raise Fail("names API check: a section holds more label points than its named parcels allow")
         n_sec += len(rows)
     return n_sec
+
+
+def on_box(lon, lat, box, slack=None):
+    """Pure (OL6): is a label point inside its parcel's box [west, south, east, north] (parcel_boxes: every feature of
+    the ID) with slack metres (default ROW_BOX_SLACK_M) to spare? No box: no."""
+    if not box:
+        return False
+    slack = ROW_BOX_SLACK_M if slack is None else slack
+    dx, dy = slack / (111320 * math.cos(math.radians(lat))), slack / 110540
+    return box[0] - dx <= lon <= box[2] + dx and box[1] - dy <= lat <= box[3] + dy
 
 
 def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
@@ -2807,6 +2942,8 @@ def _shard_form(tiles, fips, own_of, labelable=None, boxes=None):
                 raise Fail("names API check: a label point's r is over API_R_MAX")
             if not api_ok(p, own, fips) or own != own_of(p) or (labelable is not None and p not in labelable):
                 raise Fail("names API check: a label point names a parcel that may not be labelled")
+            if boxes is not None and not on_box(lon, lat, boxes.get(p)):   # OL6 (C3)
+                raise Fail("names API check: a label point isn't on its own parcel")
             last, n_l = r, n_l + 1
     return pairs, n_l
 
@@ -2816,7 +2953,8 @@ def verify_shards(tiles, rows, county, supp, fips, boxes, parcels):
     rows, the removal list and the parcel file rather than trusting plan() / name_shards(): exactly verify_names'
     expected named set (agreeing, unredacted names minus removals, api_ok), each parcel in exactly the tiles its outline
     touches, label points only for parcels that may merge (not removed / decoy / redacted / disagreeing / public /
-    placeholder) and inside their tile; exactly one floor row per labelled parcel (shard_floors, S126A) and no section
+    placeholder), inside their tile and on their own parcel (OL6: within ROW_BOX_SLACK_M of the box of the ID's
+    outlines, worked out from the parcel file, not from owner_points()); exactly one floor row per labelled parcel (shard_floors, S126A) and no section
     with more label rows than its named parcels allow (section_rows_ok, S140). Pure; raises Fail. Returns counts (tiles,
     parcels, labels)."""
     if not isinstance(supp, dict):
