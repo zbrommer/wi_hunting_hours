@@ -1414,7 +1414,8 @@ function nameOf(pid){if(NAPI.on)return napiName(pid);if(!NAMES_FILES)return null
 // where it has room on screen: 2 d in screen px (lblRoom, at the half-step zoom refreshLabels passes and the point's
 // latitude) >= lblFit(z) (60 px at z13 to 64 at z15; from z16 LBLFIT16 and the fit of OL4 below), so labels don't sit across property lines and zoomed out only
 // the big blocks carry a name. A group's floor point (b = 1, its deepest pole, which MB-L1 always labels) skips the room
-// minimum from z16, so an owner whose only shape is a 5 m strip still gets its one label once it fits, at the top zoom at the latest (OL4; still sorted by d). A point without a numeric d (an own file built before OL1: the deploy before the next Map
+// minimum from z16, so an owner whose only shape is a 5 m strip still gets its one label once it fits, at the top zoom at the latest (OL4; still sorted by d;
+// but some lots under about 9 m wide lying 20-60 degrees to the map have no label at the top zoom, where two last resorts collide: the tap names the owner). A point without a numeric d (an own file built before OL1: the deploy before the next Map
 // data run, a restored last-good county, an offline save) keeps the pre-OL1 rules: always eligible, after every point
 // with d in its cell and in the sort, at the base size (m 0). d is no privacy gate (names are gated by nameOf / pubLabel).
 // OL1b (QA 2026-12-06): z13 showed 1 owner label on a phone, so the room needed rises from LBLFIT13 (60 px) at z13 to
@@ -1470,7 +1471,8 @@ const lblText=n=>{const a=n.map(v=>{const s=String(v);return s.length>32?s.slice
 //   whole label text is tried at every size first, then the shorter forms of round 2 (below);
 // - nothing fits: the label waits for the zoom where it does. Only an owner's floor point (b = 1) at the map's top zoom
 //   (LBLTOP = maxZoom, MB-L1: every named owner is labelled once) is still drawn, cut (lblCut, round 2 below); the tap
-//   panel has the full name. Public land's label is never cut.
+//   panel has the full name. Not every one: some lots under about 9 m wide lying 20-60 degrees to the map lose that
+//   label to a neighbour's (two last resorts don't fit side by side there). Public land's label is never cut.
 // Cells from z16 are LBLC16 (12 x 12 px: its diagonal is under LBLFIT16, so two lots with room never share one; 24 x 12
 // before round 2, which dropped 8 of 82 labels turned up 9-10 m lots in the harness's city blocks at z17).
 const LBLSMIN=10,LBLPAD16=2,LBLLH=1.1,LBLLS=.03,LBLLINES=4,LBLWRAP16=7,LBLW16=40,LBLTOP=17;
@@ -1517,8 +1519,9 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 // - no line of LBLFRAG (2) characters or fewer (an initial alone on a line), except "+N", unless it is the whole label;
 // - the top zoom's last resort (lblCut) is one line: the key word cut to as many letters as fit, never under LBLCUT (3)
 //   and an ellipsis, level or turned; when even that doesn't fit, those LBLCUT letters and the ellipsis are drawn anyway
-//   (MB-L1: every named owner is labelled once), turned when the lot's longest edge runs within about 40 degrees of
-//   upright, placed after every label that fits, and can reach a few px over the lot (its box with the padding is about
+//   (MB-L1: every named owner is labelled once, but where two of them collide on lots under about 9 m at 20-60
+//   degrees), turned when the lot's longest edge runs within about 40 degrees of
+//   upright, placed after every label that fits, and can reach a few px over the lot (4 to 8 px on 7-8 m lots in the harness; its box with the padding is about
 //   38 x 15 px, 16 x 6 m at the top zoom).
 const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 // Round 3 (QA on live, Dec 11: of 212 key-word labels in 7 counties about 9 % were a given name, 15 of those 19 from a
