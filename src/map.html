@@ -1062,7 +1062,7 @@ const noFips=pid=>{const id=String(pid||'').trim();return /^\d{3}/.test(id)&&!WI
 // only while its manifest entry has api: 1 (apiOn: the field the kill switch, the S3 scrub and every restore clear), so
 // names off = no lookups at all.
 // Lookups: a tapped parcel (p/{z13 x}/{z13 y}/{STATEID}, the ID percent-encoded; placeholder IDs like 053DEEDED ROW / 053WATER,
-// FIPS + letters, are never sent: SecOps S42) and owner labels (l/{z}/{x}/{y}, z14-16, the names of the top label points
+// FIPS + letters, are never sent: SecOps S42) and owner labels (l/{z}/{x}/{y}, z14-17: z17 only under a full z16 answer, OL5 at napiLabels; the names of the top label points
 // of a tile in view and, in pt, where those labels go: S126A step 2, okPt below). Answers live in memory only (NAPI.t,
 // pid -> {n, at}; NAPI.pt, label tile -> its points), for at most NAPI_TTL (1 h), all dropped when
 // the page comes back after more than NAPI_HIDDEN (10 min) hidden. Any answer with off: true (names off, control missing,
@@ -1075,7 +1075,7 @@ const noFips=pid=>{const id=String(pid||'').trim();return /^\d{3}/.test(id)&&!WI
 // successful refresh, and while online only once refreshed to the current run (the manifest's names_api.run, else a
 // refresh this open). Deleted at open when expired, when the API path or a county's names are off, on a refused token
 // (410) or an over-cap refresh (413), with its county's saved map, and on any off answer.
-const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16,LBL_MAX=2,LBL_FINE=17,LBL_FINEZ=16.5,LBL_FULL=64,LBL_FINE_WAIT=18e5;
+const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16,LBL_MAX=2,LBL_FINE=17,LBL_FINEZ=16.5,LBL_FULL=64,LBL_FINE_WAIT=18e5,LBL_FINE_RETRY=6e4;
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
@@ -1246,8 +1246,9 @@ function lblDrop(){for(const j of NAPI.lq)if(NAPI.l.get(j.k)===j.at)NAPI.l.delet
 // - never under the z16 tile holding a "Use my location" fix (lblPump), so the hole the unasked tile leaves is no
 //   smaller than before.
 // The lookup counts z17 tiles against a smaller daily allowance of their own. A z17 tile refused with 429 stops z17
-// requests for LBL_FINE_WAIT (NAPI.fb) and nothing else: no pause, no note, the z16 labels stay and z16 tiles go on
-// being asked (if the whole label limit is used up, the next z16 tile says so and pauses as before). A z17 tile
+// requests (NAPI.fb) for LBL_FINE_WAIT when it is the lookup's own refusal ({err:'unavailable'}: the allowance), for
+// LBL_FINE_RETRY when it is any other 429 (a passing throttle), and nothing else: no pause, no note, the z16 labels stay
+// and z16 tiles go on being asked (if the whole label limit is used up, the next z16 tile says so and pauses as before). A z17 tile
 // answered 400 means the lookup doesn't know z17 (an older one): z17 is off for this open (NAPI.fo, set once, logged
 // once as wi-names: label-z17-refused) and the page is back on z16 alone; only a 400 to a z17 tile does that. A 5xx,
 // a rejected fetch or an off answer take the same paths as for any label tile.
@@ -1281,7 +1282,7 @@ function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.b
     napiGet('l/'+k,fine).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
       if(fine&&a&&!a.off&&!NAPI.off){
         if(a.status===400){if(!NAPI.fo){NAPI.fo=true;napiLog('label-z17-refused')}if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}
-        if(a.status===429){NAPI.fb=Date.now();if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}
+        if(a.status===429){NAPI.fb=Date.now()-(a.body&&a.body.err==='unavailable'?0:LBL_FINE_WAIT-LBL_FINE_RETRY);if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}
         if(a.status>=500)napiBusy()}
       // A label fetch rejected cross-origin while online (status 0, the app) is a throttle like a 429 (S88b round 2).
       if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);if(a.status===0)napiBusy()}else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);
@@ -1294,8 +1295,9 @@ function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.b
         // OL5: a z16 answer as full as an answer gets may have left lots out: its z17 tiles are worth asking.
         if(lz===LBL_FINE-1){if(Object.keys(n).length>=LBL_FULL){NAPI.fu.set(k,at);NAPI.fw=true}else NAPI.fu.delete(k)}}
       napiBump()}).finally(()=>{NAPI.lf--;lblPump();
-      // Once the view's z16 answers are in, one more pass asks the z17 tiles under the full ones.
-      if(NAPI.fw&&!NAPI.lq.length&&!NAPI.lf){NAPI.fw=false;if(map&&map.getZoom()>=LBL_FINEZ)napiLabels()}})}}
+      // Once the view's z16 answers are in, one more pass asks the z17 tiles under the full ones; not while the map is
+      // moving (the idle that follows asks for the view the user stops on).
+      if(NAPI.fw&&!NAPI.lq.length&&!NAPI.lf){NAPI.fw=false;if(map&&map.getZoom()>=LBL_FINEZ&&!(map.isMoving&&map.isMoving()))napiLabels()}})}}
 // ---- Saved map areas (NA5b) ----
 // pt: the record's label points, checked again as read (ptRows: only pids in its names, inside its box), as point
 // features; null for a record without them (saved before S126A step 2, or its answer carried no pt array): such an
