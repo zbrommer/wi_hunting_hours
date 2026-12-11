@@ -13745,8 +13745,8 @@ timed(check_s126a4)
 # (member_at), each ID's deepest row floor-marked; verify_shards() checks every row against its own parcel's box; the
 # public own file's tile inputs don't change (group_spots / LABEL_MIN_M / LABEL_FLOOR_M untouched). Fake parcels and
 # names only; each OL6_MUTANTS entry must turn its named case red through the case's own assertion.
-OL6_FLOOR = 41          # cases _ol6_cases must report (a lost case reads as a failure)
-OL6_MUTANT_FLOOR = 24
+OL6_FLOOR = 42          # cases _ol6_cases must report (a lost case reads as a failure)
+OL6_MUTANT_FLOOR = 28
 _O6P = lambda i: f"05399990006{i:03d}"
 _O6X = "05599990006011"   # an ID with another county's prefix: named by the roll, never in this county's names API
 _O6KX, _O6KY = 111320 * math.cos(math.radians(44.33)), 110540
@@ -13770,9 +13770,6 @@ _O6_FX = [(_O6P(1), None, ["TEST ECHO"], (0, 0, 10, 40)), (_O6P(2), None, ["TEST
           (_O6P(12), None, ["TEST HOTEL"], (300, 100, 20, 40)), (_O6X, None, ["TEST HOTEL"], (400, 100, 20, 40)),
           (_O6P(9), "state", ["TEST STATE"], (0, 200, 100, 100)), (_O6P(10), "state", ["TEST STATE"], (100, 200, 100, 100))]
 _O6_ECHO = {_O6P(1), _O6P(2), _O6P(3), _O6P(4)}
-# sha256 of own.geojson + ownpt.geojson of this fixture as main built them before OL6 (9131dad), merged and unmerged
-_O6_OWN_SHA = {"merged": "3e9ec3b22bc9e68919e1c421077392f690b0694567aa40a9a64f01ba0682a33f", "unmerged": "7864701ff94c34564e7c23e1abb68153f0a3ff5612fcddb9aef9dd76e1ebc5fa"}
-
 
 def _o6_build(md, removed=(), var=None):
     """One county build of _O6_FX through md's build_own and name_shards (fake union). var: OWN_MERGE. Returns {lbls,
@@ -13892,11 +13889,31 @@ def _ol6_cases(md):
         not any(r[0] in _O6_ECHO for r in none["lbls"])
         and not any(p in _O6_ECHO for sh in none["tiles"].values() for p in list(sh["t"]) + [r[0] for r in sh["l"]])
         and [r for r in none["lbls"] if r[0] not in _O6_ECHO] == [r for r in L if r[0] not in _O6_ECHO])
-    # ---- C4: the public own file's tile inputs are what main built before OL6, in both modes
+    # ---- C4: the public own file's tile inputs don't come from owner_points at all: built again with the rule OL6
+    # replaced (group_spots over the whole owner group, every row keyed to the first-listed member) they are the same
+    # bytes, in both modes, while the label rows differ. What does write them (ownership, group_spots, dry_spots,
+    # label_spot, ...) is pinned to main's source before OL6 by check_ol6 (_O6_PINS).
     mg = _o6_build(md, var="true")
+
+    def before(groups, parcels, geoms, pieces):
+        out = []
+        for gid, (m, ix) in enumerate(groups):
+            if m is True:
+                shapes = ([{"type": "Polygon", "coordinates": q} for q in pieces[gid]] if gid in pieces
+                          else [geoms[i] for i in ix if geoms[i]])
+                spots = map_data.group_spots([map_data.polygons(g_) for g_ in shapes])
+                top = max(range(len(spots)), key=lambda i: spots[i][2]) if spots else -1
+                out += [(parcels[ix[0]][0], pt[0], pt[1], rad, i == top) for i, (_, pt, rad) in enumerate(spots)]
+        return out
+    now_ = md["owner_points"]
+    try:
+        md["owner_points"] = before
+        ob, omg = _o6_build(md), _o6_build(md, var="true")
+    finally:
+        md["owner_points"] = now_
     res["own.geojson and ownpt.geojson are byte-identical to the build before OL6 (unmerged and merged)"] = (
-        base["merged"] is False and mg["merged"] is True and base["own"] == _O6_OWN_SHA["unmerged"]
-        and mg["own"] == _O6_OWN_SHA["merged"] and base["own"] != mg["own"])
+        base["merged"] is False and mg["merged"] is True and base["own"] == ob["own"] and mg["own"] == omg["own"]
+        and base["own"] != mg["own"] and ob["lbls"] != L and len(ob["lbls"]) == 3 and omg["lbls"] == ob["lbls"])
     res["the label rows are the same in merged and unmerged mode"] = mg["lbls"] == L
     # ---- owner_points on hand-made pieces
     A, B, C = P(21), P(22), P(23)
@@ -13982,6 +13999,29 @@ def _ol6_cases(md):
         md["run"] = old
         md["ROWS_SELFTEST"].clear()
         md["ROWS_SELFTEST"].update(keep_)
+    # ---- the county job's gate: a failed rows self-test withholds the label rows (and says so), nothing else
+    said, some = [], [(P(1), -90.5, 44.5, 20.0, True)]
+    try:
+        md["ROWS_SELFTEST"].clear()
+        md["ROWS_SELFTEST"]["r"] = True
+        g1 = md["rows_gate"](list(some), tmp, said.append, " (X County)")
+        md["ROWS_SELFTEST"]["r"] = "a removal changed the label row of another piece of the same owner"
+        g2 = md["rows_gate"](list(some), tmp, said.append, " (X County)")
+        res["county job: label rows ship while the rows self-test passes, silently"] = g1 == some and len(said) == 1
+        res["county job: a failed rows self-test withholds the label rows, with a warning in fixed words"] = (
+            g2 == [] and len(said) == 1 and said[0].startswith("::warning::map data: (X County) the owner label rows didn't pass "
+                                                                 "their self-test (a removal changed the label row")
+            and "9999" not in said[0])
+        md["ROWS_SELFTEST"].clear()
+        md["run"] = lambda *a, **k: (_ for _ in ()).throw(AssertionError("the self-test ran for a county without rows"))
+        res["county job: a county without label rows doesn't run the self-test"] = md["rows_gate"]([], tmp, said.append) == [] \
+            and "r" not in md["ROWS_SELFTEST"]
+    except AssertionError:
+        res["county job: a county without label rows doesn't run the self-test"] = False
+    finally:
+        md["run"] = old
+        md["ROWS_SELFTEST"].clear()
+        md["ROWS_SELFTEST"].update(keep_)
     # ---- the self-test must see a wrong build: every row keyed to one parcel
     real = md["owner_points"]
     try:
@@ -13997,31 +14037,6 @@ def _ol6_cases(md):
         shutil.rmtree(tmp, ignore_errors=True)
     return res
 
-
-def _o6_county_cases(build_county):
-    """The county job (fake tools) with this build_county: a failed rows self-test withholds the label rows, nothing else."""
-    res, one_ = {}, _s([("FAKE01", "JACKSON")])
-
-    def frag(ok):
-        d = Path(_tf.mkdtemp()) / "053"
-        saved_fn, keep_r = map_data.build_county, map_data.ROWS_SELFTEST.get("r")
-        map_data.build_county, map_data.ROWS_SELFTEST["r"] = build_county, ok
-        try:
-            _mbc1b_run(["--counties", "053", "--fragment", str(d)], _site2(), one_, True, ("053", "081"), (), "K1")
-        finally:
-            map_data.build_county, map_data.ROWS_SELFTEST["r"] = saved_fn, keep_r
-        fr = json.loads((d / "fragment.json").read_text(encoding="utf-8"))
-        sh = json.loads((d / "shards.json").read_text(encoding="utf-8"))["tiles"] if (d / "shards.json").is_file() else None
-        return fr, sorted(q.name for q in d.iterdir()), sh
-    fr, files, sh = frag(True)
-    res["county job: with the rows self-test passed the shards carry label rows"] = (
-        sum(len(t["l"]) for t in (sh or {}).values()) > 0 and "didn't pass their self-test" not in json.dumps(fr["lines"]))
-    fr, files, sh = frag("a removal changed the label row of another piece of the same owner")
-    res["county job: a failed rows self-test withholds the label rows only (taps, names and the own file stay)"] = (
-        sh is not None and sum(len(t["l"]) for t in sh.values()) == 0 and sum(len(t["t"]) for t in sh.values()) > 0
-        and all(t["b"] == [] for t in sh.values()) and "own.pmtiles" in files and "names.json" in files
-        and not fr.get("failed") and "the owner label rows didn't pass their self-test" in json.dumps(fr["lines"]))
-    return res
 
 
 _O6_ID = "            i = member_at(pt, find(pt), geoms)\n"
@@ -14076,6 +14091,12 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
     ("a one-parcel owner's two-part parcel taken as one shape (its deeper part only)",
      (("else [[p] for i in mem for p in polygons(geoms[i])]", "else [polygons(geoms[i]) for i in mem]"),),
      "a two-part parcel has the same rows alone as inside a group (hiding the owner's other parcel changes neither)"),
+    ("the county job ships the label rows after a failed rows self-test",
+     (("    say(f\"::warning::map data:{label} the owner label rows didn't pass their self-test ({ok}); no owner labels this \"\n        \"build (a tap still names the owner)\")\n    return []\n",
+       "    return lbls\n"),),
+     "county job: a failed rows self-test withholds the label rows, with a warning in fixed words"),
+    ("the rows self-test run for a county without rows", (("    if not lbls:\n        return lbls\n    ok = rows_selftest(work)", "    ok = rows_selftest(work)"),),
+     "county job: a county without label rows doesn't run the self-test"),
     ("the rows self-test's result ignored", (("        r = selftest_drill(lab) or True\n", "        r = True\n"),),
      "rows self-test: rows keyed to another parcel fail it, with a reason"),
     ("the drill accepts a row with every parcel hidden", (("    if none:\n", "    if False:\n"),),
@@ -14085,17 +14106,18 @@ OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must
     ("the drill doesn't look at floor marks", (("    if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):", "    if False:"),),
      "self-test drill: a floor mark that moved is refused"),
 )
-_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "rows_selftest", "name_shards",
+_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "rows_selftest", "rows_gate", "name_shards",
              "shard_floors", "section_rows_ok", "on_box", "_shard_form", "verify_shards", "check_shards")
 # C1: what OL6 must not touch (the public own file's label rule): sha256 of each function's source
 _O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547233377a6a153", "group_labels": "8e8bdf9cc172d007ff51954d31e1d830647cefcaf2d1a5180ea7e098f21a3520", "dry_spots": "9739af6afb3792d90da4a3010264da02443221b0a06c1a185a8578e5c5544ecf",
-            "ownership": "dbc7515ae6477971c44c889110dd59877ee851dba099949c2320fa4a4df23cee"}
+            "ownership": "dbc7515ae6477971c44c889110dd59877ee851dba099949c2320fa4a4df23cee",
+            "build_own": "346bff7b604fbf802b543aa44f52707e0d216c6eda9961f8bde90e2b49dd9893", "union_groups": "665836996c33071d164c31f1956087bf09c263bc3b372b9131fbb12e0875b093", "label_spot": "8ab85686a72aa791f21ffb748dc03f0212f039685249e789df96e3eb8e97360e", "label_point": "e57982903355835883711a9de7e8fccc2d239411ecba761bf612f8be9872d57a",
+            "verify_own_file": "ad9240caabbd0ada11df7851a57cc086ca0f55f7f9931c103e3369aaa4228738", "public_grid": "c4b0dafedd79f51efaafe6044ec06f58dd2ffb12589176201a4ba2d9767585dc", "own_selftest": "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"}
 
 
 def check_ol6():
     import inspect
     res = _ol6_cases(vars(map_data))
-    res.update(_o6_county_cases(map_data.build_county))
     bad = sorted(k for k, v in res.items() if v is not True)
     check(not bad and len(res) >= OL6_FLOOR,
           f"OL6: owner label rows per connected piece (own ID, own floor, 3 m floor, the row-on-parcel check, the removal "
@@ -14120,22 +14142,14 @@ def check_ol6():
             out.append(f"{what}: survived ('{case}' still passes)")
     check(not out and len(OL6_MUTANTS) >= OL6_MUTANT_FLOOR,
           f"OL6 mutants: {len(out)} not killed of {len(OL6_MUTANTS)}: {out}")
-    # the county job's wiring: with the withholding line removed the county case must go red
-    bc, old_, loc = inspect.getsource(map_data.build_county), "            if ok is not True:\n                lbls = []\n", {}
-    if bc.count(old_) == 1:
-        exec(compile(bc.replace(old_, "            if ok is not True:\n"), "map_data_ol6_county_mutant", "exec"), vars(map_data), loc)
-        got = _o6_county_cases(loc["build_county"])
-    check(bc.count(old_) == 1 and got.get("county job: a failed rows self-test withholds the label rows only (taps, names and the "
-                                          "own file stay)") is False
-          and got.get("county job: with the rows self-test passed the shards carry label rows") is True,
-          "OL6 mutant: a county job that ships the label rows after a failed rows self-test must fail its case")
     pins = {f: _hl.sha256(inspect.getsource(getattr(map_data, f)).encode()).hexdigest() for f in _O6_PINS}
     check(pins == _O6_PINS and map_data.LABEL_MIN_M == 15 and map_data.LABEL_FLOOR_M == 5,
           f"OL6 (C1): group_spots, group_labels, dry_spots and ownership() (public land's label rule and the own file) and "
           f"LABEL_MIN_M / LABEL_FLOOR_M are as before OL6: {sorted(f for f in pins if pins[f] != _O6_PINS[f])}")
     md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
-    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and md_src.count("            ok = rows_selftest(work)\n") == 1
-          and _hl.sha256(inspect.getsource(map_data.own_selftest).encode()).hexdigest() == "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"
+    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and (lambda bc: bc.count("        lbls = rows_gate(lbls, work, say, label)") == 1
+               and bc.index("lbls = rows_gate(") < bc.index("tiles = name_shards(names, boxes, lbls, fips)"))(inspect.getsource(map_data.build_county))
+          and "f4fd01e38a6560905b5cdcea5d20e36e3131f9adbf442f058889bad4cf54cf57"
           and map_data.ROW_BOX_SLACK_M > map_data.OWNER_NEAR_M,
           "OL6: ownership() never reads the owner floor; build_county runs the rows self-test; own_selftest is as before OL6; "
           "the row check's slack covers member_at's reach")

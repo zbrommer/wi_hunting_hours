@@ -2724,6 +2724,20 @@ def rows_selftest(work):
     return r
 
 
+def rows_gate(lbls, work, say, label=""):
+    """OL6 (C5): the owner label rows a county build may put in its shards: lbls while rows_selftest() (the removal
+    drill on the real GDAL) passes, else none, with a warning (fixed words and the self-test's reason: no data). The
+    names, the tap index and the own file are not touched. No rows: nothing to test."""
+    if not lbls:
+        return lbls
+    ok = rows_selftest(work)
+    if ok is True:
+        return lbls
+    say(f"::warning::map data:{label} the owner label rows didn't pass their self-test ({ok}); no owner labels this "
+        "build (a tap still names the owner)")
+    return []
+
+
 def own_selftest(work, keep):
     """S126A (A2), with the real GDAL and tippecanoe, where the own files are built: in unmerged mode nothing in the
     built own FILE comes from names, the removal list or an owner group. A tiny fake county (six square parcels: one
@@ -5567,12 +5581,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
         except Exception as e:
             own_src, lbls = None, []
             say(f"::warning::map data:{label} no ownership lines this build ({where(e)}); the map shows tax-parcel lines")
-        if lbls:   # OL6 (C5): the label rows' removal drill on the real GDAL; a failure withholds the rows, nothing else
-            ok = rows_selftest(work)
-            if ok is not True:
-                lbls = []
-                say(f"::warning::map data:{label} the owner label rows didn't pass their self-test ({ok}); no owner "
-                    "labels this build (a tap still names the owner)")
+        lbls = rows_gate(lbls, work, say, label)   # OL6 (C5)
         # Names API shards (NA4): the same names as the names file, re-derived and checked here (verify_shards) while the
         # raw rows are still in memory. Any failure: this county isn't in the names API this run (its names file is).
         try:
