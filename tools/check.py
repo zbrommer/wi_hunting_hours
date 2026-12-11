@@ -12926,352 +12926,6 @@ timed(check_s126a_shards)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Card OL6 (owner Dec 11 2026; reviewer's design read C1-C10): owner label rows per connected piece. owner_points() gives
-# every piece of an owner-name group with OWNER_FLOOR_M of room its own row, keyed to the group member under the pole
-# (member_at), each ID's deepest row floor-marked; verify_shards() checks every row against its own parcel's box; the
-# public own file's tile inputs don't change (group_spots / LABEL_MIN_M / LABEL_FLOOR_M untouched). Fake parcels and
-# names only; each OL6_MUTANTS entry must turn its named case red through the case's own assertion.
-OL6_FLOOR = 40          # cases _ol6_cases must report (a lost case reads as a failure)
-OL6_MUTANT_FLOOR = 18
-_O6P = lambda i: f"05399990006{i:03d}"
-_O6X = "05599990006011"   # an ID with another county's prefix: named by the roll, never in this county's names API
-_O6KX, _O6KY = 111320 * math.cos(math.radians(44.33)), 110540
-
-
-def _o6_box(x, y, w, h):
-    """A box in metres east / north of -90.87, 44.33 as a Polygon (coordinates to 6 decimals, as the parcel file has)."""
-    a, b = round(-90.87 + x / _O6KX, 6), round(44.33 + y / _O6KY, 6)
-    c, e = round(-90.87 + (x + w) / _O6KX, 6), round(44.33 + (y + h) / _O6KY, 6)
-    return {"type": "Polygon", "coordinates": [[[a, b], [c, b], [c, e], [a, e], [a, b]]]}
-
-
-# (parcel, tax-roll class, owner, box x, y, w, h in metres). ECHO: a 10 m strip lot touching a 60 m lot (one piece, its
-# pole on the big lot: not the first-listed member), a house lot on its own (10 m of room), a farm (the deepest piece).
-# FOXTROT: a 30 ft city lot (4.6 m of room). GOLF: a 4 m strip. One parcel without a name. HOTEL: two lots apart, the
-# second with another county's ID prefix (never in the API). A state pair (public land: its poles are in the own file).
-_O6_FX = [(_O6P(1), None, ["TEST ECHO"], (0, 0, 10, 40)), (_O6P(2), None, ["TEST ECHO"], (150, 0, 20, 40)),
-          (_O6P(3), None, ["TEST ECHO"], (250, 0, 80, 80)), (_O6P(4), None, ["TEST ECHO"], (10, 0, 60, 40)),
-          (_O6P(5), None, ["TEST FOXTROT"], (0, 100, 9.2, 37)), (_O6P(6), None, ["TEST GOLF"], (30, 100, 4, 40)),
-          (_O6P(8), None, None, (100, 100, 20, 40)),
-          (_O6P(12), None, ["TEST HOTEL"], (300, 100, 20, 40)), (_O6X, None, ["TEST HOTEL"], (400, 100, 20, 40)),
-          (_O6P(9), "state", ["TEST STATE"], (0, 200, 100, 100)), (_O6P(10), "state", ["TEST STATE"], (100, 200, 100, 100))]
-_O6_ECHO = {_O6P(1), _O6P(2), _O6P(3), _O6P(4)}
-# sha256 of own.geojson + ownpt.geojson of this fixture as main built them before OL6 (9131dad), merged and unmerged
-_O6_OWN_SHA = {"merged": "3e9ec3b22bc9e68919e1c421077392f690b0694567aa40a9a64f01ba0682a33f", "unmerged": "7864701ff94c34564e7c23e1abb68153f0a3ff5612fcddb9aef9dd76e1ebc5fa"}
-
-
-def _o6_build(md, removed=(), var=None):
-    """One county build of _O6_FX through md's build_own and name_shards (fake union). var: OWN_MERGE. Returns {lbls,
-    tiles, names, own (sha256 of the two tile input files), args (verify_shards' other arguments), merged}."""
-    tmp, supp = Path(_tf.mkdtemp()), _s([(p, "JACKSON") for p in removed])
-    saved, md["run"] = md["run"], _s126a3_run
-    try:
-        rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _O6_FX]
-        names = map_data.plan(rows, "JACKSON", supp, True)[0]
-        pf = tmp / "parcel.geojson"
-        pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _o6_box(*bx)))
-                              + "\n" for p, c, _, bx in _O6_FX), encoding="utf-8")
-        lbls, info = [], {}
-        with _own_env(var), contextlib.redirect_stdout(io.StringIO()):
-            f, fp, _ = md["build_own"](pf, names, rows, "JACKSON", supp, tmp, lbls=lbls, fips="053", key="K1", info=info)
-        boxes = map_data.parcel_boxes(pf)
-        return {"lbls": sorted(lbls), "tiles": md["name_shards"](names, boxes, lbls, "053"), "names": names,
-                "own": _hl.sha256(f.read_bytes() + b"\0" + fp.read_bytes()).hexdigest(), "merged": info.get("merged"),
-                "args": (rows, "JACKSON", supp, "053", boxes, map_data.parcel_list(pf))}
-    finally:
-        md["run"] = saved
-        shutil.rmtree(tmp, ignore_errors=True)
-
-
-def _o6_rows(md, feats, member, pieces=None):
-    """owner_points over hand-made features: feats = [(parcel ID, geometry)], member = the feature indexes of the one
-    owner group (the rest are parcels of no owner group), pieces = that group's union pieces (Polygon coordinate lists;
-    None: no union, as for a one-parcel group)."""
-    groups = [(True, list(member))] + [(False, [i]) for i in range(len(feats)) if i not in member]
-    return md["owner_points"](groups, [(p, None) for p, _ in feats], [g for _, g in feats],
-                              {} if pieces is None else {0: pieces})
-
-
-def _o6_shard_rows(tiles):
-    return sorted((row[0], row[1], row[2], row[3], i in set(sh["b"])) for sh in tiles.values() for i, row in enumerate(sh["l"]))
-
-
-def _ol6_cases(md):
-    """Every OL6 case against the functions in md (map_data's own namespace, or a copy holding a mutant). {case: passed}."""
-    import copy
-    res, Fail, P = {}, map_data.Fail, _O6P
-    box = lambda *a: _o6_box(*a)
-    co = lambda *a: _o6_box(*a)["coordinates"]
-    room = lambda *a: map_data.label_spot(co(*a))[1]
-
-    def passes(fn):
-        try:
-            fn()
-        except Fail:
-            return False
-        return True
-
-    def refused(fn, msg):
-        try:
-            fn()
-        except Fail as e:
-            return msg in str(e) and not re.search(r"TEST|9999", str(e))
-        return False
-    # ---- the county build (build_own -> owner_points -> name_shards -> verify_shards)
-    base = _o6_build(md)
-    L, T = base["lbls"], base["tiles"]
-    ids = [r[0] for r in L]
-    by = {r[0]: r for r in L}
-    res["rule A: an owner's house lot apart from its deeper land has its own row (10 m of room)"] = (
-        P(2) in by and 9.5 < by[P(2)][3] < 10.5 and by[P(2)][4] is True)
-    res["every piece of an owner has one row, keyed to the parcel its point is on, each a floor row"] = (
-        sorted(i for i in ids if i in _O6_ECHO) == [P(2), P(3), P(4)] and all(by[p][4] is True for p in (P(2), P(3), P(4)))
-        and all(map_data.on_box(by[p][1], by[p][2], base["args"][4][p], 0) for p in (P(2), P(3), P(4))))
-    res["a piece's row is not keyed to the group's first-listed member (the pole is on the big lot)"] = (
-        P(1) not in by and P(4) in by and 19.5 < by[P(4)][3] < 20.5)
-    res["rule B: a 30 ft city lot (4.6 m of room) has a row"] = P(5) in by and 4.3 < by[P(5)][3] < 4.7 and by[P(5)][4] is True
-    res["a 4 m strip has no row and is still named on a tap"] = (
-        P(6) not in by and any(P(6) in sh["t"] for sh in T.values()))
-    res["a parcel without a name, and public land, have no row"] = not ({P(8), P(9), P(10)} & set(ids))
-    res["a member outside the names API under the pole: no row there, and nothing keyed to a far member"] = (
-        _O6X in by and [r[0] for r in _o6_shard_rows(T) if r[0] in (P(12), _O6X)] == [P(12)]
-        and len([r for r in _o6_shard_rows(T) if r[1] > -90.87 + 390 / _O6KX]) == 0)
-    res["the shards hold exactly the rows that passed, with their floor marks"] = (
-        _o6_shard_rows(T) == [(p, x, y, round(r, 2), f) for p, x, y, r, f in L if p != _O6X] and len(_o6_shard_rows(T)) == 5)
-    res["verify_shards passes the build"] = passes(lambda: md["verify_shards"](T, *base["args"])) \
-        and md["verify_shards"](T, *base["args"])["labels"] == 5
-    res["the same input gives the same rows and shard bytes"] = (
-        (lambda again: again["lbls"] == L and json.dumps(again["tiles"], sort_keys=True) == json.dumps(T, sort_keys=True))(_o6_build(md)))
-    # ---- C3: a row must lie on its own parcel (verify_shards, from the parcel file's boxes)
-    kE = next(k for k, sh in T.items() if any(r[0] == P(2) for r in sh["l"]))
-
-    def moved(pid, to):
-        t2 = copy.deepcopy(T)
-        for row in t2[kE]["l"]:
-            if row[0] == pid:
-                row[1], row[2] = by[to][1], by[to][2]
-        t2[kE]["l"].sort(key=lambda r: (-r[3], r[0], r[1], r[2]))
-        t2[kE]["b"] = list(range(len(t2[kE]["l"])))
-        return t2
-    res["refused: a row at another parcel's point (the old first-member key)"] = refused(
-        lambda: md["verify_shards"](moved(P(2), P(3)), *base["args"]), "isn't on its own parcel")
-    res["on_box: inside, within the slack, past it, no box"] = (
-        md["on_box"](-90.5, 44.5, [-90.6, 44.4, -90.4, 44.6]) and md["on_box"](-90.4 + 3 / _O6KX, 44.5, [-90.6, 44.4, -90.4, 44.6])
-        and not md["on_box"](-90.4 + 6 / _O6KX, 44.5, [-90.6, 44.4, -90.4, 44.6])
-        and not md["on_box"](-90.5, 44.6 + 6 / _O6KY, [-90.6, 44.4, -90.4, 44.6]) and not md["on_box"](-90.5, 44.5, None))
-    # ---- C5: the removal drill
-    for why, gone in (("the owner's first-listed parcel", P(1)), ("the owner's deepest piece", P(3)),
-                      ("a lot on its own", P(2))):
-        again = _o6_build(md, (gone,))
-        touched = {P(1), P(4)} if gone == P(1) else {gone}
-        keep = lambda rows_: [r for r in rows_ if r[0] in _O6_ECHO and r[0] not in touched]
-        res[f"drill: {why} hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"] = (
-            keep(again["lbls"]) == keep(L) and len(keep(L)) >= 2
-            and [r for r in again["lbls"] if r[0] not in _O6_ECHO] == [r for r in L if r[0] not in _O6_ECHO]
-            and not any(gone in sh["t"] or any(r[0] == gone for r in sh["l"]) for sh in again["tiles"].values())
-            and passes(lambda: md["verify_shards"](again["tiles"], *again["args"])))
-        if gone == P(1):
-            res["drill: the piece that held the hidden parcel keeps a row, on the lot that is left"] = (
-                len([r for r in again["lbls"] if r[0] == P(4)]) == 1)
-    none = _o6_build(md, tuple(_O6_ECHO))
-    res["drill: every member hidden, the owner has no row and no tap entry"] = (
-        not any(r[0] in _O6_ECHO for r in none["lbls"])
-        and not any(p in _O6_ECHO for sh in none["tiles"].values() for p in list(sh["t"]) + [r[0] for r in sh["l"]])
-        and [r for r in none["lbls"] if r[0] not in _O6_ECHO] == [r for r in L if r[0] not in _O6_ECHO])
-    # ---- C4: the public own file's tile inputs are what main built before OL6, in both modes
-    mg = _o6_build(md, var="true")
-    res["own.geojson and ownpt.geojson are byte-identical to the build before OL6 (unmerged and merged)"] = (
-        base["merged"] is False and mg["merged"] is True and base["own"] == _O6_OWN_SHA["unmerged"]
-        and mg["own"] == _O6_OWN_SHA["merged"] and base["own"] != mg["own"])
-    res["the label rows are the same in merged and unmerged mode"] = mg["lbls"] == L
-    # ---- owner_points on hand-made pieces
-    A, B, C = P(21), P(22), P(23)
-    # two different people with one name text: one group, two lots far apart
-    two = _o6_rows(md, [(A, box(0, 0, 20, 40)), (B, box(2000, 0, 22, 40))], [0, 1], [co(0, 0, 20, 40), co(2000, 0, 22, 40)])
-    res["two lots under one name text each have a floor row with their own ID"] = (
-        sorted((r[0], r[4]) for r in two) == [(A, True), (B, True)])
-    # the floor edge
-    lo, hi = room(0, 0, 5.75, 8), room(0, 0, 6.3, 8)
-    edge = _o6_rows(md, [(A, box(0, 0, 5.75, 8)), (B, box(100, 0, 6.3, 8))], [0, 1], [co(0, 0, 5.75, 8), co(100, 0, 6.3, 8)])
-    res["the floor edge: 2.9 m of room has no row, 3.1 m has one"] = (
-        2.8 < lo < map_data.OWNER_FLOOR_M <= hi < 3.2 and [r[0] for r in edge] == [B] and map_data.OWNER_FLOOR_M == 3)
-    # a pole in the gap the union closed: the nearer member
-    gap = _o6_rows(md, [(A, box(0, 0, 10, 21)), (B, box(10.6, 0, 10.4, 21))], [0, 1], [co(0, 0, 21, 21)])
-    gA, gB = box(0, 0, 10, 21)["coordinates"][0][1][0], box(10.6, 0, 10.4, 21)["coordinates"][0][0][0]   # the gap's two sides
-    res["a pole in the gap between two members is keyed to the nearer one (not the first)"] = (
-        len(gap) == 1 and gA < gap[0][1] < gB and gB - gap[0][1] < gap[0][1] - gA and gap[0][0] == B and gap[0][4] is True)
-    far = _o6_rows(md, [(A, box(0, 0, 10, 10)), (B, box(50, 0, 10, 10))], [0, 1], [co(0, 0, 60, 60)])
-    res["a pole on no member within reach has no row"] = far == []
-    # two stacked features of one owner: the lowest feature index, whatever the IDs' order
-    st = _o6_rows(md, [(B, box(0, 0, 20, 40)), (A, box(0, 0, 20, 40))], [0, 1], [co(0, 0, 20, 40)])
-    res["two stacked features of one owner: one row, the lowest feature index"] = [r[0] for r in st] == [B] and st[0][4] is True
-    # a parcel of no owner group stacked on the lot (a removed, blank or public parcel) is never the row's ID
-    hid = _o6_rows(md, [(C, box(0, 0, 20, 40)), (A, box(0, 0, 20, 40))], [1], None)
-    res["a parcel outside the owner group under the pole is never the row's ID"] = [r[0] for r in hid] == [A]
-    # a multi-part parcel inside a multi-parcel group: each part its own piece
-    mp = {"type": "MultiPolygon", "coordinates": [co(0, 0, 20, 20), co(100, 0, 40, 40)]}
-    multi = _o6_rows(md, [(A, mp), (B, box(200, 0, 20, 40))], [0, 1], [co(0, 0, 20, 20), co(100, 0, 40, 40), co(200, 0, 20, 40)])
-    mnames = {A: ["TEST INDIA"], B: ["TEST INDIA"]}
-    mbox = {A: [-90.87, 44.33, -90.86, 44.34], B: [-90.87, 44.33, -90.86, 44.34]}
-    mt = md["name_shards"](mnames, mbox, multi, "053")
-    res["a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"] = (
-        sorted((r[0], r[4]) for r in multi) == [(A, False), (A, True), (B, True)]
-        and max((r for r in multi if r[0] == A), key=lambda r: r[3])[4] is True
-        and passes(lambda: md["shard_floors"](mt)) and md["shard_floors"](mt) == 2)
-    # a one-parcel group with two parts stays one row, at its deeper part (rule G, unchanged)
-    one = _o6_rows(md, [(A, mp)], [0], None)
-    res["a one-parcel owner with two parts keeps one row, at its deeper part"] = (
-        len(one) == 1 and one[0][0] == A and one[0][4] is True and 19.5 < one[0][3] < 20.5)
-    res["a member without an ID under the pole: no row"] = _o6_rows(md, [("", box(0, 0, 20, 40))], [0], None) == []
-    # a big owner: the member index gives what a search of every member gives
-    n = map_data.MEMBER_SMALL + 8
-    lots = [(P(100 + i), box(i * 40, 300, 20, 40)) for i in range(n)] + [(P(99), box(-3000, 400, 6000, 3000))]
-    big = _o6_rows(md, lots, range(n + 1), [g["coordinates"] for _, g in lots])
-    res["an owner of many parcels: every piece keyed to its own parcel (the member index)"] = (
-        sorted(r[0] for r in big) == sorted(p for p, _ in lots) and all(r[4] is True for r in big))
-    # ---- own_selftest's drill (C5), on fake tools and on made-up rows
-    R = lambda n_, x=0.0, r=80.0, f=True: (f"00100000000{n_}", -90.5 + x, 44.5, r, f)
-    good = [sorted([R(1), R(4, .011, 160.0)]), sorted([R(1), R(3, .007), R(4, .011, 160.0)]), [],
-            sorted([R(2, .002), R(3, .007), R(4, .011, 160.0)]), sorted([R(1), R(3, .007)])]
-    sw = lambda i, rows_: good[:i] + [sorted(rows_)] + good[i + 1:]
-    res["self-test drill: the expected rows pass"] = md["selftest_drill"](good) == ""
-    res["self-test drill: a row left with every named parcel hidden is refused"] = "every named parcel hidden" in md["selftest_drill"](sw(2, [R(4)]))
-    res["self-test drill: a hidden parcel that keeps the row is refused"] = "hidden parcel kept" in md["selftest_drill"](
-        sw(3, [R(1), R(3, .007), R(4, .011, 160.0)]))
-    res["self-test drill: another piece's row keyed to another parcel is refused"] = "hidden parcel kept" in md["selftest_drill"](
-        sw(1, [R(1), R(3, .007), R(2, .011, 160.0)]))
-    res["self-test drill: another piece's point moved is refused"] = "another piece" in md["selftest_drill"](
-        sw(1, [R(1), R(3, .007), R(4, .02, 160.0)]))
-    res["self-test drill: a floor mark that moved is refused"] = "floor mark moved" in md["selftest_drill"](
-        sw(4, [R(1, 0.0, 80.0, False), R(3, .007)]))
-    res["self-test drill: one row for the whole owner is refused"] = "one floor row per owner piece" in md["selftest_drill"](
-        sw(0, [R(4, .011, 160.0)]))
-    keep_, old = dict(md["OWN_SELFTEST"]), md["run"]
-    tmp = Path(_tf.mkdtemp())
-    try:
-        md["run"] = _s4_run
-        md["OWN_SELFTEST"].clear()
-        with contextlib.redirect_stdout(io.StringIO()):
-            r1 = md["own_selftest"](tmp, ["--force"])
-        res["self-test: passes on fake tools with the drill (five builds)"] = r1 is True
-    finally:
-        md["run"] = old
-        md["OWN_SELFTEST"].clear()
-        md["OWN_SELFTEST"].update(keep_)
-        shutil.rmtree(tmp, ignore_errors=True)
-    return res
-
-
-_O6_ID = "            i = member_at(pt, find(pt), geoms)\n"
-_O6_FL = "        out.extend(row + (deep[row[0]] == k,) for k, row in enumerate(rows))\n"
-OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must go red through its own assertion)
-    ("the old 15 m rule", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < LABEL_MIN_M:\n"),),
-     "rule A: an owner's house lot apart from its deeper land has its own row (10 m of room)"),
-    ("the old 5 m floor", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < LABEL_FLOOR_M:\n"),),
-     "rule B: a 30 ft city lot (4.6 m of room) has a row"),
-    ("a floor 0.2 m lower", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < OWNER_FLOOR_M - 0.2:\n"),),
-     "the floor edge: 2.9 m of room has no row, 3.1 m has one"),
-    ("no floor", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < 0:\n"),),
-     "a 4 m strip has no row and is still named on a tap"),
-    ("the row keyed to the group's first-listed member", ((_O6_ID, "            i = mem[0]\n"),),
-     "drill: the owner's first-listed parcel hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
-    ("the row keyed to the group's first-listed member (the row-on-parcel check)", ((_O6_ID, "            i = mem[0]\n"),),
-     "verify_shards passes the build"),
-    ("the row keyed to the first member, own_selftest", ((_O6_ID, "            i = mem[0]\n"),),
-     "self-test: passes on fake tools with the drill (five builds)"),
-    ("one floor for the whole owner group (its deepest row)",
-     ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
-     "drill: the owner's deepest piece hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
-    ("one floor for the whole owner group, own_selftest",
-     ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
-     "self-test: passes on fake tools with the drill (five builds)"),
-    ("each ID's shallowest row floor-marked", (("row[3] > rows[deep[row[0]]][3]", "row[3] < rows[deep[row[0]]][3]"),),
-     "a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"),
-    ("every row floor-marked", ((_O6_FL, "        out.extend(row + (True,) for k, row in enumerate(rows))\n"),),
-     "a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"),
-    ("the member looked up over every parcel", ((_O6_ID, "            i = member_at(pt, range(len(geoms)), geoms)\n"),),
-     "a parcel outside the owner group under the pole is never the row's ID"),
-    ("the highest feature index wins a tie", (("    for i in cand:\n        for poly in polygons(geoms[i]):", "    for i in reversed(cand):\n        for poly in polygons(geoms[i]):"),),
-     "two stacked features of one owner: one row, the lowest feature index"),
-    ("no nearest member for a pole in a gap", (("            if -d <= OWNER_NEAR_M and (near is None", "            if False and (near is None"),),
-     "a pole in the gap between two members is keyed to the nearer one (not the first)"),
-    ("the first member near the pole, not the nearest", (("(near is None or -d < near[0])", "(near is None)"),),
-     "a pole in the gap between two members is keyed to the nearer one (not the first)"),
-    ("any member, however far from the pole",
-     (("            if -d <= OWNER_NEAR_M and (near is None", "            if (near is None"),
-      ("            if (min(xs) - x) * kx > OWNER_NEAR_M or (x - max(xs)) * kx > OWNER_NEAR_M \\\n                    or (min(ys) - y) * ky > OWNER_NEAR_M or (y - max(ys)) * ky > OWNER_NEAR_M:\n                continue\n", "")),
-     "a pole on no member within reach has no row"),
-    ("a member without an ID keeps its row", (("            if i is None or not parcels[i][0]:", "            if i is None:"),),
-     "a member without an ID under the pole: no row"),
-    ("the member index forgets the widest members", (("math.floor(pt[1] / MEMBER_CELL)), []) + wide)", "math.floor(pt[1] / MEMBER_CELL)), []))"),),
-     "an owner of many parcels: every piece keyed to its own parcel (the member index)"),
-    ("the member index without its margin cells", (("        c1, r1 = math.floor((b[2] + pad) / MEMBER_CELL), math.floor((b[3] + pad) / MEMBER_CELL)\n", "        c1, r1 = c0, r0\n"),),
-     "an owner of many parcels: every piece keyed to its own parcel (the member index)"),
-    ("verify_shards doesn't check a row against its parcel", (("            if boxes is not None and not on_box(lon, lat, boxes.get(p)):", "            if False:"),),
-     "refused: a row at another parcel's point (the old first-member key)"),
-    ("a row's parcel box with 10 m of slack", (("    slack = ROW_BOX_SLACK_M if slack is None else slack\n", "    slack = 10\n"),),
-     "on_box: inside, within the slack, past it, no box"),
-    ("the drill accepts a row with every parcel hidden", (("    if none:\n", "    if False:\n"),),
-     "self-test drill: a row left with every named parcel hidden is refused"),
-    ("the drill doesn't compare another piece's point", (("abs(a[1] - b[1]) <= SELFTEST_PT_DEG", "True"),),
-     "self-test drill: another piece's point moved is refused"),
-    ("the drill doesn't look at floor marks", (("    if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):", "    if False:"),),
-     "self-test drill: a floor mark that moved is refused"),
-)
-_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "own_selftest", "name_shards",
-             "shard_floors", "section_rows_ok", "on_box", "_shard_form", "verify_shards", "check_shards")
-# C1: what OL6 must not touch (the public own file's label rule): sha256 of each function's source
-_O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547233377a6a153", "group_labels": "8e8bdf9cc172d007ff51954d31e1d830647cefcaf2d1a5180ea7e098f21a3520", "dry_spots": "9739af6afb3792d90da4a3010264da02443221b0a06c1a185a8578e5c5544ecf",
-            "ownership": "dbc7515ae6477971c44c889110dd59877ee851dba099949c2320fa4a4df23cee"}
-
-
-def check_ol6():
-    import inspect
-    res = _ol6_cases(vars(map_data))
-    bad = sorted(k for k, v in res.items() if v is not True)
-    check(not bad and len(res) >= OL6_FLOOR,
-          f"OL6: owner label rows per connected piece (own ID, own floor, 3 m floor, the row-on-parcel check, the removal "
-          f"drill, the own file's bytes): {len(bad)} failing of {len(res)} cases (floor {OL6_FLOOR}): {bad}")
-    src = "\n\n".join(inspect.getsource(getattr(map_data, f)) for f in _O6_FUNCS)
-    out = []
-    for what, swaps, case in OL6_MUTANTS:
-        if any(src.count(old) != 1 for old, _ in swaps):
-            out.append(f"{what}: didn't apply (code drift)")
-            continue
-        mut, ns = src, dict(vars(map_data))
-        ns["OWN_SELFTEST"] = {}
-        for old, new in swaps:
-            mut = mut.replace(old, new)
-        try:
-            exec(compile(mut, "map_data_ol6_mutant", "exec"), ns)
-            got = _ol6_cases(ns)
-        except Exception as e:
-            out.append(f"{what}: crashed ({type(e).__name__})")
-            continue
-        if case not in got or got[case] is not False:
-            out.append(f"{what}: survived ('{case}' still passes)")
-    check(not out and len(OL6_MUTANTS) >= OL6_MUTANT_FLOOR,
-          f"OL6 mutants: {len(out)} not killed of {len(OL6_MUTANTS)}: {out}")
-    pins = {f: _hl.sha256(inspect.getsource(getattr(map_data, f)).encode()).hexdigest() for f in _O6_PINS}
-    check(pins == _O6_PINS and map_data.LABEL_MIN_M == 15 and map_data.LABEL_FLOOR_M == 5,
-          f"OL6 (C1): group_spots, group_labels, dry_spots and ownership() (public land's label rule and the own file) and "
-          f"LABEL_MIN_M / LABEL_FLOOR_M are as before OL6: {sorted(f for f in pins if pins[f] != _O6_PINS[f])}")
-    md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
-    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and md_src.count("selftest_drill(lab)") == 1
-          and map_data.ROW_BOX_SLACK_M > map_data.OWNER_NEAR_M,
-          "OL6: ownership() never reads the owner floor; own_selftest runs its drill; the row check's slack covers member_at's reach")
-    own, napi = (ROOT / "docs" / "ownership.md").read_text(encoding="utf-8"), (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
-    check("OWNER_FLOOR_M" in own and "member_at" in own and "OL6" in napi
-          and "labelled pieces of one owner ≥ 30 m apart" not in own and "narrower than about 10 m never get a label row" not in napi
-          and "check_ol6" in (ROOT / "docs" / "checks.md").read_text(encoding="utf-8"),
-          "OL6: docs/ownership.md, docs/names-api.md and docs/checks.md describe the per-piece label rows (and no longer "
-          "the 30 m / 10 m sentences)")
-
-
-timed(check_ol6)
-
-
-# ---------------------------------------------------------------------------------------------------------------------
 # Card S126A step 4, "the cut" (arch 2026-12-10 design + R1-auto addendum; SecOps C3, C4, A1-A7). Fake parcels, names and
 # tools only. (1) No owner label point (a parcel ID p) in the public own file: not in the tile inputs, not in the keep
 # list, not in a built file's tiles or metadata, and no tilestats (C3). (2) The R1-auto gate: owner merging in the public
@@ -14081,6 +13735,352 @@ def check_s126a4():
 
 
 timed(check_s126a4)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Card OL6 (owner Dec 11 2026; reviewer's design read C1-C10): owner label rows per connected piece. owner_points() gives
+# every piece of an owner-name group with OWNER_FLOOR_M of room its own row, keyed to the group member under the pole
+# (member_at), each ID's deepest row floor-marked; verify_shards() checks every row against its own parcel's box; the
+# public own file's tile inputs don't change (group_spots / LABEL_MIN_M / LABEL_FLOOR_M untouched). Fake parcels and
+# names only; each OL6_MUTANTS entry must turn its named case red through the case's own assertion.
+OL6_FLOOR = 37          # cases _ol6_cases must report (a lost case reads as a failure)
+OL6_MUTANT_FLOOR = 24
+_O6P = lambda i: f"05399990006{i:03d}"
+_O6X = "05599990006011"   # an ID with another county's prefix: named by the roll, never in this county's names API
+_O6KX, _O6KY = 111320 * math.cos(math.radians(44.33)), 110540
+
+
+def _o6_box(x, y, w, h):
+    """A box in metres east / north of -90.87, 44.33 as a Polygon (coordinates to 6 decimals, as the parcel file has)."""
+    a, b = round(-90.87 + x / _O6KX, 6), round(44.33 + y / _O6KY, 6)
+    c, e = round(-90.87 + (x + w) / _O6KX, 6), round(44.33 + (y + h) / _O6KY, 6)
+    return {"type": "Polygon", "coordinates": [[[a, b], [c, b], [c, e], [a, e], [a, b]]]}
+
+
+# (parcel, tax-roll class, owner, box x, y, w, h in metres). ECHO: a 10 m strip lot touching a 60 m lot (one piece, its
+# pole on the big lot: not the first-listed member), a house lot on its own (10 m of room), a farm (the deepest piece).
+# FOXTROT: a 30 ft city lot (4.6 m of room). GOLF: a 4 m strip. One parcel without a name. HOTEL: two lots apart, the
+# second with another county's ID prefix (never in the API). A state pair (public land: its poles are in the own file).
+_O6_FX = [(_O6P(1), None, ["TEST ECHO"], (0, 0, 10, 40)), (_O6P(2), None, ["TEST ECHO"], (150, 0, 20, 40)),
+          (_O6P(3), None, ["TEST ECHO"], (250, 0, 80, 80)), (_O6P(4), None, ["TEST ECHO"], (10, 0, 60, 40)),
+          (_O6P(5), None, ["TEST FOXTROT"], (0, 100, 9.2, 37)), (_O6P(6), None, ["TEST GOLF"], (30, 100, 4, 40)),
+          (_O6P(8), None, None, (100, 100, 20, 40)),
+          (_O6P(12), None, ["TEST HOTEL"], (300, 100, 20, 40)), (_O6X, None, ["TEST HOTEL"], (400, 100, 20, 40)),
+          (_O6P(9), "state", ["TEST STATE"], (0, 200, 100, 100)), (_O6P(10), "state", ["TEST STATE"], (100, 200, 100, 100))]
+_O6_ECHO = {_O6P(1), _O6P(2), _O6P(3), _O6P(4)}
+# sha256 of own.geojson + ownpt.geojson of this fixture as main built them before OL6 (9131dad), merged and unmerged
+_O6_OWN_SHA = {"merged": "3e9ec3b22bc9e68919e1c421077392f690b0694567aa40a9a64f01ba0682a33f", "unmerged": "7864701ff94c34564e7c23e1abb68153f0a3ff5612fcddb9aef9dd76e1ebc5fa"}
+
+
+def _o6_build(md, removed=(), var=None):
+    """One county build of _O6_FX through md's build_own and name_shards (fake union). var: OWN_MERGE. Returns {lbls,
+    tiles, names, own (sha256 of the two tile input files), args (verify_shards' other arguments), merged}."""
+    tmp, supp = Path(_tf.mkdtemp()), _s([(p, "JACKSON") for p in removed])
+    saved, md["run"] = md["run"], _s126a3_run
+    try:
+        rows = [(p, map_data.owner(*(o + [""])[:2]) if o else None) for p, _, o, _ in _O6_FX]
+        names = map_data.plan(rows, "JACKSON", supp, True)[0]
+        pf = tmp / "parcel.geojson"
+        pf.write_text("".join(json.dumps(map_data.feature("parcel", dict({"pid": p}, **({"cls": c} if c else {})), _o6_box(*bx)))
+                              + "\n" for p, c, _, bx in _O6_FX), encoding="utf-8")
+        lbls, info = [], {}
+        with _own_env(var), contextlib.redirect_stdout(io.StringIO()):
+            f, fp, _ = md["build_own"](pf, names, rows, "JACKSON", supp, tmp, lbls=lbls, fips="053", key="K1", info=info)
+        boxes = map_data.parcel_boxes(pf)
+        return {"lbls": sorted(lbls), "tiles": md["name_shards"](names, boxes, lbls, "053"), "names": names,
+                "own": _hl.sha256(f.read_bytes() + b"\0" + fp.read_bytes()).hexdigest(), "merged": info.get("merged"),
+                "args": (rows, "JACKSON", supp, "053", boxes, map_data.parcel_list(pf))}
+    finally:
+        md["run"] = saved
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _o6_rows(md, feats, member, pieces=None):
+    """owner_points over hand-made features: feats = [(parcel ID, geometry)], member = the feature indexes of the one
+    owner group (the rest are parcels of no owner group), pieces = that group's union pieces (Polygon coordinate lists;
+    None: no union, as for a one-parcel group)."""
+    groups = [(True, list(member))] + [(False, [i]) for i in range(len(feats)) if i not in member]
+    return md["owner_points"](groups, [(p, None) for p, _ in feats], [g for _, g in feats],
+                              {} if pieces is None else {0: pieces})
+
+
+def _o6_shard_rows(tiles):
+    return sorted((row[0], row[1], row[2], row[3], i in set(sh["b"])) for sh in tiles.values() for i, row in enumerate(sh["l"]))
+
+
+def _ol6_cases(md):
+    """Every OL6 case against the functions in md (map_data's own namespace, or a copy holding a mutant). {case: passed}."""
+    import copy
+    res, Fail, P = {}, map_data.Fail, _O6P
+    box = lambda *a: _o6_box(*a)
+    co = lambda *a: _o6_box(*a)["coordinates"]
+    room = lambda *a: map_data.label_spot(co(*a))[1]
+
+    def passes(fn):
+        try:
+            fn()
+        except Fail:
+            return False
+        return True
+
+    def refused(fn, msg):
+        try:
+            fn()
+        except Fail as e:
+            return msg in str(e) and not re.search(r"TEST|9999", str(e))
+        return False
+    # ---- the county build (build_own -> owner_points -> name_shards -> verify_shards)
+    base = _o6_build(md)
+    L, T = base["lbls"], base["tiles"]
+    ids = [r[0] for r in L]
+    by = {r[0]: r for r in L}
+    res["rule A: an owner's house lot apart from its deeper land has its own row (10 m of room)"] = (
+        P(2) in by and 9.5 < by[P(2)][3] < 10.5 and by[P(2)][4] is True)
+    res["every piece of an owner has one row, keyed to the parcel its point is on, each a floor row"] = (
+        sorted(i for i in ids if i in _O6_ECHO) == [P(2), P(3), P(4)] and all(by[p][4] is True for p in (P(2), P(3), P(4)))
+        and all(map_data.on_box(by[p][1], by[p][2], base["args"][4][p], 0) for p in (P(2), P(3), P(4))))
+    res["a piece's row is not keyed to the group's first-listed member (the pole is on the big lot)"] = (
+        P(1) not in by and P(4) in by and 19.5 < by[P(4)][3] < 20.5)
+    res["rule B: a 30 ft city lot (4.6 m of room) has a row"] = P(5) in by and 4.3 < by[P(5)][3] < 4.7 and by[P(5)][4] is True
+    res["a 4 m strip has no row and is still named on a tap"] = (
+        P(6) not in by and any(P(6) in sh["t"] for sh in T.values()))
+    res["a parcel without a name, and public land, have no row"] = not ({P(8), P(9), P(10)} & set(ids))
+    res["a member outside the names API under the pole: no row there, and nothing keyed to a far member"] = (
+        _O6X in by and [r[0] for r in _o6_shard_rows(T) if r[0] in (P(12), _O6X)] == [P(12)]
+        and len([r for r in _o6_shard_rows(T) if r[1] > -90.87 + 390 / _O6KX]) == 0)
+    res["the shards hold exactly the rows that passed, with their floor marks"] = (
+        _o6_shard_rows(T) == [(p, x, y, round(r, 2), f) for p, x, y, r, f in L if p != _O6X] and len(_o6_shard_rows(T)) == 5)
+    res["verify_shards passes the build"] = passes(lambda: md["verify_shards"](T, *base["args"])) \
+        and md["verify_shards"](T, *base["args"])["labels"] == 5
+    res["the same input gives the same rows and shard bytes"] = (
+        (lambda again: again["lbls"] == L and json.dumps(again["tiles"], sort_keys=True) == json.dumps(T, sort_keys=True))(_o6_build(md)))
+    # ---- C3: a row must lie on its own parcel (verify_shards, from the parcel file's boxes)
+    kE = next((k for k, sh in T.items() if any(r[0] == P(2) for r in sh["l"])), None)
+
+    def moved(pid, to):
+        t2 = copy.deepcopy(T)
+        for row in t2[kE]["l"]:
+            if row[0] == pid:
+                row[1], row[2] = by[to][1], by[to][2]
+        t2[kE]["l"].sort(key=lambda r: (-r[3], r[0], r[1], r[2]))
+        t2[kE]["b"] = list(range(len(t2[kE]["l"])))
+        return t2
+    res["refused: a row at another parcel's point (the old first-member key)"] = kE is not None and P(3) in by and refused(
+        lambda: md["verify_shards"](moved(P(2), P(3)), *base["args"]), "isn't on its own parcel")
+    res["on_box: inside, within the slack, past it, no box"] = (
+        md["on_box"](-90.5, 44.5, [-90.6, 44.4, -90.4, 44.6]) and md["on_box"](-90.4 + 3 / _O6KX, 44.5, [-90.6, 44.4, -90.4, 44.6])
+        and not md["on_box"](-90.4 + 6 / _O6KX, 44.5, [-90.6, 44.4, -90.4, 44.6])
+        and not md["on_box"](-90.5, 44.6 + 6 / _O6KY, [-90.6, 44.4, -90.4, 44.6]) and not md["on_box"](-90.5, 44.5, None))
+    # ---- C5: the removal drill
+    for why, gone in (("the owner's first-listed parcel", P(1)), ("the owner's deepest piece", P(3)),
+                      ("a lot on its own", P(2))):
+        again = _o6_build(md, (gone,))
+        touched = {P(1), P(4)} if gone == P(1) else {gone}
+        keep = lambda rows_: [r for r in rows_ if r[0] in _O6_ECHO and r[0] not in touched]
+        res[f"drill: {why} hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"] = (
+            keep(again["lbls"]) == keep(L) and len(keep(L)) >= 2
+            and [r for r in again["lbls"] if r[0] not in _O6_ECHO] == [r for r in L if r[0] not in _O6_ECHO]
+            and not any(gone in sh["t"] or any(r[0] == gone for r in sh["l"]) for sh in again["tiles"].values())
+            and passes(lambda: md["verify_shards"](again["tiles"], *again["args"])))
+        if gone == P(1):
+            res["drill: the piece that held the hidden parcel keeps a row, on the lot that is left"] = (
+                len([r for r in again["lbls"] if r[0] == P(4)]) == 1)
+    none = _o6_build(md, tuple(_O6_ECHO))
+    res["drill: every member hidden, the owner has no row and no tap entry"] = (
+        not any(r[0] in _O6_ECHO for r in none["lbls"])
+        and not any(p in _O6_ECHO for sh in none["tiles"].values() for p in list(sh["t"]) + [r[0] for r in sh["l"]])
+        and [r for r in none["lbls"] if r[0] not in _O6_ECHO] == [r for r in L if r[0] not in _O6_ECHO])
+    # ---- C4: the public own file's tile inputs are what main built before OL6, in both modes
+    mg = _o6_build(md, var="true")
+    res["own.geojson and ownpt.geojson are byte-identical to the build before OL6 (unmerged and merged)"] = (
+        base["merged"] is False and mg["merged"] is True and base["own"] == _O6_OWN_SHA["unmerged"]
+        and mg["own"] == _O6_OWN_SHA["merged"] and base["own"] != mg["own"])
+    res["the label rows are the same in merged and unmerged mode"] = mg["lbls"] == L
+    # ---- owner_points on hand-made pieces
+    A, B, C = P(21), P(22), P(23)
+    # two different people with one name text: one group, two lots far apart
+    two = _o6_rows(md, [(A, box(0, 0, 20, 40)), (B, box(2000, 0, 22, 40))], [0, 1], [co(0, 0, 20, 40), co(2000, 0, 22, 40)])
+    res["two lots under one name text each have a floor row with their own ID"] = (
+        sorted((r[0], r[4]) for r in two) == [(A, True), (B, True)])
+    # the floor edge
+    lo, hi = room(0, 0, 5.75, 8), room(0, 0, 6.3, 8)
+    edge = _o6_rows(md, [(A, box(0, 0, 5.75, 8)), (B, box(100, 0, 6.3, 8))], [0, 1], [co(0, 0, 5.75, 8), co(100, 0, 6.3, 8)])
+    res["the floor edge: 2.9 m of room has no row, 3.1 m has one"] = (
+        2.8 < lo < map_data.OWNER_FLOOR_M <= hi < 3.2 and [r[0] for r in edge] == [B] and map_data.OWNER_FLOOR_M == 3)
+    # a pole in the gap the union closed: the nearer member
+    gap = _o6_rows(md, [(A, box(0, 0, 10, 21)), (B, box(10.6, 0, 10.4, 21))], [0, 1], [co(0, 0, 21, 21)])
+    gA, gB = box(0, 0, 10, 21)["coordinates"][0][1][0], box(10.6, 0, 10.4, 21)["coordinates"][0][0][0]   # the gap's two sides
+    res["a pole in the gap between two members is keyed to the nearer one (not the first)"] = (
+        len(gap) == 1 and gA < gap[0][1] < gB and gB - gap[0][1] < gap[0][1] - gA and gap[0][0] == B and gap[0][4] is True)
+    far = _o6_rows(md, [(A, box(0, 0, 10, 10)), (B, box(50, 0, 10, 10))], [0, 1], [co(0, 0, 60, 60)])
+    res["a pole on no member within reach has no row"] = far == []
+    # two stacked features of one owner: the lowest feature index, whatever the IDs' order
+    st = _o6_rows(md, [(B, box(0, 0, 20, 40)), (A, box(0, 0, 20, 40))], [0, 1], [co(0, 0, 20, 40)])
+    res["two stacked features of one owner: one row, the lowest feature index"] = [r[0] for r in st] == [B] and st[0][4] is True
+    # a parcel of no owner group stacked on the lot (a removed, blank or public parcel) is never the row's ID
+    hid = _o6_rows(md, [(C, box(0, 0, 20, 40)), (A, box(0, 0, 20, 40))], [1], None)
+    res["a parcel outside the owner group under the pole is never the row's ID"] = [r[0] for r in hid] == [A]
+    # a multi-part parcel inside a multi-parcel group: each part its own piece
+    mp = {"type": "MultiPolygon", "coordinates": [co(0, 0, 20, 20), co(100, 0, 40, 40)]}
+    multi = _o6_rows(md, [(A, mp), (B, box(200, 0, 20, 40))], [0, 1], [co(0, 0, 20, 20), co(100, 0, 40, 40), co(200, 0, 20, 40)])
+    mnames = {A: ["TEST INDIA"], B: ["TEST INDIA"]}
+    mbox = {A: [-90.87, 44.33, -90.86, 44.34], B: [-90.87, 44.33, -90.86, 44.34]}
+    mt = md["name_shards"](mnames, mbox, multi, "053")
+    res["a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"] = (
+        sorted((r[0], r[4]) for r in multi) == [(A, False), (A, True), (B, True)]
+        and max((r for r in multi if r[0] == A), key=lambda r: r[3])[4] is True
+        and passes(lambda: md["shard_floors"](mt)) and md["shard_floors"](mt) == 2)
+    # a one-parcel group with two parts stays one row, at its deeper part (rule G, unchanged)
+    one = _o6_rows(md, [(A, mp)], [0], None)
+    res["a one-parcel owner with two parts keeps one row, at its deeper part"] = (
+        len(one) == 1 and one[0][0] == A and one[0][4] is True and 19.5 < one[0][3] < 20.5)
+    res["a member without an ID under the pole: no row"] = _o6_rows(md, [("", box(0, 0, 20, 40))], [0], None) == []
+    # a big owner: the member index gives what a search of every member gives
+    n = map_data.MEMBER_SMALL + 8
+    lots = [(P(100 + i), box(i * 40, 300, 20, 40)) for i in range(n)] + [(P(99), box(-3000, 400, 6000, 3000))]
+    big = _o6_rows(md, lots, range(n + 1), [g["coordinates"] for _, g in lots])
+    res["an owner of many parcels: every piece keyed to its own parcel (the member index)"] = (
+        sorted(r[0] for r in big) == sorted(p for p, _ in lots) and all(r[4] is True for r in big))
+    # ---- own_selftest's drill (C5), on fake tools and on made-up rows
+    R = lambda n_, x=0.0, r=80.0, f=True: (f"00100000000{n_}", -90.5 + x, 44.5, r, f)
+    good = [sorted([R(1), R(4, .011, 160.0)]), sorted([R(1), R(3, .007), R(4, .011, 160.0)]), [],
+            sorted([R(2, .002), R(3, .007), R(4, .011, 160.0)]), sorted([R(1), R(3, .007)])]
+    sw = lambda i, rows_: good[:i] + [sorted(rows_)] + good[i + 1:]
+    res["self-test drill: the expected rows pass"] = md["selftest_drill"](good) == ""
+    res["self-test drill: a row left with every named parcel hidden is refused"] = "every named parcel hidden" in md["selftest_drill"](sw(2, [R(4)]))
+    res["self-test drill: a hidden parcel that keeps the row is refused"] = "hidden parcel kept" in md["selftest_drill"](
+        sw(3, [R(1), R(3, .007), R(4, .011, 160.0)]))
+    res["self-test drill: another piece's row keyed to another parcel is refused"] = "hidden parcel kept" in md["selftest_drill"](
+        sw(1, [R(1), R(3, .007), R(2, .011, 160.0)]))
+    res["self-test drill: another piece's point moved is refused"] = "another piece" in md["selftest_drill"](
+        sw(1, [R(1), R(3, .007), R(4, .02, 160.0)]))
+    res["self-test drill: a floor mark that moved is refused"] = "floor mark moved" in md["selftest_drill"](
+        sw(4, [R(1, 0.0, 80.0, False), R(3, .007)]))
+    res["self-test drill: one row for the whole owner is refused"] = "one floor row per owner piece" in md["selftest_drill"](
+        sw(0, [R(4, .011, 160.0)]))
+    keep_, old = dict(md["OWN_SELFTEST"]), md["run"]
+    tmp = Path(_tf.mkdtemp())
+    try:
+        md["run"] = _s4_run
+        md["OWN_SELFTEST"].clear()
+        with contextlib.redirect_stdout(io.StringIO()):
+            r1 = md["own_selftest"](tmp, ["--force"])
+        res["self-test: passes on fake tools with the drill (five builds)"] = r1 is True
+    finally:
+        md["run"] = old
+        md["OWN_SELFTEST"].clear()
+        md["OWN_SELFTEST"].update(keep_)
+        shutil.rmtree(tmp, ignore_errors=True)
+    return res
+
+
+_O6_ID = "            i = member_at(pt, find(pt), geoms)\n"
+_O6_FL = "        out.extend(row + (deep[row[0]] == k,) for k, row in enumerate(rows))\n"
+OL6_MUTANTS = (   # (what the mutant does, ((old, new), ...), the case that must go red through its own assertion)
+    ("the old 15 m rule", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < LABEL_MIN_M:\n"),),
+     "rule A: an owner's house lot apart from its deeper land has its own row (10 m of room)"),
+    ("the old 5 m floor", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < LABEL_FLOOR_M:\n"),),
+     "rule B: a 30 ft city lot (4.6 m of room) has a row"),
+    ("a floor 0.2 m lower", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < OWNER_FLOOR_M - 0.2:\n"),),
+     "the floor edge: 2.9 m of room has no row, 3.1 m has one"),
+    ("no floor", (("            if rad < OWNER_FLOOR_M:\n", "            if rad < 0:\n"),),
+     "a 4 m strip has no row and is still named on a tap"),
+    ("the row keyed to the group's first-listed member", ((_O6_ID, "            i = mem[0]\n"),),
+     "drill: the owner's first-listed parcel hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
+    ("the row keyed to the group's first-listed member (the row-on-parcel check)", ((_O6_ID, "            i = mem[0]\n"),),
+     "verify_shards passes the build"),
+    ("the row keyed to the first member, own_selftest", ((_O6_ID, "            i = mem[0]\n"),),
+     "self-test: passes on fake tools with the drill (five builds)"),
+    ("one floor for the whole owner group (its deepest row)",
+     ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
+     "drill: the owner's deepest piece hidden, every row of the owner's other pieces is the same (ID, point, room, floor)"),
+    ("one floor for the whole owner group, own_selftest",
+     ((_O6_FL, "        out.extend(row + (k == max(range(len(rows)), key=lambda j: rows[j][3]),) for k, row in enumerate(rows))\n"),),
+     "self-test: passes on fake tools with the drill (five builds)"),
+    ("each ID's shallowest row floor-marked", (("row[3] > rows[deep[row[0]]][3]", "row[3] < rows[deep[row[0]]][3]"),),
+     "a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"),
+    ("every row floor-marked", ((_O6_FL, "        out.extend(row + (True,) for k, row in enumerate(rows))\n"),),
+     "a multi-part parcel in a group: two rows, one ID, one floor (on its deeper part); shard_floors passes"),
+    ("the member looked up over every parcel", ((_O6_ID, "            i = member_at(pt, range(len(geoms)), geoms)\n"),),
+     "a parcel outside the owner group under the pole is never the row's ID"),
+    ("the highest feature index wins a tie", (("    for i in cand:\n        for poly in polygons(geoms[i]):", "    for i in reversed(cand):\n        for poly in polygons(geoms[i]):"),),
+     "two stacked features of one owner: one row, the lowest feature index"),
+    ("no nearest member for a pole in a gap", (("            if -d <= OWNER_NEAR_M and (near is None", "            if False and (near is None"),),
+     "a pole in the gap between two members is keyed to the nearer one (not the first)"),
+    ("the first member near the pole, not the nearest", (("(near is None or -d < near[0])", "(near is None)"),),
+     "a pole in the gap between two members is keyed to the nearer one (not the first)"),
+    ("any member, however far from the pole",
+     (("            if -d <= OWNER_NEAR_M and (near is None", "            if (near is None"),
+      ("            if (min(xs) - x) * kx > OWNER_NEAR_M or (x - max(xs)) * kx > OWNER_NEAR_M \\\n                    or (min(ys) - y) * ky > OWNER_NEAR_M or (y - max(ys)) * ky > OWNER_NEAR_M:\n                continue\n", "")),
+     "a pole on no member within reach has no row"),
+    ("a member without an ID keeps its row", (("            if i is None or not parcels[i][0]:", "            if i is None:"),),
+     "a member without an ID under the pole: no row"),
+    ("the member index forgets the widest members", (("math.floor(pt[1] / MEMBER_CELL)), []) + wide)", "math.floor(pt[1] / MEMBER_CELL)), []))"),),
+     "an owner of many parcels: every piece keyed to its own parcel (the member index)"),
+    ("the member index without its margin cells", (("        c1, r1 = math.floor((b[2] + pad) / MEMBER_CELL), math.floor((b[3] + pad) / MEMBER_CELL)\n", "        c1, r1 = c0, r0\n"),),
+     "an owner of many parcels: every piece keyed to its own parcel (the member index)"),
+    ("verify_shards doesn't check a row against its parcel", (("            if boxes is not None and not on_box(lon, lat, boxes.get(p)):", "            if False:"),),
+     "refused: a row at another parcel's point (the old first-member key)"),
+    ("a row's parcel box with 10 m of slack", (("    slack = ROW_BOX_SLACK_M if slack is None else slack\n", "    slack = 10\n"),),
+     "on_box: inside, within the slack, past it, no box"),
+    ("the drill accepts a row with every parcel hidden", (("    if none:\n", "    if False:\n"),),
+     "self-test drill: a row left with every named parcel hidden is refused"),
+    ("the drill doesn't compare another piece's point", (("abs(a[1] - b[1]) <= SELFTEST_PT_DEG", "True"),),
+     "self-test drill: another piece's point moved is refused"),
+    ("the drill doesn't look at floor marks", (("    if not all(r[4] is True for rows in (no2, no1, no4) for r in rows):", "    if False:"),),
+     "self-test drill: a floor mark that moved is refused"),
+)
+_O6_FUNCS = ("union_groups", "member_at", "member_index", "owner_points", "ownership", "build_own", "selftest_drill", "own_selftest", "name_shards",
+             "shard_floors", "section_rows_ok", "on_box", "_shard_form", "verify_shards", "check_shards")
+# C1: what OL6 must not touch (the public own file's label rule): sha256 of each function's source
+_O6_PINS = {"group_spots": "65e68cde76699e52d4e7bd92107d4c798d4c0740964004b7d547233377a6a153", "group_labels": "8e8bdf9cc172d007ff51954d31e1d830647cefcaf2d1a5180ea7e098f21a3520", "dry_spots": "9739af6afb3792d90da4a3010264da02443221b0a06c1a185a8578e5c5544ecf",
+            "ownership": "dbc7515ae6477971c44c889110dd59877ee851dba099949c2320fa4a4df23cee"}
+
+
+def check_ol6():
+    import inspect
+    res = _ol6_cases(vars(map_data))
+    bad = sorted(k for k, v in res.items() if v is not True)
+    check(not bad and len(res) >= OL6_FLOOR,
+          f"OL6: owner label rows per connected piece (own ID, own floor, 3 m floor, the row-on-parcel check, the removal "
+          f"drill, the own file's bytes): {len(bad)} failing of {len(res)} cases (floor {OL6_FLOOR}): {bad}")
+    src = "\n\n".join(inspect.getsource(getattr(map_data, f)) for f in _O6_FUNCS)
+    out = []
+    for what, swaps, case in OL6_MUTANTS:
+        if any(src.count(old) != 1 for old, _ in swaps):
+            out.append(f"{what}: didn't apply (code drift)")
+            continue
+        mut, ns = src, dict(vars(map_data))
+        ns["OWN_SELFTEST"] = {}
+        for old, new in swaps:
+            mut = mut.replace(old, new)
+        try:
+            exec(compile(mut, "map_data_ol6_mutant", "exec"), ns)
+            got = _ol6_cases(ns)
+        except Exception as e:
+            out.append(f"{what}: crashed ({type(e).__name__})")
+            continue
+        if case not in got or got[case] is not False:
+            out.append(f"{what}: survived ('{case}' still passes)")
+    check(not out and len(OL6_MUTANTS) >= OL6_MUTANT_FLOOR,
+          f"OL6 mutants: {len(out)} not killed of {len(OL6_MUTANTS)}: {out}")
+    pins = {f: _hl.sha256(inspect.getsource(getattr(map_data, f)).encode()).hexdigest() for f in _O6_PINS}
+    check(pins == _O6_PINS and map_data.LABEL_MIN_M == 15 and map_data.LABEL_FLOOR_M == 5,
+          f"OL6 (C1): group_spots, group_labels, dry_spots and ownership() (public land's label rule and the own file) and "
+          f"LABEL_MIN_M / LABEL_FLOOR_M are as before OL6: {sorted(f for f in pins if pins[f] != _O6_PINS[f])}")
+    md_src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    check("OWNER_FLOOR_M" not in inspect.getsource(map_data.ownership) and md_src.count("               selftest_drill(lab))\n") == 1
+          and map_data.ROW_BOX_SLACK_M > map_data.OWNER_NEAR_M,
+          "OL6: ownership() never reads the owner floor; own_selftest runs its drill; the row check's slack covers member_at's reach")
+    own, napi = (ROOT / "docs" / "ownership.md").read_text(encoding="utf-8"), (ROOT / "docs" / "names-api.md").read_text(encoding="utf-8")
+    check("OWNER_FLOOR_M" in own and "member_at" in own and "OL6" in napi
+          and "labelled pieces of one owner ≥ 30 m apart" not in own and "narrower than about 10 m never get a label row" not in napi
+          and "check_ol6" in (ROOT / "docs" / "checks.md").read_text(encoding="utf-8"),
+          "OL6: docs/ownership.md, docs/names-api.md and docs/checks.md describe the per-piece label rows (and no longer "
+          "the 30 m / 10 m sentences)")
+
+
+timed(check_ol6)
 
 
 # Card S3CH: the names stage uploads nothing when the live run's objects are proven identical to this run's folder
