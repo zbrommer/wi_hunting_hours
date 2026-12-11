@@ -1075,11 +1075,11 @@ const noFips=pid=>{const id=String(pid||'').trim();return /^\d{3}/.test(id)&&!WI
 // successful refresh, and while online only once refreshed to the current run (the manifest's names_api.run, else a
 // refresh this open). Deleted at open when expired, when the API path or a county's names are off, on a refused token
 // (410) or an over-cap refresh (413), with its county's saved map, and on any off answer.
-const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16,LBL_MAX=2;
+const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS=14,LBL_TILES=16,LBL_MAX=2,LBL_FINE=17,LBL_FINEZ=16.5,LBL_FULL=64,LBL_FINE_WAIT=18e5;
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
+const NAPI={gps:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
 const SECS=[];
 // A saved area's row names the town nearest its middle (shared.js nearest() takes degrees west, positive; QA NA6 B2).
 const secTown=(la,lo)=>PLACES[nearest(la,-lo)][0];
@@ -1191,6 +1191,7 @@ const napiHid=()=>typeof document!=='undefined'&&!!document.hidden;
 function napiAge(){const now=Date.now();let ch=false;
   for(const [k,e] of NAPI.t)if(now-e.at>=NAPI_TTL){NAPI.t.delete(k);ch=true}
   for(const [k,e] of NAPI.l)if(now-e>=NAPI_TTL)NAPI.l.delete(k);
+  for(const [k,at] of NAPI.fu)if(NAPI.l.get(k)!==at)NAPI.fu.delete(k);
   for(const [k,e] of NAPI.pt)if(now-e.at>=NAPI_TTL){NAPI.pt.delete(k);if(e.f.length)ch=true}
   for(const s of SECS.slice())if(now-s.refreshed>=SECTION_DAYS*864e5){secDrop(s);ch=true}
   if(ch){LBLN++;refreshLabels();napiLabels()}else if(NAPI.lw&&Date.now()-NAPI.busyAt>=6e4)napiLabels()}
@@ -1226,31 +1227,61 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
 // queued, refused or failed tile has none. A saved area holds back its label tiles only when its own points cover it
 // (s.hp: it has points, or it names nobody); one without a points list (saved before S126A step 2, or its answer
 // carried no pt), or with names and no point, gets its labels from the tiles.
-// Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16; at most LBL_TILES, nearest the
-// center first), only from OWNZ (where the label layer draws), only over counties with names and not inside a usable saved
+// Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16, and z17 too under a full z16
+// answer from map zoom 16.5: OL5, below; at most LBL_TILES, nearest the center first), only from OWNZ (where the label layer draws), only over counties with names and not inside a usable saved
 // area; an answer is used for NAPI_TTL, a failure retried after a minute, no label asked for a minute after a refusal (429 /
 // 5xx, NAPI.busyAt; taps still go). Requests go through a queue: at most LBL_MAX in flight, none started while a tap is
 // pending, and each view's call replaces what's still queued (QA NA6 B1).
 // A pause sets NAPI.lw, so napiAge (every minute) asks the view again once it's over, even if the map never moves.
 function lblDrop(){for(const j of NAPI.lq)if(NAPI.l.get(j.k)===j.at)NAPI.l.delete(j.k);NAPI.lq=[]}
+// Finer label tiles (card OL5). A label answer carries at most LBL_FULL (64) names, the roomiest first, so where house
+// lots are dense a z16 tile's answer left lots without a label. From map zoom LBL_FINEZ the page also asks the z17
+// (LBL_FINE) tiles in view, a quarter of the ground each under the same 64, but only:
+// - under a z16 tile whose own answer, still held, came back full (NAPI.fu: tile key -> the time it was asked, good only
+//   while NAPI.l holds that same time). Farm and forest land, where a z16 answer already names everyone, costs exactly
+//   the requests it did before; the z16 tiles themselves are asked as before at every zoom, so no view loses a label;
+// - when all the view's z17 tiles fit in LBL_TILES (a big window at 16.5 stays on z16). One call then never queues more
+//   than LBL_TILES requests in all: a z16 tile still to be asked has at least one z17 tile in view that isn't asked;
+// - never under the z16 tile holding a "Use my location" fix (lblPump), so the hole the unasked tile leaves is no
+//   smaller than before.
+// The lookup counts z17 tiles against a smaller daily allowance of their own. A z17 tile refused with 429 stops z17
+// requests for LBL_FINE_WAIT (NAPI.fb) and nothing else: no pause, no note, the z16 labels stay and z16 tiles go on
+// being asked (if the whole label limit is used up, the next z16 tile says so and pauses as before). A z17 tile
+// answered 400 means the lookup doesn't know z17 (an older one): z17 is off for this open (NAPI.fo, set once, logged
+// once as wi-names: label-z17-refused) and the page is back on z16 alone; only a 400 to a z17 tile does that. A 5xx,
+// a rejected fetch or an off answer take the same paths as for any label tile.
+const lblFull=(k,now)=>{const at=NAPI.fu.get(k);return at!==undefined&&NAPI.l.get(k)===at&&now-at<NAPI_TTL};
+const lblFineOn=()=>!NAPI.fo&&Date.now()-NAPI.fb>=LBL_FINE_WAIT;
+// The label tiles of zoom tz that meet the view, nearest its center first.
+function lblWant(b,tz){const [x0,y0]=tileXY(b.getWest(),b.getNorth(),tz),[x1,y1]=tileXY(b.getEast(),b.getSouth(),tz),cx=(x0+x1)/2,cy=(y0+y1)/2,want=[];
+  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)want.push([x,y]);
+  return want.sort((a,c)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(c[0]-cx,c[1]-cy))}
 function napiLabels(){lblDrop();if(napiHid()||!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const z=map.getZoom();if(z<OWNZ)return;
   if(Date.now()-NAPI.busyAt<6e4){NAPI.lw=true;return}NAPI.lw=false;
-  const lz=Math.min(16,Math.max(14,Math.floor(z))),b=map.getBounds(),[x0,y0]=tileXY(b.getWest(),b.getNorth(),lz),[x1,y1]=tileXY(b.getEast(),b.getSouth(),lz),
-    cx=(x0+x1)/2,cy=(y0+y1)/2,want=[],now=Date.now();
-  for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)want.push([x,y]);
-  want.sort((a,c)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(c[0]-cx,c[1]-cy));
-  for(const [x,y] of want.slice(0,LBL_TILES)){const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)continue;
-    const bb=tileBox(lz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))continue;
-    if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13))))continue;
-    NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();NAPI.lq.push({k,at:now,z:lz,x,y})}
+  const lz=Math.min(16,Math.max(14,Math.floor(z))),b=map.getBounds(),now=Date.now();
+  const ask=(tz,x,y)=>{const k=tz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)return;
+    const bb=tileBox(tz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))return;
+    if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(tz-13),y>>(tz-13))))return;
+    NAPI.l.set(k,now);if(NAPI.pt.delete(k))napiBump();NAPI.lq.push({k,at:now,z:tz,x,y})};
+  for(const [x,y] of lblWant(b,lz).slice(0,LBL_TILES))ask(lz,x,y);
+  if(z>=LBL_FINEZ&&lblFineOn()){const w=lblWant(b,LBL_FINE);
+    if(w.length<=LBL_TILES)for(const [x,y] of w)if(lblFull((LBL_FINE-1)+'/'+(x>>1)+'/'+(y>>1),now))ask(LBL_FINE,x,y)}
   lblPump()}
 function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
-  while(!NAPI.tp&&NAPI.lf<LBL_MAX&&NAPI.lq.length){const {k,at,z:lz,x,y}=NAPI.lq.shift();if(NAPI.l.get(k)!==at)continue;
+  while(!NAPI.tp&&NAPI.lf<LBL_MAX&&NAPI.lq.length){const {k,at,z:lz,x,y}=NAPI.lq.shift(),fine=lz===LBL_FINE;if(NAPI.l.get(k)!==at)continue;
     // "Use my location" (NAPI.gps, this page only): the label tile holding the user's own position is never asked (checked
-    // when the request is sent, so a tile queued before the fix is dropped too).
-    if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz);if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}
+    // when the request is sent, so a tile queued before the fix is dropped too); nor is any z17 tile under the z16
+    // tile holding it (OL5).
+    if(NAPI.gps){const g=tileXY(NAPI.gps[0],NAPI.gps[1],lz),h=fine?tileXY(NAPI.gps[0],NAPI.gps[1],lz-1):null;
+      if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}
+    // A z17 tile still queued when z17 went off (a 400) or on hold (a 429) is not sent.
+    if(fine&&!lblFineOn()){NAPI.l.delete(k);continue}
     NAPI.lf++;
-    napiGet('l/'+k).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
+    napiGet('l/'+k,fine).then(a=>{const n=!NAPI.off&&a&&a.status===200&&a.body?a.body.n:null;
+      if(fine&&a&&!a.off&&!NAPI.off){
+        if(a.status===400){if(!NAPI.fo){NAPI.fo=true;napiLog('label-z17-refused')}if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}
+        if(a.status===429){NAPI.fb=Date.now();if(NAPI.l.get(k)===at)NAPI.l.delete(k);return}
+        if(a.status>=500)napiBusy()}
       // A label fetch rejected cross-origin while online (status 0, the app) is a throttle like a 429 (S88b round 2).
       if(NAPI.on&&!NAPI.off&&a&&(a.status===429||a.status===0)){lblPaused(true);if(a.status===0)napiBusy()}else if(n&&typeof n==='object'&&!Array.isArray(n))lblPaused(false);
       if(!n||typeof n!=='object'||Array.isArray(n)){if(NAPI.l.get(k)===at)NAPI.l.set(k,at-NAPI_TTL+6e4);return}
@@ -1258,7 +1289,12 @@ function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.b
       // A good answer without a pt array (not what the lookup sends) means names with no owner labels: logged once an open.
       if(!Array.isArray(a.body.pt)&&!NAPI.pw){NAPI.pw=true;napiLog('label-points-missing')}
       // The tile's points, only while this answer is still the tile's current one (not dropped or asked again since).
-      if(NAPI.l.get(k)===at){const bb=tileBox(lz,x,y);NAPI.pt.set(k,{at,bb,f:ptRows(a.body.pt,bb,ok).map(ptFeat)})}napiBump()}).finally(()=>{NAPI.lf--;lblPump()})}}
+      if(NAPI.l.get(k)===at){const bb=tileBox(lz,x,y);NAPI.pt.set(k,{at,bb,f:ptRows(a.body.pt,bb,ok).map(ptFeat)});
+        // OL5: a z16 answer as full as an answer gets may have left lots out: its z17 tiles are worth asking.
+        if(lz===LBL_FINE-1){if(Object.keys(n).length>=LBL_FULL){NAPI.fu.set(k,at);NAPI.fw=true}else NAPI.fu.delete(k)}}
+      napiBump()}).finally(()=>{NAPI.lf--;lblPump();
+      // Once the view's z16 answers are in, one more pass asks the z17 tiles under the full ones.
+      if(NAPI.fw&&!NAPI.lq.length&&!NAPI.lf){NAPI.fw=false;if(map&&map.getZoom()>=LBL_FINEZ)napiLabels()}})}}
 // ---- Saved map areas (NA5b) ----
 // pt: the record's label points, checked again as read (ptRows: only pids in its names, inside its box), as point
 // features; null for a record without them (saved before S126A step 2, or its answer carried no pt array): such an
