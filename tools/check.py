@@ -5327,30 +5327,59 @@ const at16=(p,d,b)=>lay(p,d,16,b);
 t('OL4: from z16 the label is sized to its room, 10 px at least ('+[20,22,24,26,28].map(d=>at16('073000000003',d))+')',at16('073000000003',20)===''&&at16('073000000003',22)==='CHARLIE@10'
   &&at16('073000000003',24)==='CHARLIE@11'&&at16('073000000003',26)==='CHARLIE@12'&&at16('073000000003',28)==='CHARLIE@13'&&at16('073000000003',20,true)===''&&lblPx(16)===13&&lblPx(16.5)===13.5&&lblPx(17,true)===16
   &&Math.abs(lblEm('CHARLIE')-4.168)<1e-9&&Math.abs(lblEm('charlie')-4.168)<1e-9&&Math.abs(lblEm('é')-.65)<1e-9&&Math.abs(lblEm('MW')-1.894)<1e-9&&Math.abs(lblEm(' ')-.28)<1e-9&&lblEm('constructor')>0);
-// The whole label text is tried at every size before the short one (first owner + " +N"): two owners in d 26 show both
-// on 4 lines at 10 px, in d 22 only the first + "+1", in d 20 nothing at z16.
-t('OL4: the short text only when the whole one fits at no size ('+[26,22,20].map(d=>at16('073000000005',d).replace(/\n/g,'/'))+')',at16('073000000005',26)==='ECHO\nONE &\nECHO\nTWO@10'
-  &&at16('073000000005',22)==='ECHO\nONE +1@10'&&at16('073000000005',20)===''&&at16('073000000007',400)==='G'.repeat(31)+'…@15');
+// Round 2: the forms in order, each at every size before the next: the whole label text, the first owner + " +N", the
+// key word + " +N", the key word alone. Two owners in d 26 show both on 4 lines at 10 px, in d 22 the first + "+1", in
+// d 20 the key word + "+1", in d 16 the key word, in d 12 nothing at z16.
+t('OL4: shorter forms before a label waits ('+[26,22,20,16,12].map(d=>at16('073000000005',d).replace(/\n/g,'/'))+')',at16('073000000005',26)==='ECHO\nONE &\nECHO\nTWO@10'
+  &&at16('073000000005',22)==='ECHO\nONE +1@10'&&at16('073000000005',20)==='ECHO\n+1@11'&&at16('073000000005',16)==='ECHO@10'&&at16('073000000005',12)===''&&at16('073000000007',400)==='G'.repeat(31)+'…@15');
+// The key word: the first owner's surname where the page can tell, else the first word. A company, trust or public
+// body and a name with a comma keep the first word; initials, "ET AL" and suffixes are never it; a name of initials
+// has none. Each form is shorter than the one before (a 40-letter word is no shorter form of its own cut text).
+const FM=(n,l)=>lblForms(n,l).out.join('|')+'#'+lblForms(n,l).K;
+t('OL4: label forms and the key word ('+FM(['MAMIE W MCMAMMOTH','WILMA M MCMAMMOTH'],true)+')',FM(['MAMIE W MCMAMMOTH','WILMA M MCMAMMOTH'],true)==='MAMIE W MCMAMMOTH +1|MCMAMMOTH +1|MCMAMMOTH#MCMAMMOTH'
+  &&FM(['MAMIE W MCMAMMOTH','WILMA M MCMAMMOTH'],false)==='MAMIE W MCMAMMOTH +1|MAMIE +1|MAMIE#MAMIE'&&FM(['MCMAMMOTH, MAMIE W'],true)==='MCMAMMOTH, MAMIE W|MCMAMMOTH#MCMAMMOTH'
+  &&FM(['ALPHA FARMS'],true)==='ALPHA FARMS|ALPHA#ALPHA'&&FM(['IKE K KATSURA REV TRUST'],true)==='IKE K KATSURA REV TRUST|IKE#IKE'&&FM(['AVA ASH JR'],true)==='AVA ASH JR|ASH#ASH'
+  &&FM(['AVA ASH ET AL'],true)==='AVA ASH ET AL|ASH#ASH'&&FM(['AL ASH'],false)==='AL ASH|AL#AL'&&FM(['J R ASH'],true)==='J R ASH|ASH#ASH'&&FM(['J R ASH'],false)==='J R ASH|ASH#ASH'&&FM(['A B'],true)==='A B#'&&FM(['BO'],true)==='BO#BO'
+  &&FM(['G'.repeat(40)],true)==='G'.repeat(31)+'…#'+'G'.repeat(40)&&FM(['JO OAK','BO OAK'],true)==='JO OAK & BO OAK|JO OAK +1|OAK +1|OAK#OAK'&&FM(['JO OAK','BO OAK'],false)==='JO OAK & BO OAK|JO OAK +1|JO +1|JO#JO');
+// The word order of people's names is voted per county in each label build: two owners of one parcel who share their
+// last word but not their first say "surname last", the reverse "surname first"; LBLVOTE (3) votes at least and
+// twice the other side's, else the first word is the key word. Companies, names with a comma and single owners don't vote.
+const VF=(k,names)=>names.map((n,i)=>{const p='0733'+k+String(i).padStart(7,'0');NAMES.get('073')[p]=n;return {properties:{p,d:10,b:1},geometry:{type:'Point',coordinates:[PX0+i*.001,44.86]}}}),PX0=-89.93;
+const V3=VF(0,[['JO OAK','BO OAK'],['AL ELM','EV ELM'],['CY ASH','DI ASH'],['MAMIE W MCMAMMOTH']]),V5=V3.concat(VF(1,[['FIR ABE','FIR BEA'],['YEW CAL','YEW DOT']]));
+const VT=F=>ownLabels(F,nameOf,null,17,null).features.map(f=>f.properties.t.replace(/\n/g,'/')).join();
+t('OL4: the surname is the key word only where a county votes for it ('+[VT(V3),VT(V3.slice(1))]+')',[lblVote(['JO OAK','BO OAK']),lblVote(['OAK JO','OAK BO']),lblVote(['JO A OAK JR','BO B OAK']),
+    lblVote(['JO OAK','BO ELM']),lblVote(['OAK JO','OAK JO']),lblVote(['JO OAK']),lblVote(['OAK FARMS LLC','ELM FARMS LLC']),lblVote(['OAK, JO','OAK, BO']),lblVote(['JO','OAK']),lblVote(null)].join()==='l,f,l,,,,,,,'
+  &&[...lblOrder(V3,nameOf)].join()==='073'&&lblOrder(V3.slice(1),nameOf).size===0&&lblOrder(V5,nameOf).size===0&&lblOrder(V3,null).size===0&&lblOrder([null,{},{properties:{c:'state'}}],nameOf).size===0&&LBLVOTE===3
+  &&VT(V3)==='OAK/+1,ELM/+1,ASH/+1,MCM…'&&VT(V3.slice(1))==='AL +1,CY +1,MAMIE'&&VT(V5.slice(0,4))==='OAK/+1,ELM/+1,ASH/+1,MCM…'&&VT(V5).startsWith('JO +1,AL +1,CY +1,MAMIE'));
 // Line layouts in the order tried: ~7 em wide on up to 3 lines, then narrower on 4, then wider on fewer; w = LBLW16 so
 // MapLibre adds no break of its own.
 const LY=t=>lblLays(t).map(l=>l.ls.join('/')).join('|');
 t('OL4: line layouts ('+LY('FOXTROT ALPHA LONGNAME +2')+')',LY('FOXTROT ALPHA LONGNAME +2')==='FOXTROT/ALPHA/LONGNAME +2|FOXTROT/ALPHA/LONGNAME/+2|FOXTROT ALPHA/LONGNAME +2|FOXTROT ALPHA LONGNAME +2'
-  &&LY('BO')==='BO'&&LY('')===''&&lblLays('A B C D E F G H I J K L M N O P Q R S T U V W X').map(l=>l.ls.length).join()==='3,4,2,1'
+  &&LY('BO')==='BO'&&LY('')===''&&lblLays('AB CD EF GH IJ KL MN OP QR ST UV WX AB CD EF GH').map(l=>l.ls.length).join()==='3,4,2,1'
+  &&LY('J R ASH')==='J R ASH|J R/ASH'&&LY('A B')==='A B'&&LY('ASH +1')==='ASH +1|ASH/+1'&&LY('AVA B ASH').split('|').every(l=>l.split('/').every(v=>v.length>LBLFRAG))&&LBLFRAG===2
   &&lblLays('FOXTROT ALPHA LONGNAME +2').every(l=>Math.abs(l.mx-Math.max(...l.ls.map(lblEm)))<1e-9)
   &&ownLabels([own('073000000006',200,-89.93,44.86)],nameOf,null,16,null).features[0].properties.w===LBLW16&&LBLW16>=32*.95);
-// A label that doesn't fit waits for the zoom where it does, a floor point (b = 1) too: FOXTROT... on a 20 m piece shows
-// at z17 (11 px), on a 24 m piece from z16.5. Only at the top zoom (LBLTOP, the map's maxZoom; MB-L1: every named owner
-// is labelled once) an owner's floor point that still doesn't fit is drawn, cut to its room with an ellipsis; any other point isn't.
+// A label that fits in no form waits for the zoom where one does, a floor point (b = 1) too: FOXTROT... on a 20 m piece
+// shows its key word + "+2" at z16.5 and the whole text at z17 (11 px), on a 10 m piece nothing below z17. Only at the
+// top zoom (LBLTOP, the map's maxZoom; MB-L1: every named owner is labelled once) an owner's floor point that still
+// doesn't fit is drawn, the key word cut on one line with an ellipsis; any other point isn't.
 const fz=(d,z,b)=>lay('073000000006',d,z,b).replace(/\n/g,'/');
-t('OL4: a floor point waits for the zoom its label fits; cut only at the top zoom ('+[fz(24,16.5,true),fz(20,17,true),fz(10,17,true)]+')',fz(20,16,true)===''&&fz(20,16.5,true)===''&&fz(24,16.5,true)==='FOXTROT/ALPHA/LONGNAME/+2@10'
-  &&fz(20,17,true)==='FOXTROT/ALPHA/LONGNAME/+2@11'&&fz(10,16,true)===''&&fz(10,16.5,true)===''&&fz(10,17,true)==='FOX…/ALP…@10'&&fz(10,17,false)===''&&LBLTOP===17);
-// The cut label stays in its room: for every d from 8 to 18 m at z17 its box (the font's advances) plus the padding is
-// inside the circle; where not even one letter and an ellipsis fit (under about 8 m) the label is the ellipsis alone.
-const cutOk=d=>{const f=ownLabels([{properties:{p:'073000000010',d,b:1},geometry:{type:'Point',coordinates:[-89.93,44.86]}}],nameOf,null,17,null).features[0],R=lblRoom(d-.5,44.86,17);
-  if(!f)return false;const ls=f.properties.t.split('\n'),W=Math.max(...ls.map(realEm))*f.properties.s+2*LBLPAD16,H=ls.length*1.1*f.properties.s+2*LBLPAD16;return f.properties.s===10&&f.properties.t.includes('…')&&W*W+H*H<=R*R};
-t('OL4: a cut label is inside its room ('+lay('073000000010',14,17,true).replace(/\n/g,'/')+' '+lay('073000000010',3,17,true)+')',[8,10,12,14,16,18].every(cutOk)&&!cutOk(3)&&lay('073000000010',14,17,true)==='MAMIE W\nMCMA…\n+1@10'
-  &&lay('073000000010',3,17,true)==='…@10'&&lay('073000000010',6,17,true)==='…@10'&&lay('073000000010',8,17,true)==='MA…@10'&&lay('073000000010',20,17,true)==='MAMIE W\nMCMAMMOTH\n+1@10'&&lay('073000000010',24,17,true)==='MAMIE W\nMCMAMMOTH\n+1@13'
-  &&lblClip('ABC',9)==='AB…'&&lblClip('ABC',0)==='…'&&lblClip('A',0)==='…'&&lblClip('BO',1.45)==='…'&&lblClip('AB CD',9)==='AB C…'&&lblCutTo('BO OAK',9,1).join()==='BO OAK'&&lblCutTo('MAMIE W MCMAMMOTH +1',3,2).join('/')==='MA…/W M…');
+t('OL4: a floor point waits for the zoom a form fits; cut only at the top zoom ('+[fz(24,16.5,true),fz(20,16.5,true),fz(20,17,true),fz(10,17,true)]+')',fz(20,16,true)===''&&fz(20,16.5,true)==='FOXTROT/+2@11.5'&&fz(24,16.5,true)==='FOXTROT/ALPHA/LONGNAME/+2@10'
+  &&fz(20,17,true)==='FOXTROT/ALPHA/LONGNAME/+2@11'&&fz(10,16,true)===''&&fz(10,16.5,true)===''&&fz(10,17,true)==='FOXT…@10'&&fz(10,17,false)===''&&LBLTOP===17);
+// Round 2 (QA: 42 % of the labels on turned narrow lots had a line of one or two letters, 4 were a bare ellipsis): at
+// the top zoom every floor point from 1 to 24 m has a label; none has a line of LBLFRAG characters or fewer (but "+N")
+// and none is the ellipsis alone; a cut label is one line of LBLCUT letters at least and the ellipsis; a label that is
+// not cut is inside its room, and so is a cut one of more than LBLCUT letters (the font's advances, padding included).
+// Only the last resort, LBLCUT letters and the ellipsis where the room holds less (under about 9 m), reaches over.
+const topOk=d=>{const f=ownLabels([{properties:{p:'073000000010',d,b:1},geometry:{type:'Point',coordinates:[-89.93,44.86]}}],nameOf,null,17,null).features[0],R=lblRoom(d-.5,44.86,17);
+  if(!f)return false;const ls=f.properties.t.split('\n'),W=Math.max(...ls.map(realEm))*f.properties.s+2*LBLPAD16,H=ls.length*1.1*f.properties.s+2*LBLPAD16,cut=f.properties.t.includes('…'),fits=W*W+H*H<=R*R;
+  return ls.every(l=>l!=='…'&&(l.length>2||l[0]==='+'))&&(cut?ls.length===1&&f.properties.s===10&&/^[A-Z]{3,}…$/.test(ls[0])&&(fits||ls[0].length===4):fits)};
+const DS=[];for(let d=1;d<=24;d++)DS.push(d);
+t('OL4: a cut label is one readable line ('+[3,8,10,12,20].map(d=>lay('073000000010',d,17,true).replace(/\n/g,'/'))+')',DS.every(topOk)&&lay('073000000010',3,17,true)==='MAM…@10'&&lay('073000000010',8,17,true)==='MAM…@10'
+  &&lay('073000000010',10,17,true)==='MAMIE@10'&&lay('073000000010',12,17,true)==='MAMIE\n+1@11'&&lay('073000000010',20,17,true)==='MAMIE W\nMCMAMMOTH\n+1@10'&&lay('073000000010',24,17,true)==='MAMIE W\nMCMAMMOTH\n+1@13'
+  &&lblCut('MCMAMMOTH',W=>W<=45).t==='MCMA…'&&lblCut('MCMAMMOTH',W=>W<=20).t==='MCM…'&&lblCut('MCMAMMOTH',()=>false).t==='MCM…'&&lblCut('BRAVO',()=>false).t==='BRA…'&&lblCut('ELMS',()=>false).t==='ELMS'&&lblCut('BO',()=>false).t==='BO'
+  &&lblCut('A B',()=>false).t==='A B'&&lblCut('AB CDE',()=>false).t==='AB…'&&lblCut('',()=>false)===null&&lblCut('MCMAMMOTH',()=>false).ro===undefined&&lblCut('MCMAMMOTH',()=>false).s===10
+  &&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).t==='MCMAM…'&&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).ro===-90&&lblCut('MCMAMMOTH',Object.assign(W=>W<=50,{v:W=>W<=50})).ro===undefined&&lblCut('MCMAMMOTH',Object.assign(W=>W<=45,{v:W=>W<=50})).ro===-90&&LBLCUT===3);
 // OL1b (QA: a 5-10 m strip lot's only label lost the collision at z16 to a roomier neighbour 45-90 px away): from z16 a
 // floor point under LBLMIN (15 m) wins its map cell over points of its r and sorts first within its r
 // (k = r * 10000 + LBLMIN - 1 - d: the wider strip first); a block of small lots keeps one label per cell; a roomier
@@ -5363,17 +5392,19 @@ t('OL1b: the strip lot places first at z16 and z17, the neighbour 65 px away sta
 t('OL1b: the strip lot wins a shared cell from z16',n1([fpt('073000000008',11,cx),own('073000000004',300,cx+2e-5,cy)],16,CB).join()==='BO'
   &&n1([fpt('073000000008',11,cx),own('073000000004',300,cx+2e-5,cy)],15.5,CB).join()==='DELTA');
 const ST=ownLabels([fpt('073000000002',3,cx+.005),fpt('073000000008',13,cx+.007)],nameOf,CB,17,null).features;
-t('OL1b: the wider strip first ('+ST.map(f=>f.properties.k)+')',ST.map(f=>f.properties.t).join('|')==='BO|…'&&ST.map(f=>f.properties.k).join()==='1,11');
-// OL4: cells from z16 are LBLC16 (24 x 12 px, diagonal under LBLFIT16), so two lots with room never share one: points
-// 4 px apart still do (one label), points 38 px apart (2e-4 degrees at z17) both show; below z16 the 48 x 20 px cell.
-// DX16: a step east of cx (under 48 px at z17) that crosses a 24 px column line but no 48 px one.
-const DX16=[1,2,3,4,5,6,7,8,9].map(i=>i*4e-5).find(dx=>{const W=512*2**17,a=(cx+180)/360*W,b=(cx+dx+180)/360*W;return Math.floor(a/24)!==Math.floor(b/24)&&Math.floor(a/48)===Math.floor(b/48)})||0;
-t('OL4: small lots keep one label per 24 x 12 px cell from z16',n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-5)],17,CB).join()==='BO'
-  &&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-4)],17,CB).join()==='BO,BRAVO'&&Math.hypot(...LBLC16)<LBLFIT16&&LBLC16.join()==='24,12'&&LBLC.join()==='48,20'
-  &&DX16>0&&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+DX16)],17,CB).join()==='BO,BRAVO');
+t('OL1b: the wider strip first ('+ST.map(f=>f.properties.k)+')',ST.map(f=>f.properties.t).join('|')==='BO|BRA…'&&ST.map(f=>f.properties.k).join()==='1,11');
+// OL4: cells from z16 are LBLC16 (12 x 12 px since round 2: a label turned up a 9 m lot is 15 px wide with its padding,
+// and 24 px columns dropped 8 of 82 such labels in the harness's city blocks), so two lots with room never share one: points 4 px apart still do (one
+// label), points 38 px apart (2e-4 degrees at z17) both show; below z16 the 48 x 20 px cell.
+// DX16: a step east or west of cx (under 24 px at z17) that crosses a 12 px column line but no 24 px one.
+const DX16=[1,2,3,4,5,6,-1,-2,-3,-4,-5,-6].map(i=>i*2e-5).find(dx=>{const W=512*2**17,a=(cx+180)/360*W,b=(cx+dx+180)/360*W;return Math.floor(a/12)!==Math.floor(b/12)&&Math.floor(a/24)===Math.floor(b/24)})||0;
+t('OL4: small lots keep one label per 12 x 12 px cell from z16',n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-5)],17,CB).join()==='BO'
+  &&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+2e-4)],17,CB).join()==='BO,BRAVO'&&Math.hypot(...LBLC16)<LBLFIT16&&LBLC16.join()==='12,12'&&LBLC.join()==='48,20'
+  &&DX16!==0&&n1([fpt('073000000002',10,cx),fpt('073000000008',12,cx+DX16)],17,CB).join()==='BO,BRAVO');
 const PF=ownLabels([{properties:{c:'fed',f:'053',d:12,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}},own('053000000011',100,-90.71,44.3)],nameOf,null,17,pubLabel).features;
 t('OL1b: a public floor point stays after owner labels ('+PF.map(f=>f.properties.k)+')',PF.map(f=>f.properties.r).join()==='0,1'&&PF[1].properties.k===10002&&PF[1].properties.t==='United\nStates');
-// OL4: only an owner's floor point is drawn cut at the top zoom; public land's label ("S…" says nothing) waits like any other.
+// OL4: only an owner's floor point is drawn cut at the top zoom, and only an owner's names have shorter forms; public
+// land's label ("S…" or "State" says nothing) waits whole like any other.
 t('OL4: no cut label for public land',ownLabels([{properties:{c:'state',f:'053',d:9,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}}],null,null,17,pubLabel).features.length===0
   &&ownLabels([{properties:{c:'state',f:'053',d:40,b:1},geometry:{type:'Point',coordinates:[-90.7,44.3]}}],null,null,17,pubLabel).features.length===1);
 const BF=ownLabels([{properties:{p:'073000000008',d:20,b:1},geometry:{type:'Point',coordinates:[cx,cy]}},own('073000000004',300,cx+2e-6,cy+1e-6)],nameOf,CB,16,null).features;
@@ -5386,11 +5417,11 @@ t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000006',80,16),AA(
   AA('073000000004',300,16)===1&&AA('073000000004',50,16)===1&&AA('073000000006',80,16)===1&&AA('073000000006',40,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
   &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0].properties.a===0);
 // A group's floor point (b = 1, its deepest pole) skips the 28 px room minimum from z16: a 5 m strip lot at 42.5 N
-// (~23 px at z17, under 28) keeps its only label at the top zoom, cut to the strip (OL4: the ellipsis alone; at z16 it waits);
+// (~23 px at z17, under 28) keeps its only label at the top zoom, cut (OL4: three letters and the ellipsis; at z16 it waits);
 // without b it can't show; below z16 the 64 px rule still holds for it.
 const fl=(b,z)=>n1([{properties:Object.assign({p:'073000000003',d:5},b?{b:1}:{}),geometry:{type:'Point',coordinates:[-89.93,42.5]}}],z).join();
-t('OL1: a d = 5 floor point at 42.5 N is labelled at z17 (not at z16, not without b, not at z15)',fl(true,17)==='…'&&fl(true,16)===''&&fl(false,17)===''&&fl(true,15)===''
-  &&lblRoom(5,42.5,17)<LBLFIT16&&n1([{properties:{p:'073000000008',d:5,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='…'&&n1([{properties:{p:'073000000008',d:7,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='BO'
+t('OL1: a d = 5 floor point at 42.5 N is labelled at z17 (not at z16, not without b, not at z15)',fl(true,17)==='CHA…'&&fl(true,16)===''&&fl(false,17)===''&&fl(true,15)===''
+  &&lblRoom(5,42.5,17)<LBLFIT16&&n1([{properties:{p:'073000000008',d:5,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='BO'&&n1([{properties:{p:'073000000008',d:7,b:1},geometry:{type:'Point',coordinates:[-89.93,42.5]}}],17).join()==='BO'
   &&n1([{properties:{p:'073000000008',d:26,b:1},geometry:{type:'Point',coordinates:[-89.93,44.86]}}],15).join()===''&&n1([own('073000000008',56,-89.93,44.86)],15).join()==='BO');
 t('OL1: room by latitude (same d, farther north = more px)',lblRoom(100,46.5,14)>lblRoom(100,43,14)&&Math.abs(lblRoom(100,0,0)*78271.517/2-100)<1e-9);
 // The roomiest point wins a map cell (not the lowest parcel ID); an owner still beats a roomier public pole in its cell.
@@ -5422,22 +5453,46 @@ t('OL1: label size by zoom and room',SZ[0]==='interpolate'&&SZ[2][0]==='zoom'&&s
 const MF=ownLabels([own('073000000004',300,-89.93,44.86)],nameOf,null,15,null).features[0].properties;
 t('OL1: m = the room at z0 (m * 2^z = px)',Math.abs(MF.m*2**15-lblRoom(300,44.86,15))<1e-6);
 // OL4: the own shape under the point (lblShapes: the outlines the map draws) gives a lot the room it really has. A
-// 39 x 26 m lot (65 x 43 px at z16.5; the circle is 42 px across): ALPHA FARMS doesn't fit the circle at z16.5 (at z17
-// at 13 px), but fits the lot on two lines at the zoom's 13.5 px; MAMIE W MCMAMMOTH +1 fits neither (MCMAMMOTH is
-// 7.19 em by the font, 72 px at 10 px: the 0.62 em average would call it 56 px and draw it across the line).
+// 39 x 26 m lot (65 x 43 px at z16.5; the circle is 42 px across): the circle holds only the key word ALPHA at z16.5
+// (ALPHA FARMS at z17 at 13 px), the lot holds ALPHA FARMS on two lines at the zoom's 13.5 px; of MAMIE W MCMAMMOTH +1
+// the circle holds MAMIE, the lot MAMIE +1 (MCMAMMOTH is 7.19 em by the font, 72 px at 10 px: the 0.62 em average
+// would call it 56 px and draw it across the line).
 const MX=111320*Math.cos(44.86*Math.PI/180),MY=111132,PX=-89.93,PY=44.86;
 const ring=(x0,x1,y0,y1)=>[[PX+x0/MX,PY+y0/MY],[PX+x1/MX,PY+y0/MY],[PX+x1/MX,PY+y1/MY],[PX+x0/MX,PY+y1/MY],[PX+x0/MX,PY+y0/MY]];
 const poly=(...r)=>({geometry:{type:'Polygon',coordinates:r}}),LOT=poly(ring(-19.5,19.5,-13,13));
 const sh=(fs,p,z)=>lay(p,13,z||16.5,true,lblShapes(fs,z||16.5)).replace(/\n/g,'/');
-t('OL4: a lot wider than deep has its real room ('+[sh([],'073000000001'),sh([LOT],'073000000001'),sh([LOT],'073000000010')]+')',sh([],'073000000001')===''
-  &&lay('073000000001',13,16.5,true)===''&&sh([LOT],'073000000001')==='ALPHA/FARMS@13.5'&&sh([LOT],'073000000010')===''&&sh([],'073000000010')===''
+t('OL4: a lot wider than deep has its real room ('+[sh([],'073000000001'),sh([LOT],'073000000001'),sh([LOT],'073000000010')]+')',sh([],'073000000001')==='ALPHA@10.5'
+  &&lay('073000000001',13,16.5,true)==='ALPHA@10.5'&&sh([LOT],'073000000001')==='ALPHA/FARMS@13.5'&&sh([LOT],'073000000010')==='MAMIE/+1@13.5'&&sh([],'073000000010')==='MAMIE@10'
   &&sh([],'073000000001',17)==='ALPHA/FARMS@13'&&sh([LOT],'073000000001',17)==='ALPHA/FARMS@14'
-  &&sh([LOT],'073000000010',17)==='MAMIE W/MCMAMMOTH/+1@12'&&sh([],'073000000010',17)==='MAMIE W/MCMA…@10'&&Math.abs(realEm('MCMAMMOTH')-7.188)<.01);
-// Fallbacks to the circle (at z16.5 the label then waits): no shape under the point; a lot cut by a tile edge (two pieces, each with a little buffer,
-// neither holds the box); a hole or a notch in the way; a shape over more than LBLSMAX grid cells (a farm: left out).
+  &&sh([LOT],'073000000010',17)==='MAMIE W/MCMAMMOTH/+1@12'&&sh([],'073000000010',17)==='MAMIE/+1@12'&&Math.abs(realEm('MCMAMMOTH')-7.188)<.01);
+// Fallbacks to the circle (at z16.5 only the key word then fits): no shape under the point; two shapes side by side (no shape number, or two
+// numbers: neither holds the box); a hole or a notch in the way; a shape over more than LBLSMAX grid cells (a farm: left out).
 // An L-shaped neighbour whose bounding box (not its shape) holds the point is no room. Where shapes overlap the smaller one rules (the box must fit every
 // shape the point is in: a 10 m unit over the lot gets the unit's room, a 60 m block over the lot changes nothing). A MultiPolygon part works like a polygon; features without a usable ring are skipped, not thrown on.
-const C115='',C135='ALPHA/FARMS@13.5';
+const C115='ALPHA@10.5',C135='ALPHA/FARMS@13.5';
+// Round 2 (QA: 4 of 9 lots cut by a tile edge had a smaller label than their neighbours): the pieces of one shape (the
+// same number o on each tile's piece, each with the tile's buffer past the cut) count as one shape: the box may lie
+// across the cut, also when the point is in one piece only. Two pieces, four pieces round a tile corner; pieces of two shapes, pieces without a number and
+// pieces that only touch (no buffer) fall back to the circle; a notch in a piece still counts.
+const pcs=(o1,o2,a,b)=>[Object.assign(poly(ring(-19.5,a,-13,13)),{properties:{o:o1}}),Object.assign(poly(ring(b,19.5,-13,13)),{properties:{o:o2}})];
+const pc4=[[-19.5,3,-13,2],[-3,19.5,-13,2],[-19.5,3,-2,13],[-3,19.5,-2,13]].map(q=>Object.assign(poly(ring(...q)),{properties:{o:7}}));
+t('OL4: a lot cut by a tile edge is one shape ('+[sh(pcs(7,7,5,-5),'073000000001'),sh(pcs(7,8,5,-5),'073000000001'),sh(pc4,'073000000001')]+')',sh(pcs(7,7,5,-5),'073000000001')===C135&&sh(pcs(7,8,5,-5),'073000000001')===C115
+  &&sh(pcs(undefined,undefined,5,-5),'073000000001')===C115&&sh(pcs(7,7,0,0),'073000000001')===C115&&sh(pcs(7,7,-8,-12),'073000000001')===C135&&sh(pc4,'073000000001')===C135&&sh(pc4.slice(0,3),'073000000001')===C115
+  &&sh([Object.assign(poly(ring(-19.5,5,-13,13),ring(-12,-10,-2,2)),{properties:{o:7}}),pcs(7,7,5,-5)[1]],'073000000001')===C115
+  &&lblShapes(pcs(7,7,5,-5),16.5)(PX,PY)(60,40)===true&&lblShapes(pcs(7,7,5,-5),16.5)(PX,PY)(66,40)===false&&lblShapes(pcs(7,7,5,-5),16.5)(PX,PY)(60,44)===false);
+// Round 2: a label that fits in no form level is turned a quarter turn up the lot (ro = -90; the box's width and height
+// change places; only with the lot's shape, the circle has no long side). A 12 x 40 m lot at z16.5 and z17: turned; a
+// 40 x 12 m lot: the same text level; without the shape: nothing at z16.5, the cut key word level at z17. A form that
+// fits level is never turned (BO; ALPHA FARMS in the 39 x 26 m lot, where a turned ALPHA FARMS on one line would fit
+// too), and a turned label doesn't move off its point (a = 0).
+const TP=(z,fs,p,d)=>ownLabels([{properties:{p:p||'073000000010',d:d||6,b:1},geometry:{type:'Point',coordinates:[PX,PY]}}],nameOf,null,z,null,fs?lblShapes(fs,z):null).features
+  .map(f=>f.properties.t.replace(/\n/g,'/')+'@'+f.properties.s+(f.properties.ro?'r'+f.properties.ro:'')+'a'+f.properties.a).join();
+const NAR=poly(ring(-6,6,-20,20)),WID=poly(ring(-20,20,-6,6));
+t('OL4: text turned up a narrow lot ('+[16,16.5,17].map(z=>TP(z,[NAR]))+')',[16,16.5,17].map(z=>TP(z,[NAR])).join()===',MAMIE +1@12.5r-90a0,MAMIE W/MCMAMMOTH +1@10r-90a0'
+  &&[16,16.5,17].map(z=>TP(z,[WID])).join()===',MAMIE +1@12.5a0,MAMIE W/MCMAMMOTH +1@10a0'&&[16,16.5,17].map(z=>TP(z,null)).join()===',,MAM…@10a0'&&TP(17,[NAR],'073000000008')==='BO@14a0'
+  &&TP(17,[LOT],'073000000001',13)==='ALPHA/FARMS@14a0'&&TP(17,[poly(ring(-4,4,-20,20))])==='MAMIE +1@13r-90a0'&&TP(17,[poly(ring(-3,3,-4,4))],'073000000010',3)==='MAM…@10a0'
+  &&lblRoomy(10,null).v===undefined&&typeof lblRoomy(10,()=>null).v==='function'&&lblRoomy(10,()=>null).v(1,1)===false&&lblRoomy(100,()=>null)(1,1)===true
+  &&lblRoomy(10,()=>(w,h)=>w<=20&&h<=60).v(50,10)===true&&lblRoomy(10,()=>(w,h)=>w<=20&&h<=60).v(10,50)===false&&lblRoomy(10,()=>(w,h)=>w<=20&&h<=60)(10,50)===true);
 t('OL4: shape fallbacks ('+[sh([poly(ring(-19.5,5,-13,13)),poly(ring(-5,19.5,-13,13))],'073000000001'),sh([poly(ring(-19.5,19.5,-13,13),ring(8,10,-2,2))],'073000000001')]+')',
   sh([poly(ring(30,69,-13,13))],'073000000001')===C115&&sh([poly(ring(-19.5,5,-13,13)),poly(ring(-5,19.5,-13,13))],'073000000001')===C115
   &&sh([poly(ring(-19.5,19.5,-13,13),ring(8,10,-2,2))],'073000000001')===C115&&sh([poly(ring(-19.5,19.5,-13,13),ring(17,18,-2,2))],'073000000001')===C135
@@ -5460,6 +5515,9 @@ t('OL4: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,
 // placed; a = 1 may sit above or below). At every half step from z16: no label is lost to another, and every label's
 // box, padding included, is inside its own lot (its four corners inside the lot's four sides). At z17 every named lot
 // has its label. With the pre-OL4 rules (the first OL4 mutant below) labels are lost and cross the lines at all three.
+// Round 2: a turned label's box is its text's box a quarter turn round (ro is -90 or absent, a = 0 with it); no label
+// has a line of one or two characters (but "+N") or is the ellipsis alone; with the shorter forms more than half of
+// the named lots are labelled at z16 already (35 of 62; 12 before round 2) and two in three at z16.5 (43; 31 before).
 const SUBN=[['AVA ASH'],['BO OAK','JO OAK'],['CHARLOTTE M BIRCHWOOD'],['DELPHINE W WILLOWBROOKE','ED ELM'],['ED ELM'],['FITZGERALD J FIRMANN','NAN FIRMANN'],['GUS HAZEL'],
   ['MAMIE W MCMAMMOTH'],['IKE K KATSURA REV TRUST'],['JO JUNIPER','LEO JUNIPER']],SUB=[],SUBP=[],SUBF=[],SX=-89.63;
 [[39,26,0],[26,30,0],[50,45,0],[18,40,0],[26,30,30],[39,26,45]].forEach(([w,h,deg],bi)=>{const ca=Math.cos(deg*Math.PI/180),sa=Math.sin(deg*Math.PI/180);
@@ -5484,15 +5542,17 @@ const wpx=(x,y,z)=>{const W=512*2**z,r=y*Math.PI/180;return [(x+180)/360*W,(.5-M
 // A point inside a convex lot (corners q in px, in order): on the same side of all four sides.
 const inLot=(q,X,Y)=>{let pos=0,neg=0;q.forEach((a,i)=>{const b=q[(i+1)%q.length],c=(b[0]-a[0])*(Y-a[1])-(b[1]-a[1])*(X-a[0]);if(c>1e-6)pos++;else if(c<-1e-6)neg++});return !pos||!neg};
 const subRun=(z,noShape)=>{const fc=ownLabels(SUBF,nameOf,[SX-.02,PY-.02,SX+.02,PY+.02],z,null,noShape?null:lblShapes(SUBP,z)).features,placed=[];
-  let drawn=0,inside=0,cut=0;for(const f of fc){const q=f.properties,[x,y]=f.geometry.coordinates,lot=SUB.find(l=>Math.abs(l.x-x)<1e-5&&Math.abs(l.y-y)<1e-5),ls=mlLines(q.t,q.w),
-      s=q.s!=null?q.s:lblPx(z,q.m*2**z>=LBLBIG),W=Math.max(...ls.map(realEm))*s,H=ls.length*1.1*s,[X,Y]=wpx(x,y,z),Q=lot&&lot.q.map(c=>wpx(c[0],c[1],z));
+  let drawn=0,inside=0,cut=0,turned=0,frag=0,bad=0;for(const f of fc){const q=f.properties,[x,y]=f.geometry.coordinates,lot=SUB.find(l=>Math.abs(l.x-x)<1e-5&&Math.abs(l.y-y)<1e-5),ls=mlLines(q.t,q.w),
+      s=q.s!=null?q.s:lblPx(z,q.m*2**z>=LBLBIG),W0=Math.max(...ls.map(realEm))*s,H0=ls.length*1.1*s,W=q.ro?H0:W0,H=q.ro?W0:H0,[X,Y]=wpx(x,y,z),Q=lot&&lot.q.map(c=>wpx(c[0],c[1],z));
     let ok=null;for(const o of q.a===1?[0,H/2,-H/2]:[0]){const b=[X-W/2-LBLPAD16,Y+o-H/2-LBLPAD16,X+W/2+LBLPAD16,Y+o+H/2+LBLPAD16];if(!placed.some(v=>b[0]<v[2]&&b[2]>v[0]&&b[1]<v[3]&&b[3]>v[1])){ok=b;break}}
-    if(!ok)continue;placed.push(ok);drawn++;if(q.t.includes('…'))cut++;
+    if(!ok)continue;placed.push(ok);drawn++;if(q.t.includes('…'))cut++;if(q.ro)turned++;if(q.ro!==undefined&&q.ro!==-90||q.ro&&q.a!==0)bad++;
+    if(ls.some(v=>v==='…'||(v.length<=2&&v[0]!=='+'&&ls.length>1)))frag++;
     if(Q&&[[ok[0],ok[1]],[ok[2],ok[1]],[ok[2],ok[3]],[ok[0],ok[3]]].every(c=>inLot(Q,c[0],c[1])))inside++}
-  return {n:fc.length,drawn,inside,cut}};
+  return {n:fc.length,drawn,inside,cut,turned,frag,bad}};
 const SR=[16,16.5,17].map(z=>subRun(z)),SNAMED=SUB.filter(l=>l.named).length;
-t('OL4: subdivision, no label lost to a neighbour and none across a line ('+SNAMED+' named; z16 / 16.5 / 17: '+SR.map(v=>v.n+' labels, '+v.drawn+' drawn, '+v.inside+' inside, '+v.cut+' cut').join('; ')+')',
-  SUB.length===72&&SNAMED===62&&SR.every(v=>v.drawn===v.n&&v.inside===v.n)&&SR[2].n===SNAMED&&SR[0].n>=1&&SR[0].n<=SR[1].n&&SR[1].n<SR[2].n&&SR[0].cut===0&&SR[1].cut===0&&SR[2].cut<SNAMED/2
+t('OL4: subdivision, no label lost to a neighbour and none across a line ('+SNAMED+' named; z16 / 16.5 / 17: '+SR.map(v=>v.n+' labels, '+v.drawn+' drawn, '+v.inside+' inside, '+v.cut+' cut, '+v.turned+' turned').join('; ')+')',
+  SUB.length===72&&SNAMED===62&&SR.every(v=>v.drawn===v.n&&v.inside===v.n)&&SR[2].n===SNAMED&&SR[0].n*2>SNAMED&&SR[0].n<=SR[1].n&&SR[1].n*3>SNAMED*2&&SR[1].n<SR[2].n&&SR[0].cut===0&&SR[1].cut===0&&SR[2].cut<SNAMED/4
+  &&SR.every(v=>v.frag===0&&v.bad===0&&v.turned>0&&v.turned<v.n/2)
   &&inLot([[0,0],[10,0],[10,10],[0,10]],5,5)&&!inLot([[0,0],[10,0],[10,10],[0,10]],11,5)&&inLot([[0,10],[10,10],[10,0],[0,0]],1,9)&&!inLot([[0,10],[10,10],[10,0],[0,0]],5,-1));
 // refreshLabels reads the own shapes only from z16 (one more query, for the label build's box). When that read throws,
 // the labels are still built, with the circle's room, and the warning carries the error's type only.
@@ -5513,7 +5573,7 @@ t('OL4: subdivision, no label lost to a neighbour and none across a line ('+SNAM
   t('OL4: 3,000 strip lots: none at z16, every one at z17, in bounded time ('+[n16,n17,ms]+' ms)',n16===0&&n17===3000&&ms<3000)}
 const SC=[16,16.5,17].map(z=>subRun(z,true));
 t('OL4: subdivision without the shapes (circle room only): the same promises, fewer or smaller labels ('+SC.map(v=>v.n+'/'+v.cut)+')',
-  SC.every(v=>v.drawn===v.n&&v.inside===v.n)&&SC[2].n===SNAMED&&SC[1].n<SR[1].n&&SC[2].cut>SR[2].cut);
+  SC.every(v=>v.drawn===v.n&&v.inside===v.n&&v.turned===0&&v.frag===0)&&SC[2].n===SNAMED&&SC[0].n<SR[0].n&&SC[1].n<SR[1].n&&SC[2].cut>SR[2].cut);
 console.log(JSON.stringify(r));""")
     _ol = mp_src[mp_src.index("{id:'own-label',"):][:1100]
     check("'text-max-width':['coalesce',['get','w'],7]" in _ol, "map page: own-label wraps at each label's w (OL1b)")
@@ -5524,9 +5584,11 @@ console.log(JSON.stringify(r));""")
     check(all(_c2.values()) and "'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16]" in _ol
           and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _ol and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _ol
           and "'text-transform':'uppercase'" in _ol and "'text-size':lblSize()" in _ol and "'text-allow-overlap':false" in _ol
+          and "'text-rotate':['coalesce',['get','ro'],0]," in _ol and mp_src.count("{ro:-90}") == 1 and mp_src.count("[F.v,-90]") == 1
+          and len(re.findall(r"\bro:", mp_src)) == 2 and mp_src.count("...(L&&L.ro?{ro:L.ro}:{})") == 1
           and float(_c2["LBLLS"].group(1)) == .03 and float(_c2["LBLLH"].group(1)) == 1.1 and float(_c2["LBLSMIN"].group(1)) == 10
           and "['case',['has','s'],['get','s'],['>=',['get','m'],LBLBIG/2**z],b,a]" in mp_src,
-          "map page: own-label's padding from z16, letter spacing, line height and per-label size are the ones lblLay lays out with (OL4)")
+          "map page: own-label's padding from z16, letter spacing, line height, per-label size and quarter turn (ro, only -90: the collision box of any other angle would reach past the label) are the ones lblLay lays out with (OL4)")
     _mz2 = re.findall(r"\bmaxZoom:(\d+(?:\.\d+)?)(?=[,}\s])", mp_src)
     check(all(_c2.values()) and len(_mz2) == 1 and float(_c2["LBLTOP"].group(1)) == float(_mz2[0]),
           "map page: LBLTOP (the zoom a label that doesn't fit is drawn cut) is the map's maxZoom (OL4, MB-L1)")
@@ -5547,14 +5609,14 @@ console.log(JSON.stringify(r));""")
     check(mp_src.count(_flt) == 1, "map page: ownLabels has the PL2 label grid zoom filter")
     _fit = "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"
     _txw = "else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"
-    _l16 = "let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?()=>shp(x,y):null),fl&&!!q.p&&z>=LBLTOP,lc);if(!L)continue;L.R=R}"
-    _rmy = "const lblRoomy=(R,poly)=>{let P;return (W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;if(P===undefined)P=poly?poly():null;return !!(P&&P(w,h))}};"
+    _l16 = "let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?()=>shp(x,y):null),fl&&!!q.p&&z>=LBLTOP,lc,!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p);if(!L)continue;L.R=R}"
+    _rmy = "const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):P,F=(W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};"
     _lem = "w+=(LBLADV[c]||LBLEM)+LBLLS;"
-    _lst = "if(F(l.mx*s,l.ls.length*LBLLH*s))return lblOut(l.ls,s);if(s<=LBLSMIN)break}}"
-    _lsh = "for(const t of T===S?[T]:[T,S]){let C=lc&&lc.get(t);"
-    _lct = "return last?lblCut(S,F):null}"
+    _lst = "if(G(l.mx*s,l.ls.length*LBLLH*s))return ro?Object.assign(lblOut(l.ls,s),{ro}):lblOut(l.ls,s);if(s<=LBLSMIN)break}}"
+    _lsh = "for(const t of [S,K&&N?K+' +'+N:'',K])if(t&&lblEm(t)<lblEm(out[out.length-1]))out.push(t);"
+    _lct = "return cut?lblCut(K||out[0],F):null}"
     _lcl = "C=z>=16?LBLC16:LBLC,"
-    _lbx = "return hit.every(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d))))"
+    _lbx = "const one=(o,a,b,c,d)=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d)));"
     _lsm = "if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;"
     _lin = "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];"
     _lsp = "catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}"
@@ -5564,10 +5626,20 @@ console.log(JSON.stringify(r));""")
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
     _pri = "fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}"
     _lfz = "const lblFit=z=>z>=16?LBLFIT16:Math.min(LBLFIT,LBLFIT13+(LBLFIT-LBLFIT13)*Math.max(0,z-13)/2);"
-    _anc = "a:u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
+    _anc = "a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0"
     _win = "if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})"
     _kf = "k:r*1e4+(f?LBLMIN-1-d:"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb)),
+    # OL4 round 2 pins: level before turned; the turned box; no stray short line; the cut's last resort and its
+    # shortest cut; the pieces of one shape joined; the shapes every one of which must hold the box; the vote; the key word.
+    _lvt = "for(const [G,ro] of F.v?[[F,0],[F.v,-90]]:[[F,0]])for(const t of out){"
+    _lrv = "if(poly)F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};return F};"
+    _lfr = "return out.filter(o=>o.ls.length===1||o.ls.every(l=>l.length>LBLFRAG||l[0]==='+'))}"
+    _lcf = "return lblOut([c.length<=LBLCUT+1?c.join(''):j(LBLCUT)],s)}"
+    _lck = "for(let k=c.length-1;k>=LBLCUT;k--){"
+    _lpj = "return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))}}}"
+    _lov = "if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);"
+    _lky = "return last&&!/,/.test(v)&&!LBLORG.test(u.replace(/[.,;]/g,' '))?w[w.length-1]:w[0]}"
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lck, _lpj, _lov, _lky)),
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
@@ -5592,22 +5664,22 @@ console.log(JSON.stringify(r));""")
                        # by its bounding box only (a hole or notch ignored); a farm-size shape kept; a shape that only
                        # has the point in its bounding box.
                        (_js5.replace(_l16 + "\n    " + _txw, "let L=null;if(d>=0&&z!=null&&!(fl&&(d<LBLMIN||z>=17))){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}"), False),
-                       (_js5.replace(_rmy, "const lblRoomy=(R,poly)=>(W,H)=>true;"), False),
+                       (_js5.replace(_rmy, _rmy.replace("if(w*w+h*h<=R*R)return true;", "return true;")), False),
                        (_js5.replace(_rmy, _rmy.replace("const w=W+2*LBLPAD16,h=H+2*LBLPAD16;", "const w=W,h=H;")), False),
                        # the circle's bounding square as room (a lot turned 30 or 45 degrees is smaller than it)
                        (_js5.replace(_rmy, _rmy.replace("if(w*w+h*h<=R*R)", "if(w<=R&&h<=R)")), False),
                        # where shapes overlap, the bigger one's room; a cut label for public land
-                       (_js5.replace(_lbx, _lbx.replace("hit.every(", "hit.some(")), False),
+                       (_js5.replace(_lpj, _lpj.replace(".every(g=>", ".some(g=>")), False),
                        (_js5.replace(_l16, _l16.replace("fl&&!!q.p&&z>=LBLTOP", "fl&&z>=LBLTOP")), False),
                        (_js5.replace(_l16, _l16.replace("lblRoom(Math.max(0,d-.5),y,z)", "lblRoom(d,y,z)")), False),
                        (_js5.replace(_lem, "w+=LBLEM+LBLLS;"), False),
                        (_js5.replace(_lst, _lst.replace("if(s<=LBLSMIN)break", "break")), False),
-                       (_js5.replace(_lsh, "for(const t of [T]){let C=lc&&lc.get(t);"), False),
+                       (_js5.replace(_lsh, ""), False),
                        (_js5.replace(_lct, "return null}"), False),
                        (_js5.replace(_l16, _l16.replace("fl&&!!q.p&&z>=LBLTOP", "!!q.p&&z>=LBLTOP")), False),
                        (_js5.replace(_l16, _l16.replace("fl&&!!q.p&&z>=LBLTOP", "fl&&!!q.p")), False),
                        (_js5.replace(_lcl, "C=LBLC,"), False),
-                       (_js5.replace(_lbx, "return hit.every(o=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d)"), False),
+                       (_js5.replace(_lbx, "const one=(o,a,b,c,d)=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d;"), False),
                        (_js5.replace(_lsm, ""), False),
                        (_js5.replace(_lin, "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d):[];"), False),
                        # the shapes read with no catch (a failed read clears every label); with the error's message
@@ -5616,6 +5688,27 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lsp, _lsp.replace("(err&&err.name||'Error')", "(err&&err.message||'Error')")), False),
                        (_js5.replace(_lszm, "lblShp(box,zh))}"), False),
                        (_js5.replace(_lsb, ")continue;"), False),
+                       # OL4 round 2 mutants: only the first owner + "+N" as a shorter form (round 1); no key word alone;
+                       # the last word always the key word (a company's, a comma name's); the first word always; the
+                       # county's vote ignored; public land given the shorter forms; one vote enough; a county split
+                       # 3 to 2 called surname last; turned before level; never turned; the turned box not turned;
+                       # a stray one- or two-letter line kept; the ellipsis alone as the last resort; a cut of one
+                       # letter; the pieces of a shape not joined.
+                       (_js5.replace(_lsh, _lsh.replace("[S,K&&N?K+' +'+N:'',K]", "[S]")), False),
+                       (_js5.replace(_lsh, _lsh.replace("[S,K&&N?K+' +'+N:'',K]", "[S,K&&N?K+' +'+N:'']")), False),
+                       (_js5.replace(_lky, "return w[w.length-1]}"), False),
+                       (_js5.replace(_lky, "return w[0]}"), False),
+                       (_js5.replace(_l16, _l16.replace("!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p)", "false,!!q.p)")), False),
+                       (_js5.replace(_l16, _l16.replace("!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p)", "!!q.p&&ord.has(String(q.p).slice(0,3)),true)")), False),
+                       (_js5.replace(_lov, "if(c.l>=1&&c.l>=2*c.f)out.add(k);"), False),
+                       (_js5.replace(_lov, "if(c.l>=LBLVOTE)out.add(k);"), False),
+                       (_js5.replace(_lvt, _lvt.replace("[[F,0],[F.v,-90]]", "[[F.v,-90],[F,0]]")), False),
+                       (_js5.replace(_lvt, _lvt.replace("F.v?[[F,0],[F.v,-90]]:[[F,0]]", "[[F,0]]")), False),
+                       (_js5.replace(_lrv, _lrv.replace("q(H+2*LBLPAD16,W+2*LBLPAD16)", "q(W+2*LBLPAD16,H+2*LBLPAD16)")), False),
+                       (_js5.replace(_lfr, "return out}"), False),
+                       (_js5.replace(_lcf, "return lblOut(['…'],s)}"), False),
+                       (_js5.replace(_lck, "for(let k=c.length-1;k>=1;k--){"), False),
+                       (_js5.replace(_lpj, _lpj.replace("g.length>1?2:0", "0")), False),
                        (_js5.replace(_wwz, "const lblWw=(t,z)=>lblWrap(z==null?OWNZ:z);"), False),
                        (_js5.replace(_pri, "fp=false;if(!c){add(n,x,y,r,d,fp,L);continue}"), False),
                        (_js5.replace(_pri, "fp=fl&&d>=0&&d<LBLMIN;if(!c||fp){add(n,x,y,r,d,fp,L);continue}"), False),
