@@ -1228,7 +1228,8 @@ async function napiTap(pid,lat,lng,mine,cls,cur){if(!NAPI.on||NAPI.off||!napiAsk
 // (s.hp: it has points, or it names nobody); one without a points list (saved before S126A step 2, or its answer
 // carried no pt), or with names and no point, gets its labels from the tiles.
 // Owner labels: one request per label tile in view (z14 below map zoom 15, then z15 / z16, and z17 too under a full z16
-// answer from map zoom 16.5: OL5, below; at most LBL_TILES, nearest the center first), only from OWNZ (where the label layer draws), only over counties with names and not inside a usable saved
+// answer from map zoom 16.5: OL5, below; at most LBL_TILES, nearest the center first), only from OWNZ (where the label
+// layer draws), only over counties with names and not inside a usable saved
 // area; an answer is used for NAPI_TTL, a failure retried after a minute, no label asked for a minute after a refusal (429 /
 // 5xx, NAPI.busyAt; taps still go). Requests go through a queue: at most LBL_MAX in flight, none started while a tap is
 // pending, and each view's call replaces what's still queued (QA NA6 B1).

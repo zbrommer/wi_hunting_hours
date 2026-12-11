@@ -16238,7 +16238,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     t('OL5 z17 tiles under a full z16 answer: '+L16().length+' z16 + '+L17().length+' z17',L()[0]==='l/'+K16&&L16().length===1&&L17().slice().sort().join()===KIDS.join()&&lblFull(K16,Date.now()));
     ASKED=[];await pass();t('OL5 held tiles are not asked again',L().length===0);
     // A re-asked parent is not full until its new answer is in: no z17 goes out beside it.
-    NAPI.l.clear();NAPI.pt.clear();HELD=[];HOLD=true;ASKED=[];namesInView();await tick();
+    NAPI.l.clear();NAPI.pt.clear();HELD=[];HOLD=true;ASKED=[];napiLabels();await tick();
     t('OL5 a parent asked again is not full until it answers',HELD.length===1&&HELD[0].path==='l/'+K16&&!lblFull(K16,Date.now()));await drain();HOLD=false;await settle();
     NAPI.l.delete(K16);napiAge();t('OL5 a dropped parent leaves no full mark',NAPI.fu.size===0);
     // Below map zoom 16.5: never.
@@ -16317,7 +16317,7 @@ NA5_MUTANTS = [
     ("visibility listener records hidden time", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=Date.now();", "doc.addEventListener('visibilitychange',()=>{if(doc.hidden)hidAt=0;"),
     ("413 on refresh drops the area", "a.status===410||a.status===413)){await secDrop(s)", "a.status===410)){await secDrop(s)"),
     ("one county off deletes its areas", "SECTION_DAYS*864e5||Object.keys(s.names).some(p=>!napiAsk(p))){", "SECTION_DAYS*864e5){"),
-    ("labels only over counties with names", "if(!NAPI.box.some(c=>meets(c,bb)))continue;", ""),
+    ("labels only over counties with names", "if(!NAPI.box.some(c=>meets(c,bb)))return;", ""),
     ("v1 upgrade keeps files", "if(!d.objectStoreNames.contains('files'))d.createObjectStore", "d.createObjectStore"),
     ("blocked upgrade rejects", "r.onblocked=()=>no(new Error('blocked'));", ""),
     ("off clears the labels", "secDead(!await secClear(NAPI.db));\n  LBLN++;refreshLabels();", "secDead(!await secClear(NAPI.db));\n"),
