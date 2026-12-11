@@ -1495,9 +1495,10 @@ const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.len
 // The room test for one point: (W, H) -> does a label box of W x H px centred on the point, with LBLPAD16 around it,
 // fit. R: the inscribed circle's diameter in px (the box's corners stay inside the circle, so it holds for a lot at any
 // angle); poly: () -> the test of the own shapes under the point (lblShapes) or null, asked only when the circle is too
-// small. With poly the test has v: the same for the label turned a quarter turn (its box H wide and W tall, in the shape).
+// small. With poly the test has v: the same for the label turned a quarter turn (its box H wide and W tall, in the shape),
+// and up(): the shape's longest edge runs within about 40 degrees of upright (LBLUP).
 const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):P,F=(W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};
-  if(poly)F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};return F};
+  if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.up=()=>{const q=sh();return !!(q&&q.up)}}return F};
 // OL4 round 2 (QA on live, Dec 10: with the fit alone a subdivision showed 3 of 235 names at z16, about 20 % at z16.5
 // and all of them only at z17; and on narrow lots the cut labels were one- and two-letter fragments). Shorter forms are
 // tried before a label waits, and the text may run up the lot:
@@ -1516,28 +1517,38 @@ const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):
 // - no line of LBLFRAG (2) characters or fewer (an initial alone on a line), except "+N", unless it is the whole label;
 // - the top zoom's last resort (lblCut) is one line: the key word cut to as many letters as fit, never under LBLCUT (3)
 //   and an ellipsis, level or turned; when even that doesn't fit, those LBLCUT letters and the ellipsis are drawn anyway
-//   (MB-L1: every named owner is labelled once) and can reach a few px over a lot under about 13 m wide.
-const LBLFRAG=2,LBLCUT=3,LBLVOTE=3;
+//   (MB-L1: every named owner is labelled once), turned when the lot's longest edge runs within about 40 degrees of
+//   upright, placed after every label that fits, and can reach a few px over the lot (its box with the padding is about
+//   38 x 15 px, 16 x 6 m at the top zoom).
+const LBLFRAG=2,LBLCUT=3,LBLVOTE=3,LBLUP=1.2;
 const LBLSUF=/^(?:JR|SR|II|III|IV|ETAL|ETUX|ETVIR)$/;
 const LBLORG=/(?:^| )(?:LLC|LLP|LP|INC|CORP|CO|COMPANY|LTD|TRUST|TR|TRUSTEES?|ESTATE|BANK|CHURCH|PARISH|DIOCESE|ASSN|ASSOCIATION|ASSOCIATES|CLUB|LODGE|FARMS?|PROPERTIES|HOLDINGS|INVESTMENTS|PARTNERS|PARTNERSHIP|ENTERPRISES|REALTY|RENTALS|APARTMENTS|HOMES|DEVELOPMENT|CITY|VILLAGE|TOWN|COUNTY|STATE|SCHOOL|DISTRICT|DIST|UNIVERSITY|COLLEGE|WISCONSIN|AMERICA|USA|OF|THE)(?: |$)/;
 // A name's words for the key word: upper case, punctuation dropped, without initials, "&", "ET AL" / "ET UX" / "ET VIR"
 // and suffixes.
 const lblNameWords=v=>String(v).toUpperCase().replace(/[.,;]/g,' ').replace(/(?:^| )ET +(?:AL|UX|VIR)(?= |$)/g,' ').split(/\s+/).filter(w=>w.length>1&&!LBLSUF.test(w)&&/[A-Z]/.test(w));
 // One vote on a county's word order from two owners of one parcel: 'l' surname last, 'f' surname first, '' none.
-function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)||LBLORG.test(String(v).toUpperCase())))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
+function lblVote(n){if(!n||n.length!==2||n.some(v=>/,/.test(v)||LBLORG.test(String(v).toUpperCase().replace(/[.;]/g,' '))))return '';const a=lblNameWords(n[0]),b=lblNameWords(n[1]);
   if(a.length<2||b.length<2)return '';const f=a[0]===b[0],l=a[a.length-1]===b[b.length-1];return f===l?'':l?'l':'f'}
 // The key word of owner names n (last: the county's people are written surname last); '' for a name of initials only.
-function lblKey(n,last){const v=String(n[0]),u=v.toUpperCase(),w=lblNameWords(v);if(!w.length)return '';
-  return last&&!/,/.test(v)&&!LBLORG.test(u.replace(/[.,;]/g,' '))?w[w.length-1]:w[0]}
+// A leading THE is skipped; "CITY OF X" (LBLOF) gives X, all its words; a surname particle (LBLPART) keeps the word it
+// belongs to (VAN DYKE, ST PAUL).
+const LBLOF=/^(?:CITY|TOWN|VILLAGE|COUNTY|STATE|UNIVERSITY|DIOCESE|ARCHDIOCESE|BOARD|DEPARTMENT|DEPT)$/,LBLPART=/^(?:VAN|VON|DE|DEN|DER|DU|DI|DEL|LA|LE|ST|TEN|TER)$/;
+function lblKey(n,last){const v=String(n[0]),u=v.toUpperCase(),w=lblNameWords(v);if(w[0]==='THE')w.shift();if(!w.length)return '';
+  if(w[1]==='OF'&&LBLOF.test(w[0]))return w.slice(2).join(' ')||w[0];
+  if(last&&!/,/.test(v)&&!LBLORG.test(u.replace(/[.,;]/g,' '))){let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return w.slice(i).join(' ')}
+  let i=0;while(i<w.length-1&&LBLPART.test(w[i]))i++;return w.slice(0,i+1).join(' ')}
 // The label texts to try, each shorter (in em) than the one before; K: the key word.
 function lblForms(n,last){const T=lblText(n),N=n.length-1,S=N?lblText([n[0]])+' +'+N:T,K=lblKey(n,last),out=[T];
   for(const t of [S,K&&N?K+' +'+N:'',K])if(t&&lblEm(t)<lblEm(out[out.length-1]))out.push(t);return {out,K}}
 // The top zoom's last resort: the key word K on one line at LBLSMIN, cut to the most letters (LBLCUT at least) that fit
-// the room F with an ellipsis, level or turned; nothing fits: LBLCUT letters and the ellipsis, level (K whole when that
-// is no longer).
+// the room F with an ellipsis, level or turned; nothing fits: LBLCUT letters and the ellipsis (K whole when that is no
+// longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k) and wins no cell. It is
+// turned when the longest edge of the lot's shape runs within about 40 degrees of upright (F.up: its rise over LBLUP 1.2
+// times its run; every lot of a block alike, so neighbours don't mix, and not 45 degrees, where many street grids
+// lie): the label then reaches less far over the line and into the neighbour's label.
 function lblCut(K,F){const s=LBLSMIN,c=[...String(K).replace(/\s+/g,' ').trim()],H=LBLLH*s,j=k=>c.slice(0,k).join('').trimEnd()+'…';if(!c.length)return null;
   for(let k=c.length-1;k>=LBLCUT;k--){const t=j(k),W=lblEm(t)*s;if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}
-  return lblOut([c.length<=LBLCUT+1?c.join(''):j(LBLCUT)],s)}
+  const o=lblOut([c.length<=LBLCUT+1?c.join(''):j(LBLCUT)],s);o.x=1;return F.up&&F.up()?Object.assign(o,{ro:-90}):o}
 // The layout of owner names n at zoom z (the half step ownLabels works at) in the room F (lblRoomy): {t, s, W, H, ro?}
 // (text with its line breaks, size, width and height in px, ro -90 when turned), or null when nothing fits (cut: then
 // draw the key word, or a name of initials, cut, the owner's floor point at LBLTOP). big: the room step of lblPx. last: the county's word
@@ -1549,9 +1560,11 @@ function lblLay(n,z,big,F,cut,lc,last,key){const s0=lblPx(z,big),{out,K}=key?lbl
     for(let s=s0;;s=Math.max(LBLSMIN,s-1)){for(const l of C)if(G(l.mx*s,l.ls.length*LBLLH*s))return ro?Object.assign(lblOut(l.ls,s),{ro}):lblOut(l.ls,s);if(s<=LBLSMIN)break}}
   return cut?lblCut(K||out[0],F):null}
 // The word order of people's names by county for one label build: a Set of the county codes (a parcel ID's first three
-// characters) written surname last (lblVote: LBLVOTE votes at least and twice the votes for surname first).
-function lblOrder(feats,look){const v=new Map(),out=new Set();if(!look)return out;
-  for(const f of feats){const p=f&&f.properties&&f.properties.p;if(!p)continue;const r=lblVote(look(String(p)));if(!r)continue;const k=String(p).slice(0,3),c=v.get(k)||{l:0,f:0};c[r]++;v.set(k,c)}
+// characters) written surname last (lblVote: LBLVOTE votes at least and twice the votes for surname first; one vote
+// per parcel, however many label points it has). keep: a Set the result is added to (refreshLabels passes LBLORD, so a
+// county once voted stays for the session and a lot's short label doesn't change with the view; county codes only).
+function lblOrder(feats,look,keep){const v=new Map(),out=keep||new Set(),did=new Set();if(!look)return out;
+  for(const f of feats){const p=f&&f.properties&&f.properties.p;if(!p||did.has(String(p)))continue;did.add(String(p));const r=lblVote(look(String(p)));if(!r)continue;const k=String(p).slice(0,3),c=v.get(k)||{l:0,f:0};c[r]++;v.set(k,c)}
   for(const [k,c] of v)if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);return out}
 // The own shapes (fs: the own layer's polygon features, lon / lat) as a room test by point: (x, y) -> null (no shape
 // there) or (W, H) -> a box of W x H px at zoom z centred on the point lies inside every shape the point is in (no edge
@@ -1561,7 +1574,8 @@ function lblOrder(feats,look){const v=new Map(),out=new Set();if(!look)return ou
 // build's view + margin). A lot cut by a tile edge is two features, each with the
 // tile's buffer, both with the shape's number o, and the pieces of one shape are joined (round 2: QA saw 4 of 9 tile-edge lots with
 // a smaller label than their neighbours): a box that fits no single piece (the pieces under the point or not) is cut in two, 1 px inside a piece's own
-// bounding box (where a tile edge cut it), and each part must fit a piece (cut twice at most: a lot on a tile corner);
+// bounding box (where a tile edge cut it), and each part must fit a piece, its middle inside it (cut twice at most: a lot on a tile corner). While a zoom's tiles load,
+// the map can hold a second, coarser copy of a lot under the same number: the roomier copy then rules until the tile arrives and the labels are rebuilt;
 // pieces that don't overlap there (no buffer) fall back to the circle. Shapes only: no name or ID is read here.
 const LBLSG=128,LBLSMAX=64;
 const lblSeg=(x1,y1,x2,y2,a,b,c,d)=>{if((x1<a&&x2<a)||(x1>c&&x2>c)||(y1<b&&y2<b)||(y1>d&&y2>d))return false;let t0=0,t1=1;const dx=x2-x1,dy=y2-y1;
@@ -1579,10 +1593,12 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
   return (x,y)=>{const [X,Y]=px(x,y),v=cells.get(Math.floor(X/LBLSG)+'/'+Math.floor(Y/LBLSG)),hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];
     if(!hit.length)return null;
     const G=new Map();hit.forEach((o,i)=>{if(o.o==null)G.set('#'+i,[o]);else G.set(o.o,byo.get(o.o))});
-    const one=(o,a,b,c,d)=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d)));
+    const one=(o,a,b,c,d)=>a>=o.a&&c<=o.c&&b>=o.b&&d<=o.d&&inside(o.P,(a+c)/2,(b+d)/2)&&!o.P.some(r=>r.some((q,i)=>i>0&&lblSeg(r[i-1][0],r[i-1][1],q[0],q[1],a,b,c,d)));
     const fit=(g,a,b,c,d,n)=>g.some(o=>one(o,a,b,c,d))||n>0&&g.some(o=>[o.a+1,o.c-1].some(x=>x>a&&x<c&&fit(g,a,b,x,d,n-1)&&fit(g,x,b,c,d,n-1))||[o.b+1,o.d-1].some(y=>y>b&&y<d&&fit(g,a,b,c,y,n-1)&&fit(g,a,y,c,d,n-1)));
-    return (w,h)=>{const a=X-w/2,b=Y-h/2,c=X+w/2,d=Y+h/2;return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))}}}
-let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;
+    const T=(w,h)=>{const a=X-w/2,b=Y-h/2,c=X+w/2,d=Y+h/2;return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))};
+    let m=0,ex=0,ey=0;for(const o of hit){const r=o.P[0];for(let i=1;i<r.length;i++){const x=r[i][0]-r[i-1][0],y=r[i][1]-r[i-1][1],l=x*x+y*y;if(l>m){m=l;ex=Math.abs(x);ey=Math.abs(y)}}}
+    T.up=ey>ex*LBLUP;return T}}
+let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;const LBLORD=new Set();
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
 function lblCell(x,y,z){const W=512*2**z,C=z>=16?LBLC16:LBLC,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
   return [Math.floor((x+180)/360*W/C[0]),Math.floor((.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W/C[1])]}
@@ -1608,9 +1624,9 @@ const LBLD=2e-4;
 // column in view, even just under a half step); the choice depends on the zoom only, never the view, so labels don't
 // jump while panning. Without a zoom, all.
 const lblGrid=z=>z==null?0:Math.max(0,Math.min(2,Math.floor(14.5-z)));
-function ownLabels(feats,look,box,z,pub,shp){const out=[],seen=new Map(),win=new Map(),lc=new Map(),ord=z>=16?lblOrder(feats,look):null;if(!look&&!pub)return {type:'FeatureCollection',features:out};
+function ownLabels(feats,look,box,z,pub,shp,keep){const out=[],seen=new Map(),win=new Map(),lc=new Map(),ord=z>=16?lblOrder(feats,look,keep):null;if(!look&&!pub)return {type:'FeatureCollection',features:out};
   const add=(n,x,y,r,d,f,L)=>{const t=L?L.t:lblText(n),u=d<0||z==null?0:L?L.R:lblRoom(d,y,z),s=lblPx(z==null?OWNZ:z,u>=LBLBIG),h=L?L.H:3.3*s,w=L?LBLW16:lblWw(t,z);
-    out.push({type:'Feature',properties:{t,r,k:r*1e4+(f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
+    out.push({type:'Feature',properties:{t,r,k:r*1e4+(L&&L.x?9999:f?LBLMIN-1-d:9999-Math.min(Math.max(d,0),9899)),m:d<0?0:lblRoom(d,y,0),a:!(L&&L.ro)&&u*u/4>=(L?L.W:lblW(t,s,w))**2/4+h*h?1:0,w,...(L?{s:L.s}:{}),...(L&&L.ro?{ro:L.ro}:{})},geometry:{type:'Point',coordinates:[x,y]}})};
   const g0=box&&z!=null?lblCell(box[0],box[3],z):null,g1=g0&&lblCell(box[2],box[1],z);
   for(const f of feats){const q=f.properties||{},g=f.geometry,p=q.p?String(q.p):q.c&&q.f?'~'+q.c+'|'+q.f:'';if(!p||!g||g.type!=='Point')continue;
     const x=Math.round(g.coordinates[0]*1e5)/1e5,y=Math.round(g.coordinates[1]*1e5)/1e5;if(!Number.isFinite(x)||!Number.isFinite(y))continue;
@@ -1623,7 +1639,7 @@ function ownLabels(feats,look,box,z,pub,shp){const out=[],seen=new Map(),win=new
     let L=null;if(d>=0&&z>=16){const R=lblRoom(Math.max(0,d-.5),y,z);L=lblLay(n,z,R>=LBLBIG,lblRoomy(R,shp?()=>shp(x,y):null),fl&&!!q.p&&z>=LBLTOP,lc,!!q.p&&ord.has(String(q.p).slice(0,3)),!!q.p);if(!L)continue;L.R=R}
     else if(d>=0&&z!=null){const t=lblText(n);if(lblRoom(d,y,z)<lblW(t,lblPx(z),lblWw(t,z)))continue}
     if(s)s.push([x,y]);else seen.set(p,[[x,y]]);
-    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN;if(!c){add(n,x,y,r,d,fp,L);continue}
+    const r=q.p?0:q.g!=null?2:1,fp=fl&&d>=0&&d<LBLMIN&&!(L&&L.x);if(!c){add(n,x,y,r,d,fp,L);continue}
     const k=(c[0]-g0[0])*1e6+c[1]-g0[1],o=win.get(k);if(!o||r<o.r||(r===o.r&&(fp>o.fp||(fp===o.fp&&(d>o.d||(d===o.d&&p<o.p))))))win.set(k,{p,n,x,y,r,d,fp,L})}
   for(const o of win.values())add(o.n,o.x,o.y,o.r,o.d,o.fp,o.L);
   out.sort((a,b)=>a.properties.k-b.properties.k);return {type:'FeatureCollection',features:out}}
@@ -1660,7 +1676,7 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
-    zh>=16?lblShp(box,zh):null)}
+    zh>=16?lblShp(box,zh):null,LBLORD)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(LBL)}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
