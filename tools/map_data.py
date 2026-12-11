@@ -667,7 +667,8 @@ PUB_UNION_SECS = 20 * 60   # the public union's ogr2ogr time limit; past it publ
 # 12.5), so labels stay ~145-290 px apart (a 390 px phone always has a column in view) and the choice never depends on
 # the view (no jumps while panning). Poles and grid points also stay off basemap water (PL2w, water_index below: a lake
 # inside a state tax parcel isn't a hole). Public groups only:
-# owner-name groups keep the one-label rule (MB-L1), and grid points never reach the names API shards.
+# owner-name groups get no grid (their label rows are owner_points()'s, OL6), and grid points never reach the names
+# API shards.
 PUB_GRID_DLON, PUB_GRID_DLAT = 0.00625, 0.0045
 PUB_GRID_LEVELS = 2
 PUB_GRID_MIN_M = 100       # PL2w (QA, Vilas): 200 m left phone views at z14.5-15 without a label (nodes ~150-170 m in)
