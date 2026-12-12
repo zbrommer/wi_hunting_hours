@@ -936,7 +936,7 @@ function style(){
       // so MapLibre adds no break), and the padding is LBLPAD16.
       // OL7: own-label draws the point features; own-label-axis, right below it (so placed after it), the line features: a
       // label along its lot's own axis, and every last resort, drawn along the line with the same font, spacing and padding.
-      ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:16,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
+      ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
         'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-halo-width':2}},
       {id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
@@ -1691,20 +1691,25 @@ const LBLSG=128,LBLSMAX=64;
 // along the axis up to LBLAXN / 2 steps of LBLAXS px when the point sits near an end; an edge counts as outline unless
 // the shape is on both sides of it LBLAXE px away, which is how a tile edge's cut through a lot is told from its
 // outline). Such a label is a line feature (lblLine: LBLAXL text widths + 2 sizes long, so the text still has its line
-// when the map zooms out a half step before the labels are rebuilt) that the layer own-label-axis draws along the line:
+// when the map zooms out a whole step before the labels are rebuilt) that the layer own-label-axis draws along the line:
 // MapLibre's collision circles follow line text, so neighbours on narrow lots keep their labels. That layer sits right
 // below own-label, so it is placed after it; every last resort is a line feature too. Text wider than LBLAXW px is not
 // tried (the line must stay inside the label source's tile buffer). lblAx: the long axis of a lot (g: the pieces of one shape, world
 // px, y down) as an angle in radians, the way own-label-axis draws along it: 0 level, negative turned counter-clockwise.
-// It is the length-weighted mean direction of the outline's edges (each edge's direction doubled, so the two long sides
-// of a lot add up and a side split by a neighbour's corner counts whole); edges where a tile edge cut the lot (on a
-// side of the piece's bounding box, when the shape has more than one piece) are left out. Text reads left to right; within
-// LBLAXUP of upright it reads upward (like the quarter turn, and so one block's lots a degree either side of upright don't
-// alternate).
-const LBLAXUP=10*Math.PI/180,LBLAXE=.75,LBLAXW=200,LBLAXL=1.5,LBLAXS=4,LBLAXN=9;
-function lblAx(g){let sx=0,sy=0,sl=0;const E=.01,cut=(o,p,q)=>g.length>1&&((Math.abs(p[0]-q[0])<E&&(Math.abs(p[0]-o.a)<E||Math.abs(p[0]-o.c)<E))||(Math.abs(p[1]-q[1])<E&&(Math.abs(p[1]-o.b)<E||Math.abs(p[1]-o.d)<E)));
+// It is the direction most of the outline runs in: the edge whose direction, give or take LBLAXT (5 degrees), holds the
+// most outline length (so the two long sides of a lot add up, a side split by a neighbour's corner counts whole, and
+// ends that are not square to the sides, a lot on a street crossing at an angle, don't pull it), then the
+// length-weighted mean of those edges (each direction doubled, so opposite sides agree); edges where a tile edge cut
+// the lot (on a side of the piece's bounding box, when the shape has more than one piece) are left out. Text reads
+// left to right; within LBLAXUP of upright it reads upward (like the quarter turn, so one block's lots a degree either
+// side of upright don't alternate; the flip is at 10 degrees past upright instead, where a block's lots can still differ).
+const LBLAXUP=10*Math.PI/180,LBLAXT=5*Math.PI/180,LBLAXE=.75,LBLAXW=200,LBLAXL=2,LBLAXS=4,LBLAXN=9;
+function lblAx(g){const es=[],E=.01,cut=(o,p,q)=>g.length>1&&((Math.abs(p[0]-q[0])<E&&(Math.abs(p[0]-o.a)<E||Math.abs(p[0]-o.c)<E))||(Math.abs(p[1]-q[1])<E&&(Math.abs(p[1]-o.b)<E||Math.abs(p[1]-o.d)<E)));
   for(const skip of [true,false]){for(const o of g)for(const r of o.P)for(let i=1;i<r.length;i++){const p=r[i-1],q=r[i];if(skip&&cut(o,p,q))continue;const x=q[0]-p[0],y=q[1]-p[1],l=Math.hypot(x,y);if(!l)continue;
-      sx+=(x*x-y*y)/l;sy+=2*x*y/l;sl+=l}if(sl)break}
+      es.push([Math.atan2(y,x),l,(x*x-y*y)/l,2*x*y/l])}if(es.length)break}
+  const near=(a,b)=>{let d=Math.abs(a-b)%Math.PI;if(d>Math.PI/2)d=Math.PI-d;return d<=LBLAXT};let best=null,bs=0,sx=0,sy=0;
+  for(const e of es){let s=0;for(const f of es)if(near(e[0],f[0]))s+=f[1];if(s>bs+1e-9){bs=s;best=e}}if(!best)return 0;
+  for(const f of es)if(near(best[0],f[0])){sx+=f[2];sy+=f[3]}
   let a=Math.atan2(sy,sx)/2;if(a>Math.PI/2-LBLAXUP)a-=Math.PI;return a}
 // World pixels of lon / lat at zoom z (512 px tiles, like MapLibre's), and the line own-label-axis draws a label along:
 // len px long at zoom z through the point at angle an, as [[lon, lat], [lon, lat]].
