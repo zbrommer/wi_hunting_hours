@@ -3029,7 +3029,7 @@ check("mfl_area_src(parcel, work)" in _bc and _bc.index("mfl_area_src(") < _bc.i
 _mfill = re.search(r"\{id:'mfl-fill'[^\n]*", mp_src).group(0)
 check("'source-layer':'mfla'" in _mfill and "...noEdge" in _mfill and "{id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']]," in mp_src
       and "{id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:" in mp_src
-      and "mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "const parcelOp=(a=photoOn()?PH_LINE:.7,b=1)=>" in mp_src and "PZ,mflDim(a),13,mflDim(b)" in mp_src,
+      and "mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
       "map page (MFL1): open MFL filled per tract (mfla), one drawn point per tract (hit layer reads all), faint tax lines inside")
 # MFL1 review: a county file without mfla (built before MFL1, restored, saved offline) keeps its per-parcel MFL fill, a
 # county with it gets only the merged fill (never both); the build marks its entry "mfla": 1 through the fragment.
@@ -23820,7 +23820,7 @@ const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.ge
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});let retile=()=>{};
 const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','styleoff','demcr','topobadge','laybtn','satcr','satsave'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
-const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo'),satellite:btn('satellite'),hybrid:btn('hybrid')};let TOGS=0;const drawToggles=()=>{TOGS++},zoomHint=()=>{},PZ=10,parcelOp=(...a)=>["op",...a],inTime=async()=>{};
+const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo'),satellite:btn('satellite'),hybrid:btn('hybrid')};let TOGS=0;const drawToggles=()=>{TOGS++},zoomHint=()=>{},PZ=10,mflDim=o=>o,inTime=async()=>{};
 EL.stylepick.querySelectorAll=()=>Object.values(BTN);const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
 const FETCH=[],FILES={};let IXR=()=>{throw new Error('net')};
