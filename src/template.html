@@ -789,8 +789,8 @@ function openNow(now){
   const c=get(now.iso)?.[1],by=new Map(),al=r=>/antlerless-only/i.test(r.season);let noBuck=false;
   for(const r of SEASONS)if(mine(r)&&r.status==='published'&&r.open<=now.iso&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
     if(al(r))noBuck=true;if(!begun(r,now))continue;
-    const k=[r.season,r.close,/ only$/.test(r.label)||r.label].join('|');const o=by.get(k);o?(o.label.push(r.label),o.open=r.open):by.set(k,{...r,label:[r.label]})}
-  const L=[...by.values()].sort((a,b)=>(b.open===now.iso)-(a.open===now.iso)||(a.close<b.close?-1:a.close>b.close?1:0));
+    const k=[r.season,r.close,/ only$/.test(r.label)||r.label].join('|'),o=by.get(k),fresh=r.open===now.iso;o?(o.label.push(r.label),o.fresh=fresh):by.set(k,{...r,fresh,label:[r.label]})}
+  const L=[...by.values()].sort((a,b)=>b.fresh-a.fresh||(a.close<b.close?-1:a.close>b.close?1:0));
   if(noBuck)for(const r of L)if(/\bdeer\b/.test(r.season)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
 }
