@@ -394,10 +394,6 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 import build  # noqa: E402
 
-# The land map page's whole source: the files of src/map/, joined as build.py joins them (it stops on a missing or unlisted
-# one). Every check reads the page's source from here, never one of its files; map_join_problem() below ties it to dist/.
-mp_src = build.map_source()
-
 fails = []
 def check(ok, msg):
     if not ok:
@@ -475,6 +471,9 @@ __import__("atexit").register(_ANNOT.flush)   # held text is written (after its 
 __import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+# The land map page's whole source: the files of src/map/, joined as build.py joins them (it stops on a missing or unlisted
+# one). Every check reads the page's source from here, never one of its files; map_join_problem() below ties it to dist/.
+mp_src = build.map_source()
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
 D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
 EST = json.loads(re.search(r"EST=new Set\((\[.*?\])\)", html).group(1))
