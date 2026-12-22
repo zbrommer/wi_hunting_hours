@@ -192,7 +192,11 @@ a{color:var(--blazeInk)}
    A bar's words keep 200 px, and its buttons go under them. */
 @media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
   .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
-  .low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
+  /* FT2c: placing a spot where the cross-hair would sit behind the top row: the credits step aside and the bar is at most what
+     keeps the clear map's middle, where the cross-hair is, 28 px under it. .place-top: a status line over it steps aside too. */
+  .place-tight .cbar{display:none}.place-top .lcol{visibility:hidden}
+  .place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--st) + 84px))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--st) + 84px))))}
+  .low-icons:not(.spot-open) #mark{display:inline-flex}.low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
 /* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
    the peek: its icon alone there (the aria-label still names it). */
 @media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
@@ -227,7 +231,8 @@ a{color:var(--blazeInk)}
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. At the
    peek the live line and the day heading share a row, the two hours rows sit side by side, and the spacing, the title
    buttons (44 px), "Use this spot" (44 px) and the row labels (14 px, status 12 px) are tighter. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
+@media (max-width:767px) and (max-height:560px){.low-icons #spot:not(.full){max-height:min(max(60vh,var(--peekh)),calc(100vh - var(--st) - 120px - var(--credh)));max-height:min(max(60dvh,var(--peekh)),calc(100dvh - var(--st) - 120px - var(--credh)))}
+  #spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
   #spot:not(.full) .shead{padding:2px 0}#spot:not(.full) .panel .hours .live{margin:0 0 2px}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}#spot:not(.full) .sph h2{font-size:20px}#spot:not(.full) .sph p{font-size:13px}
   #spot:not(.full) .hours{margin-top:4px;padding-top:4px;border-top-width:4px}#spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px}
   #spot:not(.full) .hours{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}#spot:not(.full) .hours>*{flex:1 0 100%}#spot:not(.full) .hours>.live,#spot:not(.full) .hours>h3{flex:0 1 auto}
@@ -3030,11 +3035,15 @@ function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hi
 // (.low-row); where even that, or the column at rest, has no room, zoom steps aside (.zoom-off; pinch still zooms). Not
 // for the tap sheet (peekFit's .spot-tall); a short landscape screen always has the row. Where the row itself comes up to
 // Layers and Night (large text on a small phone) it gets .low-tight, and .low-icons if it takes two rows; the bar is then
-// lower, so fitSheet() measures it again (true).
+// lower, so fitSheet() measures it again (true). FT2c: Check a spot's long button gets the icon form too where it would reach the
+// top row over an open tap sheet (true: measure again), or Layers and Night with nothing open (in a row, .low-row).
 function lowFit(bar,open){const R=document.documentElement,lo=document.querySelector('.col.low');R.classList.remove('low-row','zoom-off','low-tight','low-icons');
-  if(!lo||open&&!WIDE.matches||!lo.offsetHeight||innerHeight<=560&&!bar)return;const z=$('toprow').getBoundingClientRect().bottom+120+zoomH+8,hit=()=>lo.getBoundingClientRect().top<z;
-  if(bar&&!WIDE.matches&&innerHeight>560&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off');
-  if(!bar||WIDE.matches||lo.getBoundingClientRect().top>=$('toprow').getBoundingClientRect().bottom+116)return false;R.classList.add('low-tight');if(lo.offsetHeight>60)R.classList.add('low-icons');return true}
+  if(!lo||!lo.offsetHeight)return false;const wide=WIDE.matches,tb=$('toprow').getBoundingClientRect().bottom,top=()=>lo.getBoundingClientRect().top,hit=()=>top()<tb+120+zoomH+8,
+    icons=()=>{if(lo.offsetHeight>60)R.classList.add('low-icons')};
+  if(open&&!wide){if(top()>=tb+4)return false;icons();return true}
+  if(innerHeight<=560&&!bar){if(!wide&&top()<tb+116)icons();return false}
+  if(!wide&&innerHeight>560&&(bar?hit():top()<tb+116)){R.classList.add('low-row');if(!bar)icons()}if(hit())R.classList.add('zoom-off');
+  if(!bar||wide||top()>=tb+116)return false;R.classList.add('low-tight');icons();return true}
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
@@ -3060,15 +3069,19 @@ function peekFit(sp,open,wide,ch,lch){const R=document.documentElement,btn=open&
   const sh=open&&!wide?sp.getBoundingClientRect().height:0,tall=!!sh&&innerHeight-sh-ch-8-(innerHeight>560?mbH:0)-lowH<tb+120+zoomH+8;
   R.classList.toggle('spot-tall',tall);
   const a=document.activeElement;if(tall&&a&&a.closest&&a.closest('.col.up,.maplibregl-ctrl-top-right,.zoomhint'))$('panel').focus()}
-function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const lc=$('lcol').offsetHeight;
+function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const HC=document.documentElement.classList;HC.remove('low-tight','low-icons','place-tight','place-top');const lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
   try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
   const bar=(!!BAR||go)&&!open&&!dlg;document.documentElement.classList.toggle('bar-open',bar);document.documentElement.classList.toggle('go-bar',bar&&go);
-  const be=bar?$(go?'gobar':'tbar'):null,bs=be?be.scrollTop:0;document.documentElement.classList.remove('low-tight','low-icons');
-  const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;let sh=r&&!wide?Math.ceil(r.height):0;
+  const be=bar?$(go?'gobar':'tbar'):null,bs=be?be.scrollTop:0;
+  const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&wide?Math.ceil(r.right):0;let ch=$('cbar').offsetHeight,sh=r&&!wide?Math.ceil(r.height):0;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
-  try{if(lowFit(bar,open)){sh=Math.ceil(be.getBoundingClientRect().height);RS.setProperty('--sheeth',sh+'px');RS.setProperty('--mboth','0px')}if(be)be.scrollTop=bs}catch(e){console.error('FT1 lowFit',e)}
+  const again=()=>{sh=Math.ceil((open?sp:be).getBoundingClientRect().height);ch=$('cbar').offsetHeight;RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px')};
+  try{if(lowFit(bar,open)){if(open)peekFit(sp,open,wide,ch,lc?lc+8:0);again();RS.setProperty('--mboth',(open?$('mbot').offsetHeight:0)+'px')}
+    // FT2c: the cross-hair is the middle of the clear map (the padding below): it never sits behind the top row or a status line.
+    if(HC.contains('bar-place')&&bar&&!wide){const tb=$('toprow').getBoundingClientRect().bottom,up=()=>(innerHeight-sh-ch)/2-25;if(up()<tb){HC.add('place-tight');again()}if(lc&&up()<tb+8+lc)HC.add('place-top')}
+    if(be)be.scrollTop=bs}catch(e){console.error('FT1 lowFit',e)}
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
   if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
   if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
@@ -3516,15 +3529,16 @@ function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
 // How far the dot may leave the middle (y) of the clear map before a step: LV_PX, less where a tall sheet leaves only a strip,
-// so it is brought back before it goes under the top row (the dot's own 14 px counted).
-const folPx=y=>Math.min(LV_PX,Math.max(8,y-$('toprow').getBoundingClientRect().bottom-14));
+// so it is brought back before it goes under the top row (the dot's own 14 px counted). Never less than 8 px, nor, standing
+// still, than 2.5 times the fix's accuracy (40 px at most): GPS noise alone would step the map again and again at zoom 17.
+const folPx=(y,f)=>Math.min(LV_PX,Math.max(8,f.s!==null&&f.s>=GO_SPEED?0:Math.min(40,2.5*f.acc/(40075016.7*Math.cos(f.lat*Math.PI/180)/(512*2**map.getZoom()))),y-$('toprow').getBoundingClientRect().bottom-14));
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
 // Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed. Where the last step
 // could not move the map (FOLB: the map and the dot as it began; the edge of the map), not again until the dot has moved on.
 function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||dlg||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
-  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y);
+  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y,f);
   if(Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y)<=far)return;
   const m=map.getCenter(),z=map.getZoom(),l=FOLB;if(l&&l.z===z&&Math.hypot(m.lng-l.lng,m.lat-l.lat)<1e-7&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB={lng:m.lng,lat:m.lat,z,x:q.x,y:q.y};
   FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
