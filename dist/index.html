@@ -885,6 +885,8 @@ function openNow(now){
   if(noBuck)for(const r of L)if(deer(r)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
 }
+// "X (extended)" is open in some units only but reads like X, so in both lists its row names the units before the date (OU1d).
+const unitsFirst=r=>/\(extended\)$/.test(r.season)&&!!r.label.length;
 // The openers under it: 3, or 2 beside 3 or more open seasons so the card stays short, and beside any only those within 30 days (else
 // the next one, with any that open the same day). All that open today are listed. One that is open today says "opens again".
 function openers(now){
@@ -893,17 +895,18 @@ function openers(now){
     near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=top.length>2?2:3,
     list=near.filter((r,i)=>i<room||r.open===now.iso);
   $('opener').hidden=!list.length&&!on.length;$('onbox').hidden=!on.length;$('oph').hidden=!list.length;
-  put('onlist',top.map(r=>{const l=[r.where,r.buck].filter(Boolean).join(' · '),x=r.longer;
-    return `<li><b>${esc(r.season)}</b> through ${r.close===now.iso?'today, ':''}${yr(r.close)}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')
+  put('onlist',top.map(r=>{const u=unitsFirst(r),l=[!u&&r.where,r.buck].filter(Boolean).join(' · '),x=r.longer,till=`through ${r.close===now.iso?'today, ':''}${yr(r.close)}`;
+    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.where)}: ${till}</small>`:' '+till}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')
     +'<li class="more">Not every open season is listed: see the <a href="https://dnr.wisconsin.gov/topic/hunt/dates.html" target="_blank" rel="noopener">DNR’s season dates</a></li>',1);
   put('oph',list.length>1?'Next openers':'Next opener');
   put('oplist',list.map(r=>{
     const d=Math.round((Date.parse(r.open)-Date.parse(now.iso))/864e5),t=opensAt(r),again=on.some(o=>o.season===r.season&&o.label.includes(r.label));
     const past=d===0&&t!=null&&now.min>=t,when=past?'':d>1?`in ${d} days`:d===1?'tomorrow':t==null?'':`in ${hm(t-now.min)}`;
     const date=(d===0?'today, ':'')+yr(r.open);
-    const sm=[esc(r.label),r.opens_9am?'Opening day starts at 9:00 AM, not at legal light':'',
+    const u=unitsFirst(r),what=`${past?'opened':again?'opens again':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}`;
+    const sm=[u?'':esc(r.label),r.opens_9am?'Opening day starts at 9:00 AM, not at legal light':'',
       r.status==='expected'?'<span class="exp">Expected</span>: not yet published, check the DNR regulations':''].filter(Boolean).join(' · ');
-    return `<li><b>${esc(r.season)}</b> ${past?'opened':again?'opens again':'opens'} ${date}${r.opens_9am?' at 9:00 AM':''}${when?` · <b>${when}</b>`:''}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
+    return `<li><b>${esc(r.season)}</b>${u?`<small>${esc(r.label)}: ${what}</small>`:' '+what}${sm?`<small>${sm}</small>`:''}</li>`}).join(''),1);
 }
 $('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
