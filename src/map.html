@@ -2600,8 +2600,9 @@ function ctrLoad(){if(CTR||typeof maplibregl==='undefined'||!maplibregl.importSc
   // LY7: a restyle that throws once the workers are ready: logged, the contour note under the picker; Topo keeps drawing
   // without contours until the next restyle.
   .catch(e=>{console.error('Topo: contour lines loaded but the map not restyled:',e);demNote(CTR_NOTE,'ctr')})}
-// Once the workers are ready: count the contours source's failed tiles per view (see above).
-function ctrHook(){if(!map||ctrHook.on)return;ctrHook.on=1;map.on('error',ctrErr);map.on('movestart',()=>{CERR=CREL=0;if(DEMNK==='ctr')demNote('')})}
+// Once the workers are ready: count the contours source's failed tiles per view (see above). FT2: following's own steps are no
+// new view here, or walking with a weak signal would ask for the contours again at every step.
+function ctrHook(){if(!map||ctrHook.on)return;ctrHook.on=1;map.on('error',ctrErr);map.on('movestart',e=>{if(folMove(e))return;CERR=CREL=0;if(DEMNK==='ctr')demNote('')})}
 function ctrErr(e){if(!e||e.sourceId!=='contours'){console.error(e&&e.error||e);return}
   if(CTR!==2||!topoOn()||++CERR<CTR_BURST)return;CERR=0;
   // Offline, or a tile this connection can't stream (outside a saved box): asking again can't help, it only flickers.
@@ -3450,9 +3451,10 @@ function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=d<864e5?M
 function fixOf(p){liveClock(p&&p.timestamp);const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
   return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
 // Every position goes through here first, before any camera move: its squares are held, its county is never counted, and FIX
-// takes it, unless it is older than FIX or a rough one that would replace a good one (that one just ages). True = good.
+// takes it, unless it is an older one of the same quality or a rough one that would replace a good one (that one just ages); a
+// good one always replaces a rough one. True = good.
 function fixIn(f){gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
-  const g=goodFix(f);if(!FIX||(g||!goodFix(FIX))&&(f.t>=FIX.t||FIX.t>Date.now()))FIX=f;return g}
+  const g=goodFix(f),h=!!FIX&&goodFix(FIX);if(!FIX||g&&!h||g===h&&(f.t>=FIX.t||FIX.t>Date.now()))FIX=f;return g}
 // The live dot's fix, when it is good enough to mark a spot from or to center on: at most MK_FRESH old, 110 yd or better.
 const liveNow=()=>LVW&&FIX&&goodFix(FIX)&&fixAge()<=MK_FRESH?FIX:null;
 
