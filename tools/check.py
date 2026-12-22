@@ -21493,6 +21493,8 @@ def check_ft1():
     check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
           "FT1: the hours page shows the name as text, only for the place it came with, and drops it when another is chosen")
+    check(mp_src.count("map.on('style.load',marksDraw);") == 2 and mp_src.count("plainMap();return}") == 4 and "const c=aimAt();markSave(" in ft and "const c=aimAt();MKBUSY=true;" in ft,
+          "FT1: a list read before the style loads is drawn when it has (both maps); every start that ends without a map draws the plain one")
     check("watchPosition" not in mp_src, "FT1: one location fix per mark, no live tracking")
     if not node:
         return
@@ -21501,7 +21503,7 @@ def check_ft1():
         return (cut(src, "const MK_MAX=500", "// ---- the markers").replace("MK_WAIT=6e3", "MK_WAIT=900")
                 + cut(src, "function markGo(", "// \"0.63 mi N\"") + cut(src, "const hoursTo=", "// ---- the bar after a change")
                 + cut(src, "const unsaved=", "function markSheet(") + cut(src, "const ACT_X=", "// The open sheet of a spot whose")
-                + cut(src, "function markMove(", "$('mapwrap')") + re.search(r"const gpsHold=[^\n]*", src).group(0) + "\n")
+                + cut(src, "let MKAIM=null;", "// ---- a saved spot in the tap sheet") + cut(src, "function markMove(", "$('mark').addEventListener") + re.search(r"const gpsHold=[^\n]*", src).group(0) + "\n")
     pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<80;i++)await new Promise(f=>setImmediate(f))};
 const TR=[],SENT=[],WARN=[],SAID=[],LS=new Map();console.warn=(...a)=>WARN.push(a.map(String).join(' '));console.error=console.warn;
 globalThis.fetch=(...a)=>{SENT.push(a);return Promise.reject(new Error('x'))};globalThis.XMLHttpRequest=function(){SENT.push('xhr')};
@@ -21514,7 +21516,7 @@ const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(
   const d={close(){},objectStoreNames:{contains:n=>(MADE||[]).includes(n)},createObjectStore:(n,o)=>{(MADE=MADE||[]).push(n);if(o.keyPath!=='id')r.push('keyPath')},
     transaction:(st,mode)=>{const T={n:0,dead:false,w:[]},x={error:null,abort(){kill(null)}};
       const kill=e=>{if(T.dead)return;T.dead=true;x.error=e;setImmediate(()=>x.onabort&&x.onabort())};
-      const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang)return;if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();x.oncomplete()};
+      const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang)return;if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();if(T.w.length&&F.mid){const g=F.mid;F.mid=null;g()}x.oncomplete()};
       const req=run=>{const q={};T.n++;setImmediate(()=>{if(T.dead)return;let e=null;try{q.result=run()}catch(z){e=z}
         if(e){q.error=e;x.onerror({target:q});T.n--;kill(e);return}try{if(q.onsuccess)q.onsuccess()}catch(z){T.n--;kill(E('AbortError'));return}T.n--;setImmediate(fin)});return q};
       x.objectStore=()=>({get:k=>req(()=>{const v=DISK.get(k);return v&&{...v}}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
@@ -21524,7 +21526,9 @@ const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(
 const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',classList:cl(),_h:{},addEventListener(k,f){this._h[k]=f},querySelectorAll:()=>[],querySelector:()=>null,focus(){},getClientRects:()=>[1]});
 let BAR='',dlg=null,dlgEnd=null,pinAt=null,pinDue=0,checking=false,FIX=null,kind='big',C={lat:44.7,lng:-90.7};
 const NAPI={gps:null,gh:[]},CSEEN=new Set(),MAN={counties:[{name:'Jackson',fips:'053'}]},countyAt=()=>'Jackson';
+let MOVING=false;const ENDS=[],CANVAS={},markHit=()=>null;
 let map={project:()=>({x:9e3,y:0}),getContainer:()=>({clientWidth:390,clientHeight:800}),getZoom:()=>12,getCenter:()=>C,
+  isMoving:()=>MOVING,once:(k,f)=>{ENDS.push(f)},easeTo:()=>{MOVING=true},getCanvas:()=>CANVAS,
   jumpTo:o=>TR.push('jump held='+NAPI.gh.some(p=>p[0]===o.center[0]&&p[1]===o.center[1]))};
 const barHide=()=>{BAR=''},setChecking=()=>{},clearSpot=()=>{},marksDraw=()=>{},marksList=()=>{},closeDlg=()=>{dlg=null},openDlg=()=>{},fitSheet=()=>{},kindsHtml0=0;
 const saidBar=o=>{BAR='said';SAID.push(o)},last=()=>SAID[SAID.length-1],nameSheet=()=>{},markRefresh=()=>{},mkSay=()=>{},markPlace=()=>{BAR='move';return true};
@@ -21555,10 +21559,21 @@ DISK.clear();e=null;try{await markEdit(n,{label:'Z'})}catch(x){e=x}t('a spot rem
 reset();await markSave('stand',P());markMove(MARKS[0]);await $('tbar').onclick({target:{closest:()=>({dataset:{tb:'put'}})}});
 t('moved: still a GPS spot',one().lat===44.7&&one().gps===true&&one().acc===null&&/moved$/.test(last().h));
 markMove(MARKS[0]);C={lat:45,lng:-90};F={put:'UnknownError'};await $('tbar').onclick({target:{closest:()=>({dataset:{tb:'put'}})}});t('a failed move is said',/isn’t moved$/.test(last().h)&&last().bad&&one().lat===44.7&&MARKS[0].lat===44.7);
+// A tap under the cross-hair, then a kind while the map still glides there: the tapped place, not one on the way.
+BAR='cross';mapTap({lngLat:{lat:44.5,lng:-90.5}});t('mid-glide: the tapped place counts',MOVING&&aimAt().lat===44.5);ENDS.splice(0).forEach(g=>g());MOVING=false;t('then the center again',aimAt()===C);
+// Enter places a moved spot only from the map itself, never from a zoom button in it.
+let put=0;$('tbar').querySelector=()=>({click(){put++}});BAR='move';const enter=x=>$('mapwrap')._h.keydown({key:'Enter',target:x,preventDefault(){}});enter({});t('Enter on a zoom button does not place the spot',put===0);enter(CANVAS);t('Enter on the map does',put===1);BAR='';
+// A read that lands between the write and its read-back brings the spot in once, not twice.
+reset();F={mid:()=>{marksLoad()}};await markSave('stand',P());await tick();t('a read during the save: the spot is there once',MARKS.length===1&&DISK.size===1);
+// The name the hours page shows follows its spot.
+reset();LS.clear();await markSave('stand',P());await markSave('camp',P());hoursName(MARKS[0]);const nm=()=>LS.has('wiSpotName')?JSON.parse(LS.get('wiSpotName')).n:null;
+await markEdit(MARKS[1],{label:'Q'});const n0=nm();await markEdit(MARKS[0],{label:'Oak'});const n1=nm();await markRemove(MARKS[0]);t('the hours page name: renamed and removed with its spot',n0==='Stand'&&n1==='Oak'&&nm()===null);
+hoursName(MARKS[0]);await markEdit(MARKS[0],{lat:45});t('and gone when the spot is moved',nm()===null);
 // Remove
 reset();await markSave('stand',P());for(const f of [{del:'UnknownError'},{nodel:1}]){F=f;await markRemove(MARKS[0]);t('a failed remove is said, the spot stays',/isn’t removed$/.test(last().h)&&last().bad&&MARKS.length===1&&DISK.size===1)}
 F={};await markRemove(MARKS[0]);t('removed, with Undo',last().h==='Stand removed'&&MARKS.length===0&&DISK.size===0);const u=last().undo;F={put:'UnknownError'};await u();
 t('an undo that isn’t kept says so',last().h==='Stand isn’t saved'&&last().bad&&MARKS[0].kept===false);
+reset();F={put:'UnknownError'};await markSave('stand',P());F={};DISK.set(MARKS[0].id,{...MARKS[0]});await markRemove(MARKS[0]);t('removing a spot shown as not kept deletes a late copy',DISK.size===0&&MARKS.length===0);
 // Reading
 reset();await markSave('stand',P());F={read:'UnknownError'};MKREAD='';await marksLoad();t('unreadable: said, nothing deleted',MKREAD==='err'&&MARKS.length===1&&DISK.size===1);
 reset();DISK.set('bad00001',{id:'bad00001',kind:'zz'});DISK.set('good0001',{id:'good0001',kind:'camp',label:'C',lat:44,lon:-90});await marksLoad();
@@ -21591,6 +21606,12 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "a fix after the sheet closed is dropped": ("p=>{if(g!==MKG)return;", "p=>{"),
         "the name only in wiSpotName, not in the link": ("p='Near '+PLACES[nearest(lat,lon)][0];return", "p=($('x'),MKSEL,'zz');return"),
         "nothing sent or counted": ("function hoursName(m){try{", "function hoursName(m){countEv('x');try{"),
+        "removing a spot shown as not kept deletes a late copy": ("try{await markDel(m.id)}catch", "try{if(m.kept!==false)await markDel(m.id)}catch"),
+        "mid-glide: the tapped place counts": ("const aimAt=()=>MKAIM||map.getCenter();", "const aimAt=()=>map.getCenter();"),
+        "Enter on a zoom button does not place the spot": ("e.key==='Enter'&&map&&e.target===map.getCanvas()", "e.key==='Enter'"),
+        "a read during the save: the spot is there once": ("if(i>=0)MARKS[i]=m;else MARKS.push(m)}", "MARKS.push(m)}"),
+        "the hours page name: renamed and removed with its spot": ("hoursKeep(m.id,null);clearSpot();", "clearSpot();"),
+        "and gone when the spot is moved": ("hoursKeep(m.id,ch.lat===undefined?n:null);", "hoursKeep(m.id,n);"),
         "a name: one line, 24 letters, no direction marks": (".slice(0,MK_NAME)", ""),
         "a failed move is said": ("if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`", "if(0){saidBar({k:m.kind,h:`${m.label} isn’t moved`"),
         "an undo that isn’t kept says so": ("if(err)unsaved(b,err);else saidBar(", "saidBar("),
@@ -21610,7 +21631,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
               f"FT1 mutant '{k}' must fail by that test: {so[:400]} {se[:300]}")
     red = json.loads(res[-1][1]) if res[-1][1].startswith("[") else []
     check(sum(x.startswith("failed write, ") for x in red) == 8, f"FT1 mutant 'a failed write shown as kept' must fail all 8 failed-write tests: {red}")
-    check(len(res) == len(muts) + 2 == 20, f"FT1: {len(res)} of 20 runs")
+    check(len(res) == len(muts) + 2 == 26, f"FT1: {len(res)} of 26 runs")
 
 timed(check_ft1)
 
@@ -23497,7 +23518,7 @@ def _pl4_pre(src):
         r"const esc=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*", r"const HIT=[^\n]*", r"const tileBox=[^\n]*",
         r"const meets=[^\n]*", r"const hasData=[^\n]*", r"const OVOK=[^\n]*", r"const ovMark=[^\n]*", r"const ovForget=[^\n]*",
         r"function ovBadTile[^\n]*", r"function ovErr[^\n]*"))
-    la = re.search(r"function landAt\(lat,lng,mine\)\{.*?map\.once\('idle',run\)\}\}", src, re.S).group(0)
+    la = re.search(r"function landAt\(lat,lng,mine,quiet\)\{.*?map\.once\('idle',run\)\}\}", src, re.S).group(0)
     return ("globalThis.window=globalThis;globalThis.fetch=async()=>({ok:false,status:500});\n"
             "let TIMERS=[];globalThis.setTimeout=(f,ms)=>{TIMERS.push([f,ms]);return TIMERS.length};globalThis.clearTimeout=i=>{if(TIMERS[i-1])TIMERS[i-1][0]=null};\n"
             "let OWN='',OWNF=new Set(),DB=null,LANDK=null,MAN={fresh:true,counties:[{fips:'035',name:'Eau Claire',api:1,base:'b35',overlays:'o35',bbox:[-92,44.3,-91,45.3]}],files:{o35:{}}};\n"
@@ -23518,7 +23539,7 @@ def _pl4_pre(src):
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
             "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
-            + "let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
+            + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
             + "for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
             + "const EL={innerHTML:''},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
