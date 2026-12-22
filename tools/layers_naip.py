@@ -616,9 +616,11 @@ def live_index(url=INDEX_URL, opener=None, pause=time.sleep, tries=4):
     raise Fail(f"couldn't read the live layers index ({last}); nothing built")
 
 
-def plan(area, live, counties, pin, override=False, dry=False, switch_on=False):
+def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, revoke=()):
     """{"low": bool, "chunks": [keys], "have": n, "all": n}: what this area still needs, given the live index. The same
-    refusals as the publish (a narrower area, photos switched off), made before hours of building."""
+    refusals as the publish (a narrower area, photos switched off, a revoked set, a bad revoke name), made before hours
+    of building; and one more: with nothing to build no publish runs, so a run that asks for something only a publish
+    does (revoke, narrowing the area) stops instead of ending green without it."""
     keys = area_chunks(area, counties, pin["photos"])
     set_name = f"naip2024-{set_hash(pin)}"
     try:
@@ -628,12 +630,22 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False):
             L.may_replace("naip", cur, {"area": area, "stub": False}, override)
         if L.is_off(live or {}, "naip") and not (switch_on or dry):
             raise L.off_refusal("naip", live, None)
+        if any(not L.valid_set(x) for x in revoke):
+            raise L.Fail("revoke: each item must be a set name like dem-<12 hex> (comma-separated)")
+        if set_name in revoke:
+            raise L.Fail(f"revoke: this run builds set {set_name}; it can't revoke it too")
+        if not dry:
+            L.merge_revoked(live or {}, "naip", {"set": set_name}, override, revoke, False)
     except L.Fail as e:
         raise Fail(str(e)) from None
     same = cur is not None and not cur["stub"] and cur["set"] == set_name
     have = set(cur["chunks"]) if same else set()
     todo = [k for k in keys if k not in have]
-    return {"low": not (same and cur["area"] in (area, "all")), "chunks": sample(todo) if dry else todo,
+    low = not (same and cur["area"] in (area, "all"))
+    if not (low or todo or dry) and (revoke or cur["area"] != area):
+        raise Fail("every photo archive of this area is already published, so this run would publish nothing and leave "
+                   "the index as it is. To revoke a photo set, give revoke to a what=dem run (area=all) or to what=off")
+    return {"low": low, "chunks": sample(todo) if dry else todo,
             "have": len(keys) - len(todo), "all": len(keys)}
 
 
@@ -821,6 +833,7 @@ def main(argv=None):
     ap.add_argument("--dry-run", action="store_true", help="plan: at most DRY_CHUNKS chunks, spread over the area")
     ap.add_argument("--replace-statewide", action="store_true", help="plan: as layers_s3.py --publish")
     ap.add_argument("--switch-on", action="store_true", help="plan: as layers_s3.py --publish")
+    ap.add_argument("--revoke", default="", help="plan: as layers_s3.py --publish")
     a = ap.parse_args(argv)
     try:
         if a.tiles:
@@ -834,7 +847,8 @@ def main(argv=None):
             pin = load_pin()
             if os.environ.get("NAIP_SET", "").strip() != set_hash(pin) or pin["recipe"] != RECIPE:
                 raise Fail("NAIP_SET, data/layers-naip.json and RECIPE don't match; re-pin and update NAIP_SET together")
-            p = plan(a.area, live_index(), counties_now(), pin, a.replace_statewide, a.dry_run, a.switch_on)
+            p = plan(a.area, live_index(), counties_now(), pin, a.replace_statewide, a.dry_run, a.switch_on,
+                     [x.strip() for x in a.revoke.split(",") if x.strip()])
             log(f"area {a.area}: {p['all']} chunk(s), {p['have']} already published; building {len(p['chunks'])}"
                 f"{' (dry run: a sample)' if a.dry_run else ''} and low: {'yes' if p['low'] else 'no, already published'}")
             work = bool(p["low"] or p["chunks"])

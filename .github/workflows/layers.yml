@@ -133,6 +133,7 @@ jobs:
       AREA: ${{ inputs.area }}
       REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}
       SWITCH_ON: ${{ inputs.switch_on }}
+      REVOKE: ${{ inputs.revoke }}
       DRY_RUN: ${{ inputs.dry_run }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
@@ -145,6 +146,7 @@ jobs:
           if [ "$REPLACE_STATEWIDE" = "true" ]; then set -- --replace-statewide; fi
           if [ "$SWITCH_ON" = "true" ]; then set -- "$@" --switch-on; fi
           if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
+          if [ -n "$REVOKE" ]; then set -- "$@" "--revoke=$REVOKE"; fi
           python3 -I tools/layers_naip.py --plan "--area=$AREA" "$@"
 
   photo-low:

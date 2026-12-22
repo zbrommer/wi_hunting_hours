@@ -18586,8 +18586,9 @@ def check_s77():
           and "SWITCH_ON: ${{ inputs.switch_on }}" in lj.get("photo-plan", ""),
           "R2: layers.yml input switch_on is a boolean, default false, read only by publish and the photo plan (through env:)")
     check(re.search(r'^      revoke:\n        description: [^\n]+\n        type: string\n        default: ""\n', ly, re.M)
-          and "REVOKE: ${{ inputs.revoke }}" in p and ly.count("inputs.revoke") == 1,
-          "LY4b: layers.yml input revoke is a string, default empty, read only by publish (through env:)")
+          and "REVOKE: ${{ inputs.revoke }}" in p and ly.count("inputs.revoke") == 2
+          and "REVOKE: ${{ inputs.revoke }}" in lj.get("photo-plan", ""),
+          "LY4b: layers.yml input revoke is a string, default empty, read only by publish and the photo plan (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
@@ -20072,8 +20073,11 @@ def check_ly5():
           "LY5: a low build expects every zoom z5-14, each one the parents of the next; a block brings its quarter quad's "
           "neighbours")
     pk = LN.pack_tiles(LN.cell_bbox(c), want)
-    check(pk and {k[0] for k in pk} == set(range(8, 15)) and all((x, y) in want[z] for z, x, y in pk),
-          "LY5: a county pack holds z8-14 tiles of low only")
+    wide = {z: LN.covered({p_["cell"] for p_ in phs}, z) for z in range(5, 15)}   # the 3 x 3 quarter quads around c
+    pk14 = {(x, y) for z, x, y in LN.pack_tiles(LN.cell_bbox(c), wide) if z == 14}
+    check(pk and {k[0] for k in pk} == set(range(8, 15)) and all((x, y) in want[z] for z, x, y in pk)
+          and LN.covered({c}, 14) <= pk14 and len(pk14) < len(wide[14]) / 2,
+          f"LY5: a county pack holds z8-14 tiles of low only, and only its box's ({len(pk14)} of {len(wide[14])} at z14)")
     sm = LN.sample(allk)
     check(len(sm) == LN.DRY_CHUNKS == len(set(sm)) and set(sm) <= set(allk) and LN.sample(pil[:2]) == pil[:2],
           "LY5: a dry run builds a spread sample of at most DRY_CHUNKS chunks")
@@ -20110,6 +20114,23 @@ def check_ly5():
         except LN.Fail:
             refused.append(True)
 
+    def stops(area, live, **k):
+        with _cl.redirect_stdout(_io.StringIO()):
+            try:
+                pn(area, live, **k)
+                return ""
+            except LN.Fail as e_:
+                return str(e_)
+    oldset, full = "naip2024-" + "0" * 12, {"v": 1, "naip": entry(allk, "all")}
+    rvd = {"v": 1, "off": ["naip"], "revoked": [sn]}
+    check("is revoked" in stops("all", rvd, switch_on=True) and stops("all", rvd, switch_on=True, override=True) == ""
+          and "can't revoke it too" in stops("all", {}, revoke=[sn]) and "set name" in stops("all", {}, revoke=["x"])
+          and stops("all", {}, revoke=[oldset]) == "" and stops("all", full) == ""
+          and "publish nothing" in stops("all", full, revoke=[oldset])
+          and "publish nothing" in stops("pilot", full, override=True),
+          "LY5: the plan stops before building on a revoked set or a bad revoke name, and when a run with nothing to build "
+          "asks for a revoke or a narrower area (it would end green without doing it)")
+
     def http(code):
         return _ue.HTTPError("u", code, "x", {}, None)
 
@@ -20142,10 +20163,11 @@ def check_ly5():
             return LN.live_index(opener=seq(answers, []), pause=lambda s: None)
         except LN.Fail:
             return "fail"
-    check(refused == [True] * 4 and pn("pilot", {"v": 1, "off": ["naip"]}, switch_on=True)["low"] and li([http(404)]) == {} and li([http(503), Resp(b'{"v":1}')]) == {"v": 1}
+    check(refused == [True] * 4 and pn("pilot", {"v": 1, "off": ["naip"]}, switch_on=True)["low"]
+          and li([http(404)]) == {} and li([http(503), Resp(b'{"v":1}')]) == {"v": 1}
           and li([http(503) for _ in range(4)]) == "fail" and li([Resp(b"<html>") for _ in range(4)]) == "fail",
-          "LY5: the plan refuses the pilot over statewide photos, photos switched off (without switch_on) and an index it can't trust; an unreadable index stops it "
-          "(only a 404 means nothing is published)")
+          "LY5: the plan refuses the pilot over statewide photos, photos switched off (without switch_on) and an index it "
+          "can't trust; an unreadable index stops it (only a 404 means nothing is published)")
 
     # the header reader and the range reads, on a small hand-made COG
     def cog(widths=(1024, 512, 256), gap=0, magic=b"II+\0"):
@@ -20211,8 +20233,8 @@ def check_ly5():
     tok = "st=2026&se=2026&sp=rl&sig=abcDEF123%3D"
     r_tok = rd([http(409), Resp(json.dumps({"token": tok}).encode(), 200), ok(0, 50)])
     check(r_ok == good and h_ok["range"] == "bytes=0-49" and h_ok["if-match"] == '"0x8DF36BE0A738FAA"'
-          and r_short == good and n_short == (3, [3, 6]) and all("re-pin" in x for x in (r_tag, r_412, r_size))
-          and "after 5 tries (HTTP 503)" in r_dead,
+          and r_short == good and n_short == (3, [3, 6]) and all("re-pin" in str(x) for x in (r_tag, r_412, r_size))
+          and "after 5 tries (HTTP 503)" in str(r_dead),
           "LY5: a photo read asks for the pinned ETag, retries short reads and 5xx, stops on another ETag or size (re-pin)")
     check(r_tok == good and masked == [tok, "abcDEF123%3D"] and reqs[2].full_url.endswith(".tif?" + tok)
           and "?" not in reqs[0].full_url,
@@ -20271,6 +20293,8 @@ def check_ly5():
                     return lay, L.check_local(td / "out", "naip")[1]
                 except (LN.Fail, L.Fail) as e_:
                     return str(e_), None
+                except OSError as e_:   # not a refusal
+                    return type(e_).__name__, []
         both, only = joined({"key": pil[0]}, {}), joined({"key": pil[0]})
         bad = [joined(), joined({"area": "all"}), joined({"key": "9/1/1"}), joined({"key": pil[0]}, {"key": pil[0]}),
                joined({"key": pil[0], "set_name": "naip2024-" + "0" * 12})]
