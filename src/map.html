@@ -2438,9 +2438,10 @@ const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // quiet (FT1): a saved spot. Its owner is not looked up (nobody tapped the parcel: "Tap the parcel on the map…", or a name
 // this page already has) and its kind of land is not counted. mine: from the phone's location; as quiet, and held (gpsHold).
 // landIdle (FT2): on the map's next idle; while the map follows the hunter that may not come (each move asks for new tiles),
-// so then after LAND_FOL at the latest.
+// so then after LAND_FOL at the latest; need: not before the overlay source has loaded (the one redraw of a "still loading"
+// block is not used up while its tiles are on the way).
 const LAND_FOL=4e3;
-const landIdle=f=>{let d=false;const g=()=>{if(!d){d=true;f()}};map.once('idle',g);if(FOL)setTimeout(g,LAND_FOL)};
+const landIdle=(f,need)=>{let d=false;const tok=landTok,g=()=>{if(!d){d=true;f()}},w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!ovLoaded())w();else g()},LAND_FOL);map.once('idle',g);if(FOL)w()};
 function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=PLAINLAND;return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
@@ -2454,7 +2455,7 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDW=false;$('land').innerHTML=landHtml(lat,lng);
       if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
       if(LANDW){if(ovLoaded()){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
-        else if(!again){again=true;landIdle(()=>run())}}};
+        else if(!again){again=true;landIdle(()=>run(),true)}}};
     // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
     if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
@@ -3337,13 +3338,13 @@ function markAcc(acc,live){const y=Math.round(acc*YD),k=y>MK_ROUGH?'rough':y>MK_
   else if(y>MK_WEAK)markNote(mkWeak(y),true,[ACT_R]);
   else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
-function markAsk(){const g=++MKG,l=liveNow();MKF=null;MKL='';MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
+function markAsk(){const g=++MKG,l=liveNow(),t0=Date.now();MKF=null;MKL='';MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
   if(!navigator.geolocation){MKW='';markTiles('');$('markkinds').hidden=true;markNote((wiApp?'Location isn’t available in this app.':'This browser can’t share your location.')+' You can still mark a spot: put the cross-hair on it.',false,[ACT_X]);return}
   MKA=true;markNote(mkWait(),false,MKW?[['stop','Cancel']]:null);
   mkSlow=setTimeout(()=>{if(g===MKG)markNote('GPS is slow here. Keep waiting, or use the cross-hair.',false,[ACT_X,...(MKW?[['stop','Cancel']]:[])])},15000);
   navigator.geolocation.getCurrentPosition(p=>{if(g!==MKG)return;MKA=false;clearTimeout(mkSlow);const {latitude:lat,longitude:lng}=p.coords;
       if(!Number.isFinite(lat)||!Number.isFinite(lng)){MKW='';markTiles('');markNote('Your location isn’t available right now.',false,[ACT_X,ACT_R]);return}
-      const f=fixOf(p),acc=f.acc;fixIn(f);MKF=f;const rough=!goodFix(f),w=MKW;
+      const f=fixOf(p,t0-5e3),acc=f.acc;fixIn(f);MKF=f;const rough=!goodFix(f),w=MKW;
       if(w&&(!rough||MKR)){markSave(w,{lat,lon:lng,gps:true,acc});return}
       MKW='';markTiles('');MKR=rough;
       markAcc(acc)},
@@ -3438,9 +3439,9 @@ let CLK=0,CLKR=null;
 function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=0;CLKR=null;return}
   if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;CLK=Math.min(CLK,d)}
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
-// old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
-function fixOf(p){const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
-  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
+// old, or before since, the earliest a request could be answered with), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
+function fixOf(p,since){const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
+  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5&&!(t+CLK<since)?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
 // Every position goes through here first, before any camera move: its squares are held, its county is never counted, and FIX
 // takes it, unless it is older than FIX or a rough one that would replace a good one (that one just ages). True = good.
 function fixIn(f){gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
@@ -3497,10 +3498,10 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
 const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
 // On both maps (the real one, the plain one), as soon as they exist.
-// VGPS ends only once a move by hand has taken the middle more than LV_PX from the phone's place (kept in VGPS meanwhile):
-// a pinch, wheel or double-tap zoom over the dot leaves the view the phone's.
-function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS=map.getCenter();folEnd(true)});
-  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent){const a=map.project(VGPS),b=map.project(map.getCenter());if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX)VGPS=false}});
+// VGPS ends only once a move by hand has taken the middle more than LV_PX, at the zoom that move began at, from where it was
+// then (VGPS keeps both meanwhile): zooming, by hand or by button, never turns a nudge into a move away.
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={c:map.getCenter(),z:map.getZoom()};folEnd(true)});
+  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent&&!handZoom(e.originalEvent)){const a=map.project(VGPS.c),b=map.project(map.getCenter());if(Math.hypot(a.x-b.x,a.y-b.y)*2**(VGPS.z-map.getZoom())>LV_PX)VGPS=false}});
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
@@ -3534,7 +3535,7 @@ const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);
 const meMark=()=>document.documentElement.classList.toggle('me-dot',!!ME&&!!lastShow&&lastShow[2]==='your location'&&ydOf({lat:lastShow[0],lon:lastShow[1]})<=LV_AWAY);
 // The "You are here" title row: Turn off while the dot is on; over 100 yd away it is where you were, with Update.
 function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector('.qbtn');
-  if(lastShow&&lastShow[2]==='your location'&&h){if(liveOn()&&FIX&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
+  if(lastShow&&lastShow[2]==='your location'&&h){if(liveOn()&&FIX&&FIX.t>MET&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
 function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);const t=FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
