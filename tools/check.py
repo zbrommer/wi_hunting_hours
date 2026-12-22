@@ -16760,9 +16760,13 @@ def ou1_problems(node, tp, table):
     want = {
         ("2026-09-11T12:00", "big"): ([], []),
         ("2026-09-12T06:39", "big"): ([], []),                       # opening day, before the hours start
-        ("2026-10-17T08:59", "big"): ([AFP[0], AFP[1], Q + y],) * 2,   # pheasant and southern rabbit open at 9:00
-        ("2026-10-17T09:00", "big"): ([AFP[0], P + y, R + y],) * 2,    # those that opened today come before fall turkey
-        ("2026-11-21T12:00", "big"): (AFP, AFP),
+        ("2026-10-17T08:59", "big"): ([AFP[0], AFP[1], Q + y], [AFP[0], AFP[1], Q + y, G + y + GL]),   # pheasant and southern rabbit open at 9:00
+        ("2026-10-17T09:00", "big"): ([AFP[0], P + y, R + y], [AFP[0], P + y, R + y, G + y + GL]),   # opened today: before fall turkey, and never cut
+        ("2026-09-12T12:00", "big"): ([AFP[0], F + y, Q + y, "Ruffed grouse through Sun, Jan 3, 2027 | Grouse Zone A only",
+                                       R + y + " | DNR’s Northern rabbit zone only"],) * 2,   # extended archery is told on the archery row
+        ("2026-10-17T12:00", "bird"): (["Duck (and coot) through Wed, Dec 16 | DNR’s Southern Duck Zone and Open Water Duck Zone only",
+                                        GM + y + GML, GN],) * 2,
+        ("2026-11-21T12:00", "big"): (AFP + ["Gun deer (metro) through Wed, Dec 9 | Metro sub-units only"],) * 2,
         ("2026-11-23T12:00", "big"): (AFP, AFP), ("2026-11-24T12:00", "big"): (AFP, AFP),   # Dec 24 is 31 days off, then 30
         ("2026-11-30T12:00", "big"): ([M] + AFP[:2],) * 2,           # OU1c: archery was cut from the Southern list Nov 30 to Dec 8
         ("2026-12-08T12:00", "big"): ([M] + AFP[:2],) * 2,
@@ -16812,9 +16816,11 @@ def ou1_problems(node, tp, table):
         ("2026-10-17T08:59", "big"): ["Cottontail rabbit opens today, Sat, Oct 17 at 9:00 AM · in 1 min | DNR’s Southern rabbit zone only · "
                                       "Opening day starts at 9:00 AM, not at legal light",
                                       "Pheasant opens today, Sat, Oct 17 at 9:00 AM · in 1 min | Opening day starts at 9:00 AM, not at legal light"],
-        ("2026-10-17T09:00", "big", "S"): ["Ruffed grouse opened today, Sat, Oct 17" + GL],   # didn't fit above: kept here for its first day
-        ("2026-11-21T12:00", "big"): ["Gun deer (metro) opened today, Sat, Nov 21 | Metro sub-units only",
-                                      "Muzzleloader deer opens Mon, Nov 30 · in 9 days"],
+        ("2026-09-12T12:00", "big"): ["Cottontail rabbit opens Sat, Oct 17 at 9:00 AM · in 35 days | DNR’s Southern rabbit zone only · "
+                                      "Opening day starts at 9:00 AM, not at legal light"],   # 5 open rows: one opener is left
+        ("2026-10-17T09:00", "big", "S"): ["Gun deer (metro) opens Sat, Nov 21 · in 35 days | Metro sub-units only"],
+        ("2026-10-17T12:00", "bird"): ["Canada goose opens Sat, Dec 19 · in 63 days" + GSL],
+        ("2026-11-21T12:00", "big"): ["Muzzleloader deer opens Mon, Nov 30 · in 9 days"],
         ("2026-12-21T12:00", "big"): [HN + "Thu, Dec 24 · in 3 days" + HL],
         ("2026-12-24T06:00", "big"): [HN + "today, Thu, Dec 24 · in 40 min" + HL],
         ("2026-12-24T12:00", "big"): [AN % 268],
@@ -16863,12 +16869,14 @@ def ou1_problems(node, tp, table):
             if (r["season"], r["close"]) in live and r["open"] <= d and r["status"] == "published":
                 live[(r["season"], r["close"])].append(r["label"])
         rows = [x for x in got["on"] if not x.startswith("+ ")]
-        # OU1c: statewide deer, other statewide, then limited; 3 rows, and an antlerless-only hunt always. No statewide deer season is cut.
+        # OU1c: statewide deer, other statewide, then limited; 3 rows, and past them an antlerless-only hunt or a
+        # season on its opening day (unless a statewide row tells it, "X (extended)"). No statewide deer season is cut.
         rabbit = ["DNR’s Northern rabbit zone only", "DNR’s Southern rabbit zone only"]
         rank = lambda it: 2 if any(it[1]) and sorted(it[1]) != rabbit else 0 if "deer" in it[0][0].split() else 1
         today = lambda it: any(r["open"] == d for r in ours if (r["season"], r["close"]) == it[0] and r["label"] in it[1])
         order = sorted(live.items(), key=lambda it: (rank(it), not today(it), it[0][1]))
-        top = [it for i, it in enumerate(order) if i < 3 or "ntlerless-only" in it[0][0]]
+        told = lambda it: any(it[0][0].startswith(b[0][0] + " (") and it[0][1] > b[0][1] for b in order[:3])
+        top = [it for i, it in enumerate(order) if i < 3 or "ntlerless-only" in it[0][0] or (today(it) and not told(it))]
         if any(rank(it) == 0 and it not in top for it in order):
             out.append(f"sweep {d} {rg} {k}: more than 3 statewide deer seasons are open, so one is cut")
         if [x.split(" through ")[0] for x in rows] != [it[0][0] for it in top]:
@@ -16877,11 +16885,13 @@ def ou1_problems(node, tp, table):
             also = [f"{l[0]}: through {day(c2)}" for (s2, c2), l in order if s2.startswith(s + " (") and c2 > c and ((s2, c2), l) not in top]
             if (": through" in x) != bool(also) or any(a not in x for a in also):
                 out.append(f"sweep {d} {rg} {k}: {x!r}, want it to say {also}")
-        # At noon a published opener of that day is open, so it isn't "next" any more, unless it didn't fit in the open list.
-        shown = {(it[0][0], l) for it in top for l in it[1]}
-        up = sorted((r for r in ours if r["open"] > d or (r["open"] == d and (r["status"] != "published" or (r["season"], r["label"]) not in shown))), key=lambda r: (r["open"], r["season"]))
+        # Each season that opened today is in the open list, by its own row or on the statewide row, and never "next".
+        for it in order:
+            if today(it) and it not in top and not any(f"{it[1][0]}: through {day(it[0][1])}" in x for x in rows):
+                out.append(f"sweep {d} {rg} {k}: {it[0]} opened today and is told nowhere")
+        up = sorted((r for r in ours if r["open"] > d or (r["open"] == d and r["status"] != "published")), key=lambda r: (r["open"], r["season"]))
         soon = max([(dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat()] + [r["open"] for r in up[:1]])
-        up = [r for r in up if r["open"] <= soon][:min(3, 5 - len(rows))] if rows else up[:3]
+        up = [r for r in up if r["open"] <= soon][:max(1, min(3, 5 - len(rows)))] if rows else up[:3]
         opened = {(r["season"], r["label"]) for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
         verb = lambda r: "opened today," if r["open"] == d else "opens again" if (r["season"], r["label"]) in opened else "opens"
         if len(up) != len(got["next"]) or not all(x.startswith(f"{r['season']} {verb(r)} {day(r['open'])}") for r, x in zip(up, got["next"])):
@@ -16940,12 +16950,14 @@ def check_ou1():
             ("a merged zone that opened today can be cut", ",o.fresh=fresh", "", "2026-10-17T09:00"),
             ("a full list of openers beside the open ones", "r.open<=addDays(now.iso,30)||r.open===next[0].open", "true", "next 2026-12-21"),
             ("one of the openers that share a day", "||r.open===next[0].open", "", "next 2026-09-16"),
-            ("in both lists on opening day", "(has(top,r)||!has(on,r))", "false", "next 2026-12-24T12:00"),
-            ("a limited season vanishes on its opening day", "(has(top,r)||!has(on,r))", "true", "next 2026-11-21"),
+            ("in both lists on opening day", "&&!(r.status==='published'&&begun(r,now))", "", "next 2026-12-24T12:00"),
+            ("a limited season vanishes on its opening day", "||r.fresh&&!L.some(b=>b.top&&longer(r,b))", "", "2026-11-21"),
+            ("extended archery told twice on opening day", "&&!L.some(b=>b.top&&longer(r,b))", "", "2026-09-12T12:00"),
+            ("no opener left beside five open rows", "Math.max(1,", "Math.max(0,", "next 2026-09-12"),
             ("a zone-only season pushes out a statewide one", "a.rank-b.rank||", "", "2026-12-22"),
             ("deer isn't first among the statewide ones", "?0:1}", "?1:1}", "2026-10-17T09:00"),
-            ("the antlerless-only hunt is cut while the deer rows point at it", "i<3||al(r)", "i<3", "2026-12-24T12:00"),
-            ("nothing about extended archery", "x.close>r.close&&!x.top", "false", "2026-12-22"),
+            ("the antlerless-only hunt is cut while the deer rows point at it", "i<3||al(r)||", "i<3||", "2026-12-31T12:00"),
+            ("nothing about extended archery", "!x.top&&longer(x,r)", "false", "2026-12-22"),
             ("extended archery without its units", "${esc(x.where)}: through", "Through", "2026-12-22"),
             ("an open season's next opener reads as closed", "again?'opens again':", "", "next 2026-12-31"),
             ("the list reads as complete", "+'<li class=\"more\">Not every", "&&'<li class=\"more\">Not every", "2027-01-04T06:00"),
