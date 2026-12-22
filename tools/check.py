@@ -2435,7 +2435,8 @@ _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
 _miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
 check(not _miss, f"map page: $('id') without an element: {sorted(_miss)}")
 # Map style contrast (day and night): labels on their halo and on land >= 4.5:1, overlay lines on land >= 3:1;
-# night uses the home page's :root.night tokens (dim red on black) and nothing but reds.
+# night uses the home page's :root.night tokens (dim red on black) and nothing but reds. OL9: but for owner names (own,
+# brighter than --ink) and street names (street, dimmed to >= 3:1; no other label may use it).
 _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
 check(bool(_mn and nm) and _mn.group(0) == nm.group(0), "map page: :root.night must match the home page's night tokens")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
@@ -2446,6 +2447,14 @@ if _co and nm:
         for k in ("text", "mute"):
             for bg in ("halo", "earth"):
                 check(ratio(c[k], c[bg]) >= 4.5, f"map {mode}: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 4.5")
+        # OL9: owner names (own) and street names (street) run along the same blocks. By day they are the text and mute
+        # colors; at night they differ by brightness: owner names keep 4.5:1, street names 3:1, and 2:1 between them.
+        for bg in ("halo", "earth", "forest"):
+            check("own" in c and "street" in c and ratio(c["own"], c[bg]) >= 4.5 and ratio(c["street"], c[bg]) >= (3 if mode == "night" else 4.5),
+                  f"map {mode}: owner names on {bg} must be >= 4.5:1 and street names >= {3 if mode == 'night' else 4.5}:1 (OL9)")
+        check((c.get("own"), c.get("street")) == (c["text"], c["mute"]) if mode == "day"
+              else "own" in c and "street" in c and ratio(c["own"], c["street"]) >= 2 and ratio(c["own"], "#000000") >= ratio(c["text"], "#000000") and int(c["own"][3:5], 16) <= 96 and int(c["own"][5:7], 16) <= 96,
+              f"map {mode}: owner names read apart from street names (night: 2:1 in brightness, both deep red; day: text and mute) (OL9)")
         for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"):
             check(ratio(c[k], c["earth"]) >= 3, f"map {mode}: {k} lines on land are {ratio(c[k], c['earth']):.2f}:1, under 3")
         if mode == "night":
@@ -5490,8 +5499,8 @@ t('OL4: a cut label is one readable line ('+[3,8,10,12,20].map(d=>lay('073000000
   &&lblCut('MCMAMMOTH',W=>W<=45).t==='MCMA…'&&lblCut('MCMAMMOTH',W=>W<=20).t==='MCM…'&&lblCut('MCMAMMOTH',()=>false).t==='MCM…'&&lblCut('BRAVO',()=>false).t==='BRA…'&&lblCut('ELMS',()=>false).t==='ELMS'&&lblCut('BO',()=>false).t==='BO'
   &&lblCut('A B',()=>false).t==='A B'&&lblCut('AB CDE',()=>false).t==='AB C…'&&lblCut('ST MAPLE',()=>false).t==='ST M…'&&lblCut('ST MAPLE',W=>W<=45).t==='ST MAP…'&&lblCut('A B CDE',()=>false).t==='A B C…'&&lblCut('',()=>false)===null&&lblCut('MCMAMMOTH',()=>false).ro===undefined&&lblCut('MCMAMMOTH',()=>false).s===10
   &&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).t==='MCMAM…'&&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).ro===-90&&lblCut('MCMAMMOTH',Object.assign(W=>W<=50,{v:W=>W<=50})).ro===undefined&&lblCut('MCMAMMOTH',Object.assign(W=>W<=45,{v:W=>W<=50})).ro===-90&&LBLCUT===3
-  &&CUTJ(Object.assign(()=>false,{v:()=>false}))==='MCM…|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>null,sl:()=>7}))==='MCM…|x'
-  &&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>7}))==='MCM…|an-0.5|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh-3'
+  &&CUTJ(Object.assign(()=>false,{v:()=>false}))==='MCM…|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>null,sl:()=>({sh:7})}))==='MCM…|x'
+  &&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>({sh:7})}))==='MCM…|an-0.5|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>({sh:7,an:1})}))==='MCM…|an1|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh-3'
   &&CUTJ(Object.assign(()=>false,{v:W=>W<=50,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|ro-90'&&CUTJ(Object.assign(W=>W<=50,{v:W=>W<=50,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…'
   &&CUTJ(Object.assign(W=>W<=45,{v:()=>false,o:W=>W<=50&&{sh:0},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh0'
   &&lblCut('MCMAMMOTH',()=>false).x===1&&lblCut('BO',()=>false).x===1&&lblCut('MCMAMMOTH',W=>W<=45).x===undefined&&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).x===undefined);
@@ -5546,7 +5555,7 @@ t('OL1b: a floor point with room competes as usual',BF.length===1&&BF[0].propert
 const AA=(p,d,z)=>{const f=ownLabels([own(p,d,-89.93,44.86)],nameOf,null,z,null).features[0];return f?f.properties.a:-1};
 t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000006',80,16),AA('073000000006',40,16),AA('073000000006',600,13)]+')',
   AA('073000000004',300,16)===1&&AA('073000000004',50,16)===1&&AA('073000000006',80,16)===1&&AA('073000000006',40,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
-  &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0].properties.a===0);
+  &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0]?.properties.a===0);
 // A group's floor point (b = 1, its deepest pole) skips the 28 px room minimum from z16: a 5 m strip lot at 42.5 N
 // (~23 px at z17, under 28) keeps its only label at the top zoom, cut (OL4: three letters and the ellipsis; at z16 it waits);
 // without b it can't show; below z16 the 64 px rule still holds for it.
@@ -5657,7 +5666,7 @@ t('OL4: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,
 // has a line of one or two characters (but "+N") or is the ellipsis alone; with the shorter forms two in five of
 // the named lots are labelled at z16 already and three in five at z16.5 (round 3, a trust's key word now its surname:
 // 30 and 39 of 62; 12 and 31 before round 2). OL7: a label along its lot's own axis (a line feature) is a box at that
-// angle; in the two turned blocks a few lots get their label a half step sooner that way (32 and 42 of 62).
+// angle; in the two turned blocks a few lots get their label a half step sooner that way (33 and 43 of 62).
 const SUBN=[['AVA ASH'],['BO OAK','JO OAK'],['CHARLOTTE M BIRCHWOOD'],['DELPHINE W WILLOWBROOKE','ED ELM'],['ED ELM'],['FITZGERALD J FIRMANN','NAN FIRMANN'],['GUS HAZEL'],
   ['MAMIE W MCMAMMOTH'],['IKE K KATSURA REV TRUST'],['JO JUNIPER','LEO JUNIPER']],SUB=[],SUBP=[],SUBF=[],SX=-89.63;
 [[39,26,0],[26,30,0],[50,45,0],[18,40,0],[26,30,30],[39,26,45]].forEach(([w,h,deg],bi)=>{const ca=Math.cos(deg*Math.PI/180),sa=Math.sin(deg*Math.PI/180);
@@ -5749,10 +5758,10 @@ t('OL7: the axis of a lot is its long side, read left to right, upward near upri
 // the point 12 m toward one end (8 m of lot ahead, 32 m behind) a 24 m box slides 4 m back, a 15 m box stays, and a box
 // longer than the lot fits nowhere; T.sl is that slide, and for a box longer than the lot the lot's middle.
 const T45=AX([tpoly(tlot(40,10,45))]),TS=AX([tpoly(tlot(40,10,45))],...off(12,45)),SL=TS.o(P17(24),P17(9));
-t('OL7: a box along the axis, slid along it to fit ('+[JSON.stringify(T45.o(P17(36),P17(9))),JSON.stringify(SL),Math.round(TS.sl(P17(60)))]+')',T45.o(P17(36),P17(9)).sh===0&&T45.o(P17(36),P17(10.7))===false
+t('OL7: a box along the axis, slid along it to fit ('+[JSON.stringify(T45.o(P17(36),P17(9))),JSON.stringify(SL),Math.round(TS.sl(P17(60)).sh)]+')',T45.o(P17(36),P17(9)).sh===0&&T45.o(P17(36),P17(10.7))===false
   &&T45.o(P17(41),P17(9))===false&&T45(P17(36),P17(9))===false&&T45(P17(9),P17(36))===false&&T45.o(P17(39),P17(9.3)).sh===0
-  &&SL&&SL.sh<=-P17(4)+.11&&SL.sh>=-P17(4)-LBLAXS-.11&&TS.o(P17(15),P17(9)).sh===0&&TS.o(P17(41),P17(9))===false&&near(TS.sl(P17(24)),-P17(4),.1)&&near(TS.sl(P17(60)),-P17(12),.1)&&TS.sl(P17(15))===0
-  &&near(AX([tpoly(tlot(40,10,45))],...off(-12,45)).sl(P17(24)),P17(4),.1)&&LBLAXS===4&&LBLAXN===9&&LBLAXE===.75);
+  &&SL&&SL.sh<=-P17(4)+.11&&SL.sh>=-P17(4)-LBLAXS-.11&&TS.o(P17(15),P17(9)).sh===0&&TS.o(P17(41),P17(9))===false&&near(TS.sl(P17(24)).sh,-P17(4),.1)&&near(TS.sl(P17(60)).sh,-P17(12),.1)&&TS.sl(P17(15)).sh===0&&TS.sl(P17(15)).an===undefined
+  &&near(AX([tpoly(tlot(40,10,45))],...off(-12,45)).sl(P17(24)).sh,P17(4),.1)&&LBLAXS===4&&LBLAXN===9&&LBLAXE===.75);
 // Shapes: where shapes overlap the box must fit every one (a 12 x 6 m unit over a 40 x 20 m lot: the unit's room); the
 // pieces of one shape count as one across a tile edge's cut (not pieces of two shapes, nor pieces without a number); a
 // hole in the way is in the way (the box slides off it when the lot has the room).
@@ -5767,8 +5776,8 @@ t('OL7: the box fits every shape, across a tile cut, and never over a hole ('+[J
 // label's line must fit inside the label source's tile buffer); F.ax the axis (null without a shape under the point);
 // F.sl the slide with the padding. The 10 m lot is 23.6 px across at z17: a 19 px line plus padding fits, 21 px doesn't.
 const F45=lblRoomy(1,()=>T45),FL=lblRoomy(1,()=>AX([tpoly(tlot(120,10,45))]));
-t('OL7: the room along the axis keeps the padding and a top width',F45.o(60,19).sh===0&&F45.o(60,21)===false&&near(F45.ax()/D2R,-45)&&F45.sl(60)===0&&FL.o(200,11).sh===0&&FL.o(201,11)===false&&LBLAXW===200
-  &&AX([tpoly(tlot(120,10,45))]).o(260,15).sh===0&&lblRoomy(1,()=>null).ax()===null&&lblRoomy(1,()=>null).o(1,1)===false&&lblRoomy(1,()=>null).sl(50)===0&&lblRoomy(1,null).o===undefined
+t('OL7: the room along the axis keeps the padding and a top width',F45.o(60,19).sh===0&&F45.o(60,21)===false&&near(F45.ax()/D2R,-45)&&F45.sl(60).sh===0&&FL.o(200,11).sh===0&&FL.o(201,11)===false&&LBLAXW===200
+  &&AX([tpoly(tlot(120,10,45))]).o(260,15).sh===0&&lblRoomy(1,()=>null).ax()===null&&lblRoomy(1,()=>null).o(1,1)===false&&lblRoomy(1,()=>null).sl(50).sh===0&&lblRoomy(1,null).o===undefined
   &&lblRoomy(1,()=>(w,h)=>true).ax()===null&&lblRoomy(1,()=>(w,h)=>false).o(1,1)===false);
 // lblLine: the line own-label-axis draws along, through the point slid sh px along the angle, len px long.
 const LN=(an,len,sh)=>{const c=lblLine(PX,PY,17,an,len,sh),a=wpx(c[0][0],c[0][1],17),b=wpx(c[1][0],c[1][1],17),p=wpx(PX,PY,17);return [Math.hypot(b[0]-a[0],b[1]-a[1]),Math.atan2(b[1]-a[1],b[0]-a[0])/D2R,(a[0]+b[0])/2-p[0],(a[1]+b[1])/2-p[1]]};
@@ -5791,6 +5800,28 @@ t('OL7: a narrow lot at an angle has its label along the lot, inside its lines (
   &&o7(L5).length===1&&X5.properties.t==='MAM…'&&X5.properties.s===10&&X5.properties.k>=30100&&X5.geometry.type==='LineString'&&near(mlBox(X5,17).an/D2R,-45)&&X5.properties.a===0&&X5.properties.ro===undefined&&!boxIn(X5,L5,LBLPAD16)
   &&Y5.properties.t==='MAM…'&&Y5.properties.k>=30100&&[-1,1].every(e=>inLot(tlot(40,6,45).map(c=>wpx(c[0],c[1],17)),MY5.X+e*MY5.W/2*Math.cos(MY5.an),MY5.Y+e*MY5.W/2*Math.sin(MY5.an)))
   &&o7(L9,null,null,16).length===0&&o7(tlot(40,9,90))[0].geometry.type==='Point'&&o7(tlot(40,9,90))[0].properties.ro===-90&&o7(tlot(40,9,0))[0].geometry.type==='Point'&&o7(tlot(40,9,0))[0].properties.ro===undefined);
+// OL9: square to the axis. A flag lot at 45 degrees: an arm 36 x 9 m with the label's point in it, and a pole 5 m wide
+// and 60 m long going off its side at one end, so the outline runs mostly along the pole while the room is along the arm
+// (along the pole's angle at the point there are 9 m: before OL9 the 3-letter last resort across the arm's lines). The
+// key word and "+1" run along the arm, inside it, padding included; with the point 13 m toward one end the label slides
+// back. T.x is that room ({sh, an}): the angle is the axis' plus a quarter turn, read by the same rule; a plain lot
+// still takes the axis first.
+const flag=deg=>[[-18,-4.5],[18,-4.5],[18,4.5],[-13,4.5],[-13,64.5],[-18,64.5]].map(([a,b])=>{const c=Math.cos(deg*D2R),s=Math.sin(deg*D2R);return [PX+(a*c-b*s)/MX,PY+(a*s+b*c)/MY]});
+const FL9=flag(45),ARM=tlot(36,9,45),TF=AX([tpoly(FL9)]),fg=(x,y)=>ownLabels([{properties:{p:'073000000010',d:5,b:1},geometry:{type:'Point',coordinates:[x==null?PX:x,y==null?PY:y]}}],nameOf,null,17,null,lblShapes([tpoly(FL9)],17)).features[0],
+  X9=fg(),XB=fg(...off(13,45)),MX9=X9&&mlBox(X9,17),MXB=XB&&mlBox(XB,17),xd=d=>Math.round(AX([tpoly(tlot(40,10,d))]).x(P17(5),P17(5)).an/D2R);
+t('OL9: a label square to the lot\'s axis where the room runs that way ('+[Math.round(TF.ax/D2R),X9&&X9.properties.t.replace(/\n/g,'/')+'@'+X9.properties.s,MX9&&Math.round(MX9.an/D2R),XB&&XB.properties.t.replace(/\n/g,'/'),[45,0,90,99,-79].map(xd)]+')',
+  near(TF.ax/D2R,45)&&!!X9&&!!XB&&X9.geometry.type==='LineString'&&X9.properties.k<1e4&&X9.properties.t==='MAMIE +1'&&X9.properties.s===14&&X9.properties.a===0&&near(MX9.an/D2R,-45)&&boxIn(X9,ARM,LBLPAD16)
+  &&XB.properties.t==='MAMIE +1'&&near(MXB.an/D2R,-45)&&Math.hypot(MXB.X-wpx(...off(13,45),17)[0],MXB.Y-wpx(...off(13,45),17)[1])>4&&boxIn(XB,ARM,LBLPAD16)
+  &&TF.o(P17(20),P17(8))===false&&TF.x(P17(30),P17(8)).sh===0&&TF.x(P17(30),P17(10))===false&&TF.x(P17(37),P17(8))===false&&[45,0,90,99,-79].map(xd).join()==='45,-90,0,-9,-11'
+  &&T45.x(P17(9),P17(36)).sh===0&&T45.x(P17(10.7),P17(36))===false&&F45.x(19,60).sh===0&&F45.x(21,60)===false&&lblRoomy(1,()=>AX([tpoly(tlot(10,120,45))])).x(200,11)===false
+  &&lblRoomy(1,()=>TF).x(P17(30),P17(5)).sh===0&&lblRoomy(1,()=>null).x(1,1)===false&&lblRoomy(1,null).x===undefined);
+// The last resort of a flag lot whose arm (13 x 6 m) holds no label runs along the arm too, not across it: it reaches
+// over the arm's lines least that way. On a plain narrow lot it stays along the axis (the tests above).
+const flagS=[[-6.5,-3],[6.5,-3],[6.5,3],[-3.5,3],[-3.5,40],[-6.5,40]].map(([a,b])=>[PX+(a-b)*Math.SQRT1_2/MX,PY+(a+b)*Math.SQRT1_2/MY]),
+  XS=ownLabels([{properties:{p:'073000000010',d:3,b:1},geometry:{type:'Point',coordinates:[PX,PY]}}],nameOf,null,17,null,lblShapes([tpoly(flagS)],17)).features[0],MXS=XS&&mlBox(XS,17);
+t('OL9: a last resort runs the way the lot is longer through its point ('+[XS&&XS.properties.t,XS&&XS.properties.k,MXS&&Math.round(MXS.an/D2R)]+')',!!XS&&XS.properties.k>=30100&&near(AX([tpoly(flagS)]).ax/D2R,45)&&near(MXS.an/D2R,-45));
+{const TW=AX([tpoly(tlot(120,60,45),null)]),FX=lblRoomy(1,()=>({x:(w,h)=>({sh:0,an:0}),o:()=>false,ax:0}));
+  t('OL9: text square to the axis has the same top width',FX.x(200,11).sh===0&&FX.x(201,11)===false&&TW.x(P17(50),P17(9)).sh===0)}
 // The owner's case as a row: 8 lots side by side, each 40 m long at 45 degrees. 9 m wide: every lot has its label along
 // the lot, none cut to the last resort, and placed like MapLibre places them (mlPlace) none is lost to a neighbour and
 // every box, padding included, is inside its own lot. 6 m wide (14 px: no room for a label): every lot's last resort
@@ -5843,12 +5874,13 @@ console.log(JSON.stringify(r));""")
           and "'text-font':['noto-medium'],'text-size':['get','s']," in _oa and "'text-field':['get','t'],'text-transform':'uppercase'," in _oa
           and all(_c2.values()) and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _oa and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _oa
           and "'text-keep-upright':false," in _oa and "'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']}" in _oa
-          and "paint:{...txt,'text-halo-width':2}}" in _oa and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
+          and "paint:{...txt,'text-color':C.own,'text-halo-width':2}}" in _oa and mp_src.count("paint:{...txt,'text-color':C.own,'text-halo-width':2}}") == 2
+          and mp_src.count("'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}}") == 1 and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
           and "minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{" in _ol
           and all(_c7.values()) and bool(_bufm) and bool(_szm)
           and (float(_c7["LBLAXL"].group(1)) * float(_c7["LBLAXW"].group(1)) + 2 * max(max(r[1:]) for r in json.loads(_szm.group(1)))) / 2 <= int(_bufm.group(1)) <= 512,
           "map page: own-label-axis draws the line features (labels along their lot, last resorts) right below own-label with the layout's own "
-          "font, spacing, padding and sort key, own-label the point features, and the label source's buffer holds the longest label line (OL7)")
+          "font, spacing, padding and sort key, own-label the point features, both in the owner-name color (OL9), and the label source's buffer holds the longest label line (OL7)")
     _mz2 = re.findall(r"\bmaxZoom:(\d+(?:\.\d+)?)(?=[,}\s])", mp_src)
     check(all(_c2.values()) and len(_mz2) == 1 and float(_c2["LBLTOP"].group(1)) == float(_mz2[0]),
           "map page: LBLTOP (the zoom a label that doesn't fit is drawn cut) is the map's maxZoom (OL4, MB-L1)")
@@ -5891,11 +5923,11 @@ console.log(JSON.stringify(r));""")
     _kf = "k:L&&L.x?39999-Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:"
     # OL4 round 2 pins: level before turned; the turned box; no stray short line; the cut's last resort and its
     # shortest cut; the pieces of one shape joined; the shapes every one of which must hold the box; the vote; the key word.
-    _lvt = "const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[])],"
+    _lvt = "const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[]),...(F.x?[[F.x,'ax']]:[])],"
     _lrv = "if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.ax=()=>"
     _lfr = "return out.filter(o=>o.ls.length===1||o.ls.every(l=>l.length>LBLFRAG||l[0]==='+'))}"
     _lcf = "const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s);"
-    _lco = "o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,{sh:F.sl(o.W)}):o}"
+    _lco = "o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,F.sl(o.W)):o}"
     # OL4 round 4 pins: the two-letter word before a trust word; the name's end at C/O
     _ltw = "two=b.slice(-1).some(x=>x.length<=LBLFRAG);"
     _lhd = "const lblHead=v=>String(v).toUpperCase().replace(LBLSTOP0,'').replace(LBLSTOP,'').replace(/[\\s,;]+$/,'');"
@@ -5903,7 +5935,7 @@ console.log(JSON.stringify(r));""")
     _lck = "for(let k=c.length-1;k>=k0;k--){"
     _lpj = "return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))};"
     _lov = "if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);"
-    _lup = "let a=Math.atan2(sy,sx)/2;if(a>Math.PI/2-LBLAXUP)a-=Math.PI;return a}"
+    _lup = "const lblUp=a=>a>Math.PI/2-LBLAXUP?a-Math.PI:a;"
     # OL7 pins: the room along the axis (padding, top width), an outline edge against a tile cut, the cut edges left
     # out of the axis, the doubled directions, the slide, the line feature and its shift, which labels are lines, every
     # shape, the smaller shape's axis, the cut's ways
@@ -5912,7 +5944,12 @@ console.log(JSON.stringify(r));""")
     _lac = "if(skip&&cut(o,p,q))continue;"
     _lax = "es.push([Math.atan2(y,x),l,(x*x-y*y)/l,2*x*y/l])}if(es.length)break}"
     _lnr = "if(d>Math.PI/2)d=Math.PI-d;return d<=LBLAXT};"
-    _lsl = "T.sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};"
+    _lsl = "const sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};"
+    # OL9 pins: the room square to the axis, its angle, and the angle the layout takes from it
+    _lfx = "F.x=(W,H)=>W<=LBLAXW&&F.ax()!=null&&!!sh().x&&sh().x(W+2*LBLPAD16,H+2*LBLPAD16);"
+    _lxa = "an=lblUp(T.ax+Math.PI/2);let C=null;"
+    _lsx = "T.sl=w=>B().len()>A.len()+1?{sh:B().sl(w),an}:{sh:A.sl(w)};"
+    _lta = "Object.assign(o,{an:g&&g.an!=null?g.an:F.ax(),sh:g&&g.sh||0})"
     _lge = "geometry:ln?{type:'LineString',coordinates:lblLine(x,y,z,L.an||0,LBLAXL*L.W+2*L.s,L.sh)}:{type:'Point',coordinates:[x,y]}})};"
     _lln = "ln=!!L&&(L.an!=null||!!L.x);"
     _lbe = "return gs.every(g=>g.every(o=>o.P.every(r=>r.every((q,i)=>{if(!i)return true;"
@@ -5924,7 +5961,7 @@ console.log(JSON.stringify(r));""")
     _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLKIN.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);"
     _lk0 = "const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();"
     _lky = "let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _lfo, _lop, _lac, _lax, _lnr, _lsl, _lge, _lln, _lbe, _lsa, _lcw, _ltr, _ltl, _lgk, _lgn, _lk0, _ltw, _lhd)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _lfx, _lxa, _lsx, _lta, _lfo, _lop, _lac, _lax, _lnr, _lsl, _lge, _lln, _lbe, _lsa, _lcw, _ltr, _ltl, _lgk, _lgn, _lk0, _ltw, _lhd)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
           and mp_src.count("if(two||(w.length>2&&LBLSOFT.test(w[w.length-1])))return [w.slice(-2).join(' ')];") == 1 and mp_src.count("|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC)$/,LBLKIN=/^(?:BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;") == 1 and mp_src.count("o=win.get(k),e=L&&L.x?3:r;") == 1 and mp_src.count(_lkn) == 1 and mp_src.count("n.some(v=>/,/.test(lblHead(v)))") == 1
           and mp_src.count("const lblNameWords=v=>{const w=lblHead(v).replace(") == 1 and mp_src.count("function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);") == 1 and mp_src.count("|NKA|ATTN)(?=[\\\\s:.]|$)|%)',") == 1 and mp_src.count("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)") == 1 and mp_src.count("if(lblOrgish(w)){const out=[];") == 1
           and mp_src.count("return w.length>3||(w.length===3&&!lblGeneric(w[2]))?") == 1 and mp_src.count("return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};") == 1 and mp_src.count("for(let k=Math.min(w.length-1,4);k>=1;k--)") == 1 and mp_src.count("if(!p||did.has(String(p)))continue;") == 1 and mp_src.count("out=keep||new Set(),did=new Set();") == 1
@@ -5933,7 +5970,7 @@ console.log(JSON.stringify(r));""")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
     for _mi, (_js, _want) in enumerate(((_js5, True), (_js5.replace(_flt, ""), False),
-                       (_js5.replace(_fit, ""), False),
+                       (_js5.replace(_fit, "fl=q.b===1&&z>=16;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d<0||(z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z)))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
@@ -6042,12 +6079,12 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lcf, "const o=lblOut(['…'],s);"), False),
                        # OL7: the last resort never along its lot; not slid back from the lot's end
                        (_js5.replace(_lco, "o.x=1;return o}"), False),
-                       (_js5.replace(_lco, _lco.replace("{sh:F.sl(o.W)}", "{sh:0}")), False),
+                       (_js5.replace(_lco, _lco.replace("F.sl(o.W)", "{sh:0}")), False),
                        # round 4: a last resort placed before public labels again; the narrower of two first
                        (_js5.replace(_kf, "k:r*1e4+(L&&L.x?9999:f?LBLMIN-1-d:"), False),
                        (_js5.replace(_kf, "k:L&&L.x?3e4+Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:"), False),
                        # OL7: text never read upward near upright; a parcel voting once per label point; a kept county dropped
-                       (_js5.replace(_lup, "let a=Math.atan2(sy,sx)/2;return a}"), False),
+                       (_js5.replace(_lup, "const lblUp=a=>a;"), False),
                        (_js5.replace(_lov, _lov).replace("if(!p||did.has(String(p)))continue;", "if(!p)continue;"), False),
                        (_js5.replace("out=keep||new Set(),did=new Set();", "out=new Set(),did=new Set();"), False),
                        (_js5.replace("ord=z>=16?lblOrder(feats,look,keep):null;", "ord=z>=16?lblOrder(feats,look):null;"), False),
@@ -6083,21 +6120,33 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lac, ""), False),
                        (_js5.replace(_lax, "es.push([Math.atan2(y,x),l,x,y])}if(es.length)break}"), False),
                        (_js5.replace(_lnr, "if(d>Math.PI/2)d=Math.PI-d;return true};"), False),
-                       (_js5.replace(_lsl, "T.sl=w=>0;"), False),
+                       (_js5.replace(_lsl, "const sl=w=>0;"), False),
                        (_js5.replace(_lge, _lge.replace("LBLAXL*L.W+2*L.s", "1.9*L.W")), False),
                        (_js5.replace(_lge, _lge.replace(",L.sh)", ")")), False),
                        (_js5.replace(_lln, "ln=!!L&&L.an!=null;"), False),
                        (_js5.replace(_lbe, _lbe.replace("gs.every(g=>", "gs.some(g=>")), False),
                        (_js5.replace(_lsa, _lsa.replace("ga(g)<ga(p)", "ga(g)>ga(p)")), False),
-                       (_js5.replace(_lcw, "if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}"), False))):
+                       (_js5.replace(_lcw, "if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}"), False),
+                       # OL9 mutants: no text square to the axis; square to it before along it; the room without the
+                       # padding / without the top width; its angle not turned to read left to right; drawn at the axis' angle
+                       (_js5.replace(_lvt, _lvt.replace(",...(F.x?[[F.x,'ax']]:[])", "")), False),
+                       (_js5.replace(_lvt, _lvt.replace("...(F.o?[[F.o,'ax']]:[]),...(F.x?[[F.x,'ax']]:[])", "...(F.x?[[F.x,'ax']]:[]),...(F.o?[[F.o,'ax']]:[])")), False),
+                       (_js5.replace(_lfx, _lfx.replace("sh().x(W+2*LBLPAD16,H+2*LBLPAD16)", "sh().x(W,H)")), False),
+                       (_js5.replace(_lfx, _lfx.replace("W<=LBLAXW&&", "")), False),
+                       (_js5.replace(_lxa, "an=T.ax+Math.PI/2;let C=null;"), False),
+                       (_js5.replace(_lta, "Object.assign(o,{an:F.ax(),sh:g&&g.sh||0})"), False),
+                       # OL9: the last resort always along the axis; always square to it
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:A.sl(w)});"), False),
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
             f.write_text(_js, encoding="utf-8")
             rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-            check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
-                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
+            # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+            check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
+                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
                   f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
-    check(_mi == 117, f"map page: the label tests run 117 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
+    check(_mi == 125, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
     _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
