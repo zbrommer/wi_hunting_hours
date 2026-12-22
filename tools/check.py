@@ -5664,7 +5664,7 @@ t('OL4: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,
 // has a line of one or two characters (but "+N") or is the ellipsis alone; with the shorter forms two in five of
 // the named lots are labelled at z16 already and three in five at z16.5 (round 3, a trust's key word now its surname:
 // 30 and 39 of 62; 12 and 31 before round 2). OL7: a label along its lot's own axis (a line feature) is a box at that
-// angle; in the two turned blocks a few lots get their label a half step sooner that way (32 and 42 of 62).
+// angle; in the two turned blocks a few lots get their label a half step sooner that way (33 and 43 of 62).
 const SUBN=[['AVA ASH'],['BO OAK','JO OAK'],['CHARLOTTE M BIRCHWOOD'],['DELPHINE W WILLOWBROOKE','ED ELM'],['ED ELM'],['FITZGERALD J FIRMANN','NAN FIRMANN'],['GUS HAZEL'],
   ['MAMIE W MCMAMMOTH'],['IKE K KATSURA REV TRUST'],['JO JUNIPER','LEO JUNIPER']],SUB=[],SUBP=[],SUBF=[],SX=-89.63;
 [[39,26,0],[26,30,0],[50,45,0],[18,40,0],[26,30,30],[39,26,45]].forEach(([w,h,deg],bi)=>{const ca=Math.cos(deg*Math.PI/180),sa=Math.sin(deg*Math.PI/180);
@@ -5808,7 +5808,7 @@ const flag=deg=>[[-18,-4.5],[18,-4.5],[18,4.5],[-13,4.5],[-13,64.5],[-18,64.5]].
 const FL9=flag(45),ARM=tlot(36,9,45),TF=AX([tpoly(FL9)]),fg=(x,y)=>ownLabels([{properties:{p:'073000000010',d:5,b:1},geometry:{type:'Point',coordinates:[x==null?PX:x,y==null?PY:y]}}],nameOf,null,17,null,lblShapes([tpoly(FL9)],17)).features[0],
   X9=fg(),XB=fg(...off(13,45)),MX9=X9&&mlBox(X9,17),MXB=XB&&mlBox(XB,17),xd=d=>Math.round(AX([tpoly(tlot(40,10,d))]).x(P17(5),P17(5)).an/D2R);
 t('OL9: a label square to the lot\'s axis where the room runs that way ('+[Math.round(TF.ax/D2R),X9&&X9.properties.t.replace(/\n/g,'/')+'@'+X9.properties.s,MX9&&Math.round(MX9.an/D2R),XB&&XB.properties.t.replace(/\n/g,'/'),[45,0,90,99,-79].map(xd)]+')',
-  near(TF.ax/D2R,45)&&X9.geometry.type==='LineString'&&X9.properties.k<1e4&&X9.properties.t==='MAMIE +1'&&X9.properties.s===14&&X9.properties.a===0&&near(MX9.an/D2R,-45)&&boxIn(X9,ARM,LBLPAD16)
+  near(TF.ax/D2R,45)&&!!X9&&!!XB&&X9.geometry.type==='LineString'&&X9.properties.k<1e4&&X9.properties.t==='MAMIE +1'&&X9.properties.s===14&&X9.properties.a===0&&near(MX9.an/D2R,-45)&&boxIn(X9,ARM,LBLPAD16)
   &&XB.properties.t==='MAMIE +1'&&near(MXB.an/D2R,-45)&&Math.hypot(MXB.X-wpx(...off(13,45),17)[0],MXB.Y-wpx(...off(13,45),17)[1])>4&&boxIn(XB,ARM,LBLPAD16)
   &&TF.o(P17(20),P17(8))===false&&TF.x(P17(30),P17(8)).sh===0&&TF.x(P17(30),P17(10))===false&&TF.x(P17(37),P17(8))===false&&[45,0,90,99,-79].map(xd).join()==='45,-90,0,-9,-11'
   &&T45.x(P17(9),P17(36)).sh===0&&T45.x(P17(10.7),P17(36))===false&&F45.x(19,60).sh===0&&F45.x(21,60)===false&&lblRoomy(1,()=>AX([tpoly(tlot(10,120,45))])).x(200,11)===false
@@ -5868,7 +5868,7 @@ console.log(JSON.stringify(r));""")
           and all(_c2.values()) and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _oa and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _oa
           and "'text-keep-upright':false," in _oa and "'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']}" in _oa
           and "paint:{...txt,'text-color':C.own,'text-halo-width':2}}" in _oa and mp_src.count("paint:{...txt,'text-color':C.own,'text-halo-width':2}}") == 2
-          and mp_src.count("'symbol-placement':'line'},paint:{...txt,'text-color':C.street}}") == 1 and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
+          and mp_src.count("'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?3:1.6}}") == 1 and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
           and "minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{" in _ol
           and all(_c7.values()) and bool(_bufm) and bool(_szm)
           and (float(_c7["LBLAXL"].group(1)) * float(_c7["LBLAXW"].group(1)) + 2 * max(max(r[1:]) for r in json.loads(_szm.group(1)))) / 2 <= int(_bufm.group(1)) <= 512,
