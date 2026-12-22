@@ -2511,7 +2511,7 @@ function hereAt(f,w){const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
   folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
 $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
-  if(!up&&hereBack(lf))return;
+  if(!up&&hereBack())return;
   if(up||!HERE)countEv('map-locate','Map my location');
   if(lf){hereAt(lf);return}
   if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
@@ -2520,8 +2520,9 @@ $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive
     err=>{if(gen!==spotGen)return;const c=err&&err.code;
       say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
         :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.');hereWait(c)},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
-// The dot tapped: the hours where you are, as "your location" (no owner lookup, nothing counted).
-function meShow(){const f=FIX;MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);liveDraw()}
+// The dot tapped: the hours where you are, as "your location" (no owner lookup, nothing counted). An old, hollow dot: where
+// you were, with Update.
+function meShow(){const f=FIX;MET=f.t;MEAWAY=fixAge()>=LV_OLD;show(f.lat,f.lng,'your location',f.acc);liveDraw()}
 // IN3: "Update" in a My location spot's title row, and Try again in its note, run My location again as an Update; focus
 // goes to the panel first (the note there says what's happening). gpsNote writes that one note right after the panel's
 // hidden sentence (so the title row keeps belonging to the spot) and replaces an earlier one.
@@ -3216,7 +3217,7 @@ function markHits(p){return MARKS.map(m=>{const q=map.project([m.lon,m.lat]),dx=
 // What a tap opens (FT2): a spot's id, 'me' (the live dot) or '' (the land). A marker comes before the dot, the dot before
 // the land; a second tap in the same place takes the next one, so neither ever blocks the parcel under it.
 function tapNext(p){const h=markHits(p);if(meAt(p))h.push('me');h.push('');if(h.length===1||$('spot').hidden||!lastShow)return h[0];
-  const w=lastShow[2],q=map.project([lastShow[1],lastShow[0]]),cur=MKSEL||(w==='your location'?(MEAWAY?null:'me'):w===''&&Math.hypot(q.x-p.x,q.y-p.y)<=24?'':null);
+  const w=lastShow[2],q=map.project([lastShow[1],lastShow[0]]),cur=MKSEL||(Math.hypot(q.x-p.x,q.y-p.y)>24?null:w==='your location'?'me':w===''?'':null);
   return h[(h.indexOf(cur)+1)%h.length]}
 // A tap on the map. While a spot is being placed the tapped point goes under the cross-hair.
 // MKAIM: that point while the map is still gliding to it, so a kind (or Put it here) tapped meanwhile uses it and not a
@@ -3326,13 +3327,17 @@ function markSheet(mode,btn,at){MKM=mode;MKT=at||null;MKW='';MKF=null;MKR=false;
   dlgEnd=null;openDlg('marksheet',btn);dlgEnd=()=>{MKG++;MKA=false;MKW='';clearTimeout(mkSlow)};if(mode==='here')markAsk()}
 const ACT_X=['cross','Use the cross-hair',1],ACT_R=['again','Try again'];
 const mkGeoOff=()=>location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings. You can still mark a spot: put the cross-hair on it.':'Location is off for this site. You can still mark a spot: put the cross-hair on it.';
+const mkWeak=y=>`GPS is only good to ±${y} yd here. Wait in the open for a better fix, or mark it now and move it later.`;
 // How good the fix is, said before anything is marked from it.
-function markAcc(acc){const y=Math.round(acc*YD);
+// live: the dot's next fix while the sheet is open: only a real change is written (it is read aloud), and the buttons stay.
+let MKL='',MKY=0;
+function markAcc(acc,live){const y=Math.round(acc*YD),k=y>MK_ROUGH?'rough':y>MK_WEAK?'weak':'good';if(live&&k===MKL&&(k==='good'||Math.abs(y-MKY)<10))return;
+  const keep=live&&k===MKL;MKL=k;MKY=y;if(keep&&k==='weak'){$('markacc').textContent=mkWeak(y);return}
   if(y>MK_ROUGH)markNote(`Your phone is only sharing a rough location, good to ±${y.toLocaleString('en-US')} yd. Turn on Precise Location, wait in the open, or use the cross-hair. You can also mark it now and move it later.`,true,[ACT_X,ACT_R]);
-  else if(y>MK_WEAK)markNote(`GPS is only good to ±${y} yd here. Wait in the open for a better fix, or mark it now and move it later.`,true,[ACT_R]);
+  else if(y>MK_WEAK)markNote(mkWeak(y),true,[ACT_R]);
   else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
-function markAsk(){const g=++MKG,l=liveNow();MKF=null;MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
+function markAsk(){const g=++MKG,l=liveNow();MKF=null;MKL='';MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
   if(!navigator.geolocation){MKW='';markTiles('');$('markkinds').hidden=true;markNote((wiApp?'Location isn’t available in this app.':'This browser can’t share your location.')+' You can still mark a spot: put the cross-hair on it.',false,[ACT_X]);return}
   MKA=true;markNote(mkWait(),false,MKW?[['stop','Cancel']]:null);
   mkSlow=setTimeout(()=>{if(g===MKG)markNote('GPS is slow here. Keep waiting, or use the cross-hair.',false,[ACT_X,...(MKW?[['stop','Cancel']]:[])])},15000);
@@ -3419,7 +3424,7 @@ marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidde
 // LVAT: when the last fix came (or the watch began). LVRE: this silence already had its one restart. LVROUGH: the last fix was
 // worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
 // its first fix ({g: spotGen then, r: a rough place is shown meanwhile, at: when}). FOLT / FOLE: the last follow move, one is running.
-// ME: the dot's marker. GOT: when Go was tapped. GOJ: its first camera move is due. GONEAR: "about there" has been said.
+// ME: the dot's marker. GOT: when Go had its first fresh fix (0: not yet). GOJ: its first camera move is due. GONEAR: "about there" has been said.
 const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
@@ -3427,10 +3432,15 @@ const LV_LOOK='Still looking for your location. GPS can take a few minutes with 
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
 let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
+// A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes of the watch have come in step
+// for 3 seconds, all late by the same amount (within 2 s), that amount is the clock's (CLK), not their age.
+let CLK=0,CLKR=null;
+function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=0;CLKR=null;return}
+  if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;CLK=Math.min(CLK,d)}
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
 // old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
 function fixOf(p){const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
-  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t,now):now,h:n(c.heading),s:n(c.speed)}:null}
+  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
 // Every position goes through here first, before any camera move: its squares are held, its county is never counted, and FIX
 // takes it, unless it is older than FIX or a rough one that would replace a good one (that one just ages). True = good.
 function fixIn(f){gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
@@ -3443,7 +3453,7 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
   w.id=navigator.geolocation.watchPosition(p=>{if(LVW===w)liveFix(p)},e=>{if(LVW===w)liveErr(e)},{enableHighAccuracy:true,timeout:27000,maximumAge:0});
   if(LVW!==w){navigator.geolocation.clearWatch(w.id);return}clearInterval(LVT);LVT=setInterval(liveBeat,LV_BEAT)}
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
-function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
+function liveFix(p){liveClock(p&&p.timestamp);const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
   if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
   liveDraw();folStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
@@ -3465,8 +3475,8 @@ function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,a
   if(!good){LVROUGH=true;gpsNote(LV_ROUGH,true)}watchOn();liveDraw()}
 // The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us.
 function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
-// The dot is on and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
-function hereBack(f){if(!f||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
+// The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
+function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
   LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
 
 // ---- following ----
@@ -3487,7 +3497,10 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
 const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
 // On both maps (the real one, the plain one), as soon as they exist.
-function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;VGPS=false;folEnd(true)});
+// VGPS ends only once a move by hand has taken the middle more than LV_PX from the phone's place (kept in VGPS meanwhile):
+// a pinch, wheel or double-tap zoom over the dot leaves the view the phone's.
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS=map.getCenter();folEnd(true)});
+  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent){const a=map.project(VGPS),b=map.project(map.getCenter());if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX)VGPS=false}});
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
@@ -3495,7 +3508,7 @@ function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZ
 function viewSave(e){if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
 // Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
 // way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
-function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),GOT+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
+function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),(GOT||Date.now())+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
 function folQuiet(){clearTimeout(folTm);if($('lblnote').textContent===FOL_NOTE)$('lblnote').textContent=''}
 
 // ---- drawing ----
@@ -3514,14 +3527,14 @@ function liveDraw(){const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():
   if(f&&map){if(!ME)ME=meMake();const h=course(f);ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h}deg)`;ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
   meHead();goDraw();goLine();hereBtn();liveBox();
   const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
-  if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc)}}}
+  if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc,true)}}}
 // A tap within 24 px of the dot.
 const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);return Math.hypot(q.x-p.x,q.y-p.y)<=24};
 // No orange pin over the dot; it comes back once the hunter has walked away from the place the sheet is for.
-const meMark=()=>document.documentElement.classList.toggle('me-dot',!!ME&&!!lastShow&&lastShow[2]==='your location'&&!MEAWAY);
+const meMark=()=>document.documentElement.classList.toggle('me-dot',!!ME&&!!lastShow&&lastShow[2]==='your location'&&ydOf({lat:lastShow[0],lon:lastShow[1]})<=LV_AWAY);
 // The "You are here" title row: Turn off while the dot is on; over 100 yd away it is where you were, with Update.
 function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector('.qbtn');
-  if(lastShow&&lastShow[2]==='your location'&&h){if(HERE&&FIX&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
+  if(lastShow&&lastShow[2]==='your location'&&h){if(liveOn()&&FIX&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
 function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);const t=FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
@@ -3533,13 +3546,13 @@ $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
 // Nothing is looked up and no owner name asked for: the camera follows with the gate shut and no view to ask for.
 function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);LVMSG=wiApp?'Location isn’t available in this app.':'This browser can’t share your location.';clearSpot();liveDraw();return}
   if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
-  GOID=m.id;GOT=Date.now();GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);folQuiet();FOLSAID=false;GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
+  GOID=m.id;GOT=0;GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);folQuiet();FOLSAID=false;GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
   mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
-// said: the caller says why. Without Here the dot goes too.
-function goStop(said){GOID='';GOJ=false;GOSAY=0;if(!HERE)liveOff(true);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
+// said: the caller says why. auto: it ended by itself (no act of the hunter: the names gate stays shut). Without Here the dot goes too.
+function goStop(said,auto){GOID='';GOJ=false;GOSAY=0;if(!HERE)liveOff(!auto);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
 $('gostop').addEventListener('click',()=>goStop());
 $('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
-function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
+function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
 const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.label.toLowerCase():m.label;return (m.kind==='truck'||m.kind==='camp'?'Back to ':'To ')+n};
 // The chosen hunt's hours at the spot, in the sheet's own words and from its own rows (spotView); '' outside Wisconsin.
 function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;kind=kindNow();const v=spotView(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon));kind=keep;
@@ -3547,6 +3560,7 @@ function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;kind=kind
   return v.tom?`Hours ended · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`}
 function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
     c=near?null:course(f),dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
+  if(f&&!old&&!GOT)GOT=Date.now();
   const d=!f?'Finding you…':near?(sum>GO_SUM?`Within ${(Math.ceil(sum/5)*5).toLocaleString('en-US')} yd`:'You’re about there'):`${distTxt(yd)} ${dir}`;
   set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m).replace(/ (AM|PM)/g,'\u00a0$1'));set('gopilt',(f?d:'Finding you')+' · '+m.label);
   $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
