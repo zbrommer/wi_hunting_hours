@@ -23854,10 +23854,14 @@ const PROBE=`window.__probe=(lab,exempt)=>{const $=id=>document.getElementById(i
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
+// Chrome gets 30 s to start and up to 3 tries, each with its own profile (DX40: on a busy runner 20 s ran out once).
+let prof='',why='';for(let n=0;n<3&&!dport;n++){prof=path.join(tmp,'p'+n);
 ch=spawn(CHROME,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update',
-  '--disable-sync','--remote-debugging-port=0',`--user-data-dir=${tmp}`,...(process.platform==='linux'?['--no-sandbox']:[]),'about:blank'],{stdio:'ignore'});
-for(let i=0;i<200&&!dport;i++){await sleep(100);try{dport=+fs.readFileSync(path.join(tmp,'DevToolsActivePort'),'utf8').split('\n')[0]}catch(e){}}
-if(!dport)throw new Error('chrome did not start');
+  '--disable-sync','--remote-debugging-port=0',`--user-data-dir=${prof}`,...(process.platform==='linux'?['--no-sandbox']:[]),'about:blank'],{stdio:'ignore'});
+ch.on('error',e=>{why+=' '+e.code});
+for(let i=0;i<300&&!dport&&ch.exitCode===null&&!ch.signalCode;i++){await sleep(100);try{dport=+fs.readFileSync(path.join(prof,'DevToolsActivePort'),'utf8').split('\n')[0]}catch(e){}}
+if(!dport){why+=` try ${n+1}: exit ${ch.exitCode} ${ch.signalCode||''}`;ch.kill('SIGKILL')}}
+if(!dport)throw new Error('chrome did not start:'+why);
 const tg=(await (await fetch(`http://127.0.0.1:${dport}/json`)).json()).find(t=>t.type==='page');
 const ws=new WebSocket(tg.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});
 let id=0,OUT=0;const wait=new Map(),ERRS=[];
@@ -23880,7 +23884,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
     // The saved hunt type is read at load (wiKind; kind is block-scoped, out of reach of evaluate), so each type gets its own
     // load; the state checks (WANT) catch a load that kept the wrong one.
     await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?k=${k}&css=${encodeURIComponent(run.css||'')}`});
-    let ready=false;for(let i=0;i<120&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
+    let ready=false;for(let i=0;i<300&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
     if(!ready)throw new Error(`page not ready at ${vp} (${k})`);
     await ev(PROBE);
     for(const [lab,t,chk,,lng=-90.02,why='cross-hair',y=2026] of cs){
