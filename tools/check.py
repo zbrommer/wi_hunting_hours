@@ -22796,6 +22796,7 @@ await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
 await reset();await here(la0,lo0);for(let i=1;i<5;i++){NOW+=3e3;await fix(la0+i*200*M,lo0);await pass(1e3)}{const n=MOVES.length;pinDue=0;mapResized();await tick();t('the phone turned while following: the map isn’t pulled back to the sheet’s place',FOL&&pinDue===0&&!MOVES.slice(n).some(m=>m.k==='ease'))}
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();await pass(7e4);GEO.w.clear();$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});await tick();clear();NAPI.l.clear();{const q=GEO.once.length;for(const [,no] of GEO.once.splice(0))no({code:1});await tick();await idle();t('Update refused while following: off, and no names asked for the view GPS made',q===1&&!HERE&&!FOL&&L().length===0)}
+await reset();fixIn({lat:la0+1500*M,lng:lo0,acc:1600,t:NOW});await here(la0,lo0,{t:NOW-1500});t('a good fix a moment older than a rough one: the good place',FOL&&!!ME&&FIX.lat===la0&&Math.abs(map.c[1]-la0)<.02);
 await reset();await here(la0,lo0);NOW+=1e3;await fix(la0,lo0,{acc:300});gpsUpdate();await tick();NOW+=7e3;liveBeat();t('a good fix after a rough one: no rough-location line',FOL&&!$('livenote').textContent.includes('rough'));
 await reset();await here(la0,lo0);$('liveend').click();$('loc').click();await gerr(3);map.drag(300,0);await fix(la0,lo0);await tick();const eo=!$('spot').hidden&&/too long/.test($('panel').textContent);$('loc').click();await tick();t('Here on a dot that came later: the old “took too long” sheet goes',eo&&FOL&&$('spot').hidden);
 await reset();$('loc').click();map.drag(300,0);await gerr(3);{const c0=map.c.slice();await fix(la0,lo0);t('moved by hand while Here waits: the dot comes, the map stays',HERE&&!!ME&&!FOL&&map.c[0]===c0[0]&&map.c[1]===c0[1])}
@@ -22902,7 +22903,7 @@ FT2_MUTS = [
     ("5 the real map stores every view", "viewSave(e);drawSave();", "{const g=VGPS;VGPS=false;viewSave();VGPS=g}drawSave();", "Here, following, Go, a GPS spot and zooms there: the last view is not stored"),
     ("6 every tap on Here counted", "if(up||!HERE)countEv(", "countEv(", "again, and centering, count nothing"),
     ("6 the dot opened as a tapped place", "MEAWAY=fixAge()>=LV_OLD;show(f.lat,f.lng,'your location',f.acc)", "MEAWAY=fixAge()>=LV_OLD;show(f.lat,f.lng,'',f.acc)", "a tap on the dot: the hours there, no owner asked, nothing counted"),
-    ("6 the county you walk into counted", "if(c)CSEEN.add(c.fips);\n  const g=goodFix(f);", "\n  if(c&&!CSEEN.has(c.fips)){CSEEN.add(c.fips);countEv('map-county-'+c.fips)}const g=goodFix(f);", "Here counts once, turning it on"),
+    ("6 the county you walk into counted", "if(c)CSEEN.add(c.fips);\n  const g=goodFix(f),", "\n  if(c&&!CSEEN.has(c.fips)){CSEEN.add(c.fips);countEv('map-county-'+c.fips)}const g=goodFix(f),", "Here counts once, turning it on"),
     ("7 the watch runs on when hidden", "if(document.hidden)watchOff();else{watchOn();liveDraw()}", "if(!document.hidden){watchOn();liveDraw()}", "hidden: no watch"),
     ("7 not started again", "if(document.hidden)watchOff();else{watchOn();liveDraw()}", "if(document.hidden)watchOff();else liveDraw()", "shown again: one watch"),
     ("7 not cleared when left", "addEventListener('pagehide',watchOff);", "", "left: no watch"),
@@ -22914,7 +22915,8 @@ FT2_MUTS = [
     ("8 age from when it came", "?Math.min(t+CLK,now):now,", "?now:now,", "over 20 seconds: hollow, no pointer"),
     ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
     ("8 an old fix moves the map", "||fixAge()>=LV_OLD||checking", "||checking", "an old fix moves nothing"),
-    ("8 rough replaces good", "if(!FIX||(g||!goodFix(FIX))&&", "if(!FIX||", "a rough fix never replaces a good one"),
+    ("8 rough replaces good", "if(!FIX||g&&!h||g===h&&(", "if(!FIX||(", "a rough fix never replaces a good one"),
+    ("8 a good fix older than a rough one is dropped", "if(!FIX||g&&!h||g===h&&(", "if(!FIX||(g||!h)&&(", "a good fix a moment older than a rough one: the good place"),
     ("8 the circle at the wrong size", "2*FIX.acc/(40075016.7", "FIX.acc/(40075016.7", "the circle is to scale"),
     ("14 no wait between moves", "if(now-FOLT<LV_MOVE)return;", "", "at most one move in 2 seconds"),
     ("14 glides with Reduce Motion", "if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{", "{", "Reduce Motion: a jump"),
@@ -22993,7 +22995,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 99, f"FT2: {len(res)} of 99 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 100, f"FT2: {len(res)} of 100 runs")
 
 
 timed(check_ft2)
@@ -24825,7 +24827,7 @@ globalThis.location={href:'https://wishootinghours.com/map/',protocol:'https:'};
 let OFF=false;const demOff=()=>OFF;let TOP=false,NIGHT=false,SETS=0,IMP=[],BC=[],H={},IMPFAIL=null,IMPHANG=null,FETCHED=[],FOK=true,CACHED=true,REVOKED=[],TILES=[],ERRS=[];
 const DEM={max:12},BOUNDS=[-92.9,42.4,-86.7,47.1];
 let DEMNOTE='',DEMNK='';const demNote=(t,k)=>{DEMNOTE=t;DEMNK=t?k||'view':''};
-const ON={},topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++},on(k,f){ON[k]=f},getSource:k=>k==='contours'?{setTiles(t){TILES.push(t[0])}}:null};
+const ON={},folMove=e=>!!(e&&e.fol),topoOn=()=>TOP,night=()=>NIGHT,style=()=>({s:1}),map={setStyle(){SETS++},on(k,f){ON[k]=f},getSource:k=>k==='contours'?{setTiles(t){TILES.push(t[0])}}:null};
 const WARN=[];console.warn=(...a)=>WARN.push(a.join(' '));console.error=(...a)=>ERRS.push(a.map(String).join(' '));
 const W=s=>WARN.filter(w=>w.includes(s)).length;
 globalThis.fetch=async(u,o)=>{FETCHED.push(u);if(FOK==='throw')throw new TypeError('net');
@@ -24884,6 +24886,7 @@ err();err();t('two failed tiles: nothing yet',TILES.length===0&&!DEMNOTE);err();
 t('a burst: the source asked again once, with a new URL',TILES.length===1&&TILES[0]===SRC()&&TILES[0].endsWith('&r=1')&&!DEMNOTE&&W('asking for them again')===1);
 err();err();err();t('another burst in that view: the note (kind ctr), no second reload',TILES.length===1&&DEMNOTE==='Contour lines aren’t available for this view.'&&DEMNK==='ctr');
 err();err();err();t('more failures: still one reload',TILES.length===1);
+ON.movestart&&ON.movestart({lm1:true,fol:true});err();err();err();t('a step of following is no new view (FT2): the note stays, no reload',TILES.length===1&&DEMNK==='ctr');
 ON.movestart&&ON.movestart();t('a move clears the note and the counts',!DEMNOTE&&!DEMNK);err();err();err();t('a new view may reload once again',TILES.length===2&&TILES[1].endsWith('&r=2'));
 ON.movestart&&ON.movestart();DEMNOTE='other';DEMNK='view';err();err();err();err();err();err();t('another Topo note is never replaced',DEMNOTE==='other'&&DEMNK==='view'&&TILES.length===3);DEMNOTE='';DEMNK='';
 // Offline or a tile this connection can't stream (a saved box's edge): no reload (it would only flicker), the note.
@@ -24926,6 +24929,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
             ("reloads every burst", "if(!CREL&&!off){", "if(!off){"),
             ("no note after a second burst", "console.warn('Topo: contour tiles failed again');demNote(CTR_NOTE,'ctr')", "console.warn('Topo: contour tiles failed again');0"),
             ("the note over another Topo note", "else if(!DEMNOTE){", "else{"),
+            ("a step of following is a new view (FT2)", "if(folMove(e))return;", ""),
             ("a move keeps the note", "if(DEMNK==='ctr')demNote('')", "0"),
             ("other map errors swallowed", "{console.error(e&&e.error||e);return}", "{return}"),
             ("warm-up trusts the fetch", "if(await caches.match(new URL(CTR_JS).pathname))return true;", "return true;"),
