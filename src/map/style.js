@@ -5,7 +5,7 @@ const COLORS={
   hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#c23820'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#f27860'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
