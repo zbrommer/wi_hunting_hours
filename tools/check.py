@@ -10984,21 +10984,24 @@ def check_mapnet():
                              ("a lasting pip failure ignored", "exit 1; }", "}", (9, "fail"))):
         check(pip.count(a) == 1 and mapnet_pip_problem(bash, pip.replace(a, b), *args),
               f"MAPNET: the assemble Build mutant '{name}' wasn't reported")
-    # The real apt (Linux runner image, no root, no network): the step's own options leave only Ubuntu's sources.
+    # The real apt (Linux runner image, no root, no network): the step's own options leave only Ubuntu's sources. Only a
+    # pull request fails on it: the assemble job and site.yml run check.py too, and a changed runner image must never stop
+    # the map publish or the hours site (Map tools itself falls back to every apt source with a warning).
     src = Path("/etc/apt/sources.list.d/ubuntu.sources")
-    runner = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
-    if runner:
-        check(shutil.which("apt-get") and src.is_file(), f"MAPNET: the runner image has apt-get and {src} (Map tools reads it)")
+    gate = check if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" else (lambda ok, msg: ok or print(f"not failing here: {msg}"))
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux":
+        gate(shutil.which("apt-get") and src.is_file(), f"MAPNET: the runner image has no apt-get or no {src} (Map tools reads it)")
     if shutil.which("apt-get") and src.is_file():
         opts = script[script.index("apt=(-qq)"):script.index("# Only the downloads are retried")]
         ask = 'apt-get %s indextargets --no-release-info --format \'$(SOURCESENTRY) $(REPO_URI)\'\n'
         r = run_bash(bash, opts + ask % '"${apt[@]}"')
         rows = r.stdout.split("\n")[:-1]
         every = {x.split(":")[0] for x in run_bash(bash, ask % "-qq").stdout.splitlines()}
-        check(r.returncode == 0 and rows and all(x.startswith(f"{src}:") for x in rows),
-              f"MAPNET: apt-get with the Map tools options reads only {src}, got exit {r.returncode}, "
-              f"{sorted({x.split(':')[0] for x in rows})} {r.stderr[-200:]!r}")
-        print(f"MAPNET: apt reads {len(rows)} index targets, all from {src.name} (the image has {len(every)} source files)")
+        gate(r.returncode == 0 and rows and all(x.startswith(f"{src}:") for x in rows),
+             f"MAPNET: apt-get with the Map tools options must read only {src}, got exit {r.returncode}, "
+             f"{sorted({x.split(':')[0] for x in rows})} {r.stderr[-200:]!r}")
+        print(f"MAPNET: apt with the Map tools options reads {len(rows)} index targets from "
+              f"{len({x.split(':')[0] for x in rows})} source file(s); the image has {len(every)}")
 
 
 timed(check_mapnet)
