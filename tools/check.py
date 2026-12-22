@@ -16473,7 +16473,11 @@ t('saved waterfowl',st({wiZone:'D',wiKind:'bird'})==='bird,bird,bird,-');
 t('a stale wiMode never overrides deer',st({wiZone:'D',wiKind:'big',wiMode:'turkey'})==='big,big,big,turkey');
 t('a bad wiKind falls to deer',st({wiZone:'D',wiKind:'turkey'}).startsWith('big,big,')&&st({wiZone:'D',wiKind:'toString'}).startsWith('big,big,'));
 t('link turkey',st({},'?area=N&zone=C&type=turkey')==='turkey,bird,bird,turkey');
-t('link bird keeps turkey',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'},'?type=bird')==='turkey,bird,bird,turkey');
+const TKS={wiZone:'D',wiKind:'bird',wiMode:'turkey'};
+t('link bird keeps turkey',st(TKS,'?type=bird')==='turkey,bird,bird,turkey');
+t('shared turkey link',st({wiZone:'D',wiKind:'big'},'?type=bird&hunt=turkey')==='turkey,bird,bird,turkey');
+t('shared waterfowl link leaves turkey',st(TKS,'?type=bird&hunt=bird')==='bird,bird,bird,-');
+NOW='2026-09-05';t('link bird on a teal day shows teal',st(TKS,'?type=bird')==='bird,bird,bird,-');NOW='2027-04-21';
 t('link bird from deer',st({wiZone:'D',wiKind:'big'},'?type=bird')==='bird,bird,bird,-');
 t('link deer leaves turkey',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'},'?type=big')==='big,big,big,-');
 t('link junk',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'},'?type=toString')==='turkey,bird,bird,turkey');
@@ -16511,7 +16515,7 @@ def s1b_node(tp, sh):
     rows = [{"season": s, "kind": k, "open": o, "close": c, **({"mode": "turkey"} if k == "bird" else {})} for s, k, o, c in (
         ("Fall turkey", "big", "2026-09-12", "2027-01-03"), ("Spring turkey youth hunt", "bird", "2027-04-17", "2027-04-18"),
         ("Spring turkey Period A", "bird", "2027-04-21", "2027-04-27"), ("Spring turkey Period F", "bird", "2027-05-26", "2027-06-01"))]
-    return ("let LS={},SEASONS=[];const ROWS=" + json.dumps(rows) + ",COUNTS=[],EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};\n"
+    return ("let LS={},SEASONS=[],NOW='2027-04-21';const chi=()=>({iso:NOW}),ROWS=" + json.dumps(rows) + ",COUNTS=[],EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};\n"
             "const localStorage={getItem:k=>LS[k]??null,setItem:(k,v)=>{LS[k]=String(v)},removeItem:k=>{delete LS[k]}},location={search:'',pathname:'/',hash:''},history={replaceState(){location.search=''}};\n"
             "const wiApp=true;let region='N',setAlert=0;\n"
             + "\n".join(cut(sh, a, "\n") for a in ("const ZONES=[", "const fmt=", "const plain=", "const addDays=", "const sname=", "const TEAL=")).replace("const ZONES=[", "const ZONES=" + json.dumps([{"z": z} for z in "ABCDEF"]) + ";", 1)
@@ -16536,7 +16540,8 @@ def check_s1b():
     check(re.findall(r"localStorage\.setItem\('wiKind',([^)]*)\)", tp) == ["kind"] and re.findall(r"localStorage\.setItem\('wiMode',([^)]*)\)", tp) == ["'turkey'"]
           and tp.count("saveKind()") == 3, "S1b: wiKind is written once, from kind (saveKind), and wiMode is only ever 'turkey' or removed")
     check("place:p,zone,area:region,kind})}catch(e){" in tp and "hunt})" not in tp, "S1b: LiveHunt.start gets the chart kind (big / bird); the app shows anything else as deer")
-    check("u.searchParams.set('type',hunt);" in tp, "S1b: the share link carries the picked hunt type")
+    check("u.searchParams.set('type',kind);if(kind==='bird')u.searchParams.set('hunt',hunt);" in tp,
+          "S1b: the share link's type is the chart (a page cached from before S1b ignores an unknown type and would keep deer hours, 20 min too late); hunt names the type")
     check("if(k==='big'||k==='bird')kind=k" in mp_src and "wiMode" not in mp_src, "S1b: the land map still accepts only big / bird from wiKind")
     # Copy: dates come from SEASONS only, and spring turkey never reads as waterfowl.
     fn = tp[tp.index("function turkeyNote("):tp.index('// "Next opener(s)"')]
@@ -16552,8 +16557,11 @@ def check_s1b():
         return
     muts = (("a bad wiKind falls to deer", "if(k==='big'||k==='bird')kind=hunt=k;", "if(k in KINDS)kind=hunt=k;", 0),
             ("a stale wiMode never overrides deer", "if(kind==='bird'&&localStorage.getItem('wiMode')", "if(localStorage.getItem('wiMode')", 0),
-            ("link bird keeps turkey", "k==='bird'&&hunt!=='turkey'", "k==='bird'", 0),
-            ("link turkey", "if(k==='big'||k==='turkey'||", "if(k==='big'||", 0),
+            ("link bird keeps turkey", "&&was==='turkey'&&", "&&false&&", 0),
+            ("link turkey", "if(k==='big'||k==='bird'||k==='turkey')", "if(k==='big'||k==='bird')", 0),
+            ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
+            ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
+            ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
             ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
             ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
             ("teal is waterfowl only", "(typeof hunt==='undefined'?kind:hunt)!=='bird'", "kind!=='bird'", 1),
@@ -16568,7 +16576,7 @@ def check_s1b():
     res = node_many(node, runs)
     rc, so, se = res[0]
     out = json.loads(so) if rc == 0 else [0, [se[-300:]]]
-    check(out == [24, []], f"S1b: {out[0]} of 24 hunt-type cases ran; failing: {out[1]}")
+    check(out == [27, []], f"S1b: {out[0]} of 27 hunt-type cases ran; failing: {out[1]}")
     for (k, a, _b, in_sh), (rc, so, se) in zip(muts, res[1:]):
         check((sh if in_sh else tp).count(a) == 1 and rc == 0 and k in json.loads(so)[1], f"S1b: the mutant of {a!r} must turn '{k}' red: {so[:200]} {se[-200:]}")
 

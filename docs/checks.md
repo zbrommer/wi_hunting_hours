@@ -78,7 +78,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## Spring turkey hunt type (S1b)
 
-`check_s1b()`: `KINDS` is big, bird and turkey with turkey on the bird chart, one `#kinds` button each; `wiKind` is written only from `kind`, `wiMode` is only `'turkey'` or removed, `LiveHunt.start` gets `kind`, the land map still takes only big / bird; the notes hold no date of their own and never say waterfowl; the FAQ names the button. In Node, the page's own load block, `setHunt()`, `turkeyNote()` and `teal()` run against a fake localStorage and address bar: 24 cases (saved states, links, counts, teal, both notes at their edges, a year with no turkey rows) and 14 mutants. `check_ou1()` runs its rows and sweep for the third type too.
+`check_s1b()`: `KINDS` is big, bird and turkey with turkey on the bird chart, one `#kinds` button each; `wiKind` is written only from `kind`, `wiMode` is only `'turkey'` or removed, `LiveHunt.start` gets `kind`, the land map still takes only big / bird; the notes hold no date of their own and never say waterfowl; the FAQ names the button. In Node, the page's own load block, `setHunt()`, `turkeyNote()` and `teal()` run against a fake localStorage and address bar: 27 cases (saved states, links, counts, teal, both notes at their edges, a year with no turkey rows) and 17 mutants. `check_ou1()` runs its rows and sweep for the third type too.
 
 ## Here + land map link (W1, W2, W5, IN6)
 

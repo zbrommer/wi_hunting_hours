@@ -458,10 +458,12 @@ const LEADS=[0,5,10,15,30];
 // wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
 try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
 const saveKind=()=>{localStorage.setItem('wiKind',kind);hunt==='turkey'?localStorage.setItem('wiMode','turkey'):localStorage.removeItem('wiMode')};
-// Shared link (?area=N&zone=C&type=bird&place=Wausau): use and remember those settings, then tidy the address bar. type=bird
-// (also the land map's "Use this spot") keeps a saved spring turkey: same hours.
+// Shared link (?area=N&zone=C&type=bird&hunt=turkey&place=Wausau): use and remember those settings, then tidy the address bar.
+// type is the chart, so a page cached from before S1b reads a spring turkey link as waterfowl (same close), never as deer; hunt
+// says which of the two. Without it (the land map's "Use this spot", older links) a saved spring turkey stays, except on early
+// teal days, when a waterfowl hunter has to see the later teal start.
 try{const u=new URLSearchParams(location.search),a=u.get('area'),z=u.get('zone'),k=u.get('type');
-  if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='turkey'||k==='bird'&&hunt!=='turkey'){hunt=k;kind=KINDS[k].data}place=(u.get('place')||'').slice(0,60);saved=true;
+  if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='bird'||k==='turkey'){const was=hunt,h=u.get('hunt');hunt=k==='bird'&&h==='turkey'?h:k;kind=KINDS[hunt].data;if(k==='bird'&&!h&&was==='turkey'&&!teal(chi().iso))hunt=was}place=(u.get('place')||'').slice(0,60);saved=true;
     try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind();place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
     history.replaceState(null,'',location.pathname+location.hash)}}catch(e){}
 // First visit (no spot saved yet): the panel asks "Where are you hunting?" and the default spot is only a faint example.
@@ -757,7 +759,7 @@ const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{k
 // earlier close (✕ hides it for that year, wiTkNote). Spring turkey, on a day no spring season is open: fall turkey has deer
 // hours. It says spring turkey "isn't open" only for a year whose dates are in the table. Returns whether it shows.
 function turkeyNote(iso,c){
-  const at=m=>plain(m).replace(' ','\u00a0');
+  const at=m=>plain(m).replace(' ','\u00a0');turkeyNote.y=iso.slice(0,4);
   const S=SEASONS.filter(r=>r.mode==='turkey'),on=S.some(r=>r.open<=iso&&iso<=r.close),y=iso.slice(0,4);let h='',b='';
   if(first);
   else if(hunt==='big'&&(on||S.some(r=>r.open>iso&&r.open<=addDays(iso,21)))){let off='';try{off=localStorage.getItem('wiTkNote')}catch(e){}
@@ -1150,7 +1152,7 @@ function setHunt(k){
 $('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setHunt(b.dataset.k)});
 // The note's buttons go away with it, so focus moves to the card's Change button.
 $('tkgo').addEventListener('click',()=>{setHunt(hunt==='turkey'?'big':'turkey');$('modechg').focus({preventScroll:true})});
-$('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',$('date').value.slice(0,4))}catch(e){}render();$('modechg').focus({preventScroll:true})});
+$('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',turkeyNote.y)}catch(e){}render();$('modechg').focus({preventScroll:true})});
 $('modechg').addEventListener('click',()=>{if($('settings').hidden)countEv('spot-open','Spot panel opened');setOpen(true);$('spotbox').scrollIntoView({block:'start'});$('kinds').querySelector('[aria-pressed=true]').focus({preventScroll:true})});
 $('date').addEventListener('change',()=>{countEv('day-change','Another day');pin();render()});
 $('prev').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
@@ -1190,7 +1192,7 @@ $('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 setLead(lead);
 // Share a link that opens on this area/zone/hunt type. Typed coordinates are left out so a stand's exact spot isn't shared.
 $('share').addEventListener('click',()=>{countEv('share','Share this spot');
-  const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',hunt);
+  const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',kind);if(kind==='bird')u.searchParams.set('hunt',hunt);
   const p=/\d/.test(place)?'':place;if(p)u.searchParams.set('place',p);
   const text=`Legal shooting hours for ${p?p+', ':''}${region==='N'?'Northern':'Southern'} Zone ${zone} (${KINDS[hunt].short})`;
   const copied=()=>note('Link copied. Paste it in a text to your hunting party.');
