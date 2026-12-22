@@ -19,6 +19,7 @@
 #   this file on main, and can only reach site/map/layers/*) and runs tools/layers_s3.py: content-hashed archives
 #   (immutable), then index.json (no-cache) last, one invalidation. what=off writes the off index instead (kill switch,
 #   LY3d: no entries + "off": ["dem", "naip"], so the page knows the switch-off is deliberate; archives stay).
+#   what=naip-off (LY5) hides the photos only and leaves the terrain entry as it is.
 #   LY3c: it reads the live index.json from S3 itself (unreadable = red) and refuses, red, before any upload, when the
 #   run's area isn't all and the live entry of that kind is area all (or the build is a stub and the live one real);
 #   input replace_statewide=true overrides on purpose.
@@ -65,7 +66,7 @@ on:
 permissions:
   contents: read
 
-# off (the kill switch) has its own group, so a later dem / naip dispatch can never replace a pending off. Each off run
+# off (the kill switch) and naip-off have their own group, so a later dem / naip dispatch can never replace a pending off. Each off run
 # must be confirmed green (gh run watch <id> --exit-status); if a publish finished after it, run off again. Dry runs have
 # their own too: they never hold up or replace a publish.
 concurrency:
@@ -153,7 +154,7 @@ jobs:
     needs: photo-plan
     if: needs.photo-plan.outputs.low == 'true'
     runs-on: ubuntu-24.04
-    # @@LOWTIME@@
+    # measured: statewide 43 min (4,484 photos, 22.8 GB); pilot 4-8 min
     timeout-minutes: 120
     permissions:
       contents: read
@@ -191,7 +192,7 @@ jobs:
     needs: photo-plan
     if: needs.photo-plan.outputs.chunks != '[]'
     runs-on: ubuntu-24.04
-    # @@CHUNKTIME@@
+    # measured: 3-11 min each (up to 10 GB of photos); 72 statewide at 3 at once: 2.5-3.5 h, an estimate
     timeout-minutes: 60
     permissions:
       contents: read
@@ -267,7 +268,7 @@ jobs:
     # naip: also after failed photo jobs (the index records what is missing), never when there was nothing to build
     if: ${{ !cancelled() && (inputs.what == 'off' || inputs.what == 'naip-off' || !inputs.dry_run && (needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')) }}
     runs-on: ubuntu-24.04
-    # dem statewide: ~2-3 GB of archives to download and put; naip statewide: ~20 GB (@@PUBTIME@@)
+    # dem statewide: ~2-3 GB of archives to download and put; naip statewide: ~15.4 GB (its upload time was never measured)
     timeout-minutes: 60
     permissions:
       contents: read
