@@ -1113,7 +1113,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div><div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
-  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc)} m`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);
+  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
@@ -3451,7 +3451,11 @@ function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCen
   CSEEN.add(c.fips);countEv('map-county-'+c.fips,'Map county '+c.fips)}
 $('retry').addEventListener('click',start);
 if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
-if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('../sw.js').catch(()=>{});
+// FT1b: a first visit loads this page and MapLibre before the service worker has it, so nothing of them would be there with no
+// signal. Once a worker runs (and again when a new one takes over) it is asked to keep them (sw.js keepMap; no request of its
+// own when it has them). Not in the iPhone app: its page is in the app, not on https.
+if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,keep=()=>sw.ready.then(r=>r.active.postMessage('keep-map')).catch(()=>{});
+  sw.addEventListener('controllerchange',keep);sw.register('../sw.js').then(keep,()=>{})}
 }
 </script>
 <!-- Visit counts: GoatCounter, website only: skipped in the iOS/Android apps (wiApp, head script). Queued events (wiGcQ) are sent once it loads. -->
