@@ -2479,8 +2479,9 @@ def check_an2():
         "app-store-click": "tapping the App Store link", "town-search": "searching for a town (not what you typed or which town)",
         "use-location": "tapping “Use my location” (not where you are)", "here-row": "tapping “Here” on the Your spot row (not where you are)",
         "map-link-row": "tapping the land map link on the Your spot row (not where it opens)", "area-pick": "picking an area or a zone", "zone-pick": "picking an area or a zone",
-        "mode-bird": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
-        "mode-big": "switching between deer and small-game hours and waterfowl and spring-turkey hours",
+        "mode-bird": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
+        "mode-big": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
+        "mode-turkey": "switching between deer and small-game hours, waterfowl hours and spring turkey hours",
         "spot-open": "opening the spot panel or the alerts panel", "alerts-open": "opening the spot panel or the alerts panel",
         "notify-on": "turning on alerts", "notify-lead": "setting the early warning", "day-change": "looking at another day",
         "share": "sharing a spot (not which one)", "night-mode": "turning on night mode or keep-screen-on", "screen-on": "turning on night mode or keep-screen-on",
@@ -16687,7 +16688,8 @@ def node_many(node, scripts, timeout=60):
 # at each year-end rollover on rows pinned here (copied from the 2026-27 table, so a new season table doesn't break them;
 # hours stubbed to 6:40 AM - 4:40 PM), then a sweep of every day the real table covers, both areas, each hunt type, against
 # the table read independently in Python: every season shown is open that day with its close date and every zone qualifier.
-OU1_ROWS = [dict(zip(("season", "area", "label", "kind", "open", "close", "status", "region"), r)) for r in (
+OU1_ROWS = [{**dict(zip(("season", "area", "label", "kind", "open", "close", "status", "region"), r)),
+             **({"mode": "turkey"} if r[0].startswith("Spring turkey") else {})} for r in (
     ("Archery and crossbow deer", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
     ("Archery and crossbow deer (extended)", "units", "Metro and extended-season units only", "big", "2026-09-12", "2027-01-31", "published"),
     ("Cottontail rabbit", "Northern zone", "Northern rabbit zone only", "big", "2026-09-12", "2027-02-28", "published"),
@@ -16711,11 +16713,11 @@ def ou1_runs(node, tp, runs):
     a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
     js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
-const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
+const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,hunt,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
 """ + tp[a:b] + r"""
 const lis=h=>[...h.matchAll(/<li( class="more")?>(.*?)<\/li>/g)].map(m=>(m[1]?'+ ':'')+m[2].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
 console.log(JSON.stringify(""" + json.dumps(runs) + r""".map(([rows,cases])=>{SEASONS=[...rows].sort((a,b)=>a.open<b.open?-1:a.open>b.open?1:a.season<b.season?-1:a.season>b.season?1:0);
-  return cases.map(([t,rg,k])=>{region=rg;kind=k;openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
+  return cases.map(([t,rg,k])=>{region=rg;hunt=k;kind=k==='big'?'big':'bird';openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
     const box=!$('opener').hidden;return {on:box&&!$('onbox').hidden?lis($('onlist').v):[],next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
     return node_many(node, [js])[0]
 
@@ -16757,13 +16759,14 @@ def ou1_problems(node, tp, table):
         ("2027-01-04T12:00", "bird"): ([GM + GML],) * 2,
         ("2027-01-31T12:00", "bird"): ([], []), ("2027-02-01T12:00", "bird"): ([], []),
         ("2027-02-28T12:00", "bird"): ([], []), ("2027-03-01T12:00", "bird"): ([], []),
-        ("2027-03-21T12:00", "bird"): ([], []),
+        ("2027-01-01T12:00", "turkey"): ([], []), ("2027-03-21T12:00", "turkey"): ([], []),   # Jan 1: fall turkey is a deer row
+        ("2027-04-22T12:00", "turkey"): (["Spring turkey Period A through Tue, Apr 27"],) * 2, ("2027-04-22T12:00", "bird"): ([], []),
     }
     cases = [(t, rg, k) for t, k in want for rg in "NS"]
     lo = dt.date.fromisoformat(min(r["open"] for r in table)) - dt.timedelta(40)
     hi = dt.date.fromisoformat(max(r["close"] for r in table)) + dt.timedelta(40)
     days = [(lo + dt.timedelta(i)).isoformat() for i in range((hi - lo).days + 1)]
-    sweep = [(d + "T12:00", rg, k) for d in days for rg in "NS" for k in ("big", "bird")]
+    sweep = [(d + "T12:00", rg, k) for d in days for rg in "NS" for k in ("big", "bird", "turkey")]
     rc, so, se = ou1_runs(node, tp, [(OU1_ROWS, cases), (table, sweep)])
     if rc:
         return [f"openers() crashed: {se[-300:]}"]
@@ -16774,12 +16777,15 @@ def ou1_problems(node, tp, table):
         exp = exp and exp + [more]   # the list never reads as complete
         if got["on"] != exp:
             out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
-    if not pinned[-1]["next"] or not pinned[cases.index(("2027-01-04T06:00", "N", "big"))]["next"]:
-        out.append("the next openers must still be listed next to the open seasons")
+    for when, k, first in (("2027-01-04T06:00", "big", "Archery and crossbow deer opens"), ("2027-01-01T12:00", "bird", None),
+                           ("2027-03-21T12:00", "turkey", "Spring turkey Period A opens")):
+        nx = pinned[cases.index((when, "N", k))]["next"]
+        if (first is None and nx) or (first and not (nx and nx[0].startswith(first))):
+            out.append(f"{when} {k}: next openers {nx[:1]}, want {first}")   # waterfowl never lists spring turkey (S1b)
     day = lambda iso: f"{dt.date.fromisoformat(iso):%a, %b} {int(iso[8:])}"
     for (t, rg, k), got in zip(sweep, swept):
         d = t[:10]
-        ours = [r for r in table if r["kind"] == k and r.get("region") in (None, rg)]
+        ours = [r for r in table if (r.get("mode") == "turkey" if k == "turkey" else r["kind"] == k and "mode" not in r) and r.get("region") in (None, rg)]
         near = any(d <= r["open"] <= (dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat() for r in ours)
         live = {} if near else {(r["season"], r["close"]): [] for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
         for r in ours:
@@ -16830,6 +16836,129 @@ def check_ou1():
 
 
 timed(check_ou1)
+
+
+# S1b: spring turkey as its own hunt type. hunt (big / bird / turkey) is what the hunter picked, kind (big / bird) the chart it
+# reads, and only kind reaches wiKind, the land map, the widget and the Live Activity. Static pins, then the page's own load
+# block, setHunt / turkeyNote / openers helpers and shared.js's teal() run in Node with a fake localStorage and address bar.
+S1B_CASES = r"""
+const r=[];let n=0;const t=(c,ok)=>{n++;if(!ok)r.push(c)};
+const boot=(ls,q='')=>{LS={...ls};location.search=q;return load()};
+const st=(ls,q)=>{const x=boot(ls,q);return [x.hunt,x.kind,LS.wiKind??'-',LS.wiMode??'-'].join()};
+t('saved turkey',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'})==='turkey,bird,bird,turkey');
+t('saved waterfowl',st({wiZone:'D',wiKind:'bird'})==='bird,bird,bird,-');
+t('a stale wiMode never overrides deer',st({wiZone:'D',wiKind:'big',wiMode:'turkey'})==='big,big,big,turkey');
+t('a bad wiKind falls to deer',st({wiZone:'D',wiKind:'turkey'}).startsWith('big,big,')&&st({wiZone:'D',wiKind:'toString'}).startsWith('big,big,'));
+t('link turkey',st({},'?area=N&zone=C&type=turkey')==='turkey,bird,bird,turkey');
+const TKS={wiZone:'D',wiKind:'bird',wiMode:'turkey'};
+t('link bird keeps turkey',st(TKS,'?type=bird')==='turkey,bird,bird,turkey');
+t('shared turkey link',st({wiZone:'D',wiKind:'big'},'?type=bird&hunt=turkey')==='turkey,bird,bird,turkey');
+t('shared waterfowl link leaves turkey',st(TKS,'?type=bird&hunt=bird')==='bird,bird,bird,-');
+NOW='2026-09-05';t('link bird on a teal day shows teal',st(TKS,'?type=bird')==='bird,bird,bird,-');NOW='2027-04-21';
+t('link bird from deer',st({wiZone:'D',wiKind:'big'},'?type=bird')==='bird,bird,bird,-');
+t('link deer leaves turkey',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'},'?type=big')==='big,big,big,-');
+t('link junk',st({wiZone:'D',wiKind:'bird',wiMode:'turkey'},'?type=toString')==='turkey,bird,bird,turkey');
+const pick=(from,to)=>{const x=boot({wiZone:'D',wiKind:from==='big'?'big':'bird',...(from==='turkey'?{wiMode:'turkey'}:{})});COUNTS.length=0;x.set(to);const y=load();return [y.hunt,y.kind,LS.wiKind,LS.wiMode??'-',COUNTS.join('+')].join()};
+t('pick turkey',pick('big','turkey')==='turkey,bird,bird,turkey,mode-turkey'&&pick('bird','turkey')==='turkey,bird,bird,turkey,mode-turkey');
+t('pick away from turkey',pick('turkey','bird')==='bird,bird,bird,-,mode-bird'&&pick('turkey','big')==='big,big,big,-,mode-big');
+t('same pick not counted',pick('turkey','turkey')==='turkey,bird,bird,turkey,');
+// teal: waterfowl only
+const tl=h=>{const x=boot({wiZone:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{})});return x.teal('2026-09-05')};
+t('teal is waterfowl only',tl('bird')==='yes'&&tl('turkey')===null&&tl('big')===null);
+// The note under the times: deer closes 1204, sunset 1184 (8:04 PM / 7:44 PM).
+const note=(h,iso,o={})=>{const x=boot({wiZone:o.first?undefined:'D',wiKind:h==='big'?'big':'bird',...(h==='turkey'?{wiMode:'turkey'}:{}),...(o.off?{wiTkNote:o.off}:{})});
+  if(o.first)delete LS.wiZone;const y=o.first?load():x;SEASONS=o.rows||ROWS;const on=y.note(iso,h==='big'?1204:1184);
+  if(on!==!EL.tkhint.hidden)return 'flag differs';return on?EL.tktxt.v.replace(/<[^>]+>/g,'').replace(/\u00a0/g,' ')+' ['+EL.tkgo.v+(EL.tkx.hidden?'':' x')+']':''};
+const D1='Turkey hunting? Spring turkey ends at sunset, 7:44 PM, 20 min before these hours. [Show spring turkey hours x]';
+t('deer note from 21 days before to the last day',note('big','2027-03-26')===''&&note('big','2027-03-27')===D1&&note('big','2027-04-17')===D1&&note('big','2027-04-19')===D1&&note('big','2027-06-01')===D1&&note('big','2027-06-02')==='');
+t('deer note hidden for that year only',note('big','2027-04-21',{off:'2027'})===''&&note('big','2027-04-21',{off:'2026'})===D1);
+t('no note on the first-visit example',note('big','2027-04-21',{first:1})===''&&note('turkey','2026-10-15',{first:1})==='');
+t('no note in waterfowl',note('bird','2027-04-21')===''&&note('bird','2026-10-15')==='');
+t('no turkey note while spring turkey is open',note('turkey','2027-04-17')===''&&note('turkey','2027-04-21')===''&&note('turkey','2027-06-01')==='');
+t('fall turkey open',note('turkey','2026-10-15')==='Fall turkey uses deer hours: they end 20 min after sunset, 8:04 PM. Spring turkey youth hunt opens Sat, Apr 17, 2027. [Show fall turkey hours]');
+t('between the seasons',note('turkey','2027-02-10')==='Spring turkey isn’t open on this date. Fall turkey uses deer hours, to 20 min after sunset (8:04 PM). Spring turkey youth hunt opens Sat, Apr 17, 2027. [Show deer hours]');
+t('between the youth hunt and Period A',note('turkey','2027-04-19').endsWith('Spring turkey Period A opens Wed, Apr 21, 2027. [Show deer hours]'));
+t('after the last period: no next date',note('turkey','2027-06-02')==='Spring turkey isn’t open on this date. Fall turkey uses deer hours, to 20 min after sunset (8:04 PM). [Show deer hours]');
+t('a year with no turkey dates: no claim',note('turkey','2028-04-20')==='Fall turkey uses deer hours: they end 20 min after sunset, 8:04 PM. [Show deer hours]'&&note('big','2028-04-20')==='');
+t('an empty table',note('big','2027-04-21',{rows:[]})===''&&note('turkey','2027-04-21',{rows:[]})==='Fall turkey uses deer hours: they end 20 min after sunset, 8:04 PM. [Show deer hours]');
+console.log(JSON.stringify([n,r]).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
+
+
+def s1b_node(tp, sh):
+    """The Node program: the page's own code around S1B_CASES."""
+    def cut(src, a, b):
+        i = src.index(a)
+        return src[i:src.index(b, i)]
+    rows = [{"season": s, "kind": k, "open": o, "close": c, **({"mode": "turkey"} if k == "bird" else {})} for s, k, o, c in (
+        ("Fall turkey", "big", "2026-09-12", "2027-01-03"), ("Spring turkey youth hunt", "bird", "2027-04-17", "2027-04-18"),
+        ("Spring turkey Period A", "bird", "2027-04-21", "2027-04-27"), ("Spring turkey Period F", "bird", "2027-05-26", "2027-06-01"))]
+    return ("let LS={},SEASONS=[],NOW='2027-04-21';const chi=()=>({iso:NOW}),ROWS=" + json.dumps(rows) + ",COUNTS=[],EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};\n"
+            "const localStorage={getItem:k=>LS[k]??null,setItem:(k,v)=>{LS[k]=String(v)},removeItem:k=>{delete LS[k]}},location={search:'',pathname:'/',hash:''},history={replaceState(){location.search=''}};\n"
+            "const wiApp=true;let region='N',setAlert=0;\n"
+            + "\n".join(cut(sh, a, "\n") for a in ("const ZONES=[", "const fmt=", "const plain=", "const addDays=", "const sname=", "const TEAL=")).replace("const ZONES=[", "const ZONES=" + json.dumps([{"z": z} for z in "ABCDEF"]) + ";", 1)
+            + "\nconst load=()=>{\n" + cut(tp, "const KINDS={", "\nconst PLACES=") + "\n" + cut(sh, "const teal=", "\n") + "\n"
+            + cut(tp, "let zone='E',place=''", "\n// Top-bar countdown") + "\n" + cut(tp, "const esc=s=>", "\n")
+            + "\nconst get=()=>[331,kind==='big'?1204:1184],countEv=p=>COUNTS.push(p),renderZones=()=>{},render=()=>{};\n"
+            + cut(tp, "const closeAs=", "// \"Next opener(s)\"") + cut(tp, "function setHunt(k){", "\n$('kinds')")
+            + "\nreturn {hunt,kind,set:setHunt,teal,note:turkeyNote}};\n" + S1B_CASES)
+
+
+def check_s1b():
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    sh = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
+    ks = re.search(r"const KINDS=\{(.*?)\};\n", tp, re.S)
+    got = dict(re.findall(r"(\w+):\{short:'[^']+',rule:'[^']+',close:'[^']+',data:'(\w+)'\}", ks.group(1))) if ks else {}
+    check(got == {"big": "big", "bird": "bird", "turkey": "bird"}, f"S1b: KINDS must be big, bird and turkey, turkey on the bird chart: {got}")
+    grp = re.search(r'<div class="regions" id="kinds".*?</div>', tp, re.S)
+    check(bool(grp) and re.findall(r'data-k="(\w+)"', grp.group(0)) == list(got), "S1b: #kinds has one button per KINDS entry, in order")
+    check(bool(grp) and grp.group(0).count('<small class="sun">ends at sunset</small>') == 2 and "also bear, fall turkey · ends 20 min after sunset" in grp.group(0),
+          "S1b: waterfowl and spring turkey say 'ends at sunset'; the deer button names fall turkey and its later close")
+    # What leaves the page is the chart kind, never the picked type.
+    check(re.findall(r"localStorage\.setItem\('wiKind',([^)]*)\)", tp) == ["kind"] and re.findall(r"localStorage\.setItem\('wiMode',([^)]*)\)", tp) == ["'turkey'"]
+          and tp.count("saveKind()") == 3, "S1b: wiKind is written once, from kind (saveKind), and wiMode is only ever 'turkey' or removed")
+    check("place:p,zone,area:region,kind})}catch(e){" in tp and "hunt})" not in tp, "S1b: LiveHunt.start gets the chart kind (big / bird); the app shows anything else as deer")
+    check("u.searchParams.set('type',kind);if(kind==='bird')u.searchParams.set('hunt',hunt);" in tp,
+          "S1b: the share link's type is the chart (a page cached from before S1b ignores an unknown type and would keep deer hours, 20 min too late); hunt names the type")
+    check("if(k==='big'||k==='bird')kind=k" in mp_src and "wiMode" not in mp_src, "S1b: the land map still accepts only big / bird from wiKind")
+    # Copy: dates come from SEASONS only, and spring turkey never reads as waterfowl.
+    fn = tp[tp.index("function turkeyNote("):tp.index('// "Next opener(s)"')]
+    check(not re.search(r"\b(Jan|Feb|Mar|Apr|May|June?|July?|Aug|Sept?|Oct|Nov|Dec)\b|\b\d\d-\d\d\b|\b20\d\d\b", fn) and "sunset" in fn and "aterfowl" not in fn,
+          "S1b: the turkey notes hold no date of their own, say sunset and never waterfowl")
+    check("KINDS[kind]" not in tp, "S1b: words come from KINDS[hunt], not KINDS[kind] (spring turkey would read Waterfowl)")
+    faq = (ROOT / "src" / "seo.json").read_text(encoding="utf-8")
+    check('pick \\"Spring turkey\\" for spring turkey or \\"Deer & small game\\" for fall turkey' in faq and not re.search(r'pick \\"Waterfowl\\" for spring', faq),
+          "S1b: the turkey FAQ sends spring turkey hunters to the Spring turkey button")
+    node = shutil.which("node")
+    if not node:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "S1b: Node is missing on the runner, so the hunt-type code was not run")
+        return
+    muts = (("a bad wiKind falls to deer", "if(k==='big'||k==='bird')kind=hunt=k;", "if(k in KINDS)kind=hunt=k;", 0),
+            ("a stale wiMode never overrides deer", "if(kind==='bird'&&localStorage.getItem('wiMode')", "if(localStorage.getItem('wiMode')", 0),
+            ("link bird keeps turkey", "&&was==='turkey'&&", "&&false&&", 0),
+            ("link turkey", "if(k==='big'||k==='bird'||k==='turkey')", "if(k==='big'||k==='bird')", 0),
+            ("shared turkey link", "k==='bird'&&h==='turkey'?h:k", "k", 0),
+            ("shared waterfowl link leaves turkey", "if(k==='bird'&&!h&&was", "if(k==='bird'&&was", 0),
+            ("link bird on a teal day shows teal", "&&!teal(chi().iso))hunt=was", ")hunt=was", 0),
+            ("pick away from turkey", ":localStorage.removeItem('wiMode')};", ":0};", 0),
+            ("same pick not counted", "if(k!==hunt){if(k==='turkey')", "if(true){if(k==='turkey')", 0),
+            ("teal is waterfowl only", "(typeof hunt==='undefined'?kind:hunt)!=='bird'", "kind!=='bird'", 1),
+            ("deer note from 21 days before to the last day", "addDays(iso,21)", "addDays(iso,20)", 0),
+            ("deer note from 21 days before to the last day", "r.open<=iso&&iso<=r.close),y=", "r.open<=iso&&iso<r.close),y=", 0),
+            ("deer note hidden for that year only", "if(off!==y)", "if(!off)", 0),
+            ("no note on the first-visit example", "if(first);\n  else if(hunt==='big'", "if(hunt==='big'", 0),
+            ("fall turkey open", "/^Fall turkey/.test(r.season)&&", "false&&", 0),
+            ("a year with no turkey dates: no claim", "!fall&&S.some(r=>r.open.slice(0,4)===y)", "!fall", 0),
+            ("fall turkey open", "const e=at(closeAs('big',iso)),", "const e=at(c),", 0))
+    runs = [s1b_node(tp, sh)] + [s1b_node(tp, sh.replace(a, b)) if in_sh else s1b_node(tp.replace(a, b), sh) for _k, a, b, in_sh in muts]
+    res = node_many(node, runs)
+    rc, so, se = res[0]
+    out = json.loads(so) if rc == 0 else [0, [se[-300:]]]
+    check(out == [27, []], f"S1b: {out[0]} of 27 hunt-type cases ran; failing: {out[1]}")
+    for (k, a, _b, in_sh), (rc, so, se) in zip(muts, res[1:]):
+        check((sh if in_sh else tp).count(a) == 1 and rc == 0 and k in json.loads(so)[1], f"S1b: the mutant of {a!r} must turn '{k}' red: {so[:200]} {se[-200:]}")
+
+
+timed(check_s1b)
 
 
 # S88b: taps send their tile and parcel in the X-Wi-Tap header on the bare path p. Its cases are their own contract file
