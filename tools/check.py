@@ -30,6 +30,22 @@ def par_map(fn, items):
         return list(ex.map(fn, items))
 
 
+def lock_file(f):
+    """Lock an open file without waiting; the OS drops the lock when its process ends. False when another process has it."""
+    import os
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def one_check_at_a_time():
     """dx17: one local check.py per machine. On Dec 5 an agent started three overlapping runs in one worktree (a foreground
     run that hit the 2-min tool timeout kept running in the background) and the PC ran out of page file (bash: MEM_COMMIT
@@ -41,22 +57,14 @@ def one_check_at_a_time():
     f = open(Path(SYS_TMP) / "wi-check.lock", "a+")   # the system temp folder, never this run's (dx18)
     t0, said = time.time(), False
     while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if lock_file(f):
             return f
-        except OSError:
-            if not said:
-                print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
-                said = True
-            if time.time() - t0 > 1800:
-                sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
-            time.sleep(5)
+        if not said:
+            print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
+            said = True
+        if time.time() - t0 > 1800:
+            sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
+        time.sleep(5)
 
 
 SYS_TMP = tempfile.gettempdir()   # read before run_temp() points tempfile at the run folder
@@ -85,8 +93,9 @@ def rm_tree(path):
 
 def sweep_stale(tmp, lock, min_age=7200, say=True):
     """dx18: a killed run never runs its atexit cleanup, so the next run that holds the machine lock deletes stale run
-    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*, untouched
-    for 2 h (a CHECK_LOCK=off run in progress keeps its folder's mtime fresh; runs take minutes). Skipped without the
+    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*. A run holds a
+    lock on its folder's "alive" file (DX40), so a folder whose lock is free (and a minute old) belongs to a dead run and
+    goes at once; one that is locked stays; one without the file goes after 2 h untouched. Skipped without the machine
     lock (CI, CHECK_LOCK=off). Returns (deleted, failed)."""
     import os
     if lock is None:
@@ -96,7 +105,14 @@ def sweep_stale(tmp, lock, min_age=7200, say=True):
     for e in os.scandir(tmp):
         try:
             if not e.name.startswith("wi-check-") or e.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(e.path) \
-                    or not e.is_dir(follow_symlinks=False) or now - e.stat(follow_symlinks=False).st_mtime < min_age:
+                    or not e.is_dir(follow_symlinks=False):
+                continue
+            alive = Path(e.path) / "alive"
+            if alive.exists():
+                with open(alive, "a+") as f:
+                    if now - os.stat(alive).st_mtime < 60 or not lock_file(f):
+                        continue
+            elif now - e.stat(follow_symlinks=False).st_mtime < min_age:
                 continue
         except OSError:
             continue
@@ -114,6 +130,19 @@ def sweep_stale(tmp, lock, min_age=7200, say=True):
 
 
 SWEPT = sweep_stale(SYS_TMP, CHECK_LOCK)
+ENDED = []   # set by the last lines of this file
+
+
+def ended_guard():
+    """DX40: runs after every other exit step. sys.exit(0) from code under test, before the last check, would otherwise
+    end this run early with exit code 0."""
+    if not ENDED:
+        import os
+        print("check.py stopped before its last check (DX40)", file=sys.stderr, flush=True)
+        os._exit(1)
+
+
+__import__("atexit").register(ended_guard)
 
 
 def run_temp():
@@ -129,11 +158,15 @@ def run_temp():
     for k in ("TMP", "TEMP", "TMPDIR"):
         os.environ[k] = d
 
+    alive = open(Path(d) / "alive", "w")   # held until this process ends, however it ends (sweep_stale)
+    lock_file(alive)
+
     def clean():
+        alive.close()
         errs = rm_tree(d)
         if errs and Path(d).exists():   # a child still holding a file: say so rather than leak quietly
             print(f"check.py: could not fully delete this run's temp folder {d} ({errs[0]}); the next locked run deletes it "
-                  f"after 2 h (dx18)", file=sys.stderr, flush=True)
+                  f"(dx18)", file=sys.stderr, flush=True)
     atexit.register(clean)
     return d
 
@@ -171,15 +204,191 @@ def run_end(only, seen, problems):
 TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY typos fail at the end)
 
 
+# DX40 runner. On GitHub's Linux runners each timed check runs in its own forked copy of this process, taken where its
+# timed(...) line stands, so it sees the module exactly as it was there, minus what earlier timed checks did. One
+# check runs per CPU at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
+WORKER_SECS = 480   # one check's limit once it starts (check_in3_1's own Chrome limit is 420 s); the kernel kills it
+RUN_SECS = 720      # everything done by then, inside the jobs' 15-minute limit, so a hang is named and not just cut off
+KIDS = []           # {name, pid, base, left} per forked check, in source order
+THIS_FILE = Path(__file__).read_text(encoding="utf-8")   # now, not at the end: a local edit during a run changes nothing
+RAN = []            # the name of every timed check that ran to its end, once per run
+
+
+def check_workers():
+    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else one per CPU on GitHub's Linux runners and one
+    elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
+    import os
+    if not sys.platform.startswith("linux"):
+        return 1
+    v = os.environ.get("CHECK_WORKERS", "")
+    if v.isdigit() and int(v) > 0:
+        return int(v)
+    return max(1, os.cpu_count() or 1) if os.environ.get("GITHUB_ACTIONS") == "true" else 1
+
+
+WORKERS = check_workers()
+
+
 def timed(fn):
-    TIMED_NAMES.add(fn.__name__)
-    if ONLY and fn.__name__ not in ONLY:
-        return None
+    name = fn.__name__
+    TIMED_NAMES.add(name)
+    if ONLY and name not in ONLY:
+        return
+    if WORKERS > 1:
+        fork_check(fn)
+        return
     t0 = time.perf_counter()
     try:
-        return fn()
+        fn()
+        RAN.append(name)
     finally:
-        TIMES.append((fn.__name__, time.perf_counter() - t0))
+        TIMES.append((name, time.perf_counter() - t0))
+
+
+def fork_check(fn):
+    """Start fn in a forked child. The child waits for a free slot, runs fn with its output going to its own file, writes
+    its result file last and exits 0; join_checks() reads both. It never returns from here into the module's code."""
+    import os, signal, threading, traceback
+    check(threading.active_count() == 1, f"DX40: a thread was still running when {fn.__name__} was forked (a lock it holds would hang the check)")
+    base = Path(RUN_TMP) / "workers" / f"{len(KIDS):03d}-{fn.__name__}"
+    base.parent.mkdir(exist_ok=True)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    parent, pid = os.getpid(), os.fork()
+    if pid:
+        try:
+            os.setpgid(pid, pid)   # its own process group, so its Node / bash children can be killed with it
+        except OSError:
+            pass   # the child did it first, or is gone already (join_checks() reads how it ended)
+        KIDS.append({"name": fn.__name__, "pid": pid, "base": base, "left": True})
+        return
+    code = 70
+    try:
+        os.setpgid(0, 0)
+        KIDS.clear()
+        fails.clear()
+        _ANNOT.leaked.clear()
+        fd = os.open(f"{base}.out", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+        os.dup2(fd, 1)   # this check's prints, and anything its children write to the output they inherit
+        os.dup2(fd, 2)
+        slot = worker_slot(base.parent, parent)   # held (an open file) until this process ends, however it ends
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.alarm(WORKER_SECS)
+        t0 = time.perf_counter()
+        try:
+            fn()
+        except BaseException as e:   # SystemExit too: a check that exits the process has not passed
+            traceback.print_exc()
+            fails.append(f"{fn.__name__} stopped on {type(e).__name__}: {str(e)[:300]} (traceback above)")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "fails": [str(f) for f in fails],
+               "leaked": _ANNOT.leaked}
+        Path(f"{base}.tmp").write_text(json.dumps(res), encoding="utf-8")
+        os.replace(f"{base}.tmp", f"{base}.json")
+        code = 0
+        del slot
+    except BaseException:
+        traceback.print_exc()   # the runner's own trouble (disk full, say): exit code 70, with this in the check's output
+        sys.stderr.flush()
+    finally:
+        os._exit(code)
+
+
+def worker_slot(folder, parent):
+    """Wait for one of WORKERS lock files. The kernel drops the lock when the holder ends, also when it is killed."""
+    import os
+    while True:
+        for i in range(WORKERS):
+            f = open(folder / f"slot-{i}", "w")
+            if lock_file(f):
+                return f
+            f.close()
+        if os.getppid() != parent:   # check.py itself was killed: don't start
+            os._exit(71)
+        time.sleep(.05)
+
+
+def kill_check(k):
+    """Kill a forked check and its Node / bash children (its process group)."""
+    import os, signal
+    for kill in (os.killpg, os.kill) if k["left"] else (os.killpg,):   # its pid is its own only until it is waited for
+        try:
+            kill(k["pid"], signal.SIGKILL)
+        except OSError:
+            pass   # nothing of it is left
+
+
+def child_result(k, status):
+    """(result, None) for a forked check that ended normally with a whole result of its own, else (None, what happened)."""
+    import os, signal
+    if os.WIFSIGNALED(status):
+        s = os.WTERMSIG(status)
+        return None, (f"was killed after its {WORKER_SECS} s limit" if s == signal.SIGALRM else f"was killed by signal {s}")
+    if os.WEXITSTATUS(status) != 0:
+        return None, f"ended with exit code {os.WEXITSTATUS(status)}"
+    try:
+        r = json.loads(Path(f"{k['base']}.json").read_text(encoding="utf-8"))
+        if r["name"] == k["name"] and r["pid"] == k["pid"] and r["secs"] >= 0 and all(isinstance(r[x], list) for x in ("fails", "leaked")):
+            return r, None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None, "ended without a usable result"
+
+
+def join_checks():
+    """Wait for every forked check, print each one's output in one piece in source order, and take over its failures. A
+    check that did not hand in its own result fails the run by name."""
+    import os
+    while any(k["left"] for k in KIDS):
+        late = time.perf_counter() - T_START > RUN_SECS
+        for k in KIDS:
+            if not k["left"]:
+                continue
+            if late:
+                kill_check(k)
+            pid, status = os.waitpid(k["pid"], 0 if late else os.WNOHANG)
+            if pid:
+                k["left"], (k["res"], k["why"]) = False, child_result(k, status)
+                if late and k["why"]:
+                    k["why"] = f"was not done when the run reached its {RUN_SECS} s limit"
+                if k["why"]:
+                    kill_check(k)   # what a dead check leaves running
+        time.sleep(.02)
+    for k in KIDS:
+        try:
+            out = Path(f"{k['base']}.out").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            out = ""
+        if out:   # through the stdout guard: a workflow command a child process wrote is caught here
+            print(out, end="" if out.endswith("\n") else "\n")
+        if k["why"]:
+            fails.append(f"{k['name']} {k['why']}; it counts as failed (DX40)")
+            continue
+        RAN.append(k["name"])
+        TIMES.append((k["name"], k["res"]["secs"]))
+        fails.extend(k["res"]["fails"])
+        _ANNOT.leaked.extend(k["res"]["leaked"])
+
+
+CHECK_HELPERS = {"check_jobs", "check_only", "check_workers"}   # named check_*, but not checks
+
+
+def ledger_problems(src, only, ran):
+    """DX40: proof that nothing was skipped. src is this file: every timed(check_x) line, at the left margin, must have run to
+    its end exactly once (with CHECK_ONLY: the named ones), nothing else may have, and every def check_x() must have such
+    a line or be called by name."""
+    names = re.findall(r"^timed\((\w+)\)", src, re.M)
+    bad = [f"timed({n}) is there {names.count(n)} times" for n in sorted(set(names)) if names.count(n) > 1]
+    bad += [f"{n}() is defined but nothing runs it" for n in re.findall(r"^def (check_\w+)\(\):", src, re.M)
+            if n not in names and n not in CHECK_HELPERS and not re.search(rf"^\s*{n}\(\)", src, re.M)]
+    want = [n for n in dict.fromkeys(names) if not only or n in only]
+    bad += [f"{n} ran {ran.count(n)} times, not once" for n in want if ran.count(n) != 1]
+    bad += [f"{n} ran, but it has no timed({n}) line at the left margin" for n in sorted(set(ran) - set(want))]
+    if not names:
+        bad.append("no timed(...) line found")
+    return [f"DX40: {b}" for b in bad]
+
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -259,6 +468,7 @@ class _AnnotGuard:
 _ANNOT = _AnnotGuard(sys.stdout)
 sys.stdout = _ANNOT
 __import__("atexit").register(_ANNOT.flush)   # held text is written (after its check) at exit
+__import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
@@ -6029,7 +6239,7 @@ console.log(JSON.stringify(r));""")
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
-    for _mi, (_js, _want) in enumerate(((_js5, True), (_js5.replace(_flt, ""), False),
+    _pl1 = ((_js5, True), (_js5.replace(_flt, ""), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d<0||(z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z)))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
@@ -6197,15 +6407,17 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lta, "Object.assign(o,{an:F.ax(),sh:g&&g.sh||0})"), False),
                        # OL9: the last resort always along the axis; always square to it
                        (_js5.replace(_lsx, "T.sl=w=>({sh:A.sl(w)});"), False),
-                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))):
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))
+    def _pl1_run(js):   # DX40: 126 runs of ~0.35 s, in parallel
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
-            f.write_text(_js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-            # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
-            check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
-                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
-                  f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+            f.write_text(js, encoding="utf-8")
+            return subprocess.run([node, str(f)], capture_output=True, text=True)
+    for _mi, ((_js, _want), rr) in enumerate(zip(_pl1, par_map(lambda c: _pl1_run(c[0]), _pl1))):
+        # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+        check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
+              f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
+              f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
     check(_mi == 125, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
@@ -11454,17 +11666,19 @@ def check_ios_sdk27b():
             ("root not swapped", 'text.replace(old_root, "window?.rootViewController = MainViewController()")', "text"),
             ("storyboard required again", ' if board.exists() else ""', "")]
 
-    def prun(script):
-        return par_map(lambda c: c[2](patch_run(script, c[1])), pcases)
+    def grid(run, scripts, cases):
+        """run(script, case) for every script on every case, all in one par_map (DX40); one list per script, in order."""
+        got = iter(par_map(lambda sc: run(*sc), [(s, c) for s in scripts for c in cases]))
+        return [[next(got) for _ in cases] for _ in scripts]
 
-    res = prun(patch_src)
+    res, *pres = grid(lambda s, c: c[2](patch_run(s, c[1])), [patch_src] + [patch_src.replace(a, b) for _, a, b in pmut], pcases)
     pfail = [f"{c[0]}: {'; '.join(b)}" for c, b in zip(pcases, res) if b]
     check(not pfail and len(pcases) >= 6, f"ios_patch.py on the Capacitor 8.6.3 template: {len(pfail)} failing of {len(pcases)}: {pfail}")
-    for name, a, b in pmut:
+    for (name, a, b), got in zip(pmut, pres):
         if patch_src.count(a) != 1:
             check(False, f"check_ios_sdk27b: ios_patch.py mutant '{name}' no longer applies (update the mutant)")
             continue
-        check(any(prun(patch_src.replace(a, b))), f"ios_patch.py mutant '{name}' passed every fixture case")
+        check(any(got), f"ios_patch.py mutant '{name}' passed every fixture case")
     if not bash:
         return
 
@@ -11513,13 +11727,11 @@ def check_ios_sdk27b():
             ("build id not compared", '[ "$BID" = "$XCODE_BUILD" ]', '[ -n "$XCODE_BUILD" ]'),
             ("any build id with the pinned prefix", '[ "$BID" = "$XCODE_BUILD" ]', '[ "${BID:0:3}" = "${XCODE_BUILD:0:3}" ]')]
 
-    def srun(script):
-        return [x for x in par_map(lambda c: sel_run(script, c), scases) if x]
-
-    sf = srun(sel[0])
+    sf, *sres = grid(sel_run, [sel[0]] + [sel[0].replace(a, b) for _, a, b in smut], scases)
+    sf = [x for x in sf if x]
     check(not sf, f"Select Xcode step: {len(sf)} failing of {len(scases)}: {sf}")
-    for name, a, b in smut:
-        check(sel[0].count(a) == 1 and srun(sel[0].replace(a, b)), f"Select Xcode mutant '{name}' passed every case (or no longer applies)")
+    for (name, a, _), got in zip(smut, sres):
+        check(sel[0].count(a) == 1 and any(got), f"Select Xcode mutant '{name}' passed every case (or no longer applies)")
 
     # (C) widget-preview's render step with a fake simctl (the wait shortened from 360 x 2 s to 15 x 2 s).
     render = step_run(prev, "Render on a simulator")
@@ -11608,13 +11820,11 @@ def check_ios_sdk27b():
             ("pid not required", '[ -n "$PID" ] ||', "true ||"),
             ("PNG count not checked", '[ "$NPNG" -ge 100 ] ||', "true ||")]
 
-    def rrun(script):
-        return [x for x in par_map(lambda c: render_run(script, c), rcases) if x]
-
-    rf = rrun(render[0])
+    rf, *rres = grid(render_run, [render[0]] + [render[0].replace(a, b) for _, a, b in rmut], rcases)
+    rf = [x for x in rf if x]
     check(not rf, f"widget-preview render step: {len(rf)} failing of {len(rcases)}: {rf}")
-    for name, a, b in rmut:
-        check(render[0].count(a) == 1 and rrun(render[0].replace(a, b)),
+    for (name, a, _), got in zip(rmut, rres):
+        check(render[0].count(a) == 1 and any(got),
               f"widget-preview render step mutant '{name}' passed every case (or no longer applies)")
 
 
@@ -16733,15 +16943,30 @@ NODE_CLOCK = (
     "globalThis.clearTimeout=h=>{if(h!=null)Q.delete(typeof h==='object'?h.id:+h)};})();\n")
 
 
+# DX40: page code leaves timers behind (a 60 s read limit, a 6 s race) and Node stays open until they run out: check_off1c's
+# 61 runs each printed their result after 3 s and sat for 8 more. Timers of 1 s and over don't keep a script open. A script
+# that ends without printing anything (it was waiting on such a timer) exits 97, and node_many fails the run.
+NODE_HOOK = Path(RUN_TMP) / "node-hook.js"
+NODE_HOOK.write_text("""const st=globalThis.setTimeout;let said=false;
+const f=function setTimeout(fn,ms,...a){const t=st(fn,ms,...a);if(ms>=1000)t.unref();return t};
+Object.defineProperties(f,Object.getOwnPropertyDescriptors(st));globalThis.setTimeout=f;
+const w=process.stdout.write;process.stdout.write=function(...a){said=true;return w.apply(this,a)};
+process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing a result');process.exitCode=97}});
+""", encoding="utf-8")
+
+
 def node_many(node, scripts, timeout=60):
     """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
     def one(js):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "t.js"
             f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
+            rr = subprocess.run([node, "--require", str(NODE_HOOK), str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
             return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
-    return par_map(one, scripts)
+    res = par_map(one, scripts)
+    mute = sum(1 for r in res if r[0] == 97)
+    check(not mute, f"node_many: {mute} of {len(res)} Node script(s) ended without printing a result (DX40: a wait of 1 s or more?)")
+    return res
 
 
 # OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
@@ -19440,7 +19665,7 @@ def check_dx17():
     wi-check-* folder while the lock stays in the system temp folder; GITHUB_ACTIONS / CI runners ignore CHECK_ONLY and
     no workflow mentions it."""
     import os
-    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY")}
+    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY", "CHECK_WORKERS")}
     try:
         def env(**kw):
             for k in saved:
@@ -19457,6 +19682,14 @@ def check_dx17():
         check(check_jobs() == 1 and par_map(lambda x: x * 2, [1, 2, 3]) == [2, 4, 6], "dx17: CHECK_JOBS=1 runs in order")
         env(CHECK_LOCK="off")
         check(one_check_at_a_time() is None, "dx17: CHECK_LOCK=off skips the lock")
+        linux = sys.platform.startswith("linux")
+        env()
+        here = check_workers()
+        env(GITHUB_ACTIONS="true")
+        gh = check_workers()
+        env(CHECK_WORKERS="3")
+        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) if linux else 1, 3 if linux else 1),
+              "DX40: timed checks run one at a time locally, one per CPU on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
         check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
               f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
               f"{tempfile.gettempdir()}")
@@ -19484,8 +19717,18 @@ def check_dx17():
         past = time.time() - 3 * 3600
         for d in (old, other, rt / "wi-check.lock", rt / "wi-check-file.lock"):
             os.utime(d, (past, past))
+        dead, live = rt / "wi-check-dead", rt / "wi-check-live"   # DX40: a killed run's folder, and one whose run goes on
+        for d in (dead, live):
+            d.mkdir()
+            (d / "alive").write_text("")
+            os.utime(d / "alive", (time.time() - 120,) * 2)
+            os.utime(d, (past if d == live else time.time(),) * 2)
+        hold = open(live / "alive", "a+")
+        check(lock_file(hold), "DX40: the live run's lock is taken")
         got = sweep_stale(str(rt), object(), say=False)
-        check(got == (1, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
+        check(not dead.exists() and live.exists(), "DX40: a killed run's folder goes with the next run, not 2 h later; a running one's stays")
+        hold.close()
+        check(got == (2, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
               and (rt / "wi-check-file.lock").exists() and sweep_stale(str(rt), None) == (0, 0),
               f"dx18: the sweep deletes only stale wi-check-* folders (read-only files too), never fresh ones, other "
               f"names, files or the lock file, and never without the lock: {got}")
@@ -19502,6 +19745,109 @@ def check_dx17():
 
 
 timed(check_dx17)
+
+
+DX40_ABC = "".join(f"def check_{x}():\n    print('{x} one')\n    time.sleep(.1)\n    print('{x} two')\n\n\ntimed(check_{x})\n" for x in "abc")
+
+
+def dx40_b(*lines):   # the three toy checks, b's body replaced
+    a, b = DX40_ABC.index("    print('b one')"), DX40_ABC.index("\n\n\ntimed(check_b)")
+    return DX40_ABC[:a] + "    import os, signal, subprocess\n    tempfile.mkdtemp()   # goes with the run folder, however this ends\n" + "\n".join("    " + x for x in lines) + DX40_ABC[b:]
+
+
+# name: (toy checks, exit code, text the output must have, "fork" = only with forked checks, extra env)
+DX40_CASES = {
+    "all pass, output in order": (DX40_ABC, 0, "a one\na two\nb one\nb two\nc one\nc two\n", "", {}),
+    "a check fails": (dx40_b("check(False, 'b says no')"), 1, " - b says no", "", {}),
+    "a check throws": (dx40_b("raise KeyError('kaput')"), 1, "KeyError: 'kaput'", "", {}),
+    "a check exits with 0": (dx40_b("sys.exit(0)"), 1, "", "", {}),
+    "a check's process ends with 0, no result": (dx40_b("os._exit(0)"), 1, "check_b ended without a usable result", "fork", {}),
+    "a check's process dies": (dx40_b("os.kill(os.getpid(), signal.SIGKILL)"), 1, "check_b was killed by signal 9", "fork", {}),
+    "a check's process fails after its result": (
+        dx40_b("r = os.replace", "os.replace = lambda *a: (r(*a), os._exit(5))"), 1, "check_b ended with exit code 5", "fork", {}),
+    "a check hangs": (dx40_b("subprocess.run(['sleep', '4'])"), 1, "check_b was killed after its 1 s limit", "fork", {}),
+    "the run is out of time": (dx40_b("time.sleep(8)"), 1, "check_b was not done when the run reached its 2 s limit", "fork", {}),
+    "a check runs twice": (DX40_ABC + "timed(check_b)\n", 1, "DX40: timed(check_b) is there 2 times", "", {}),
+    "a check's timed line is gone": (DX40_ABC.replace("timed(check_b)\n", ""), 1, "DX40: check_b() is defined but nothing runs it", "", {}),
+    "a check's timed line is never reached": (DX40_ABC.replace("timed(check_b)", "if not years:\n    timed(check_b)"), 1,
+                                              "DX40: check_b() is defined but nothing runs it", "", {}),
+    "the runner drops a check": ("_t = timed\ntimed = lambda f: f.__name__ == 'check_b' or _t(f)\n" + DX40_ABC, 1,
+                                 "DX40: check_b ran 0 times, not once", "", {}),
+    "a check prints a command": (dx40_b("print('::warning::x')"), 1, "check.py, leaked test output: ::warning::x", "", {}),
+    "a check's child prints a command": (
+        dx40_b("subprocess.run([sys.executable, '-c', 'print(\"::error::y\")'])"), 1, "check.py, leaked test output: ::error::y", "fork", {}),
+    "a line outside the checks throws": (DX40_ABC + "raise KeyError('top')\n", 1, "KeyError: 'top'", "", {}),
+    "a line outside the checks exits with 0": (DX40_ABC + "sys.exit(0)\n", 1, "check.py stopped before its last check", "", {}),
+    "a check sees the module as it was at its line": (
+        "SEEN = 1\n" + dx40_b("check(SEEN == 1, 'SEEN moved on')").replace("timed(check_b)", "timed(check_b)\nSEEN = 2"), 0, "3 timed checks", "", {}),
+    "CHECK_ONLY": (DX40_ABC, 3, "NOT a full run", "", {"CHECK_ONLY": "check_b"}),
+}
+# name: (the runner's line, its replacement, the cases that must then come out wrong)
+DX40_MUTANTS = {
+    "no ledger": ("for _p in ledger_problems(", "for _p in () and ledger_problems(",
+                  ["a check runs twice", "a check's timed line is gone", "a check's timed line is never reached", "the runner drops a check"]),
+    "a check's failures not taken over": ('fails.extend(k["res"]["fails"])', "pass", ["a check fails", "a check throws", "a check exits with 0"]),
+    "a check's leaked commands not taken over": ('_ANNOT.leaked.extend(k["res"]["leaked"])', "pass", ["a check prints a command"]),
+    "the output's guard bypassed": ("            print(out, end=", "            print(out, file=_ANNOT._out, end=", ["a check's child prints a command"]),
+    "exit codes ignored": ("if os.WEXITSTATUS(status) != 0:", "if False:", ["a check's process fails after its result"]),
+    "a missing result counts as a pass": ('return None, "ended without a usable result"',
+                                          'return {"name": 0, "secs": 0, "fails": [], "leaked": []}, None', ["a check's process ends with 0, no result"]),
+    "a killed check counts as a pass": ("if os.WIFSIGNALED(status):", 'if os.WIFSIGNALED(status):\n        return {"secs": 0, "fails": [], "leaked": []}, None',
+                                        ["a check's process dies", "a check hangs", "the run is out of time"]),
+    "no limit per check": ("signal.alarm(WORKER_SECS)", "signal.alarm(0)", ["a check hangs"]),
+    "a check's temp files outside the run folder": ("    tempfile.tempdir = d\n", "", ["a check fails", "a check hangs"]),
+    "an early exit passes": ("    if not ENDED:", "    if False:", ["a line outside the checks exits with 0"]),
+}
+
+
+def check_dx40():
+    """DX40: every timed check runs exactly once and its failure reaches the exit code, however it ends. Runs this file's own
+    first part (runner, stdout guard) and last lines around three toy checks, one after another and (Linux) three at a
+    time; each guard has a mutant that makes its cases come out wrong."""
+    import os
+    src = THIS_FILE
+    head, tail = src[:src.index('\nhtml = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
+    limits = {"a check hangs": ("\nWORKER_SECS = 480 ", "\nWORKER_SECS = 1 "), "the run is out of time": ("\nRUN_SECS = 720 ", "\nRUN_SECS = 2 ")}
+    for a, _ in limits.values():
+        check(head.count(a) == 1, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
+
+    def toy(c):
+        name, workers, (old, new, _) = c
+        body, _, _, _, extra = DX40_CASES[name]
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "tools").mkdir()
+            (Path(td) / "build.py").write_text("", encoding="utf-8")
+            f = Path(td) / "tools" / "check.py"
+            text = head + 'years, EST, PLACES = ["2026"], [], []\n' + body + tail
+            for x, y in ((old, new), limits.get(name, ("", ""))):
+                text = text.replace(x, y) if x else text
+            f.write_text(text, encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "CI", "CHECK_ONLY")}
+            sys_tmp = Path(td) / "systemp"
+            sys_tmp.mkdir()
+            r = subprocess.run([sys.executable, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+                               env={**env, "CHECK_LOCK": "off", "CHECK_WORKERS": str(workers), "PYTHONIOENCODING": "utf-8",
+                                    **dict.fromkeys(("TMP", "TEMP", "TMPDIR"), str(sys_tmp)), **extra})
+            return r.returncode, r.stdout + r.stderr, sorted(x.name for x in sys_tmp.iterdir())
+
+    def right(name, got):
+        _, rc, text, _, _ = DX40_CASES[name]
+        return got[2] == [] and got[0] == rc and text in got[1] and ("all checks passed" in got[1]) == (rc == 0) and "\n::" not in "\n" + got[1]
+
+    modes = (1, 3) if sys.platform.startswith("linux") else (1,)
+    plain = ("", "", None)
+    runs = [(n, w, plain, "") for n, c in DX40_CASES.items() for w in modes if w > 1 or c[3] != "fork"]
+    for k, m in DX40_MUTANTS.items():
+        check((head + tail).count(m[0]) == 1, f"DX40 mutant '{k}' no longer applies (update it)")
+        runs += [(n, w, m, k) for n in m[2] for w in modes[-1:] if w > 1 or DX40_CASES[n][3] != "fork" and not k.startswith("a check's")]
+    for (n, w, _, k), got in zip(runs, par_map(lambda c: toy(c[:3]), runs)):
+        check(right(n, got) != bool(k), f"DX40 '{n}', {w} at a time" + (f": mutant '{k}' was not caught" if k else "")
+              + f": exit code {got[0]}, left in the temp folder {got[2][:3]}, output ends {got[1][-300:]!r}")
+    if len(modes) == 1:
+        print("note: DX40's forked checks NOT run (not Linux); pr-check runs them")
+
+
+timed(check_dx40)
 
 
 def check_nn1():
@@ -26761,15 +27107,20 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and "b::notice::z mid-line" in _gl and "::1 is not a command" in _gl and "x\x0c::warning::ff" in _gl
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
+_serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
+join_checks()
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
       f"capture them with contextlib.redirect_stdout and assert on the captured text. First: {_ANNOT.leaked[:1]}")
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
-      + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
+      + f", other checks {_serial:.1f}; total {_tot:.1f}; {len(RAN)} timed checks, {WORKERS} at a time")
+for _p in ledger_problems(THIS_FILE, ONLY, RAN):
+    check(False, _p)
 _code, _lines = run_end(ONLY, TIMED_NAMES, fails)
 for _l in _lines:
     print(_l)
+ENDED.append(True)
 if _code:
     sys.exit(_code)
 print(f"all checks passed ({', '.join(years)}; estimated {', '.join(EST)}; {len(PLACES)} towns)")
