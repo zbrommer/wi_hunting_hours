@@ -270,7 +270,7 @@ def main():
     print(f"computed vs {last} charts: {off} of {len(diffs)} times differ, worst by {max(diffs)} min")
     if max(diffs) > 2:
         print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
-    years = ", ".join(map(str, chart_years))
+    years = ", ".join(map(str, chart_years[:-1])) + " and " * (len(chart_years) > 1) + str(chart_years[-1])   # "2027" / "2026 and 2027"
     est = f"{est_years[0]}–{est_years[-1]}"
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
