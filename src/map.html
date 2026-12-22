@@ -126,7 +126,7 @@ a{color:var(--blazeInk)}
 /* FT1: the short bar (#tbar: "Truck marked" with Undo / Name it, the cross-hair's kinds, Move), in the tap sheet's place and
    frame; one bar or sheet at a time. While it places a spot (.bar-place) the lower buttons step aside. .low-row: the lower
    buttons in a row because the column would reach the zoom buttons over the bar; .zoom-off: no room for zoom at all. */
-.tbar{max-height:60vh;max-height:60dvh;padding-top:12px;overflow:auto}.dlg-open #tbar,.bar-place .col.low,.zoom-off .maplibregl-ctrl-top-right{display:none}
+.sheet.tbar{max-height:60vh;max-height:60dvh;padding-top:12px;overflow:auto}.dlg-open #tbar,.bar-place .col.low,.zoom-off .maplibregl-ctrl-top-right{display:none}
 .tbr{display:flex;align-items:center;gap:10px}.tbt{flex:1 1 90px;min-width:0;outline:none}.tbt b{display:block;font:700 18px/1.2 var(--cond);overflow-wrap:anywhere}.tbt small{display:block;font-size:14px;line-height:1.3;color:var(--mute)}
 .tbr .btn{min-height:56px;padding:0 12px;flex:none}.tbar .kinds,.tbar .seg{margin-top:8px}
 /* A spot's plate: the map marker's square, in the sheets. */
@@ -137,21 +137,22 @@ a{color:var(--blazeInk)}
 .kinds svg{width:28px;height:28px}.kinds button[aria-pressed=true]{background:var(--blaze);border-color:var(--blaze);color:var(--spruce)}.night .kinds button[aria-pressed=true]{color:#000}
 .seg.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.mksub{margin:0;font-size:15px;color:var(--mute);line-height:1.35}.mkacc{margin:10px 0 0;font-size:15px;line-height:1.4}
 .mkacc.weak{padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px}.mkacc:empty{display:none}
-@media (max-width:359px),(max-height:620px){.kinds button{min-height:68px}}
+@media (max-width:359px),(max-height:620px){.kinds button{min-height:68px}}@media (max-height:560px){.kinds{grid-template-columns:repeat(5,1fr)}.kinds button{min-height:60px}}
 /* The name sheet sits under the top row, so the phone's keyboard never covers it. */
 #namesheet{top:calc(var(--st) + 64px);bottom:auto;border-radius:16px;border-bottom:1px solid var(--line)}
-.namein{width:100%;height:52px;padding:0 12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:18px var(--sans)}
+.namein{width:100%;height:52px;margin-top:8px;outline-offset:-2px!important;padding:0 12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:18px var(--sans)}
 /* The tap sheet's action row (Use for hours, Save) and a saved spot's own controls. */
 .go1{display:flex;gap:8px;margin-top:12px}.panel .go1 a.btn.go{flex:1;margin-top:0!important}.go1 .sv{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:60px;min-height:0;padding:2px 6px;font-size:13px;line-height:1.1}.go1 .sv svg{width:22px;height:22px}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
-.mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
+.mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
 /* My spots in the Tools sheet. */
 .mklist{list-style:none;margin:0;padding:0}.mklist li{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line)}
 .mklist button{flex:1;display:flex;align-items:center;gap:10px;min-width:0;min-height:56px;padding:4px 0;border:0;background:none;color:var(--ink);text-align:left;font:16px/1.25 var(--sans);cursor:pointer}
 .mklist button b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mklist button small{display:block;font-size:14px;color:var(--mute)}.mklist button>span:last-child{min-width:0}
 .mklist a{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;height:56px;border:2px solid var(--line);border-radius:10px;color:var(--ink);font:600 13px/1.1 var(--sans);text-decoration:none}.mklist a svg{width:22px;height:22px}
-@media (max-width:359px){.mklist a{width:52px;height:48px}}.night .mklist a,.night .mkacts .btn{border-color:var(--mute)}
+.night .tbar .btn:not(.go),.night #marksheet .btn:not(.go){border-color:var(--mute)}.night ::selection{background:var(--blaze);color:#000}
+@media (max-width:359px){.mklist a{width:52px;height:48px}#sph:has(>.plate) h2{font-size:20px}}@media (max-width:379px){.tbr>.plate:has(~.btn){display:none}}.night .mklist a,.night .mkacts .btn{border-color:var(--mute)}
 @media (min-width:768px){
   .toprow{right:auto;width:380px}
   .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
@@ -164,6 +165,10 @@ a{color:var(--blazeInk)}
 @media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low,.low-row .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits,.bar-open .credits{padding-bottom:2px}
   #spot:not(.full) .go1{margin-top:8px}.spot-open #mark{display:none}.spot-open .fab.here{min-width:96px;min-height:48px}}
 @media (max-width:379px){.low-row #mark{display:none}}
+/* FT1: with no sheet open the help chip and the label note stay left of the lower column (120 px) instead of lifting it, so
+   all four buttons fit under zoom at 320 x 568; a row (.low-row) still sits above them. */
+@media (min-height:561px){:root:not(.spot-open) .col.low{bottom:calc(var(--sheeth) + var(--credh) + 8px)}:root:not(.spot-open) .mbot{right:calc(var(--sr) + 120px)}
+  :root.low-row:not(.spot-open) .col.low{bottom:calc(var(--sheeth) + var(--credh) + var(--mboth) + 8px)}}
 @media (max-width:359px) and (max-height:740px),(max-width:767px) and (max-height:560px){#spot:not(.full) .go1{margin-top:6px}#spot:not(.full) .go1 .sv{min-width:52px;padding:0 4px;gap:0}}
 @media (max-height:560px){.col.low{left:calc(var(--sl) + 8px);bottom:calc(var(--sheeth) + var(--credh) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.mbot{bottom:calc(var(--sheeth) + var(--credh) + 64px)}}
 /* IN3-1: the peek always shows the title, both hours rows' times and "Use this spot" (QA: the IN3 live line pushed them
@@ -2933,10 +2938,10 @@ function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;
 function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hidden=true;$('cross').hidden=!checking;if(f)f();fitSheet()}
 // The lower column (Tools, Check, Mark, Here) keeps 8 px from the zoom buttons: over the bar on a phone it becomes a row
 // (.low-row); where even that, or the column at rest, has no room, zoom steps aside (.zoom-off; pinch still zooms). Not
-// for the tap sheet (peekFit's .spot-tall) or short landscape screens (always a row).
+// for the tap sheet (peekFit's .spot-tall); a short landscape screen always has the row.
 function lowFit(bar,open){const R=document.documentElement,lo=document.querySelector('.col.low');R.classList.remove('low-row','zoom-off');
-  if(!lo||open&&!WIDE.matches||innerHeight<=560||!lo.offsetHeight)return;const z=$('toprow').getBoundingClientRect().bottom+120+zoomH+8,hit=()=>lo.getBoundingClientRect().top<z;
-  if(bar&&!WIDE.matches&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off')}
+  if(!lo||open&&!WIDE.matches||!lo.offsetHeight||innerHeight<=560&&!bar)return;const z=$('toprow').getBoundingClientRect().bottom+120+zoomH+8,hit=()=>lo.getBoundingClientRect().top<z;
+  if(bar&&!WIDE.matches&&innerHeight>560&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off')}
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
@@ -3083,8 +3088,8 @@ async function marksTx(mode,fn){for(let i=0;;i++)try{
 // the spot to be there still (another tab may have removed it). Then it is read back: anything else than the same record
 // is a failed write.
 async function markPut(m,edit){const rec=markRec(m);if(!rec)throw mkErr('shape');
-  await marksTx('readwrite',(s,out,t)=>{const g=s.get(rec.id),stop=n=>{out.e=mkErr(n);t.abort()};g.onsuccess=()=>{if(g.result){s.put(rec);return}if(edit){stop('gone');return}
-    const c=s.count();c.onsuccess=()=>{if(c.result>=MK_MAX)stop('limit');else s.put(rec)}}});
+  await marksTx('readwrite',(s,out,t)=>{const g=s.get(rec.id),stop=e=>{out.e=e;t.abort()},put=()=>{try{s.put(rec)}catch(e){stop(e)}};g.onsuccess=()=>{if(g.result){put();return}if(edit){stop(mkErr('gone'));return}
+    const c=s.count();c.onsuccess=()=>{if(c.result>=MK_MAX)stop(mkErr('limit'));else put()}}});
   const back=await marksTx('readonly',(s,out)=>{const g=s.get(rec.id);g.onsuccess=()=>{out.v=g.result}});
   if(JSON.stringify(markRec(back))!==JSON.stringify(rec))throw mkErr('readback');return rec}
 async function markDel(id){await marksTx('readwrite',s=>{s.delete(id)});
@@ -3255,8 +3260,8 @@ async function markKind(m,k){if(k===m.kind){closeDlg();return}const auto=new Reg
 function markRefresh(m){if(MKSEL!==m.id||$('spot').hidden)return;const h=$('sph').querySelector('h2'),p=$('sph').querySelector('.plate'),s=$('mksr');if(h)h.textContent=m.label;if(p)p.outerHTML=plate(m.kind);if(s)s.textContent=m.label;$('spotx').focus({preventScroll:true})}
 // Cross-hair and Move: the bar under the check cross-hair; the map moves under it (drag, arrow keys, a tap), then a tile or
 // "Put it here". Esc or Cancel ends it with nothing changed.
-function markPlace(k,html){if(BAR)barHide();if(checking)setChecking(false);clearSpot();if(!map){mkSay('The map isn’t open, so the cross-hair can’t be used.');return false}
-  $('tbar').innerHTML=html;document.documentElement.classList.add('bar-place');barShow(k,()=>{document.documentElement.classList.remove('bar-place');$('tbar').onclick=null});map.getCanvas().focus({preventScroll:true});return true}
+function markPlace(k,html,name){if(BAR)barHide();if(checking)setChecking(false);clearSpot();if(!map){mkSay('The map isn’t open, so the cross-hair can’t be used.');return false}
+  $('tbar').innerHTML=html;if(name)$('tbar').querySelector('b').textContent=name;document.documentElement.classList.add('bar-place');barShow(k,()=>{document.documentElement.classList.remove('bar-place');$('tbar').onclick=null});map.getCanvas().focus({preventScroll:true});return true}
 function markCross(){if(!markPlace('cross','<div class="tbr"><p class="mksub" style="flex:1">Put the cross-hair on the spot, then tap what it is.</p><button type="button" class="btn" data-tb="x" style="min-height:48px">Cancel</button></div>'+
     `<div class="seg two" role="group" aria-label="Where to mark"><button type="button" class="btn" data-tb="here" aria-pressed="false">Where I am</button><button type="button" class="btn" data-tb="cross" aria-pressed="true">Cross-hair</button></div><div class="kinds" role="group" aria-label="What it is">${kindsHtml()}</div>`)){
     saidBar({k:'other',h:'The map isn’t open',s:'The cross-hair needs the map. Use Where I am instead.',bad:true});return}
@@ -3264,8 +3269,9 @@ function markCross(){if(!markPlace('cross','<div class="tbr"><p class="mksub" st
   $('tbar').onclick=e=>{const b=e.target.closest('[data-kind]'),x=e.target.closest('[data-tb]');
     if(b){const c=map.getCenter();markSave(b.dataset.kind,{lat:c.lat,lon:c.lng,gps:false,acc:null})}
     else if(x&&x.dataset.tb==='x'){barHide();$('mark').focus()}else if(x&&x.dataset.tb==='here'){barHide();markSheet('here',$('mark'))}}}
-function markMove(m){if(!markPlace('move',`<div class="tbr">${plate(m.kind)}<div class="tbt" id="tbt"><b></b><small>Put the cross-hair where it belongs.</small></div></div><div class="acts"><button type="button" class="btn" data-tb="x">Cancel</button><button type="button" class="btn go" data-tb="put">Put it here</button></div>`))return;
-  $('tbar').querySelector('b').textContent='Move '+m.label;markGo(m.lat,m.lon,1);mkSay(`Moving ${m.label}. Move the map to put the cross-hair where it belongs, then choose Put it here.`);
+function markMove(m){if(!markPlace('move',`<div class="tbr">${plate(m.kind)}<div class="tbt" id="tbt"><b></b><small>Put the cross-hair where it belongs.</small></div></div><div class="acts"><button type="button" class="btn" data-tb="x">Cancel</button><button type="button" class="btn go" data-tb="put">Put it here</button></div>`,'Move '+m.label))return;
+  // Once the sheet has made way for the bar (spotSync, just queued): the clear part's middle is then where the cross-hair is.
+  queueMicrotask(()=>{if(BAR==='move'){fitSheet();markGo(m.lat,m.lon,1)}});mkSay(`Moving ${m.label}. Move the map to put the cross-hair where it belongs, then choose Put it here.`);
   $('tbar').onclick=async e=>{const x=e.target.closest('[data-tb]');if(!x||MKBUSY)return;if(x.dataset.tb==='x'){barHide();markShow(m);return}
     const c=map.getCenter();MKBUSY=true;let n=null,err=null;try{n=await markEdit(m,{lat:c.lat,lon:c.lng,acc:null})}catch(q){err=q||mkErr('idb')}finally{MKBUSY=false}barHide();
     if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`,s:notChanged(m,err),bad:true});return}
