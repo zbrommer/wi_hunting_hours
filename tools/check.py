@@ -16767,11 +16767,15 @@ def ou1_problems(node, tp, table):
     hi = dt.date.fromisoformat(max(r["close"] for r in table)) + dt.timedelta(40)
     days = [(lo + dt.timedelta(i)).isoformat() for i in range((hi - lo).days + 1)]
     sweep = [(d + "T12:00", rg, k) for d in days for rg in "NS" for k in ("big", "bird", "turkey")]
-    rc, so, se = ou1_runs(node, tp, [(OU1_ROWS, cases), (table, sweep)])
+    # One rabbit zone open, the other closed (made-up dates): the row must keep its zone.
+    lone = [{**r, **({"close": "2027-01-31"} if r["area"] == "Southern zone" else {})} for r in OU1_ROWS if r["season"] == "Cottontail rabbit"]
+    rc, so, se = ou1_runs(node, tp, [(OU1_ROWS, cases), (table, sweep), (lone, [("2027-02-10T12:00", "N", "big")])])
     if rc:
         return [f"openers() crashed: {se[-300:]}"]
-    pinned, swept = json.loads(so)
+    pinned, swept, one = json.loads(so)
     out = []
+    if one[0]["on"] != [R + " | Northern rabbit zone only", more]:
+        out.append(f"one rabbit zone open: shows {one[0]['on']}, want its zone kept")
     for (t, rg, k), got in zip(cases, pinned):
         exp = want[(t, k)]["NS".index(rg)]
         exp = exp and exp + [more]   # the list never reads as complete
@@ -16825,6 +16829,7 @@ def check_ou1():
             ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
             ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2026-11-10"),
             ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
+            ("one open rabbit zone loses its zone", "WHOLE[r.season]?.every(", "WHOLE[r.season]?.some(", "one rabbit zone open"),
             ("rabbit in both zones still says only", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "false", "2027-01-04T06:00"),
             ("deer rows silent about an antlerless-only hunt", "if(L.some(al))", "if(false)", "2026-12-31"),
             ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
