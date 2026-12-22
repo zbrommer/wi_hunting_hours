@@ -15,7 +15,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | `docs/site-deploy.md` | touch `site.yml`, `tools/site_deploy.py`, cache / content-type rules, CSP / security headers, CloudFront, S3, DNS or `assetlinks.json` |
 | `docs/ios-app.md` | touch `app/`, `ios.yml`, `widget-preview.yml`, the widget, the Live Activity, or the template's `NATIVE` / `liveSync` code |
 | `docs/map-data.md` | touch `tools/map_data.py`, `tools/mapdata_s3.py`, `map-data.yml`, `data/map-counties.json`, the removal list, names files, kill switch, restores, manifest, or add a county |
-| `docs/land-map.md` | change `src/map.html`: loading, streaming, Save, style and layers, Mark and My spots, the tap panel and land cards, tribal land, the removal link |
+| `docs/land-map.md` | change `src/map.html`: loading, streaming, Save, map styles (Map, Topo, Satellite, Hybrid) and layers, Mark and My spots, the tap panel and land cards, tribal land, the removal link |
 | `docs/ownership.md` | change ownership lines, public-land merging, label points / grid, `own-*.pmtiles`, or the page's property lines, highlight and owner labels |
 | `docs/names-api.md` | touch the names API: shards, `tools/names_publish.py` (stage / flip / off), its alerts, the manifest `names_api` switch, or the page's `napi*` / saved-area code |
 | `docs/workflows.md` | change `pages.yml` (the "Map data" workflow): the push gate, jobs, S3 publish report, `map-alert`, re-runs |
