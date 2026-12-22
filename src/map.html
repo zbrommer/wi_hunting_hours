@@ -159,7 +159,8 @@ a{color:var(--blazeInk)}
 .me .mc{border:1.5px solid rgba(var(--ma),.6);background:rgba(var(--ma),.14)}
 .me .md{width:25px;height:25px;border:3.5px solid var(--mr);background:var(--me);box-shadow:0 0 0 1.5px #000}.night .me .md{box-shadow:0 0 0 1.5px var(--me)}
 .me.old .md{background:var(--mr);border-color:var(--me)}.night .me.old .md{box-shadow:0 0 0 1.5px #000}
-.me .mh{width:0;height:0;border:0;border-radius:0}.me .mh::before{content:'';position:absolute;left:-8px;top:-28px;border:8px solid transparent;border-top:0;border-bottom:13px solid var(--me);filter:drop-shadow(0 0 1px var(--mr))}
+/* The way you walk: a long point whose base is under the dot, so only its tip shows and it can't read as pointing back. */
+.me .mh{width:0;height:0;border:0;border-radius:0;filter:drop-shadow(0 0 1px var(--mr)) drop-shadow(0 0 1px var(--mr))}.me .mh::before{content:'';position:absolute;left:-13px;top:-37px;width:26px;height:33px;background:var(--me);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .me .mt{top:16px;left:0;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--sans);color:#18211d;text-shadow:0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec}.night .me .mt{color:#ff8466;text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000}
 .me-dot .pin{display:none}
 .goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#ff8466}.night .goline line:first-child{stroke:#000}
@@ -185,6 +186,13 @@ a{color:var(--blazeInk)}
 @media (max-width:379px){.low-row #mark{display:none}
   /* On the way back Mark stays: Tools is its icon alone and the two pills are a little narrower, so all four fit in 304 px. */
   .go-bar.low-row #mark{display:inline-flex}.go-bar.low-row .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.go-bar.low-row .fab.here,.go-bar.low-row .fab.mark{min-width:88px;padding:0 8px}}
+/* FT2b: large text on a small phone, with a bar up: the lower row reached the upper buttons (.low-tight). Layers and Night go
+   side by side, the bar scrolls in the height that is left, and the notes over the credits are only read out. .low-icons:
+   the lower buttons would take two rows, so each is its icon alone (their labels still name them; a check mark for "Check the cross-hair spot", which has no icon) and the distance is smaller.
+   A bar's words keep 200 px, and its buttons go under them. */
+@media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
+  .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
+  .low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
 /* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
    the peek: its icon alone there (the aria-label still names it). */
 @media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
@@ -1142,7 +1150,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div><div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
-  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
+  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
@@ -3020,10 +3028,13 @@ function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;
 function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hidden=true;$('cross').hidden=!checking;if(f)f();fitSheet()}
 // The lower column (Tools, Check, Mark, Here) keeps 8 px from the zoom buttons: over the bar on a phone it becomes a row
 // (.low-row); where even that, or the column at rest, has no room, zoom steps aside (.zoom-off; pinch still zooms). Not
-// for the tap sheet (peekFit's .spot-tall); a short landscape screen always has the row.
-function lowFit(bar,open){const R=document.documentElement,lo=document.querySelector('.col.low');R.classList.remove('low-row','zoom-off');
+// for the tap sheet (peekFit's .spot-tall); a short landscape screen always has the row. Where the row itself comes up to
+// Layers and Night (large text on a small phone) it gets .low-tight, and .low-icons if it takes two rows; the bar is then
+// lower, so fitSheet() measures it again (true).
+function lowFit(bar,open){const R=document.documentElement,lo=document.querySelector('.col.low');R.classList.remove('low-row','zoom-off','low-tight','low-icons');
   if(!lo||open&&!WIDE.matches||!lo.offsetHeight||innerHeight<=560&&!bar)return;const z=$('toprow').getBoundingClientRect().bottom+120+zoomH+8,hit=()=>lo.getBoundingClientRect().top<z;
-  if(bar&&!WIDE.matches&&innerHeight>560&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off')}
+  if(bar&&!WIDE.matches&&innerHeight>560&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off');
+  if(!bar||WIDE.matches||lo.getBoundingClientRect().top>=$('toprow').getBoundingClientRect().bottom+116)return false;R.classList.add('low-tight');if(lo.offsetHeight>60)R.classList.add('low-icons');return true}
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
@@ -3054,9 +3065,10 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
   try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
   const bar=(!!BAR||go)&&!open&&!dlg;document.documentElement.classList.toggle('bar-open',bar);document.documentElement.classList.toggle('go-bar',bar&&go);
-  const r=open?sp.getBoundingClientRect():bar?$(go?'gobar':'tbar').getBoundingClientRect():null,sh=r&&!wide?Math.ceil(r.height):0,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
+  const be=bar?$(go?'gobar':'tbar'):null,bs=be?be.scrollTop:0;document.documentElement.classList.remove('low-tight','low-icons');
+  const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;let sh=r&&!wide?Math.ceil(r.height):0;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
-  try{lowFit(bar,open)}catch(e){console.error('FT1 lowFit',e)}
+  try{if(lowFit(bar,open)){sh=Math.ceil(be.getBoundingClientRect().height);RS.setProperty('--sheeth',sh+'px');RS.setProperty('--mboth','0px')}if(be)be.scrollTop=bs}catch(e){console.error('FT1 lowFit',e)}
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
   if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
   if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
@@ -3434,19 +3446,20 @@ marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidde
 // worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
 // its first fix ({g: spotGen then, r: a rough place is shown meanwhile, at: when}). FOLT / FOLE: the last follow move, one is running.
 // ME: the dot's marker. GOT: when Go had its first fresh fix (0: not yet). GOJ: its first camera move is due. GONEAR: "about there" has been said.
-const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
+const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_STEADY=1e4,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
-let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
+let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLB=null,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
-// A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes 3 seconds
-// apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
-// phone hands over again keeps its time, so it falls further behind and stays old.
+// A phone whose clock runs ahead of GPS time gives every fix the same false age. Once the fixes of 10 seconds (by their own
+// times) have all come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position
+// the phone hands over again keeps its time, so it falls further behind, and saved-up ones handed over faster than they were
+// made catch up; both stay old.
 let CLK=0,CLKR=null;
 function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=d<864e5?Math.min(CLK,Math.max(0,d)):0;CLKR=null;return}
-  if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;CLK=Math.min(CLK,d)}
+  if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=LV_STEADY)CLK=CLKR.d;CLK=Math.min(CLK,d)}
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
 // old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
 function fixOf(p){liveClock(p&&p.timestamp);const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
@@ -3502,13 +3515,18 @@ function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if
 // Following's own moves: its steps (fol) and, meanwhile, the padding jumps when Go's bar grows or shrinks.
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
+// How far the dot may leave the middle (y) of the clear map before a step: LV_PX, less where a tall sheet leaves only a strip,
+// so it is brought back before it goes under the top row (the dot's own 14 px counted).
+const folPx=y=>Math.min(LV_PX,Math.max(8,y-$('toprow').getBoundingClientRect().bottom-14));
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
-// Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed.
+// Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed. Where the last step
+// could not move the map (FOLB: the map and the dot as it began; the edge of the map), not again until the dot has moved on.
 function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||dlg||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
-  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c);
-  if(Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-(b.clientHeight+p.top-p.bottom)/2)<=LV_PX)return;
+  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y);
+  if(Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y)<=far)return;
+  const m=map.getCenter(),z=map.getZoom(),l=FOLB;if(l&&l.z===z&&Math.hypot(m.lng-l.lng,m.lat-l.lat)<1e-7&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB={lng:m.lng,lat:m.lat,z,x:q.x,y:q.y};
   FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
 const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
@@ -3530,8 +3548,9 @@ function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZ
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
-// not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it.
-function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
+// not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it,
+// nor one the hunter's own moves brought within LV_FAR yards of the phone's last position (panned away and back).
+function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
 // Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
 // way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
 function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),(GOT||Date.now())+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
@@ -3707,10 +3726,13 @@ async function start(){plainEnd();
 const CSEEN=new Set();
 let HASHV;
 // #lat,lon[,zoom] (lat 42.4-47.4, lon -93 to -86.7, zoom 7.5-17, default 13) inside Wisconsin (outline or a county),
-// as [lon, lat, zoom]; anything else is ignored (null).
+// as [lon, lat, zoom]; anything else is ignored (null). The hours page's "Land map here" (zoom 14) can be the phone's own
+// location, and nothing in the link says which or how exact it is: its label squares are held (gpsHold, FT2b) before there is
+// a map. Its "Land map at <town>" (zoom 12) is a town's center, so that one isn't.
 function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})?)(?:,(\d{1,2}(?:\.\d{1,2})?))?$/.exec(location.hash||'');if(!m)return null;
   const lat=+m[1],lng=+m[2],z=m[3]===undefined?13:+m[3];
   if(!(lat>=42.4&&lat<=47.4&&lng>=-93&&lng<=-86.7&&z>=7.5&&z<=17)||!(inLand(lat,-lng)||countyAt(lat,lng)))return null;
+  if(z>12)gpsHold(lng,lat,HOLD_M);
   return [lng,lat,z]}
 function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
   c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;

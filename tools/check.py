@@ -22011,12 +22011,14 @@ def check_w1w2():
     if not node or not _wh or not _lh or not _dl:
         return
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:'',protocol:'https:'};
-const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'';""" + _wh.group(0) + r"""
+const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'',HOLD_M=101,GH=[],gpsHold=(...a)=>GH.push(a);""" + _wh.group(0) + r"""
 const H=h=>{location.hash=h;return JSON.stringify(hashView())};
 t('lat,lon,zoom',H('#44.5,-89.5,14')==='[-89.5,44.5,14]');t('default zoom 13',H('#44.5,-89.5')==='[-89.5,44.5,13]');
 t('outside WI',H('#41.9,-89.5')==='null'&&H('#44.5,-95,14')==='null'&&H('#44.5,-86.9,14')==='null');
 t('zoom range',H('#44.5,-89.5,3')==='null'&&H('#44.5,-89.5,18')==='null');t('junk',H('#abc')==='null'&&H('')==='null'&&H('#44.5,-89.5,14,1')==='null');
 t('east-positive lon',H('#44.5,89.5,14')==='null');
+// FT2b: only an exact spot's link holds its label squares; a refused link holds nothing.
+GH.length=0;H('#44.5,-89.5,12');H('#41.9,-89.5,14');H('#abc');t('a town or a refused link holds no squares',GH.length===0);H('#44.5,-89.5,14');t('an exact spot holds its squares',JSON.stringify(GH)==='[[-89.5,44.5,101]]');
 const ZONES=[{z:'A'},{z:'B'},{z:'C'},{z:'D'},{z:'E'},{z:'F'}],zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F',
   NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846],['Wausau','Marathon',44.9591,89.6301]];
 let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + _lh.group(0) + r"""
@@ -22333,7 +22335,7 @@ t('both line warnings inside the hours block',blk.includes('from the zone line a
 t('the title is Near <town>',EL.sph.innerHTML.startsWith('<h2>Near Eleva</h2>'));
 t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">Near Eleva: Northern Area, Zone D. '));
 show(44.5,-90.005,'your location',12.4);
-t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±14 yd · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
+t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±14 yd <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
 show(44.5,-90.005,'saved GPS spot','a1');t('a spot marked from GPS: no lookup, not counted',LAND[0]===true&&LAND[1]===true);
 show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap or the cross-hair: no lookup, not counted, not held as GPS',LAND[0]===false&&LAND[1]===true);
 show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
@@ -22778,14 +22780,14 @@ $('county').value='Clark';$('county').fire('change');t('the county list stores i
 await reset();location.hash='#44.3021,-90.8493,14';HASHV=undefined;map=null;plainMap();map.zoom(1);t('a view from a link is not stored either',WR.length===0&&map.c[1]===44.3021);location.hash='';
 await reset();map=null;padNow=null;HASHV=null;plainMap();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);t('the plain map: the dot, following, and no view stored',!!ME&&FOL&&WR.length===0);map.drag(250,250);t('the plain map: a drag stores it',WR.length===1);
 NOW+=3e4;await fix(la0,lo0);goStart(markBy(TAP.id));plainEnd();realMap();t('Try again: the dot and the way back are on the new map',!!ME&&ME.map===map&&GOID===TAP.id&&$('gobar').hidden===false);map.set({zoom:8});NOW+=3e3;await fix(la0,lo0);t('and it comes to the dot close enough to see the land',FOL&&map.z>=13&&Math.abs(map.c[0]-lo0)<.004);
-await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(300,0);t('moved well away by hand: stored',WR.length===1);
+await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&!!VGPS&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(300,0);t('moved well away by hand: stored',WR.length===1);
 await reset();await here(la0,lo0);map.drag(40,0);map.zoom(1);map.zoom(1,{type:'dblclick'});t('a nudge, then zooming in: still not stored',WR.length===0);
 await reset();await here(la0,lo0);$('liveend').click();NOW+=1e3;$('loc').click();await fix(la0+300*M,lo0,{acc:300});t('a rough place far from the last good one is still where you are',$('sph').h2.textContent.startsWith('You are here')&&!!$('gpsoff'));
-await reset();await here(la0,lo0);map.zoom(3);{const e={originalEvent:{type:'wheel'}};map.fire('movestart',e);map.z-=5;map.c=[map.c[0]+.05,map.c[1]];map.fire('move',e);map.fire('moveend',e)}t('zooming out by hand off the middle: still not stored',WR.length===0);map.zoom(-1);map.drag(40,0);t('a few pixels, far on the ground: nor that',WR.length===0);
-await reset();await here(la0,lo0);map.zoom(4);map.drag(100,0);t('a hundred pixels, a few yards: nor that',WR.length===0);
-await reset();await here(la0,lo0);$('spot').h=0;fitSheet();map.drag(5,5);const cy=map.c[1];$('spot').h=600;fitSheet();await tick();const pj=Math.abs(map.c[1]-cy)*111195>400;map.drag(5,5);t('a nudge, the sheet moving the middle, a nudge: still not stored',pj&&WR.length===0);
+await reset();await here(la0,lo0);map.zoom(3);{const e={originalEvent:{type:'wheel'}};map.fire('movestart',e);map.z-=5;map.c=[map.c[0]+.05,map.c[1]];map.fire('move',e);map.fire('moveend',e)}t('zooming out by hand off the middle: still not stored',!!VGPS&&WR.length===0);map.zoom(-1);map.drag(40,0);t('a few pixels, far on the ground: nor that',!!VGPS&&WR.length===0);
+await reset();await here(la0,lo0);map.zoom(4);map.drag(100,0);t('a hundred pixels, a few yards: nor that',!!VGPS&&WR.length===0);
+await reset();await here(la0,lo0);$('spot').h=0;fitSheet();map.drag(5,5);const cy=map.c[1];$('spot').h=600;fitSheet();await tick();const pj=Math.abs(map.c[1]-cy)*111195>400;map.drag(5,5);t('a nudge, the sheet moving the middle, a nudge: still not stored',pj&&!!VGPS&&WR.length===0);
 await reset();await here(la0,lo0);map.zoom(3,{type:'dblclick'});map.drag(500,0);map.drag(500,0);t('zoomed in, then dragged several screens: stored',WR.length>0);
-await reset();const mk=async t=>{$('mark').click();await fix(la0,lo0,{t,acc:5});const a=!!MKF&&Date.now()-MKF.t<1e3;closeDlg(false);await tick();return a};const k1=await mk(NOW-3e4);NOW+=6e3;t('Mark on a phone whose clock is 30 seconds ahead: right from the second answer on',!k1&&await mk(NOW-3e4)&&fixOk());
+await reset();const mk=async t=>{$('mark').click();await fix(la0,lo0,{t,acc:5});const a=!!MKF&&Date.now()-MKF.t<1e3;closeDlg(false);await tick();return a};const k1=await mk(NOW-3e4);NOW+=12e3;t('Mark on a phone whose clock is 30 seconds ahead: right from the second answer on',!k1&&await mk(NOW-3e4)&&fixOk());
 await reset();const od=NOW-18e4,o1=await mk(od);NOW+=6e3;t('a position the phone kept for 3 minutes and hands over twice is old both times',!o1&&!await mk(od));
 // 6. Counts.
 await reset();await here(la0,lo0);t('Here counts once, turning it on',CNT.join()==='map-locate');clear();$('loc').click();await idle();map.drag(200,0);$('loc').click();await idle();t('again, and centering, count nothing',CNT.length===0&&FOL);
@@ -22802,9 +22804,9 @@ await reset();$('loc').click();await gerr(1);t('refused: nothing runs, and why',
 for(const [k,f] of [['answered',()=>fix(la0,lo0)],['timed out',()=>gerr(3)]]){await reset();await here(la0,lo0);closeSpot();await tick();map.drag(90,0);NOW+=21e3;$('loc').click();await tick();const wait=GEO.once.length===1&&/^Finding/.test($('panel').textContent);$('liveend').click();await tick();await f();t('Turn off while Here still waits, then '+k+': stays off',wait&&!HERE&&!FOL&&!ME&&GEO.w.size===0&&$('spot').hidden)}
 await reset();await here(la0,lo0);$('panel').fire('click',{target:{closest:s=>s==='[data-zoomin]'}});{const ls=lastShow;$('liveend').click();await pass(1e3);await idle();t('Turn off while the land is read again: it still comes back',!HERE&&lastShow!==ls&&lastShow[2]==='your location')}
 await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(90,0);await tick();CNT.length=0;$('loc').click();await tick();const h1=HERE&&FOL&&CNT.length===1;$('gostop').click();t('Here tapped on the way back turns it on, once: Stop leaves the dot',h1&&HERE&&!!ME&&!GOID&&GEO.w.size===1);
-await reset();await here(la0,lo0);$('county').value='Clark';{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}map.stop();t('a move to a county cut short at once: that view is not stored',WR.length===0);map.drag(30,0);t('nor after a nudge there',WR.length===0);
+await reset();await here(la0,lo0);$('county').value='Clark';{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}map.stop();t('a move to a county cut short at once: that view is not stored',!!VGPS&&WR.length===0);map.drag(30,0);t('nor after a nudge there',!!VGPS&&WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}NOW+=3e3;await fix(la0,lo0);$('loc').click();await tick();t('nor cut short by Here',FOL&&WR.length===0);
-await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
+await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}FIX=null;markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
 await reset();await here(la0,lo0);for(let i=1;i<5;i++){NOW+=3e3;await fix(la0+i*200*M,lo0);await pass(1e3)}{const n=MOVES.length;pinDue=0;mapResized();await tick();t('the phone turned while following: the map isn’t pulled back to the sheet’s place',FOL&&pinDue===0&&!MOVES.slice(n).some(m=>m.k==='ease'))}
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();await pass(7e4);GEO.w.clear();$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});await tick();clear();NAPI.l.clear();{const q=GEO.once.length;for(const [,no] of GEO.once.splice(0))no({code:1});await tick();await idle();t('Update refused while following: off, and no names asked for the view GPS made',q===1&&!HERE&&!FOL&&L().length===0)}
 await reset();await here(la0,lo0);closeSpot();await tick();NOW+=12e3;$('loc').click();await fix(la0+1500*M,lo0,{acc:700});NOW+=2500;liveBeat();await tick();t('a rough place while following: the map stays there, following off, the good dot kept',!FOL&&HERE&&!!ME&&FIX.lat===la0&&map.c[1]>la0+800*M);
@@ -22815,12 +22817,28 @@ await reset();$('loc').click();map.drag(300,0);await gerr(3);{const c0=map.c.sli
 await reset();await here(la0,lo0);{const go=()=>show(44.2,-90.4,'CWD station');folEnd(true);map.easeTo({center:[-90.4,44.2]});map.once('moveend',go);await fix(la0,lo0);$('loc').click();await tick();t('Here during the glide to a CWD station: back to the dot, the station’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&Math.abs(map.c[0]-lo0)<.004)}
 await reset();goStart(markBy(TAP.id));$('loc').click();await tick();{const k0=MARKS;MARKS=MARKS.filter(m=>m.id!==TAP.id);marksList();await tick();const w=!GOID&&GEO.w.size===0&&/^Finding/.test($('panel').textContent);await fix(la0,lo0);t('the spot removed while Here waits for its answer: Here still comes on',w&&HERE&&FOL&&!!ME&&GEO.w.size===1);MARKS=k0}
 await reset();await here(la0,lo0);closeSpot();await tick();NOW+=5e3;{const n=MOVES.length;openDlg('marksheet',$('mark'));await fix(la0+900*M,lo0);const still=MOVES.length===n;closeDlg(false);NOW+=1e3;await fix(la0+900*M,lo0);t('an open sheet such as Tools: the map waits under it, then follows on',still&&FOL&&MOVES.length>n)}
-await reset();await here(la0,lo0);closeSpot();await tick();map.drag(180,0);const w2=WR.length,d2=map.project([lo0,la0]);await tapPx(d2.x,d2.y);await pass(1e3);await idle();const near=Math.abs(map.c[0]-lo0)<.004;map.zoom(1);t('the dot tapped after a move away: brought to the middle, and that view is not stored',w2===1&&near&&WR.length===w2);
+await reset();await here(la0,lo0);closeSpot();await tick();map.drag(180,0);const w2=WR.length,d2=map.project([lo0,la0]);await tapPx(d2.x,d2.y);await pass(1e3);await idle();const near=Math.abs(map.c[0]-lo0)<.004;map.zoom(1);t('the dot tapped after a move away: brought to the middle, and that view is not stored',w2===1&&near&&!!VGPS&&WR.length===w2);
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+95*M,lo0);NOW+=12e3;$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});const wu=GEO.once.length===1;$('liveend').click();await fix(la0,lo0);t('Turn off while Update still waits: stays off',wu&&!HERE&&!FOL&&!ME&&GEO.w.size===0);
 await reset();goStart(markBy(GPS.id));await gerr(1);t('refused on the way back: it ends and says the spot is still there',!GOID&&GEO.w.size===0&&$('livenote').textContent==='Turn on location to see the way back. Truck is still on the map.');
-await reset();await here(la0,lo0);for(let i=0;i<6;i++){NOW+=1000;await fix(la0,lo0,{t:NOW-40e3,acc:6})}t('a phone clock 40 seconds ahead: the fixes count as fresh',fixAge()<2e3&&!ME.el.classList.contains('old'));NOW+=1000;await fix(la0+5*M,lo0,{t:NOW-9e4});t('a fix older than that is still old',fixAge()>=5e4||FIX.lat===la0);
-await reset();await here(la0,lo0,{t:NOW-10400});for(let i=0;i<5;i++){NOW+=1000;await fix(la0,lo0,{t:NOW-10400})}NOW+=1000;await fix(la0+9*M,lo0,{t:NOW-9900});t('a phone clock 10 seconds ahead: the dot never freezes',FIX.lat===la0+9*M);
+await reset();await here(la0,lo0);for(let i=0;i<12;i++){NOW+=1000;await fix(la0,lo0,{t:NOW-40e3,acc:6})}t('a phone clock 40 seconds ahead: the fixes count as fresh',fixAge()<2e3&&!ME.el.classList.contains('old'));NOW+=1000;await fix(la0+5*M,lo0,{t:NOW-9e4});t('a fix older than that is still old',fixAge()>=5e4||FIX.lat===la0);
+await reset();await here(la0,lo0,{t:NOW-10400});for(let i=0;i<12;i++){NOW+=1000;await fix(la0,lo0,{t:NOW-10400})}NOW+=1000;await fix(la0+9*M,lo0,{t:NOW-9900});t('a phone clock 10 seconds ahead: the dot never freezes',FIX.lat===la0+9*M);
 await reset();await here(la0,lo0,{t:NOW-1.2e5});for(let i=0;i<5;i++)await fix(la0,lo0,{t:NOW-1.2e5+i});t('old fixes handed over at once stay old',fixAge()>1e5);
+await reset();await here(la0,lo0,{t:NOW-3e5});{const t0=NOW-3e5;let ok=true;for(let i=1;i<=60;i++){NOW+=1000;await fix(la0,lo0,{t:t0+i*2000});ok=ok&&FIX.t<=t0+i*2000}t('saved-up fixes 5 minutes old, handed over at twice the speed, stay old',ok&&fixAge()>2e5)}
+// FT2b: the strip over a tall sheet, the edge of the map, the last view, the hours page's link, large text on a small phone.
+await reset();await here(la0,lo0);$('toprow').getBoundingClientRect=()=>({left:0,top:0,right:390,bottom:map.mid()[1]-4,width:390,height:56});clear();var up1=30/(map.project([lo0,la0]).y-map.project([lo0,la0+M]).y);
+NOW+=3e3;await fix(la0+up1*M,lo0);t('a strip of map over a tall sheet: the dot is brought back before it goes under the top row',MOVES.length===1&&MOVES[0].e.fol===true);delete $('toprow').getBoundingClientRect;await idle();
+clear();NOW+=3e3;await fix(la0+2*up1*M,lo0);t('with more map, the same step moves nothing',MOVES.length===0);
+await reset();await here(la0,lo0);{const S0=map.set;map.set=o=>{};clear();for(let i=0;i<6;i++){NOW+=3e3;await fix(la0+6*up1*M,lo0);await idle()}t('the map can go no further: one step, not one every 2 seconds',MOVES.length===1);
+ for(let i=0;i<3;i++){NOW+=3e3;await fix(la0+10*up1*M,lo0);await idle()}t('and one more once the dot has moved on',MOVES.length===2);map.set=S0;NOW+=3e3;await fix(la0+15*up1*M,lo0);await idle();t('then following goes on',Math.abs(map.c[1]-la0-15*up1*M)<1e-6)}
+await reset();await here(la0,lo0);clear();map.drag(300,300);{const w1=WR.length,a1=map.project([lo0,la0]),m1=map.mid();map.drag(m1[0]-a1.x,m1[1]-a1.y);map.zoom(1);t('panned away and back to the phone: that view is not stored',w1===1&&WR.length===1);map.drag(300,300);t('panned away again: stored',WR.length===2)}
+const HL=async h=>{await reset();location.hash=h;HASHV=undefined;map=null;padNow=null;const g0=MAPS;let held=null;const M0=maplibregl.Map;maplibregl.Map=class extends M0{constructor(o){super(o);held=NAPI.gh.size}};plainMap();maplibregl.Map=M0;location.hash='';return [held,NAPI.gh.has('16/'+tilesAt(44.3021,-90.8493,16)),MAPS-g0]};
+{const [n,h,k]=await HL('#44.3021,-90.8493,14');t('the hours page’s “Land map here”: its squares are held before there is a map',k===1&&n>=3&&h);const [n2,h2,k2]=await HL('#44.3021,-90.8493,12');t('a town’s center from the hours page holds nothing',k2===1&&n2===0&&!h2)}
+// Large text at 320 x 568: the bar is 341 px, or what .low-tight leaves it; the lower buttons take two rows, one as icons alone.
+{await reset();const H=document.documentElement,C=k=>H.classList.contains(k),V={},sp=H.style.setProperty,ih=globalThis.innerHeight,gb=$('gobar'),lo={get offsetHeight(){return C('low-icons')?48:104},getBoundingClientRect(){const b=568-(parseFloat(V['--sheeth'])||0)-(parseFloat(V['--credh'])||0)-(parseFloat(V['--mboth'])||0)-8;return {top:b-this.offsetHeight,bottom:b}}};
+ H.style.setProperty=(k,v)=>{V[k]=v};globalThis.innerHeight=568;document.querySelector=q=>q==='.col.low'?lo:null;let BH=()=>C('low-tight')?238:341;gb.getBoundingClientRect=()=>({left:0,top:568-BH(),right:320,bottom:568,width:320,height:BH()});$('cbar').offsetHeight=154;$('mbot').offsetHeight=100;gb.scrollTop=30;
+ goStart(MARKS[0]);await tick();gb.scrollTop=30;fitSheet();const r1=lo.getBoundingClientRect();t('large text on a small phone, the way back on: the lower buttons are one row under Layers and Night',C('low-tight')&&C('low-icons')&&r1.top>=56+56&&r1.bottom<=568-238-154);t('its bar is as far down as it was scrolled',gb.scrollTop===30);
+ BH=()=>150;$('cbar').offsetHeight=50;$('mbot').offsetHeight=0;fitSheet();t('with room for them nothing changes',!C('low-tight')&&!C('low-icons'));
+ goStop();H.style.setProperty=sp;globalThis.innerHeight=ih;document.querySelector=()=>null;delete gb.getBoundingClientRect;$('cbar').offsetHeight=$('mbot').offsetHeight=0;fitSheet()}
 // 8. Age and accuracy, from the phone's own time.
 await reset();await here(la0,lo0);const old=()=>ME.el.classList.contains('old');t('fresh: solid',!old()&&ME.t.textContent==='');NOW+=1.9e4;liveBeat();t('19 seconds: solid',!old());await fix(la0,lo0,{t:NOW-1.8e4,s:2,h:90});t('a course shows its pointer',!ME.h.hidden);NOW+=3e3;liveBeat();t('over 20 seconds: hollow, no pointer',old()&&ME.h.hidden);
 clear();NOW+=2e3;map.c=[lo0,la0+2000*M];liveBeat();t('an old fix moves nothing',MOVES.length===0);NOW+=4e4;liveBeat();t('over a minute: its age',ME.t.textContent==='1 min ago');
@@ -22908,7 +22926,7 @@ FT2_MUTS = [
     ("2 a z17 tile checked by itself", "NAPI.gh.has(fine?(lz-1)+'/'+(x>>1)+'/'+(y>>1):k)", "NAPI.gh.has(k)", "a finer square in a held one is not asked for, its own answer long in"),
     ("2 a rough fix's whole circle", "acc<=HOLD_M?acc*1.01:0", "acc<=1e5?acc*1.01:0", "a rough fix holds its own square only"),
     ("3 positions kept", "NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);if(!m)continue;", "NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);NAPI.gh.add(lng+','+lat);if(!m)continue;", "5,000 fixes leave a few squares and no track"),
-    ("4 every fix moves the map", "-p.bottom)/2)<=LV_PX)return;", "-p.bottom)/2)<=0)return;", "100 fixes without a camera move: no map event, no request"),
+    ("4 every fix moves the map", ",q.y-y)<=far)return;\n", ",q.y-y)<=0)return;\n", "100 fixes without a camera move: no map event, no request"),
     ("5 our own moves stored", "if(VGPS||e&&e.lm1)return;", "if(VGPS)return;", "our own moves after it don’t"),
     ("5 a zoom at the phone's place stored", "if(VGPS||e&&e.lm1)return;", "if(e&&e.lm1)return;", "Here, following, Go, a GPS spot and zooms there: the last view is not stored"),
     ("5 the plain map stores every view", "  map.on('moveend',viewSave);liveHooks();", "  map.on('moveend',()=>{VGPS=false;viewSave()});liveHooks();", "the plain map: the dot, following, and no view stored"),
@@ -22954,7 +22972,7 @@ FT2_MUTS = [
     ("8 only the watch learns the clock", "function fixOf(p){liveClock(p&&p.timestamp);", "function fixOf(p){if(LVW)liveClock(p&&p.timestamp);", "Mark on a phone whose clock is 30 seconds ahead: right from the second answer on"),
     ("11 its one redraw used up while tiles load", "landIdle(()=>run(),true)", "landIdle(()=>run())", "land tiles that take most of a minute: drawn once they are in"),
     ("8 no clock of its own", "?Math.min(t+CLK,now):now,", "?Math.min(t,now):now,", "a phone clock 40 seconds ahead: the fixes count as fresh"),
-    ("8 any late fix is the clock's", "else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;", "else CLK=CLKR.d;", "old fixes handed over at once stay old"),
+    ("8 any late fix is the clock's", "else if(ts-CLKR.ts>=LV_STEADY)CLK=CLKR.d;", "else CLK=CLKR.d;", "old fixes handed over at once stay old"),
     ("27 an old dot is here", "MEAWAY=fixAge()>=LV_OLD;", "MEAWAY=false;", "an old dot tapped: where you were, with Update, no pin over it"),
     ("27 only with Here", "&&h){if(liveOn()&&FIX", "&&h){if(HERE&&FIX", "on the way back without Here, too: where you were once walked away"),
     ("28 a spot gone in another tab opens the gate", "goStop(true,true);", "goStop(true);", "it ended by itself: no names asked"),
@@ -22974,6 +22992,10 @@ FT2_MUTS = [
     ("11 the land block waits for idle", "if(FOL)w()};", "};", "following: it fills in without the map ever going idle"),
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
+    ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
+    ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
+    ("2 the link's place not held", "if(z>12)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
+    ("2 a town held", "if(z>12)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
 ]
 
 
@@ -22998,6 +23020,21 @@ def check_ft2():
           "another place the hunter chooses goes through viewAway(), never VGPS=false")
     check(mp_src.count("lblFreeze()") == 3 and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
           "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked; a held square is never let go")
+    # FT2b: which way the walking pointer points must be plain at a glance: a point under the dot (no base in sight, drawn
+    # before it), its visible part longer than wide.
+    def points(s):
+        m = re.search(r"\.me \.mh::before\{content:'';position:absolute;left:-(\d+)px;top:-(\d+)px;width:(\d+)px;height:(\d+)px;[^}]*clip-path:polygon\(50% 0,100% 100%,0 100%\)\}", s)
+        if not m:
+            return False
+        left, top, w, h = map(int, m.groups())
+        seen = top - 14
+        return w == 2 * left and top - h <= 8 and seen > w * seen / h and s.index('<i class="mh">') < s.index('<i class="md">')
+    check(points(mp_src), "FT2b: the dot's walking pointer is a long point whose base is hidden under the dot")
+    # FT2b: as icons alone (.low-icons) no lower button may be blank: each has an svg, or a mark of its own there.
+    def blank(s):
+        col = s[s.index('<div class="col low">'):s.index('<div class="mbot"')]
+        return [i for i, h in re.findall(r'<button [^>]*\bid="(\w+)"[^>]*>(.*?)</button>', col, re.S) if "<svg" not in h and f".low-icons #{i}::before{{content:'" not in s]
+    check(blank(mp_src) == [], f"FT2b: a lower button is blank as an icon alone: {blank(mp_src)}")
     if not node:
         return
     runs = [_ft2_js(mp_src, FT2_TESTS)]
@@ -23008,7 +23045,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 101, f"FT2: {len(res)} of 101 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 105, f"FT2: {len(res)} of 105 runs")
 
 
 timed(check_ft2)
