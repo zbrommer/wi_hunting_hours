@@ -205,8 +205,8 @@ TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY ty
 
 
 # DX40 runner. On GitHub's Linux runners each timed check runs in its own forked copy of this process, taken where its
-# timed(...) line stands, so it sees the module exactly as it was there, minus what earlier timed checks did. One
-# check runs per CPU at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
+# timed(...) line stands, so it sees the module exactly as it was there, minus what earlier timed checks did. WORKERS
+# of them run at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
 WORKER_SECS = 480   # one check's limit once it starts (check_in3_1's own Chrome limit is 420 s); the kernel kills it
 RUN_SECS = 720      # everything done by then, inside the jobs' 15-minute limit, so a hang is named and not just cut off
 KIDS = []           # {name, pid, base, left} per forked check, in source order
@@ -215,15 +215,15 @@ RAN = []            # the name of every timed check that ran to its end, once pe
 
 
 def check_workers():
-    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else one per CPU on GitHub's Linux runners and one
-    elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
+    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else 3 per 2 CPUs on GitHub's Linux runners (many
+    checks mostly wait on timers: 4 at a time took 148 s, 6 took 117 s, 8 took 120 s) and one elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
     import os
     if not sys.platform.startswith("linux"):
         return 1
     v = os.environ.get("CHECK_WORKERS", "")
     if v.isdigit() and int(v) > 0:
         return int(v)
-    return max(1, os.cpu_count() or 1) if os.environ.get("GITHUB_ACTIONS") == "true" else 1
+    return (os.cpu_count() or 1) * 3 // 2 if os.environ.get("GITHUB_ACTIONS") == "true" else 1
 
 
 WORKERS = check_workers()
@@ -19688,8 +19688,8 @@ def check_dx17():
         env(GITHUB_ACTIONS="true")
         gh = check_workers()
         env(CHECK_WORKERS="3")
-        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) if linux else 1, 3 if linux else 1),
-              "DX40: timed checks run one at a time locally, one per CPU on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
+        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) * 3 // 2 if linux else 1, 3 if linux else 1),
+              "DX40: timed checks run one at a time locally, 3 per 2 CPUs on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
         check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
               f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
               f"{tempfile.gettempdir()}")
