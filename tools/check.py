@@ -3072,7 +3072,7 @@ if node:
     _mfj = "\n".join(re.search(p_, mp_src).group(0) for p_ in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const acres=[^\n]*", r"function mflLines\(pts,dist\)\{[\s\S]*?\n  return out\}",
         r"const mflDim=[^\n]*", r"const parcelOp=[^\n]*")) + "\n" + r"""
-const photoOn=()=>false;
+const photoOn=()=>false,topoOn=()=>false;
 const PZ=10;let off=new Set();
 const P=(x,tax,access,exp,acres,h)=>({geometry:{type:'Point',coordinates:[x,0]},properties:Object.assign({tax,access,exp,acres},h?{h:1}:{})});
 const d=f=>Math.abs(f.geometry.coordinates[0]);
@@ -6271,7 +6271,7 @@ if node and _pl:
     _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']),off=new Set();const C={parcel:'#000'},vis=k=>({visibility:off.has(k)?'none':'visible'});\n"
            + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
            + (re.search(r"const mflDim=[^\n]*", mp_src).group(0) if "const mflDim=" in mp_src else "") + "\n"
-           + "const photoOn=()=>false;" + (re.search(r"const parcelOp=[^\n]*", mp_src).group(0) if "const parcelOp=" in mp_src else "") + "\n"
+           + "const photoOn=()=>false,topoOn=()=>false;" + (re.search(r"const parcelOp=[^\n]*", mp_src).group(0) if "const parcelOp=" in mp_src else "") + "\n"
            + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
            + mp_src[_d0:_d1] + "\n"
            + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
@@ -24755,6 +24755,48 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 
 timed(check_ly6)
+
+
+def check_ly6c():
+    """LY6c (owner, Dec 22): on Topo the property lines come second to the terrain. One plain test of the real topoLots()
+    and phOp: thinner than the index contours, see-through, stronger with zoom, their own contrast floor, paint only; over
+    the photos nearly gone at z12, where a city's lots covered the picture."""
+    if not node or not _co:
+        return
+    blk = mp_src[mp_src.index("// ---- LY6: Satellite and Hybrid"):mp_src.index("// ---- LM1: full-screen layout")]
+    pick = lambda p: re.search(p, mp_src).group(0)
+    js = ("const PZ=10,TAXZ=15,off=new Set(),photoOn=()=>false,topoOn=()=>true;\n" + pick(r"const mflDim=[^\n]*") + "\n" + pick(r"const parcelOp=[^\n]*") + "\n"
+          + pick(r"const phOp=[^\n]*") + "\n" + blk[blk.index("const tpOp="):blk.index("// The style of Map, turned into")] + r"""
+off.add('mfl');const at=(e,z)=>{const s=e.slice(3);if(z<=s[0])return s[1];for(let i=2;i<s.length;i+=2)if(z<=s[i])return s[i-1]+(s[i+1]-s[i-1])*(z-s[i-2])/(s[i]-s[i-2]);return s[s.length-1]};
+const L=id=>({id,type:'line',filter:['==',1,2],minzoom:3,layout:{visibility:'none'},paint:{'line-color':'#123456','line-opacity':1,'line-width':9}}),
+  st={v:1,layers:['contour','parcel-line','parcel-tax-line','own-line','hl-own','hit-own'].map(L)},was=JSON.stringify(st),o=topoLots(st);
+const bare=l=>JSON.stringify({...l,paint:l.paint['line-color']});
+console.log(JSON.stringify({same:JSON.stringify(st)===was&&o.layers.every((l,i)=>bare(l)===bare(st.layers[i])),
+  touched:o.layers.filter((l,i)=>l!==st.layers[i]).map(l=>l.id),
+  z:Object.fromEntries(o.layers.filter((l,i)=>l!==st.layers[i]).map(l=>[l.id,[13,14.5,16].map(z=>[at(l.paint['line-width'],z),at(l.paint['line-opacity'],z)])])),
+  photo:[11,12,13,14.5].map(z=>at(phOp(1),z))}));""")
+    rc, so, se = node_many(node, [js])[0]
+    if rc:
+        return check(False, f"LY6c: the Topo property line test broke: {se[:300]}")
+    d = json.loads(so)
+    check(d["same"] and d["touched"] == ["parcel-line", "parcel-tax-line", "own-line"],
+          f"LY6c: topoLots changes only the three property line layers' width and opacity (taps, highlights and switches stay): {d['touched']}")
+    ix = re.search(r"id:'contour-index'.*?'line-width':\['interpolate',\['linear'\],\['zoom'\],11,([\d.]+),16,([\d.]+)\]", mp_src, re.S)
+    w = lambda z: float(ix.group(1)) + (float(ix.group(2)) - float(ix.group(1))) * (z - 11) / 5
+    own = d["z"].get("own-line", [])
+    check(own and own == d["z"]["parcel-line"] and all(a[0] <= .7 * w(z) and a[1] < .95 for a, z in zip(own, (13, 14.5, 16))) and own[0][1] <= .5 < own[1][1] < own[2][1]
+          and all(t[1] <= .3 and t[0] < a[0] for t, a in zip(d["z"]["parcel-tax-line"], own)),
+          f"LY6c: Topo's property lines are thinner than the index contours, see-through, fainter zoomed out (a town's lots): {d['z']}")
+    check(d["photo"][1] <= .1 and d["photo"][2] <= .3 and d["photo"][3] == 1, f"LY6c: over the photos property lines are nearly gone at z12, faint at z13, full from z14.5: {d['photo']}")
+    # Topo's own floor, at the drawn opacity: 3:1 by day like the other overlay lines, 2:1 at night (docs/land-map.md says why).
+    for mode, body, floor in (("day", _co.group(1), 3), ("night", _co.group(2), 2)):
+        c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
+        for g in ("earth", "forest"):
+            mix = "#" + "".join(f"{round(int(c['lot'][i:i + 2], 16) * own[1][1] + int(c[g][i:i + 2], 16) * (1 - own[1][1])):02x}" for i in (1, 3, 5))
+            check(ratio(mix, c[g]) >= floor, f"LY6c map {mode}: Topo property lines on {g} at z14.5 are {ratio(mix, c[g]):.2f}:1, under {floor}")
+
+
+timed(check_ly6c)
 
 
 # SV1 (Dec 7): Save says "saved on this device" only when the device kept every county file. Node runs the real tx,
