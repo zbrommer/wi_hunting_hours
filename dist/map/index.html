@@ -322,10 +322,11 @@ const hm=m=>{const h=Math.floor(m/60),mm=m%60;return (h?h+' hr ':'')+(mm||!h?mm+
 const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
 const sname=iso=>new Date(iso+'T12:00:00Z').toLocaleDateString('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'});
 // Early teal (DNR: sunrise to sunset, i.e. waterfowl open + 30 min; close unchanged). Early goose keeps the waterfowl hours. Uses the
-// page's kind (the land map panel sets it per row, like hoursFor).
+// page's kind (the land map panel sets it per row, like hoursFor), or the home page's hunt: spring turkey reads the waterfowl
+// chart (kind bird) but has no teal.
 // TEAL = season dates confirmed in that year's DNR regulations; other years assume the usual Sept 1–9 and say to check.
 const TEAL={2026:['09-01','09-09']},TEAL_USUAL=['09-01','09-09'];
-const teal=iso=>{if(kind!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
+const teal=iso=>{if((typeof hunt==='undefined'?kind:hunt)!=='bird')return null;const [a,b]=TEAL[iso.slice(0,4)]||TEAL_USUAL,md=iso.slice(5);return md>=a&&md<=b?(TEAL[iso.slice(0,4)]?'yes':'maybe'):null};
 // Hours for any area/zone (the map's tapped spot); get() = the chosen spot's.
 const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
@@ -344,7 +345,7 @@ const inLand=(lat,lon)=>{const x=-lon;let c=false;for(const R of WIMAP)for(let i
 // help-<HELP key>. tools/check.py (check_an2) matches them all to the tap list in privacy.html. Never a spot, town,
 // parcel or anything typed. Each path counts at most once per its gap (ms), so a hunter tapping again and again isn't
 // counted again and again. Events sent before count.js loads wait in wiGcQ.
-const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'area-pick':1e4,'zone-pick':1e4,
+const EV_GAP={'app-store-click':0,'town-search':1e4,'use-location':1e4,'mode-bird':1e4,'mode-big':1e4,'mode-turkey':1e4,'area-pick':1e4,'zone-pick':1e4,
   'spot-open':1e4,'share':1e4,'day-change':3e4,'alerts-open':1e4,'notify-on':3e4,'notify-lead':1e4,'night-mode':1e4,'screen-on':1e4,
   'install-prompt':0,'add-home':1e4,'promo-close':0,'map-tap':5e3,'map-zoom':3e4,'map-use':1e4,'here-row':1e4,'map-link-row':1e4,
   'map-open':0,'map-locate':1e4,'map-crosshair':1e4,'map-zoomhint':1e4,'map-picker':1e4,'map-night':1e4,'map-save':1e4,'map-save-area':1e4,
