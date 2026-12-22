@@ -20,8 +20,8 @@ fatal. AccessDenied never means "missing".
 --build: writes the archive(s) plus layer.json, the build's own manifest (kind, set, area, the index entry, every
   file's name / size / sha256). With DEM_SET pinned (layers.yml env:), a dem build is the real one (LY3,
   tools/layers_dem.py: USGS 3DEP -> Terrarium WebP PMTiles + county packs; area test or all). An empty set pin makes a
-  stub: one tiny, valid PMTiles v3 archive (one z0 PNG tile: Terrarium sea level for dem, flat gray for naip). NAIP_SET
-  pinned stops (the NAIP recipe lands in LY5).
+  stub: one tiny, valid PMTiles v3 archive (one z0 PNG tile: Terrarium sea level for dem, flat gray for naip). With
+  NAIP_SET pinned a naip build stops here: tools/layers_naip.py builds the photos in parts and joins them (LY5).
 --publish: fail closed, in this order: layer.json must parse, its entry must pass the index schema (allowlisted keys and
   types, the credit from CREDIT), name only content-hashed files under its set's folder, match the folder exactly (no
   extra or missing file), every file's size + sha256 must match and every archive must be a PMTiles v3 file. Then each
@@ -36,6 +36,10 @@ fatal. AccessDenied never means "missing".
   a what=off that lands during the uploads wins (the second read lists the kind off, the first didn't: stop); --area, when given, must equal layer.json's area. Every carried
   entry's files must still be listed; this kind's entry is replaced and the index written as index-<sha12>.json
   (immutable, kept for rollback) then index.json (no-cache) last; one CloudFront invalidation of /map/layers/index.json.
+  LY5: a naip build may hold only part of its area: the live entry's archives of the same set are kept (merge_live), so
+  a re-run adds what was missing; the entry's "missing" lists the chunks the area still lacks (a ::warning::), and a
+  build that would drop chunks the live entry has is refused like a narrower area.
+--off --kind K (LY5, what=naip-off): hides one kind and leaves the others as they are (off_one; needs a readable index).
 --off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (+ the live "revoked"
   list when the live index reads, LY4b; never a failure when it doesn't) (LY3d: no entries, so the
   page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
@@ -273,12 +277,13 @@ def _file_ref(v, set_name, extra=()):
 
 ENTRY_KEYS = {
     "dem": {"set", "credit", "encoding", "tile", "min", "max", "file", "size", "sha256", "packs", "area", "stub"},
-    "naip": {"set", "credit", "min", "max", "low", "chunk_z", "chunks", "packs", "area", "stub"},
+    "naip": {"set", "credit", "tile", "min", "max", "low", "chunk_z", "chunks", "missing", "packs", "area", "stub"},
 }
 
 
-def check_entry(kind, entry):
-    """Validates one index entry; returns every archive name it points at."""
+def check_entry(kind, entry, partial=False):
+    """Validates one index entry; returns every archive name it points at. partial (a naip build's own entry, never the
+    index's): low may be None = keep the live one (LY5, merge_live)."""
     if not isinstance(entry, dict) or set(entry) != ENTRY_KEYS[kind]:
         raise Fail(f"index entry {kind}: missing or unknown keys")
     s = entry["set"]
@@ -297,13 +302,20 @@ def check_entry(kind, entry):
             raise Fail("index entry dem: encoding must be terrarium and tile 256 or 512")
         files.append(_file_ref({k: entry[k] for k in ("file", "size", "sha256")}, s))
     else:
-        files.append(_file_ref(entry["low"], s, ("max",)))
-        if not _int(entry["chunk_z"], 0, 22) or not isinstance(entry["chunks"], dict):
-            raise Fail("index entry naip: chunk_z / chunks malformed")
-        for k, v in entry["chunks"].items():
-            if not re.fullmatch(r"\d{1,2}/\d{1,7}/\d{1,7}", k) or int(k.split("/")[0]) != entry["chunk_z"]:
+        if entry["tile"] not in (256, 512):
+            raise Fail("index entry naip: tile must be 256 or 512")
+        if not (partial and entry["low"] is None):
+            files.append(_file_ref(entry["low"], s, ("max",)))
+        if not _int(entry["chunk_z"], 0, 22) or not isinstance(entry["chunks"], dict) \
+                or not isinstance(entry["missing"], list):
+            raise Fail("index entry naip: chunk_z / chunks / missing malformed")
+        for k in [*entry["chunks"], *entry["missing"]]:
+            if not isinstance(k, str) or not re.fullmatch(r"\d{1,2}/\d{1,7}/\d{1,7}", k) \
+                    or int(k.split("/")[0]) != entry["chunk_z"]:
                 raise Fail("index entry naip: a chunk key isn't <chunk_z>/<x>/<y>")
-            files.append(_file_ref(v, s, ("max",)))
+        if entry["missing"] != sorted(set(entry["missing"]) - set(entry["chunks"])):
+            raise Fail("index entry naip: missing must be a sorted list of chunk keys that aren't in chunks")
+        files += [_file_ref(v, s, ("max",)) for v in entry["chunks"].values()]
     if not isinstance(entry["packs"], dict):
         raise Fail(f"index entry {kind}: packs malformed")
     for k, v in entry["packs"].items():
@@ -366,7 +378,7 @@ def build(kind, area, out, env=os.environ, now=None, dem=None):
     if kind not in KINDS:
         raise Fail(f"kind must be one of {', '.join(KINDS)}")
     if kind == "naip" and env.get(PIN[kind], "").strip():
-        raise Fail(f"{PIN[kind]} is pinned, but the real naip build isn't here yet (LY5); clear the pin to publish a stub")
+        raise Fail(f"{PIN[kind]} is pinned: tools/layers_naip.py builds the photos (layers.yml what=naip)")
     out = Path(out)
     if out.exists() and any(out.iterdir()):
         raise Fail("the build folder isn't empty")
@@ -405,8 +417,8 @@ def build(kind, area, out, env=os.environ, now=None, dem=None):
         entry = {"set": set_name, "credit": CREDIT[kind], "encoding": "terrarium", "tile": st["px"], "min": 0, "max": 0,
                  **f, "packs": {}}
     else:
-        entry = {"set": set_name, "credit": CREDIT[kind], "min": 0, "max": 0, "low": {**f, "max": 0}, "chunk_z": 9,
-                 "chunks": {}, "packs": {}}
+        entry = {"set": set_name, "credit": CREDIT[kind], "tile": st["px"], "min": 0, "max": 0, "low": {**f, "max": 0},
+                 "chunk_z": 9, "chunks": {}, "missing": [], "packs": {}}
     entry.update(area=area, stub=True)
     check_entry(kind, entry)
     layer = {"v": 1, "kind": kind, "area": area, "stub": True,
@@ -421,7 +433,7 @@ def build(kind, area, out, env=os.environ, now=None, dem=None):
 
 def entry_refs(kind, entry):
     """Every {file, size, sha256} dict in an (already checked) entry."""
-    refs = [entry] if kind == "dem" else [entry["low"], *entry["chunks"].values()]
+    refs = [entry] if kind == "dem" else [*([entry["low"]] if entry["low"] else []), *entry["chunks"].values()]
     return refs + list(entry["packs"].values())
 
 
@@ -436,7 +448,7 @@ def check_local(d, kind):
         raise Fail(f"layer.json isn't a v1 {kind} build")
     valid_area(layer.get("area"))
     entry = layer.get("entry")
-    named = check_entry(kind, entry)
+    named = check_entry(kind, entry, partial=True)
     if entry["area"] != layer["area"] or entry["stub"] != bool(layer.get("stub")):
         raise Fail("layer.json: entry area / stub don't match the build")
     files = layer.get("files")
@@ -591,12 +603,32 @@ class Refused(Fail):
         self.why, self.live = why, live
 
 
+def merge_live(kind, new, live):
+    """LY5: a naip build's entry completed from the live entry of the same set (content-hashed archives of the same photos
+    and recipe): the live chunks it didn't build stay, and a build without low takes the live low + packs, if those cover
+    its area. "missing" is what the area still lacks. Any other build is returned as it is. Fail when low is nowhere."""
+    if kind != "naip" or new["stub"]:
+        return new
+    same = isinstance(live, dict) and not live["stub"] and live["set"] == new["set"]
+    out = dict(new)
+    if same:
+        out["chunks"] = {**live["chunks"], **new["chunks"]}
+    out["missing"] = sorted(set(new["missing"]) - set(out["chunks"]))
+    if out["low"] is None:
+        if not same or live["area"] not in (new["area"], STATEWIDE):
+            raise Fail(f"this naip build has no low archive and the live index has none of its set ({new['set']}) for "
+                       f"area {new['area']}; nothing published. Re-run the failed low job, or start a new run")
+        out["low"], out["packs"] = live["low"], live["packs"]
+    return out
+
+
 def may_replace(kind, live, new, override=False):
     """LY3c: may this build's entry (new) replace the live index's entry of the same kind (live: a checked entry or
     None)? Returns "new" (no live entry), "ok" or "override"; Refused when it would shrink coverage: a non-statewide
     area over a statewide one (e.g. area=test over area=all leaves Topo on Pepin only), or a stub over a real build. The
     override (layers.yml input replace_statewide) lets it through on purpose, with a ::warning:: line. The advice
-    follows each reason (LY3d): a narrower area -> run area=all; a stub -> its set pin is empty, restore it."""
+    follows each reason (LY3d): a narrower area -> run area=all; a stub -> its set pin is empty, restore it. LY5: nor may
+    a naip build drop chunks the live entry has (a new set with failed chunks over a complete one)."""
     if live is None:
         return "new"
     why, fix = [], []
@@ -607,6 +639,10 @@ def may_replace(kind, live, new, override=False):
         why.append("a stub would replace a real build")
         fix.append(f"restore the {PIN[kind]} pin in layers.yml (an empty pin builds a stub"
                    + ("; its value: python3 tools/layers_dem.py --set" if kind == "dem" else "") + ") and run again")
+    lost = set(live.get("chunks") or ()) - set(new.get("chunks") or ()) if "chunks" in new else ()
+    if lost and not why:
+        why.append(f"{len(lost)} photo chunk(s) the live entry has would be gone")
+        fix.append("re-run this run's failed jobs (gh run rerun <id> --failed), which publishes again")
     if not why:
         return "ok"
     if override:
@@ -634,13 +670,14 @@ def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, switch
     """The live index (read from S3 here, never the build's view; unreadable = Fail), once may_replace allows this
     build's entry over it. uploaded (the second check, after the uploads): how many archives this run put; any Fail
     then says they are in S3 but not indexed, and a refusal says the live index changed during the run (the first
-    check, on the same build and override, allowed it). Returns (idx, ETag).
+    check, on the same build and override, allowed it). Returns (idx, ETag, this build's entry completed by merge_live).
     R2: a kind listed off in the live index is never switched back on quietly: refused unless switch_on (layers.yml
     input switch_on); and at the second read (first_built = the first read's built) a switch_on publish still stops
     if a new off landed during the uploads (the kind is off and built changed)."""
     try:
         idx, etag = read_live(bucket, run, tmp)
-        may_replace(kind, idx.get(kind), layer["entry"], override)
+        entry = merge_live(kind, layer["entry"], idx.get(kind))
+        may_replace(kind, idx.get(kind), entry, override)
     except Refused as e:
         if uploaded is None:
             raise
@@ -667,7 +704,7 @@ def guarded_index(bucket, kind, layer, override, run, tmp, uploaded=None, switch
         if uploaded is None:
             print(f"::warning::map layers: {kind} is switched off (built {idx.get('built', 'unknown')}); switch_on: "
                   f"this publish turns it back on")
-    return idx, etag
+    return idx, etag, entry
 
 
 def merge_revoked(idx, kind, entry, override, revoke, say):
@@ -704,6 +741,9 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
     if dry:
         for n, s, _ in files:
             print(f"would upload {URL}{n} ({s} bytes) unless it's already there")
+        if kind == "naip":
+            print(f"photos: {len(layer['entry']['chunks'])} chunk(s) in this build, {len(layer['entry']['missing'])} of "
+                  f"the area's not (a publish takes off the ones the live index has, and lists the rest as missing)")
         if revoke:
             print(f"would add {len(revoke)} set(s) to the index's revoked list: {', '.join(revoke)}")
         print(f"would check the live {URL}index.json may take this entry (area {layer['area']}), write "
@@ -721,10 +761,10 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             skip += 1
     print(f"archives: {up} uploaded, {skip} already there")
     with tempfile.TemporaryDirectory() as tmp:
-        live, etag = guarded_index(bucket, kind, layer, override, run, tmp, up, switch_on, first_built, first_off)
+        live, etag, entry = guarded_index(bucket, kind, layer, override, run, tmp, up, switch_on, first_built, first_off)
         idx = dict(live)
         idx["v"] = 1
-        idx[kind] = layer["entry"]
+        idx[kind] = entry
         rv = merge_revoked(idx, kind, layer["entry"], override, revoke, True)
         idx.pop("revoked", None)
         if rv:
@@ -734,9 +774,11 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             idx["off"] = rest
         idx["built"] = (now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ")
         check_index(idx)
-        for k in KINDS:   # carried entries: every file they name must still be there
-            if k != kind and idx.get(k) is not None:
-                gone = [r["file"] for r in entry_refs(k, idx[k]) if listed_size(bucket, PREFIX + r["file"], run) is None]
+        mine = {n for n, _, _ in files}
+        for k in KINDS:   # carried entries (and, LY5, archives merge_live kept): every file they name must still be there
+            if idx.get(k) is not None:
+                gone = [r["file"] for r in entry_refs(k, idx[k])
+                        if not (k == kind and r["file"] in mine) and listed_size(bucket, PREFIX + r["file"], run) is None]
                 if gone:
                     raise Fail(f"the live index's {k} entry names {len(gone)} archive(s) that aren't there; "
                                f"fix it or run what=off, then publish again")
@@ -757,6 +799,12 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
                        f"Run again")
     print(f"index: {URL}index.json now lists {', '.join(k for k in KINDS if idx.get(k)) or 'nothing'}"
           f"{f', {len(rv)} revoked set(s)' if rv else ''} (rollback copy {URL}index-{h[:12]}.json)")
+    if kind == "naip":
+        print(f"photos: {len(entry['chunks'])} chunk(s) of area {entry['area']} listed, {len(entry['missing'])} missing")
+        if entry["missing"]:
+            print(f"::warning::map layers: {len(entry['missing'])} photo chunk(s) of area {entry['area']} aren't published "
+                  f"(listed as missing in {URL}index.json; the map keeps the coarser z{entry['low']['max']} photos there): "
+                  f"{', '.join(entry['missing'][:20])}. Run what=naip area={entry['area']} again: it builds only those")
     invalidate([URL + "index.json"], dist_id, run, f"the new {URL}index.json")
     return "published"
 
@@ -861,6 +909,42 @@ def off_write(bucket, run, now, revoke=(), dropped=None):
                 f"published over it (gh run list --workflow layers.yml)")
 
 
+def off_one(kind, bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
+    """LY5: hides one kind (layers.yml what=naip-off: the photos) and leaves the rest of the live index exactly as it is:
+    its entry goes, the kind joins the off list. Archives stay. Unlike off() it needs the live index (an unreadable one,
+    or one that keeps changing, is red with nothing hidden: what=off always lands). It revokes nothing: a revoke input is
+    red after the write."""
+    others = ", ".join(k for k in KINDS if k != kind)
+    if dry:
+        print(f"would take {kind} out of the live {URL}index.json, list it off and invalidate it ({others} untouched)")
+        return "dry-run"
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "index.json"
+        for attempt in (1, 2, 3):
+            try:
+                live, etag = read_live(bucket, run, tmp)
+            except Fail as e:
+                raise Fail(f"{kind} is NOT off: {e}. To hide every layer whatever the live index holds, run what=off") \
+                    from None
+            idx = {k: v for k, v in live.items() if k != kind}
+            idx.update(v=1, off=sorted({*(live.get("off") or []), kind}),
+                       built=(now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            check_index(idx)
+            body = json.dumps(idx, sort_keys=True, separators=(",", ":")).encode()
+            p.write_bytes(body)
+            if put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag):
+                break
+            print(f"::warning::map layers: {kind} off: the live index changed while it was written (attempt {attempt})")
+        else:
+            raise Fail(f"{kind} is NOT off: the live {URL}index.json kept changing. Wait for the running publish, then run "
+                       f"this again (or what=off, which hides every layer and always lands)")
+    print(f"{kind} is off in {URL}index.json; {others} untouched (archives stay)")
+    invalidate([URL + "index.json"], dist_id, run, f"the index without {kind}")
+    if revoke:
+        raise Fail(f"{kind} is off, but the revoke input was not applied: only what=off or a publish revokes sets")
+    return "off"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -898,7 +982,10 @@ def main(argv=None):
                             override=a.replace_statewide, switch_on=a.switch_on,
                     revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
         else:
-            off(bucket, dist_id, dry=a.dry_run, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
+            if a.kind and a.kind not in KINDS:
+                raise Fail(f"--kind must be one of {', '.join(KINDS)}")
+            how = (lambda *x, **k: off_one(a.kind, *x, **k)) if a.kind else off
+            how(bucket, dist_id, dry=a.dry_run, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
         return 0
     except Fail as e:
         print(f"::error::map layers: {e}")

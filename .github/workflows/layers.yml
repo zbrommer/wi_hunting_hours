@@ -6,32 +6,41 @@
 #   "layer" (public data, 1 day). dem (LY3, DEM_SET pinned): USGS 3DEP 1/3 arc-second tiles pinned in
 #   data/layers-dem.json -> GDAL (pinned image, by digest, --network none) -> Terrarium lossless WebP 512 px z5-12 ->
 #   one PMTiles for the area + county packs z8-12 (tools/layers_dem.py), checked with the pinned pmtiles CLI. area: test
-#   (Pepin) or all. naip: still the LY1 stub until LY5.
+#   (Pepin) or all.
+# - photo-plan, photo-low, photo-chunk (what=naip, LY5): USDA NAIP 2024 photos pinned in data/layers-naip.json -> the
+#   same GDAL image -> WebP tiles (tools/layers_naip.py). area: pilot (Jackson) or all. The plan reads the live public
+#   index.json, so a re-run builds only what the set still lacks; low = z5-14 + a Save pack per county; one chunk job per
+#   z9 tile = z15-16. A failed chunk job turns the run red but doesn't stop the rest: the index lists it as missing.
+#   Same rights as build: none. At most 3 chunk jobs at once: polite to the photo host, and with low that is 4 of the
+#   account's 20 runners, so the map data build keeps its 16.
+# - dry-run (input dry_run): the publish job's checks on the built files, no AWS; nothing is published. naip builds low
+#   and at most 6 chunks spread over the area (a size and time sample).
 # - publish: the only job with id-token: write. Assumes the wi-site-layers role (secret LAYERS_ROLE_ARN; it trusts only
 #   this file on main, and can only reach site/map/layers/*) and runs tools/layers_s3.py: content-hashed archives
 #   (immutable), then index.json (no-cache) last, one invalidation. what=off writes the off index instead (kill switch,
 #   LY3d: no entries + "off": ["dem", "naip"], so the page knows the switch-off is deliberate; archives stay).
+#   what=naip-off (LY5) hides the photos only and leaves the terrain entry as it is.
 #   LY3c: it reads the live index.json from S3 itself (unreadable = red) and refuses, red, before any upload, when the
 #   run's area isn't all and the live entry of that kind is area all (or the build is a stub and the live one real);
 #   input replace_statewide=true overrides on purpose.
 #   Fails closed: a missing secret or a role it can't assume turns it red; nothing is published.
 #
 # Public repo, public logs: counts and /map/layers/ paths only. No environment: (the role trusts the plain main subject).
-# Inputs reach scripts only through env: (WHAT, AREA), never ${{ }} in run:. A SAS token (NAIP, LY5) is masked with
-# ::add-mask:: (layers_s3.mask) before anything can print it.
+# Inputs reach scripts only through env: (WHAT, AREA), never ${{ }} in run:. The photo host is read anonymously; if it ever
+# asks for its public token, layers_naip.py masks it with ::add-mask:: before anything can print it.
 name: Map layers
 
 on:
   workflow_dispatch:
     inputs:
       what:
-        description: "dem | naip = build + publish that layer; off = write the off index (the map shows only Map)"
+        description: "dem | naip = build + publish that layer; off = write the off index (the map shows only Map); naip-off = hide only the photos"
         type: choice
-        options: ["dem", "naip", "off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
+        options: ["dem", "naip", "off", "naip-off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
         default: "dem"
         required: true
       area:
-        description: "test, pilot, north, all, or a list (a-z, 0-9, ',', '/', '-'; max 64)"
+        description: "dem: test (Pepin) or all; naip: pilot (Jackson) or all"
         type: string
         default: "test"
         required: true
@@ -49,20 +58,25 @@ on:
         type: string
         default: ""
         required: false
+      dry_run:
+        description: "dem | naip: build and check, publish nothing (naip: low + a sample of 6 chunks). off and naip-off ignore it"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# off (the kill switch) has its own group, so a later dem / naip dispatch can never replace a pending off. Each off run
-# must be confirmed green (gh run watch <id> --exit-status); if a publish finished after it, run off again.
+# off (the kill switch) has its own group, so a later dem / naip / naip-off dispatch can never replace a pending off;
+# naip-off has another (layers-naip-off). Each off run must be confirmed green (gh run watch <id> --exit-status); if a
+# publish finished after it, run off again. Dry runs have their own too: they never hold up or replace a publish.
 concurrency:
-  group: ${{ inputs.what == 'off' && 'layers-off' || 'layers' }}
+  group: ${{ inputs.what == 'off' && 'layers-off' || inputs.what == 'naip-off' && 'layers-naip-off' || inputs.dry_run && 'layers-dry' || 'layers' }}
   cancel-in-progress: false
 
 env:
   # Pins (bump on purpose, with the matching card). Empty set pins = not pinned yet: the build makes a stub.
   DEM_SET: "83de132745d5"   # LY3: python3 tools/layers_dem.py --set (sources + recipe in data/layers-dem.json; check.py)
-  NAIP_SET: ""           # LY5: sha256 of the sorted NAIP 2024 STAC item ids
+  NAIP_SET: "91993d2eeacd"   # LY5: python3 tools/layers_naip.py --set (photos + recipe in data/layers-naip.json; check.py)
   # LY3: GDAL 3.13.3 (ubuntu-small: WEBP driver, Python bindings, numpy), multi-arch index digest
   GDAL_IMAGE: "ghcr.io/osgeo/gdal:ubuntu-small-3.13.3@sha256:64250faf833c06d4b21afce4c27190039ba7ab58d70f0eebc87cf77d929c0b40"
   PMTILES_VERSION: "1.31.2"   # go-pmtiles, same pin as the map data workflow
@@ -70,7 +84,7 @@ env:
 
 jobs:
   build:
-    if: inputs.what != 'off'
+    if: inputs.what == 'dem'
     runs-on: ubuntu-24.04
     # dem statewide: ~15 GB of sources, 48 warps, ~7,800 tiles + 72 packs (~45-60 min)
     timeout-minutes: 90
@@ -84,7 +98,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Pinned tools (pmtiles by sha256, GDAL image by digest)
-        if: inputs.what == 'dem'
         run: |
           t="$RUNNER_TEMP/pmtiles.tar.gz"
           curl -fsSL --retry 3 -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
@@ -94,7 +107,7 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           docker pull -q "$GDAL_IMAGE"
           df -h / "$RUNNER_TEMP"
-      - name: Build (dem with DEM_SET pinned = the real DEM; otherwise a stub)
+      - name: Build (DEM_SET pinned = the real DEM; otherwise a stub)
         run: python3 tools/layers_s3.py --build --kind "$WHAT" --area "$AREA" --out "$RUNNER_TEMP/layer"
       - name: Disk after the build
         if: always()
@@ -107,12 +120,156 @@ jobs:
           if-no-files-found: error
           compression-level: 0   # WebP tiles are already compressed
 
-  publish:
-    needs: build
-    if: ${{ !cancelled() && (needs.build.result == 'success' || (inputs.what == 'off' && needs.build.result == 'skipped')) }}
+  photo-plan:
+    if: inputs.what == 'naip'
     runs-on: ubuntu-24.04
-    # dem statewide: ~2-3 GB of archives to download and put
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      low: ${{ steps.plan.outputs.low }}
+      chunks: ${{ steps.plan.outputs.chunks }}
+      work: ${{ steps.plan.outputs.work }}
+    env:
+      AREA: ${{ inputs.area }}
+      REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}
+      SWITCH_ON: ${{ inputs.switch_on }}
+      REVOKE: ${{ inputs.revoke }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: What this area still needs (live public index.json; the publish's refusals, before hours of building)
+        id: plan
+        run: |
+          set --
+          if [ "$REPLACE_STATEWIDE" = "true" ]; then set -- --replace-statewide; fi
+          if [ "$SWITCH_ON" = "true" ]; then set -- "$@" --switch-on; fi
+          if [ "$DRY_RUN" = "true" ]; then set -- "$@" --dry-run; fi
+          if [ -n "$REVOKE" ]; then set -- "$@" "--revoke=$REVOKE"; fi
+          python3 -I tools/layers_naip.py --plan "--area=$AREA" "$@"
+
+  photo-low:
+    needs: photo-plan
+    if: needs.photo-plan.outputs.low == 'true'
+    runs-on: ubuntu-24.04
+    # measured: statewide 43 min (4,484 photos, 22.8 GB); pilot 4-8 min
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    env:
+      AREA: ${{ inputs.area }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Pinned tools (pmtiles by sha256, GDAL image by digest)
+        run: |
+          t="$RUNNER_TEMP/pmtiles.tar.gz"
+          curl -fsSL --retry 3 -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "${PMTILES_SHA256}  $t" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$t" -C "$RUNNER_TEMP/bin" pmtiles
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          docker pull -q "$GDAL_IMAGE"
+          df -h / "$RUNNER_TEMP"
+      - name: Build z5-14 + the county packs
+        run: python3 -I tools/layers_naip.py --low "--area=$AREA" --out "$RUNNER_TEMP/part"
+      - name: Disk after the build
+        if: always()
+        run: df -h / "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: photo-low
+          path: ${{ runner.temp }}/part
+          retention-days: 3   # a failed job or publish can be re-run without building the rest again
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true   # a re-run of this job replaces its own part
+
+  photo-chunk:
+    needs: photo-plan
+    if: needs.photo-plan.outputs.chunks != '[]'
+    runs-on: ubuntu-24.04
+    # measured: 3-11 min each (up to 10 GB of photos); 72 statewide at 3 at once: 2.5-3.5 h, an estimate
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false   # one bad chunk must not cost the others
+      max-parallel: 3
+      matrix:
+        chunk: ${{ fromJSON(needs.photo-plan.outputs.chunks) }}
+    env:
+      CHUNK: ${{ matrix.chunk }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Pinned tools (pmtiles by sha256, GDAL image by digest)
+        run: |
+          t="$RUNNER_TEMP/pmtiles.tar.gz"
+          curl -fsSL --retry 3 -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          echo "${PMTILES_SHA256}  $t" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$t" -C "$RUNNER_TEMP/bin" pmtiles
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          docker pull -q "$GDAL_IMAGE"
+          df -h / "$RUNNER_TEMP"
+      - name: Build z15-16 of one z9 tile
+        run: python3 -I tools/layers_naip.py "--chunk=$CHUNK" --out "$RUNNER_TEMP/part"
+      - name: Disk after the build
+        if: always()
+        run: df -h / "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: photo-chunk-${{ matrix.chunk }}   # 9-<x>-<y> (an artifact name can't hold a slash)
+          path: ${{ runner.temp }}/part
+          retention-days: 3   # a failed job or publish can be re-run without building the rest again
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true   # a re-run of this job replaces its own part
+
+  dry-run:
+    needs: [build, photo-plan, photo-low, photo-chunk]
+    if: ${{ !cancelled() && inputs.dry_run && inputs.what != 'off' && (needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true') }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      WHAT: ${{ inputs.what }}
+      AREA: ${{ inputs.area }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - if: inputs.what == 'dem'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: layer
+          path: ${{ runner.temp }}/layer
+      - if: inputs.what == 'naip'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: photo-*
+          path: ${{ runner.temp }}/parts
+      - name: Join the photo parts
+        if: inputs.what == 'naip'
+        run: |
+          df -h "$RUNNER_TEMP"
+          python3 -I tools/layers_naip.py "--join=$RUNNER_TEMP/parts" "--area=$AREA" --out "$RUNNER_TEMP/layer"
+      - name: Check what a publish would upload (no AWS)
+        run: python3 tools/layers_s3.py --publish --dry-run --kind "$WHAT" --dir "$RUNNER_TEMP/layer" "--area=$AREA"
+
+  publish:
+    needs: [build, photo-plan, photo-low, photo-chunk]
+    # naip: also after failed photo jobs (the index records what is missing), never when there was nothing to build
+    if: ${{ !cancelled() && (inputs.what == 'off' || inputs.what == 'naip-off' || !inputs.dry_run && (needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')) }}
+    runs-on: ubuntu-24.04
+    # dem statewide: ~2-3 GB of archives to download and put; naip statewide: ~15.4 GB (its upload time was never measured)
+    timeout-minutes: 60
     permissions:
       contents: read
       id-token: write   # OIDC token for the wi-site-layers role (no environment:, see above)
@@ -135,11 +292,21 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - if: inputs.what != 'off'
+      - if: inputs.what == 'dem'
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: layer
           path: ${{ runner.temp }}/layer
+      - if: inputs.what == 'naip'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: photo-*
+          path: ${{ runner.temp }}/parts
+      - name: Join the photo parts
+        if: inputs.what == 'naip'
+        run: |
+          df -h "$RUNNER_TEMP"
+          python3 -I tools/layers_naip.py "--join=$RUNNER_TEMP/parts" "--area=$AREA" --out "$RUNNER_TEMP/layer"
       - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}
@@ -157,6 +324,10 @@ jobs:
             # --revoke=VALUE (one argument): a value starting with - can't stop argparse before off runs (S107)
             if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off "$@"
+          elif [ "$WHAT" = "naip-off" ]; then
+            # LY5: hides the photos only; terrain, the revoked list and every archive stay (a revoke input: red after it)
+            if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
+            python3 tools/layers_s3.py --off --kind naip "$@"
           else
             # LY3c: the publish reads the live index itself and refuses a narrower area (or a stub) over a statewide
             # (real) entry unless replace_statewide is true; --area must match the build's layer.json
