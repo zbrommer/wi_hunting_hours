@@ -16711,6 +16711,11 @@ OU1_ROWS = [{**dict(zip(("season", "area", "label", "kind", "open", "close", "st
     ("Canada goose", "Southern", "DNR’s Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
     ("Antlerless-only holiday deer hunt", "counties", "Select Farmland Zone 2 counties only", "big", "2026-12-24", "2027-01-01", "published"),
     ("Spring turkey Period A", "statewide", "", "bird", "2027-04-21", "2027-04-27", "published"),
+    ("Spring turkey Period B", "statewide", "", "bird", "2027-04-28", "2027-05-04", "published"),
+    ("Spring turkey Period C", "statewide", "", "bird", "2027-05-05", "2027-05-11", "published"),
+    ("Spring turkey Period D", "statewide", "", "bird", "2027-05-12", "2027-05-18", "published"),
+    ("Spring turkey Period E", "statewide", "", "bird", "2027-05-19", "2027-05-25", "published"),
+    ("Spring turkey Period F", "statewide", "", "bird", "2027-05-26", "2027-06-01", "published"),
     ("Archery and crossbow deer", "statewide", "", "big", "2027-09-18", "2028-01-09", "expected"))]
 
 
@@ -16777,6 +16782,13 @@ def ou1_problems(node, tp, table):
         ("2027-01-01T12:00", "turkey"): ([], []), ("2027-03-21T12:00", "turkey"): ([], []),   # Jan 1: fall turkey is a deer row
         ("2027-04-22T12:00", "turkey"): (["Spring turkey Period A through Tue, Apr 27"],) * 2, ("2027-04-22T12:00", "bird"): ([], []),
     }
+    # Each turkey period stays listed until it closes, though the next one is days off (qa: on Apr 23 the list began at Period B).
+    for r in (r for r in OU1_ROWS if r.get("mode") == "turkey"):
+        o, c, end = dt.date.fromisoformat(r["open"]), r["close"], f"{dt.date.fromisoformat(r['close']):%a, %b} {int(r['close'][8:])}"
+        for i in range(7):
+            d = (o + dt.timedelta(i)).isoformat()
+            want[(d + "T16:39", "turkey")] = ([f"{r['season']} through {'today, ' if d == c else ''}{end}"],) * 2
+        want[(c + "T16:40", "turkey")] = ([], [])
     XP = " | Expected: not yet published, check the DNR regulations"
     AN, HN = "Archery and crossbow deer opens again Sat, Sep 18, 2027 · in %d days" + XP, "Antlerless-only holiday deer hunt opens "
     # The openers under them, in the Northern Area: few beside open seasons, and one that is open today says "again".
@@ -16792,6 +16804,8 @@ def ou1_problems(node, tp, table):
         ("2026-12-31T12:00", "big"): [AN % 261],
         ("2027-01-04T06:00", "big"): ["Archery and crossbow deer opens Sat, Sep 18 · in 257 days" + XP],
         ("2027-09-18T12:00", "big"): ["Archery and crossbow deer opened today, Sat, Sep 18" + XP],
+        ("2027-04-23T16:39", "turkey"): ["Spring turkey Period B opens Wed, Apr 28 · in 5 days", "Spring turkey Period C opens Wed, May 5 · in 12 days",
+                                         "Spring turkey Period D opens Wed, May 12 · in 19 days"],
         ("2026-09-16T12:00", "bird"): ["Canada goose opens Sat, Oct 17 · in 31 days" + GML,
                                        "Duck (and coot) opens Sat, Oct 17 · in 31 days | DNR’s Southern Duck Zone only",
                                        "Duck (and coot) opens Sat, Oct 17 · in 31 days | Open Water Duck Zone only"],
@@ -16864,6 +16878,16 @@ def check_ou1():
         return
     check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
           "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
+    # The small line in an unpicked hunt or area button: its color at its opacity on the card, day, dark and night (was 3.57 at night).
+    tok = lambda css, n: re.search(rf"--{n}:(?:light-dark\((#\w+),(#\w+)\)|(#\w+))", css).groups()
+    long = lambda h: h if len(h) == 7 else "#" + "".join(x * 2 for x in h[1:])
+    base, nite = re.search(r"\n:root\{[^}]*\}", tp).group(0), re.search(r":root\.night\{[^}]*\}", tp).group(0)
+    small, dim = re.search(r"\.regions button small\{[^}]*?opacity:([\d.]+)", tp), re.search(r"\.night \.regions button small\{opacity:([\d.]+)\}", tp)
+    for name, css, i, o in (("day", base, 0, small), ("dark", base, 1, small), ("night", nite, 2, dim or small)):
+        ink, card = long(tok(css, "ink")[i]), long(tok(css, "card")[i])
+        a = float(o.group(1))
+        seen = "#" + "".join(f"{round(int(ink[j:j + 2], 16) * a + int(card[j:j + 2], 16) * (1 - a)):02x}" for j in (1, 3, 5))
+        check(ratio(seen, card) >= 4.5, f"OU1b: the small line in an unpicked hunt button is {ratio(seen, card):.2f}:1 ({name}), under 4.5")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
