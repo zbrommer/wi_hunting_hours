@@ -165,6 +165,9 @@ a{color:var(--blazeInk)}
 @media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low,.low-row .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits,.bar-open .credits{padding-bottom:2px}
   #spot:not(.full) .go1{margin-top:8px}.spot-open #mark{display:none}.spot-open .fab.here{min-width:96px;min-height:48px}}
 @media (max-width:379px){.low-row #mark{display:none}}
+/* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
+   the peek: its icon alone there (the aria-label still names it). */
+@media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
 /* FT1: with no sheet open the help chip and the label note stay left of the lower column (120 px) instead of lifting it, so
    all four buttons fit under zoom at 320 x 568; a row (.low-row) still sits above them. */
 @media (min-height:561px){:root:not(.spot-open) .col.low{bottom:calc(var(--sheeth) + var(--credh) + 8px)}:root:not(.spot-open) .mbot{right:calc(var(--sr) + 120px)}

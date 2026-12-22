@@ -17853,7 +17853,7 @@ NA5_MUTANTS = [
     ("a recheck ending the API path clears the paused line (NA-lbl)", "  if(!on||lost||!fips.size)lblPaused(false,1);\n", ""),
     ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}", "if(!NAPI.off)a=await napiGet('p',1,tap)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
-    ("Use my location: fix recorded by the button", "    gpsHold(lng,lat);FIX=", "    FIX="),
+    ("Use my location: fix recorded by the button", "    gpsHold(lng,lat);FIX={lat,lng,acc:g.coords.accuracy", "    FIX={lat,lng,acc:g.coords.accuracy"),
     ("Use my location: fix recorded before the map moves", "gpsHold(lng,lat);FIX={lat,lng,acc:g.coords.accuracy,t:Date.now()};\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
      "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});gpsHold(lng,lat);"),
     ("FT1: a newer position never frees an older one's label tile", "[NAPI.gps,...NAPI.gh].some(", "[NAPI.gps].some("),
@@ -21744,7 +21744,7 @@ for(const [k,f,room] of [['a request error',{put:'UnknownError'}],['a full phone
   reset();F=f;await markSave('stand',P());const o=last();
   t('failed write, '+k,SAID.length===1&&o.h==='Stand isn’t saved'&&o.bad===true&&!!o.again&&!o.undo&&!/Kept/.test(o.s)&&o.s.startsWith(room?'There isn’t enough room on this phone.':'This browser won’t keep it.')&&MARKS.length===1&&MARKS[0].kept===false&&WARN.length===1)}
 F={};DISK.clear();MKDB=null;await marksLoad();t('a spot not kept stays through a read',MARKS.length===1&&MARKS[0].kept===false&&MKREAD==='ok');
-await last().again();t('try again: kept, and said',last().h==='Stand marked'&&last().s==='Kept on this phone'&&DISK.size===1&&MARKS.length===1&&!('kept' in MARKS[0])&&!('kept' in one()));
+if(last().again)await last().again();t('try again: kept, and said',last().h==='Stand marked'&&last().s==='Kept on this phone'&&DISK.size===1&&MARKS.length===1&&!('kept' in MARKS[0])&&!('kept' in one()));
 reset();await markSave('camp',P());F={count:500};await markSave('camp',P());t('at the limit: said, nothing dropped',/500 spots/.test(last().s)&&last().bad&&DISK.size===1&&MARKS.length===1);
 // Changes
 reset();await markSave('stand',P());const m=MARKS[0];let e=null;F={commit:'UnknownError'};try{await markEdit(m,{label:'Oak'})}catch(x){e=x}
@@ -22315,7 +22315,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     lay = "Use this spot: ends"
     MUTS = {
         "no growth": ([390, 844], "#spot:not(.full){max-height:45dvh!important}", ["legal", "bird-after-close", "gps"], lay, None, 3),
-        "tall shows upper": ([375, 667], ".spot-tall .col.up{display:flex!important}", ["legal", "notyet"], "upper buttons / zoom", None, 2),
+        "tall shows upper": ([375, 667], ".spot-tall .col.up{display:flex!important}", ["notyet", "bird-after-close", "est-year"], "upper buttons / zoom", None, 3),
         "second row hidden 390": ([390, 844], hide_row2, None, "time 2: zero box", None, 8),
         "second row hidden 320": ([320, 568], hide_row2, None, "time 2: zero box", None, 8),
         "button hidden 390": ([390, 844], hide_btn, None, "Use this spot: visibility hidden", None, 8),
