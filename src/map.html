@@ -146,13 +146,31 @@ a{color:var(--blazeInk)}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
+/* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
+.goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
+.god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.god.txt{font-size:24px;line-height:1.15}#gobar .tbt b{font-size:16px;color:var(--mute)}#gobar .tbt small{color:var(--ink)}
+.goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
+#gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.night .goc{color:#ff8466;border-color:#ff8466}
+@media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
+/* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
+.me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff}.night .me{--me:#ff8466;--mr:#000}
+.me i{left:0;top:0;box-sizing:border-box;border-radius:50%;transform:translate(-50%,-50%)}
+.me .mc{border:1.5px solid color-mix(in srgb,var(--me) 60%,transparent);background:color-mix(in srgb,var(--me) 14%,transparent)}
+.me .md{width:25px;height:25px;border:3.5px solid var(--mr);background:var(--me);box-shadow:0 0 0 1.5px #000}.night .me .md{box-shadow:0 0 0 1.5px var(--me)}
+.me.old .md{background:var(--mr);border-color:var(--me)}.night .me.old .md{box-shadow:0 0 0 1.5px #000}
+.me .mh{width:0;height:0;border:0;border-radius:0}.me .mh::before{content:'';position:absolute;left:-8px;top:-28px;border:8px solid transparent;border-top:0;border-bottom:13px solid var(--me);filter:drop-shadow(0 0 1px var(--mr))}
+.me .mt{top:16px;left:0;transform:translateX(-50%);white-space:nowrap;font:700 14px/1.2 var(--sans);color:#18211d;text-shadow:0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec,0 0 3px #f4f2ec}.night .me .mt{color:#ff8466;text-shadow:0 0 3px #000,0 0 3px #000,0 0 3px #000}
+.me-dot .pin{display:none}
+.goline{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}.goline line{stroke:#1668d8;stroke-width:4;stroke-linecap:round;stroke-dasharray:1 10}.goline line:first-child{stroke:#fff;stroke-width:7}.night .goline line{stroke:#ff8466}.night .goline line:first-child{stroke:#000}
 /* My spots in the Tools sheet. */
 .mklist{list-style:none;margin:0;padding:0}.mklist li{display:flex;align-items:center;gap:8px;min-height:64px;border-bottom:1px solid var(--line)}
 .mklist button{flex:1;display:flex;align-items:center;gap:10px;min-width:0;min-height:56px;padding:4px 0;border:0;background:none;color:var(--ink);text-align:left;font:16px/1.25 var(--sans);cursor:pointer}
 .mklist button b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.mklist button small{display:block;font-size:14px;color:var(--mute)}.mklist button>span:last-child{min-width:0}
-.mklist a{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;height:56px;border:2px solid var(--line);border-radius:10px;color:var(--ink);font:600 13px/1.1 var(--sans);text-decoration:none}.mklist a svg{width:22px;height:22px}
+.mklist a{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:60px;height:56px;border:2px solid var(--line);border-radius:10px;color:var(--ink);font:600 13px/1.1 var(--sans);text-decoration:none}.mklist a svg,.mklist .mg svg{width:22px;height:22px}
+.mklist .mg{flex:none;flex-direction:column;justify-content:center;gap:2px;width:60px;height:56px;padding:0;border:2px solid var(--line);border-radius:10px;font:600 13px/1.1 var(--sans)}
 .night .tbar .btn:not(.go),.night #marksheet .btn:not(.go){border-color:var(--mute)}.night ::selection{background:var(--blaze);color:#000}
-@media (max-width:359px){.mklist a{width:52px;height:48px}#sph:has(>.plate) h2{font-size:20px}}@media (max-width:379px){.tbr>.plate:has(~.btn){display:none}}.night .mklist a,.night .mkacts .btn{border-color:var(--mute)}
+@media (max-width:359px){.mklist a,.mklist .mg{width:52px;height:48px;min-height:48px}#sph:has(>.plate) h2{font-size:20px}}@media (max-width:379px){.tbr>.plate:has(~.btn){display:none}}.night .mklist a,.night .mklist .mg,.night .mkacts .btn{border-color:var(--mute)}
 @media (min-width:768px){
   .toprow{right:auto;width:380px}
   .sheet{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--st) + 64px);bottom:auto;width:380px;max-height:calc(100vh - var(--st) - 80px - var(--credh));max-height:calc(100dvh - var(--st) - 80px - var(--credh));border:1px solid var(--line);border-radius:14px;padding:0 14px 10px}
@@ -164,7 +182,9 @@ a{color:var(--blazeInk)}
    zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
 @media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low,.low-row .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits,.bar-open .credits{padding-bottom:2px}
   #spot:not(.full) .go1{margin-top:8px}.spot-open #mark{display:none}.spot-open .fab.here{min-width:96px;min-height:48px}}
-@media (max-width:379px){.low-row #mark{display:none}}
+@media (max-width:379px){.low-row #mark{display:none}
+  /* On the way back Mark stays: Tools is its icon alone and the two pills are a little narrower, so all four fit in 304 px. */
+  .go-bar.low-row #mark{display:inline-flex}.go-bar.low-row .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.go-bar.low-row .fab.here,.go-bar.low-row .fab.mark{min-width:88px;padding:0 8px}}
 /* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
    the peek: its icon alone there (the aria-label still names it). */
 @media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
@@ -281,7 +301,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
 <div class="scrim" aria-hidden="true"></div>
 <main class="app">
 <h1 class="vh">Land map <small id="cov">Wisconsin</small></h1>
-<div class="toprow" id="toprow"><a class="fab back" href="../">‹ Hours</a><label class="vh" for="county">Go to a county</label><select id="county"><option value="">Go to a county…</option></select></div>
+<div class="toprow" id="toprow"><a class="fab back" href="../">‹ Hours</a><label class="vh" for="county">Go to a county</label><select id="county"><option value="">Go to a county…</option></select><button type="button" class="fab" id="gopill" hidden><span id="gopilt"></span></button></div>
 <div class="col up">
   <button type="button" class="fab round" id="laybtn" aria-label="Layers and legend" aria-haspopup="dialog" aria-controls="laysheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5z"/><path d="m2 13 10 5 10-5"/><path d="m2 17.5 10 5 10-5"/></svg><span class="lbadge" id="topobadge" aria-hidden="true" hidden>Topo</span></button>
   <button type="button" class="fab round" id="nightbtn" role="switch" aria-checked="false" aria-label="Night mode"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button>
@@ -298,13 +318,17 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <button type="button" class="fab mark" id="mark" aria-label="Mark a spot" aria-haspopup="dialog" aria-controls="marksheet" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Mark</button>
   <button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 21 3l-7.5 18-2.2-8.3z"/></svg>Here</button>
 </div>
-<div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
+<div class="mbot" id="mbot"><p class="maphelp" id="maphelp"><span class="tip">Tap any spot for its hours and land.</span><span class="vh"> You get the area, zone, today's shooting hours, the land there and its deer unit. With a keyboard, turn on Check a spot, move the map with the arrow keys and press Enter.</span></p><p class="lblnote" id="livenote" role="status"></p><p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>
 <div class="cbar" id="cbar"><p class="credits" id="credits">MapLibre · Map: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">Protomaps © OpenStreetMap</a> · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS<span id="demcr" hidden> · Elevation: USGS 3DEP</span> · <a href="../privacy.html">Privacy</a></p></div>
 <section class="sheet" id="spot" aria-label="Spot details" hidden>
   <div class="shead"><div class="sph" id="sph"></div><button type="button" class="fab round" id="spotmore" aria-expanded="false" aria-controls="panel" aria-label="More about this spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button><button type="button" class="fab round x" id="spotx" aria-label="Close spot details"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="panel" id="panel" aria-live="polite" tabindex="-1"></div>
 </section>
 <section class="sheet tbar" id="tbar" aria-label="Map tool" hidden></section>
+<section class="sheet tbar" id="gobar" aria-label="Way back" hidden>
+  <div class="tbr"><span class="goc" aria-hidden="true"><svg id="goarr" viewBox="0 0 24 24" hidden><path d="M12 2.5 19.5 20 12 16.2 4.5 20z" fill="currentColor"/></svg><b id="godir"></b></span><div class="tbt" id="got" tabindex="-1"><b id="gonm"></b><span class="god" id="god"></span><small id="goh"></small></div><button type="button" class="btn" id="gostop">Stop</button></div>
+  <p class="goi" id="goi"></p>
+</section>
 <p class="vh" id="mksay" role="status"></p>
 <div class="backdrop" id="backdrop" hidden></div>
 <section class="sheet dlg" id="laysheet" role="dialog" aria-modal="true" aria-labelledby="layh" hidden>
@@ -323,6 +347,7 @@ h2{font:700 20px/1.2 var(--cond);margin:16px 0 8px}
   <div class="body">
     <h2 id="mkh">My spots</h2>
     <div id="mklist"></div>
+    <div id="livebox" hidden><p class="fine"><b>Your location is on.</b> <button type="button" class="qbtn" id="liveend">Turn off</button></p><p class="fine" id="livelbl"></p></div>
     <h2>Save offline and map info</h2>
     <div class="acts"><button type="button" class="btn" id="save" hidden>Save this county offline</button><button type="button" class="btn" id="savesec" hidden>Save owner names for this area offline</button></div>
     <p class="fine" id="iosnote" hidden>On iPhone and iPad, Safari can delete saved maps after 7 days without a visit. Add WI Shooting Hours to your Home Screen to keep them.</p>
@@ -1031,6 +1056,10 @@ function style(){
 // location fix that arrives after a newer spot or a close is dropped (LM1).
 // FIX: the last position the phone gave this open ({lat, lng, acc, t}; memory only, never stored or sent), for "0.63 mi N".
 let map=null,pin=null,checking=false,lastShow=null,spotGen=0,FIX=null;
+// FT2. VGPS: the middle of the map came from the phone's location (Here, following, Go, a jump to a spot marked from it) and
+// the hunter hasn't moved it by hand since; that view is never stored (viewSave) and its county never counted. MET / MEAWAY:
+// the time of the fix the "You are here" sheet shows, and whether the hunter has walked away from it since (meHead).
+let VGPS=false,MET=0,MEAWAY=false;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
 // In Wisconsin for a tap (QA MB-H1): the outline WIMAP is simplified to ~1 km and cuts off spots near the border rivers
 // (Hurley, ~400 m inside the Montreal River, read "outside Wisconsin"), so a spot also counts when it's in a county
@@ -1113,7 +1142,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
     `</div><div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
-  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);
+  spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} · <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);
   // Plain total only (AN2): that a tap opened a station's card (a tap or the cross-hair; not My location or the
   // automatic re-shows), never which station. The spot's own count is map-check-<kind> (landAt).
@@ -1168,10 +1197,31 @@ const NAPI_TTL=36e5,NAPI_HIDDEN=6e5,NAPI_RECHECK=18e5,NAPI_WAIT=8e3,SECTION_DAYS
 const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};
 const NAPI_FLAG=(()=>{try{const q=new URLSearchParams(location.search).get('names');if(q==='api')sessionStorage.setItem('wiNamesApi','1');
   else if(q==='file')sessionStorage.removeItem('wiNamesApi');return sessionStorage.getItem('wiNamesApi')==='1'}catch(e){return false}})();
-const NAPI={gps:null,gh:[],mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
-// Every position this open got from the phone's location (Here, a mark) and every opened spot that was marked from it
-// (FT1): NAPI.gps is the last one, NAPI.gh all of them, so a newer position never frees the label tile around an older one.
-const gpsHold=(lng,lat)=>{NAPI.gps=[lng,lat];if(!NAPI.gh.some(p=>p[0]===lng&&p[1]===lat))NAPI.gh.push(NAPI.gps)};
+const NAPI={gh:new Set(),fol:false,fz:null,mine:false,on:false,off:false,bad:false,fresh:false,checkedAt:0,run:'',fips:new Set(),box:[],t:new Map(),l:new Map(),pt:new Map(),ok:new Set(),down:'',downAt:0,busyAt:0,lw:false,lq:[],lf:0,tp:0,fu:new Map(),fw:false,fo:false,fb:0,db:null,bt:0,ui:()=>{},lp:false,lpAt:0,pw:false,pr:new Set(),note:()=>{}};
+// Label tiles never asked for this open (FT1, FT2): NAPI.gh holds the z14, z15 and z16 tile keys touched by the accuracy
+// circle of every position the phone gave (Here, each fix of the live dot, a mark) and of every opened spot marked from one.
+// Squares only, never the positions, so an hour of walking leaves a few keys and no track. A fix worse than 110 yd (HOLD_M)
+// holds its own point's tiles only. Nothing takes a key out. A z17 tile is held through its z16 parent (lblPump).
+const HOLD_M=101.1;
+const gpsHold=(lng,lat,acc)=>{const m=acc>0&&acc<=HOLD_M?acc*1.01:0;for(const z of [14,15,16]){const n=2**z,o=tileXY(lng,lat,z);NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);if(!m)continue;
+    const fx=(lng+180)/360*n,fy=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)/2*n,q=m*n/(40075016.7*Math.cos(lat*Math.PI/180));
+    for(let x=Math.floor(fx-q);x<=Math.floor(fx+q);x++)for(let y=Math.floor(fy-q);y<=Math.floor(fy+q);y++)
+      if(Math.hypot(fx-Math.max(x,Math.min(fx,x+1)),fy-Math.max(y,Math.min(fy,y+1)))<=q)NAPI.gh.add(z+'/'+x+'/'+y)}};
+// FT2, one view per act: a fix from the phone never causes an owner-name request; only something the hunter does can, for one
+// view each time. While the map follows the hunter (NAPI.fol) napiLabels() asks only for the tiles of NAPI.fz, the view as it
+// was at a Here tap or after a zoom button or key (lblFreeze), for LBL_VIEW from then; with none it asks nothing and the
+// queue is dropped. Every caller goes through it (map idle, the minute sweep, a pause that ended, back in front, the names
+// re-check, the z17 pass). A follow, Go, padding or resize move never sets it. Following that ends by itself (off the map,
+// location refused) leaves the gate shut until the hunter's next act (lblGate(false): a drag, a tapped place, Turn off).
+const LBL_VIEW=6e4;
+const lblGate=on=>{if(on&&!NAPI.fol)lblDrop();NAPI.fol=on;if(!on)NAPI.fz=null};
+const lblFreeze=()=>{if(NAPI.fol&&map)NAPI.fz={b:map.getBounds(),z:map.getZoom(),at:Date.now()}};
+const lblView=()=>{if(!NAPI.fol)return {b:map.getBounds(),z:map.getZoom()};if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;return NAPI.fz};
+// Are there label tiles in the view that moving the map by hand would load (the follow line)? Never the held ones.
+const lblNames=()=>NAPI.on&&!NAPI.off&&NAPI.box.length>0;
+function lblSkipped(){if(!NAPI.fol||NAPI.lp||!map||!lblNames())return false;const z=map.getZoom(),now=Date.now();if(z<OWNZ)return false;const lz=Math.min(16,Math.max(14,Math.floor(z)));
+  return lblWant(map.getBounds(),lz).slice(0,LBL_TILES).some(([x,y])=>{const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k),bb=tileBox(lz,x,y);
+    return !(e&&now-e<NAPI_TTL)&&!NAPI.gh.has(k)&&NAPI.box.some(c=>meets(c,bb))&&!SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13)))})}
 const SECS=[];
 // A saved area's row names the town nearest its middle (shared.js nearest() takes degrees west, positive; QA NA6 B2).
 const secTown=(la,lo)=>PLACES[nearest(la,-lo)][0];
@@ -1335,7 +1385,7 @@ function lblDrop(){for(const j of NAPI.lq)if(NAPI.l.get(j.k)===j.at)NAPI.l.delet
 //   the requests it did before; the z16 tiles themselves are asked as before at every zoom, so no view loses a label;
 // - when all the view's z17 tiles fit in LBL_TILES (a big window at 16.5 stays on z16). One call then never queues more
 //   than LBL_TILES requests in all: a z16 tile still to be asked has at least one z17 tile in view that isn't asked;
-// - never under the z16 tile holding a "Use my location" fix (lblPump), so the hole the unasked tile leaves is no
+// - never under a z16 tile a position from the phone touched (lblPump), so the hole the unasked tile leaves is no
 //   smaller than before.
 // The lookup counts z17 tiles against a smaller daily allowance of their own. A z17 tile refused with 429 stops z17
 // requests (NAPI.fb) for LBL_FINE_WAIT when it is the lookup's own refusal ({err:'unavailable'}: the allowance), for
@@ -1350,9 +1400,9 @@ const lblFineOn=()=>!NAPI.fo&&Date.now()-NAPI.fb>=LBL_FINE_WAIT;
 function lblWant(b,tz){const [x0,y0]=tileXY(b.getWest(),b.getNorth(),tz),[x1,y1]=tileXY(b.getEast(),b.getSouth(),tz),cx=(x0+x1)/2,cy=(y0+y1)/2,want=[];
   for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)want.push([x,y]);
   return want.sort((a,c)=>Math.hypot(a[0]-cx,a[1]-cy)-Math.hypot(c[0]-cx,c[1]-cy))}
-function napiLabels(){lblDrop();if(napiHid()||!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const z=map.getZoom();if(z<OWNZ)return;
+function napiLabels(){lblDrop();if(napiHid()||!map||!NAPI.on||NAPI.off||!NAPI.box.length)return;const v=lblView();if(!v)return;const z=v.z;if(z<OWNZ)return;
   if(Date.now()-NAPI.busyAt<6e4){NAPI.lw=true;return}NAPI.lw=false;
-  const lz=Math.min(16,Math.max(14,Math.floor(z))),b=map.getBounds(),now=Date.now();
+  const lz=Math.min(16,Math.max(14,Math.floor(z))),b=v.b,now=Date.now();
   const ask=(tz,x,y)=>{const k=tz+'/'+x+'/'+y,e=NAPI.l.get(k);if(e&&now-e<NAPI_TTL)return;
     const bb=tileBox(tz,x,y);if(!NAPI.box.some(c=>meets(c,bb)))return;
     if(SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(tz-13),y>>(tz-13))))return;
@@ -1361,13 +1411,11 @@ function napiLabels(){lblDrop();if(napiHid()||!map||!NAPI.on||NAPI.off||!NAPI.bo
   if(z>=LBL_FINEZ&&lblFineOn()){const w=lblWant(b,LBL_FINE);
     if(w.length<=LBL_TILES)for(const [x,y] of w)if(lblFull((LBL_FINE-1)+'/'+(x>>1)+'/'+(y>>1),now))ask(LBL_FINE,x,y)}
   lblPump()}
-function lblPump(){if(napiHid()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
+function lblPump(){if(napiHid()||NAPI.fol&&!lblView()){lblDrop();return}if(NAPI.off||Date.now()-NAPI.busyAt<6e4){if(NAPI.lq.length)NAPI.lw=true;lblDrop();return}
   while(!NAPI.tp&&NAPI.lf<LBL_MAX&&NAPI.lq.length){const {k,at,z:lz,x,y}=NAPI.lq.shift(),fine=lz===LBL_FINE;if(NAPI.l.get(k)!==at)continue;
-    // "Use my location" (NAPI.gps, this page only): the label tile holding the user's own position is never asked (checked
-    // when the request is sent, so a tile queued before the fix is dropped too); nor is any z17 tile under the z16
-    // tile holding it (OL5). FT1: the same for every position held this open (NAPI.gh, gpsHold).
-    if([NAPI.gps,...NAPI.gh].some(p=>{if(!p)return false;const g=tileXY(p[0],p[1],lz),h=fine?tileXY(p[0],p[1],lz-1):null;
-      return (g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)})){NAPI.l.delete(k);continue}
+    // A tile the hunter's own position touched this open is never asked (NAPI.gh, gpsHold; checked when the request is
+    // sent, so a tile queued before the fix is dropped too), nor is any z17 tile under a z16 tile it touched (OL5).
+    if(NAPI.gh.has(fine?(lz-1)+'/'+(x>>1)+'/'+(y>>1):k)){NAPI.l.delete(k);continue}
     // A z17 tile still queued when z17 went off (a 400) or on hold (a 429) is not sent.
     if(fine&&!lblFineOn()){NAPI.l.delete(k);continue}
     NAPI.lf++;
@@ -2389,6 +2437,10 @@ const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // quiet (FT1): a saved spot. Its owner is not looked up (nobody tapped the parcel: "Tap the parcel on the map…", or a name
 // this page already has) and its kind of land is not counted. mine: from the phone's location; as quiet, and held (gpsHold).
+// landIdle (FT2): on the map's next idle; while the map follows the hunter that may not come (each move asks for new tiles),
+// so then after LAND_FOL at the latest.
+const LAND_FOL=4e3;
+const landIdle=f=>{let d=false;const g=()=>{if(!d){d=true;f()}};map.once('idle',g);if(FOL)setTimeout(g,LAND_FOL)};
 function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=PLAINLAND;return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
@@ -2401,12 +2453,12 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
     // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
     const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDW=false;$('land').innerHTML=landHtml(lat,lng);
       if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
-      if(LANDW){if(ovLoaded()){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();map.once('idle',()=>run())}}
-        else if(!again){again=true;map.once('idle',()=>run())}}};
+      if(LANDW){if(ovLoaded()){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
+        else if(!again){again=true;landIdle(()=>run())}}};
     // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
     if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
-  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';map.once('idle',run)}}
+  if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run)}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
 function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
@@ -2427,7 +2479,7 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){folEnd(true);VGPS=false;countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
     if(map.isMoving())map.once('moveend',go);else go()}
   // OFF1 "Try again": the land tiles are asked for again when that can change this spot's answer (relandRe), then the spot
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).
@@ -2437,10 +2489,10 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);VGPS=w==='your location'||w==='saved GPS spot';map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
-function setChecking(on){if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
+function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
 function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'cross-hair')}
@@ -2449,27 +2501,33 @@ $('checkgo').addEventListener('click',checkCenter);
 $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('check').focus()}});
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
-$('loc').addEventListener('click',e=>{countEv('map-locate','Map my location');
-  const up=!!(e&&e.fresh&&lastShow&&$('hlive')),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
+// FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
+// last fix. Off, or following: center and open the hours sheet. The dot on but the map moved by hand: center only
+// (hereBack). Counted (map-locate) only when the tap turns Here on, and for Update as before.
+// hereAt(f): the squares around the fix are held and its county marked as already counted (AN2: the county you're in is
+// never counted) before the map moves: it can settle (idle -> owner-label requests) before show() gets here.
+function hereAt(f){const good=fixIn(f);VGPS=true;
+  if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
+  folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good)}
+$('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
+  if(!up&&hereBack(lf))return;
+  if(up||!HERE)countEv('map-locate','Map my location');
+  if(lf){hereAt(lf);return}
   if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
   if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
-  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const {latitude:lat,longitude:lng}=g.coords;
-    // AN2: the county you're in is never counted (marked as already counted before the map moves there).
-    {const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
-    // Recorded before the map moves: it can settle (idle -> owner-label requests) before show() gets here, and the label
-    // tile holding the user's own position is never asked, not even the first time.
-    gpsHold(lng,lat);FIX={lat,lng,acc:g.coords.accuracy,t:Date.now()};
-    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});show(lat,lng,'your location',g.coords.accuracy)},
+  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const f=fixOf(g);if(f)hereAt(f);else{say('Your location isn’t available right now.');hereWait(2)}},
     err=>{if(gen!==spotGen)return;const c=err&&err.code;
       say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
-        :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.')},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
+        :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.');hereWait(c)},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
+// The dot tapped: the hours where you are, as "your location" (no owner lookup, nothing counted).
+function meShow(){const f=FIX;MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);liveDraw()}
 // IN3: "Update" in a My location spot's title row, and Try again in its note, run My location again as an Update; focus
 // goes to the panel first (the note there says what's happening). gpsNote writes that one note right after the panel's
 // hidden sentence (so the title row keeps belonging to the spot) and replaces an earlier one.
 function gpsNote(m,busy){const o=$('gpsnote');if(o)o.remove();const f=$('panel').firstElementChild;if(!f)return;
   f.insertAdjacentHTML('afterend',`<p class="warn" id="gpsnote">${m}${busy?'':' <button type="button" class="qbtn" id="gpsretry">Try again</button>'}</p>`)}
 function gpsUpdate(){$('panel').focus();const ev=new MouseEvent('click');ev.fresh=true;$('loc').dispatchEvent(ev)}
-$('sph').addEventListener('click',e=>{if(e.target.closest('#gpsup'))gpsUpdate()});
+$('sph').addEventListener('click',e=>{if(e.target.closest('#gpsup'))gpsUpdate();else if(e.target.closest('#gpsoff')){liveOff(true);const b=$('gpsup');if(b)b.focus()}});
 $('panel').addEventListener('click',e=>{if(e.target.closest('#gpsretry'))gpsUpdate()});
 
 // Layer toggles and night mode.
@@ -2944,6 +3002,11 @@ let padNow=null,seen=null,pinDue=0,dlg=null,dlgFrom=null,padWait=false,headOf=nu
 // Undo), 'cross' (a new spot under the cross-hair), 'move'. barEnd / dlgEnd: run once when the bar / dialog closes. pinAt:
 // the selected saved spot's place (its 48 px marker stands above the point), else null and the tapped pin counts.
 let BAR='',barEnd=null,dlgEnd=null,pinAt=null;
+// FT2: GOID, the id of the spot the hunter is going back to ('' = none), is its own state, never a BAR value, so no other bar
+// or sheet ends it. Its bar #gobar is on top only when nothing else is (dialog, cross-hair / Move / Check a spot, tap sheet,
+// "marked" bar, in that order); otherwise it is the pill #gopill in the county list's place. Only Stop and Turn off end it.
+let GOID='';
+const goUp=()=>!!GOID&&!BAR&&!checking&&!dlg&&$('spot').hidden;
 function barShow(k,end){barHide();BAR=k;barEnd=end||null;$('tbar').hidden=false;$('cross').hidden=k==='said'&&!checking;fitSheet();panPin()}
 function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hidden=true;$('cross').hidden=!checking;if(f)f();fitSheet()}
 // The lower column (Tools, Check, Mark, Here) keeps 8 px from the zoom buttons: over the bar on a phone it becomes a row
@@ -2977,12 +3040,12 @@ function peekFit(sp,open,wide,ch,lch){const R=document.documentElement,btn=open&
   const sh=open&&!wide?sp.getBoundingClientRect().height:0,tall=!!sh&&innerHeight-sh-ch-8-(innerHeight>560?mbH:0)-lowH<tb+120+zoomH+8;
   R.classList.toggle('spot-tall',tall);
   const a=document.activeElement;if(tall&&a&&a.closest&&a.closest('.col.up,.maplibregl-ctrl-top-right,.zoomhint'))$('panel').focus()}
-function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,lc=$('lcol').offsetHeight;
+function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
   try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
-  const bar=!!BAR&&!open&&!dlg;document.documentElement.classList.toggle('bar-open',bar);
-  const r=open?sp.getBoundingClientRect():bar?$('tbar').getBoundingClientRect():null,sh=r&&!wide?Math.ceil(r.height):0,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
+  const bar=(!!BAR||go)&&!open&&!dlg;document.documentElement.classList.toggle('bar-open',bar);document.documentElement.classList.toggle('go-bar',bar&&go);
+  const r=open?sp.getBoundingClientRect():bar?$(go?'gobar':'tbar').getBoundingClientRect():null,sh=r&&!wide?Math.ceil(r.height):0,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
   try{lowFit(bar,open)}catch(e){console.error('FT1 lowFit',e)}
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
@@ -3018,7 +3081,7 @@ function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$
   if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
   if(has&&BAR)barHide();if(!has&&!pinAt)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin()}
 new MutationObserver(spotSync).observe($('panel'),{childList:true});
-if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','tbar','cbar','mbot','lcol'])ro.observe($(id))}
+if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()});for(const id of ['spot','tbar','gobar','cbar','mbot','lcol'])ro.observe($(id))}
 // Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});
@@ -3029,7 +3092,7 @@ function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('fu
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
-function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;$('panel').innerHTML='';markOpen('');if(pin){pin.remove();pin=null}if(map)highlight({})}
+function clearSpot(){landTok++;spotGen++;lastShow=null;SPOTLV=null;$('panel').innerHTML='';markOpen(null);if(pin){pin.remove();pin=null}if(map)highlight({})}
 function closeSpot(){const inSheet=$('spot').contains(document.activeElement);if(checking)setChecking(false);clearSpot();if(inSheet)(map?map.getCanvas():$('check')).focus()}
 $('spotx').addEventListener('click',closeSpot);
 function openDlg(id,btn){if(dlg)closeDlg(false);dlg=$(id);dlgFrom=btn;dlg.hidden=$('backdrop').hidden=false;btn.setAttribute('aria-expanded','true');
@@ -3051,7 +3114,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
     o=(n,d)=>`<option value="${esc(n)}"${d?' disabled':''}>${esc(n)}${d?' (no land data yet)':''}</option>`;
   $('county').innerHTML='<option value="">Go to a county…</option><optgroup label="Land data">'+all.filter(n=>on.has(n)).map(n=>o(n,false)).join('')+
     '</optgroup><optgroup label="No land data yet">'+all.filter(n=>!on.has(n)).map(n=>o(n,true)).join('')+'</optgroup>'}
-$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
+$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;folEnd(true);VGPS=false;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 // ---- FT1: My spots (field tools, PR 1; docs/land-map.md "Page: My spots") ----
 // A spot the hunter marks (a kind, an optional name, a place) lives in its own IndexedDB, wiMarks, apart from wiMap: the
@@ -3147,28 +3210,32 @@ function nameImg(t,n){const f='700 14px system-ui,-apple-system,"Segoe UI",Robot
 function markImage(e){let m=/^mk-([a-z]+)-(d|n)(-s)?$/.exec(e.id),im=null;
   if(m&&MKP[m[1]])im=plateImg(m[1],m[2]==='n',!!m[3]);else if((m=/^mkn-(\d+)-(d|n)$/.exec(e.id))){const t=[...MKN].find(x=>x[1]===+m[1]);if(t)im=nameImg(t[0],m[2]==='n')}
   if(im&&map&&!map.hasImage(e.id))map.addImage(e.id,im[0],im[1])}
-// The spot whose marker is at a tapped pixel (48 px across, the pointer included), or null: the nearest plate; with
-// several there, a tap on the open one takes the next.
-function markHit(p){const h=MARKS.map(m=>{const q=map.project([m.lon,m.lat]),dx=q.x-p.x,dy=q.y-24-p.y;return [m,Math.hypot(dx,dy),Math.abs(dx)<=24&&dy>=-30&&dy<=24]}).filter(x=>x[2]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]);
-  if(!h.length)return null;const i=h.findIndex(m=>m.id===MKSEL);return h[i<0?0:(i+1)%h.length]}
-// A tap on the map: a marker beats the land under it. While a spot is being placed the tapped point goes under the cross-hair.
+// The spots whose marker is at a tapped pixel (48 px across, the pointer included), the nearest plate first.
+function markHits(p){return MARKS.map(m=>{const q=map.project([m.lon,m.lat]),dx=q.x-p.x,dy=q.y-24-p.y;return [m,Math.hypot(dx,dy),Math.abs(dx)<=24&&dy>=-30&&dy<=24]}).filter(x=>x[2]).sort((a,b)=>a[1]-b[1]).map(x=>x[0].id)}
+// What a tap opens (FT2): a spot's id, 'me' (the live dot) or '' (the land). A marker comes before the dot, the dot before
+// the land; a second tap in the same place takes the next one, so neither ever blocks the parcel under it.
+function tapNext(p){const h=markHits(p);if(meAt(p))h.push('me');h.push('');if(h.length===1||$('spot').hidden||!lastShow)return h[0];
+  const w=lastShow[2],q=map.project([lastShow[1],lastShow[0]]),cur=MKSEL||(w==='your location'?(MEAWAY?null:'me'):w===''&&Math.hypot(q.x-p.x,q.y-p.y)<=24?'':null);
+  return h[(h.indexOf(cur)+1)%h.length]}
+// A tap on the map. While a spot is being placed the tapped point goes under the cross-hair.
 // MKAIM: that point while the map is still gliding to it, so a kind (or Put it here) tapped meanwhile uses it and not a
 // place part of the way there (aimAt).
 let MKAIM=null;
 const aimAt=()=>MKAIM||map.getCenter();
 function mapTap(e){if(BAR==='cross'||BAR==='move'){map.easeTo({center:e.lngLat},{lm1:true});const a=e.lngLat;MKAIM=map.isMoving()?a:null;if(MKAIM)map.once('moveend',()=>{if(MKAIM===a)MKAIM=null});return}
-  const m=markHit(e.point);if(m)markShow(m);else show(e.lngLat.lat,e.lngLat.lng,'')}
+  const h=tapNext(e.point),m=markBy(h);if(m)markShow(m);else if(h==='me')meShow();else show(e.lngLat.lat,e.lngLat.lng,'')}
 
 // ---- a saved spot in the tap sheet ----
-// show() asks with every spot it draws: the saved spot it is (selected on the map), or null (and nothing is selected).
-function markOpen(why,acc){const m=why==='saved spot'||why==='saved GPS spot'?markBy(acc):null,id=m?m.id:'';pinAt=m?{lng:m.lon,lat:m.lat}:null;
+// show() asks with every spot it draws: the saved spot it is (selected on the map), or null (and nothing is selected). Opening
+// any place but "You are here" ends following (FT2); clearSpot() asks with null, which ends nothing.
+function markOpen(why,acc){if(why!==null&&why!=='your location')folEnd(true);meMark();const m=why==='saved spot'||why==='saved GPS spot'?markBy(acc):null,id=m?m.id:'';pinAt=m?{lng:m.lon,lat:m.lat}:null;
   document.documentElement.classList.toggle('mk-open',!!m);if(id!==MKSEL){MKSEL=id;marksDraw()}return m}
 // A camera move of ours to a spot is never counted, nor is its county later on (as for "your location").
-function markGo(lat,lon,far){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
-  if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight)map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}
+function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
+  if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
 // tile it is in is not asked for by that move either.
-function markShow(m,go){if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat);markGo(m.lat,m.lon,go?2:0);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
+function markShow(m,go){if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
 // "0.63 mi N" from the last position (at most 10 minutes old, and a real one: 110 yd or better), or ''.
 const fixOk=()=>!!FIX&&Date.now()-FIX.t<FIX_MAX&&FIX.acc*YD<=MK_ROUGH;
 const ydOf=m=>cwdKm(FIX.lat,FIX.lng,m.lat,m.lon)*1000*YD;
@@ -3176,6 +3243,7 @@ const distTxt=yd=>yd<5?'under 5 yd':yd<880?`${Math.round(yd/5)*5} yd`:`${(yd/176
 const markDist=(m,long)=>{if(!fixOk())return '';const yd=ydOf(m);return distTxt(yd)+(yd<5?'':' '+cwdDir(FIX.lat,FIX.lng,m.lat,m.lon,!long))};
 function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn?` · Zone ${zn}`:''}<span class="ll"><br>${ll}</span>`);
   $('sph').querySelector('h2').textContent=m.label;$('sph').insertAdjacentHTML('afterbegin',plate(m.kind));const s=$('mksr');if(s)s.textContent=m.label;
+  {const g=$('panel').querySelector('.go1'),b='<button type="button" class="btn sv" data-mk="go">'+mkSvg(GOP)+'Go</button>';if(g)g.insertAdjacentHTML('beforeend',b);else $('mkbox').insertAdjacentHTML('beforebegin','<div class="go1">'+b+'</div>')}
   $('mkbox').innerHTML=(m.kept===false?'<p class="mkbad"><b>Not saved.</b> It stays on the map until you close it. <button type="button" class="qbtn" data-mk="again">Try again</button></p>':'')+
     '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+
     `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`}
@@ -3183,7 +3251,7 @@ $('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=
   if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
   if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}
   if(!b||!m)return;const k=b.dataset.mk;
-  if(k==='name')nameSheet(m,b);else if(k==='kind')markSheet('kind',b,m);else if(k==='move')markMove(m);else if(k==='del')markRemove(m);else if(k==='again')markAgain(m);else if(k==='copy')markCopy(b)});
+  if(k==='go')goStart(m);else if(k==='name')nameSheet(m,b);else if(k==='kind')markSheet('kind',b,m);else if(k==='move')markMove(m);else if(k==='del')markRemove(m);else if(k==='again')markAgain(m);else if(k==='copy')markCopy(b)});
 async function markCopy(b){let ok=false;try{await navigator.clipboard.writeText($('mkll').textContent);ok=true}catch(e){
     try{const r=document.createRange();r.selectNodeContents($('mkll'));const s=getSelection();s.removeAllRanges();s.addRange(r);ok=document.execCommand('copy')}catch(x){}}
   b.textContent=ok?'Copied':'Press and hold the numbers to copy';mkSay(b.textContent)}
@@ -3221,7 +3289,7 @@ async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
     if(!MKASKED){MKASKED=true;try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}}
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
     if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
-    MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon);markSelect(m);marksList();
+    MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
     if(err){unsaved(m,err);return}
     const y=m.acc==null?0:Math.round(m.acc*YD);
     saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>markRemove(m,true),name:b=>nameSheet(m,b)})}
@@ -3236,16 +3304,17 @@ const notChanged=(m,e)=>{console.warn('My spots: not changed:',e&&e.name);if(e&&
   return e&&e.name==='gone'?`${m.label} was removed in another tab.`:`The change isn’t saved: ${markWhy(e)}. ${m.label} is as it was.`};
 // A spot shown as not kept is deleted too: a write that timed out may still have landed.
 async function markRemove(m,undo){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
-  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);hoursKeep(m.id,null);clearSpot();MKSEL='';marksDraw();marksList();
+  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);clearSpot();MKSEL='';marksDraw();marksList();
   if(undo){mkSay(`${m.label} removed`);if($('mark').getClientRects().length)$('mark').focus({preventScroll:true});return}
-  saidBar({k:m.kind,h:`${m.label} removed`,undo:async()=>{let err=null;try{if(m.kept!==false)await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not put back:',err.name)}
+  saidBar({k:m.kind,h:`${m.label} removed`,s:g?'The way back to it stopped.':'',undo:async()=>{let err=null;try{if(m.kept!==false)await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not put back:',err.name)}
     MKV++;const b=err?{...m,kept:false}:m;markIn(b);markSelect(b);marksList();if(err)unsaved(b,err);else saidBar({k:m.kind,h:`${m.label} is back`,s:m.kept===false?'':'Kept on this phone'})}})}
 
 // ---- the Mark sheet: where (the phone's location, or the cross-hair), then what ----
 // MKM: 'here' (one location fix), 'place' (Save in the tap sheet: that point), 'kind' (Change kind). MKG drops an answer that
 // comes after the sheet closed. MKW: the tile tapped before the fix came; it is marked when it comes. A fix over MK_FRESH old
 // is asked again before it is used (the hunter may have walked on); one worse than 110 yd is never used without its warning
-// showing first (MKR). MKA: a request is running. No watch: one fix per mark.
+// showing first (MKR). MKA: a request is running. One request per mark, unless the live dot is on (FT2): then its fix is used,
+// while it is at most MK_FRESH old and 110 yd or better (liveNow), as it is at the moment the kind is tapped.
 let MKM='here',MKG=0,MKW='',MKF=null,MKR=false,MKA=false,MKT=null,mkSlow=0;
 const mkClose=()=>{if(dlg&&dlg.id==='marksheet')closeDlg(false);if(BAR)barHide()};
 const markNote=(t,weak,acts)=>{const a=$('markacc');a.textContent=t;a.classList.toggle('weak',!!weak);$('markacts').innerHTML=(acts||[]).map(([k,l,go])=>`<button type="button" class="btn${go?' go':''}" data-ma="${k}">${l}</button>`).join('');$('markacts').hidden=!acts};
@@ -3256,20 +3325,22 @@ function markSheet(mode,btn,at){MKM=mode;MKT=at||null;MKW='';MKF=null;MKR=false;
   dlgEnd=null;openDlg('marksheet',btn);dlgEnd=()=>{MKG++;MKA=false;MKW='';clearTimeout(mkSlow)};if(mode==='here')markAsk()}
 const ACT_X=['cross','Use the cross-hair',1],ACT_R=['again','Try again'];
 const mkGeoOff=()=>location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings. You can still mark a spot: put the cross-hair on it.':'Location is off for this site. You can still mark a spot: put the cross-hair on it.';
+// How good the fix is, said before anything is marked from it.
+function markAcc(acc){const y=Math.round(acc*YD);
+  if(y>MK_ROUGH)markNote(`Your phone is only sharing a rough location, good to ±${y.toLocaleString('en-US')} yd. Turn on Precise Location, wait in the open, or use the cross-hair. You can also mark it now and move it later.`,true,[ACT_X,ACT_R]);
+  else if(y>MK_WEAK)markNote(`GPS is only good to ±${y} yd here. Wait in the open for a better fix, or mark it now and move it later.`,true,[ACT_R]);
+  else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
-function markAsk(){const g=++MKG;MKF=null;MKA=false;clearTimeout(mkSlow);
+function markAsk(){const g=++MKG,l=liveNow();MKF=null;MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
   if(!navigator.geolocation){MKW='';markTiles('');$('markkinds').hidden=true;markNote((wiApp?'Location isn’t available in this app.':'This browser can’t share your location.')+' You can still mark a spot: put the cross-hair on it.',false,[ACT_X]);return}
   MKA=true;markNote(mkWait(),false,MKW?[['stop','Cancel']]:null);
   mkSlow=setTimeout(()=>{if(g===MKG)markNote('GPS is slow here. Keep waiting, or use the cross-hair.',false,[ACT_X,...(MKW?[['stop','Cancel']]:[])])},15000);
-  navigator.geolocation.getCurrentPosition(p=>{if(g!==MKG)return;MKA=false;clearTimeout(mkSlow);const {latitude:lat,longitude:lng,accuracy:a}=p.coords;
+  navigator.geolocation.getCurrentPosition(p=>{if(g!==MKG)return;MKA=false;clearTimeout(mkSlow);const {latitude:lat,longitude:lng}=p.coords;
       if(!Number.isFinite(lat)||!Number.isFinite(lng)){MKW='';markTiles('');markNote('Your location isn’t available right now.',false,[ACT_X,ACT_R]);return}
-      const acc=Number.isFinite(a)?a:1e4;
-      gpsHold(lng,lat);FIX={lat,lng,acc,t:Date.now()};MKF=FIX;const y=Math.round(acc*YD),rough=y>MK_ROUGH,w=MKW;
+      const f=fixOf(p),acc=f.acc;fixIn(f);MKF=f;const rough=!goodFix(f),w=MKW;
       if(w&&(!rough||MKR)){markSave(w,{lat,lon:lng,gps:true,acc});return}
       MKW='';markTiles('');MKR=rough;
-      if(rough)markNote(`Your phone is only sharing a rough location, good to ±${y.toLocaleString('en-US')} yd. Turn on Precise Location, wait in the open, or use the cross-hair. You can also mark it now and move it later.`,true,[ACT_X,ACT_R]);
-      else if(y>MK_WEAK)markNote(`GPS is only good to ±${y} yd here. Wait in the open for a better fix, or mark it now and move it later.`,true,[ACT_R]);
-      else markNote(`GPS ±${y} yd`)},
+      markAcc(acc)},
     e=>{if(g!==MKG)return;MKA=false;clearTimeout(mkSlow);const c=e&&e.code;
       if(c===3&&MKW){markAsk();markNote('GPS is slow here. Keep waiting, or use the cross-hair.',false,[ACT_X,['stop','Cancel']]);return}
       MKW='';markTiles('');if(c===1){$('markkinds').hidden=true;markNote(mkGeoOff(),false,[ACT_X]);return}
@@ -3281,6 +3352,7 @@ $('markbody').addEventListener('click',e=>{const k=e.target.closest('[data-kind]
   if(!k||MKBUSY)return;const kd=k.dataset.kind;
   if(MKM==='place'){markSave(kd,MKT);return}
   if(MKM==='kind'){const m=markBy(MKT.id)||MKT;markKind(m,kd);return}
+  {const l=liveNow();if(l){markSave(kd,{lat:l.lat,lon:l.lng,gps:true,acc:l.acc});return}}
   if(MKF&&Date.now()-MKF.t<=MK_FRESH){markSave(kd,{lat:MKF.lat,lon:MKF.lng,gps:true,acc:MKF.acc});return}
   MKW=kd;markTiles(kd);if(MKA)markNote(mkWait(),false,[['stop','Cancel']]);else markAsk()});
 async function markKind(m,k){if(k===m.kind){closeDlg();return}const auto=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label);
@@ -3290,7 +3362,7 @@ async function markKind(m,k){if(k===m.kind){closeDlg();return}const auto=new Reg
 function markRefresh(m){if(MKSEL!==m.id||$('spot').hidden)return;const h=$('sph').querySelector('h2'),p=$('sph').querySelector('.plate'),s=$('mksr');if(h)h.textContent=m.label;if(p)p.outerHTML=plate(m.kind);if(s)s.textContent=m.label;$('spotx').focus({preventScroll:true})}
 // Cross-hair and Move: the bar under the check cross-hair; the map moves under it (drag, arrow keys, a tap), then a tile or
 // "Put it here". Esc or Cancel ends it with nothing changed.
-function markPlace(k,html,name){if(BAR)barHide();if(checking)setChecking(false);clearSpot();if(!map){mkSay('The map isn’t open, so the cross-hair can’t be used.');return false}
+function markPlace(k,html,name){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);clearSpot();if(!map){mkSay('The map isn’t open, so the cross-hair can’t be used.');return false}
   $('tbar').innerHTML=html;if(name)$('tbar').querySelector('b').textContent=name;document.documentElement.classList.add('bar-place');barShow(k,()=>{document.documentElement.classList.remove('bar-place');$('tbar').onclick=null});map.getCanvas().focus({preventScroll:true});return true}
 function markCross(){if(!markPlace('cross','<div class="tbr"><p class="mksub" style="flex:1">Put the cross-hair on the spot, then tap what it is.</p><button type="button" class="btn" data-tb="x" style="min-height:48px">Cancel</button></div>'+
     `<div class="seg two" role="group" aria-label="Where to mark"><button type="button" class="btn" data-tb="here" aria-pressed="false">Where I am</button><button type="button" class="btn" data-tb="cross" aria-pressed="true">Cross-hair</button></div><div class="kinds" role="group" aria-label="What it is">${kindsHtml()}</div>`)){
@@ -3301,7 +3373,7 @@ function markCross(){if(!markPlace('cross','<div class="tbr"><p class="mksub" st
     else if(x&&x.dataset.tb==='x'){barHide();$('mark').focus()}else if(x&&x.dataset.tb==='here'){barHide();markSheet('here',$('mark'))}}}
 function markMove(m){if(!markPlace('move',`<div class="tbr">${plate(m.kind)}<div class="tbt" id="tbt"><b></b><small>Put the cross-hair where it belongs.</small></div></div><div class="acts"><button type="button" class="btn" data-tb="x">Cancel</button><button type="button" class="btn go" data-tb="put">Put it here</button></div>`,'Move '+m.label))return;
   // Once the sheet has made way for the bar (spotSync, just queued): the clear part's middle is then where the cross-hair is.
-  queueMicrotask(()=>{if(BAR==='move'){fitSheet();markGo(m.lat,m.lon,1)}});mkSay(`Moving ${m.label}. Move the map to put the cross-hair where it belongs, then choose Put it here.`);
+  queueMicrotask(()=>{if(BAR==='move'){fitSheet();markGo(m.lat,m.lon,1,m.gps)}});mkSay(`Moving ${m.label}. Move the map to put the cross-hair where it belongs, then choose Put it here.`);
   $('tbar').onclick=async e=>{const x=e.target.closest('[data-tb]');if(!x||MKBUSY)return;if(x.dataset.tb==='x'){barHide();markShow(m);return}
     const c=aimAt();MKBUSY=true;let n=null,err=null;try{n=await markEdit(m,{lat:c.lat,lon:c.lng,acc:null})}catch(q){err=q||mkErr('idb')}finally{MKBUSY=false}barHide();
     if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`,s:notChanged(m,err),bad:true});return}
@@ -3320,20 +3392,166 @@ $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('k
 // ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
 const mkKeep=()=>'Kept only on this phone. Nobody else can see them, and '+(location.protocol==='capacitor:'?'deleting the app deletes them.':wiApp?'clearing the app’s data deletes them.':'clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
-function marksList(){const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};
+function marksList(){goCheck();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
   if(MKBAD)p(`${MKBAD===1?'1 spot':MKBAD+' spots'} on this phone couldn’t be read and ${MKBAD===1?'isn’t':'aren’t'} shown.`);
   if(!MARKS.length){if(MKREAD==='ok'&&!MKBAD)p('No spots yet. When you park, tap Mark, then Truck. It works with no signal.');return}
   const fx=fixOk(),l=[...MARKS].sort(fx?(a,b)=>ydOf(a)-ydOf(b):(a,b)=>b.t-a.t),ul=document.createElement('ul');ul.className='mklist';
   if(fx&&Date.now()-FIX.t>12e4)p(`Distances are from where you were ${Math.round((Date.now()-FIX.t)/6e4)} min ago.`);
   for(const m of l){const li=document.createElement('li');li.innerHTML=`<button type="button" data-id="${esc(m.id)}">${plate(m.kind)}<span><b></b><small></small></span></button>`;
+    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.innerHTML=mkSvg(GOP)+'Go';li.append(g)}
     li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+PLACES[nearest(m.lat,-m.lon)][0];
     if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.innerHTML=mkSvg('M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2')+'Hours';li.append(a)}ul.append(li)}
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
 $('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
-  if(e.target.closest('[data-mkread]')){marksLoad();return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
-$('menubtn').addEventListener('click',marksList);
+  if(e.target.closest('[data-mkread]')){marksLoad();return}const g=e.target.closest('button[data-go]'),t=g&&markBy(g.dataset.go);if(t){goStart(t);return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
+$('menubtn').addEventListener('click',()=>{marksList();liveBox()});
 marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidden)marksLoad()});
+
+// ---- FT2: live location and the way back (docs/land-map.md "Page: Live location"; design read Dec 22) ----
+// Here (HERE) turns the live dot on; following (FOL) keeps it in the middle of the clear map. Go (GOID) shows the way back to
+// a saved spot. One watch (LVW) runs while either is on and the page is visible: it starts from a tap on Here or Go only,
+// stops when the page is hidden and starts again when it is shown. Position, course and the running Go live in memory only
+// (FIX, GOID): nothing here is stored, sent, logged or counted, and after a reload all of it is off. The dot, its circle and
+// the line to the spot are HTML over the map, not map layers: a fix without a camera move never makes the map go idle.
+// What the phone's position may never cause: an owner-name request (gpsHold, lblGate, lblFreeze: "one view per act").
+// LVAT: when the last fix came (or the watch began). LVRE: this silence already had its one restart. LVROUGH: the last fix was
+// worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
+// its first fix ({g: spotGen then, r: a rough place is shown meanwhile}). FOLT / FOLE: the last follow move, one is running.
+// ME: the dot's marker. GOT: when Go was tapped. GOJ: its first camera move is due. GONEAR: "about there" has been said.
+const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
+const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
+const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
+  LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
+  FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
+let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0;
+const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
+// A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
+// old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
+function fixOf(p){const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
+  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t,now):now,h:n(c.heading),s:n(c.speed)}:null}
+// Every position goes through here first, before any camera move: its squares are held, its county is never counted, and FIX
+// takes it, unless it is older than FIX or a rough one that would replace a good one (that one just ages). True = good.
+function fixIn(f){gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
+  const g=goodFix(f);if(!FIX||(g||!goodFix(FIX))&&(f.t>=FIX.t||FIX.t>Date.now()))FIX=f;return g}
+// The live dot's fix, when it is good enough to mark a spot from or to center on: at most MK_FRESH old, 110 yd or better.
+const liveNow=()=>LVW&&FIX&&goodFix(FIX)&&fixAge()<=MK_FRESH?FIX:null;
+
+// ---- the watch ----
+function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)return;const w=LVW={id:0};LVAT=Date.now();LVRE=false;
+  w.id=navigator.geolocation.watchPosition(p=>{if(LVW===w)liveFix(p)},e=>{if(LVW===w)liveErr(e)},{enableHighAccuracy:true,timeout:27000,maximumAge:0});
+  if(LVW!==w){navigator.geolocation.clearWatch(w.id);return}clearInterval(LVT);LVT=setInterval(liveBeat,LV_BEAT)}
+function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
+function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
+  if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f);return}
+  liveDraw();folStep()}
+// Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
+function liveErr(e){if(e&&e.code===1){const m=markBy(GOID);liveOff(false);LVMSG=m?`Turn on location to see the way back. ${m.label} is still on the map.`:location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Location is off for this site.'}else LVERR=true;liveDraw()}
+// Every 2 seconds: ages, the hours line, a move that couldn't happen yet; after 20 seconds without a fix, one fresh start.
+function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){const a=LVAT;watchOff();watchOn();LVAT=a;LVRE=true}liveDraw();folStep()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)watchOff();else{watchOn();liveDraw()}});
+addEventListener('pagehide',watchOff);addEventListener('pageshow',()=>{watchOn();liveDraw()});
+// Turn off (act: the hunter's own tap), or refused: no watch, dot, circle, line or Go.
+function liveOff(act){HERE=false;GOID='';watchOff();folEnd(act);LVROUGH=LVERR=GOJ=false;LVMSG='';fitSheet();liveDraw()}
+
+// ---- Here ----
+// After hereAt() has moved the map and opened the sheet: the dot goes to the middle of what the sheet leaves clear, and that
+// view is the one whose owner names this tap may ask for. A rough place shows its hours, with no dot and no following.
+function hereSet(good){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true};spotSync();
+  if(map&&good&&FOL){pinDue=0;map.jumpTo({center:[FIX.lng,FIX.lat]},{lm1:true,fol:true})}lblFreeze();
+  if(!good){LVROUGH=true;gpsNote(LV_ROUGH,true)}watchOn();liveDraw()}
+// The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us.
+function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false};watchOn();liveDraw()}
+// The dot is on and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
+function hereBack(f){if(!f||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
+  LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
+
+// ---- following ----
+const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};
+// act: the hunter did something (moved the map, opened a place); then owner names load as they always do.
+function folEnd(act){WANT=null;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act)lblGate(false)}
+const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
+// One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
+// Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed.
+function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
+  if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
+  const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
+  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c);
+  if(Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-(b.clientHeight+p.top-p.bottom)/2)<=LV_PX)return;
+  FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
+// A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
+const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
+// On both maps (the real one, the plain one), as soon as they exist.
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;VGPS=false;folEnd(true)});
+  map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
+  map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
+// The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
+// not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it.
+function viewSave(e){if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
+// Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it.
+function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
+function folQuiet(){clearTimeout(folTm);if($('lblnote').textContent===FOL_NOTE)$('lblnote').textContent=''}
+
+// ---- drawing ----
+const ago=t=>{const m=Math.floor((Date.now()-t)/6e4);return m<1?'just now':m<60?m+' min ago':Math.floor(m/60)+' hr ago'};
+// Which way the hunter is walking, from GPS only: a fresh fix good to 30 yd, at about 1.5 mph or more. Else null: no arrow.
+const course=f=>f&&Date.now()-f.t<LV_OLD&&f.acc*YD<=MK_WEAK&&f.s!==null&&f.s>=GO_SPEED&&f.h!==null&&f.h<=360?f.h%360:null;
+const bearTo=(a,m)=>{const r=Math.PI/180,d=(m.lon-a.lng)*r,y=Math.sin(d)*Math.cos(m.lat*r),x=Math.cos(a.lat*r)*Math.sin(m.lat*r)-Math.sin(a.lat*r)*Math.cos(m.lat*r)*Math.cos(d);return (Math.atan2(y,x)/r+360)%360};
+function meGone(){if(ME){ME.mk.remove();ME.ln.remove();ME=null}}
+function meSize(){if(ME&&FIX)ME.c.style.width=ME.c.style.height=2*FIX.acc/(40075016.7*Math.cos(FIX.lat*Math.PI/180)/(512*2**map.getZoom()))+'px'}
+function meMake(){const el=document.createElement('div');el.className='me';el.setAttribute('aria-hidden','true');el.innerHTML='<i class="mc"></i><i class="mh"></i><i class="md"></i><b class="mt"></b>';
+  const ln=document.createElementNS('http://www.w3.org/2000/svg','svg');ln.setAttribute('class','goline');ln.setAttribute('aria-hidden','true');ln.innerHTML='<line/><line/>';map.getCanvas().after(ln);
+  return {map,el,ln,c:el.children[0],h:el.children[1],t:el.children[3],mk:new maplibregl.Marker({element:el}).setLngLat([FIX.lng,FIX.lat]).addTo(map)}}
+// Everything the last fix shows: the dot (solid; hollow, with no arrow, after 20 seconds; its age after a minute), the circle
+// to scale, the line, the bar, the sheet's title, the Here button and the one line of trouble.
+function liveDraw(){const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
+  if(f&&map){if(!ME)ME=meMake();const h=course(f);ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h}deg)`;ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
+  meHead();goDraw();goLine();hereBtn();liveBox();
+  const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<LV_OLD?(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
+  if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc)}}}
+// A tap within 24 px of the dot.
+const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);return Math.hypot(q.x-p.x,q.y-p.y)<=24};
+// No orange pin over the dot; it comes back once the hunter has walked away from the place the sheet is for.
+const meMark=()=>document.documentElement.classList.toggle('me-dot',!!ME&&!!lastShow&&lastShow[2]==='your location'&&!MEAWAY);
+// The "You are here" title row: Turn off while the dot is on; over 100 yd away it is where you were, with Update.
+function meHead(){const h=$('sph').querySelector('h2'),b=$('gpsup')||$('gpsoff');
+  if(lastShow&&lastShow[2]==='your location'&&h){if(HERE&&FIX&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
+    if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
+    if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
+function hereBtn(){const b=$('loc');b.classList.toggle('go',FOL);const t=FOL?'Here, following you':liveOn()&&FIX?'Here, your dot is on: center on it':'Here: use my location';if(b.getAttribute('aria-label')!==t)b.setAttribute('aria-label',t)}
+function liveBox(){$('livebox').hidden=!liveOn();$('livelbl').textContent=lblNames()?FOL_NOTE:''}
+$('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
+
+// ---- the way back (Go) ----
+// Its spot is looked up by its id each time, so a moved one is followed to its new place and a removed one ends it (goCheck).
+// Nothing is looked up and no owner name asked for: the camera follows with the gate shut and no view to ask for.
+function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);LVMSG=wiApp?'Location isn’t available in this app.':'This browser can’t share your location.';clearSpot();liveDraw();return}
+  if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
+  GOID=m.id;GOT=Date.now();GONEAR=false;$('maphelp').classList.add('used');lblGate(false);folOn(true);GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
+  mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
+// said: the caller says why. Without Here the dot goes too.
+function goStop(said){GOID='';GOJ=false;if(!HERE)liveOff(true);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
+$('gostop').addEventListener('click',()=>goStop());
+$('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
+function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
+const goName=m=>{const n=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?m.label.toLowerCase():m.label;return (m.kind==='truck'||m.kind==='camp'?'Back to ':'To ')+n};
+// The chosen hunt's hours at the spot, in the sheet's own words and from its own rows (spotView); '' outside Wisconsin.
+function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;kind=kindNow();const v=spotView(inNorth(m.lat,-m.lon)?'N':'S',zoneFor(-m.lon));kind=keep;
+  const t=v.t[0],s=chi().sec,left=x=>hm(Math.max(1,Math.ceil(realLeft(x*60-s)/60))),st=v.st[0];if(!t)return '';
+  return v.tom?`Hours ended · opens ${plain(t[0])} tomorrow`:st.startsWith('opens')?`Legal light in ${left(t[0])} · ${plain(t[0])}`:st.startsWith('geese')?st[0].toUpperCase()+st.slice(1):st.startsWith('legal')?`Hours end in ${left(t[1])} · ${plain(t[1])}`:`Hours ended at ${plain(t[1])}`}
+function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
+    c=near?null:course(f),dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
+  const d=!f?'Finding you…':near?(sum>GO_SUM?`Within ${(Math.ceil(sum/5)*5).toLocaleString('en-US')} yd`:'You’re about there'):`${distTxt(yd)} ${dir}`;
+  set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m));set('gopilt',(f?d:'Finding you')+' · '+m.label);
+  $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
+  set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN?'Straight line. Watch for water, cliffs and private land.'
+    :near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null?'Arrow assumes you’re facing the way you walk.':(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+'Walk a few steps and the arrow shows the way.');
+  $('goarr').toggleAttribute('hidden',c===null);set('godir',c===null?dir:'');if(c!==null){GOA+=((bearTo(f,m)-c-GOA)%360+540)%360-180;$('goarr').style.transform=`rotate(${GOA}deg)`}
+  if(near&&!GONEAR)mkSay(d+'. '+m.label);GONEAR=near}
+// The line from the dot's edge to the spot, clipped to the screen (a spot can be far outside it).
+function goLine(){if(!ME)return;const m=markBy(GOID);ME.ln.style.display=m?'':'none';if(!m)return;const b=map.getContainer(),a=map.project([FIX.lng,FIX.lat]),z=map.project([m.lon,m.lat]),dx=z.x-a.x,dy=z.y-a.y,L=Math.hypot(dx,dy);
+  let u=L>16?16/L:1,v=1;for(const [p,q] of [[-dx,a.x+20],[dx,b.clientWidth+20-a.x],[-dy,a.y+20],[dy,b.clientHeight+20-a.y]]){if(!p){if(q<0)u=2;continue}const t=q/p;if(p<0)u=Math.max(u,t);else v=Math.min(v,t)}
+  for(const l of ME.ln.children){l.style.display=u<v?'':'none';if(u<v)for(const [k,n] of [['x1',a.x+dx*u],['y1',a.y+dy*u],['x2',a.x+dx*v],['y2',a.y+dy*v]])l.setAttribute(k,n.toFixed(1))}}
 
 // ---- the map with no map data: opened with no signal and nothing saved, spots still show and can be marked ----
 const PLAINLAND='<h3>Land here</h3><div class="lc"><p><b>This part of the map isn’t saved on your phone.</b></p><p class="sub">The map can’t tell what land this is or who owns it. With a signal again, tap Try again.</p></div>';
@@ -3346,10 +3564,10 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.on('error',e=>console.error(e&&e.error||e));
-  map.on('moveend',()=>{const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}});
-  padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0})}
+  map.on('moveend',viewSave);liveHooks();
+  padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 // Try again (start) replaces it with the real map.
-function plainEnd(){if(!PLAIN)return;clearSpot();barHide();if(map)map.remove();map=null;PLAIN=false;padNow=null}
+function plainEnd(){if(!PLAIN)return;clearSpot();barHide();meGone();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
 async function start(){plainEnd();
   $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
@@ -3421,15 +3639,16 @@ async function start(){plainEnd();
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
-  // The last view stays on this device only (localStorage wiMapView), so the map opens where it was left.
-  map.on('moveend',e=>{SECN=4;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(e){}drawSave();if(!e.lm1)countCounty()});
-  map.on('moveend',offNote);offNote();map.on('moveend',()=>reprobe());
+  // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
+  // the hunter (e.fol) resets nothing, counts nothing and uses up none of reprobe's tries.
+  map.on('moveend',e=>{if(!e.fol)SECN=4;viewSave(e);drawSave();if(!e.lm1&&!VGPS)countCounty()});
+  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!e.fol)reprobe()});liveHooks();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
   fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
-  drawSave();secRefreshAll().catch(()=>{});
+  liveDraw();drawSave();secRefreshAll().catch(()=>{});
   map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);
   demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));
   $('iosnote').hidden=!iosWeb();
