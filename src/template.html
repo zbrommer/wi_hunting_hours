@@ -803,12 +803,12 @@ function openNow(now){
   if(noBuck)for(const r of L)if(deer(r)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
 }
-// The openers under it: 3, or fewer beside open seasons so the card stays short: those within 30 days (else only the next one,
-// with any that open the same day), 5 rows in both lists (at least one opener; all that open today). One that is open today says "opens again".
+// The openers under it: 3, or 2 beside 3 or more open seasons so the card stays short, and beside any only those within 30 days (else
+// the next one, with any that open the same day). All that open today are listed. One that is open today says "opens again".
 function openers(now){
   const on=openNow(now),top=on.filter(r=>r.top),yr=iso=>sname(iso)+(iso.slice(0,4)!==now.iso.slice(0,4)?', '+iso.slice(0,4):''),
     next=SEASONS.filter(r=>mine(r)&&r.open>=now.iso&&!(r.status==='published'&&begun(r,now))),
-    near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=Math.max(1,Math.min(3,5-top.length)),
+    near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=top.length>2?2:3,
     list=near.filter((r,i)=>i<room||r.open===now.iso);
   $('opener').hidden=!list.length&&!on.length;$('onbox').hidden=!on.length;$('oph').hidden=!list.length;
   put('onlist',top.map(r=>{const l=[r.where,r.buck].filter(Boolean).join(' · '),x=r.longer;
