@@ -74,7 +74,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 `turkey_rows()` (untimed, S1a): spring turkey rows are `kind: bird` with `mode: "turkey"` and a close date, fall turkey is `kind: big` with no mode; each rule has a bad row. The page's `SEASONS` must match `data/season-dates.json` field by field.
 
-`check_ou1()` (OU1): the real `openers()` / `openNow()` in Node on a faked Chicago clock, hours stubbed to 6:40 AM - 4:40 PM. Rows pinned in the check (copied from the 2026-27 table) give the exact "Seasons open now" lines in both areas and each hunt type around Dec 31 / Jan 1, Jan 3 / 4 (and the minute the last day's hours end), Jan 31 / Feb 1 and Feb 28 / Mar 1, the 30-day edge and an `expected` row that must never be called open. Then every day the built page's own rows cover is compared with the same table read in Python: only seasons open that day, their close date, every zone qualifier, the right "N more" count. Nine mutants.
+`check_ou1()` (OU1): the real `openers()` / `openNow()` in Node on a faked Chicago clock, hours stubbed to 6:40 AM - 4:40 PM. Rows pinned in the check (copied from the 2026-27 table) give the exact "Seasons open now" lines in both areas and each hunt type around Dec 31 / Jan 1, Jan 3 / 4 (and the minute the last day's hours end), Jan 31 / Feb 1 and Feb 28 / Mar 1, the 30-day edge and an `expected` row that must never be called open. Then every day the built page's own rows cover is compared with the same table read in Python: only seasons open that day, their close date, every zone qualifier, the right "N more" count. Ten mutants, judged on the pinned rows.
 
 ## Here + land map link (W1, W2, W5, IN6)
 
