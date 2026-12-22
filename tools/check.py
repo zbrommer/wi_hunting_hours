@@ -16977,6 +16977,105 @@ def check_ou1():
 timed(check_ou1)
 
 
+# i7 / i5: the page's Night mode reaches the Lock Screen banner. (A) The page's own liveSync() and night button in Node:
+# one LiveHunt.start per switch, only `night` differs, and an unchanged page sends nothing. (B) Swift source rules: an
+# older version's banner (no `night` key) decodes, a Night switch recolors the running banner instead of restarting it, the
+# night colors are root.night's, and no Live Activity text says "now" (iOS can leave an old drawing up after close).
+# What the colors draw is measured on the pixels by widget-preview.yml (Preview.swift nightLeak).
+_I7_JS = r"""
+const calls=[],cls=new Set();let click=null;
+const document={documentElement:{classList:{contains:c=>cls.has(c)}}};
+const CAP={nativePromise:(p,m,a)=>{calls.push([m,a]);return Promise.resolve({ok:true})}};
+const NATIVE=true,KINDS={big:{short:'Deer'}},region='N',zone='E',kind='big',hunt='big';let first=false,place='Eau Claire';
+const chi=()=>({iso:'2026-11-30',sec:6*3600}),get=()=>[409,1001],addDays=()=>'2026-12-01',chiOff=()=>-6,teal=()=>null,liveNote=()=>{};
+const realNow=Date.now;Date.now=()=>Date.UTC(2026,10,30,12);globalThis.setTimeout=()=>0;
+const $=()=>({addEventListener:(e,f)=>{click=f}}),countEv=()=>{};let night=false;
+const setNight=on=>{night=on;on?cls.add('night'):cls.delete('night')};
+__PAGE__
+const r=[],t=(n,ok)=>{if(!ok)r.push(n)},rest=a=>JSON.stringify({...a,night:0});
+liveSync();t('first call: one start, night false',calls.length===1&&calls[0][0]==='start'&&calls[0][1].night===false);
+liveSync();t('nothing changed: no call',calls.length===1);
+click();t('night on: one start, night true',calls.length===2&&calls[1][1].night===true);
+t('night on: only night differs',calls.length>1&&rest(calls[1][1])===rest(calls[0][1]));
+liveSync();t('still on: no call',calls.length===2);
+click();t('night off: one start, night false',calls.length===3&&calls[2][1].night===false);
+console.log(JSON.stringify(r)+' 6 cases');
+"""
+
+
+def i7_page_problems(node, tp):
+    fn = re.search(r"let liveKey='',liveOn=true;.*?\nfunction liveSync\(force\)\{.*?\n\}\n", tp, re.S)
+    btn = re.search(r"\$\('nightbtn'\)\.addEventListener\('click',[^\n]*", tp)
+    if not fn or not btn:
+        return ["liveSync or the night button's click line not found"]
+    rc, out, err = node_many(node, [_I7_JS.replace("__PAGE__", fn.group(0) + btn.group(0))])[0]
+    m_ = re.search(r"(\[.*\]) 6 cases\s*$", out)
+    return json.loads(m_.group(1)) if rc == 0 and m_ else [f"crashed: {(err or out)[-300:]}"]
+
+
+def i7_swift_problems(attrs, livesw, viewsw, tp):
+    out = []
+    if "var night: Bool = false" not in attrs or "night = try c.decodeIfPresent(Bool.self, forKey: .night) ?? false" not in attrs:
+        out.append("ContentState.night must default to false and decode when missing (a banner from an older version)")
+    same = re.search(r"static func same\(.*?\n    \}\n", livesw, re.S)
+    if not same or "old.night = state.night" not in same.group(0):
+        out.append("LiveHunt.same must ignore night (a Night switch would end and restart the banner)")
+    if not re.search(r"else if old\.night != night \{.*?recolored\.night = night\n\s*await a\.update\(ActivityContent\(state: recolored, "
+                     r"staleDate: old\.nextBoundary", livesw, re.S):
+        out.append("LiveHunt.run must update the running banner in place when only night changed")
+    root = re.search(r"root\.night\{([^}]*)\}", tp)
+    page = dict(re.findall(r"--(\w+):(#[0-9a-f]+)", root.group(1))) if root else {}
+    fill = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", tp)
+    want = {"nightInk": page.get("ink"), "nightQuiet": page.get("mute"), "nightFill": fill and fill.group(1)}
+    for name, hexv in want.items():
+        c = re.search(rf"^let {name} = Color\(red: 0x(\w\w) / 255, green: 0x(\w\w) / 255, blue: 0x(\w\w) / 255\)", viewsw, re.M)
+        got = "#" + "".join(c.groups()).lower() if c else None
+        if not hexv or got != hexv:
+            out.append(f"{name} {got} isn't the page's night color {hexv}")
+    if page.get("bg") != "#000" or "let nightBack = Color.black" not in viewsw:
+        out.append("the night banner's background must be the page's (black)")
+    copy = re.search(r"// MARK: - Live Activity copy\n(.*?)// MARK: - ", viewsw, re.S)
+    texts = re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"//[^\n]*", "", copy.group(1))) if copy else []
+    if not texts or any(re.search(r"\bnow\b", x, re.I) for x in texts):
+        out.append("Live Activity text must not say now: iOS may never redraw it after close")
+    return out
+
+
+def check_i7():
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    attrs = (ROOT / "app" / "widget" / "HuntAttributes.swift").read_text(encoding="utf-8")
+    srcs = (attrs, live, views, tp)
+    got = i7_swift_problems(*srcs)
+    check(not got, f"i7: {'; '.join(got)}")
+    muts = (("night required", 0, "decodeIfPresent(Bool.self, forKey: .night) ?? false", "decode(Bool.self, forKey: .night)", "older version"),
+            ("restart on a switch", 1, "        old.night = state.night\n", "", "ignore night"),
+            ("no recolor", 1, "} else if old.night != night {", "} else if false {", "in place"),
+            ("other red", 2, "0xE8 / 255, green: 0x55", "0xFF / 255, green: 0x55", "nightInk"),
+            ("page red changed", 3, "--mute:#d04632", "--mute:#d04633", "nightQuiet"),
+            ("legal now again", 2, '"Legal until \\(clock(close))"', '"Legal now · ends in"', "must not say now"))
+    for name, i, o, n, word in muts:
+        m_ = list(srcs)
+        check(o in m_[i], f"i7 mutant '{name}' no longer applies (update it)")
+        m_[i] = m_[i].replace(o, n)
+        check(any(word in g for g in i7_swift_problems(*m_)), f"i7: the mutant '{name}' wasn't reported")
+    node = shutil.which("node")
+    if not node:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "i7: Node is missing on the runner, so the liveSync cases were not run")
+        return
+    got = i7_page_problems(node, tp)
+    check(not got, f"i7: liveSync and the night button: {got}")
+    for name, o, n, word in (("night not in the key", "isTeal,night].join()", "isTeal].join()", "night on: one start"),
+                             ("night not sent", "endedToday,night,", "endedToday,", "first call"),
+                             ("the button doesn't sync", "setNight(!night);liveSync()", "setNight(!night)", "night on: one start"),
+                             ("sent on every refresh", "if(!force&&key===liveKey)return;", "", "nothing changed")):
+        check(o in tp, f"i7 mutant '{name}' no longer applies (update it)")
+        got = i7_page_problems(node, tp.replace(o, n))
+        check(any(word in g for g in got) and not any("crashed" in g for g in got), f"i7: the mutant '{name}' wasn't reported: {got[:2]}")
+
+
+timed(check_i7)
+
+
 # S1b: spring turkey as its own hunt type. hunt (big / bird / turkey) is what the hunter picked, kind (big / bird) the chart it
 # reads, and only kind reaches wiKind, the land map, the widget and the Live Activity. Static pins, then the page's own load
 # block, setHunt / turkeyNote / openers helpers and shared.js's teal() run in Node with a fake localStorage and address bar.

@@ -600,6 +600,7 @@ function natSync(){
 // or tomorrow's once today's have ended (if legal light is within 12 hours). iOS only lets the app start it
 // while open and ends it after ~8 hours, so it's offered again whenever the app comes to the front (force);
 // LiveHunt.start keeps the running one (no flicker) unless the window/spot changed or it's over 6 hours old.
+// Night mode goes along (red on black there too), so switching it updates the running banner.
 // The "Lock Screen countdown" switch (localStorage wiLive, on unless set to '0') turns it off and ends it.
 let liveKey='',liveOn=true;try{liveOn=localStorage.getItem('wiLive')!=='0'}catch(e){}
 function liveSync(force){
@@ -611,14 +612,15 @@ function liveSync(force){
   if(!t||at(t[0])-nowMs>12*36e5){liveNote('');if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
   const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,isTeal=!!teal(iso),tomorrow=iso!==now.iso,
     // Same privacy rule as Share: typed coordinates never leave the page ("Near X" from GPS is fine).
-    p=/\d/.test(place)?'':place,key=[iso,spot,p,isTeal].join();
+    p=/\d/.test(place)?'':place,
+    night=document.documentElement.classList.contains('night'),key=[iso,spot,p,isTeal,night].join();
   if(!force&&key===liveKey)return;
   liveKey=key;
   // Today's close, for "today ended 4:41" on a tomorrow banner.
   let endedToday=null;if(tomorrow){const tt=get(now.iso),[y2,m2,d2]=now.iso.split('-').map(Number);
     if(tt)endedToday=Date.UTC(y2,m2-1,d2)+tt[1]*6e4-chiOff(new Date(Date.UTC(y2,m2-1,d2,18)))*36e5}
   let call;try{call=CAP.nativePromise('LiveHunt','start',{spot,open:at(t[0]),close:at(t[1]),
-    tealOpen:isTeal?at(t[0]+30):null,tomorrow,endedToday,place:p,zone,area:region,kind})}catch(e){call=Promise.reject(e)}
+    tealOpen:isTeal?at(t[0]+30):null,tomorrow,endedToday,night,place:p,zone,area:region,kind})}catch(e){call=Promise.reject(e)}
   // Capacitor drops calls to a plugin it doesn't have without answering, so don't wait forever.
   const late=new Promise(ok=>setTimeout(()=>ok({ok:false,why:'the app didn’t answer (banner code '+
     (JSON.stringify(CAP.PluginHeaders||[]).includes('"LiveHunt"')?'registered':'not registered')+')'}),1e4));
@@ -1224,7 +1226,7 @@ const theme=document.querySelector('meta[name=theme-color]'),themeDay=theme.cont
 function setNight(on){night=on;document.documentElement.classList.toggle('night',on);theme.content=on?'#000000':themeDay;$('nightbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}alertSum()}
 async function wake(){if(!wantWake||document.hidden||lock)return;try{lock=await navigator.wakeLock.request('screen');lock.addEventListener('release',()=>{lock=null})}catch(e){}}
 function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}alertSum();if(on)wake();else if(lock){lock.release().catch(()=>{});lock=null}}
-$('nightbtn').addEventListener('click',()=>{if(!night)countEv('night-mode','Night mode on');setNight(!night)});
+$('nightbtn').addEventListener('click',()=>{if(!night)countEv('night-mode','Night mode on');setNight(!night);liveSync()});
 // Lock Screen countdown (iOS app only): off ends the banner now; on starts it again.
 function setLive(on){liveOn=on;$('livebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiLive',on?'1':'0')}catch(e){}alertSum();
   liveKey='';if(!NATIVE)return;if(on)liveSync(true);else{liveNote('');CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}}

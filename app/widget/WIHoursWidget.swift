@@ -204,8 +204,8 @@ struct HuntBanner: View {
     let ctx: ActivityViewContext<HuntAttributes>
     var body: some View {
         BannerView(a: ctx.attributes, s: ctx.state, phase: ctx.state.display(isStale: ctx.isStale))
-            .activityBackgroundTint(spruce)
-            .activitySystemActionForegroundColor(.white)
+            .activityBackgroundTint(ctx.state.night ? nightBack : spruce)
+            .activitySystemActionForegroundColor(ctx.state.night ? nightInk : .white)
     }
 }
 
@@ -219,8 +219,8 @@ struct HuntActivityContent: View {
         switch family {
         case .small:
             SmallActivityView(a: ctx.attributes, s: ctx.state, phase: ctx.state.display(isStale: ctx.isStale))
-                .activityBackgroundTint(SmallActivityView.background(scheme))
-                .activitySystemActionForegroundColor(scheme == .dark ? .white : spruce)
+                .activityBackgroundTint(SmallActivityView.background(scheme, night: ctx.state.night))
+                .activitySystemActionForegroundColor(ctx.state.night ? nightInk : scheme == .dark ? .white : spruce)
         default:
             HuntBanner(ctx: ctx)
         }
@@ -234,13 +234,13 @@ func huntIsland(_ ctx: ActivityViewContext<HuntAttributes>) -> DynamicIsland {
         DynamicIslandExpandedRegion(.trailing) { IslandExpandedTrailing(s: s, phase: p) }
         DynamicIslandExpandedRegion(.bottom) { IslandExpandedBottom(a: ctx.attributes, s: s, phase: p) }
     } compactLeading: {
-        IslandCompactLeading(phase: p)
+        IslandCompactLeading(phase: p, night: s.night)
     } compactTrailing: {
         IslandCompactTrailing(s: s, phase: p)
     } minimal: {
         IslandMinimal(s: s, phase: p)
     }
-    .keylineTint(blaze)
+    .keylineTint(s.night ? nightFill : blaze)
 }
 
 /// iOS 17: banner + Dynamic Island.

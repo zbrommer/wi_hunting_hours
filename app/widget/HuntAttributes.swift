@@ -1,5 +1,6 @@
 // Shared by the app (which starts the Live Activity) and the widget extension (which draws it).
-// The app and the extension ship together, but every field added after build 10 decodes with a default anyway.
+// The app and the extension ship together, but a banner started by an older version can still be running after an
+// update, so every field added after build 10 decodes with a default.
 import ActivityKit
 import Foundation
 
@@ -12,6 +13,7 @@ struct HuntAttributes: ActivityAttributes {
         var tealOpen: Date? = nil    // sunrise on early-teal days (waterfowl only): the hero "legal light"
         var tomorrow: Bool = false   // the window is the day after `started` (Wisconsin time)
         var endedToday: Date? = nil  // today's close when `tomorrow` ("today ended 4:41")
+        var night: Bool = false      // the page's Night mode: draw dim red on black (colors only, never the times)
     }
     var spot: String                 // "Northern Zone E · Deer & small game" (accessibility / fallback)
     var place: String = ""           // "Eau Claire", "Near Eau Claire" or "" (never typed coordinates)
@@ -23,7 +25,7 @@ struct HuntAttributes: ActivityAttributes {
 // Missing keys fall back to the defaults (Swift's synthesized decoder only does that for optionals).
 @available(iOS 16.1, *)
 extension HuntAttributes.ContentState {
-    private enum K: String, CodingKey { case started, open, close, tealOpen, tomorrow, endedToday }
+    private enum K: String, CodingKey { case started, open, close, tealOpen, tomorrow, endedToday, night }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         started = try c.decode(Date.self, forKey: .started)
@@ -32,6 +34,7 @@ extension HuntAttributes.ContentState {
         tealOpen = try c.decodeIfPresent(Date.self, forKey: .tealOpen)
         tomorrow = try c.decodeIfPresent(Bool.self, forKey: .tomorrow) ?? false
         endedToday = try c.decodeIfPresent(Date.self, forKey: .endedToday)
+        night = try c.decodeIfPresent(Bool.self, forKey: .night) ?? false
     }
 }
 
