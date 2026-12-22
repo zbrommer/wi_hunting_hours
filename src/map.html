@@ -3488,7 +3488,7 @@ function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=tru
 // The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
 // On the way back without Here, the tap turns Here on (counted once, as ever), so Stop leaves the dot.
 // A glide to a CWD station is ended first: its moveend opens the station's sheet, which then closes like any other place's.
-function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;VGPS=true;if(map.isMoving())map.stop();if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
+function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;VGPS=true;if(map.isMoving())map.stop();if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location'&&$('hlive'))){clearSpot();spotSync()}
   HERE=true;LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
 
 // ---- following ----
@@ -3521,7 +3521,8 @@ function handPan(e){const c=map.getCenter(),z=map.getZoom(),l=VAT,o=e.originalEv
 function viewAway(){if(!VGPS)return;if(map.isMoving())map.stop();VGPS={e:0,n:0,x:0,y:0,from:map.getCenter()}}
 function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.project(c);delete VGPS.from;
   if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX&&cwdKm(f.lat,f.lng,c.lat,c.lng)*1e3*YD>LV_FAR)VGPS=false}
-function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;map.on('move',handPan);
+// A map made while following (Try again) opens at its own view: the first step jumps to the dot, zoom 13 or closer (GOJ).
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;if(FOL)GOJ=true;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:

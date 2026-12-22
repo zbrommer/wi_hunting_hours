@@ -22659,7 +22659,7 @@ class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',
   setAttribute(k,v){this._a[k]=String(v)}getAttribute(k){return this._a[k]??null}toggleAttribute(k,f){if(f)this._a[k]='';else delete this._a[k]}hasAttribute(k){return k in this._a}
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
   append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
-const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr')return EL[id]||null;return EL[id]||(EL[id]=new El(id))};
+const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr')return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
 globalThis.document={hidden:false,activeElement:null,documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
 for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
@@ -22765,7 +22765,7 @@ map.drag(250,250);t('a drag stores it',WR.length===1);const w1=WR.length;$('spot
 $('county').value='Clark';$('county').fire('change');t('the county list stores its view',WR.length===2);
 await reset();location.hash='#44.3021,-90.8493,14';HASHV=undefined;map=null;plainMap();map.zoom(1);t('a view from a link is not stored either',WR.length===0&&map.c[1]===44.3021);location.hash='';
 await reset();map=null;padNow=null;HASHV=null;plainMap();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);t('the plain map: the dot, following, and no view stored',!!ME&&FOL&&WR.length===0);map.drag(250,250);t('the plain map: a drag stores it',WR.length===1);
-NOW+=3e4;await fix(la0,lo0);goStart(markBy(TAP.id));plainEnd();realMap();t('Try again: the dot and the way back are on the new map',!!ME&&ME.map===map&&GOID===TAP.id&&$('gobar').hidden===false);
+NOW+=3e4;await fix(la0,lo0);goStart(markBy(TAP.id));plainEnd();realMap();t('Try again: the dot and the way back are on the new map',!!ME&&ME.map===map&&GOID===TAP.id&&$('gobar').hidden===false);map.set({zoom:8});NOW+=3e3;await fix(la0,lo0);t('and it comes to the dot close enough to see the land',FOL&&map.z>=13&&Math.abs(map.c[0]-lo0)<.004);
 await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(300,0);t('moved well away by hand: stored',WR.length===1);
 await reset();await here(la0,lo0);map.drag(40,0);map.zoom(1);map.zoom(1,{type:'dblclick'});t('a nudge, then zooming in: still not stored',WR.length===0);
 await reset();await here(la0,lo0);$('liveend').click();NOW+=1e3;$('loc').click();await fix(la0+300*M,lo0,{acc:300});t('a rough place far from the last good one is still where you are',$('sph').h2.textContent.startsWith('You are here')&&!!$('gpsoff'));
@@ -22793,6 +22793,7 @@ await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(9
 await reset();await here(la0,lo0);$('county').value='Clark';{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}map.stop();t('a move to a county cut short at once: that view is not stored',WR.length===0);map.drag(30,0);t('nor after a nudge there',WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}NOW+=3e3;await fix(la0,lo0);$('loc').click();await tick();t('nor cut short by Here',FOL&&WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
+await reset();await here(la0,lo0);$('liveend').click();$('loc').click();await gerr(3);map.drag(300,0);await fix(la0,lo0);await tick();const eo=!$('spot').hidden&&/too long/.test($('panel').textContent);$('loc').click();await tick();t('Here on a dot that came later: the old “took too long” sheet goes',eo&&FOL&&$('spot').hidden);
 await reset();$('loc').click();map.drag(300,0);await gerr(3);{const c0=map.c.slice();await fix(la0,lo0);t('moved by hand while Here waits: the dot comes, the map stays',HERE&&!!ME&&!FOL&&map.c[0]===c0[0]&&map.c[1]===c0[1])}
 await reset();await here(la0,lo0);{const go=()=>show(44.2,-90.4,'CWD station');folEnd(true);map.easeTo({center:[-90.4,44.2]});map.once('moveend',go);await fix(la0,lo0);$('loc').click();await tick();t('Here during the glide to a CWD station: back to the dot, the station’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&Math.abs(map.c[0]-lo0)<.004)}
 await reset();goStart(markBy(TAP.id));$('loc').click();await tick();{const k0=MARKS;MARKS=MARKS.filter(m=>m.id!==TAP.id);marksList();await tick();const w=!GOID&&GEO.w.size===0&&/^Finding/.test($('panel').textContent);await fix(la0,lo0);t('the spot removed while Here waits for its answer: Here still comes on',w&&HERE&&FOL&&!!ME&&GEO.w.size===1);MARKS=k0}
@@ -22877,6 +22878,8 @@ FT2_MUTS = [
     ("5 a county picked is a county seen", "VGPS={e:0,n:0,x:0,y:0,from:map.getCenter()}}", "VGPS=false}", "a move to a county cut short at once: that view is not stored"),
     ("7 a late first fix takes the map back", "WANT=HEREMV?null:{", "WANT={", "moved by hand while Here waits: the dot comes, the map stays"),
     ("5 a saved spot ends the glide too late", "{if(map.isMoving())map.stop();VGPS=!!gps;", "{VGPS=!!gps;", "nor cut short by a saved spot"),
+    ("19 a new map followed from afar", "VAT=null;if(FOL)GOJ=true;", "VAT=null;", "and it comes to the dot close enough to see the land"),
+    ("7 an old error stays over a live dot", "lastShow[2]==='your location'&&$('hlive'))){clearSpot()", "lastShow[2]==='your location')){clearSpot()", "Here on a dot that came later: the old “took too long” sheet goes"),
     ("7 a waiting request turns it on again", "if(HEREQ===spotGen)spotGen++;", "", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
@@ -22982,7 +22985,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 93, f"FT2: {len(res)} of 93 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 95, f"FT2: {len(res)} of 95 runs")
 
 
 timed(check_ft2)
