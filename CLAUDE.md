@@ -24,7 +24,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 
 ## Repo map
 
-- `data/`: the DNR 2026 Northern / Southern Area PDFs (source of truth): `{year}-{northern|southern}-shooting-hours.pdf` (deer, bear, small game, fall turkey) and `{year}-{northern|southern}-waterfowl-shooting-hours.pdf` (waterfowl, spring turkey); `season-dates.json` (openers); geometry (`area-line.json`, `wi-outline.json`, `wi-counties.json`, `wi-tribal.json`); `map-counties.json` (land map counties); `layers-dem.json` (USGS 3DEP sources pinned for the Topo DEM, LY3); `api-contract-names-v1.json` (names API contract, pinned).
+- `data/`: the DNR 2026 and 2027 Northern / Southern Area PDFs (source of truth): `{year}-{northern|southern}-shooting-hours.pdf` (deer, bear, small game, fall turkey) and `{year}-{northern|southern}-waterfowl-shooting-hours.pdf` (waterfowl, spring turkey); `season-dates.json` (openers); geometry (`area-line.json`, `wi-outline.json`, `wi-counties.json`, `wi-tribal.json`); `map-counties.json` (land map counties); `layers-dem.json` (USGS 3DEP sources pinned for the Topo DEM, LY3); `api-contract-names-v1.json` (names API contract, pinned).
 - `build.py`: PDFs + town list (`pip install pypdf zipcodes`) → `dist/index.html`, `dist/map/index.html`, `app/widget/hours.json`; adds 2 computed (estimated) years after the newest chart.
 - `src/`: `template.html` (home page; CSS/JS inline), `shared.js` (code shared by home page and land map), `seo.json`, `privacy.html`, `sw.js`, `manifest.webmanifest`, `icons/`, `robots.txt`, `sitemap.xml`, `404.html`, `.well-known/assetlinks.json`, `map.html` + `map/vendor/` (land map `/map/`).
 - `dist/`: the built site, committed; deploy the whole folder. `dist/map/data/` is gitignored and built in CI only.
@@ -58,13 +58,13 @@ This file is the index: what each part of the repo is, the rules every change ke
 - Each year: drop the four new DNR PDFs into `data/` with the names above and run `python build.py` (no arguments; it finds the years). Official times then replace that year's estimates. Old years' PDFs can stay or be removed. `__YEAR__` (chart years) and `__EST_NOTE__` (footer sentence) are filled in by the build. Keep `data/season-dates.json` current too (check the DNR's new dates each summer: turn `expected` rows into `published`, add the next year's openers), or the openers line goes empty. Then commit `dist/` and `app/widget/hours.json` and build an iOS update so the app and widget get the new times (the app bundles its own copy of the page).
 
 ### Deadlines
-- Bump `PROTOMAPS_BUILD` in `map-data.yml` before late Jan 2027, then every ~6 weeks (daily builds expire after ~60 days; `docs/map-data.md`).
+- `PROTOMAPS_BUILD` in `map-data.yml` has no fixed date: Protomaps serves a build for about a week, then the map builds run on the per-county caches, which GitHub deletes after 7 days unread. With any new county or changed bbox, check that it is still served or bump it; bump it after a week without map builds, and land the bump while that build is still served (`docs/map-data.md`, Basemap build pin).
 - Ship an iOS app update at least every two years: the widget goes blank after the last year in `app/widget/hours.json` (`docs/ios-app.md`).
 
 ## Hunting rules the page implements
-- Charts are Zone A times, local clock time, already including DST (Mar 8 and Nov 1, 2026).
+- Charts are Zone A times, local clock time, already including DST (Mar 8 and Nov 1, 2026; Mar 14 and Nov 7, 2027).
   - Deer, bear, small game, fall turkey: 30 min before sunrise to 20 min after sunset.
-  - Waterfowl, spring turkey: 30 min before sunrise to sunset (same opens; closes exactly 20 min earlier every day in 2026).
+  - Waterfowl, spring turkey: 30 min before sunrise to sunset (same opens; closes exactly 20 min earlier every day in 2026 and 2027).
   - Early teal (Sept 1–9 in 2026): sunrise to sunset, i.e. waterfowl open + 30 min, same close (DNR table https://dnr.wisconsin.gov/node/119971 matches exactly). Early goose keeps the normal waterfowl hours. Waterfowl times are NOT changed; in waterfowl mode on teal dates the page shows a `#teal` note in the times card ("starts at sunrise, X"), a "teal X" line under Opens in the 14-day table and "teal at X" under the top-bar time (then "Geese legal · teal in" until teal starts). Dates live in `TEAL` (confirmed per year) in `src/shared.js` (the land map panel says "Geese legal · teal in" too); other years fall back to `TEAL_USUAL` (Sept 1–9) with "check the DNR's regulations" wording. Add each new year's confirmed dates to `TEAL`. `tools/check.py` checks the 2026 DNR teal table against waterfowl + 30.
 - Zone offsets are by longitude, added to both open and close, same for both charts: A east of 88°W +0, B 88–89 +4, C 89–90 +8, D 90–91 +12, E 91–92 +16, F west of 92 +20.
 - Northern Area = Pierce, Dunn, Eau Claire, Clark, Marathon, Shawano, Oconto, Door and every county north of them (30 counties, listed in `NORTH` in the template). Southern = everything else.

@@ -306,12 +306,18 @@ for y in years:
             for d, (b, w) in enumerate(zip(D[y]["big"][r][m], D[y]["bird"][r][m]), 1):
                 check(b[0] == w[0] and b[1] - w[1] == 20, f"{y} {r} {m+1}/{d}: waterfowl {w} vs deer {b} (expected same open, close 20 min earlier)")
 
-# A few times read off the 2026 DNR charts by hand, in case the PDF parser ever misreads a column.
+# A few times read off the DNR charts by hand, in case the PDF parser ever misreads a column.
 ANCHORS = {("2026", 1, 1): {"N": [421, 997], "S": [415, 1005]},
            ("2026", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
            ("2026", 3, 8): {"N": [406, 1147], "S": [405, 1149]},
            ("2026", 11, 30): {"N": [399, 988], "S": [394, 995]},
-           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]}}
+           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]},
+           ("2027", 1, 1): {"N": [421, 997], "S": [415, 1004]},
+           ("2027", 3, 14): {"N": [395, 1155], "S": [395, 1156]},
+           ("2027", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
+           ("2027", 11, 7): {"N": [368, 1009], "S": [365, 1014]},
+           ("2027", 11, 20): {"N": [386, 995], "S": [381, 1001]},
+           ("2027", 12, 31): {"N": [421, 996], "S": [415, 1003]}}
 for (y, m, d), want in ANCHORS.items():
     if y in D and y not in EST:
         for r, v in want.items():
@@ -356,9 +362,53 @@ for r in SEASONS:
           f"{name}: region must be N or S (or absent) and never set on a statewide record")
     nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
     check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
+
+
+def turkey_rows(rows):
+    """S1a: what is wrong with the turkey rows, as a list of messages. Spring turkey closes at sunset (NR 10.06(7)), so its
+    rows are kind bird (the waterfowl hours) with mode "turkey"; fall turkey keeps the deer hours, so kind big and no mode."""
+    bad = []
+    for r in rows:
+        s, m = str(r.get("season", "")), r.get("mode")
+        name = f"season-dates {s!r} ({r.get('open')})"
+        spring, fall = bool(re.search(r"spring turkey", s, re.I)), bool(re.search(r"fall turkey", s, re.I))
+        if "mode" in r and m != "turkey":
+            bad.append(f"{name}: mode {m!r} must be 'turkey' or left out")
+        elif m == "turkey" and not spring:
+            bad.append(f"{name}: mode turkey on a row that isn't spring turkey")
+        if re.search(r"turkey", s, re.I) and spring == fall:
+            bad.append(f"{name}: a turkey row must say 'Spring turkey' or 'Fall turkey'")
+        elif spring:
+            if m != "turkey":
+                bad.append(f"{name}: a spring turkey row needs mode 'turkey'")
+            if r.get("kind") != "bird":
+                bad.append(f"{name}: a spring turkey row must be kind bird (closes at sunset)")
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(r.get("close", ""))):
+                bad.append(f"{name}: a spring turkey row needs its close date")
+        elif fall and r.get("kind") != "big":
+            bad.append(f"{name}: a fall turkey row is kind big (deer hours)")
+    return bad
+
+
+for _m in turkey_rows(SEASONS):
+    check(False, _m)
+# Each rule fires, and only on its own mistake.
+_sp = {"season": "Spring turkey Period A", "kind": "bird", "mode": "turkey", "open": "2027-04-21", "close": "2027-04-27"}
+_fa = {"season": "Fall turkey", "kind": "big", "open": "2026-09-12", "close": "2027-01-03"}
+check(turkey_rows([_sp, _fa, {"season": "Canada goose", "kind": "bird"}]) == [], "S1a: turkey_rows() rejects good rows")
+for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"), ({**_sp, "kind": "big"}, "must be kind bird"),
+                  ({k: v for k, v in _sp.items() if k != "close"}, "needs its close"), ({**_fa, "kind": "bird"}, "is kind big"),
+                  ({**_fa, "mode": "turkey"}, "isn't spring turkey"), ({"season": "Canada goose", "kind": "bird", "mode": "turkey"}, "isn't spring turkey"),
+                  ({"season": "Duck", "kind": "bird", "mode": "teal"}, "or left out"), ({"season": "Turkey", "kind": "big"}, "must say")):
+    _got = turkey_rows([_r])
+    check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
-check(sorted((s["open"], s["season"], s["area"]) for s in page_seasons) == sorted((s.get("open"), s.get("season"), s.get("area")) for s in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json; rebuild")
+# The whole row, not just its name: the page filters by mode and shows close dates (S1a).
+_SF = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
+      == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
+      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, region, kind, mode, open, close, "
+      "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
@@ -2385,7 +2435,8 @@ _ids = set(re.findall(r'\bid="([\w-]+)"', mp_src))
 _miss = set(re.findall(r"\$\('([\w-]+)'\)", mp_src)) - _ids
 check(not _miss, f"map page: $('id') without an element: {sorted(_miss)}")
 # Map style contrast (day and night): labels on their halo and on land >= 4.5:1, overlay lines on land >= 3:1;
-# night uses the home page's :root.night tokens (dim red on black) and nothing but reds.
+# night uses the home page's :root.night tokens (dim red on black) and nothing but reds. OL9: but for owner names (own,
+# brighter than --ink) and street names (street, dimmed to >= 3:1; no other label may use it).
 _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
 check(bool(_mn and nm) and _mn.group(0) == nm.group(0), "map page: :root.night must match the home page's night tokens")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
@@ -2396,6 +2447,14 @@ if _co and nm:
         for k in ("text", "mute"):
             for bg in ("halo", "earth"):
                 check(ratio(c[k], c[bg]) >= 4.5, f"map {mode}: {k} on {bg} is {ratio(c[k], c[bg]):.2f}:1, under 4.5")
+        # OL9: owner names (own) and street names (street) run along the same blocks. By day they are the text and mute
+        # colors; at night they differ by brightness: owner names keep 4.5:1, street names 3:1, and 2:1 between them.
+        for bg in ("halo", "earth", "forest"):
+            check("own" in c and "street" in c and ratio(c["own"], c[bg]) >= 4.5 and ratio(c["street"], c[bg]) >= (3 if mode == "night" else 4.5),
+                  f"map {mode}: owner names on {bg} must be >= 4.5:1 and street names >= {3 if mode == 'night' else 4.5}:1 (OL9)")
+        check((c.get("own"), c.get("street")) == (c["text"], c["mute"]) if mode == "day"
+              else "own" in c and "street" in c and ratio(c["own"], c["street"]) >= 2 and ratio(c["own"], "#000000") >= ratio(c["text"], "#000000") and int(c["own"][3:5], 16) <= 96 and int(c["own"][5:7], 16) <= 96,
+              f"map {mode}: owner names read apart from street names (night: 2:1 in brightness, both deep red; day: text and mute) (OL9)")
         for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"):
             check(ratio(c[k], c["earth"]) >= 3, f"map {mode}: {k} lines on land are {ratio(c[k], c['earth']):.2f}:1, under 3")
         if mode == "night":
@@ -5439,8 +5498,8 @@ t('OL4: a cut label is one readable line ('+[3,8,10,12,20].map(d=>lay('073000000
   &&lblCut('MCMAMMOTH',W=>W<=45).t==='MCMA…'&&lblCut('MCMAMMOTH',W=>W<=20).t==='MCM…'&&lblCut('MCMAMMOTH',()=>false).t==='MCM…'&&lblCut('BRAVO',()=>false).t==='BRA…'&&lblCut('ELMS',()=>false).t==='ELMS'&&lblCut('BO',()=>false).t==='BO'
   &&lblCut('A B',()=>false).t==='A B'&&lblCut('AB CDE',()=>false).t==='AB C…'&&lblCut('ST MAPLE',()=>false).t==='ST M…'&&lblCut('ST MAPLE',W=>W<=45).t==='ST MAP…'&&lblCut('A B CDE',()=>false).t==='A B C…'&&lblCut('',()=>false)===null&&lblCut('MCMAMMOTH',()=>false).ro===undefined&&lblCut('MCMAMMOTH',()=>false).s===10
   &&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).t==='MCMAM…'&&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).ro===-90&&lblCut('MCMAMMOTH',Object.assign(W=>W<=50,{v:W=>W<=50})).ro===undefined&&lblCut('MCMAMMOTH',Object.assign(W=>W<=45,{v:W=>W<=50})).ro===-90&&LBLCUT===3
-  &&CUTJ(Object.assign(()=>false,{v:()=>false}))==='MCM…|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>null,sl:()=>7}))==='MCM…|x'
-  &&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>7}))==='MCM…|an-0.5|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh-3'
+  &&CUTJ(Object.assign(()=>false,{v:()=>false}))==='MCM…|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>null,sl:()=>({sh:7})}))==='MCM…|x'
+  &&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>({sh:7})}))==='MCM…|an-0.5|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:()=>false,ax:()=>-.5,sl:()=>({sh:7,an:1})}))==='MCM…|an1|sh7|x'&&CUTJ(Object.assign(()=>false,{v:()=>false,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh-3'
   &&CUTJ(Object.assign(()=>false,{v:W=>W<=50,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…|ro-90'&&CUTJ(Object.assign(W=>W<=50,{v:W=>W<=50,o:W=>W<=50&&{sh:-3},ax:()=>.3,sl:()=>7}))==='MCMAM…'
   &&CUTJ(Object.assign(W=>W<=45,{v:()=>false,o:W=>W<=50&&{sh:0},ax:()=>.3,sl:()=>7}))==='MCMAM…|an0.3|sh0'
   &&lblCut('MCMAMMOTH',()=>false).x===1&&lblCut('BO',()=>false).x===1&&lblCut('MCMAMMOTH',W=>W<=45).x===undefined&&lblCut('MCMAMMOTH',Object.assign(()=>false,{v:W=>W<=50})).x===undefined);
@@ -5495,7 +5554,7 @@ t('OL1b: a floor point with room competes as usual',BF.length===1&&BF[0].propert
 const AA=(p,d,z)=>{const f=ownLabels([own(p,d,-89.93,44.86)],nameOf,null,z,null).features[0];return f?f.properties.a:-1};
 t('OL1b: room to move ('+[AA('073000000004',300,16),AA('073000000006',80,16),AA('073000000006',40,16),AA('073000000006',600,13)]+')',
   AA('073000000004',300,16)===1&&AA('073000000004',50,16)===1&&AA('073000000006',80,16)===1&&AA('073000000006',40,16)===0&&AA('073000000006',600,13)===1&&AA('073000000006',250,13)===0
-  &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0].properties.a===0);
+  &&ownLabels([own('073000000001',null,-89.93,44.86)],nameOf,null,13,null).features[0]?.properties.a===0);
 // A group's floor point (b = 1, its deepest pole) skips the 28 px room minimum from z16: a 5 m strip lot at 42.5 N
 // (~23 px at z17, under 28) keeps its only label at the top zoom, cut (OL4: three letters and the ellipsis; at z16 it waits);
 // without b it can't show; below z16 the 64 px rule still holds for it.
@@ -5606,7 +5665,7 @@ t('OL4: lblSeg (a segment meets a box)',lblSeg(-5,5,15,5,0,0,10,10)&&lblSeg(2,2,
 // has a line of one or two characters (but "+N") or is the ellipsis alone; with the shorter forms two in five of
 // the named lots are labelled at z16 already and three in five at z16.5 (round 3, a trust's key word now its surname:
 // 30 and 39 of 62; 12 and 31 before round 2). OL7: a label along its lot's own axis (a line feature) is a box at that
-// angle; in the two turned blocks a few lots get their label a half step sooner that way (32 and 42 of 62).
+// angle; in the two turned blocks a few lots get their label a half step sooner that way (33 and 43 of 62).
 const SUBN=[['AVA ASH'],['BO OAK','JO OAK'],['CHARLOTTE M BIRCHWOOD'],['DELPHINE W WILLOWBROOKE','ED ELM'],['ED ELM'],['FITZGERALD J FIRMANN','NAN FIRMANN'],['GUS HAZEL'],
   ['MAMIE W MCMAMMOTH'],['IKE K KATSURA REV TRUST'],['JO JUNIPER','LEO JUNIPER']],SUB=[],SUBP=[],SUBF=[],SX=-89.63;
 [[39,26,0],[26,30,0],[50,45,0],[18,40,0],[26,30,30],[39,26,45]].forEach(([w,h,deg],bi)=>{const ca=Math.cos(deg*Math.PI/180),sa=Math.sin(deg*Math.PI/180);
@@ -5698,10 +5757,10 @@ t('OL7: the axis of a lot is its long side, read left to right, upward near upri
 // the point 12 m toward one end (8 m of lot ahead, 32 m behind) a 24 m box slides 4 m back, a 15 m box stays, and a box
 // longer than the lot fits nowhere; T.sl is that slide, and for a box longer than the lot the lot's middle.
 const T45=AX([tpoly(tlot(40,10,45))]),TS=AX([tpoly(tlot(40,10,45))],...off(12,45)),SL=TS.o(P17(24),P17(9));
-t('OL7: a box along the axis, slid along it to fit ('+[JSON.stringify(T45.o(P17(36),P17(9))),JSON.stringify(SL),Math.round(TS.sl(P17(60)))]+')',T45.o(P17(36),P17(9)).sh===0&&T45.o(P17(36),P17(10.7))===false
+t('OL7: a box along the axis, slid along it to fit ('+[JSON.stringify(T45.o(P17(36),P17(9))),JSON.stringify(SL),Math.round(TS.sl(P17(60)).sh)]+')',T45.o(P17(36),P17(9)).sh===0&&T45.o(P17(36),P17(10.7))===false
   &&T45.o(P17(41),P17(9))===false&&T45(P17(36),P17(9))===false&&T45(P17(9),P17(36))===false&&T45.o(P17(39),P17(9.3)).sh===0
-  &&SL&&SL.sh<=-P17(4)+.11&&SL.sh>=-P17(4)-LBLAXS-.11&&TS.o(P17(15),P17(9)).sh===0&&TS.o(P17(41),P17(9))===false&&near(TS.sl(P17(24)),-P17(4),.1)&&near(TS.sl(P17(60)),-P17(12),.1)&&TS.sl(P17(15))===0
-  &&near(AX([tpoly(tlot(40,10,45))],...off(-12,45)).sl(P17(24)),P17(4),.1)&&LBLAXS===4&&LBLAXN===9&&LBLAXE===.75);
+  &&SL&&SL.sh<=-P17(4)+.11&&SL.sh>=-P17(4)-LBLAXS-.11&&TS.o(P17(15),P17(9)).sh===0&&TS.o(P17(41),P17(9))===false&&near(TS.sl(P17(24)).sh,-P17(4),.1)&&near(TS.sl(P17(60)).sh,-P17(12),.1)&&TS.sl(P17(15)).sh===0&&TS.sl(P17(15)).an===undefined
+  &&near(AX([tpoly(tlot(40,10,45))],...off(-12,45)).sl(P17(24)).sh,P17(4),.1)&&LBLAXS===4&&LBLAXN===9&&LBLAXE===.75);
 // Shapes: where shapes overlap the box must fit every one (a 12 x 6 m unit over a 40 x 20 m lot: the unit's room); the
 // pieces of one shape count as one across a tile edge's cut (not pieces of two shapes, nor pieces without a number); a
 // hole in the way is in the way (the box slides off it when the lot has the room).
@@ -5716,8 +5775,8 @@ t('OL7: the box fits every shape, across a tile cut, and never over a hole ('+[J
 // label's line must fit inside the label source's tile buffer); F.ax the axis (null without a shape under the point);
 // F.sl the slide with the padding. The 10 m lot is 23.6 px across at z17: a 19 px line plus padding fits, 21 px doesn't.
 const F45=lblRoomy(1,()=>T45),FL=lblRoomy(1,()=>AX([tpoly(tlot(120,10,45))]));
-t('OL7: the room along the axis keeps the padding and a top width',F45.o(60,19).sh===0&&F45.o(60,21)===false&&near(F45.ax()/D2R,-45)&&F45.sl(60)===0&&FL.o(200,11).sh===0&&FL.o(201,11)===false&&LBLAXW===200
-  &&AX([tpoly(tlot(120,10,45))]).o(260,15).sh===0&&lblRoomy(1,()=>null).ax()===null&&lblRoomy(1,()=>null).o(1,1)===false&&lblRoomy(1,()=>null).sl(50)===0&&lblRoomy(1,null).o===undefined
+t('OL7: the room along the axis keeps the padding and a top width',F45.o(60,19).sh===0&&F45.o(60,21)===false&&near(F45.ax()/D2R,-45)&&F45.sl(60).sh===0&&FL.o(200,11).sh===0&&FL.o(201,11)===false&&LBLAXW===200
+  &&AX([tpoly(tlot(120,10,45))]).o(260,15).sh===0&&lblRoomy(1,()=>null).ax()===null&&lblRoomy(1,()=>null).o(1,1)===false&&lblRoomy(1,()=>null).sl(50).sh===0&&lblRoomy(1,null).o===undefined
   &&lblRoomy(1,()=>(w,h)=>true).ax()===null&&lblRoomy(1,()=>(w,h)=>false).o(1,1)===false);
 // lblLine: the line own-label-axis draws along, through the point slid sh px along the angle, len px long.
 const LN=(an,len,sh)=>{const c=lblLine(PX,PY,17,an,len,sh),a=wpx(c[0][0],c[0][1],17),b=wpx(c[1][0],c[1][1],17),p=wpx(PX,PY,17);return [Math.hypot(b[0]-a[0],b[1]-a[1]),Math.atan2(b[1]-a[1],b[0]-a[0])/D2R,(a[0]+b[0])/2-p[0],(a[1]+b[1])/2-p[1]]};
@@ -5740,6 +5799,28 @@ t('OL7: a narrow lot at an angle has its label along the lot, inside its lines (
   &&o7(L5).length===1&&X5.properties.t==='MAM…'&&X5.properties.s===10&&X5.properties.k>=30100&&X5.geometry.type==='LineString'&&near(mlBox(X5,17).an/D2R,-45)&&X5.properties.a===0&&X5.properties.ro===undefined&&!boxIn(X5,L5,LBLPAD16)
   &&Y5.properties.t==='MAM…'&&Y5.properties.k>=30100&&[-1,1].every(e=>inLot(tlot(40,6,45).map(c=>wpx(c[0],c[1],17)),MY5.X+e*MY5.W/2*Math.cos(MY5.an),MY5.Y+e*MY5.W/2*Math.sin(MY5.an)))
   &&o7(L9,null,null,16).length===0&&o7(tlot(40,9,90))[0].geometry.type==='Point'&&o7(tlot(40,9,90))[0].properties.ro===-90&&o7(tlot(40,9,0))[0].geometry.type==='Point'&&o7(tlot(40,9,0))[0].properties.ro===undefined);
+// OL9: square to the axis. A flag lot at 45 degrees: an arm 36 x 9 m with the label's point in it, and a pole 5 m wide
+// and 60 m long going off its side at one end, so the outline runs mostly along the pole while the room is along the arm
+// (along the pole's angle at the point there are 9 m: before OL9 the 3-letter last resort across the arm's lines). The
+// key word and "+1" run along the arm, inside it, padding included; with the point 13 m toward one end the label slides
+// back. T.x is that room ({sh, an}): the angle is the axis' plus a quarter turn, read by the same rule; a plain lot
+// still takes the axis first.
+const flag=deg=>[[-18,-4.5],[18,-4.5],[18,4.5],[-13,4.5],[-13,64.5],[-18,64.5]].map(([a,b])=>{const c=Math.cos(deg*D2R),s=Math.sin(deg*D2R);return [PX+(a*c-b*s)/MX,PY+(a*s+b*c)/MY]});
+const FL9=flag(45),ARM=tlot(36,9,45),TF=AX([tpoly(FL9)]),fg=(x,y)=>ownLabels([{properties:{p:'073000000010',d:5,b:1},geometry:{type:'Point',coordinates:[x==null?PX:x,y==null?PY:y]}}],nameOf,null,17,null,lblShapes([tpoly(FL9)],17)).features[0],
+  X9=fg(),XB=fg(...off(13,45)),MX9=X9&&mlBox(X9,17),MXB=XB&&mlBox(XB,17),xd=d=>Math.round(AX([tpoly(tlot(40,10,d))]).x(P17(5),P17(5)).an/D2R);
+t('OL9: a label square to the lot\'s axis where the room runs that way ('+[Math.round(TF.ax/D2R),X9&&X9.properties.t.replace(/\n/g,'/')+'@'+X9.properties.s,MX9&&Math.round(MX9.an/D2R),XB&&XB.properties.t.replace(/\n/g,'/'),[45,0,90,99,-79].map(xd)]+')',
+  near(TF.ax/D2R,45)&&!!X9&&!!XB&&X9.geometry.type==='LineString'&&X9.properties.k<1e4&&X9.properties.t==='MAMIE +1'&&X9.properties.s===14&&X9.properties.a===0&&near(MX9.an/D2R,-45)&&boxIn(X9,ARM,LBLPAD16)
+  &&XB.properties.t==='MAMIE +1'&&near(MXB.an/D2R,-45)&&Math.hypot(MXB.X-wpx(...off(13,45),17)[0],MXB.Y-wpx(...off(13,45),17)[1])>4&&boxIn(XB,ARM,LBLPAD16)
+  &&TF.o(P17(20),P17(8))===false&&TF.x(P17(30),P17(8)).sh===0&&TF.x(P17(30),P17(10))===false&&TF.x(P17(37),P17(8))===false&&[45,0,90,99,-79].map(xd).join()==='45,-90,0,-9,-11'
+  &&T45.x(P17(9),P17(36)).sh===0&&T45.x(P17(10.7),P17(36))===false&&F45.x(19,60).sh===0&&F45.x(21,60)===false&&lblRoomy(1,()=>AX([tpoly(tlot(10,120,45))])).x(200,11)===false
+  &&lblRoomy(1,()=>TF).x(P17(30),P17(5)).sh===0&&lblRoomy(1,()=>null).x(1,1)===false&&lblRoomy(1,null).x===undefined);
+// The last resort of a flag lot whose arm (13 x 6 m) holds no label runs along the arm too, not across it: it reaches
+// over the arm's lines least that way. On a plain narrow lot it stays along the axis (the tests above).
+const flagS=[[-6.5,-3],[6.5,-3],[6.5,3],[-3.5,3],[-3.5,40],[-6.5,40]].map(([a,b])=>[PX+(a-b)*Math.SQRT1_2/MX,PY+(a+b)*Math.SQRT1_2/MY]),
+  XS=ownLabels([{properties:{p:'073000000010',d:3,b:1},geometry:{type:'Point',coordinates:[PX,PY]}}],nameOf,null,17,null,lblShapes([tpoly(flagS)],17)).features[0],MXS=XS&&mlBox(XS,17);
+t('OL9: a last resort runs the way the lot is longer through its point ('+[XS&&XS.properties.t,XS&&XS.properties.k,MXS&&Math.round(MXS.an/D2R)]+')',!!XS&&XS.properties.k>=30100&&near(AX([tpoly(flagS)]).ax/D2R,45)&&near(MXS.an/D2R,-45));
+{const TW=AX([tpoly(tlot(120,60,45),null)]),FX=lblRoomy(1,()=>({x:(w,h)=>({sh:0,an:0}),o:()=>false,ax:0}));
+  t('OL9: text square to the axis has the same top width',FX.x(200,11).sh===0&&FX.x(201,11)===false&&TW.x(P17(50),P17(9)).sh===0)}
 // The owner's case as a row: 8 lots side by side, each 40 m long at 45 degrees. 9 m wide: every lot has its label along
 // the lot, none cut to the last resort, and placed like MapLibre places them (mlPlace) none is lost to a neighbour and
 // every box, padding included, is inside its own lot. 6 m wide (14 px: no room for a label): every lot's last resort
@@ -5792,12 +5873,13 @@ console.log(JSON.stringify(r));""")
           and "'text-font':['noto-medium'],'text-size':['get','s']," in _oa and "'text-field':['get','t'],'text-transform':'uppercase'," in _oa
           and all(_c2.values()) and "'text-letter-spacing':%s," % _c2["LBLLS"].group(1) in _oa and "'text-line-height':%s," % _c2["LBLLH"].group(1) in _oa
           and "'text-keep-upright':false," in _oa and "'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']}" in _oa
-          and "paint:{...txt,'text-halo-width':2}}" in _oa and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
+          and "paint:{...txt,'text-color':C.own,'text-halo-width':2}}" in _oa and mp_src.count("paint:{...txt,'text-color':C.own,'text-halo-width':2}}") == 2
+          and mp_src.count("'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}}") == 1 and "'text-rotate'" not in _oa and "text-variable-anchor" not in _oa
           and "minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{" in _ol
           and all(_c7.values()) and bool(_bufm) and bool(_szm)
           and (float(_c7["LBLAXL"].group(1)) * float(_c7["LBLAXW"].group(1)) + 2 * max(max(r[1:]) for r in json.loads(_szm.group(1)))) / 2 <= int(_bufm.group(1)) <= 512,
           "map page: own-label-axis draws the line features (labels along their lot, last resorts) right below own-label with the layout's own "
-          "font, spacing, padding and sort key, own-label the point features, and the label source's buffer holds the longest label line (OL7)")
+          "font, spacing, padding and sort key, own-label the point features, both in the owner-name color (OL9), and the label source's buffer holds the longest label line (OL7)")
     _mz2 = re.findall(r"\bmaxZoom:(\d+(?:\.\d+)?)(?=[,}\s])", mp_src)
     check(all(_c2.values()) and len(_mz2) == 1 and float(_c2["LBLTOP"].group(1)) == float(_mz2[0]),
           "map page: LBLTOP (the zoom a label that doesn't fit is drawn cut) is the map's maxZoom (OL4, MB-L1)")
@@ -5840,11 +5922,11 @@ console.log(JSON.stringify(r));""")
     _kf = "k:L&&L.x?39999-Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:"
     # OL4 round 2 pins: level before turned; the turned box; no stray short line; the cut's last resort and its
     # shortest cut; the pieces of one shape joined; the shapes every one of which must hold the box; the vote; the key word.
-    _lvt = "const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[])],"
+    _lvt = "const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[]),...(F.x?[[F.x,'ax']]:[])],"
     _lrv = "if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.ax=()=>"
     _lfr = "return out.filter(o=>o.ls.length===1||o.ls.every(l=>l.length>LBLFRAG||l[0]==='+'))}"
     _lcf = "const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s);"
-    _lco = "o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,{sh:F.sl(o.W)}):o}"
+    _lco = "o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,F.sl(o.W)):o}"
     # OL4 round 4 pins: the two-letter word before a trust word; the name's end at C/O
     _ltw = "two=b.slice(-1).some(x=>x.length<=LBLFRAG);"
     _lhd = "const lblHead=v=>String(v).toUpperCase().replace(LBLSTOP0,'').replace(LBLSTOP,'').replace(/[\\s,;]+$/,'');"
@@ -5852,7 +5934,7 @@ console.log(JSON.stringify(r));""")
     _lck = "for(let k=c.length-1;k>=k0;k--){"
     _lpj = "return [...G.values()].every(g=>fit(g,a,b,c,d,g.length>1?2:0))};"
     _lov = "if(c.l>=LBLVOTE&&c.l>=2*c.f)out.add(k);"
-    _lup = "let a=Math.atan2(sy,sx)/2;if(a>Math.PI/2-LBLAXUP)a-=Math.PI;return a}"
+    _lup = "const lblUp=a=>a>Math.PI/2-LBLAXUP?a-Math.PI:a;"
     # OL7 pins: the room along the axis (padding, top width), an outline edge against a tile cut, the cut edges left
     # out of the axis, the doubled directions, the slide, the line feature and its shift, which labels are lines, every
     # shape, the smaller shape's axis, the cut's ways
@@ -5861,7 +5943,12 @@ console.log(JSON.stringify(r));""")
     _lac = "if(skip&&cut(o,p,q))continue;"
     _lax = "es.push([Math.atan2(y,x),l,(x*x-y*y)/l,2*x*y/l])}if(es.length)break}"
     _lnr = "if(d>Math.PI/2)d=Math.PI-d;return d<=LBLAXT};"
-    _lsl = "T.sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};"
+    _lsl = "const sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};"
+    # OL9 pins: the room square to the axis, its angle, and the angle the layout takes from it
+    _lfx = "F.x=(W,H)=>W<=LBLAXW&&F.ax()!=null&&!!sh().x&&sh().x(W+2*LBLPAD16,H+2*LBLPAD16);"
+    _lxa = "an=lblUp(T.ax+Math.PI/2);let C=null;"
+    _lsx = "T.sl=w=>B().len()>A.len()+1?{sh:B().sl(w),an}:{sh:A.sl(w)};"
+    _lta = "Object.assign(o,{an:g&&g.an!=null?g.an:F.ax(),sh:g&&g.sh||0})"
     _lge = "geometry:ln?{type:'LineString',coordinates:lblLine(x,y,z,L.an||0,LBLAXL*L.W+2*L.s,L.sh)}:{type:'Point',coordinates:[x,y]}})};"
     _lln = "ln=!!L&&(L.an!=null||!!L.x);"
     _lbe = "return gs.every(g=>g.every(o=>o.P.every(r=>r.every((q,i)=>{if(!i)return true;"
@@ -5873,7 +5960,7 @@ console.log(JSON.stringify(r));""")
     _lgn = "const lblGeneric=w=>w.length<=LBLFRAG||LBLGEN.test(w)||LBLORGX.test(w)||LBLTRUST.test(w)||LBLKIN.test(w)||LBLSUF.test(w)||LBLTAIL.test(w)||LBLSOFT.test(w);"
     _lk0 = "const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();"
     _lky = "let i=w.length-1;while(i>0&&LBLPART.test(w[i-1]))i--;return [w.slice(i).join(' ')]}"
-    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _lfo, _lop, _lac, _lax, _lnr, _lsl, _lge, _lln, _lbe, _lsa, _lcw, _ltr, _ltl, _lgk, _lgn, _lk0, _ltw, _lhd)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
+    check(all(mp_src.count(_s) == 1 for _s in (_fit, _win, _txw, _pri, _lfz, _anc, _kf, _wwz, _lww, _l16, _rmy, _lem, _lst, _lsh, _lct, _lcl, _lbx, _lsm, _lin, _lsp, _lszm, _lsb, _lvt, _lrv, _lfr, _lcf, _lco, _lck, _lpj, _lov, _lky, _lup, _lfx, _lxa, _lsx, _lta, _lfo, _lop, _lac, _lax, _lnr, _lsl, _lge, _lln, _lbe, _lsa, _lcw, _ltr, _ltl, _lgk, _lgn, _lk0, _ltw, _lhd)) and mp_src.count("|ETVIR|HW|H&W|") == 1 and mp_src.count("  if(!last)return first();") == 1 and mp_src.count("if(comma)return first();if(lblWeak2(w))return [];") == 1 and mp_src.count("LBLTAIL=/^(?:EST|INT|") == 1 and mp_src.count("||LBLPART.test(e)||(k===1&&lblGeneric(e))") == 1
           and mp_src.count("if(two||(w.length>2&&LBLSOFT.test(w[w.length-1])))return [w.slice(-2).join(' ')];") == 1 and mp_src.count("|DECD|TRUSTS|RV|LV|LT|RT|RLT|JRT|JLT|FLT|IRRV|IRREVOC|REVOC)$/,LBLKIN=/^(?:BROS|BROTHERS|SONS|SISTERS|DAUGHTERS)$/;") == 1 and mp_src.count("o=win.get(k),e=L&&L.x?3:r;") == 1 and mp_src.count(_lkn) == 1 and mp_src.count("n.some(v=>/,/.test(lblHead(v)))") == 1
           and mp_src.count("const lblNameWords=v=>{const w=lblHead(v).replace(") == 1 and mp_src.count("function lblKeys(n,last){const v=lblHead(n[0]),comma=/,/.test(v);") == 1 and mp_src.count("|NKA|ATTN)(?=[\\\\s:.]|$)|%)',") == 1 and mp_src.count("&&!(/^MA?C$/.test(w[i])&&w.length-i<3)") == 1 and mp_src.count("if(lblOrgish(w)){const out=[];") == 1
           and mp_src.count("return w.length>3||(w.length===3&&!lblGeneric(w[2]))?") == 1 and mp_src.count("return o.length>0&&!(o.length===1&&w.length===2&&!t&&LBLWEAK.test(w[1]))};") == 1 and mp_src.count("for(let k=Math.min(w.length-1,4);k>=1;k--)") == 1 and mp_src.count("if(!p||did.has(String(p)))continue;") == 1 and mp_src.count("out=keep||new Set(),did=new Set();") == 1
@@ -5882,7 +5969,7 @@ console.log(JSON.stringify(r));""")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
     for _mi, (_js, _want) in enumerate(((_js5, True), (_js5.replace(_flt, ""), False),
-                       (_js5.replace(_fit, ""), False),
+                       (_js5.replace(_fit, "fl=q.b===1&&z>=16;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d<0||(z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z)))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1;if(d>=0&&z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
@@ -5991,12 +6078,12 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lcf, "const o=lblOut(['…'],s);"), False),
                        # OL7: the last resort never along its lot; not slid back from the lot's end
                        (_js5.replace(_lco, "o.x=1;return o}"), False),
-                       (_js5.replace(_lco, _lco.replace("{sh:F.sl(o.W)}", "{sh:0}")), False),
+                       (_js5.replace(_lco, _lco.replace("F.sl(o.W)", "{sh:0}")), False),
                        # round 4: a last resort placed before public labels again; the narrower of two first
                        (_js5.replace(_kf, "k:r*1e4+(L&&L.x?9999:f?LBLMIN-1-d:"), False),
                        (_js5.replace(_kf, "k:L&&L.x?3e4+Math.min(Math.max(d,0),9899):r*1e4+(f?LBLMIN-1-d:"), False),
                        # OL7: text never read upward near upright; a parcel voting once per label point; a kept county dropped
-                       (_js5.replace(_lup, "let a=Math.atan2(sy,sx)/2;return a}"), False),
+                       (_js5.replace(_lup, "const lblUp=a=>a;"), False),
                        (_js5.replace(_lov, _lov).replace("if(!p||did.has(String(p)))continue;", "if(!p)continue;"), False),
                        (_js5.replace("out=keep||new Set(),did=new Set();", "out=new Set(),did=new Set();"), False),
                        (_js5.replace("ord=z>=16?lblOrder(feats,look,keep):null;", "ord=z>=16?lblOrder(feats,look):null;"), False),
@@ -6032,21 +6119,33 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lac, ""), False),
                        (_js5.replace(_lax, "es.push([Math.atan2(y,x),l,x,y])}if(es.length)break}"), False),
                        (_js5.replace(_lnr, "if(d>Math.PI/2)d=Math.PI-d;return true};"), False),
-                       (_js5.replace(_lsl, "T.sl=w=>0;"), False),
+                       (_js5.replace(_lsl, "const sl=w=>0;"), False),
                        (_js5.replace(_lge, _lge.replace("LBLAXL*L.W+2*L.s", "1.9*L.W")), False),
                        (_js5.replace(_lge, _lge.replace(",L.sh)", ")")), False),
                        (_js5.replace(_lln, "ln=!!L&&L.an!=null;"), False),
                        (_js5.replace(_lbe, _lbe.replace("gs.every(g=>", "gs.some(g=>")), False),
                        (_js5.replace(_lsa, _lsa.replace("ga(g)<ga(p)", "ga(g)>ga(p)")), False),
-                       (_js5.replace(_lcw, "if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}"), False))):
+                       (_js5.replace(_lcw, "if(F(W,H))return lblOut([t],s);if(F.v&&F.v(W,H))return Object.assign(lblOut([t],s),{ro:-90})}"), False),
+                       # OL9 mutants: no text square to the axis; square to it before along it; the room without the
+                       # padding / without the top width; its angle not turned to read left to right; drawn at the axis' angle
+                       (_js5.replace(_lvt, _lvt.replace(",...(F.x?[[F.x,'ax']]:[])", "")), False),
+                       (_js5.replace(_lvt, _lvt.replace("...(F.o?[[F.o,'ax']]:[]),...(F.x?[[F.x,'ax']]:[])", "...(F.x?[[F.x,'ax']]:[]),...(F.o?[[F.o,'ax']]:[])")), False),
+                       (_js5.replace(_lfx, _lfx.replace("sh().x(W+2*LBLPAD16,H+2*LBLPAD16)", "sh().x(W,H)")), False),
+                       (_js5.replace(_lfx, _lfx.replace("W<=LBLAXW&&", "")), False),
+                       (_js5.replace(_lxa, "an=T.ax+Math.PI/2;let C=null;"), False),
+                       (_js5.replace(_lta, "Object.assign(o,{an:F.ax(),sh:g&&g.sh||0})"), False),
+                       # OL9: the last resort always along the axis; always square to it
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:A.sl(w)});"), False),
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "pl1.js"
             f.write_text(_js, encoding="utf-8")
             rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-            check((rr.returncode == 0 and rr.stdout.strip() == "[]") == _want,
-                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
+            # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+            check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
+                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
                   f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
-    check(_mi == 117, f"map page: the label tests run 117 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
+    check(_mi == 125, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
     _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
@@ -10822,6 +10921,324 @@ timed(check_last3)
 timed(check_workflow_bash)
 timed(check_e48_map_paths)
 timed(check_cron1_watchdog)
+
+
+def mapnet_tools_problem(bash, script, case):
+    """MAPNET: one run of the county job's "Map tools" script with fake tools. case: want ("ok" / "fail"), third (the
+    image's other apt source answers 403), upd / deb (how many apt-get update / download runs fail first), curl (what each
+    download gives: 504, bad = a wrong file with exit 0, good), nosrc (no ubuntu.sources on the image), and optionally
+    n_upd / n_deb / n_curl (runs wanted) and says (a line wanted in the log). Returns the first problem, "" when none."""
+    import hashlib
+    good, bad = "pmtiles archive\n", "<html>try again</html>\n"
+    stub = ('n_upd=0; n_deb=0; n_curl=0\n'
+            'sudo() { "$@"; }\n'
+            'sleep() { echo "SLEEP $1" >> "$LOG"; }\n'
+            'timeout() { [ "$1 $2" = "-k 10" ] && [ "$3" -gt 0 ] || { echo "UNEXPECTED timeout $*" >> "$LOG"; return 1; }; shift 3; limited=1; '
+            'local rc=0; "$@" || rc=$?; limited=""; return "$rc"; }\n'
+            'apt-get() {\n'
+            '  local a="$*" own="" dl=""\n'
+            '  case "$a" in *"Dir::Etc::sourcelist=$SRC "*"Dir::Etc::sourceparts=/dev/null "*) own=1 ;; esac\n'
+            '  case "$a" in\n'
+            '    *update) [ -n "$limited" ] || echo "UNLIMITED update" >> "$LOG"; n_upd=$((n_upd + 1)); echo UPD >> "$LOG"\n'
+            '      if [ -n "$THIRD" ] && [ -z "$own" ]; then echo "E: Failed to fetch https://packages.microsoft.com/InRelease  403  Forbidden" >&2; return 100; fi\n'
+            '      [ "$n_upd" -gt "$UPD" ] || return 100 ;;\n'
+            '    *"--download-only tippecanoe gdal-bin") [ -n "$limited" ] || echo "UNLIMITED download" >> "$LOG"; n_deb=$((n_deb + 1)); echo DEB >> "$LOG"\n'
+            '      [ "$n_deb" -gt "$DEB" ] || return 100; have=1 ;;\n'
+            '    *"install -y tippecanoe gdal-bin") [ -n "$have" ] || return 100; echo INSTALL >> "$LOG" ;;\n'
+            '    *) echo "UNEXPECTED apt-get $a" >> "$LOG"; return 1 ;;\n'
+            '  esac\n'
+            '}\n'
+            'curl() {\n'
+            '  local o="" prev="" m="" a w\n'
+            '  for a in "$@"; do [ "$prev" != -o ] || o="$a"; [ "$prev" != --max-time ] || m="$a"; prev="$a"; done\n'
+            '  [ -n "$m" ] || echo "UNLIMITED curl" >> "$LOG"\n'
+            '  [ ! -e "$o" ] || echo "OLD FILE left before a download" >> "$LOG"\n'
+            '  set -- $CURL; w=""; [ "$n_curl" -ge "$#" ] || { shift "$n_curl"; w="$1"; }; n_curl=$((n_curl + 1)); echo CURL >> "$LOG"\n'
+            '  case "$w" in good) printf "%s" "$GOOD" > "$o" ;; bad) printf "%s" "$BAD" > "$o" ;; *) return 22 ;; esac\n'
+            '}\n'
+            'tar() { echo "TAR $(tr -d "\\n" < "$2")" >> "$LOG"; }\n'
+            'tippecanoe() { echo "tippecanoe v2.49"; }\nogr2ogr() { echo "GDAL 3.8.4"; }\n')
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td).as_posix()
+        src = f"{d}/ubuntu.sources"
+        if not case.get("nosrc"):
+            Path(src).write_text("Types: deb\n", encoding="utf-8")
+        log = Path(td) / "log"
+        log.write_text("", encoding="utf-8")
+        env = {**os.environ, "LOG": log.as_posix(), "RUNNER_TEMP": d, "GITHUB_PATH": f"{d}/path", "SRC": src,
+               "GOOD": good, "BAD": bad, "THIRD": "1" if case.get("third") else "", "UPD": str(case.get("upd", 0)),
+               "DEB": str(case.get("deb", 0)), "CURL": case.get("curl", "good"), "PMTILES_VERSION": "1.31.2",
+               "PMTILES_SHA256": hashlib.sha256(good.encode()).hexdigest()}
+        r = run_bash(bash, stub + script.replace("/etc/apt/sources.list.d/ubuntu.sources", src), env)
+        got = log.read_text(encoding="utf-8").splitlines()
+        path = Path(td, "path").read_text(encoding="utf-8").strip() if Path(td, "path").exists() else ""
+    said = r.stdout + r.stderr
+    odd = [x for x in got if x.startswith(("UNEXPECTED", "UNLIMITED", "OLD FILE"))]
+    if odd:
+        return odd[0]
+    tars = [x for x in got if x.startswith("TAR ")]
+    if any(x != "TAR " + good.strip() for x in tars):
+        return "unpacked a file that failed the sha256 check"
+    if (r.returncode == 0) != (case["want"] == "ok"):
+        return f"exit {r.returncode}, wanted {case['want']}: {said[-200:]!r}"
+    if case["want"] == "ok" and not ("INSTALL" in got and tars and path == f"{d}/bin"):
+        return f"passed without its tools: {got}"
+    if case["want"] == "fail" and (tars or path or "::error::map tools: " not in said):
+        return "failed without its ::error:: line, or left tools behind"
+    for key, word in (("n_upd", "UPD"), ("n_deb", "DEB"), ("n_curl", "CURL")):
+        if key in case and got.count(word) != case[key]:
+            return f"{got.count(word)} {word} runs, wanted {case[key]}"
+    waits = [x for x in got if x.startswith("SLEEP ")]
+    if "waits" in case and waits != [f"SLEEP {w}" for w in case["waits"]]:
+        return f"waited {waits}, wanted {case['waits']}"
+    if case.get("says", "") not in said:
+        return f"never said {case['says']!r}"
+    return ""
+
+
+def mapnet_pip_problem(bash, script, fails_first, want):
+    """MAPNET: the assemble job's "Build" script with a fake pip whose first runs fail. Returns the problem or ""."""
+    stub = ('n=0; np=0\nsleep() { :; }\n'
+            'timeout() { [ "$1 $2" = "-k 10" ] || return 1; shift 3; limited=1; local rc=0; "$@" || rc=$?; limited=""; return "$rc"; }\n'
+            'pip() { [ "$*" = "install -r requirements.txt" ] && [ -n "$limited" ] || echo UNEXPECTED >> "$LOG"\n'
+            '  np=$((np + 1)); echo PIP >> "$LOG"; [ "$np" -gt "$FAILS" ]; }\n'
+            'python() { echo "PY $*" >> "$LOG"; }\n')
+    with tempfile.TemporaryDirectory() as td:
+        log = Path(td) / "log"
+        log.write_text("", encoding="utf-8")
+        r = run_bash(bash, stub + script, {**os.environ, "LOG": log.as_posix(), "FAILS": str(fails_first)})
+        got = log.read_text(encoding="utf-8").splitlines()
+    wanted = ["PIP"] * min(fails_first + 1, 4) + (["PY build.py"] if want == "ok" else [])
+    if got != wanted or (r.returncode == 0) != (want == "ok"):
+        return f"exit {r.returncode}, ran {got}, wanted {wanted}"
+    return "" if want == "ok" or "::error::pip install" in r.stdout else "failed without its ::error:: line"
+
+
+def check_mapnet():
+    """MAPNET (Dec 2026): a 403 from an apt source we don't use (Dec 15, Grant) and a 504 on the go-pmtiles download (Dec
+    16, Ashland and Oneida) each failed a county and so the run's fresh build. Runs map-data.yml's "Map tools" script (and
+    the assemble job's pip install) with fake tools: a blip or a broken other source passes, a lasting failure is red after
+    exactly 4 tries, every download has a time limit, and only a file that passed the sha256 is unpacked; each with a
+    mutant. Where the image has apt, the real apt-get reads the same options and must see only Ubuntu's sources. PMB1:
+    docs/map-data.md names the pinned basemap build."""
+    y = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    mjs = jobs_of(y)
+    nets = [(j, b) for j, t in mjs.items() for b in run_blocks(t)
+            if re.search(r"^(?!\s*#).*\b(?:curl|wget|apt-get|pip3? install|docker pull)\b", b, re.M)]
+    if [j for j, _ in nets] != ["county", "assemble"]:
+        check(False, f"MAPNET: map-data.yml downloads in {[j for j, _ in nets]}; only the county job's Map tools and the "
+                     "assemble job's Build may (give a new download the same retries, and a case here)")
+        return
+    script, pip = nets[0][1], nets[1][1]
+    tool_step = mjs["county"].split("        name: Map tools\n", 1)[-1].split("        run: |\n", 1)[0]
+    tm = re.search(r"^        timeout-minutes: (\d+)$", tool_step, re.M)
+    check(tm and 37 <= int(tm.group(1)) <= 60 and "continue-on-error" not in tool_step,
+          "MAPNET: the Map tools step has its own timeout-minutes (37-60: every try at its limit fits) and fails its job")
+    pin = re.search(r'^  PROTOMAPS_BUILD: "(\d{8})"', y, re.M).group(1)
+    check(f"now `{pin}`" in (ROOT / "docs" / "map-data.md").read_text(encoding="utf-8"),
+          f"PMB1: docs/map-data.md (Basemap build pin) must say the pin is now `{pin}` (map-data.yml PROTOMAPS_BUILD)")
+    bash = shutil.which("bash")
+    if not bash:
+        print("MAPNET script tests skipped (no bash)")
+        return
+    cases = {
+        "clean": dict(want="ok", n_upd=1, n_deb=1, n_curl=1, waits=[]),
+        "Dec 15 (403 from another apt source)": dict(want="ok", third=1, n_upd=1),
+        "Dec 16 (504 from GitHub)": dict(want="ok", curl="504 good", n_curl=2, waits=[15]),
+        "apt-get update blips": dict(want="ok", upd=3, n_upd=4, waits=[15, 30, 60]),
+        "package download blips": dict(want="ok", deb=1, n_upd=2, n_deb=2),
+        "a wrong file, then the right one": dict(want="ok", curl="bad 504 bad good", n_curl=4),
+        "always a wrong file": dict(want="fail", curl="bad bad bad bad good", n_curl=4, says="get_pmtiles still failing"),
+        "GitHub down": dict(want="fail", curl="504 504 504 504 good", n_curl=4, says="get_pmtiles still failing"),
+        "Ubuntu's archive down": dict(want="fail", upd=9, n_upd=4, n_deb=0, says="get_debs still failing"),
+        "packages can't be downloaded": dict(want="fail", deb=9, n_deb=4, says="get_debs still failing"),
+        "no ubuntu.sources": dict(want="ok", nosrc=1, says="::warning::map tools: "),
+    }
+    for (name, _), p in zip(cases.items(), par_map(lambda c: mapnet_tools_problem(bash, script, c[1]), list(cases.items()))):
+        check(not p, f"MAPNET: Map tools, {name}: {p}")
+    muts = (   # (mutant, text, its replacement, the case it breaks, words of the problem that must be reported)
+        ("every apt source", ' -o Dir::Etc::sourceparts=/dev/null', "", "Dec 15 (403 from another apt source)", "exit 1"),
+        ("one try for the archive", "tries get_pmtiles", "get_pmtiles", "Dec 16 (504 from GitHub)", "exit "),
+        ("one try for the packages", "tries get_debs", "get_debs", "apt-get update blips", "exit "),
+        ("three tries", "for n in 1 2 3 4; do", "for n in 1 2 3; do", "apt-get update blips", "exit 1"),
+        ("no waits", '[ "$n" -eq 4 ] || sleep', '[ "$n" -le 4 ] || sleep', "Dec 16 (504 from GitHub)", "waited"),
+        ("update's failure ignored", '"${apt[@]}" update \\\n    &&', '"${apt[@]}" update \\\n    ;', "Ubuntu's archive down", "exit 0"),
+        ("sha256 not checked", "| sha256sum -c -", "| cat", "a wrong file, then the right one", "unpacked a file"),
+        ("sha256 checked, result ignored", "| sha256sum -c -", "| sha256sum -c - || true", "always a wrong file", "unpacked a file"),
+        ("the last failure swallowed", "tries get_pmtiles", "tries get_pmtiles || true", "GitHub down", "OLD FILE|unpacked|exit 0"),
+        ("the old file kept", '  rm -f "$t"\n', "", "a wrong file, then the right one", "OLD FILE"),
+        ("no time limit on curl", " --max-time 120", "", "clean", "UNLIMITED curl"),
+        ("no time limit on update", "timeout -k 10 120 ", "", "clean", "UNLIMITED update"),
+        ("no time limit on the packages", "timeout -k 10 240 ", "", "clean", "UNLIMITED download"),
+        ("a failure that says nothing", 'echo "::error::map tools: ', 'echo "map tools: ', "GitHub down", "without its ::error::"),
+    )
+    got = par_map(lambda m: mapnet_tools_problem(bash, script.replace(m[1], m[2]), cases[m[3]]), list(muts))
+    for (name, a, _, cn, word), p in zip(muts, got):
+        check(script.count(a) == 1 and re.search(word, p),
+              f"MAPNET: the mutant '{name}' wasn't reported by '{cn}' ({word!r}; its text is there {script.count(a)}x), got {p!r}")
+    for fails_first, want in ((0, "ok"), (3, "ok"), (9, "fail")):
+        p = mapnet_pip_problem(bash, pip, fails_first, want)
+        check(not p, f"MAPNET: assemble Build with {fails_first} failed pip runs: {p}")
+    for name, a, b, args in (("one pip try", "for n in 1 2 3 4; do", "for n in 4; do", (3, "ok")),
+                             ("a lasting pip failure ignored", "exit 1; }", "}", (9, "fail"))):
+        check(pip.count(a) == 1 and mapnet_pip_problem(bash, pip.replace(a, b), *args),
+              f"MAPNET: the assemble Build mutant '{name}' wasn't reported")
+    # The real apt (Linux runner image, no root, no network): the step's own options leave only Ubuntu's sources. Only a
+    # pull request fails on it: the assemble job and site.yml run check.py too, and a changed runner image must never stop
+    # the map publish or the hours site (Map tools itself falls back to every apt source with a warning).
+    src = Path("/etc/apt/sources.list.d/ubuntu.sources")
+    gate = check if os.environ.get("GITHUB_EVENT_NAME") == "pull_request" else (lambda ok, msg: ok or print(f"not failing here: {msg}"))
+    if os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux":
+        gate(shutil.which("apt-get") and src.is_file(), f"MAPNET: the runner image has no apt-get or no {src} (Map tools reads it)")
+    if shutil.which("apt-get") and src.is_file():
+        opts = script[script.index("apt=(-qq)"):script.index("# Only the downloads are retried")]
+        ask = 'apt-get %s indextargets --no-release-info --format \'$(SOURCESENTRY) $(REPO_URI)\'\n'
+        r = run_bash(bash, opts + ask % '"${apt[@]}"')
+        rows = r.stdout.split("\n")[:-1]
+        every = {x.split(":")[0] for x in run_bash(bash, ask % "-qq").stdout.splitlines()}
+        gate(r.returncode == 0 and rows and all(x.startswith(f"{src}:") for x in rows),
+             f"MAPNET: apt-get with the Map tools options must read only {src}, got exit {r.returncode}, "
+             f"{sorted({x.split(':')[0] for x in rows})} {r.stderr[-200:]!r}")
+        print(f"MAPNET: apt with the Map tools options reads {len(rows)} index targets from "
+              f"{len({x.split(':')[0] for x in rows})} source file(s); the image has {len(every)}")
+
+
+timed(check_mapnet)
+
+
+def mapnet_base_problem(src, case):
+    """MAPNET: map_data.basemap() (src: its code, from the real file or a mutant) for one county with a fake pmtiles and a
+    fake Protomaps. case: plan (what each extract does: ok, 504 = fails leaving part of a file, hang = hits its time limit
+    likewise, short = "works" but the file is cut off, junk = "works" but isn't PMTiles v3, absent = no pmtiles on the
+    machine), pin (the answer to each "still served?" request, the last one repeats: 206, 404, 503, net), calls (what
+    each basemap() call must give: ok or words of its error), n (extracts wanted), waits, cached (an extract is there
+    already). Returns the first problem, "" when none."""
+    import contextlib as _cl, io as _io, struct as _st, urllib.error as _ue, urllib.request as _ur
+    head = b"PMTiles\x03" + _st.pack("<8Q", 127, 10, 137, 10, 0, 0, 147, 50) + bytes(127 - 72)
+    good = head + bytes(range(70))
+    waits, runs, asked, odd = [], [], [], []
+    ns = dict(vars(map_data))
+    exec(compile(src, "basemap", "exec"), ns)   # its own BASE_USED each time
+    plan, pins = list(case["plan"]), list(case.get("pin", [206]))
+
+    def run(cmd, quiet=False, timeout=None):
+        out, did = Path(cmd[3]), plan[len(runs)] if len(runs) < len(plan) else "504"
+        runs.append(did)
+        if cmd[:3] != ["pmtiles", "extract", "https://build.protomaps.com/20990101.pmtiles"] or cmd[4:] != ["--bbox=1,2,3,4", "--maxzoom=15"]:
+            odd.append(f"ran {cmd}")
+        if not timeout:
+            odd.append("an extract without a time limit")
+        if out.name == "20990101-999.pmtiles":
+            odd.append("an extract written straight into the cache")
+        if out.exists():
+            odd.append("a file left over from the try before")
+        if did == "absent":
+            raise FileNotFoundError("pmtiles")
+        out.write_bytes({"ok": good, "junk": b"PMTiles\x02" + good[8:]}.get(did, good[:150]))
+        if did in ("504", "hang"):
+            raise map_data.Fail("pmtiles timed out" if did == "hang" else "pmtiles failed (exit 1)")
+
+    def urlopen(req, timeout=None):
+        a = pins[min(len(asked), len(pins) - 1)]
+        asked.append(a)
+        if req.full_url != "https://build.protomaps.com/20990101.pmtiles" or req.get_header("Range") != "bytes=0-0" or not timeout:
+            odd.append("a pin request without its range or time limit")
+        if a == 206:
+            return _io.BytesIO(b"P")
+        raise _ue.URLError("reset") if a == "net" else _ue.HTTPError(req.full_url, a, "x", {}, None)
+    ns.update(run=run, _sleep=waits.append)
+    saved, _ur.urlopen = _ur.urlopen, urlopen
+    try:
+        with tempfile.TemporaryDirectory() as td, _cl.redirect_stdout(_io.StringIO()):
+            cache, dest = Path(td) / "cache", Path(td) / "base.pmtiles"
+            c = cache / "base" / "20990101-999.pmtiles"
+            if case.get("cached"):
+                c.parent.mkdir(parents=True)
+                c.write_bytes(good)
+            for i, want in enumerate(case["calls"]):
+                dest.unlink(missing_ok=True)
+                try:
+                    ns["basemap"]({"fips": "999", "bbox": [1, 2, 3, 4]}, cache, "20990101", dest)
+                    got = "ok"
+                except (map_data.Fail, OSError) as e:
+                    got = f"{type(e).__name__}: {e}"
+                if odd:
+                    return odd[0]
+                # After a failure the folder must be gone too: actions/cache would save an empty one for good.
+                files = sorted(p.name for p in c.parent.iterdir()) if c.parent.exists() else None
+                if files != ([c.name] if want == "ok" else None):
+                    return f"call {i + 1}: the cache folder holds {files}"
+                if dest.exists() != (want == "ok") or want == "ok" and (dest.read_bytes() != good or c.read_bytes() != good):
+                    return f"call {i + 1}: a basemap that isn't the whole extract"
+                if (got != "ok") if want == "ok" else (want not in got):
+                    return f"call {i + 1}: {got!r}, wanted {want!r}"
+    finally:
+        _ur.urlopen = saved
+    if len(runs) != case["n"]:
+        return f"{len(runs)} extracts, wanted {case['n']}"
+    if waits != case.get("waits", waits):
+        return f"waited {waits}, wanted {case['waits']}"
+    return ""
+
+
+def check_mapnet_basemap():
+    """MAPNET: map_data.basemap() fetches a county's basemap from build.protomaps.com, all 72 of them on the first build
+    after a new pin. A blip, a hang or a cut-off file is tried again (4 tries, each with a time limit); a partial extract
+    is never used or cached; a county with owner names calls it twice and gets 6 tries in all, which must fit the county
+    job; an expired pin (404) fails at once and says so; a lasting failure raises Fail, so the county keeps its last good
+    copy. Each with a mutant."""
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    src = src[src.index("def basemap(cfg, cache, build, dest):"):src.index("def write_json(path, obj):")]
+    no, gone = "no whole extract", "has expired (Protomaps answers 404): set PROTOMAPS_BUILD"
+    cases = {
+        "clean": dict(plan=["ok"], calls=["ok", "ok"], n=1, waits=[]),
+        "a 504, a hang, a 504": dict(plan=["504", "hang", "504", "ok"], calls=["ok"], n=4, waits=[15, 30, 60]),
+        "cut off, then not PMTiles, then whole": dict(plan=["short", "junk", "ok"], calls=["ok"], n=3),
+        "always cut off": dict(plan=["short"] * 9, calls=[no], n=4),
+        "down for a county with names": dict(plan=["504"] * 9, calls=[no, no], n=6, waits=[15, 30, 60, 15]),
+        "back for the second call": dict(plan=["504"] * 4 + ["ok"], calls=[no, "ok"], n=5),
+        "expired pin": dict(plan=["ok"], pin=[404], calls=[gone, gone], n=0, waits=[]),
+        "the pin expires between tries": dict(plan=["504", "ok"], pin=[206, 404], calls=[gone], n=1),
+        "the pin request blips": dict(plan=["504", "ok"], pin=[503, "net"], calls=["ok"], n=2),
+        "cached": dict(plan=[], pin=[404], calls=["ok"], n=0, cached=1),
+        "no pmtiles tool": dict(plan=["absent"], calls=["FileNotFoundError"], n=1, waits=[]),
+    }
+    for name, c in cases.items():
+        p = mapnet_base_problem(src, c)
+        check(not p, f"MAPNET: basemap(), {name}: {p}")
+    muts = (   # (mutant, text, its replacement, the case it breaks, words of the problem that must be reported)
+        ("one try", "BASE_TRIES = 4 ", "BASE_TRIES = 1 ", "a 504, a hang, a 504", "holds"),
+        ("no time limit", "\n                    timeout=BASE_SECS)", ")", "clean", "without a time limit"),
+        ("no waits", "_sleep(BASE_WAIT * 2 ** (n - 2))", "pass", "a 504, a hang, a 504", "waited"),
+        ("extract straight into the cache", "c.with_name(f\"part-{c.name}\")", "c.with_name(c.name)", "clean", "straight into the cache"),
+        ("cut-off extracts accepted", "                base_whole(part)\n", "", "always cut off", "holds"),
+        ("length not checked", "path.stat().st_size < max(", "0 > max(", "always cut off", "holds"),
+        ("header not checked", 'or head[:8] != b"PMTiles\\x03"', "", "cut off, then not PMTiles, then whole", "isn't the whole"),
+        ("a partial file left in the cache", "                part.unlink(missing_ok=True)\n", "", "always cut off", "left over|holds"),
+        ("an empty cache folder left", "                    c.parent.rmdir()\n", "                    pass\n", "always cut off", r"holds \[\]"),
+        ("tries not shared by the two calls", "BASE_TRIES_ALL - BASE_USED.get(c, 0)", "BASE_TRIES_ALL", "down for a county with names", "8 extracts"),
+        ("an expired pin tried anyway", "if base_gone(url):", "if False:", "expired pin", "holds"),
+        ("any pin error is an expired pin", "return e.code in (404, 410)", "return True", "the pin request blips", "holds"),
+        ("a lasting failure not raised", 'raise Fail(f"basemap: no whole', 'print(f"basemap: no whole', "always cut off", "wanted 'no whole"),
+    )
+    for name, a, b, cn, word in muts:
+        p = mapnet_base_problem(src.replace(a, b), cases[cn])
+        check(src.count(a) == 1 and re.search(word, p),
+              f"MAPNET: the basemap() mutant '{name}' wasn't reported by '{cn}' ({word!r}; its text is there {src.count(a)}x), got {p!r}")
+    # Every try at its limit (30 s for the pin request) + the Map tools step at its limit + 30 min for the rest of the
+    # county's build (its slowest cold build took 18 min, Dec 7) must fit the county job.
+    M = map_data
+    waits = [M.BASE_WAIT * 2 ** i for k in (M.BASE_TRIES, M.BASE_TRIES_ALL - M.BASE_TRIES) for i in range(k - 1)]
+    worst = (M.BASE_TRIES_ALL * (M.BASE_SECS + 30) + sum(waits)) / 60
+    county = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
+    job = int(re.search(r"^    timeout-minutes: (\d+)", county, re.M).group(1))
+    step = int(re.search(r"name: Map tools\n(?:        #.*\n)*        timeout-minutes: (\d+)", county).group(1))
+    check(M.BASE_TRIES < M.BASE_TRIES_ALL and M.BASE_SECS >= 420 and worst + step + 30 <= job,
+          f"MAPNET: the basemap tries at their limit ({worst:.0f} min) + Map tools ({step}) + 30 fit the county job ({job} min), "
+          "and a try has 7 min or more")
+
+
+timed(check_mapnet_basemap)
 
 
 def check_ios_sdk27b():
@@ -16266,6 +16683,155 @@ def node_many(node, scripts, timeout=60):
     return par_map(one, scripts)
 
 
+# OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
+# at each year-end rollover on rows pinned here (copied from the 2026-27 table, so a new season table doesn't break them;
+# hours stubbed to 6:40 AM - 4:40 PM), then a sweep of every day the real table covers, both areas, each hunt type, against
+# the table read independently in Python: every season shown is open that day with its close date and every zone qualifier.
+OU1_ROWS = [dict(zip(("season", "area", "label", "kind", "open", "close", "status", "region"), r)) for r in (
+    ("Archery and crossbow deer", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
+    ("Archery and crossbow deer (extended)", "units", "Metro and extended-season units only", "big", "2026-09-12", "2027-01-31", "published"),
+    ("Cottontail rabbit", "Northern zone", "Northern rabbit zone only", "big", "2026-09-12", "2027-02-28", "published"),
+    ("Fall turkey", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
+    ("Gray and fox squirrel", "statewide", "", "big", "2026-09-12", "2027-02-28", "published"),
+    ("Cottontail rabbit", "Southern zone", "Southern rabbit zone only", "big", "2026-10-17", "2027-02-28", "published"),
+    ("Canada goose", "Mississippi", "Mississippi River Goose Zone only", "bird", "2026-10-17", "2027-01-05", "published"),
+    # Grouse Zone B really closes Dec 8; Jan 31 here on purpose, so a row with a region is open in January (area filter).
+    ("Ruffed grouse", "Zone B", "Grouse Zone B only (southern WI)", "big", "2026-10-17", "2027-01-31", "published", "S"),
+    # Two duck zones that close together (they don't in the real table): not the whole state, so both stay named.
+    ("Duck (and coot)", "Southern", "Southern Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
+    ("Duck (and coot)", "Open Water", "Open Water Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
+    ("Canada goose", "Southern", "Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
+    ("Antlerless-only holiday deer hunt", "counties", "Select Farmland Zone 2 counties only", "big", "2026-12-24", "2027-01-01", "published"),
+    ("Spring turkey Period A", "statewide", "", "bird", "2027-04-21", "2027-04-27", "published"),
+    ("Archery and crossbow deer", "statewide", "", "big", "2027-09-18", "2028-01-09", "expected"))]
+
+
+def ou1_runs(node, tp, runs):
+    """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, more, next}: the lines the card shows."""
+    a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
+    js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
+const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
+""" + tp[a:b] + r"""
+const lis=h=>[...h.matchAll(/<li( class="more")?>(.*?)<\/li>/g)].map(m=>(m[1]?'+ ':'')+m[2].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
+console.log(JSON.stringify(""" + json.dumps(runs) + r""".map(([rows,cases])=>{SEASONS=[...rows].sort((a,b)=>a.open<b.open?-1:a.open>b.open?1:a.season<b.season?-1:a.season>b.season?1:0);
+  return cases.map(([t,rg,k])=>{region=rg;kind=k;openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
+    const box=!$('opener').hidden;return {on:box&&!$('onbox').hidden?lis($('onlist').v):[],next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
+    return node_many(node, [js])[0]
+
+
+def ou1_problems(node, tp, table):
+    """What is wrong with the open-now rows of this template, as messages."""
+    A, X, R, Q = ("Archery and crossbow deer through Sun, Jan 3", "Archery and crossbow deer (extended) through Sun, Jan 31",
+                  "Cottontail rabbit through Sun, Feb 28", "Gray and fox squirrel through Sun, Feb 28")
+    XL, GL = " | Metro and extended-season units only", " | Grouse Zone B only (southern WI)"
+    NB = " | No bucks where an antlerless-only hunt is open"
+    H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
+    F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sun, Jan 31"
+    more = "+ Not every open season is listed: see the DNR’s season dates"
+    GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
+    GSL, GML = " | Southern Goose Zone only", " | Mississippi River Goose Zone only"
+    td = lambda s: s.replace("through ", "through today, ")
+    # (minute, hunt type) -> the open-now lines in the Northern Area, in the Southern Area
+    want = {
+        ("2026-12-20T12:00", "big"): ([], []),                       # an opener (Dec 24) is within 30 days
+        ("2026-11-24T12:00", "big"): ([], []),                       # 30 days before it; the day before that, 31
+        ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL], [A + ", 2027", F + ", 2027", X + ", 2027" + XL]),
+        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"]),
+        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A + NB, F], [H + "today, Fri, Jan 1" + HL, A + NB, F]),
+        ("2027-01-01T16:40", "big"): ([A, F, X + XL], [A, F, X + XL]),   # the antlerless-only hunt has ended
+        ("2027-01-02T00:00", "big"): ([A, F, X + XL], [A, F, X + XL]),
+        ("2027-01-03T16:39", "big"): ([td(A), td(F), X + XL], [td(A), td(F), X + XL]),
+        ("2027-01-03T16:40", "big"): ([X + XL, R, Q], [X + XL, G + GL, R]),
+        ("2027-01-04T06:00", "big"): ([X + XL, R, Q], [X + XL, G + GL, R]),
+        ("2027-01-31T12:00", "big"): ([td(X) + XL, R, Q], [td(X) + XL, td(G) + GL, R]),
+        ("2027-02-01T12:00", "big"): ([R, Q], [R, Q]),
+        ("2027-02-28T12:00", "big"): ([td(R), td(Q)], [td(R), td(Q)]),
+        ("2027-02-28T23:59", "big"): ([], []),
+        ("2027-03-01T00:00", "big"): ([], []),
+        ("2027-10-20T12:00", "big"): ([], []),                       # an expected row spans it: never called open
+        ("2026-11-10T12:00", "bird"): (["Duck (and coot) through Wed, Dec 16 | Southern Duck Zone and Open Water Duck Zone only", GM + ", 2027" + GML],) * 2,
+        ("2026-12-31T12:00", "bird"): ([GS + ", 2027" + GSL, GM + ", 2027" + GML],) * 2,
+        ("2027-01-01T12:00", "bird"): ([GS + GSL, GM + GML],) * 2,
+        ("2027-01-03T12:00", "bird"): ([GM + GML],) * 2,
+        ("2027-01-04T12:00", "bird"): ([GM + GML],) * 2,
+        ("2027-01-31T12:00", "bird"): ([], []), ("2027-02-01T12:00", "bird"): ([], []),
+        ("2027-02-28T12:00", "bird"): ([], []), ("2027-03-01T12:00", "bird"): ([], []),
+        ("2027-03-21T12:00", "bird"): ([], []),
+    }
+    cases = [(t, rg, k) for t, k in want for rg in "NS"]
+    lo = dt.date.fromisoformat(min(r["open"] for r in table)) - dt.timedelta(40)
+    hi = dt.date.fromisoformat(max(r["close"] for r in table)) + dt.timedelta(40)
+    days = [(lo + dt.timedelta(i)).isoformat() for i in range((hi - lo).days + 1)]
+    sweep = [(d + "T12:00", rg, k) for d in days for rg in "NS" for k in ("big", "bird")]
+    rc, so, se = ou1_runs(node, tp, [(OU1_ROWS, cases), (table, sweep)])
+    if rc:
+        return [f"openers() crashed: {se[-300:]}"]
+    pinned, swept = json.loads(so)
+    out = []
+    for (t, rg, k), got in zip(cases, pinned):
+        exp = want[(t, k)]["NS".index(rg)]
+        exp = exp and exp + [more]   # the list never reads as complete
+        if got["on"] != exp:
+            out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
+    if not pinned[-1]["next"] or not pinned[cases.index(("2027-01-04T06:00", "N", "big"))]["next"]:
+        out.append("the next openers must still be listed next to the open seasons")
+    day = lambda iso: f"{dt.date.fromisoformat(iso):%a, %b} {int(iso[8:])}"
+    for (t, rg, k), got in zip(sweep, swept):
+        d = t[:10]
+        ours = [r for r in table if r["kind"] == k and r.get("region") in (None, rg)]
+        near = any(d <= r["open"] <= (dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat() for r in ours)
+        live = {} if near else {(r["season"], r["close"]): [] for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
+        for r in ours:
+            if (r["season"], r["close"]) in live and r["open"] <= d and r["status"] == "published":
+                live[(r["season"], r["close"])].append(r["label"])
+        rows = [x for x in got["on"] if not x.startswith("+ ")]
+        if min(3, len(live)) != len(rows):
+            out.append(f"sweep {d} {rg} {k}: {len(rows)} rows for {len(live)} open seasons")
+        if (got["on"][-1:] == [more]) != bool(live):
+            out.append(f"sweep {d} {rg} {k}: the 'not every season' line is missing or shown alone")
+        for x in rows:
+            hit = [labs for (s, c), labs in live.items() if x.split(" | ")[0] in (f"{s} through {day(c)}", f"{s} through today, {day(c)}", f"{s} through {day(c)}, {c[:4]}")]
+            if len(hit) != 1:
+                out.append(f"sweep {d} {rg} {k}: {x!r} is not a season open that day in the table")
+            elif sorted(hit[0]) == ["Northern rabbit zone only", "Southern rabbit zone only"]:
+                if " | " in x:
+                    out.append(f"sweep {d} {rg} {k}: {x!r} names zones though rabbit is open in both")
+            elif any(l and re.sub(r" only$", "", l) not in x for l in hit[0]) or (any(hit[0]) and "only" not in x):
+                out.append(f"sweep {d} {rg} {k}: {x!r} drops a qualifier of {hit[0]}")
+    return out
+
+
+def check_ou1():
+    # Each mutant is judged on the pinned rows (their minute is in the message), so trimming the season table can't fail one.
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if not node:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "OU1: Node is missing on the runner, so the open-season rows were not run")
+        return
+    # The page's own rows: what build.py passed through, not the source table.
+    got = ou1_problems(node, tp, page_seasons)
+    check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
+    muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "2027-01-04T06:00"),
+            ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
+            ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
+            ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
+            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
+            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2026-11-10"),
+            ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
+            ("rabbit in both zones still says only", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "false", "2027-01-04T06:00"),
+            ("deer rows silent about an antlerless-only hunt", "if(L.some(al))", "if(false)", "2026-12-31"),
+            ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
+            ("the list reads as complete", "+'<li class=\"more\">Not every", "&&'<li class=\"more\">Not every", "2027-01-04T06:00"),
+            ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
+    res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
+    for (name, _o, _n, word), got in zip(muts, res):
+        check(any(word in g for g in got) and not any("crashed" in g for g in got), f"OU1: the mutant '{name}' wasn't reported ({word!r}): {got[:2]}")
+
+
+timed(check_ou1)
+
+
 # S88b: taps send their tile and parcel in the X-Wi-Tap header on the bare path p. Its cases are their own contract file
 # (fake data, byte-identical to wi-hours-removals testdata/names-contract-v1-tap-header.json, sha256 pinned here and in
 # that repo's internal/names/s88a_test.go TapContractSHA256: change both together); the v1 file and its pin are unchanged.
@@ -21566,11 +22132,11 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year]
 const CASES=[['legal','10:00',1,'big'],['bird-after-close','16:30',1,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-2027','16:30',1,'bird',-90.02,'cross-hair',2027]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal'},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Tomorrow's"},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
-  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-2027':{cls:'chip legal',est:1}};
+  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1}};
 // "Use this spot" may sit under the peek only where a zone-line warning takes the peek to its cap.
 const BTN_EXEMPT=new Set(['320x568 zone-warn','667x375 zone-warn']);
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
@@ -21787,7 +22353,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     runs = ([{"name": "main", "vp": v} for v in vps]
             + [{"name": k, "vp": v, "css": c, **({"only": o} if o else {})} for k, (v, c, o, _, _, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
-           .replace("__RUNS__", json.dumps(runs)))
+           .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
     try:
         rc, so, se = node_many(node, [hjs], timeout=420)[0]
     except subprocess.TimeoutExpired:

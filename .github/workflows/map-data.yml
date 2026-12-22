@@ -190,7 +190,9 @@ permissions:
 
 # One copy for every job (the county jobs extract the basemap; the assemble job writes its date into the manifest).
 env:
-  PROTOMAPS_BUILD: "20261207"   # pinned daily planet build (they expire after ~60 days; bump it and the cache follows)
+  # Pinned planet build. Protomaps serves a build for about a week (then only the last one of each version), so after that
+  # only the county caches below hold it: how to pick a date and when to bump is in docs/map-data.md (Basemap build pin).
+  PROTOMAPS_BUILD: "20261221"
   PMTILES_VERSION: "1.31.2"
   PMTILES_SHA256: 3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f
 
@@ -249,12 +251,41 @@ jobs:
           python-version: "3.13"
       - if: steps.host.outputs.ready == 'true'
         name: Map tools
+        # MAPNET (Dec 2026): one 403 from an apt source we don't use, or one 504 from GitHub, failed a county, and with it
+        # the whole run's "fresh build". Each download gets 4 tries, each with its own time limit; the step has one too.
+        timeout-minutes: 40
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq tippecanoe gdal-bin >/dev/null
+          tries() {   # tries <command>: up to 4 runs, 15 / 30 / 60 s apart; still failing = the step fails and says what
+            local n
+            for n in 1 2 3 4; do
+              if "$@"; then return 0; fi
+              echo "map tools: $1 failed (try $n of 4)"
+              [ "$n" -eq 4 ] || sleep $(( 15 * 2 ** (n - 1) ))
+            done
+            echo "::error::map tools: $1 still failing after 4 tries"
+            return 1
+          }
+          # Ubuntu's own archive only (tippecanoe and gdal-bin are both in it), never the image's other apt sources
+          # (packages.microsoft.com, ...): apt-get update fails when any one source does.
+          apt=(-qq)
+          src=/etc/apt/sources.list.d/ubuntu.sources
+          if [ -f "$src" ]; then apt+=(-o "Dir::Etc::sourcelist=$src" -o Dir::Etc::sourceparts=/dev/null)
+          else echo "::warning::map tools: $src is missing on this runner image; using every apt source"; fi
+          # Only the downloads are retried and time-limited; the install below then unpacks what is already here.
+          get_debs() {
+            sudo timeout -k 10 120 apt-get "${apt[@]}" update \
+              && sudo timeout -k 10 240 apt-get "${apt[@]}" install -y --download-only tippecanoe gdal-bin >/dev/null
+          }
           t="$RUNNER_TEMP/pmtiles.tar.gz"
-          curl -fsSL -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
-          echo "${PMTILES_SHA256}  $t" | sha256sum -c -
+          # A fresh file and the sha256 check on every try: only a file that passed is ever unpacked.
+          get_pmtiles() {
+            rm -f "$t"
+            curl -fsSL --connect-timeout 20 --max-time 120 -o "$t" "https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}/go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz" \
+              && echo "${PMTILES_SHA256}  $t" | sha256sum -c -
+          }
+          tries get_debs
+          sudo apt-get "${apt[@]}" install -y tippecanoe gdal-bin >/dev/null
+          tries get_pmtiles
           mkdir -p "$RUNNER_TEMP/bin"
           tar -xzf "$t" -C "$RUNNER_TEMP/bin" pmtiles
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
@@ -464,7 +495,13 @@ jobs:
           node-version: 22
       - name: Build
         run: |
-          pip install -r requirements.txt
+          # MAPNET: a PyPI blip here would drop the whole state's map build. 4 tries, each time-limited.
+          for n in 1 2 3 4; do
+            if timeout -k 10 180 pip install -r requirements.txt; then break; fi
+            echo "pip install failed (try $n of 4)"
+            [ "$n" -lt 4 ] || { echo "::error::pip install -r requirements.txt still failing after 4 tries"; exit 1; }
+            sleep $(( 15 * 2 ** (n - 1) ))
+          done
           python build.py
       - name: Check
         run: python tools/check.py

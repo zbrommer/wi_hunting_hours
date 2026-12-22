@@ -5023,14 +5023,71 @@ def v12(county, work, fips, bbox=None):
 
 
 def basemap(cfg, cache, build, dest):
+    """The county's basemap: its cached extract, else a new one from the pinned Protomaps build (MAPNET: up to BASE_TRIES
+    tries, each stopped after BASE_SECS). An extract is written beside the cache and moved in only when it is whole, so a
+    partial one is never used or cached. A pin Protomaps no longer serves fails at once. Raises Fail: the county then
+    keeps its last good copy."""
     c = cache / "base" / f"{build}-{cfg['fips']}.pmtiles"
     if c.exists():
         print(f"basemap: cached extract of build {build}")
     else:
-        c.parent.mkdir(parents=True, exist_ok=True)
-        run(["pmtiles", "extract", f"https://build.protomaps.com/{build}.pmtiles", str(c),
-             "--bbox=" + ",".join(map(str, cfg["bbox"])), "--maxzoom=15"])
+        url, part = f"https://build.protomaps.com/{build}.pmtiles", c.with_name(f"part-{c.name}")
+        tries = min(BASE_TRIES, BASE_TRIES_ALL - BASE_USED.get(c, 0))
+        for n in range(1, tries + 1):
+            if n > 1:
+                _sleep(BASE_WAIT * 2 ** (n - 2))
+            BASE_USED[c] = BASE_USED.get(c, 0) + 1
+            if base_gone(url):
+                raise Fail(f"the pinned basemap build {build} has expired (Protomaps answers 404): set PROTOMAPS_BUILD to "
+                           "a build it still serves (docs/map-data.md, Basemap build pin)")
+            try:
+                c.parent.mkdir(parents=True, exist_ok=True)
+                run(["pmtiles", "extract", url, str(part), "--bbox=" + ",".join(map(str, cfg["bbox"])), "--maxzoom=15"],
+                    timeout=BASE_SECS)
+                base_whole(part)
+                os.replace(part, c)
+                break
+            except Fail as e:
+                print(f"basemap: try {n} of {tries} failed ({where(e)})")
+            finally:
+                part.unlink(missing_ok=True)
+                # No empty folder either: actions/cache would save it under this pin's key, and that county could then
+                # never cache a real extract (a saved key is never replaced).
+                if not any(c.parent.iterdir()):
+                    c.parent.rmdir()
+        else:
+            raise Fail(f"basemap: no whole extract of build {build} after {tries} tries")
     shutil.copyfile(c, dest)
+
+
+BASE_TRIES = 4                # per basemap() call, waits 15, 30, 60 s
+BASE_TRIES_ALL = 6            # per county: one with owner names calls basemap() twice (build_county), so the second gets 2
+BASE_SECS = 480               # per try; an uncached basemap added ~6 s (median) to ~100 s (p90) on Dec 7. All 6 at their limit is
+BASE_WAIT = 15                # ~55 min, which with a slow Map tools step and build still fits the county job's 150
+BASE_USED = {}                # tries used so far, by the county's cache file
+
+
+def base_gone(url):
+    """Does Protomaps answer 404 / 410 for the pinned build? Any other answer or error says nothing (False): the extract
+    itself then decides."""
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={**UA, "Range": "bytes=0-0"}), timeout=30):
+            return False
+    except urllib.error.HTTPError as e:
+        return e.code in (404, 410)
+    except Exception:   # noqa: BLE001  (a network problem: a blip, not an expired pin)
+        return False
+
+
+def base_whole(path):
+    """Raises Fail unless path is a PMTiles v3 file at least as long as its own header says (a cut-off one is shorter)."""
+    with open(path, "rb") as f:
+        head = f.read(127)
+    if len(head) < 127 or head[:8] != b"PMTiles\x03":
+        raise Fail("the extract isn't a PMTiles v3 file")
+    s = struct.unpack("<8Q", head[8:72])   # offset, length of the root directory, metadata, leaf directories, tiles
+    if not s[7] or path.stat().st_size < max(s[i] + s[i + 1] for i in (0, 2, 4, 6)):
+        raise Fail("the extract is cut off")
 
 
 def write_json(path, obj):
