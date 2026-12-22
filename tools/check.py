@@ -6452,7 +6452,7 @@ _hlo = re.search(r"\{id:'hl-own',[^\n]*?\}\}", mp_src)
 check(_hlo and "source:'own','source-layer':'own'" in _hlo.group(0) and "filter:hlFilter(HL.own)" in _hlo.group(0)
       and "'line-color':C.hl," in _hlo.group(0) and "dasharray" not in _hlo.group(0)
       and "HL={own:['own','o',null]" in mp_src and mp_src.count("h.parcel=") == 1 and mp_src.count("h.own=") == 1
-      and "os=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).filter(f=>!landFar(f)):[],o0=os();tapHL(h,pid,o0);" in mp_src
+      and "oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f))," in mp_src and "o0=os();tapHL(h,pid,o0);" in mp_src
       and "{id:'hl-own',type:'fill'" not in mp_src,
       "map page: the tap highlight is one solid hl-own line from the own source by shape id o, set only through tapHL (mb21)")
 if node:
@@ -23060,7 +23060,7 @@ globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{construct
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
 const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
@@ -25800,14 +25800,15 @@ def _pl4_pre(src):
             "const map={triggerRepaint(){},getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
             " getContainer:()=>({clientWidth:W,clientHeight:H}),isSourceLoaded:k=>{if(SRC==='throw')throw new Error('no source');return k==='ov'?SRC:true},on:(e,f)=>{if(e==='sourcedata')LS.add(f)},off:(e,f)=>{if(e==='sourcedata')LS.delete(f)},\n"
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
-            " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
+            " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({_z:f._z,properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
             "return s&&s[0]>=g[0][0]&&s[0]<=g[1][0]&&s[1]>=g[0][1]&&s[1]<=g[1][1]})():!f.at))};\n"
             + pick + "\n" + src[src.index("const REMOVAL_EMAIL="):src.index("let landTok=0;")] + "\n"
-            + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',pidAt=()=>'',parcelAt=()=>({}),countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
+            + "let PLAIN=false;const PLAINLAND='';let landTok=0;NAPI.on=false;const COUNTS=[],fipsAt=()=>'',countEv=k=>{COUNTS.push(k)},LAND_KINDS=[];\n"
+            + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
             + "for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
-            + "const EL={innerHTML:''},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
+            + "const EL={innerHTML:'',contains:()=>false,querySelectorAll:()=>[]},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
@@ -25990,7 +25991,7 @@ PL4D_MUTANTS = {
     "cfl near line missing": ("near:'County forest lines can be off", "nearX:'County forest lines can be off"),
     "cfl name unescaped": ("nm=val(q.name)?esc(tc(q.name)):''", "nm=val(q.name)?tc(q.name):''"),
     "cfl evidence only with DNR": ("pv=dn.length||cf.length?parcelEvidence(", "pv=dn.length?parcelEvidence("),
-    "near box floor back": ("r=Math.min(NEAR_PX,NEAR_M/mpp);", "r=Math.min(NEAR_PX,Math.max(2,NEAR_M/mpp));"),
+    "near box floor back": ("return Math.min(NEAR_PX,NEAR_M/mpp)}", "return Math.min(NEAR_PX,Math.max(2,NEAR_M/mpp))}"),
     "private placeholders are gaps": ("  if(/\\bPVT\\b|\\bPRIVATE\\b/.test(phWords(pid)))return 'tax';\n", ""),
     "public words override a class": ("phKind(x.pid)==='tax'||(x.cls!=null&&String(x.cls).trim()!=='')?x.cls:", "phKind(x.pid)==='tax'||PUBLIC_LBL.includes(x.cls)?x.cls:"),
     "county words never agree": ("agree.includes('county')&&/\\bCOUNTY\\b/", "false&&/\\bCOUNTY\\b/"),
@@ -26814,29 +26815,51 @@ OFF1_MUTANTS = {
     "a failed read isn't logged": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(false){OVW.add(f);console.warn('Land map"),
     "a saved copy's failure blames the signal": ("const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';", "const bad='failed';"),
     "Try again can't re-read a saved copy offline": ("if(st==='badsave'||es==='badsave')return true;", ""),
-    "still loading is never drawn again": ("      else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "      }};"),
-    "still loading redraws for ever": ("else if(!again||far&&!ov){again=true;landIdle(", "else if(true){again=true;landIdle("),
-    "the redraw skips the owner lookup": ("else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "else if(!again||far&&!ov){again=true;landIdle(()=>draw(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};"),
+    "still loading is never drawn again": ("      else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "      }};"),
+    "still loading redraws for ever": ("else if(!again||far){if(!far)again=true;landIdle(", "else if(true){if(!far)again=true;landIdle("),
+    "the redraw skips the owner lookup": ("else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "else if(!again||far){if(!far)again=true;landIdle(()=>draw(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};"),
     # LY6 review: a shape from the tile of the zoom before is never an answer.
-    "a coarse parcel is looked up": ("if(landWait(lat,lng)){draw();return}", ""),
+    "a coarse parcel is looked up": ("if(landWait(lat,lng)){draw(fr===true);return}", ""),
     "a coarse parcel is judged": ("if(w){highlight({});return noDataHtml(cn,w)}", ""),
     "a coarse parcel counts as the spot's own": ("landFar=f=>f._z<landZ()", "landFar=f=>false"),
     "a coarse parcel stands in for a failed tile": ("return far?(st==='ok'||st==='none'?'wait':st)", "return far?(st==='ok'||st==='none'?'wait':st==='failed'?'':st)"),
     "a coarse parcel keeps its highlight": ("if(w){highlight({});return noDataHtml(cn,w)}", "if(w)return noDataHtml(cn,w)"),
     "a shape that doesn't say its tile is trusted": ("if(!far&&got.every(f=>Number.isInteger(f._z)))return '';", "if(!far)return '';"),
-    "the wait for a late tile ends after one redraw": ("else if(!again||far&&!ov)", "else if(!again)"),
+    "the wait for a late tile ends after one redraw": ("else if(!again||far)", "else if(!again)"),
     "one late neighbour tile holds up the answer": ("far?()=>ovLoaded()||!landWait(lat,lng):true", "far?()=>ovLoaded():true"),
-    "a coarse same-owner shape is highlighted": (".filter(f=>!landFar(f)):[],o0", ":[],o0"),
+    "a coarse same-owner shape is highlighted": ("os=()=>oq().filter(f=>!landFar(f))", "os=()=>oq()"),
+    # LY6d: a coarser tile kept by a late neighbour tile, or because the page has drawn no frame since the tiles came in.
+    "tiles that come in without a frame stay unseen": ("if(ov&&(far?!fr:LANDC&&!edge))", "if(ov&&!far&&LANDC&&!edge)"),
+    "a coarse shape that stays redraws for ever": ("if(ov&&(far?!fr:LANDC&&!edge))", "if(ov&&(far||LANDC&&!edge))"),
+    "waiting for the coarser tile uses up the redraw": ("{if(!far)again=true;landIdle(", "{again=true;landIdle("),
+    "what the late neighbour tile holds never comes": ("if(LANDW||LANDC){", "if(LANDW){"),
+    "a coarser MFL point that stays redraws for ever": ("{if(!far)edge=true;", "{"),
+    "a neighbour tile without a frame stays unseen": ("(far?!fr:LANDC&&!edge)", "far&&!fr"),
+    "the redraw for the neighbour tile looks the owner up again": ("go=LANDW?run:late;", "go=run;"),
+    "a complete answer is redrawn while land tiles load again": ("&&ovLoaded()&&!landWait(lat,lng)&&pidAt", "&&!landWait(lat,lng)&&pidAt"),
+    "another parcel is shown without a lookup": ("&&pidAt(lat,lng)===PID0)", ")"),
+    "every late tile draws the spot again": ("if(landEdge(lat,lng,p,r)&&", "if("),
+    "a late neighbour tile's parent holds up the answer": ("?got.filter(f=>!landFar(f)):got}", "?got:got}"),
+    "the parent's parcel is looked up": ("const q=landHits(lat,lng).find(f=>f.layer.id==='hit-parcel');return q?q.properties||{}:{}};",
+                                         "const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});return q.length?q[0].properties||{}:{}};"),
+    "the parent's parcel is judged": ("  const got=landHits(lat,lng),\n    pts=", "  const got=map.queryRenderedFeatures(p,{layers:HIT}),\n    pts="),
+    "a neighbour tile's shape counts as the spot's own": ("return f._x===x&&f._y===y}", "return true}"),
+    "the same-owner tile vouches for the land tile": ("const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(",
+                                                      "const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:[...HIT,'hit-own']});return got.some("),
+    "the parent's MFL point is listed": ("{layers:['hit-mfl']}).filter(f=>!landFar(f)),", "{layers:['hit-mfl']}),"),
+    "the parent's parcels give no caution": ("for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){const g=", "for(const f of map.querySourceFeatures('ov',{sourceLayer:'parcel'})){if(landFar(f))continue;const g="),
+    "the same-owner shape waits for no frame": ("||ownLoaded()&&!q.length}", "||ownLoaded()}"),
+    "a late neighbour holds up the same-owner shape": ("return q.some(f=>!landFar(f))||ownLoaded()&&!q.length}", "return ownLoaded()&&!q.length}"),
     "the same-owner shape is never highlighted after a wait": ("if(OWNW){const h=OWNW;", "if(false){const h=OWNW;"),
     # Round 2: a tile that was mid-load at a retile is on the map without a current mark.
     "a spot off the screen is judged": ("if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){", "if(false){"),
-    "an unmarked loaded tile is not re-read": ("if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
+    "an unmarked loaded tile is not re-read": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
     "an unmarked loaded tile is only redrawn": ("{healed=true;ovRetile();landIdle(", "{healed=true;landIdle("),
-    "the re-read ignores the connection": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(!healed){healed=true;"),
-    "the re-read repeats for ever": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(relandRe(lat,lng)){healed=true;"),
-    "no re-read after the timeout redraw": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(!healed&&!again&&relandRe(lat,lng)){healed=true;"),
-    "Try again re-reads twice": ("let again=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,counted=false,healed=false;NOHEAL=false;"),
-    "a later tap inherits Try again's flag": ("let again=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,counted=false,healed=NOHEAL;"),
+    "the re-read ignores the connection": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;", "if(!healed){healed=true;"),
+    "the re-read repeats for ever": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;", "if(LANDW&&relandRe(lat,lng)){healed=true;"),
+    "no re-read after the timeout redraw": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;", "if(!healed&&!again&&relandRe(lat,lng)){healed=true;"),
+    "Try again re-reads twice": ("let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,edge=false,counted=false,healed=false;NOHEAL=false;"),
+    "a later tap inherits Try again's flag": ("let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,edge=false,counted=false,healed=NOHEAL;"),
     "a saved county's unmarked tile can't be re-read offline": ("if(st==='wait'&&ovLoaded()&&PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", ""),
     "the offline re-read drops streamed counties' tiles": ("PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(c.overlays))return true;"),
     # OFF1c: with range reads, offline, the re-read also runs when every county in view is on the device.
@@ -26901,7 +26924,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 158
+OFF1_MIN_CASES = 181
 
 
 def _off1_js(src):
@@ -27131,27 +27154,68 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   // LY6 review: zoomed in, the spot's own tile (z13) late, a parcel from the tile of the zoom before (z12) under the tap: no
   // lookup, no owner, no removal link, no highlight, however long it takes; then the real answer after exactly one lookup.
   // The same for a tap, the phone's own place (mine) and a saved spot (quiet).
-  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()},T1=ms=>{const q=TIMERS.filter(x=>x[0]&&x[1]===ms).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0;napiTap=async()=>{LOOK++};
-   const at=(f,z)=>({...f,_z:z}),FARP=()=>at(hit('parcel',P(null,'123000000009')),12),OWNP=()=>at(hit('parcel',P('mfl-closed','123000000001')),13),LATE='The land data for this spot is still loading.',said=()=>EL.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()},T1=ms=>{const q=TIMERS.filter(x=>x[0]&&x[1]===ms).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0,PID='';const LT=async p=>{LOOK++;PID=p};napiTap=LT;
+   const at=(f,z,dx=0)=>{const [x,y]=tileXY(LNG0,LAT0,z);return {...f,_z:z,_x:x+dx,_y:y}},FARP=()=>at(hit('parcel',P(null,'123000000009')),12),OWNP=()=>at(hit('parcel',P('mfl-closed','123000000001')),13),LATE='The land data for this spot is still loading.',said=()=>EL.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
    HL.parcel=['ov','pid',null];HL.own=['own','o',null];
    for(const [k,mine,quiet] of [['a tap',false,false],['the phone’s place',true,false],['a saved spot',false,true]]){
     reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];highlight({parcel:'x'});landAt(LAT0,LNG0,mine,quiet);await tick();T1(LOAD_WAIT);await tick();
     T(k+', a parcel from the zoom before: still loading, no lookup, no owner, no highlight',NOD(said(),LATE)&&!/remov/i.test(EL.innerHTML)&&LOOK===0&&HL.parcel[2]===null);
     for(let i=0;i<4;i++){T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick()}T(k+': the same after a long wait',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null);
     await read();T1(LAND_FOL);await tick();T(k+', the tile read but not on the map yet: still loading',NOD(said(),LATE)&&LOOK===0);
-    HITS=[OWNP()];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+', its own tile in (another tile still on its way): the real parcel, one lookup',said().includes('MFL land closed')&&LOOK===1&&HL.parcel[2]==='123000000001')}
+    // LY6d: MapLibre keeps the coarser tile while a neighbour tile under it is late, and gives its shapes first.
+    HITS=[FARP(),OWNP()];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+', its own tile in (another tile still on its way, the coarser one kept): the real parcel, one lookup',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001')}
+   // Not enough to answer: a shape the neighbour tile draws over its edge, or the same-owner shape's own tile (another source).
+   for(const [k,f] of [['a neighbour tile’s shape',at(hit('parcel',P('mfl-closed','123000000002')),13,1)],['the same-owner shape’s own tile',at(hit('own',{o:7}),13)]]){
+    reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[FARP(),f];landAt(LAT0,LNG0,false);await tick();T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+' with a coarser parcel: still loading',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null)}
+   // Its own tile has no parcel at the spot: the coarser one isn't used for it. Nor its MFL points, nor its parcels as near ones.
+   reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[FARP(),at(hit('fed',{name:'TEST REFUGE'}),13)];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();
+   T('its own tile has land but no parcel, the coarser one has: no parcel, no owner',said().includes('Federal land')&&said().includes('The parcel map for this spot is still loading.')&&!/remov/i.test(EL.innerHTML)&&PID!=='123000000009'&&HL.parcel[2]===null);
+   reset();await read();HITS=[at(hit('parcel',P(null,'123000000001')),13),at(hit('mfl',{tax:'MFL',access:'O'}),12)];T('a coarser MFL point: not listed',txt().includes('Private land')&&!txt().includes('Likely open'));
+   // A neighbour tile that failed keeps the coarser one: its private parcel 30 m off still cautions a DNR card.
+   reset();await read();HITS=[at(D(),13),at(hit('parcel',P(null,'123000000009'),[30,0]),12)];T('a coarser private parcel close by: the DNR card keeps its caution',txt().includes('private land is close'));
+   // Waiting for the coarser tile to go, then a neighbour tile later still: the parcel line isn't left at "still loading".
+   reset();SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();HITS=[FARP(),at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();
+   {const a=said().includes('The parcel map for this spot is still loading.');SRC=true;HITS=[at(hit('fed',{name:'TEST REFUGE'}),13)];T1(LAND_FOL);await tick();T('its own tile, then the neighbour’s: the parcel line is settled',a&&said().includes('No parcel here in the Vernon'))}
+   // The spot 10 px from its tile's edge, the MFL point in the late neighbour tile: drawn again with it, one lookup. Far from an edge: not.
+   {const pj=map.project,E=tileBox(13,...tileXY(LNG0,LAT0,13))[2],PRV=()=>at(hit('parcel',P(null,'123000000001')),13),MF=(z,dx)=>at(hit('mfl',{tax:'MFL',access:'O'}),z,dx),edge=()=>{map.project=c=>{const q=pj(c);return c[0]===E?{x:410,y:q.y}:q}};
+    const late=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;await read();HITS=[PRV()];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();return said().includes('Private land')&&!said().includes('Likely open')};
+    edge();{const a=await late();SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();T('an MFL point in the late neighbour tile: listed when it is in, one lookup',a&&said().includes('Likely open MFL')&&LOOK===1)}
+    {const a=await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length,w=(ONCE[n-1]||[])[0]==='render',b=!said().includes('Likely open');HITS=[PRV(),MF(13,1)];FIRE();await tick();T('the same with no frame drawn: listed after the next one',a&&w&&b&&said().includes('Likely open MFL')&&LOOK===1)}
+    {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
+    // LY6d review: that answer was complete. A late neighbour tile never takes it away, and writes only what is new.
+    {let WR=0,H='';const PH=EL.innerHTML;Object.defineProperty(EL,'innerHTML',{get:()=>H,set:v=>{H=v;WR++},configurable:true});
+     const keep=async(k,go,back,again)=>{const a=await late(),h=H;WR=0;go();SRC=true;if(again){const f=(ONCE[ONCE.length-1]||[])[1];again();if(f)f()}else T1(LAND_FOL);await tick();if((ONCE[ONCE.length-1]||[])[0]==='render')FIRE();await tick();T('late neighbour tile, '+k+': the answer stays',a&&H===h&&WR===0&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001');back()};
+     await keep('panned away',()=>{W=300;HITS=[]},()=>{W=800});
+     await keep('zoomed out below parcel zoom',()=>{Z=9.5;HITS=[]},()=>{Z=13.4});
+     await keep('nothing new in it',()=>{},()=>{});
+     await keep('land tiles loading again',()=>{},()=>{},()=>{SRC=false;HITS=[PRV(),MF(13,1)]});
+     await keep('another parcel at the spot now',()=>{HITS=[at(hit('parcel',P(null,'123000000002')),13)]},()=>{});
+     const mk=(k,o)=>({textContent:k,open:o,querySelector:()=>({textContent:k}),focus(){document.activeElement=this}});let old=[mk('How removal works',true),mk('Other',false)],nw=[mk('How removal works',false),mk('Other',false)];
+     const a=await late();document.activeElement=old[0];EL.contains=x=>old.includes(x);EL.querySelectorAll=()=>WR?nw:old;WR=0;SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();
+     T('a late card is added: what was open and focused stays so',a&&WR===1&&H.includes('Likely open MFL')&&nw[0].open===true&&nw[1].open===false&&document.activeElement===nw[0]&&LOOK===1);
+     delete EL.innerHTML;EL.innerHTML=PH;EL.querySelectorAll=()=>[];EL.contains=x=>x===INSIDE||x===EL;document.activeElement=BODY}
+    map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
+   // LY6d: the tiles come in while the page draws no frames (a phone in a pocket): the coarser tile is still there with the
+   // source loaded. The next frame runs it again; a coarser shape that outlives that frame is still loading, with no more redraws.
+   const HIDE=async()=>{reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();await read();SRC=true;T1(LAND_FOL);await tick();return ONCE.length};
+   {const n=await HIDE();T('tiles in, no frame drawn: still loading, waiting for the next frame',NOD(said(),LATE)&&LOOK===0&&(ONCE[n-1]||[])[0]==='render');HITS=[OWNP()];FIRE();await tick();T('the next frame: the real parcel, one lookup',said().includes('MFL land closed')&&LOOK===1&&PID==='123000000001'&&ONCE.length===n)}
+   {const n=await HIDE();FIRE();await tick();T('a coarser shape that outlives the frame: still loading, no more redraws',NOD(said(),LATE)&&EL.innerHTML.includes('data-reland')&&LOOK===0&&ONCE.length===n&&SET.length===0)}
+   {const n=await HIDE();landTok++;EL.innerHTML='newer';HITS=[OWNP()];FIRE();await tick();T('a newer tap drops the frame’s run',EL.innerHTML==='newer'&&LOOK===0&&ONCE.length===n)}
    // The own tile fails: said so, and never the parcel of the zoom before.
    reset();NAPI.on=true;LOOK=0;HITS=[FARP()];V123.v='fail';await read();landAt(LAT0,LNG0,false);await tick();FIRE();await tick();
    T('its own tile failed: didn’t load, never the parcel from the zoom before',NOD(said(),'Vernon County’s land data didn’t load here.')&&EL.innerHTML.includes('data-reland')&&LOOK===0&&HL.parcel[2]===null);
    // Zoomed in during the lookup: the draw checks again. Zoomed in again after the redraw: it waits again.
-   reset();NAPI.on=true;LOOK=0;await read();HITS=[OWNP()];napiTap=async()=>{LOOK++;HITS=[FARP()]};landAt(LAT0,LNG0,false);await tick();T('zoomed in during the lookup: not judged',NOD(said(),LATE)&&HL.parcel[2]===null);napiTap=async()=>{LOOK++};
+   reset();NAPI.on=true;LOOK=0;await read();HITS=[OWNP()];napiTap=async()=>{LOOK++;HITS=[FARP()]};landAt(LAT0,LNG0,false);await tick();T('zoomed in during the lookup: not judged',NOD(said(),LATE)&&HL.parcel[2]===null);napiTap=LT;
    reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();FIRE();await tick();T('waits again when there is a coarser tile again',NOD(said(),LATE)&&ONCE.length===2&&LOOK===0);
+   reset();SRC=false;HITS=[];landAt(LAT0,LNG0,false);await tick();T1(LOAD_WAIT);await tick();FIRE();HITS=[FARP()];await tick();T1(LOAD_WAIT);await tick();T('nothing there, then a coarser tile after the one redraw: it waits again',NOD(said(),LATE)&&ONCE.length===2);
    // A feature that doesn't say which tile it is from: only once the spot's own tile was read.
    reset();HITS=[hit('parcel',P(null,'123000000001'))];T('no tile zoom on the feature, tile not read: still loading',NOD(txt(),LATE));await read();T('no tile zoom on the feature, tile read: answered',txt().includes('Private land'));
    // The same-owner shape from the zoom before is never the highlight: the tax parcel, then the shape once its own tile is in.
    {const gl=map.getLayer,sl=map.isSourceLoaded;let OL=false;OWN='own';OWNF.add('123');map.getLayer=k=>k==='hit-own';map.isSourceLoaded=k=>k==='own'?OL:SRC;const own=(o,z)=>at(hit('own',{o}),z);
     reset();await read();HITS=[OWNP(),own(7,12)];landAt(LAT0,LNG0,false);await tick();T('a same-owner shape from the zoom before: the tax parcel is outlined',HL.own[2]===null&&HL.parcel[2]==='123000000001');
     OL=true;HITS=[OWNP(),own(8,13)];T1(LAND_FOL);await tick();T('then the shape from its own tile',HL.own[2]===8&&HL.parcel[2]===null);
+    reset();await read();OL=false;HITS=[OWNP(),own(7,12)];landAt(LAT0,LNG0,false);await tick();HITS=[OWNP(),own(7,12),own(8,13)];T1(LAND_FOL);await tick();T('its own tile in, a neighbour’s late: the shape',HL.own[2]===8&&HL.parcel[2]===null);
+    reset();await read();OL=true;HITS=[OWNP(),own(7,12)];landAt(LAT0,LNG0,false);await tick();T1(LAND_FOL);await tick();const tx=HL.own[2]===null&&HL.parcel[2]==='123000000001';HITS=[OWNP(),own(8,13)];T1(LAND_FOL);await tick();T('same-owner tiles in, no frame drawn: the tax parcel, then the shape',tx&&HL.own[2]===8&&HL.parcel[2]===null);
     OWN='';OWNF.delete('123');map.getLayer=gl;map.isSourceLoaded=sl}
    delete HL.parcel;delete HL.own;reset()}
   // 9. Not in the manifest's data / its land file not listed.

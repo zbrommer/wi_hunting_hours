@@ -2300,7 +2300,9 @@ function mflLines(pts,dist){const seen=new Set(),out=[];
 // the tap nothing more is queried.
 const ovLoaded=()=>{try{return map.isSourceLoaded('ov')===true}catch(e){return false}};
 const ownLoaded=()=>{try{return !map.getSource('own')||map.isSourceLoaded('own')===true}catch(e){return false}};
-function nearOnScreen(p,lat){const mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*2**map.getZoom()),r=Math.min(NEAR_PX,NEAR_M/mpp);
+const nearPx=lat=>{const mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*2**map.getZoom());return Math.min(NEAR_PX,NEAR_M/mpp)};
+// LY6d: a coarser tile's parcels stay near ones: they only add a caution to a DNR or county forest card.
+function nearOnScreen(p,lat){const r=nearPx(lat);
   return map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:['hit-parcel']}).map(f=>f.properties||{})}
 function parcelsNear(lat,lng){const kx=111320*Math.cos(lat*Math.PI/180),ky=110574,out=[];let n=0;
   const xy=c=>[(c[0]-lng)*kx,(c[1]-lat)*ky],segOk=(a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,-(a[0]*dx+a[1]*dy)/l)):0,
@@ -2338,18 +2340,27 @@ function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
   return has(OVOK,c.fips)?'ok':has(OVBAD,c.fips)?bad:'wait'}
 // landWait (LY6 review): after a zoom in, the tile of the zoom before stays on the map until the spot's own tile is in, and
 // its simplified shapes can put another parcel under the tap. Any land shape at the spot from a tile of a lower zoom (_z, the
-// tile a feature came from: a private field, pinned by check.py) is no answer: 'wait', or why the own tile can't come ('failed'
+// tile a feature came from; with _x and _y private fields, pinned by check.py) is no answer: 'wait', or why the own tile can't come ('failed'
 // ...). '' = what is there comes from the spot's own tile, or nothing is there (landHtml's landState gate judges that).
 // A feature without _z (a MapLibre update) counts as the spot's own only once its tile was read.
-const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ();
-function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT}),far=got.some(landFar);
+// LY6d: MapLibre keeps the coarser tile until every tile under it in view is in. landHits is every land query at a spot: once
+// a shape there comes from the tile the spot lies in (landHere; a neighbour's shape that only reaches over its edge doesn't
+// count), the coarser ones are left out, so a late neighbour tile doesn't hold up the answer. These are all the land source
+// (ov): the same-owner source loads apart from it and is judged by itself (landHtml's hit-own query).
+const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ(),
+  landHere=(f,lat,lng)=>{if(!(f._z>=landZ()))return false;const [x,y]=tileXY(lng,lat,f._z);return f._x===x&&f._y===y};
+function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT});return got.some(f=>landHere(f,lat,lng))?got.filter(f=>!landFar(f)):got}
+// Is the edge of the spot's own tile within r pixels of the spot (p, on the screen)? What lies past it is in another tile.
+function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
+function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
     st=landState(C.find(c=>c.fips===pf)||C.find(c=>c.name===cn),lat,lng);
   return far?(st==='ok'||st==='none'?'wait':st):st==='ok'||st==='none'?'':st}
 const NODATA_NOT=['offline','unsaved','failed','badsave'];
 // LANDW: the last land block said "still loading" (landAt draws it once more on the next idle). NOHEAL: see landAt.
-let LANDW=false,NOHEAL=false,OWNW=null;
+// LANDC (LY6d): what lies around the spot (MFL points, near parcels) is in a neighbour tile that isn't in yet: drawn again too.
+let LANDC=false,LANDW=false,NOHEAL=false,OWNW=null;
 // OFF1c: see reprobe (range reads answered again after the map opened without them).
 let RANGEBACK=false,PROBING=false;
 const AGAIN='<button type="button" class="qbtn" data-reland>Try again</button>',REMAP='<button type="button" class="qbtn" data-remap>Reload the map</button>';
@@ -2390,7 +2401,7 @@ function landHtml(lat,lng){
   // Outside the counties we have data for (by the county border, and no parcel under the tap): say so, never "no public land".
   // Below PZ, a spot within EDGE_KM of a covered county's border gets "Zoom in closer" instead (QA MB4).
   const cn=countyAt(lat,lng);COUNTY=cn;ASOF=asofOf(cn);
-  if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']}).length)
+  if(!COVER.has(cn)&&!(map.getZoom()>=PZ&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'))
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml(cn)}
   if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`}
@@ -2400,8 +2411,8 @@ function landHtml(lat,lng){
     return '<h3>Land here</h3><p class="sub">This spot is off the screen now, so its land can’t be checked.</p><button type="button" class="qbtn" data-zoomin>Show this spot</button>'}
   // Nothing below (cards, owner, removal link, highlight) is read off a tile of a lower zoom.
   {const w=landWait(lat,lng);if(w){highlight({});return noDataHtml(cn,w)}}
-  const got=map.queryRenderedFeatures(p,{layers:HIT}),
-    pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
+  const got=landHits(lat,lng),
+    pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}).filter(f=>!landFar(f)),
     uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
     parcel=by('parcel')[0]||null,L=[],h={};
@@ -2419,6 +2430,7 @@ function landHtml(lat,lng){
   // MFL lines first, so a DNR card points to the MFL card only when it's shown.
   const mp=mflLines(pts,f=>{const g=f.geometry;if(!g||g.type!=='Point')return Infinity;try{const q=map.project(g.coordinates),d=(q.x-p.x)**2+(q.y-p.y)**2;return Number.isFinite(d)?d:Infinity}catch(e){return Infinity}});
   const dn=by('dnr'),cf=by('cfl'),under=by('parcel'),pv=dn.length||cf.length?parcelEvidence(p,lat,lng,under.some(x=>phKind(x.pid)==='tax')):null;
+  {const r=Math.max(14,pv?nearPx(lat):0);if(landEdge(lat,lng,p,r)&&(!ovLoaded()||map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:[...HIT,'hit-mfl']}).some(landFar)))LANDC=true}
   for(const q of by('dnr')){if(h.dnr==null)h.dnr=q.code;L.push(dnrCard(q,cz,dnrVerdict(q,under,pv.near,pv.ok,cls==='mfl-open'||mp.length>0)))}
   const bc=by('bcpl');if(bc.length&&bc[0].n!=null)h.bcpl=bc[0].n;
   if(bc.length)L.push(card('State trust land (BCPL)',['Managed by the Board of Commissioners of Public Lands. Check access and posted rules before you hunt. <a href="https://bcpl.wisconsin.gov/" target="_blank" rel="noopener">BCPL</a>']));
@@ -2447,8 +2459,9 @@ function landHtml(lat,lng){
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
     // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
-    const os=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).filter(f=>!landFar(f)):[],o0=os();tapHL(h,pid,o0);
-    if(!trl&&!o0.length&&!ownLoaded())OWNW=()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}}}
+    // LY6d: a coarser shape still drawn with the source loaded is the same wait (no frame since its tiles came in).
+    const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
+    if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
   // OFF1: "No parcel here" only from a loaded overlay source (a tile still on its way to the map answers nothing).
   else own=ovLoaded()?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
@@ -2491,7 +2504,7 @@ function asofLine(have){const A=c=>c.asof||{},pv=c=>[A(c).parcels_release||'',A(
     (D.length>1?' ('+D.slice(1).map(([d,n])=>`${cnames(n)} ${d}`).join('; ')+')':'')+'. '}
 const asofOf=n=>((MAN&&MAN.counties.find(x=>x.name===n&&hasData(x)))||{}).asof||{};
 // The county FIPS of the parcel under a spot ('' below PZ or with no parcel): its names file is loaded before the panel is drawn.
-const parcelAt=(lat,lng)=>{if(map.getZoom()<PZ)return {};const q=map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-parcel']});return q.length?q[0].properties||{}:{}};
+const parcelAt=(lat,lng)=>{if(map.getZoom()<PZ)return {};const q=landHits(lat,lng).find(f=>f.layer.id==='hit-parcel');return q?q.properties||{}:{}};
 const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''};
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // quiet (FT1): a saved spot. Its owner is not looked up (nobody tapped the parcel: "Tap the parcel on the map…", or a name
@@ -2511,6 +2524,10 @@ const landIdle=(f,need)=>{let d=false;const tok=landTok,nf=typeof need==='functi
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
 let LBLDUE=true;
 function landLabels(){if(!styleOn())return;if(!landIn())LBLDUE=true;else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}}
+// LY6d: write the land block again with what is open and focused in it kept (found again by its words).
+function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
+  for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
+  if(f!==null){const e=all('a,button,summary').find(x=>tx(x)===f);if(e)e.focus({preventScroll:true});else landFocus()}}
 function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=PLAINLAND;return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
@@ -2520,14 +2537,25 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // not the redraw above already ran. NOHEAL: Try again has just re-read the tiles itself, so its landAt doesn't.
   // LY6 review: while landWait says so, no owner is looked up and nothing is judged; the redraw comes with the spot's own tile
   // (each time a zoom puts a coarser tile there again).
-  let again=false,counted=false,healed=NOHEAL;NOHEAL=false;
+  // LY6d: the tiles can come in while the page draws no frames (a hidden tab, a locked phone); the coarser tile goes only
+  // with the next frame. So with the source loaded and a coarser shape still there, the next 'render' runs it once more
+  // (fr: that run); still there then, nothing more is coming by itself, as above. Waiting for a coarser tile to go doesn't
+  // use up the one redraw (again). LANDC alone draws once more (once per frame wait: edge) without a new owner lookup: the
+  // spot's own parcel is already the right one. That answer is complete, so it stays as it is when the view can't add to it
+  // (late: the spot off the screen, below PZ, land tiles loading again, a coarser tile there again, or another parcel than the one looked up, PID0),
+  // and it is written again only when the text differs (HTM0), with what is open and focused in it kept (landKeep).
+  let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='';
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
-  const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDW=false;OWNW=null;$('land').innerHTML=landHtml(lat,lng);
+  const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
+    if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
+  const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=false;OWNW=null;const htm=landHtml(lat,lng);
+    if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
-    if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h()},ownLoaded)}
-    if(LANDW){const far=landWait(lat,lng)==='wait',ov=ovLoaded();if(ov&&(again||!far)){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
-      else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
-  const run=async()=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw();return}const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
+    if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h[0]()},h[1])}
+    if(LANDW||LANDC){const far=landWait(lat,lng)==='wait',ov=ovLoaded(),go=LANDW?run:late;if(ov&&(far?!fr:LANDC&&!edge)){if(!far)edge=true;map.once('render',()=>go(true));map.triggerRepaint()}
+      else if(ov){if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
+      else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
+  const run=async fr=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw(fr===true);return}PID0=pidAt(lat,lng);const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
     if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
