@@ -16354,6 +16354,7 @@ def ou1_problems(node, tp, table):
     A, X, R, Q = ("Archery and crossbow deer through Sun, Jan 3", "Archery and crossbow deer (extended) through Sun, Jan 31",
                   "Cottontail rabbit through Sun, Feb 28", "Gray and fox squirrel through Sun, Feb 28")
     XL, RL, GL = " | Metro and extended-season units only", " | Northern rabbit zone and Southern rabbit zone only", " | Grouse Zone B only (southern WI)"
+    NB = " | No bucks where an antlerless-only hunt is open"
     H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
     F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sun, Jan 31"
     more = "+ and %d more open now: see the DNR’s season dates"
@@ -16365,8 +16366,9 @@ def ou1_problems(node, tp, table):
         ("2026-12-20T12:00", "big"): ([], []),                       # an opener (Dec 24) is within 30 days
         ("2026-11-24T12:00", "big"): ([], []),                       # 30 days before it; the day before that, 31
         ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 2], [A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 3]),
-        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027", F + ", 2027", more % 3], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027", F + ", 2027", more % 4]),
-        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A, F, more % 3], [H + "today, Fri, Jan 1" + HL, A, F, more % 4]),
+        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027", more % 3], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027", more % 4]),
+        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A + NB, F, more % 3], [H + "today, Fri, Jan 1" + HL, A + NB, F, more % 4]),
+        ("2027-01-01T16:40", "big"): ([A, F, X + XL, more % 2], [A, F, X + XL, more % 3]),   # the antlerless-only hunt has ended
         ("2027-01-02T00:00", "big"): ([A, F, X + XL, more % 2], [A, F, X + XL, more % 3]),
         ("2027-01-03T16:39", "big"): ([td(A), td(F), X + XL, more % 2], [td(A), td(F), X + XL, more % 3]),
         ("2027-01-03T16:40", "big"): ([X + XL, R + RL, Q], [X + XL, G + GL, R + RL, more % 1]),
@@ -16426,6 +16428,7 @@ def ou1_problems(node, tp, table):
 
 
 def check_ou1():
+    # Each mutant is judged on the pinned rows (their minute is in the message), so trimming the season table can't fail one.
     tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     node = shutil.which("node")
     if not node:
@@ -16434,14 +16437,15 @@ def check_ou1():
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
-    muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "is not a season open"),
+    muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "2027-01-04T06:00"),
             ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
             ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
-            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "drops a qualifier"),
-            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "drops a qualifier"),
+            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
+            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2027-01-04T06:00"),
+            ("deer rows silent about an antlerless-only hunt", "if(L.some(al))", "if(false)", "2026-12-31"),
             ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
-            ("no count of the rest", "more>0?", "more>99?", "'more' count"),
+            ("no count of the rest", "more>0?", "more>99?", "2027-01-04T06:00 S"),
             ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
     res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
     for (name, _o, _n, word), got in zip(muts, res):
@@ -21330,11 +21334,11 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year]
 const CASES=[['legal','10:00',1,'big'],['bird-after-close','16:30',1,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-2027','16:30',1,'bird',-90.02,'cross-hair',2027]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal'},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Tomorrow's"},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
-  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-2027':{cls:'chip legal',est:1}};
+  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1}};
 // "Use this spot" may sit under the peek only where a zone-line warning takes the peek to its cap.
 const BTN_EXEMPT=new Set(['320x568 zone-warn','667x375 zone-warn']);
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
@@ -21551,7 +21555,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     runs = ([{"name": "main", "vp": v} for v in vps]
             + [{"name": k, "vp": v, "css": c, **({"only": o} if o else {})} for k, (v, c, o, _, _, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
-           .replace("__RUNS__", json.dumps(runs)))
+           .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
     try:
         rc, so, se = node_many(node, [hjs], timeout=420)[0]
     except subprocess.TimeoutExpired:
