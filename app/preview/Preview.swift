@@ -338,9 +338,10 @@ func nightBare(_ x: LA) -> [(String, AnyView)] {
 }
 
 /// Night mode's color rule, measured on the drawn pixels: nothing brighter than nightInk (0xE8 0x55 0x3F) in any channel,
-/// and every pixel above `nightGrey` is red (green and blue at most 0.5 of red). The one grey is the empty part of iOS's own
-/// progress bar, about rgb(43, 43, 46) in dark mode, which has no color setting. Returns the worst pixel, or nil if all pass. `seen`: how many red pixels there were, so a blank render can't pass.
-let nightGrey = 48
+/// and green and blue at most half of (red + `nightGrey`). So the one grey that passes is a dim one (up to `nightGrey`): the
+/// empty part of iOS's own progress bar, about rgb(43, 43, 46) in dark mode, which has no color setting. The rule is
+/// linear, so the blended pixels where a red fill meets that grey pass too. Returns the worst pixel, or nil if all pass. `seen`: how many red pixels there were, so a blank render can't pass.
+let nightGrey = 56
 func nightLeak(_ img: UIImage) -> (seen: Int, worst: String?) {
     guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (0, "unreadable") }
     let w = cg.width, h = cg.height
@@ -357,7 +358,7 @@ func nightLeak(_ img: UIImage) -> (seen: Int, worst: String?) {
         let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
         if r > 100 { seen += 1 }
         let tooBright = r > 0xE8 + 4 || g > 0x55 + 4 || b > 0x3F + 4
-        let notRed = max(r, g, b) > nightGrey && max(g, b) * 2 > r + 8
+        let notRed = max(g, b) * 2 > r + nightGrey
         if tooBright || notRed {
             bad += 1
             if r + g + b > worst.0 + worst.1 + worst.2 { worst = (r, g, b) }
