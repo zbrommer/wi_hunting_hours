@@ -162,6 +162,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#ff8a3d 0 5px,transparent 5px 10px)}
 .legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,#ff8a3d 0 3px,var(--night) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
 .times .alt{display:block;margin:6px 0 0;font-size:15px;font-weight:600;color:var(--ink)}.times .alt b{font:700 24px/1 var(--cond);letter-spacing:0}
+.modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 2px}.modeline b{font:700 13px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.modeline .linkbtn{min-height:44px;padding:0 0 0 12px}
+.times .rule{display:block;margin:4px 0 0;font-size:15px;font-weight:600;line-height:1.25;color:var(--ink)}.times .rule.sun{color:var(--blazeInk)}
+.tkhint{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:start;margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--blaze);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--blaze) 8%,var(--card));font-size:15px;line-height:1.4;color:var(--ink)}.tkhint[hidden]{display:none}
+.tkhint p{margin:0}.tkhint .x{width:44px;height:44px;margin:-8px -8px 0 0;border:0;background:none;color:var(--mute);font:600 20px var(--sans);cursor:pointer}.tkhint .go{grid-column:1/-1;justify-self:start}
 .opener{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .oph{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--mute)}
 .opl{list-style:none;margin:0;padding:0}.opl li{margin:0 0 8px;font-size:15px;line-height:1.35}.opl li:first-child{font-size:17px}
@@ -206,6 +210,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .spot small{display:block;font-size:13px;color:var(--mute);font-weight:500}.spot b{font-weight:600}
 .spot .chg{flex:none;color:var(--blazeInk);font-weight:600;white-space:nowrap}
 .regions button small{display:block;font:500 13px/1.2 var(--sans);opacity:.75;margin-top:2px}
+.regions .wide{grid-column:1/-1}.regions .sun::before{content:"";display:inline-block;width:12px;height:6px;margin-right:4px;border-radius:12px 12px 0 0;background:currentColor;vertical-align:2px}
 .done{width:100%}.pair .btn{width:100%}
 .addhome{width:100%;display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;margin-top:24px;padding:10px 14px;line-height:1.25}
 .addhome img{border-radius:9px;flex:none}
@@ -305,7 +310,8 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
   <div class="kgrp">
     <label id="kl">Hunting for</label>
     <div class="regions" id="kinds" role="group" aria-labelledby="kl">
-      <button type="button" data-k="big">Deer &amp; small game<small>also bear, fall turkey</small></button><button type="button" data-k="bird">Waterfowl<small>also spring turkey</small></button>
+      <button type="button" class="wide" data-k="big">Deer &amp; small game<small>also bear, fall turkey · ends 20 min after sunset</small></button>
+      <button type="button" data-k="bird">Waterfowl<small class="sun">ends at sunset</small></button><button type="button" data-k="turkey">Spring turkey<small class="sun">ends at sunset</small></button>
     </div>
     <div class="zonehint" id="kindhint"></div>
   </div>
@@ -370,6 +376,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
 
 <section class="tag" id="card" aria-live="polite">
   <p class="exlbl" id="exlbl" hidden></p>
+  <div class="modeline"><b id="modeh"></b><button type="button" class="linkbtn" id="modechg" aria-label="Change hunt type">Change</button></div>
   <div class="dayrow">
     <button class="btn nav" id="prev" aria-label="Previous day">‹</button>
     <div class="dpick"><span id="dayname"></span><input type="date" id="date" aria-label="Pick a date"></div>
@@ -377,9 +384,10 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
   </div>
   <span class="ended" id="ended" hidden></span>
   <div class="times">
-    <div><span id="openl">Opens</span><b id="open"></b><p class="alt" id="openalt" hidden></p></div>
-    <div><span>Closes</span><b id="close"></b><p class="alt" id="closealt" hidden>Same for teal</p></div>
+    <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule"></p><p class="alt" id="openalt" hidden></p></div>
+    <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule"></p><p class="alt" id="closealt" hidden>Same for teal</p></div>
   </div>
+  <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" class="x" id="tkx" aria-label="Hide this until next spring">×</button><button type="button" class="btn go" id="tkgo"></button></div>
   <div class="bar" id="bar"><div class="win" id="win"></div><div class="goose" id="goose" hidden></div><div class="now" id="now" hidden></div></div>
   <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
   <p class="legend" id="legend" hidden><i></i>Geese and other waterfowl only</p>
@@ -421,9 +429,13 @@ __SEO_FAQ__
 // D[year][kind][region][month][day] = [open, close], Zone A minutes. EST years are computed from sunrise/sunset (build.py).
 const D=__DATA__,EST=new Set(__EST__),YRS=Object.keys(D).sort(),FIRST=YRS[0]+'-01-01',LAST=YRS.at(-1)+'-12-31';
 let region='N';
-const KINDS={big:{name:'Deer, bear, small game & fall turkey',short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset'},
- bird:{name:'Waterfowl & spring turkey',short:'Waterfowl & spring turkey',rule:'30 min before sunrise to sunset'}};
-let kind='big';
+// S1b: hunt = the hunt type picked (deer, waterfowl, spring turkey); kind = the chart it reads (D's key), always KINDS[hunt].data.
+// Spring turkey keeps the waterfowl hours (to sunset, NR 10.06(7)). Words use hunt; hours, wiKind, the land map, the widget and
+// the Live Activity use kind, which is only ever big or bird. wiMode ('turkey' or absent) remembers the picked type beside wiKind.
+const KINDS={big:{short:'Deer & small game',rule:'30 min before sunrise to 20 min after sunset',close:'20 min after sunset',data:'big'},
+ bird:{short:'Waterfowl',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'},
+ turkey:{short:'Spring turkey',rule:'30 min before sunrise to sunset',close:'at sunset',data:'bird'}};
+let kind='big',hunt='big';
 const PLACES=__PLACES__;
 // Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, label, region?, kind, mode?, open, close, status, opens_9am?}.
 // label = short subtitle ("" for statewide); region N/S only when the record clearly applies to just that area, else it shows in both.
@@ -444,11 +456,13 @@ const $=id=>document.getElementById(id);
 let zone='E',place='',saved=false,alertOn=false,wantAlert=false,lead=0,seen=false;
 const LEADS=[0,5,10,15,30];
 // wiSeen: set on the first visit, so the install / App Store banner waits for the second one.
-try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k in KINDS)kind=k;const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
-// Shared link (?area=N&zone=C&type=bird&place=Wausau): use and remember those settings, then tidy the address bar.
+try{const s=localStorage.getItem('wiZone');if(s&&ZONES.some(z=>z.z===s)){zone=s;saved=true}seen=saved||!!localStorage.getItem('wiSeen');localStorage.setItem('wiSeen','1');place=localStorage.getItem('wiPlace')||'';alertOn=localStorage.getItem('wiAlert')==='1';wantAlert=localStorage.getItem('wiAlert')==='want';const r=localStorage.getItem('wiRegion');if(r==='N'||r==='S')region=r;const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=hunt=k;if(kind==='bird'&&localStorage.getItem('wiMode')==='turkey')hunt='turkey';const l=+localStorage.getItem('wiLead');if(LEADS.includes(l))lead=l}catch(e){}
+const saveKind=()=>{localStorage.setItem('wiKind',kind);hunt==='turkey'?localStorage.setItem('wiMode','turkey'):localStorage.removeItem('wiMode')};
+// Shared link (?area=N&zone=C&type=bird&place=Wausau): use and remember those settings, then tidy the address bar. type=bird
+// (also the land map's "Use this spot") keeps a saved spring turkey: same hours.
 try{const u=new URLSearchParams(location.search),a=u.get('area'),z=u.get('zone'),k=u.get('type');
-  if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='bird')kind=k;place=(u.get('place')||'').slice(0,60);saved=true;
-    try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind);place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
+  if(a||z||k){if(a==='N'||a==='S')region=a;if(ZONES.some(x=>x.z===z))zone=z;if(k==='big'||k==='turkey'||k==='bird'&&hunt!=='turkey'){hunt=k;kind=KINDS[k].data}place=(u.get('place')||'').slice(0,60);saved=true;
+    try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind();place?localStorage.setItem('wiPlace',place):localStorage.removeItem('wiPlace')}catch(e){}
     history.replaceState(null,'',location.pathname+location.hash)}}catch(e){}
 // First visit (no spot saved yet): the panel asks "Where are you hunting?" and the default spot is only a faint example.
 let first=!saved;
@@ -470,9 +484,9 @@ function renderZones(){
   const Z=ZONES.find(z=>z.z===zone);
   $('zonehint').textContent=`Zone ${Z.z}: ${Z.lon} longitude — e.g. ${Z[region]}.`;
   for(const b of document.querySelectorAll('#regions button'))b.setAttribute('aria-pressed',b.dataset.r===region);
-  for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===kind);
-  $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`+(kind==='bird'?' Early teal: sunrise to sunset.':'');
-  $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[kind].short}`;
+  for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===hunt);
+  $('kindhint').textContent=`Hours run ${KINDS[hunt].rule}.`+(hunt==='bird'?' Early teal: sunrise to sunset.':hunt==='turkey'?' Fall turkey uses deer hours.':'');
+  $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[hunt].short}`;
   $('adjnow').textContent=`now ${region==='N'?'Northern':'Southern'}, Zone ${zone}`;
   showFirst();drawMap();drawLand();
 }
@@ -562,8 +576,8 @@ async function toggleAlert(){
 let natKey='',natQ=Promise.resolve();
 function natSync(){
   if(!NATIVE)return;
-  const today=chi().iso,key=[alertOn,today,kind,region,zone,lead].join();if(key===natKey)return;natKey=key;
-  const where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,on=alertOn,L=lead;
+  const today=chi().iso,key=[alertOn,today,hunt,region,zone,lead].join();if(key===natKey)return;natKey=key;
+  const where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,on=alertOn,L=lead;
   natQ=natQ.then(async()=>{
     const p=await natCall('getPending');
     if(p.notifications.length)await natCall('cancel',{notifications:p.notifications.map(n=>({id:n.id}))});
@@ -593,7 +607,7 @@ function liveSync(force){
   const [y,mo,dd]=iso.split('-').map(Number),off=t&&chiOff(new Date(Date.UTC(y,mo-1,dd,18)));
   const at=m=>Date.UTC(y,mo-1,dd)+m*6e4-off*36e5;
   if(!t||at(t[0])-nowMs>12*36e5){liveNote('');if(liveKey){liveKey='';CAP.nativePromise('LiveHunt','stop',{}).catch(()=>{})}return}
-  const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,isTeal=!!teal(iso),tomorrow=iso!==now.iso,
+  const spot=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,isTeal=!!teal(iso),tomorrow=iso!==now.iso,
     // Same privacy rule as Share: typed coordinates never leave the page ("Near X" from GPS is fine).
     p=/\d/.test(place)?'':place,key=[iso,spot,p,isTeal].join();
   if(!force&&key===liveKey)return;
@@ -641,7 +655,7 @@ function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;return}
   tb.hidden=false;
-  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[kind].short}`,hhmm=m=>plain(m).replace(/ [AP]M$/,'');
+  const [o,c]=t,s=now.sec,where=`${region==='N'?'Northern':'Southern'} Zone ${zone} · ${KINDS[hunt].short}`,hhmm=m=>plain(m).replace(/ [AP]M$/,'');
   // Option A (UX Dec 2): label / big countdown / target time + caption, and a rail across the legal window. The spot itself is
   // in "Your spot" just below, so it isn't repeated here. st = phase class; lbl/cap = [full, short]; tgt = the time counted to.
   let st,lbl,hero,tgt=null,cap=['',''],sr,tealCap=false,rail=false;
@@ -653,7 +667,7 @@ function tick(){
   else if(tealT&&s<(o+30)*60&&o+30<c){st='legal';lbl=['Geese legal · teal in','Geese · teal in'];hero=tbLeft((o+30)*60-s);tgt=o+30;
     cap=['teal start','teal start'];tealCap=true;rail=true;sr=`Geese legal now. Teal starts at ${plain(o+30)}, in ${spoken((o+30)*60-s)}.`}
   else if(s<c*60){const lastL=s>=(c-30)*60;st=lastL?'last':'legal';lbl=lastL?['Last light · ends in','Last light']:['Legal now · ends in','Legal · ends in'];
-    hero=tbLeft(c*60-s);tgt=c;cap=['end of shooting','close'];rail=true;
+    hero=tbLeft(c*60-s);tgt=c;cap=hunt==='turkey'?['sunset · shooting ends','sunset']:['end of shooting','close'];rail=true;
     sr=`${lastL?'Last light':'Legal now'}. Shooting hours end at ${plain(c)}, in ${spoken(c*60-s)}.`}
   else{const nIso=addDays(now.iso,1),n=get(nIso);
     if(n){const l=realLeft(86400-s+n[0]*60);const tt=teal(nIso);
@@ -707,6 +721,9 @@ function render(){
   put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
   $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
   if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
+  put('modeh',`${KINDS[hunt].short} hours`);put('openrule',tl?'at sunrise':'30 min before sunrise');
+  put('closerule',KINDS[hunt].close);$('closerule').classList.toggle('sun',kind==='bird');
+  const tk=turkeyNote(iso,c);
   fitTimes();
   const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100)),wo=tl?o+30:o;
   $('win').style.left=pct(wo)+'%';$('win').style.width=(pct(c)-pct(wo))+'%';
@@ -715,9 +732,9 @@ function render(){
   put('dayname',(isToday?'Today · ':isTom?'Tomorrow · ':'')+sname(iso));$('today').hidden=isToday;put('today',isRolled?'Show today':'Back to today');
   const tt=get(now.iso);$('ended').hidden=!(isRolled&&tt);if(isRolled&&tt)put('ended',`Today’s hours ended at ${plain(tt[1])}`);
   n.hidden=!isToday;if(isToday)n.style.left=pct(now.min)+'%';
-  put('len',tl?`${hm(c-o-30)} of teal shooting time (${hm(c-o)} for geese & other waterfowl).`:`${hm(c-o)} of legal shooting time.`);
+  put('len',tl?`${hm(c-o-30)} of teal shooting time (${hm(c-o)} for geese & other waterfowl).`:`${hm(c-o)} of legal shooting time.`+(hunt==='turkey'&&!tk?` Deer hours would run to ${plain(closeAs('big',iso))}; spring turkey ends ${closeAs('big',iso)-c} min earlier.`:''));
   // How the times were figured (w2): the area's chart (or, for estimated years, the sunrise/sunset formula) plus the zone's minutes.
-  {const za=ZONES.find(z=>z.z===zone).add,an=region==='N'?'Northern':'Southern',ch=kind==='bird'?`${an} waterfowl chart`:`${an} chart`,
+  {const za=ZONES.find(z=>z.z===zone).add,an=region==='N'?'Northern':'Southern',ch=hunt==='turkey'?`${an} waterfowl chart (spring turkey has the same hours)`:kind==='bird'?`${an} waterfowl chart`:`${an} chart`,
     src=EST.has(iso.slice(0,4))?`Figured from sunrise and sunset for the ${an} area: ${plain(o-za)} to ${plain(c-za)}`:`From the DNR’s ${iso.slice(0,4)} ${ch}: ${plain(o-za)} to ${plain(c-za)}`;
     put('math',`${src}${za?`, plus ${za} min for Zone ${zone}`:` (Zone ${zone}, nothing added)`}.${tl?` Teal starts at sunrise, 30 min after the zone opening (${plain(o+30)}).`:''}`)}
   const y=iso.slice(0,4),est=EST.has(y)||EST.has(addDays(iso,13).slice(0,4));$('yr').textContent=y;
@@ -733,10 +750,28 @@ function render(){
   $('rows').innerHTML=rows;
   openers(now);
 }
+// Another hunt type's close for the picked spot, in minutes.
+const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
+// The note under the times that keeps turkey hunters on the right close (S1b), for the day the card shows. Its dates come only
+// from the spring turkey rows of SEASONS. Deer: from 21 days before a spring turkey season opens until it closes, spring turkey's
+// earlier close (✕ hides it for that year, wiTkNote). Spring turkey, on a day no spring season is open: fall turkey has deer
+// hours. It says spring turkey "isn't open" only for a year whose dates are in the table. Returns whether it shows.
+function turkeyNote(iso,c){
+  const S=SEASONS.filter(r=>r.mode==='turkey'),on=S.some(r=>r.open<=iso&&iso<=r.close),y=iso.slice(0,4);let h='',b='';
+  if(first);
+  else if(hunt==='big'&&(on||S.some(r=>r.open>iso&&r.open<=addDays(iso,21)))){let off='';try{off=localStorage.getItem('wiTkNote')}catch(e){}
+    const e=closeAs('bird',iso);
+    if(off!==y){h=`<b>Turkey hunting?</b> Spring turkey ends at sunset, <b>${plain(e)}</b>, ${c-e} min before these hours.`;b='Show spring turkey hours'}}
+  else if(hunt==='turkey'&&!on){const e=plain(closeAs('big',iso)),fall=SEASONS.some(r=>/^Fall turkey/.test(r.season)&&r.open<=iso&&iso<=r.close),n=S.find(r=>r.open>iso);
+    h=(!fall&&S.some(r=>r.open.slice(0,4)===y)?`<b>Spring turkey isn’t open on this date.</b> Fall turkey uses deer hours, to 20 min after sunset (${e}).`
+      :`<b>Fall turkey uses deer hours:</b> they end 20 min after sunset, <b>${e}</b>.`)+(n?` ${esc(n.season)} opens ${sname(n.open)}, ${n.open.slice(0,4)}.`:'');
+    b=fall?'Show fall turkey hours':'Show deer hours'}
+  $('tkhint').hidden=!h;$('tkx').hidden=hunt!=='big';if(h){put('tktxt',h,1);put('tkgo',b)}
+  return !!h}
 // "Next opener(s)" under the times: the next 3 openers (today or later) for this hunt type, counted in days (Chicago date).
 // Pheasant, quail, partridge and Southern rabbit openers start at 9:00 AM, not legal light. Hidden when none are left in the table.
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const mine=r=>r.kind===kind&&(!r.region||r.region===region);
+const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.region||r.region===region);
 // "Seasons open now" (OU1), above the openers when none is within 30 days: up to 3 rows whose table dates span today, the
 // one that closes first on top, then how many more there are. A season leaves the list when its last day's hours end. Only
 // published rows: "open" is never said of a date the DNR hasn't published. The zone rows of one season that close together
@@ -923,7 +958,7 @@ function mapResult(){
     cw=cy&&akm>=0.3&&NORTH.has(cy)!==(rg==='N')?`${esc(cy)} County is a ${NORTH.has(cy)?'Northern':'Southern'} Area county, but this spot is on the ${rg==='N'?'Northern':'Southern'} side of the area line here.`:'',
     w=[cw,edge?`About ${miTxt(zkm)} from the zone line (${Math.round(lon)}° W).`:'',areaEdge?`About ${miTxt(akm)} from the Northern/Southern Area line (a county line).`:''].filter(Boolean);
   const rest=`, near ${esc(p[0])}, ${esc(cn)} County → ${rg==='N'?'Northern':'Southern'} Area, Zone ${zn}`+
-    (t?`<span class="warn">Today (${KINDS[kind].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
+    (t?`<span class="warn">Today (${KINDS[hunt].short.toLowerCase()}): opens <b>${plain(t[0])}</b> · closes <b>${plain(t[1])}</b>${teal(chi().iso)?` · teal from ${plain(t[0]+30)}`:''}</span>`:'')+
     (w.length?`<span class="warn">${w.join(' ')} ${far?'Zoom in to place it closer, or use your location.':`Make sure you’re on this side of ${w.length>1?'them':'it'}.`}</span>`:'');
   if(mapResult.p!==probe||mapResult.r!==rest){mapResult.p=probe;mapResult.r=rest;put('maptxt',`<b>${lat.toFixed(dec)}° N, ${lon.toFixed(dec)}° W</b>`+rest,1)}
   $('mapzin').hidden=!(w.length&&far);$('mapuse').hidden=false;
@@ -1105,15 +1140,20 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
   $('q').blur()});
 $('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
-$('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
-  if(b.dataset.k!==kind){if(b.dataset.k==='bird')countEv('mode-bird','Hunt type: waterfowl');else if(b.dataset.k==='big')countEv('mode-big','Hunt type: deer')}
-  kind=b.dataset.k;try{localStorage.setItem('wiKind',kind)}catch(e){}renderZones();render()});
+function setHunt(k){
+  if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}
+  hunt=k;kind=KINDS[k].data;try{saveKind()}catch(e){}renderZones();render()}
+$('kinds').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setHunt(b.dataset.k)});
+// The note's buttons go away with it, so focus moves to the card's Change button.
+$('tkgo').addEventListener('click',()=>{setHunt(hunt==='turkey'?'big':'turkey');$('modechg').focus({preventScroll:true})});
+$('tkx').addEventListener('click',()=>{try{localStorage.setItem('wiTkNote',$('date').value.slice(0,4))}catch(e){}render();$('modechg').focus({preventScroll:true})});
+$('modechg').addEventListener('click',()=>{if($('settings').hidden)countEv('spot-open','Spot panel opened');setOpen(true);$('spotbox').scrollIntoView({block:'start'});$('kinds').querySelector('[aria-pressed=true]').focus({preventScroll:true})});
 $('date').addEventListener('change',()=>{countEv('day-change','Another day');pin();render()});
 $('prev').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,-1));render()});
 $('next').addEventListener('click',()=>{countEv('day-change','Another day');pin();$('date').value=clampIso(addDays($('date').value,1));render()});
 $('today').addEventListener('click',()=>{pin();$('date').value=clampIso(chi().iso);render()});
 // Closing the panel (Done or Close) saves the spot as shown, so someone who keeps the default still counts as returning.
-function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);localStorage.setItem('wiKind',kind)}catch(e){}}
+function saveSpot(){saved=true;try{localStorage.setItem('wiZone',zone);localStorage.setItem('wiRegion',region);saveKind()}catch(e){}}
 $('spotbtn').addEventListener('click',()=>{const o=$('settings').hidden;if(o)countEv('spot-open','Spot panel opened');if(!o)saveSpot();setOpen(o)});
 // First-visit top bar ("Where are you hunting?"): go to the spot panel and its "Use my location" button.
 function askSpot(){if(!first)return;setOpen(true);$('spotbox').scrollIntoView({block:'start',behavior:'smooth'});$('loc').focus({preventScroll:true})}
@@ -1146,9 +1186,9 @@ $('leads').addEventListener('click',e=>{const b=e.target.closest('button');if(b)
 setLead(lead);
 // Share a link that opens on this area/zone/hunt type. Typed coordinates are left out so a stand's exact spot isn't shared.
 $('share').addEventListener('click',()=>{countEv('share','Share this spot');
-  const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',kind);
+  const u=new URL('https://wishootinghours.com/');u.searchParams.set('area',region);u.searchParams.set('zone',zone);u.searchParams.set('type',hunt);
   const p=/\d/.test(place)?'':place;if(p)u.searchParams.set('place',p);
-  const text=`Legal shooting hours for ${p?p+', ':''}${region==='N'?'Northern':'Southern'} Zone ${zone} (${KINDS[kind].short})`;
+  const text=`Legal shooting hours for ${p?p+', ':''}${region==='N'?'Northern':'Southern'} Zone ${zone} (${KINDS[hunt].short})`;
   const copied=()=>note('Link copied. Paste it in a text to your hunting party.');
   const show=()=>{$('found').textContent='Copy this link: '+u.href};
   if(navigator.share){navigator.share({title:'WI Shooting Hours',text,url:u.href}).catch(e=>{if(e?.name!=='AbortError')navigator.clipboard?.writeText(u.href).then(copied,show)});return}
