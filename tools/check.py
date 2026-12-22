@@ -22165,7 +22165,7 @@ const panel=mk('panel',{childNodes:[],scrollTop:0,querySelector:()=>null});Objec
 Object.defineProperty(panel,'textContent',{get(){return this.childNodes.join('').replace(/<[^>]+>/g,'')}});
 // The fake map: pixels = lng / lat minus the view offset (DX, DY). easeTo starts a move (MOVING) that brings its center to the
 // padded center when settle() ends it (moveend, then idle); the canvas lags a container resize until resized() (MapLibre's own).
-let DX=0,DY=0,MOVING=false,CW=390,CH=844,VW=390,VH=844,PEND=null;const ONCE={moveend:[],idle:[]},ON={};
+let DX=0,DY=0,MOVING=false,CW=390,CH=844,VW=390,VH=844,PEND=null;const ONCE={moveend:[],idle:[]},ON={},landIdle=f=>map.once('idle',f);
 const canvas=mk('canvas');Object.defineProperties(canvas,{clientWidth:{get:()=>VW},clientHeight:{get:()=>VH}});
 const ll=c=>Array.isArray(c)?{lng:c[0],lat:c[1]}:c;
 let map={getContainer:()=>({clientWidth:CW,clientHeight:CH}),getCanvas:()=>canvas,getZoom:()=>13,isMoving:()=>MOVING,
