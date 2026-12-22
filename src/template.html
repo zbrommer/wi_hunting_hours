@@ -165,7 +165,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 2px}.modeline b{font:700 13px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.modeline .linkbtn{flex:none;min-height:44px;padding:0 0 0 12px}
 .times .rule{display:block;margin:4px 0 0;font-size:15px;font-weight:600;line-height:1.25;color:var(--ink)}.times .rule.sun{color:var(--blazeInk)}
 .tkhint{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:start;margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--blaze);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--blaze) 8%,var(--card));font-size:15px;line-height:1.4;color:var(--ink)}.tkhint[hidden]{display:none}
-.tkhint p{margin:0}.tkhint .x{width:44px;height:44px;margin:-8px -8px 0 0;border:0;background:none;color:var(--mute);font:600 20px var(--sans);cursor:pointer}.tkhint .go{grid-column:1/-1;justify-self:start}
+.tkhint p{margin:0}#tkx{width:44px;height:44px;margin:-8px -8px 0 0;border:0;background:none;color:var(--mute);font:600 20px var(--sans);cursor:pointer}#tkgo{grid-column:1/-1;justify-self:start}
 .opener{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
 .oph{margin:0 0 4px;font-size:14px;font-weight:600;color:var(--mute)}
 .opl{list-style:none;margin:0;padding:0}.opl li{margin:0 0 8px;font-size:15px;line-height:1.35}.opl li:first-child{font-size:17px}
@@ -210,7 +210,7 @@ tr.dst td{border-top:2px dashed var(--blazeInk)}
 .spot small{display:block;font-size:13px;color:var(--mute);font-weight:500}.spot b{font-weight:600}
 .spot .chg{flex:none;color:var(--blazeInk);font-weight:600;white-space:nowrap}
 .regions button small{display:block;font:500 13px/1.2 var(--sans);opacity:.75;margin-top:2px}
-.regions .wide{grid-column:1/-1}.regions .sun::before{content:"";display:inline-block;width:12px;height:6px;margin-right:4px;border-radius:12px 12px 0 0;background:currentColor;vertical-align:2px}
+.regions .row1{grid-column:1/-1}.regions .sun::before{content:"";display:inline-block;width:12px;height:6px;margin-right:4px;border-radius:12px 12px 0 0;background:currentColor;vertical-align:2px}
 .done{width:100%}.pair .btn{width:100%}
 .addhome{width:100%;display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;margin-top:24px;padding:10px 14px;line-height:1.25}
 .addhome img{border-radius:9px;flex:none}
@@ -310,7 +310,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
   <div class="kgrp">
     <label id="kl">Hunting for</label>
     <div class="regions" id="kinds" role="group" aria-labelledby="kl">
-      <button type="button" class="wide" data-k="big">Deer &amp; small game<small>also bear, fall turkey · ends 20 min after sunset</small></button>
+      <button type="button" class="row1" data-k="big">Deer &amp; small game<small>also bear, fall turkey · ends 20 min after sunset</small></button>
       <button type="button" data-k="bird">Waterfowl<small class="sun">ends at sunset</small></button><button type="button" data-k="turkey">Spring turkey<small class="sun">ends at sunset</small></button>
     </div>
     <div class="zonehint" id="kindhint"></div>
@@ -387,7 +387,7 @@ html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
     <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule"></p><p class="alt" id="openalt" hidden></p></div>
     <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule"></p><p class="alt" id="closealt" hidden>Same for teal</p></div>
   </div>
-  <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" class="x" id="tkx" aria-label="Hide this until next spring">×</button><button type="button" class="btn go" id="tkgo"></button></div>
+  <div class="tkhint" id="tkhint" role="note" hidden><p id="tktxt"></p><button type="button" id="tkx" aria-label="Hide this until next spring">×</button><button type="button" class="btn" id="tkgo"></button></div>
   <div class="bar" id="bar"><div class="win" id="win"></div><div class="goose" id="goose" hidden></div><div class="now" id="now" hidden></div></div>
   <div class="ticks"><span>4a</span><span>7a</span><span>10a</span><span>1p</span><span>4p</span><span>7p</span><span>10p</span></div>
   <p class="legend" id="legend" hidden><i></i>Geese and other waterfowl only</p>
@@ -723,10 +723,10 @@ function render(){
   put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
   $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
   if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
+  fitTimes();
   put('modeh',`${KINDS[hunt].short} hours`);put('openrule',tl?'at sunrise':'30 min before sunrise');
   put('closerule',KINDS[hunt].close);$('closerule').classList.toggle('sun',kind==='bird');
   const tk=turkeyNote(iso,c);
-  fitTimes();
   const S=240,E=1320,pct=m=>Math.max(0,Math.min(100,(m-S)/(E-S)*100)),wo=tl?o+30:o;
   $('win').style.left=pct(wo)+'%';$('win').style.width=(pct(c)-pct(wo))+'%';
   if(tl){$('goose').style.left=pct(o)+'%';$('goose').style.width=(pct(wo)-pct(o))+'%'}
