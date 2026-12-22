@@ -30,6 +30,22 @@ def par_map(fn, items):
         return list(ex.map(fn, items))
 
 
+def lock_file(f):
+    """Lock an open file without waiting; the OS drops the lock when its process ends. False when another process has it."""
+    import os
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def one_check_at_a_time():
     """dx17: one local check.py per machine. On Dec 5 an agent started three overlapping runs in one worktree (a foreground
     run that hit the 2-min tool timeout kept running in the background) and the PC ran out of page file (bash: MEM_COMMIT
@@ -41,22 +57,14 @@ def one_check_at_a_time():
     f = open(Path(SYS_TMP) / "wi-check.lock", "a+")   # the system temp folder, never this run's (dx18)
     t0, said = time.time(), False
     while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if lock_file(f):
             return f
-        except OSError:
-            if not said:
-                print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
-                said = True
-            if time.time() - t0 > 1800:
-                sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
-            time.sleep(5)
+        if not said:
+            print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
+            said = True
+        if time.time() - t0 > 1800:
+            sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
+        time.sleep(5)
 
 
 SYS_TMP = tempfile.gettempdir()   # read before run_temp() points tempfile at the run folder
@@ -85,8 +93,9 @@ def rm_tree(path):
 
 def sweep_stale(tmp, lock, min_age=7200, say=True):
     """dx18: a killed run never runs its atexit cleanup, so the next run that holds the machine lock deletes stale run
-    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*, untouched
-    for 2 h (a CHECK_LOCK=off run in progress keeps its folder's mtime fresh; runs take minutes). Skipped without the
+    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*. A run holds a
+    lock on its folder's "alive" file (DX40), so a folder whose lock is free (and a minute old) belongs to a dead run and
+    goes at once; one that is locked stays; one without the file goes after 2 h untouched. Skipped without the machine
     lock (CI, CHECK_LOCK=off). Returns (deleted, failed)."""
     import os
     if lock is None:
@@ -96,7 +105,14 @@ def sweep_stale(tmp, lock, min_age=7200, say=True):
     for e in os.scandir(tmp):
         try:
             if not e.name.startswith("wi-check-") or e.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(e.path) \
-                    or not e.is_dir(follow_symlinks=False) or now - e.stat(follow_symlinks=False).st_mtime < min_age:
+                    or not e.is_dir(follow_symlinks=False):
+                continue
+            alive = Path(e.path) / "alive"
+            if alive.exists():
+                with open(alive, "a+") as f:
+                    if now - os.stat(alive).st_mtime < 60 or not lock_file(f):
+                        continue
+            elif now - e.stat(follow_symlinks=False).st_mtime < min_age:
                 continue
         except OSError:
             continue
@@ -142,11 +158,15 @@ def run_temp():
     for k in ("TMP", "TEMP", "TMPDIR"):
         os.environ[k] = d
 
+    alive = open(Path(d) / "alive", "w")   # held until this process ends, however it ends (sweep_stale)
+    lock_file(alive)
+
     def clean():
+        alive.close()
         errs = rm_tree(d)
         if errs and Path(d).exists():   # a child still holding a file: say so rather than leak quietly
             print(f"check.py: could not fully delete this run's temp folder {d} ({errs[0]}); the next locked run deletes it "
-                  f"after 2 h (dx18)", file=sys.stderr, flush=True)
+                  f"(dx18)", file=sys.stderr, flush=True)
     atexit.register(clean)
     return d
 
@@ -277,15 +297,13 @@ def fork_check(fn):
 
 def worker_slot(folder, parent):
     """Wait for one of WORKERS lock files. The kernel drops the lock when the holder ends, also when it is killed."""
-    import fcntl, os
+    import os
     while True:
         for i in range(WORKERS):
             f = open(folder / f"slot-{i}", "w")
-            try:
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if lock_file(f):
                 return f
-            except OSError:
-                f.close()
+            f.close()
         if os.getppid() != parent:   # check.py itself was killed: don't start
             os._exit(71)
         time.sleep(.05)
@@ -19699,8 +19717,18 @@ def check_dx17():
         past = time.time() - 3 * 3600
         for d in (old, other, rt / "wi-check.lock", rt / "wi-check-file.lock"):
             os.utime(d, (past, past))
+        dead, live = rt / "wi-check-dead", rt / "wi-check-live"   # DX40: a killed run's folder, and one whose run goes on
+        for d in (dead, live):
+            d.mkdir()
+            (d / "alive").write_text("")
+            os.utime(d / "alive", (time.time() - 120,) * 2)
+            os.utime(d, (past if d == live else time.time(),) * 2)
+        hold = open(live / "alive", "a+")
+        check(lock_file(hold), "DX40: the live run's lock is taken")
         got = sweep_stale(str(rt), object(), say=False)
-        check(got == (1, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
+        check(not dead.exists() and live.exists(), "DX40: a killed run's folder goes with the next run, not 2 h later; a running one's stays")
+        hold.close()
+        check(got == (2, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
               and (rt / "wi-check-file.lock").exists() and sweep_stale(str(rt), None) == (0, 0),
               f"dx18: the sweep deletes only stale wi-check-* folders (read-only files too), never fresh ones, other "
               f"names, files or the lock file, and never without the lock: {got}")
@@ -19724,7 +19752,7 @@ DX40_ABC = "".join(f"def check_{x}():\n    print('{x} one')\n    time.sleep(.1)\
 
 def dx40_b(*lines):   # the three toy checks, b's body replaced
     a, b = DX40_ABC.index("    print('b one')"), DX40_ABC.index("\n\n\ntimed(check_b)")
-    return DX40_ABC[:a] + "    import os, signal, subprocess\n" + "\n".join("    " + x for x in lines) + DX40_ABC[b:]
+    return DX40_ABC[:a] + "    import os, signal, subprocess\n    tempfile.mkdtemp()   # goes with the run folder, however this ends\n" + "\n".join("    " + x for x in lines) + DX40_ABC[b:]
 
 
 # name: (toy checks, exit code, text the output must have, "fork" = only with forked checks, extra env)
@@ -19767,6 +19795,7 @@ DX40_MUTANTS = {
     "a killed check counts as a pass": ("if os.WIFSIGNALED(status):", 'if os.WIFSIGNALED(status):\n        return {"secs": 0, "fails": [], "leaked": []}, None',
                                         ["a check's process dies", "a check hangs", "the run is out of time"]),
     "no limit per check": ("signal.alarm(WORKER_SECS)", "signal.alarm(0)", ["a check hangs"]),
+    "a check's temp files outside the run folder": ("    tempfile.tempdir = d\n", "", ["a check fails", "a check hangs"]),
     "an early exit passes": ("    if not ENDED:", "    if False:", ["a line outside the checks exits with 0"]),
 }
 
@@ -19794,23 +19823,26 @@ def check_dx40():
                 text = text.replace(x, y) if x else text
             f.write_text(text, encoding="utf-8")
             env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "CI", "CHECK_ONLY")}
+            sys_tmp = Path(td) / "systemp"
+            sys_tmp.mkdir()
             r = subprocess.run([sys.executable, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=60,
-                               env={**env, "CHECK_LOCK": "off", "CHECK_WORKERS": str(workers), "PYTHONIOENCODING": "utf-8", **extra})
-            return r.returncode, r.stdout + r.stderr
+                               env={**env, "CHECK_LOCK": "off", "CHECK_WORKERS": str(workers), "PYTHONIOENCODING": "utf-8",
+                                    **dict.fromkeys(("TMP", "TEMP", "TMPDIR"), str(sys_tmp)), **extra})
+            return r.returncode, r.stdout + r.stderr, sorted(x.name for x in sys_tmp.iterdir())
 
     def right(name, got):
         _, rc, text, _, _ = DX40_CASES[name]
-        return got[0] == rc and text in got[1] and ("all checks passed" in got[1]) == (rc == 0) and "\n::" not in "\n" + got[1]
+        return got[2] == [] and got[0] == rc and text in got[1] and ("all checks passed" in got[1]) == (rc == 0) and "\n::" not in "\n" + got[1]
 
     modes = (1, 3) if sys.platform.startswith("linux") else (1,)
     plain = ("", "", None)
     runs = [(n, w, plain, "") for n, c in DX40_CASES.items() for w in modes if w > 1 or c[3] != "fork"]
     for k, m in DX40_MUTANTS.items():
         check((head + tail).count(m[0]) == 1, f"DX40 mutant '{k}' no longer applies (update it)")
-        runs += [(n, w, m, k) for n in m[2] for w in modes[-1:] if w > 1 or k in ("no ledger", "an early exit passes")]
+        runs += [(n, w, m, k) for n in m[2] for w in modes[-1:] if w > 1 or DX40_CASES[n][3] != "fork" and not k.startswith("a check's")]
     for (n, w, _, k), got in zip(runs, par_map(lambda c: toy(c[:3]), runs)):
         check(right(n, got) != bool(k), f"DX40 '{n}', {w} at a time" + (f": mutant '{k}' was not caught" if k else "")
-              + f": exit code {got[0]}, output ends {got[1][-300:]!r}")
+              + f": exit code {got[0]}, left in the temp folder {got[2][:3]}, output ends {got[1][-300:]!r}")
     if len(modes) == 1:
         print("note: DX40's forked checks NOT run (not Linux); pr-check runs them")
 
