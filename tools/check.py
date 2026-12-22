@@ -17374,7 +17374,7 @@ def _loc_js(src, handler=True):
     c = src.index("const goodFix=f=>")
     return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,VGPS=false,MET=0,MEAWAY=false,CLK=0;"
             "const liveNow=()=>null,hereBack=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
-            + src[src.index("function fixOf(p){", c):src.index("// The live dot's fix", c)]
+            + src[src.index("function fixOf(p,since){", c):src.index("// The live dot's fix", c)]
             + re.search(r"const goodFix=f=>[^,]*", src).group(0) + ";\n" + (src[a:b] + "\n" if handler else ""))
 
 
