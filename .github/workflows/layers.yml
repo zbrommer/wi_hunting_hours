@@ -33,9 +33,9 @@ on:
   workflow_dispatch:
     inputs:
       what:
-        description: "dem | naip = build + publish that layer; off = write the off index (the map shows only Map)"
+        description: "dem | naip = build + publish that layer; off = write the off index (the map shows only Map); naip-off = hide only the photos"
         type: choice
-        options: ["dem", "naip", "off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
+        options: ["dem", "naip", "off", "naip-off"]   # quoted: a bare off is the YAML 1.1 boolean false (GitHub then refuses what=off)
         default: "dem"
         required: true
       area:
@@ -58,7 +58,7 @@ on:
         default: ""
         required: false
       dry_run:
-        description: "dem | naip: build and check, publish nothing (naip: low + a sample of 6 chunks). off ignores it"
+        description: "dem | naip: build and check, publish nothing (naip: low + a sample of 6 chunks). off and naip-off ignore it"
         type: boolean
         default: false
 
@@ -69,7 +69,7 @@ permissions:
 # must be confirmed green (gh run watch <id> --exit-status); if a publish finished after it, run off again. Dry runs have
 # their own too: they never hold up or replace a publish.
 concurrency:
-  group: ${{ inputs.what == 'off' && 'layers-off' || inputs.dry_run && 'layers-dry' || 'layers' }}
+  group: ${{ (inputs.what == 'off' || inputs.what == 'naip-off') && 'layers-off' || inputs.dry_run && 'layers-dry' || 'layers' }}
   cancel-in-progress: false
 
 env:
@@ -265,7 +265,7 @@ jobs:
   publish:
     needs: [build, photo-plan, photo-low, photo-chunk]
     # naip: also after failed photo jobs (the index records what is missing), never when there was nothing to build
-    if: ${{ !cancelled() && (inputs.what == 'off' || !inputs.dry_run && (needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')) }}
+    if: ${{ !cancelled() && (inputs.what == 'off' || inputs.what == 'naip-off' || !inputs.dry_run && (needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')) }}
     runs-on: ubuntu-24.04
     # dem statewide: ~2-3 GB of archives to download and put; naip statewide: ~20 GB (@@PUBTIME@@)
     timeout-minutes: 60
@@ -323,6 +323,10 @@ jobs:
             # --revoke=VALUE (one argument): a value starting with - can't stop argparse before off runs (S107)
             if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
             python3 tools/layers_s3.py --off "$@"
+          elif [ "$WHAT" = "naip-off" ]; then
+            # LY5: hides the photos only; terrain, the revoked list and every archive stay (a revoke input: red after it)
+            if [ -n "$REVOKE" ]; then set -- "--revoke=$REVOKE"; else set --; fi
+            python3 tools/layers_s3.py --off --kind naip "$@"
           else
             # LY3c: the publish reads the live index itself and refuses a narrower area (or a stub) over a statewide
             # (real) entry unless replace_statewide is true; --area must match the build's layer.json

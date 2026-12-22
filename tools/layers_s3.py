@@ -39,6 +39,7 @@ fatal. AccessDenied never means "missing".
   LY5: a naip build may hold only part of its area: the live entry's archives of the same set are kept (merge_live), so
   a re-run adds what was missing; the entry's "missing" lists the chunks the area still lacks (a ::warning::), and a
   build that would drop chunks the live entry has is refused like a narrower area.
+--off --kind K (LY5, what=naip-off): hides one kind and leaves the others as they are (off_one; needs a readable index).
 --off: replaces index.json with the off index {"v": 1, "built": ..., "off": ["dem", "naip"]} (+ the live "revoked"
   list when the live index reads, LY4b; never a failure when it doesn't) (LY3d: no entries, so the
   page shows only "Map"; the off list tells it the switch-off is deliberate, unlike a 404, so it can drop saved packs at
@@ -908,6 +909,42 @@ def off_write(bucket, run, now, revoke=(), dropped=None):
                 f"published over it (gh run list --workflow layers.yml)")
 
 
+def off_one(kind, bucket, dist_id, run=_run, dry=False, now=None, revoke=()):
+    """LY5: hides one kind (layers.yml what=naip-off: the photos) and leaves the rest of the live index exactly as it is:
+    its entry goes, the kind joins the off list. Archives stay. Unlike off() it needs the live index (an unreadable one,
+    or one that keeps changing, is red with nothing hidden: what=off always lands). It revokes nothing: a revoke input is
+    red after the write."""
+    others = ", ".join(k for k in KINDS if k != kind)
+    if dry:
+        print(f"would take {kind} out of the live {URL}index.json, list it off and invalidate it ({others} untouched)")
+        return "dry-run"
+    with tempfile.TemporaryDirectory() as tmp:
+        p = Path(tmp) / "index.json"
+        for attempt in (1, 2, 3):
+            try:
+                live, etag = read_live(bucket, run, tmp)
+            except Fail as e:
+                raise Fail(f"{kind} is NOT off: {e}. To hide every layer whatever the live index holds, run what=off") \
+                    from None
+            idx = {k: v for k, v in live.items() if k != kind}
+            idx.update(v=1, off=sorted({*(live.get("off") or []), kind}),
+                       built=(now or datetime.datetime.now(datetime.timezone.utc)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            check_index(idx)
+            body = json.dumps(idx, sort_keys=True, separators=(",", ":")).encode()
+            p.write_bytes(body)
+            if put_index(bucket, p, run, hashlib.sha256(body).hexdigest(), etag):
+                break
+            print(f"::warning::map layers: {kind} off: the live index changed while it was written (attempt {attempt})")
+        else:
+            raise Fail(f"{kind} is NOT off: the live {URL}index.json kept changing. Wait for the running publish, then run "
+                       f"this again (or what=off, which hides every layer and always lands)")
+    print(f"{kind} is off in {URL}index.json; {others} untouched (archives stay)")
+    invalidate([URL + "index.json"], dist_id, run, f"the index without {kind}")
+    if revoke:
+        raise Fail(f"{kind} is off, but the revoke input was not applied: only what=off or a publish revokes sets")
+    return "off"
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     g = ap.add_mutually_exclusive_group(required=True)
@@ -945,7 +982,10 @@ def main(argv=None):
                             override=a.replace_statewide, switch_on=a.switch_on,
                     revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
         else:
-            off(bucket, dist_id, dry=a.dry_run, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
+            if a.kind and a.kind not in KINDS:
+                raise Fail(f"--kind must be one of {', '.join(KINDS)}")
+            how = (lambda *x, **k: off_one(a.kind, *x, **k)) if a.kind else off
+            how(bucket, dist_id, dry=a.dry_run, revoke=[x.strip() for x in a.revoke.split(",") if x.strip()])
         return 0
     except Fail as e:
         print(f"::error::map layers: {e}")

@@ -19591,14 +19591,14 @@ def check_s77():
           and '[ -z "$AWS_ACCESS_KEY_ID" ]' in p and "exit 1" in p,
           "S77: layers.yml publish fails closed: secrets gate red, role assumed with no continue-on-error, no creds = red")
     check("python3 tools/layers_s3.py --off" in p and "python3 tools/layers_s3.py --publish" in p
-          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ inputs\.what == 'off' && 'layers-off' \|\| inputs\.dry_run && 'layers-dry' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
+          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ \(inputs\.what == 'off' \|\| inputs\.what == 'naip-off'\) && 'layers-off' \|\| inputs\.dry_run && 'layers-dry' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
           and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive", ly),
           "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group (off in its own: never replaced)")
     dr = lj.get("dry-run", "")
     ifs = {jn: re.findall(r"^    if: (.*)$", jt, re.M) for jn, jt in lj.items()}
     built = "(needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')"
     check(all("    needs: [build, photo-plan, photo-low, photo-chunk]\n" in j for j in (p, dr))
-          and ifs["publish"] == ["${{ !cancelled() && (inputs.what == 'off' || !inputs.dry_run && " + built + ") }}"]
+          and ifs["publish"] == ["${{ !cancelled() && (inputs.what == 'off' || inputs.what == 'naip-off' || !inputs.dry_run && " + built + ") }}"]
           and ifs["dry-run"] == ["${{ !cancelled() && inputs.dry_run && inputs.what != 'off' && " + built + " }}"]
           and ifs["build"] == ["inputs.what == 'dem'"] and ifs["photo-plan"] == ["inputs.what == 'naip'"],
           "S77 review / LY5: publish waits for every build job and runs after a good dem build or a photo plan with work "
@@ -20131,6 +20131,29 @@ def check_s77():
               and all(fp.objs[k] == v for k, v in dem_objs.items()),
               f"LY5: a photo publish leaves Topo's entry, contours, revoked list and archives exactly as they were, and a "
               f"chunk that wasn't built is recorded in missing with a ::warning:: ({got})")
+        # LY5: what=naip-off hides the photos and nothing else; a dem publish keeps them off; the photo guard needs switch_on
+        fn = Fake(fp.objs)
+        got, log = quiet(L.off_one, "naip", B, D, fn)
+        i0 = json.loads(fn.objs[IX][0])
+        check(got == "off" and i0.pop("off") == ["naip"] and i0.pop("built") != topo["built"]
+              and i0 == {k: v for k, v in topo.items() if k != "built"} and len(fn.puts()) == 1
+              and all(fn.objs[k] == v for k, v in fp.objs.items() if k != IX) and fn.inval() == [["/map/layers/index.json"]],
+              f"LY5: naip-off takes only the photo entry out, lists naip off, keeps Topo's entry and every archive ({got})")
+        got, _ = quiet(L.publish, td / "p1", "naip", B, D, fn, area="pilot")
+        got2, _ = quiet(L.publish, td / "p1", "naip", B, D, fn, area="pilot", switch_on=True)
+        i0 = json.loads(fn.objs[IX][0])
+        check(isinstance(got, L.Fail) and "switch_on=true" in str(got) and got2 == "published" and i0["naip"] == e1
+              and "off" not in i0 and i0["dem"] == e_all,
+              f"LY5: after naip-off a photo publish needs switch_on, then the photos are back: {got}, {got2}")
+        fn = Fake(fp.objs)
+        got, _ = quiet(L.off_one, "naip", B, D, fn, revoke=[sn])
+        check(isinstance(got, L.Fail) and "revoke input was not applied" in str(got) and fn.inval()
+              and json.loads(fn.objs[IX][0]).get("off") == ["naip"] and json.loads(fn.objs[IX][0])["revoked"] == topo["revoked"],
+              f"LY5: naip-off with a revoke input still hides the photos, then is red: {got}")
+        fn = Fake({**fp.objs, IX: obj(b"<html>")})
+        got, _ = quiet(L.off_one, "naip", B, D, fn)
+        check(isinstance(got, L.Fail) and "NOT off" in str(got) and "what=off" in str(got) and not fn.puts() and not fn.inval(),
+              f"LY5: naip-off on an unreadable index writes nothing, is red and points at what=off: {got}")
         # the re-run builds only the missing chunk and no low: the live ones stay
         photos(td / "p2", ["9/1/3"], ["9/1/1", "9/1/2"], low=False)
         n0 = len(fp.puts())
@@ -20332,6 +20355,12 @@ def check_s77():
             check(ok and json.loads(fo.objs[IX][0]).get("off") == ["dem", "naip"] and fo.inval() == [["/map/layers/index.json"]]
                   and getattr(fo, "refused", 0) == min(races, 2) and (races == 1 or "off is in place" in str(got)),
                   f"R2: off writes conditionally; {why}: {got}")
+        fo, f5 = OffRace({IX: obj(b'{"v":1}')}), OffRace({IX: obj(b'{"v":1}')})
+        fo.races, f5.races = 1, 5
+        (got, _), (got5, _) = quiet(L.off_one, "naip", B, D, fo), quiet(L.off_one, "naip", B, D, f5)
+        check(got == "off" and json.loads(fo.objs[IX][0]).get("off") == ["naip"] and isinstance(got5, L.Fail)
+              and "NOT off" in str(got5) and "off" not in json.loads(f5.objs[IX][0]) and not f5.inval(),
+              f"LY5: naip-off never overwrites an index that changed under it: read again once, red if it keeps changing: {got}, {got5}")
         fo = Fake({IX: obj(b"<html>")})
         got, log = quiet(L.off, B, D, fo)
         check(isinstance(got, L.Fail) and json.loads(fo.objs[IX][0]).get("off") and "::warning::" in log and fo.inval(),
@@ -20508,6 +20537,13 @@ def check_s77():
         check(offr.returncode == 0 and offr.stdout.strip() == "ARGS:tools/layers_s3.py --off --revoke=dem-" + "c" * 12 + ",x y"
               and offo.returncode == 0 and offo.stdout.strip() == "ARGS:tools/layers_s3.py --off",
               "R2: layers.yml what=off never refuses: a revoke input goes to --off (merged into the off index), off alone runs --off")
+        offn = [run_bash(bash, stub + pub, env={**base, "WHAT": "naip-off", "REVOKE": v}) for v in ("", "x y")]
+        check([o.stdout.strip() for o in offn] == ["ARGS:tools/layers_s3.py --off --kind naip",
+                                                   "ARGS:tools/layers_s3.py --off --kind naip --revoke=x y"]
+              and all(o.returncode == 0 for o in offn), "LY5: layers.yml what=naip-off runs --off --kind naip, never the full off")
+        with _cl.redirect_stdout(_io.StringIO()):
+            check(L.main(["--off", "--kind", "naip", "--dry-run"]) == 0 and L.main(["--off", "--kind", "photos", "--dry-run"]) == 1,
+                  "LY5: layers_s3 main: --off --kind takes a known kind only (a wrong one never falls back to the full off)")
         want = "ARGS:tools/layers_s3.py --publish --kind dem --dir /rt/layer --area test"
         check(pub and all(o.returncode == 0 for o in outs.values())
               and outs["true"].stdout.strip() == want + " --replace-statewide"
@@ -21435,7 +21471,7 @@ def check_dispatch_quotes():
     check(len(got) == 1 and "input a: choice option x is not" in got[0],
           f"LY1: wf_scalar_issues reads comments, a quoted type and quoted commas / hashes right, got {got}")
     ly = (ROOT / ".github" / "workflows" / "layers.yml").read_text(encoding="utf-8")
-    check(re.search(r'^        options: \["dem", "naip", "off"\]', ly, re.M),
+    check(re.search(r'^        options: \["dem", "naip", "off", "naip-off"\]', ly, re.M),
           "LY1: layers.yml offers what=off as the string \"off\" (a bare off is false: gh workflow run -f what=off got 422)")
     for f in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         iss = wf_scalar_issues(f.read_text(encoding="utf-8"))
