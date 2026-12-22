@@ -2412,7 +2412,7 @@ check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-op
 # over the map; MapLibre's collapsible one is off. LM1 measures its bar (#cbar) only to place things above it.
 _cr = re.search(r'<p class="credits" id="credits">(.*?)</p>', mp_src)
 # LY4: the Topo credit is one hidden span (shown only while Topo draws, check_ly4); without it the line is exactly this.
-_crx = '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>'
+_crx = '<span id="demcr" hidden> · Elevation: USGS 3DEP</span><span id="satcr" hidden> · Imagery: USDA NAIP 2024</span>'   # LY6: and the photos'
 check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr.group(1).replace(_crx, "")) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
       and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1) and _cr.group(1).endswith(' · <a href="../privacy.html">Privacy</a>')
       and "attributionControl:false" in mp_src and not re.search(r"\.(credits|cbar)\{[^}]*(display:none|visibility:hidden)", mp_src) and "$('credits')" not in mp_src
@@ -2426,8 +2426,8 @@ _lb = re.search(r"\.layers button\{[^}]*min-height:(\d+)px", mp_src)
 check(bool(_lb) and int(_lb.group(1)) >= 44 and ".maplibregl-ctrl-group button{width:44px;height:44px}" in mp_src
       and bool(re.search(r"\.btn\{min-height:(4[4-9]|[5-9]\d)px", mp_src)), "map page: layer toggles, buttons and zoom buttons must be 44 px+")
 _keys = re.findall(r"\{key:'(\w+)',label:'([^']+)'", mp_src)
-check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"] and "type:'raster'" not in mp_src and "Satellite" in mp_src,
-      f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (+ Satellite slot, no imagery yet): {_keys}")
+check([k for k, _ in _keys] == ["closed", "dnr", "cfl", "fed", "vpa", "mfl", "dmu", "parcel", "cwd"] and "type:'raster'" not in re.sub(r"// ---- LY6: Satellite and Hybrid.*?(?=// ---- LM1: full-screen layout)", "", mp_src, flags=re.S),
+      f"map page: layer toggles DNR land, county forest, federal, VPA/THAP, MFL likely open, DMU, parcels (raster imagery only in the LY6 block): {_keys}")
 check(not any(re.search(r"\bopen\b", l, re.I) and "likely open" not in l.lower() for _, l in _keys), "map page: MFL is 'likely open', never plain 'Open'")
 _sh = re.search(r"function show\(lat,lng,why,acc\)\{.*?\n\}", mp_src, re.S)
 _spv = re.search(r"\nfunction spotView\(rg,zn\)\{.*?\n  return v\}", mp_src, re.S)
@@ -3029,7 +3029,7 @@ check("mfl_area_src(parcel, work)" in _bc and _bc.index("mfl_area_src(") < _bc.i
 _mfill = re.search(r"\{id:'mfl-fill'[^\n]*", mp_src).group(0)
 check("'source-layer':'mfla'" in _mfill and "...noEdge" in _mfill and "{id:'mfl-pt',type:'circle',source:'ov','source-layer':'mfl',filter:['!',['has','h']]," in mp_src
       and "{id:'hit-mfl',type:'circle',source:'ov','source-layer':'mfl',paint:" in mp_src
-      and "mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "PZ,mflDim(.7),13,mflDim(1)" in mp_src,
+      and "mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o]" in mp_src and "const parcelOp=(a=photoOn()?PH_LINE:.7,b=1)=>" in mp_src and "PZ,mflDim(a),13,mflDim(b)" in mp_src,
       "map page (MFL1): open MFL filled per tract (mfla), one drawn point per tract (hit layer reads all), faint tax lines inside")
 # MFL1 review: a county file without mfla (built before MFL1, restored, saved offline) keeps its per-parcel MFL fill, a
 # county with it gets only the merged fill (never both); the build marks its entry "mfla": 1 through the fragment.
@@ -3072,6 +3072,7 @@ if node:
     _mfj = "\n".join(re.search(p_, mp_src).group(0) for p_ in (
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const acres=[^\n]*", r"function mflLines\(pts,dist\)\{[\s\S]*?\n  return out\}",
         r"const mflDim=[^\n]*", r"const parcelOp=[^\n]*")) + "\n" + r"""
+const photoOn=()=>false;
 const PZ=10;let off=new Set();
 const P=(x,tax,access,exp,acres,h)=>({geometry:{type:'Point',coordinates:[x,0]},properties:Object.assign({tax,access,exp,acres},h?{h:1}:{})});
 const d=f=>Math.abs(f.geometry.coordinates[0]);
@@ -6270,7 +6271,7 @@ if node and _pl:
     _js = ("const PZ=10,TAXZ=15;let OWN='own',OWNF=new Set(['053']),off=new Set();const C={parcel:'#000'},vis=k=>({visibility:off.has(k)?'none':'visible'});\n"
            + (re.search(r"const ownIn=[^\n]*", mp_src).group(0) if "const ownIn=" in mp_src else "") + "\n"
            + (re.search(r"const mflDim=[^\n]*", mp_src).group(0) if "const mflDim=" in mp_src else "") + "\n"
-           + (re.search(r"const parcelOp=[^\n]*", mp_src).group(0) if "const parcelOp=" in mp_src else "") + "\n"
+           + "const photoOn=()=>false;" + (re.search(r"const parcelOp=[^\n]*", mp_src).group(0) if "const parcelOp=" in mp_src else "") + "\n"
            + re.search(r"const esc=[^\n]*", mp).group(0) + "\n" + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
            + mp_src[_d0:_d1] + "\n"
            + "const L=()=>[\n" + "\n".join(_pl) + "\n];\n" + r"""
@@ -23675,10 +23676,11 @@ import base64, zlib  # noqa: E402  (LY10b: DEM_BLANK decoded in check_ly4)
 # changes: no /map/layers/ request, no dem source or layer, the choice, its coverage line and credit stay hidden, Save is
 # unchanged and saved Topo files are left alone after the ?styles=0 purge (static pins + Node runs of the real block, the
 # real start-up sweep and the real saveCounty). On: see docs/layers.md (Checks) for the cases.
-def check_ly4():
-    a, b = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LM1: full-screen layout")
-    blk = mp_src[a:b]
-    rest = mp_src[:a] + mp_src[b:]
+def check_ly4(env=None):
+    """env (check_ly6): a dict to fill with this check's Node set-up (fakes, the page's code) instead of running its tests."""
+    a, b, z = mp_src.index("// ---- LY4: map styles"), mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- LM1: full-screen layout")
+    blk, sat6 = mp_src[a:b], mp_src[b:z]   # LY6's block (check_ly6) runs along in Node, with no photos in the index: Topo as before
+    rest = mp_src[:a] + mp_src[z:]
     css = mp_src[:mp_src.index("</style>")]
     body = mp_src[mp_src.index("<body>"):mp_src.index('<script src="vendor/maplibre-gl.js">')]
     _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
@@ -23692,7 +23694,7 @@ def check_ly4():
           and ".layers{display:grid;grid-template-columns:repeat(auto-fill,minmax(136px,1fr));gap:8px}" in css
           and '<p class="fine" id="stylecov" hidden>Topo covers Wisconsin only.</p>' in body
           and body.index('id="stylepick"') < body.index('id="stylecov"') < body.index('id="stylenote"') < body.index('id="layers"')
-          and body.count("?styles=") == 1 and '<p class="fine" id="styleoff" hidden>Topo is off for this browser · <a href="?styles=1">turn on</a></p>' in body
+          and body.count("?styles=") == 1 and '<p class="fine" id="styleoff" hidden>Topo and aerial photos are off for this browser · <a href="?styles=1">turn on</a></p>' in body
           and '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>' in body
           and body.index('id="laysheet"') < body.index('id="stylepick"') < body.index('id="layers"') < body.index('id="menusheet"'),
           "LY4: the Map / Topo choice sits at the top of the Layers sheet and, with its LY7 Wisconsin-only coverage line, its "
@@ -23708,7 +23710,7 @@ def check_ly4():
           "  return localStorage.getItem('wiStylesOff')!=='1'}catch(e){return STYLES_Q!=='0'}})();" in blk
           and "const topoOn=()=>STYLES&&TOPO==='topo'&&demAvail();" in blk
           and "async function demSetup(sv){\n  if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}" in blk
-          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;" in blk and "DEMMSG=`${why==='off'" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
+          and "function demShow(){if(DEMMSG){say(withNeed(DEMMSG));DEMMSG=''}$('styleoff').hidden=STYLES;if(!STYLES)return;" in blk and "DEMMSG=goneMsg(T,P,why==='off'?'off for this browser':'switched off on this site')" in blk and "const demSrc=()=>topoOn()?" in blk and "const demLayer=C=>topoOn()?" in blk
           and "const demNeed=c=>STYLES&&DEM&&DEMFRESH&&" in blk and "if(STYLES)try{if(localStorage.getItem('wiMapStyle')==='topo')TOPO='topo'}" in blk,
           "LY4 / LY7: everything Topo does is gated on STYLES (on unless ?styles=0 turned it off for this browser; the old "
           "wiStyles opt-in key is dropped): the index read, the style's dem source and layer, the Save pack and the stored "
@@ -23771,7 +23773,7 @@ def check_ly4():
     # LY7: every other setStyle of the page is guarded: demShow's restore through demRestyle, demFail, the contour
     # restyle, night mode (the pick: LYS1 below).
     _ng = mp_src[mp_src.index("function toggleNight(){"):mp_src.index("$('nightbtn').addEventListener")]
-    check("if(map&&topoOn()){topoMark(true);demRestyle()}" in blk and "window.addEventListener('pagehide',topoAway);document.addEventListener('visibilitychange',topoVis)" in blk and "drawStyles();try{if(map)map.setStyle(style())}catch(x){" in blk
+    check("if(map&&styleOn()){topoMark(true);demRestyle()}" in blk and "window.addEventListener('pagehide',topoAway);document.addEventListener('visibilitychange',topoVis)" in blk and "drawStyles();try{if(map)map.setStyle(style())}catch(x){" in blk
           and ".catch(e=>{console.error('Topo: contour lines loaded but the map not restyled:',e);demNote(CTR_NOTE,'ctr')})}" in mp_src
           and "set(n);try{if(map)map.setStyle(style())}catch(x){" in _ng and _ng.index("set(n);try{") < _ng.index("countEv('map-night'")
           and "if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);" in mp_src
@@ -23784,11 +23786,11 @@ def check_ly4():
     _save = re.search(r"async function saveCounty\(c,auto\)\{.*?\n(?=async function removeCounty)", mp_src, re.S)
     check(bool(_sweep) and "&&!/^layers\\//.test(k)&&" in _sweep.group(0) and bool(_save) and "const demReady=demSetup(sv);" in mp_src
           and "demReady.then(demShow)" in mp_src
-          and "const dp=auto?null:demNeed(c),only=!!dp&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0);" in _save.group(0)
-          and "  await demDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x))}" in mp_src
+          and "const dp=auto?null:demNeed(c),sp=auto?null:satNeed(c),only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0)+(sp?sp.size:0);" in _save.group(0)
+          and "  await demDrop(c.fips);\n  await satDrop(c.fips);\n" in mp_src and "${MB(sizeOf(x)+demHave(x)+satHave(x))}" in mp_src
           and _save.group(0).count("demLate(") == 1 and "County map (${MB(tot)}): 0%`);let kept=false,said=false;\n  try{\n" in _save.group(0)
           and "lsErr=setSaved(s);if(savedSet().has(c.fips))kept=true;else nk=lsErr||new Error('notlisted')}" in _save.group(0) and "  said=true;say(" in _save.group(0)
-          and "didn’t save: ${dr}.`);retile();drawSave();return true}\n  catch(e){if(kept){console.warn('Save finished with an error:',e);if(!said)say(`${c.name} County map saved on this device (${MB(base)}).`);\n      try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}\n    console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
+          and "ctrSaid(cw)));retile();drawSave();return true}\n  catch(e){if(kept){console.warn('Save finished with an error:',e);if(!said)say(`${c.name} County map saved on this device (${MB(base)}).`);\n      try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}\n    console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}\n  finally{demLate()}}" in _save.group(0)
           and "if(c&&SAVING){say('A save is already running.');return}\n  if(c){SAVING=true;countEv('map-save','Map county saved');" in mp_src
           and ".catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});" in mp_src
           and "try{await openPacks(c,pct,SAVE_STALL,kp)}" in _save.group(0) and "n=>pct(packs+n),undefined,SAVE_STALL)" in _save.group(0)
@@ -23817,9 +23819,9 @@ const tx=(db,mode,fn)=>{try{const s={get:k=>({result:GETMOD&&GETMOD(k)||STORE.ge
   getAllKeys:()=>({result:[...STORE.keys()]})};const q=fn(s);return Promise.resolve(q?q.result:undefined)}catch(e){return Promise.reject(e)}};
 const SAY=[];const MSTAT={textContent:''};const say=x=>{SAY.push(x);MSTAT.textContent=x};let SETS=0,ONS={};let map={setStyle:()=>{SETS++},on:(k,f)=>{ONS[k]=f}};
 const style=()=>({});let retile=()=>{};
-const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','styleoff','demcr','topobadge','laybtn'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
-const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo')};
-EL.stylepick.querySelectorAll=()=>[BTN.map,BTN.topo];const $=id=>EL[id];
+const EL={mstat:MSTAT,save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}};for(const id of ['stylepick','stylenote','stylecov','styleoff','demcr','topobadge','laybtn','satcr','satsave'])EL[id]={id,hidden:true,textContent:'',_h:{},_a:{},addEventListener(k,f){this._h[k]=f},setAttribute(k,v){this._a[k]=v}};
+const btn=k=>({dataset:{style:k},_a:{},setAttribute(a,v){this._a[a]=String(v)}}),BTN={map:btn('map'),topo:btn('topo'),satellite:btn('satellite'),hybrid:btn('hybrid')};let TOGS=0;const drawToggles=()=>{TOGS++},zoomHint=()=>{},PZ=10,parcelOp=(...a)=>["op",...a],inTime=async()=>{};
+EL.stylepick.querySelectorAll=()=>Object.values(BTN);const $=id=>EL[id];
 const pickS=k=>EL.stylepick._h.click({target:{closest:()=>BTN[k]}});
 const FETCH=[],FILES={};let IXR=()=>{throw new Error('net')};
 const resp=(status,body)=>({status,ok:status>=200&&status<300,body:null,text:async()=>body,arrayBuffer:async()=>typeof body==='string'?new TextEncoder().encode(body).buffer:new Uint8Array(body).buffer});
@@ -23859,6 +23861,9 @@ const OLD81=OLD+'/pack-081-'+'e'.repeat(12)+'.pmtiles',ORPH=SET+'/pack-025-'+'f'
              "on1": "const location={search:'?styles=1'};LS.set('wiStylesOff','1');",
              "fresh": "const location={search:''};LS.delete('wiMapStyle');",
              "hung": "const location={search:''};LS.set('wiTopoStart','123');"}
+    if env is not None:
+        env.update(pre=pre, blk=blk, sat6=sat6, save_js=sweep_js + save_js, cases=cases)
+        return
     # LY7 crash-loop guard: a Topo start mark left from the last open (the page was killed before Topo's first idle).
     hung_js = r"""
 (async()=>{IXR=()=>resp(200,IX());await demSetup(new Set());say('Showing your saved map.');demShow();
@@ -24365,9 +24370,9 @@ t('LY4b: malformed revoked items ignored',!!(await run(()=>resp(200,IX({},{revok
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     _fm = "DEMWHY='',TOPO='map';"
     check(blk.count(_fm) == 1, "LY7: mutant anchor missing: the Map default")
-    scripts = [pre + cases[k] + "\n" + b_ + sweep_js + save_js + js for k, js, b_ in (("off", off_js, blk), ("off0", off_js, blk), ("on", on_js, blk), ("on1", on_js, blk),
-               ("fresh", fresh_js, blk), ("hung", hung_js, blk), ("fresh", fresh_js, blk.replace(_fm, "DEMWHY='',TOPO='topo';")))]
-    scripts += [pre + cases["hung"] + "\n" + blk.replace(x, y) + sweep_js + save_js + hung_js for _n, x, y in _hm]
+    scripts = [pre + cases[k] + "\n" + b_ + sweep_js + save_js + js for k, js, b_ in (("off", off_js, blk + sat6), ("off0", off_js, blk + sat6), ("on", on_js, blk + sat6), ("on1", on_js, blk + sat6),
+               ("fresh", fresh_js, blk + sat6), ("hung", hung_js, blk + sat6), ("fresh", fresh_js, blk.replace(_fm, "DEMWHY='',TOPO='topo';") + sat6))]
+    scripts += [pre + cases["hung"] + "\n" + blk.replace(x, y) + sat6 + sweep_js + save_js + hung_js for _n, x, y in _hm]
     _runs = node_many(node, scripts)
     for (_n, _x, _y), (rc, so, se) in zip(_hm, _runs[-len(_hm):]):
         check(rc == 0 and so.startswith('["LY7 hung'), f"LY7: the hung mutant '{_n}' passed the crash-loop guard test: {so[:200]} {se[:200]}")
@@ -24400,7 +24405,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
            ("no copy of a shared read", "return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(", "return {data:new Uint8Array(b)}}catch(e){if(sig&&sig.aborted)throw e;if(", ""),
            ("no cap on shared reads", "while(M.size>n)M.delete(", "while(false)M.delete(", ""),
-           ("unavailable Topo said only in the sheet", "else if(TOPO==='topo'&&!demAvail()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');", "else if(0){", ""),
+           ("unavailable Topo said only in the sheet", "else if(TOPO!=='map'&&!styleOn()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');", "else if(0){", ""),
            ("unavailable Topo replaces start's line", "\n    if(b&&DEMSAID&&DEMSAID===DEMNOTE){", "\n    if(0){", ""),
            ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
            ("a waiting contour read ignores its own abort", "const b=await (sig?Promise.race(", "const b=await (false?Promise.race(", ""),
@@ -24413,22 +24418,22 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LYS1: counted before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  if(t==='topo')countEv('map-style-topo','Map style: Topo');try{if(map)map.setStyle(style())}catch(x){", ""),
            ("LYS1: stored before the restyle", "  try{if(map)map.setStyle(style())}catch(x){", "  try{localStorage.setItem('wiMapStyle',t)}catch(e){}try{if(map)map.setStyle(style())}catch(x){", ""),
            ("LYS1: the pick not taken back", "TOPO=was;", "", ""),
-           ("LYS1: not said", "if(t==='topo')demNote(`Topo couldn’t be shown", "if(0)demNote(`Topo couldn’t be shown", ""),
+           ("LYS1: not said", "if(t!=='map')demNote(`${STN[t]} couldn’t be shown", "if(0)demNote(`${STN[t]} couldn’t be shown", ""),
            ("LYS1: a Map failure written over the status line", "'The map style couldn’t change right now. '+BACK_FAIL,'pick');", "'The map style couldn’t change right now. '+BACK_FAIL,'fail');", ""),
            ("LYS1: the Map-pick note cleared on idle", "'The map style couldn’t change right now. '+BACK_FAIL,'pick');", "'The map style couldn’t change right now. '+BACK_FAIL);", ""),
            ("LYS1: the double failure says Showing Map", "let back=true;try{if(map)map.setStyle(style())}catch(y){back=false;", "let back=true;try{if(map)map.setStyle(style())}catch(y){", ""),
-           ("LY7: start-up restore unguarded", "if(map&&topoOn()){topoMark(true);demRestyle()}", "if(map&&topoOn()){topoMark(true);map.setStyle(style())}", ""),
-           ("LY7: no crash-loop mark at start", "if(map&&topoOn()){topoMark(true);demRestyle()}", "if(map&&topoOn()){demRestyle()}", ""),
-           ("LY7: the mark never cleared on idle", "const demIdle=()=>{demCap();if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{demCap();", ""),
-           ("LY7: cleared while contours still load", "const demIdle=()=>{demCap();if(topoOn()&&CTR!==1)topoMark(false);", "const demIdle=()=>{demCap();if(topoOn())topoMark(false);", ""),
+           ("LY7: start-up restore unguarded", "if(map&&styleOn()){topoMark(true);demRestyle()}", "if(map&&styleOn()){topoMark(true);map.setStyle(style())}", ""),
+           ("LY7: no crash-loop mark at start", "if(map&&styleOn()){topoMark(true);demRestyle()}", "if(map&&styleOn()){demRestyle()}", ""),
+           ("LY7: the mark never cleared on idle", "const demIdle=()=>{demCap();if(topoOn()?CTR!==1:photoOn())topoMark(false);", "const demIdle=()=>{demCap();", ""),
+           ("LY7: cleared while contours still load", "const demIdle=()=>{demCap();if(topoOn()?CTR!==1:photoOn())topoMark(false);", "const demIdle=()=>{demCap();if(topoOn())topoMark(false);", ""),
            ("LY7: the mark kept on pagehide / hidden", "function topoAway(){if(TOPOARM)topoKey(false)}", "function topoAway(){}", ""),
-           ("LY7: the mark not re-armed on visible", "else if(TOPOARM&&topoOn())topoKey(true)}", "}", ""),
-           ("LY7: re-armed after the first idle", "else if(TOPOARM&&topoOn())topoKey(true)}", "else if(topoOn())topoKey(true)}", ""),
+           ("LY7: the mark not re-armed on visible", "else if(TOPOARM&&styleOn())topoKey(true)}", "}", ""),
+           ("LY7: re-armed after the first idle", "else if(TOPOARM&&styleOn())topoKey(true)}", "else if(styleOn())topoKey(true)}", ""),
            ("LY7: the mark left after a failed restore", "TOPO='map';DEMGEN++;topoMark(false);let back=true;", "TOPO='map';DEMGEN++;let back=true;", ""),
            ("LY7: restore failure not applied as Map", "const was=TOPO;TOPO='map';DEMGEN++;topoMark(false);let back=true;try{map.setStyle(style())}catch(y){", "const was=TOPO;DEMGEN++;let back=true;try{0}catch(y){", ""),
            ("LY7: demFail unguarded", "drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);\n    demNote(", "drawStyles();if(map)map.setStyle(style());if(0){\n    demNote(", ""),
            ("LY7: WebGL loss keeps Topo stored", "try{localStorage.setItem('wiMapStyle','map')}catch(e){try{", "if(0){try{", ""),
-           ("LY7: WebGL loss with Topo not handled", "if(topoOn()){TOPO='map';DEMGEN++;", "if(false){TOPO='map';DEMGEN++;", ""),
+           ("LY7: WebGL loss with Topo not handled", "if(styleOn()){const was=TOPO;TOPO='map';DEMGEN++;", "if(false){const was=TOPO;TOPO='map';DEMGEN++;", ""),
            ("LY7: WebGL restore not restyled", "if($('mstat').textContent===GL_LOST)say('');demRestyle()}", "if($('mstat').textContent===GL_LOST)say('')}", ""),
            ("LY10b: a hole in the DEM not logged", "if(cx>=BOUNDS[0]&&cx<=BOUNDS[2]", "if(false&&cx>=BOUNDS[0]&&cx<=BOUNDS[2]", ""),
            ("LY7m: kept DEM tiles not limited on a move", "VK='';demCap()};", "VK=''};", ""),
@@ -24456,9 +24461,9 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("OFF1d: counted answers aren't remembered", "if(res==='good'){DEMOK.set(k,", "if(false){DEMOK.set(k,", ""),
            ("UX-L1: a fail note isn't marked", "n.className=fail?'fine fail':'fine';", "n.className='fine';", ""),
            ("UX-L1: every note is marked", "fail=!!DEMNOTE&&t===DEMNOTE&&DEMNK==='fail'", "fail=!!DEMNOTE&&t===DEMNOTE", ""),
-           ("UX-L1: the coverage line stays under a fail note", "cv.hidden=!(STYLES&&demAvail())||fail}", "cv.hidden=!(STYLES&&demAvail())}", ""),
+           ("UX-L1: the coverage line stays under a fail note", "cv.hidden=!(STYLES&&(demAvail()||satAvail()))||fail}", "cv.hidden=!(STYLES&&(demAvail()||satAvail()))}", ""),
            ("UX-L1: the contour sentence shows where contours can draw", "const ctrNeed=()=>typeof OffscreenCanvas!=='undefined'?'':", "const ctrNeed=()=>false?'':", ""),
-           ("UX-L1: no contour sentence", "ct='Topo covers Wisconsin only.'+ctrNeed();", "ct='Topo covers Wisconsin only.';", ""),
+           ("UX-L1: no contour sentence", "+(demAvail()?ctrNeed():'');", ";", ""),
            ("UX-L1: every browser is an iPhone", "':ctrIos()?' Contour lines need iOS 16.4 or later.'", "':true?' Contour lines need iOS 16.4 or later.'", ""),
            ("UX-L1: a desktop Mac reads as an iPad", "/Macintosh/.test(navigator.userAgent||'')&&navigator.maxTouchPoints>1", "/Macintosh/.test(navigator.userAgent||'')", ""),
            ("UX-L1: the iOS app isn't an iPhone", "const ctrIos=()=>location.protocol==='capacitor:'||", "const ctrIos=()=>", ""),
@@ -24491,7 +24496,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LY7p: the contour reads aren't limited", "function demKeep(k,p,M=DEMC,n=DEMC_N){", "function demKeep(k,p,M=DEMC,n0=DEMC_N){const n=M===DEMN?1e9:n0;", "")]
     for _n, x, _y, _c in _cm:
         check(blk.count(x) == 1, f"{_ly_tag(_n)}: mutant anchor missing: {_n}")
-    _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
+    _mr = node_many(node, [pre + cases["on"] + "\n" + blk.replace(x, y) + sat6 + sweep_js + save_js + on_js for _n, x, y, _c in _cm])
     for (_n, _x, _y, _c), (rc, so, se) in zip(_cm, _mr):
         # A named LY10 test must fail; a crash counts only where it is the expected one (_c: the unrouted contour read
         # throwing dem-server from demFetch), so a mutant can't pass by breaking the run some other way.
@@ -24506,6 +24511,215 @@ def _ly_tag(name):
 
 
 timed(check_ly4)
+
+
+# LY6: Satellite and Hybrid (our own NAIP photos). Node runs the page's own LY4 + LY6 blocks and Save against check_ly4's
+# fakes (IndexedDB, fetch, PMTiles, the map), with a photo entry in the index; one mutant per rule must fail its own test.
+LY6_SENT = ("No outside map service is used. The Satellite and Hybrid styles load aerial photos: they and the elevation files are "
+            "public-domain USDA and USGS data served from our own site, and nothing new is collected.")
+
+
+def check_ly6():
+    e = {}
+    check_ly4(e)
+    a, b = mp_src.index("// ---- LY6: Satellite and Hybrid"), mp_src.index("// ---- LM1: full-screen layout")
+    blk, rest = mp_src[a:b], mp_src[:a] + mp_src[b:]
+    _st = mp_src[mp_src.index("function style(){"):mp_src.index("// The tapped (or cross-hair) spot")]
+    body = mp_src[mp_src.index("<body>"):mp_src.index('<script src="vendor/maplibre-gl.js">')]
+    check(all(f'data-style="{k}" aria-pressed="false" hidden>{n}</button>' in body for k, n in (("satellite", "Satellite"), ("hybrid", "Hybrid")))
+          and '<p class="fine" id="satsave" hidden>' in body and "Saved photos are less sharp up close than with a signal." in body,
+          "LY6: Satellite and Hybrid sit in the map style choice, hidden in the markup until the photos can draw; Save says saved photos are less sharp")
+    check(not re.search(r"fetch\(|https?://|countEv|sendBeacon|XMLHttpRequest|wiMarks|napi|NAPI|gpsHold|\bsay\(|FIX\b", blk)
+          and "new pmtiles.PMTiles(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
+          and rest.count("wi:\\/\\/photo") == 1 and "return demFetch(p,ac);if(/^wi:\\/\\/photo/.test(p.url))return satFetch(p,ac);" in rest,
+          "LY6: the photo block reads only our own /map/layers/ files, counts nothing, and never touches owner names, saved "
+          "spots or the live location; wiTile hands wi://photo tiles to satFetch")
+    check("if(pic||isPh(was))return;\n  if(t==='topo')countEv(" in mp_src and "Map and Topo" in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8"),
+          "LY6: only picks between Map and Topo are counted, as privacy.html's tap list says")
+    check(LY6_SENT in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8"), "LY6: privacy.html says where the aerial photos come from (the owner approved this wording; change both together)")
+    check("  return satStyle({version:8," in _st and "...markLayers()]},C);" in _st and "const C=pal()," in _st and _st.count("{id:'dnr-fill'") == 0
+          and "...land('dnr','dnr','dnr',C.dnr)" in _st and _st.index("id:'water-line'") < _st.index("...land('dnr'"),
+          "LY6: style() ends in satStyle, which puts the photos right under the first land fill, over the base map's ground")
+    for k in ("PH_BASE", "PH_CASED"):
+        ids = re.findall(r"'([\w-]+)'", re.search(r"const " + k + r"=\[(.*?)\]", blk).group(1))
+        check(len(ids) >= 8 and all(f"id:'{i}'" in _st for i in ids), f"LY6: {k} names layers style() has: {ids}")
+    # Contrast: the photo colors by day on their black edge; at night on the brightest a recolored photo can be (PH_RED), reds only.
+    _ph = re.search(r"const PHOTO=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
+    _red = re.search(r"PH_RED='(#[0-9a-f]{6})'", blk)
+    check(bool(_ph and _red and _co), "LY6: PHOTO (day / night) or PH_RED not found")
+    if _ph and _red and _co:
+        d, n = (dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", x)) for x in _ph.groups())
+        n = {**dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", _co.group(2))), **n}
+        check(d["halo"] == "#000000" and all(ratio(d[k], "#000000") >= 12 for k in ("text", "mute", "own", "street", "parcel", "county", "road")),
+              "LY6: day labels, property lines, county lines and roads over photos must be bright on their black edge (>= 12:1)")
+        check(d["parcel"] != d["road"] and ratio(d["parcel"], "#000000") >= 12, "LY6: property lines never look like Hybrid's roads")
+        check(all(ratio(d[k], "#26301f") >= 3 for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "cwd", "closed", "hl")),
+              "LY6: land colors on dark woods >= 3:1")
+        check(all(ratio(n[k], _red.group(1)) >= 3 for k in ("own", "text", "parcel", "county", "hl")),
+              f"LY6: night owner names, labels, property and county lines on the brightest night photo (PH_RED) >= 3:1: { {k: round(ratio(n[k], _red.group(1)), 2) for k in ('own', 'text', 'parcel', 'county', 'hl')} }")
+        check(int(_red.group(1)[3:5], 16) <= 24 and int(_red.group(1)[5:7], 16) <= 24 and ratio(_red.group(1), "#000000") <= 2.2
+              and all(int(v[1:3], 16) >= max(int(v[3:5], 16), int(v[5:7], 16)) for v in n.values()), "LY6: night photos and colors are dim reds only")
+    if not node or not e:
+        return
+    pre = e["pre"] + r"""
+const NS='naip2024-91993d2eeacd',NS0='naip2024-000000000000',PK=(f,s=NS,h='c')=>({file:s+'/pack-'+f+'-'+h.repeat(12)+'.pmtiles',size:4,sha256:h.repeat(64)});
+const N53={file:NS+'/pack-053-'+SHA.slice(0,12)+'.pmtiles',size:4,sha256:SHA},CH=k=>({file:NS+'/c'+k.replace(/\//g,'-')+'-'+'d'.repeat(12)+'.pmtiles',size:9,sha256:'d'.repeat(64),max:16});
+const NENT=(o={})=>Object.assign({set:NS,area:'all',credit:'Imagery: USDA NAIP 2024',tile:256,min:5,max:16,chunk_z:9,stub:false,missing:[],
+  low:{file:NS+'/low-'+'a'.repeat(12)+'.pmtiles',size:99,sha256:'a'.repeat(64),max:14},chunks:{'9/126/185':CH('9/126/185'),'9/127/185':CH('9/127/185')},packs:{'053':N53,'081':PK('081')}},o);
+const NX=(o,top={},dem=true)=>JSON.stringify(Object.assign({v:1,built:'x'},dem?{dem:ENT()}:{},{naip:NENT(o)},top));
+const OLDN=NS0+'/pack-053-'+'e'.repeat(12)+'.pmtiles';
+// Canvas and images: a picture is its bytes; the night canvas records what is drawn on it.
+let IMGFAIL=false,CVFAIL=false;const CTX=[];globalThis.createImageBitmap=async x=>{if(IMGFAIL)throw new Error('decode');if(x&&x.ops)return {night:x.ops.slice(),width:256,height:256};return {n:x.size,width:256,height:256,close(){}}};
+globalThis.document={visibilityState:'visible',addEventListener(){},createElement:()=>{const c={ops:[],getContext:()=>{if(CVFAIL)throw new Error('cv');c.ops=[];const x={globalCompositeOperation:'source-over',fillStyle:'',drawImage(){c.ops.push('img '+x.globalCompositeOperation)},fillRect(){c.ops.push('fill '+x.globalCompositeOperation+' '+x.fillStyle)}};return x}};return c}};
+const names=()=>PMT.filter(x=>typeof x==='string').map(x=>x.replace(LYR,''));
+const T=(z,x,y,hi,g,n)=>satFetch({url:`wi://photo${hi?'-hi':''}/${z}/${x}/${y}?g=${g===undefined?DEMGEN:g}&n=${n||0}&r=0`});
+const pk=()=>[...STORE.keys()].filter(k=>k.includes('/pack-')).sort();
+"""
+    js = r"""
+(async()=>{let d,x;
+STORE.set('b1',{file:'b1'});putP(P53.file,H('b'));putP(N53.file,SHA);putP(OLDN,'e'.repeat(64));LS.set('wiMapStyle','satellite');TOPO='satellite';
+IXR=()=>resp(200,NX());await demSetup(new Set(['053']));say('Showing your saved map.');demShow();
+t('a stored Satellite is shown again: offered, pressed, credit, badge, dated coverage line, not counted',photoOn()&&!topoOn()&&SETS===1&&!BTN.satellite.hidden&&!BTN.hybrid.hidden&&!BTN.topo.hidden&&BTN.satellite._a['aria-pressed']==='true'&&BTN.map._a['aria-pressed']==='false'
+  &&!EL.satcr.hidden&&EL.demcr.hidden&&EL.topobadge.textContent==='Photos'&&/^Topo and aerial photos cover Wisconsin only\. .*August 19 to October 10, 2024\./.test(EL.stylecov.textContent)&&EVS.length===0&&MSTAT.textContent==='Showing your saved map.');
+t('the button names every style',EL.laybtn._a['aria-label']==='Map style (Map, Topo, Satellite or Hybrid), layers and legend');
+t('the start mark is set, and cleared by the first idle',!!LS.get('wiTopoStart')&&(ONS.idle(),!LS.has('wiTopoStart')));
+t('packs: this set opened, the older set of a saved county gone once this one is here',SATP.get('053').file===N53.file&&!STORE.has('layers/'+OLDN)&&STORE.has('layers/'+P53.file));
+const S=satSrc();t('sources: 256 px, z5-14 and z15-16, our protocol',S.photo.tileSize===256&&S.photo.type==='raster'&&S.photo.minzoom===5&&S.photo.maxzoom===14&&S['photo-hi'].minzoom===15&&S['photo-hi'].maxzoom===16&&S.photo.tiles[0].startsWith('wi://photo/{z}/{x}/{y}?g=')&&S.photo.bounds===BOUNDS);
+t('Topo draws nothing over photos',JSON.stringify(demSrc())==='{}'&&demLayer({}).length===0);
+// Tiles.
+let RN=0,RS=[];const p0=PMT.length;RDATA=async(z,x,y)=>{RN++;RS.push(z+'/'+x+'/'+y);return {data:new Uint8Array([1,2,3]).buffer}};PACK=()=>undefined;
+d=await T(6,16,22);t('z6: the statewide file',d.data.n===3&&names().join()===NENT().low.file&&AGOOD===1);
+const [px,py]=xy(10,44.3,-90.8);PACK=()=>({data:new Uint8Array([7]).buffer});d=await T(10,px,py);t('a saved county: its pack first, no request',d.data.n===1&&RN===1&&names().length===1);PACK=()=>undefined;
+d=await T(16,126*128+5,185*128+7,true);t('z16: its own chunk, only that one opened',d.data.n===3&&names().length===2&&names()[1]===CH('9/126/185').file);
+await T(15,126*64+63,185*64,true);t('a tile at the chunk edge doesn’t open the next chunk',names().length===2);
+{const n=RN,g=AGOOD;d=await T(16,126*128+5,185*128+7,true);await T(6,16,22);t('a tile read before is not read again',d.data.n===3&&RN===n&&AGOOD===g)}
+{const n=RN;d=await T(16,130*128,185*128,true).catch(e=>({data:e}));t('no chunk there: a clear tile, no request, not counted',d.data instanceof Uint8Array&&d.data.length===0&&RN===n&&ABAD===0&&names().length===2)}
+RDATA=async()=>undefined;d=await T(7,40,60);t('a tile the file doesn’t have is clear, not an error',d.data.length===0&&ABAD===0&&!DEMNOTE);
+for(let i=0;i<130;i++)satKeep('k'+i,Promise.resolve(1));t('kept tiles are capped',SATC.size===SATC_N&&SATC_N<=128);
+// Night: the photo times the dim red, never the photo itself.
+RDATA=async()=>({data:new Uint8Array([1,2]).buffer});d=await T(7,41,60,false,undefined,1);
+t('night: recolored by the dim red, clear parts stay clear',!!d.data.night&&d.data.night.join('|')==='img source-over|fill multiply '+PH_RED+'|img destination-in');
+NIGHT=true;const un=satUrl(false);NIGHT=false;t('night tiles have their own address',un!==satUrl(false)&&un.includes('&n=1'));
+CVFAIL=true;SATCV=null;d=await T(7,42,60,true,undefined,1).catch(e=>e);CVFAIL=false;t('night: a tile that can’t be recolored isn’t drawn (never a bright photo)',d instanceof Error);
+IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that can’t be decoded is dropped from the kept ones',d instanceof Error&&!SATC.has('7/41/60'));
+// Counts and picks: Satellite <-> Hybrid keep the attempt; none counted.
+{const g=DEMGEN,s=SETS;pickS('hybrid');t('Satellite to Hybrid: same tiles, stored, nothing counted',TOPO==='hybrid'&&DEMGEN===g&&SETS===s+1&&LS.get('wiMapStyle')==='hybrid'&&EVS.length===0&&BTN.hybrid._a['aria-pressed']==='true');
+  pickS('topo');t('photos to Topo: not counted, Topo on',topoOn()&&!photoOn()&&EVS.length===0&&EL.satcr.hidden&&!EL.demcr.hidden);pickS('satellite');t('Topo to Satellite: not counted, a new attempt',photoOn()&&EVS.length===0&&AGOOD===0&&DEMGEN>g);
+  pickS('map');pickS('topo');pickS('map');t('Map and Topo picks are counted as before; a pick from photos to Map isn’t',EVS.join()==='map-style-topo,map-style-map');EVS.length=0;pickS('satellite')}
+// Fallback: every read of the attempt failing = Map with the style's name, stored choice kept.
+{SATC.clear();demNote('');MSTAT.textContent='';AGOOD=ABAD=APEND=0;RDATA=async()=>{throw new Error('500')};const s=SETS,h=await T(16,126*128+9,185*128,true).catch(e=>e);
+  t('a sharp tile that fails is no reason to leave the photos',h instanceof Error&&photoOn()&&!DEMNOTE);
+  await T(8,60,90).catch(e=>e);t('every photo failing: Map, said',TOPO==='map'&&!photoOn()&&SETS===s+1&&DEMNOTE==='Satellite didn’t load, so you’re seeing Map. Try again later.'&&MSTAT.textContent===DEMNOTE&&LS.get('wiMapStyle')==='satellite');
+  pickS('hybrid');RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,61,90);RDATA=async()=>{throw new Error('500')};await T(8,62,90).catch(e=>e);t('part of the view failing: a note, photos stay',photoOn()&&DEMNOTE==='Aerial photos aren’t available for part of this view: the photos couldn’t be read right now; try again later.');
+  const ST=[];map.style={};map.getSource=k=>({setTiles:u=>ST.push(k+' '+u[0])});const r0=SREL;satAgain();t('the signal is back: failed tiles asked again',SREL===r0+1&&ST.length===2&&ST[0].endsWith('&r='+SREL)&&DEMNOTE==='');satAgain();t('... once',SREL===r0+1);delete map.style;
+  const f0=names().length;RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,63,90);t('after a failed read the file is opened again',names().length===f0+1)}
+// The style: photos over the ground and under the land fills, roads and names by style, a dark edge under the lines.
+{const L=(id,o={})=>Object.assign({id,type:'line',source:'s',paint:{'line-width':['interpolate',['linear'],['zoom'],10,.6,13,1]},layout:{visibility:'none'},filter:['==',1,2]},o),F=id=>({id,type:'fill',source:'ov',paint:{'fill-opacity':.24},layout:{}}),
+    base=[{id:'bg',type:'background'},{id:'water',type:'fill',source:'base',paint:{}},L('water-line'),F('dnr-fill'),F('mfl-fill'),{...F('closed-fill'),paint:{'fill-pattern':'hatch-day','fill-opacity':1}},L('roads-case'),L('roads-minor',{minzoom:11}),L('roads'),L('boundaries'),L('own-line'),L('county-line'),L('hl-own'),F('hit-dnr'),L('road-label',{type:'symbol',minzoom:12}),L('own-label',{type:'symbol'}),L('places',{type:'symbol'}),L('mk-pin',{type:'symbol'})],ids=q=>q.layers.map(l=>l.id);
+  const mk=()=>({sources:{base:1},layers:base});TOPO='satellite';const s=satStyle(mk(),{}),I=ids(s),at=k=>s.layers.find(l=>l.id===k);
+  t('photos right over the base ground, under every land fill',I.indexOf('water-line')+1===I.indexOf('photo')&&I.indexOf('photo')+1===I.indexOf('photo-hi')&&I.indexOf('photo-hi')+1===I.indexOf('dnr-fill')&&!!s.sources.photo&&!!s.sources['photo-hi']&&s.sources.base===1);
+  t('zoomed out the photos fade into the map and aren’t asked for',at('photo').minzoom===9&&JSON.stringify(at('photo').paint['raster-opacity'])==='["interpolate",["linear"],["zoom"],9,0,10,1]'&&at('photo-hi').minzoom===9);
+  t('Satellite: roads and names only zoomed out',!I.includes('roads-minor')&&!I.includes('road-label')&&!I.includes('boundaries')&&at('roads').maxzoom===10&&at('places').maxzoom===10&&JSON.stringify(at('places').paint['text-opacity'])==='["interpolate",["linear"],["zoom"],9,1,10,0]');
+  t('land, property lines, owner labels, taps and spots as in Map',['mfl-fill','closed-fill','own-line','county-line','hl-own','hit-dnr','own-label','mk-pin'].every(k=>I.includes(k))&&at('hit-dnr').paint['fill-opacity']===.24&&JSON.stringify(at('own-label'))===JSON.stringify(base[15]));
+  t('a dark edge under each line, switched and filtered with it',['own-line','county-line','hl-own'].every(k=>I.indexOf(k+'-case')===I.indexOf(k)-1&&at(k+'-case').paint['line-color']==='#000000'&&at(k+'-case').layout.visibility==='none'&&JSON.stringify(at(k+'-case').filter)==='["==",1,2]'&&at(k+'-case').source==='s'));
+  t('land fills never hide the photo',at('dnr-fill').paint['fill-opacity']<=.3&&at('mfl-fill').paint['fill-opacity']<=.3&&at('closed-fill').paint['fill-pattern']==='hatch-photo');
+  TOPO='hybrid';const h=satStyle(mk(),{}),HI=ids(h),ho=k=>h.layers.find(l=>l.id===k);t('Hybrid: roads and names too, roads see-through and thin',['roads-minor','roads','road-label','places'].every(k=>HI.includes(k)&&ho(k).maxzoom===undefined)&&ho('roads-minor').paint['line-opacity']<.8&&ho('roads').paint['line-opacity']<.8&&ho('roads').paint['line-width'].slice(-1)[0]<4);
+  RANGE=false;t('no range reads: only the saved photos, from z8',!('photo-hi' in satSrc())&&satSrc().photo.minzoom===8&&!ids(satStyle(mk(),{})).includes('photo-hi'));RANGE=true;
+  TOPO='map';const m0=mk();t('Map and Topo: the style as it was',satStyle(m0,{})===m0);TOPO='satellite'}
+// Save, sizes and Remove.
+{STORE.set('wiX',{file:'wiX'});SVD=new Set(['053']);const c=MAN.counties[0],c2=MAN.counties[1];t('nothing to save for a county that has its photos',satNeed(c)===null&&satNeed(c2).size===4&&satHave(c)===4);
+  FC=c2;drawSave();t('Save shows the whole size before the download',EL.save.textContent.includes('Monroe County offline')&&!EL.satsave.hidden);
+  await removeC('053');t('Remove deletes the county’s photos and nothing else',!pk().some(k=>k.includes('/pack-053-')&&k.includes('naip'))&&STORE.has('wiX')&&STORE.has('b1')&&!SATP.has('053'));
+  FC=c;drawSave();t('a saved county without its photos: offered, with their size',/^Save Topo and aerial photos for Jackson County offline \(0\.0 MB\)$|^Save aerial photos for Jackson County offline \(0\.0 MB\)$/.test(EL.save.textContent));
+  putP(OLDN,'e'.repeat(64));IXR=()=>resp(200,NX());await demSetup(new Set(['053']));t('a new set: the older pack is drawn until the update is saved',SATP.get('053').file===OLDN&&satNeed(c)===NENT().packs['053']||(satNeed(c)||{}).file===N53.file&&SATP.get('053').file===OLDN);
+  FILES[LYR+N53.file]=()=>resp(200,[1,2,3,4]);await satSave(c,N53,()=>{});t('saved, read back, the older set’s pack gone',SATP.get('053').file===N53.file&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+OLDN));
+  await removeC('053');FILES[LYR+N53.file]=()=>resp(200,[9,9,9,9]);const e=await satSave(c,N53,()=>{}).catch(e=>e);t('a wrong checksum is never kept',e instanceof Error&&!STORE.has('layers/'+N53.file)&&!SATP.has('053'));
+  FILES[LYR+N53.file]=()=>resp(404,'');FILES[LYR+P53.file]=()=>resp(404,'');await demDrop('053');t('Save line: what saved and what didn’t',saveLine(c,true,1e6,[['Topo',P53,''],['aerial photos',N53,'x']],'')==='Topo for Jackson County saved on this device, but its aerial photos didn’t save: x.'
+    &&saveLine(c,false,2e6,[['Topo',P53,''],['aerial photos',N53,'']],'')==='Jackson County map saved on this device (2.0 MB).'&&saveLine(c,true,2e6,[['Topo',P53,''],['aerial photos',N53,'']],'')==='Topo and aerial photos for Jackson County saved on this device (2.0 MB).'
+    &&saveLine(c,true,2e6,[['Topo',null,''],['aerial photos',N53,'x']],'')==='Aerial photos for Jackson County didn’t save: x.')}
+// Offline with a saved pack: the stored index copy, that county only, nothing asked.
+{putP(N53.file,SHA);IXR=()=>resp(200,NX());await demSetup(new Set(['053']));navigator.onLine=false;IXR=()=>{throw new TypeError('net')};await demSetup(new Set(['053']));TOPO='satellite';drawStyles();const f=names().length;PACK=()=>({data:new Uint8Array([7]).buffer});SATC.clear();
+  const [ox,oy]=xy(12,44.3,-90.8);d=await T(12,ox,oy).catch(e=>({data:e}));PACK=()=>undefined;t('offline: the saved county’s photos, no request',photoOn()&&!SATFRESH&&d.data.n===1&&names().length===f&&satNeed(MAN.counties[0])===null&&!('photo-hi' in satSrc()));
+  t('offline: said under the choice',EL.stylenote.textContent.startsWith('You’re offline: aerial photos show only for counties saved'));navigator.onLine=true}
+// Not there: absent, bad, partial, off, revoked, 404. None offered; the stored choice falls back with a message.
+const gone=async(f,sv=['053'])=>{IXR=f;TOPO='hybrid';demNote('');MSTAT.textContent='';await demSetup(new Set(sv));demShow();return SAT};
+PMT.length=0;
+for(const [n,o] of [['stub',{stub:true}],['credit',{credit:'x'}],['area',{area:'test'}],['tile 512',{tile:512}],['set',{set:'dem-83de132745d5'}],['low outside the set',{low:{...NENT().low,file:NS0+'/low-'+'a'.repeat(12)+'.pmtiles'}}],['zooms',{chunk_z:15}],['a path',{low:{...NENT().low,file:'../x/low-'+'a'.repeat(12)+'.pmtiles'}}]])
+  t('a photo entry with a wrong '+n+' is not used, Topo stays, nothing removed',(await gone(()=>resp(200,NX(o))))===null&&BTN.satellite.hidden&&BTN.hybrid.hidden&&!BTN.topo.hidden&&EL.topobadge.textContent==='Topo'&&STORE.has('layers/'+N53.file));
+t('no photos on the site: Map, and a plain message on the map',(await gone(()=>resp(200,IX())))===null&&!photoOn()&&MSTAT.textContent==='Aerial photos aren’t on the site right now; showing Map. Try again later.'&&BTN.map._a['aria-pressed']==='true'&&STORE.has('layers/'+N53.file));
+t('bad chunk and pack names are left out',(x=await gone(()=>resp(200,NX({chunks:{'9/126/185':CH('9/127/185'),'8/1/1':CH('8/1/1'),'9/127/185':CH('9/127/185')},packs:{'053':PK('081')}}))),Object.keys(x.chunks).join()==='9/127/185'&&Object.keys(x.packs).length===0));
+await gone(()=>resp(200,NX({area:'pilot'})));t('only part of the state: said',photoOn()&&EL.stylecov.textContent.includes('Aerial photos cover only part of Wisconsin so far.'));
+await gone(()=>resp(200,NX({},{},false)));t('photos without Topo: Satellite and Hybrid offered, Topo not',photoOn()&&BTN.topo.hidden&&!BTN.hybrid.hidden&&/^Aerial photos cover Wisconsin only\./.test(EL.stylecov.textContent)&&EL.laybtn._a['aria-label']==='Map style (Map, Satellite or Hybrid), layers and legend');
+RANGE=false;await gone(()=>resp(200,NX()),[]);t('no range reads and nothing saved: Map, said',!photoOn()&&MSTAT.textContent.startsWith('This connection can’t stream aerial photos'));RANGE=true;
+putP(N53.file,SHA);putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT()})));
+t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off on this site: removed its saved files for 1 county from this device.');
+putP(P53.file,H('b'));await gone(()=>resp(200,IX({},{off:['naip']})));
+t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off on this site: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
+putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off on this site: removed their saved files for 1 county'));
+putP(OLDN,'e'.repeat(64));await gone(()=>resp(200,NX({},{revoked:[NS0]})));t('a replaced set: its saved pack removed and said',!STORE.has('layers/'+OLDN)&&MSTAT.textContent.startsWith('Aerial photos were replaced on this site'));
+putP(N53.file,SHA);await gone(()=>resp(200,NX({},{revoked:[NS]})));t('the live set revoked: not drawn',!photoOn()&&SAT===null);
+await gone(()=>resp(200,NX()));await gone(()=>resp(404,''));t('404: Map, said, nothing removed yet',!photoOn()&&STORE.has('layers/'+N53.file)&&MSTAT.textContent.startsWith('Aerial photos aren’t on the site right now'));
+DOFF+=11*6e4;await gone(()=>resp(404,''));t('404 again later: the photos go too',!STORE.has('layers/'+N53.file));
+await gone(()=>resp(503,''));t('a failed index read: Map, said, no request for photos',!photoOn()&&names().length===0&&MSTAT.textContent.includes('showing Map'));
+await gone(()=>resp(200,NX()));t('WebGL lost with photos: Map, by name',photoOn()&&(glLost(),TOPO==='map')&&DEMNOTE.startsWith('Hybrid stopped drawing')&&LS.get('wiMapStyle')==='map');
+t('no pick or fallback of a photo style was ever counted',!EVS.some(k=>k.startsWith('map-style')));
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    # The page's own order in removeCounty, without its map parts.
+    rem = "const removeC=async f=>{" + ("await satDrop(f);" if "  await satDrop(c.fips);\n" in mp_src else "") + "};\n"
+    bad_js = r"""
+(async()=>{t('an unknown stored style is Map',TOPO==='map');IXR=()=>resp(200,NX());await demSetup(new Set());demShow();t('... nothing restyled or said',SETS===0&&MSTAT.textContent===''&&BTN.map._a['aria-pressed']==='true');
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    hung_js = r"""
+(async()=>{t('the last open died with Hybrid: Map now, by name',TOPO==='map'&&LS.get('wiMapStyle')==='map');IXR=()=>resp(200,NX());await demSetup(new Set());demShow();t('... said',MSTAT.textContent==='Hybrid didn’t finish loading last time on this device. Showing Map; pick Hybrid to try again.');
+console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    # (name, code, changed code, the test that must fail)
+    M = [("photos over the land fills", "if(l.id==='dnr-fill')out.push(pic(", "if(l.id==='county-line')out.push(pic(", "photos right over"),
+         ("no fade", "'raster-opacity':zi(PHZ[0],0,PHZ[1],1)", "'raster-opacity':1", "zoomed out the photos fade"),
+         ("Satellite with roads", "const far=!hy&&PH_BASE.includes(l.id)", "const far=false", "Satellite: roads"),
+         ("no dark edge", "out.push({...l,id:l.id+'-case'", "if(0)out.push({...l,id:l.id+'-case'", "a dark edge"),
+         ("fills too strong", "p['fill-opacity']=n?.12:.22", "p['fill-opacity']=.6", "land fills never hide"),
+         ("wrong chunk", "SAT.cz+'/'+(x>>n)+'/'+(y>>n)", "SAT.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
+         ("a missing chunk is an error", "if(!f)throw demErr('absent');if(satStream())", "if(!f)throw demErr('server');if(satStream())", "no chunk there"),
+         ("saved pack not first", "if(z>=8){const bb=tileBox", "if(false){const bb=tileBox", "a saved county: its pack first"),
+         ("tiles read twice", "hit=!!h&&!!h.ok;const d=await satKeep(k,hit?h:", "hit=false;const d=await satKeep(k,hit?h:", "a tile read before"),
+         ("no cap", "while(SATC.size>SATC_N)", "while(false)", "kept tiles are capped"),
+         ("night not red", "x.globalCompositeOperation='multiply';", "", "night: recolored"),
+         ("night bright on failure", "if(!n)return im;const c=SATCV||(SATCV=document.createElement('canvas'));", "if(!n)return im;let c;try{c=document.createElement('canvas');c.getContext('2d')}catch(e){return im}", "night: a tile that can"),
+         ("night same address", "&n=${night()?1:0}", "&n=0", "night tiles have"),
+         ("a sharp tile counted", "mine=()=>!!m&&!m[1]&&", "mine=()=>!!m&&", "a sharp tile that fails"),
+         ("no retry", "SREL++;demMove()", "demMove()", "the signal is back"),
+         ("failed file kept", "&&SATR.get(f)===pm)SATR.delete(f)", "&&false)SATR.delete(f)", "after a failed read"),
+         ("packs left on off", "if(fresh&&offd){const P=await del(keys)", "if(false){const P=await del(keys)", "only the photos switched off"),
+         ("revoked kept", "if(rev.size){const old", "if(false){const old", "a replaced set"),
+         ("stub used", "d.stub!==false||", "", "a photo entry with a wrong stub"),
+         ("credit not checked", "d.credit!=='Imagery: USDA NAIP 2024'||", "", "a photo entry with a wrong credit"),
+         ("file outside the set", "||!demRef(d.low,d.set,", "||!demRef(d.low,d.low.file.split('/')[0],", "a photo entry with a wrong low outside"),
+         ("part of the state not said", "SAT.area==='all'?", "true?", "only part of the state"),
+         ("streams offline", "const satStream=()=>RANGE&&SATFRESH;", "const satStream=()=>true;", "no range reads: only"),
+         ("old pack kept", "if(old&&old.file!==p.file)", "if(false)", "saved, read back"),
+         ("Remove leaves photos", "if(m&&m[1]===f)await tx(", "if(false)await tx(", "Remove deletes")]
+    M4 = [("Topo off removes the photos", "if(keep&&(p||k===LIXK))continue;", "", "only Topo switched off"),
+          ("photo picks counted", "  if(pic||isPh(was))return;\n", "", "Satellite to Hybrid"),
+          ("Hybrid rereads", "if(t==='topo'||pic&&!isPh(was)){", "if(t!=='map'){", "Satellite to Hybrid"),
+          ("fallback not named", "demNote(ph?satFail(k,was):", "demNote(false?satFail(k,was):", "every photo failing"),
+          ("no credit", "$('satcr').hidden=!photoOn();", "", "a stored Satellite"),
+          ("unavailable choice not said", "if(isPh(TOPO))return satNote();", "", "no photos on the site")]
+    for n, x, _, _ in M:
+        check(blk.count(x) == 1, f"LY6: mutant anchor missing: {n}")
+    for n, x, _, _ in M4:
+        check(e["blk"].count(x) == 1, f"LY6: mutant anchor missing: {n}")
+    loc, tail = "const location={search:''};", rem + e["save_js"]
+    run = lambda l4, l6, t_, setup="": pre + setup + loc + l4 + l6 + tail + t_
+    scripts = [run(e["blk"], blk, js), run(e["blk"], blk, bad_js, "LS.set('wiMapStyle','terrain3d');"), run(e["blk"], blk, hung_js, "LS.set('wiMapStyle','hybrid');LS.set('wiTopoStart','1');")]
+    scripts += [run(e["blk"], blk.replace(x, y), js) for _, x, y, _ in M] + [run(e["blk"].replace(x, y), blk, js) for _, x, y, _ in M4]
+    res = node_many(node, scripts)
+    for nm, (rc, so, se) in zip(("photos", "unknown stored style", "the last open didn't finish"), res):
+        check(rc == 0 and so == "[]", f"LY6 ({nm}): tests failed: {so[:900]} {se[:300]}")
+    for (n, _, _, want), (rc, so, se) in zip(M + M4, res[3:]):
+        check(so.startswith('["') and not so.startswith('["threw') and '"' + want in so, f"LY6: mutant '{n}' passed the test it should fail ('{want}…'): {so[:240]} {se[:200]}")
+
+
+timed(check_ly6)
 
 
 # SV1 (Dec 7): Save says "saved on this device" only when the device kept every county file. Node runs the real tx,
@@ -24580,8 +24794,8 @@ const pmtiles={PMTiles:class{constructor(s){this.s=s}},FileSource:class{construc
 const PACKS=new Map(),REMOTE=new Map(),NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set(),SAY=[],WARN=[];let NEEDSAID='';
 const lowOf=()=>null,remote=()=>null,mergeMVT=a=>a[0],demFetch=async()=>({}),LOWBAD=0,PZ=12;const say=x=>SAY.push(x),last=()=>SAY[SAY.length-1];console.warn=(...a)=>WARN.push(a.map(String).join(' '));
 let RT=0,DS=0,RTFAIL=false;const retile=()=>{RT++;if(RTFAIL)throw new Error('rt')},drawSave=()=>{DS++};
-let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d');return true},ctrSaid=ok=>ok?'':' (contour script not cached)';
-const EL={mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''}},$=id=>EL[id];
+const satNeed=()=>null,satHave=()=>0,satSave=async()=>{},SATP=new Map();let RANGE=true,DP=null,DEMS=0,DEMREJ=false,DEMWHYT=false;const demNeed=()=>DP,demLate=()=>{},demWhy=()=>{if(DEMWHYT)throw new Error('why');return 'x'},demSave=async()=>{DEMS++;if(DEMREJ)throw new Error('d');return true},ctrSaid=ok=>ok?'':' (contour script not cached)';
+const EL={mstat:{textContent:''},save:{hidden:true,dataset:{},textContent:''},savesec:{hidden:true,textContent:''},saved:{innerHTML:''},satsave:{hidden:true}},$=id=>EL[id];
 const focusCounty=()=>C,hasData=()=>true,esc=x=>String(x),NAPI={on:false},SECS=[],DEMP=new Map(),demHave=()=>0,map=null;
 const reset=()=>{STORE.clear();PACKS.clear();NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';LS.clear();FETCH.length=0;SAY.length=0;WARN.length=0;PUTFAIL=ONFAIL=GETMOD=PUTDROP=PUTNULL=AFTERPUT=DELFAIL=null;
   LSFAIL=null;DB='db';RT=DS=0;RTFAIL=false;RANGE=true;DP=null;DEMS=0;DEMREJ=DEMWHYT=false;REALTX=false;OFFLINE=false;FILES0();EST=async()=>({quota:1e12,usage:0})};
@@ -24744,7 +24958,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "saved county's own line": ("say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:", "say(false?``:"),
         "saved county not marked": ("if(was)NEEDUP.add(c.fips);", ""),
         "mark not cleared": ("NEEDUP.delete(c.fips);for(const f of filesOf(c))", "for(const f of filesOf(c))"),
-        "no Update button": ("b.hidden=!c||sv.has(c.fips)&&!dm&&!up;", "b.hidden=!c||sv.has(c.fips)&&!dm;"),
+        "no Update button": ("b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;", "b.hidden=!c||sv.has(c.fips)&&!dm&&!sm;"),
         "no list mark": ("${NEEDUP.has(x.fips)?' · not up to date':''}", ""),
         "a download without IndexedDB": ("if(keep&&keep.stop&&!DB)throw keep.err=new Error('nodb');", ""),
         "no range reads not shown": ("show=auto||!RANGE,kp", "show=auto,kp"),
@@ -24762,7 +24976,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "older copy without the magic": ("have.version!==info.sha256&&await pmMagic(have.blob)", "have.version!==info.sha256"),
         "older copy not logged in wiTile": ("if(o&&!OLDW.has(o)){OLDW.add(o);console.warn", "if(false){OLDW.add(o);console.warn"),
         "older copy logged every tile": ("if(o&&!OLDW.has(o)){OLDW.add(o);", "if(o){"),
-        "Update with Topo as Topo-only": ("only=!!dp&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),", "only=!!dp&&savedSet().has(c.fips),"),
+        "Update with Topo as Topo-only": ("only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),", "only=!!(dp||sp)&&savedSet().has(c.fips),"),
         "Topo message drops the line": ("return NEEDSAID&&m.endsWith(NEEDSAID)?m+' '+t:t", "return t"),
         "older copies kept after an Update": ("NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);", "NEEDUP.delete(c.fips);"),
         "sweep stops at a failed delete": (".catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))", ""),
@@ -24811,7 +25025,7 @@ def check_ly10():
           and "async function ctrWarm(){if(ctrApp())return true;" in blk and "const r=await fetch(CTR_JS,{signal:ac.signal});" in blk
           and "CTR_WARM_MS=10e3" in blk
           and "CTR_LOAD_MS=15e3,CTR_TILE_MS=20e3," in blk and "timeoutMs:CTR_TILE_MS" in blk
-          and "const cw=await ctrWarm();if(STYLES&&map&&!on&&topoOn()){" in mp_src and "demRestyle()}else drawStyles();return cw}" in mp_src and mp_src.count("${ctrSaid(cw)}.`") == 2
+          and "const cw=await ctrWarm();if(STYLES&&map&&!on&&topoOn()){" in mp_src and "demRestyle()}else drawStyles();return cw}" in mp_src and mp_src.count("ctrSaid(cw)));retile();") == 1 and "saved on this device (${MB(tot)})${tail}.`;" in mp_src
           and "let dr='',cw=true;if(dp)try{cw=await demSave(" in mp_src and "if(DEMP.size)ctrWarm()}" in mp_src
           and "CTR_JS=new URL('vendor/add-protocol-worker.js',location.href).href" in blk and blk.count("importScriptInWorkers(") == 1
           and "async function wiTile(p,ac){if(/^wi:\\/\\/dem\\//.test(p.url))return demFetch(p,ac);" in mp_src

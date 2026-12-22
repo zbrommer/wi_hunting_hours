@@ -977,7 +977,8 @@ const mflOld=()=>['all',['==',['get','cls'],'mfl-open'],['in',['slice',['to-stri
 // "MFL likely open" layer is on (MFL2): with it off there is no fill, so those lines draw at full strength. style() reads
 // the toggle on every restyle; the toggle click resets parcel-line's opacity (parcelOp).
 const mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o];
-const parcelOp=(a=.7,b=1)=>['interpolate',['linear'],['zoom'],PZ,mflDim(a),13,mflDim(b)];
+// LY6: over the photos the lines start fainter, so the dense lines of z10-11 don't cover the ground.
+const parcelOp=(a=photoOn()?PH_LINE:.7,b=1)=>['interpolate',['linear'],['zoom'],PZ,mflDim(a),13,mflDim(b)];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 function style(){
   if(PLAIN)return plainStyle();
@@ -2516,7 +2517,9 @@ $('panel').addEventListener('click',e=>{
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
-function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
+// LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
+function zoomHint(){if(!map)return;const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
+  b.hidden=map.getZoom()>=PZ||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
@@ -3013,7 +3016,7 @@ function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||p
   $('laybtn').setAttribute('aria-label',ok?`Map style (${nm.slice(0,-1).join(', ')} or ${nm[nm.length-1]}), layers and legend`:'Layers and legend');$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]')){const k=b.dataset.style;b.hidden=k==='topo'?!dm:isPh(k)?!ph:false;b.setAttribute('aria-pressed',String(k===now))}
   // The legend's squares follow the colors on the map (pal).
-  if(photoOn()!==!!drawStyles.ph){drawStyles.ph=photoOn();drawToggles()}}
+  if(photoOn()!==!!drawStyles.ph){drawStyles.ph=photoOn();drawToggles();zoomHint()}}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 // A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
 // LYS1: style() or setStyle throwing: the pick goes back (TOPO, the buttons; wiMapStyle is written only after the
@@ -3044,11 +3047,14 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // Two raster sources: photo (z5-14) under photo-hi (z15-16), so close in the z14 photo is there at once, enlarged, and stays
 // where the sharp one is missing or can't be read; past z16 MapLibre enlarges. A tile is in one file only, a chunk is opened
 // only when a tile in it is in view, and no tile is read twice while it is among the last SATC_N (SATC).
+// Zoomed out, below PHZ[1], the photos fade into the normal map and below PHZ[0] none is drawn or asked for: from far off
+// they show patches of haze and color between flights (LY5 statewide note), and the map is easier to find your way on.
+// The zoom button then says "Zoom in for photos ..." (zoomHint), and Satellite keeps the roads and names until they are in.
 // Night: every tile is multiplied by PH_RED on a canvas before MapLibre gets it, so a photo is never drawn bright: one that
 // can't be recolored isn't drawn at all (the dark base map shows).
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a photo-hi tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
-const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PH_CASE=[.12,.5];
+const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PH_CASE=[.12,.5],PH_LINE=.35,PHZ=[9,PZ];
 let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0;
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
@@ -3109,11 +3115,14 @@ function satStyle(st,C){if(!photoOn())return st;const hy=TOPO==='hybrid',n=night
     wide=(w,d)=>Array.isArray(w)?w.map((v,i)=>i>3&&i%2===0?v+d:v):w+d,
     road={'roads-case':{'line-opacity':n?.6:.35,'line-width':zi(9,1.8,15,4.2,17,5.5)},roads:{'line-opacity':.75,'line-width':zi(9,.8,15,2.6,17,3.4)},
       'roads-minor':{'line-opacity':.7,'line-width':zi(11,.6,15,1.9,17,2.6)},'roads-path':{'line-opacity':.65,'line-width':1}};
-  const out=[];for(const l of st.layers){if(PH_BASE.includes(l.id)&&(!hy||l.id==='boundaries'))continue;
-    if(l.id==='dnr-fill')out.push({id:'photo',type:'raster',source:'photo',paint:{'raster-fade-duration':150}},...(satStream()&&SAT.max>SAT.lo?[{id:'photo-hi',type:'raster',source:'photo-hi',paint:{'raster-fade-duration':150}}]:[]));
+  const pic=(id)=>({id,type:'raster',source:id,minzoom:PHZ[0],paint:{'raster-fade-duration':150,'raster-opacity':zi(PHZ[0],0,PHZ[1],1)}}),gone=o=>zi(PHZ[0],o,PHZ[1],0);
+  const out=[];for(const l of st.layers){const far=!hy&&PH_BASE.includes(l.id);if(l.id==='boundaries'||far&&(l.minzoom||0)>=PHZ[1])continue;
+    if(l.id==='dnr-fill')out.push(pic('photo'),...(satStream()&&SAT.max>SAT.lo?[pic('photo-hi')]:[]));
     const p={...l.paint,...road[l.id]};
     if(l.type==='fill'&&/-fill/.test(l.id)&&l.id!=='closed-fill')p['fill-opacity']=n?.12:.22;
+    if(l.id==='own-line')p['line-opacity']=zi(PZ,PH_LINE,13,1);
     if(l.id==='closed-fill'&&!n)p['fill-pattern']='hatch-photo';
+    if(far){const k=l.type==='symbol'?'text-opacity':'line-opacity';p[k]=gone(p[k]===undefined?1:p[k]);out.push({...l,maxzoom:PHZ[1],paint:p});continue}
     if(PH_CASED.includes(l.id)||/^hl-/.test(l.id)){const own=l.id==='parcel-line'||l.id==='own-line',lay={...l.layout};
       out.push({...l,id:l.id+'-case',layout:lay,paint:{'line-color':'#000000','line-opacity':l.id==='parcel-line'?parcelOp(...PH_CASE):own?zi(PZ,PH_CASE[0],13,PH_CASE[1]):/^roads-/.test(l.id)?.3:.55,
         'line-width':own?zi(PZ,1,13,2.6,16,4.4):wide(p['line-width'],/^roads-/.test(l.id)?1.2:2.4)}})}
