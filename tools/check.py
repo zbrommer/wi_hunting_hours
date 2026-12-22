@@ -16316,6 +16316,141 @@ def node_many(node, scripts, timeout=60):
     return par_map(one, scripts)
 
 
+# OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
+# at each year-end rollover on rows pinned here (copied from the 2026-27 table, so a new season table doesn't break them;
+# hours stubbed to 6:40 AM - 4:40 PM), then a sweep of every day the real table covers, both areas, each hunt type, against
+# the table read independently in Python: every season shown is open that day with its close date and every zone qualifier.
+OU1_ROWS = [dict(zip(("season", "area", "label", "kind", "open", "close", "status", "region"), r)) for r in (
+    ("Archery and crossbow deer", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
+    ("Archery and crossbow deer (extended)", "units", "Metro and extended-season units only", "big", "2026-09-12", "2027-01-31", "published"),
+    ("Cottontail rabbit", "Northern zone", "Northern rabbit zone only", "big", "2026-09-12", "2027-02-28", "published"),
+    ("Fall turkey", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
+    ("Gray and fox squirrel", "statewide", "", "big", "2026-09-12", "2027-02-28", "published"),
+    ("Cottontail rabbit", "Southern zone", "Southern rabbit zone only", "big", "2026-10-17", "2027-02-28", "published"),
+    ("Canada goose", "Mississippi", "Mississippi River Goose Zone only", "bird", "2026-10-17", "2027-01-05", "published"),
+    ("Ruffed grouse", "Zone B", "Grouse Zone B only (southern WI)", "big", "2026-10-17", "2027-01-31", "published", "S"),
+    ("Canada goose", "Southern", "Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
+    ("Antlerless-only holiday deer hunt", "counties", "Select Farmland Zone 2 counties only", "big", "2026-12-24", "2027-01-01", "published"),
+    ("Spring turkey Period A", "statewide", "", "bird", "2027-04-21", "2027-04-27", "published"),
+    ("Archery and crossbow deer", "statewide", "", "big", "2027-09-18", "2028-01-09", "expected"))]
+
+
+def ou1_runs(node, tp, runs):
+    """[(rows, [(Chicago ISO minute, area, kind)])] -> per run a list of {on, more, next}: the lines the card shows."""
+    a, b = tp.index("const esc=s=>"), tp.index("\n$('zones').addEventListener")
+    js = r"""const addDays=(iso,n)=>{const t=new Date(iso+'T12:00:00Z');t.setUTCDate(t.getUTCDate()+n);return t.toISOString().slice(0,10)};
+const DF=new Intl.DateTimeFormat('en-US',{timeZone:'UTC',weekday:'short',month:'short',day:'numeric'}),sname=iso=>DF.format(new Date(iso+'T12:00:00Z'));
+const hm=m=>m+' min',get=()=>[400,1000];let SEASONS,kind,region;const EL={},$=id=>EL[id]||(EL[id]={hidden:true,v:''}),put=(id,v)=>{$(id).v=v};
+""" + tp[a:b] + r"""
+const lis=h=>[...h.matchAll(/<li( class="more")?>(.*?)<\/li>/g)].map(m=>(m[1]?'+ ':'')+m[2].replace(/<small>/g,' | ').replace(/<[^>]+>/g,''));
+console.log(JSON.stringify(""" + json.dumps(runs) + r""".map(([rows,cases])=>{SEASONS=[...rows].sort((a,b)=>a.open<b.open?-1:a.open>b.open?1:a.season<b.season?-1:a.season>b.season?1:0);
+  return cases.map(([t,rg,k])=>{region=rg;kind=k;openers({iso:t.slice(0,10),min:+t.slice(11,13)*60+ +t.slice(14,16)});
+    const box=!$('opener').hidden;return {on:box&&!$('onbox').hidden?lis($('onlist').v):[],next:box&&!$('oph').hidden?lis($('oplist').v):[]}})})).replace(/[^\x00-\x7f]/g,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0')));"""
+    return node_many(node, [js])[0]
+
+
+def ou1_problems(node, tp, table):
+    """What is wrong with the open-now rows of this template, as messages."""
+    A, X, R, Q = ("Archery and crossbow deer through Sun, Jan 3", "Archery and crossbow deer (extended) through Sun, Jan 31",
+                  "Cottontail rabbit through Sun, Feb 28", "Gray and fox squirrel through Sun, Feb 28")
+    XL, RL, GL = " | Metro and extended-season units only", " | Northern rabbit zone and Southern rabbit zone only", " | Grouse Zone B only (southern WI)"
+    H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
+    F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sun, Jan 31"
+    more = "+ and %d more open now: see the DNR’s season dates"
+    GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
+    GSL, GML = " | Southern Goose Zone only", " | Mississippi River Goose Zone only"
+    td = lambda s: s.replace("through ", "through today, ")
+    # (minute, hunt type) -> the open-now lines in the Northern Area, in the Southern Area
+    want = {
+        ("2026-12-20T12:00", "big"): ([], []),                       # an opener (Dec 24) is within 30 days
+        ("2026-11-24T12:00", "big"): ([], []),                       # 30 days before it; the day before that, 31
+        ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 2], [A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 3]),
+        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027", F + ", 2027", more % 3], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027", F + ", 2027", more % 4]),
+        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A, F, more % 3], [H + "today, Fri, Jan 1" + HL, A, F, more % 4]),
+        ("2027-01-02T00:00", "big"): ([A, F, X + XL, more % 2], [A, F, X + XL, more % 3]),
+        ("2027-01-03T16:39", "big"): ([td(A), td(F), X + XL, more % 2], [td(A), td(F), X + XL, more % 3]),
+        ("2027-01-03T16:40", "big"): ([X + XL, R + RL, Q], [X + XL, G + GL, R + RL, more % 1]),
+        ("2027-01-04T06:00", "big"): ([X + XL, R + RL, Q], [X + XL, G + GL, R + RL, more % 1]),
+        ("2027-01-31T12:00", "big"): ([td(X) + XL, R + RL, Q], [td(X) + XL, td(G) + GL, R + RL, more % 1]),
+        ("2027-02-01T12:00", "big"): ([R + RL, Q], [R + RL, Q]),
+        ("2027-02-28T12:00", "big"): ([td(R) + RL, td(Q)], [td(R) + RL, td(Q)]),
+        ("2027-02-28T23:59", "big"): ([], []),
+        ("2027-03-01T00:00", "big"): ([], []),
+        ("2027-10-20T12:00", "big"): ([], []),                       # an expected row spans it: never called open
+        ("2026-12-31T12:00", "bird"): ([GS + ", 2027" + GSL, GM + ", 2027" + GML],) * 2,
+        ("2027-01-01T12:00", "bird"): ([GS + GSL, GM + GML],) * 2,
+        ("2027-01-03T12:00", "bird"): ([GM + GML],) * 2,
+        ("2027-01-04T12:00", "bird"): ([GM + GML],) * 2,
+        ("2027-01-31T12:00", "bird"): ([], []), ("2027-02-01T12:00", "bird"): ([], []),
+        ("2027-02-28T12:00", "bird"): ([], []), ("2027-03-01T12:00", "bird"): ([], []),
+        ("2027-03-21T12:00", "bird"): ([], []),
+    }
+    cases = [(t, rg, k) for t, k in want for rg in "NS"]
+    lo = dt.date.fromisoformat(min(r["open"] for r in table)) - dt.timedelta(40)
+    hi = dt.date.fromisoformat(max(r["close"] for r in table)) + dt.timedelta(40)
+    days = [(lo + dt.timedelta(i)).isoformat() for i in range((hi - lo).days + 1)]
+    sweep = [(d + "T12:00", rg, k) for d in days for rg in "NS" for k in ("big", "bird")]
+    rc, so, se = ou1_runs(node, tp, [(OU1_ROWS, cases), (table, sweep)])
+    if rc:
+        return [f"openers() crashed: {se[-300:]}"]
+    pinned, swept = json.loads(so)
+    out = []
+    for (t, rg, k), got in zip(cases, pinned):
+        exp = want[(t, k)]["NS".index(rg)]
+        if got["on"] != exp:
+            out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
+    if not pinned[-1]["next"] or not pinned[cases.index(("2027-01-04T06:00", "N", "big"))]["next"]:
+        out.append("the next openers must still be listed next to the open seasons")
+    day = lambda iso: f"{dt.date.fromisoformat(iso):%a, %b} {int(iso[8:])}"
+    for (t, rg, k), got in zip(sweep, swept):
+        d = t[:10]
+        ours = [r for r in table if r["kind"] == k and r.get("region") in (None, rg)]
+        near = any(d <= r["open"] <= (dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat() for r in ours)
+        live = {} if near else {(r["season"], r["close"]): [] for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
+        for r in ours:
+            if (r["season"], r["close"]) in live and r["open"] <= d and r["status"] == "published":
+                live[(r["season"], r["close"])].append(r["label"])
+        rows = [x for x in got["on"] if not x.startswith("+ ")]
+        if min(3, len(live)) != len(rows):
+            out.append(f"sweep {d} {rg} {k}: {len(rows)} rows for {len(live)} open seasons")
+        extra = re.search(r"and (\d+) more", got["on"][-1]) if got["on"] and got["on"][-1].startswith("+ ") else None
+        if (int(extra.group(1)) if extra else 0) != max(0, len(live) - 3):
+            out.append(f"sweep {d} {rg} {k}: the 'more' count is wrong")
+        for x in rows:
+            hit = [labs for (s, c), labs in live.items() if x.split(" | ")[0] in (f"{s} through {day(c)}", f"{s} through today, {day(c)}", f"{s} through {day(c)}, {c[:4]}")]
+            if len(hit) != 1:
+                out.append(f"sweep {d} {rg} {k}: {x!r} is not a season open that day in the table")
+            elif any(l and re.sub(r" only$", "", l) not in x for l in hit[0]) or (any(hit[0]) and "only" not in x):
+                out.append(f"sweep {d} {rg} {k}: {x!r} drops a qualifier of {hit[0]}")
+    return out
+
+
+def check_ou1():
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    node = shutil.which("node")
+    if not node:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "OU1: Node is missing on the runner, so the open-season rows were not run")
+        return
+    # The page's own rows: what build.py passed through, not the source table.
+    got = ou1_problems(node, tp, page_seasons)
+    check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
+    muts = (("a closed season stays listed", "(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))", "true", "is not a season open"),
+            ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
+            ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
+            ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
+            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "drops a qualifier"),
+            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "drops a qualifier"),
+            ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
+            ("no count of the rest", "more>0?", "more>99?", "'more' count"),
+            ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
+    res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
+    for (name, _o, _n, word), got in zip(muts, res):
+        check(any(word in g for g in got) and not any("crashed" in g for g in got), f"OU1: the mutant '{name}' wasn't reported ({word!r}): {got[:2]}")
+
+
+timed(check_ou1)
+
+
 # S88b: taps send their tile and parcel in the X-Wi-Tap header on the bare path p. Its cases are their own contract file
 # (fake data, byte-identical to wi-hours-removals testdata/names-contract-v1-tap-header.json, sha256 pinned here and in
 # that repo's internal/names/s88a_test.go TapContractSHA256: change both together); the v1 file and its pin are unchanged.
