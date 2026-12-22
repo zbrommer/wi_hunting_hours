@@ -2542,12 +2542,12 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // (fr: that run); still there then, nothing more is coming by itself, as above. Waiting for a coarser tile to go doesn't
   // use up the one redraw (again). LANDC alone draws once more (once per frame wait: edge) without a new owner lookup: the
   // spot's own parcel is already the right one. That answer is complete, so it stays as it is when the view can't add to it
-  // (late: the spot off the screen, below PZ, a coarser tile there again, or another parcel than the one looked up, PID0),
+  // (late: the spot off the screen, below PZ, land tiles loading again, a coarser tile there again, or another parcel than the one looked up, PID0),
   // and it is written again only when the text differs (HTM0), with what is open and focused in it kept (landKeep).
   let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;let HTM0='',PID0='';
   // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
   const late=fr=>{if(tok!==landTok||!$('land')||map.getZoom()<PZ)return;const p=map.project([lng,lat]),b=map.getContainer();
-    if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
+    if(p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&ovLoaded()&&!landWait(lat,lng)&&pidAt(lat,lng)===PID0)draw(fr,true)};
   const draw=(fr,lt)=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDC=LANDW=false;OWNW=null;const htm=landHtml(lat,lng);
     if(!lt)$('land').innerHTML=htm;else if(htm!==HTM0)landKeep($('land'),htm);HTM0=htm;
     if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}

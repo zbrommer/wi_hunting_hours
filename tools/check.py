@@ -26794,6 +26794,7 @@ OFF1_MUTANTS = {
     "a coarser MFL point that stays redraws for ever": ("{if(!far)edge=true;", "{"),
     "a neighbour tile without a frame stays unseen": ("(far?!fr:LANDC&&!edge)", "far&&!fr"),
     "the redraw for the neighbour tile looks the owner up again": ("go=LANDW?run:late;", "go=run;"),
+    "a complete answer is redrawn while land tiles load again": ("&&ovLoaded()&&!landWait(lat,lng)&&pidAt", "&&!landWait(lat,lng)&&pidAt"),
     "another parcel is shown without a lookup": ("&&pidAt(lat,lng)===PID0)", ")"),
     "every late tile draws the spot again": ("if(landEdge(lat,lng,p,r)&&", "if("),
     "a late neighbour tile's parent holds up the answer": ("?got.filter(f=>!landFar(f)):got}", "?got:got}"),
@@ -26881,7 +26882,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 180
+OFF1_MIN_CASES = 181
 
 
 def _off1_js(src):
@@ -27141,10 +27142,11 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
     // LY6d review: that answer was complete. A late neighbour tile never takes it away, and writes only what is new.
     {let WR=0,H='';const PH=EL.innerHTML;Object.defineProperty(EL,'innerHTML',{get:()=>H,set:v=>{H=v;WR++},configurable:true});
-     const keep=async(k,go,back)=>{const a=await late(),h=H;WR=0;go();SRC=true;T1(LAND_FOL);await tick();if((ONCE[ONCE.length-1]||[])[0]==='render')FIRE();await tick();T('late neighbour tile, '+k+': the answer stays',a&&H===h&&WR===0&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001');back()};
+     const keep=async(k,go,back,again)=>{const a=await late(),h=H;WR=0;go();SRC=true;if(again){const f=(ONCE[ONCE.length-1]||[])[1];again();if(f)f()}else T1(LAND_FOL);await tick();if((ONCE[ONCE.length-1]||[])[0]==='render')FIRE();await tick();T('late neighbour tile, '+k+': the answer stays',a&&H===h&&WR===0&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001');back()};
      await keep('panned away',()=>{W=300;HITS=[]},()=>{W=800});
      await keep('zoomed out below parcel zoom',()=>{Z=9.5;HITS=[]},()=>{Z=13.4});
      await keep('nothing new in it',()=>{},()=>{});
+     await keep('land tiles loading again',()=>{},()=>{},()=>{SRC=false;HITS=[PRV(),MF(13,1)]});
      await keep('another parcel at the spot now',()=>{HITS=[at(hit('parcel',P(null,'123000000002')),13)]},()=>{});
      const mk=(k,o)=>({textContent:k,open:o,querySelector:()=>({textContent:k}),focus(){document.activeElement=this}});let old=[mk('How removal works',true),mk('Other',false)],nw=[mk('How removal works',false),mk('Other',false)];
      const a=await late();document.activeElement=old[0];EL.contains=x=>old.includes(x);EL.querySelectorAll=()=>WR?nw:old;WR=0;SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();
