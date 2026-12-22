@@ -133,7 +133,8 @@ await new Promise(ok => server.listen(0, '127.0.0.1', ok));
 const BASE = `http://127.0.0.1:${server.address().port}`;
 
 // ---------- headless Chrome over CDP ----------
-const prof = path.join(OUT, 'profile'); fs.rmSync(prof, {recursive: true, force: true});
+// One saved profile, kept between runs: on Windows a new profile makes Chrome try a blank password, which counts toward a lockout.
+const prof = path.join(OUT, 'profile'); fs.rmSync(path.join(prof, 'DevToolsActivePort'), {force: true});
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${prof}`, '--no-first-run',
   '--no-default-browser-check', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--disable-gpu-sandbox', 'about:blank'],
   {stdio: 'ignore'});
@@ -192,4 +193,8 @@ try {
       worker: b.worker && (b.worker.ok ? sum(b.worker.result) : b.worker), notes: b.notes}));
     for (const mode of ['saved', 'range']) console.log(JSON.stringify(await run('/e2e.html?mode=' + mode, rate)));
   }
-} finally { ws.close(); chrome.kill(); server.close(); }
+} finally {   // a normal close, so the profile is saved; the kill is only for a Chrome that doesn't answer
+  const gone = new Promise(ok => chrome.once('exit', ok));
+  send('Browser.close').catch(() => {}); await Promise.race([gone, wait(8000)]);
+  ws.close(); chrome.kill(); server.close();
+}

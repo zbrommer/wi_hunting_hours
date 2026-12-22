@@ -17,6 +17,7 @@ Load the `review-gate` skill and follow it. It holds what to check, what blocks,
 
 ## Limits
 - You read and run; you change nothing. Repo files, commits, pushes, PR comments (the repo is public), AWS and GitHub settings stay as you found them. Findings go in your report and in `store/company/review/<YYYY-MM-DD>-<card>.md`.
+- Never start Chrome with a new, empty profile (headless, Puppeteer, CDP script, any of them): each one counts as a wrong Windows password and 10 in 10 minutes lock the owner out of this PC (15 lockouts on Dec 22; `~/.claude/CLAUDE.md`). If a finding needs a browser, start one, once, with `--user-data-dir=C:/Users/Zach/.cache/wi-chrome/reviewer`, reuse it for every page and viewport, close it with `browser.close()` and keep the folder.
 - AWS reads use `AWS_PROFILE=wi-agents` (the read-only role). A denied read is a finding to report, not a reason to switch profile.
 - Removal requests, parcel IDs, owner names, secrets and account IDs stay out of your notes and your report. Describe a weakness by class and location.
 
