@@ -22962,7 +22962,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "show(): only GPS spots are quiet": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,gps);", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
         "show(): quiet only while the spot is in the list": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,!!mk);", ["a spot removed meanwhile never asks"]),
         "landAt: quiet still looks up": ("const own=mine||quiet;", "const own=mine;", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
-        "landAt: a saved spot is held as a GPS one": ("if(mine)gpsHold(lng,lat);if(NAPI.on&&", "if(own)gpsHold(lng,lat);if(NAPI.on&&", ["a spot saved from a tap or the cross-hair never asks"]),
+        "landAt: a saved spot is held as a GPS one": ("if(mine)gpsHold(lng,lat);if(landWait(", "if(own)gpsHold(lng,lat);if(landWait(", ["a spot saved from a tap or the cross-hair never asks"]),
         "napiTap: asks for its own spots too": ("  if(mine)return;\n", "", ["your location never asks", "a GPS spot never asks", "a spot saved from a tap or the cross-hair never asks"]),
         "nothing is ever looked up": ("const own=mine||quiet;", "const own=true;", ["a tap asks once", "the cross-hair asks once", "then a tap there asks"])}
     cres = node_many(node, [chain(mp_src)] + [chain(mp_src.replace(x, y)) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))" for x, y, _ in cm.values()])
