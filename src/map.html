@@ -2520,8 +2520,8 @@ $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive
   if(!up&&hereBack())return;
   if(lf){hereAt(lf);return}
   if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
-  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=HEREQ=++spotGen;HEREMV=false;
-  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;HEREQ=0;const f=fixOf(g);if(f)hereAt(f);else{say('Your location isn’t available right now.');hereWait(2)}},
+  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=HEREQ=++spotGen;HEREMV=false;HEREAT=Date.now();
+  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;HEREQ=0;const f=fixOf(g);if(f)hereAt(f,{r:false,at:HEREAT});else{say('Your location isn’t available right now.');hereWait(2)}},
     err=>{if(gen!==spotGen)return;HEREQ=0;const c=err&&err.code;
       say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
         :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.');hereWait(c)},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
@@ -3092,7 +3092,7 @@ if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin()})
 // Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.
 addEventListener('resize',()=>{if(!map)fitSheet()});
-function mapResized(){if(pin&&lastShow&&!$('spot').hidden)pinDue=Date.now();fitSheet();panPin()}
+function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now();fitSheet();panPin()}
 // Peek (phones: max(45dvh, --peekh), IN3-1) or full height; a new spot opens at peek. Back to peek (Show less, a new spot) scrolls the panel to its top
 // so the hours and "Use this spot" show (BUG-TP2-1); More keeps the scroll.
 function spotFull(f){if(!f)$('panel').scrollTop=0;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'More about this spot');fitSheet()}
@@ -3437,7 +3437,7 @@ const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
-let HERE=false,HEREQ=0,HEREMV=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
+let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
 // A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes 3 seconds
 // apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
@@ -3479,12 +3479,13 @@ function liveOff(act){HERE=false;GOID='';watchOff();WANT=null;if(HEREQ===spotGen
 // After hereAt() has moved the map and opened the sheet: the dot goes to the middle of what the sheet leaves clear, and that
 // view is the one whose owner names this tap may ask for (ask: not when a rough place already had that view, nor when the
 // first fix came over a minute after the tap). A rough place shows its hours, with no dot and no following.
-function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,at:Date.now()};spotSync();
+function hereSet(good,ask){HERE=true;LVMSG='';LVROUGH=!good;LVERR=false;WANT=good?null:{g:spotGen,r:true,at:Date.now()};spotSync();
   if(map&&good&&FOL){pinDue=0;map.jumpTo({center:[FIX.lng,FIX.lat]},{lm1:true,fol:true})}if(ask)lblFreeze();
-  if(!good){LVROUGH=true;gpsNote(LV_ROUGH,true)}watchOn();liveDraw()}
-// The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us,
+  if(!good)gpsNote(LV_ROUGH,true);watchOn();liveDraw()}
+// The first request failed (c, its code): refused ends it, with the
+// names gate as it was (a refusal is no act of the hunter's); otherwise the dot comes when the phone has found us,
 // and the map goes there unless the hunter moved it, or began another thing, since the tap (HEREMV).
-function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT=HEREMV?null:{g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
+function hereWait(c){if(c===1){liveOff(false);return}HERE=true;LVMSG='';LVERR=true;WANT=HEREMV?null:{g:spotGen,r:false,at:HEREAT};watchOn();liveDraw()}
 // The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
 // On the way back without Here, the tap turns Here on (counted once, as ever), so Stop leaves the dot.
 // A glide to a CWD station is ended first: its moveend opens the station's sheet, which then closes like any other place's.

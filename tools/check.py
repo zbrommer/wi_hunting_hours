@@ -17372,7 +17372,7 @@ def _loc_js(src, handler=True):
     a = src.index("function hereAt(f,w){")
     b = re.compile(r"maximumAge:[^{}]*?60000\}\)\}\);").search(src, a).end()
     c = src.index("const goodFix=f=>")
-    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,HEREQ=0,HEREMV=false,VGPS=false,MET=0,MEAWAY=false;"
+    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,HEREQ=0,HEREMV=false,HEREAT=0,VGPS=false,MET=0,MEAWAY=false;"
             "const liveNow=()=>null,hereBack=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
             + src[src.index("let CLK=0,CLKR=null;", c):src.index("// The live dot's fix", c)]
             + re.search(r"const goodFix=f=>[^,]*", src).group(0) + ";\n" + (src[a:b] + "\n" if handler else ""))
@@ -22172,7 +22172,7 @@ const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{};
+const ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
@@ -22742,6 +22742,7 @@ t('following: the finer second pass stays in the asked view',L().length>0&&L().e
 await reset();$('loc').click();await fix(la0,lo0,{acc:3000});await idle();t('a rough place: its hours, no dot, no following, and why',lastShow[2]==='your location'&&!ME&&!FOL&&HERE&&$('livenote').textContent===LV_ROUGH);
 NOW+=5e3;clear();NAPI.l.clear();await fix(la0,lo0);await idle();t('the good fix after it: dot and following, no second view of names',!!ME&&FOL&&L().length===0);
 await reset();$('loc').click();await gerr(3);t('too slow: the watch goes on, and says so',HERE&&GEO.w.size===1&&$('livenote').textContent===LV_LOOK&&/too long/.test($('panel').textContent));await pass(7e4);clear();NAPI.l.clear();await fix(la0,lo0);await idle();t('its first fix still answers the tap, with no names asked a minute later',!!lastShow&&FOL&&L().length===0);
+await reset();$('loc').click();NOW+=12e4;clear();NAPI.l.clear();await fix(la0,lo0);await idle();await idle();t('the first answer 2 minutes after the tap: dot and following, no names asked',FOL&&!!ME&&L().length===0);map.drag(5,5);await idle();t('until the hunter moves the map, then too',L().length>0);
 await reset();$('loc').click();await gerr(3);await pass(9e4);clear();NAPI.l.clear();await fix(la0,lo0,{acc:300});await idle();t('a rough first fix long after the tap: the place, no names asked',lastShow[2]==='your location'&&!FOL&&MOVES.length>0&&L().length===0);map.drag(5,5);await idle();t('until the hunter moves the map',L().length>0);
 // 2. Squares, not positions.
 await reset();{const z=16,[x,y]=tileXY(lo0,la0,z),b=tileBox(z,x,y),la=b[3]-20*M,lo=b[2]-20*M/Math.cos(b[3]*Math.PI/180);await here(la,lo,{acc:60});const want=[[x,y],[x+1,y],[x,y-1],[x+1,y-1]].map(a=>'16/'+a.join('/'));
@@ -22793,6 +22794,9 @@ await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(9
 await reset();await here(la0,lo0);$('county').value='Clark';{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}map.stop();t('a move to a county cut short at once: that view is not stored',WR.length===0);map.drag(30,0);t('nor after a nudge there',WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}NOW+=3e3;await fix(la0,lo0);$('loc').click();await tick();t('nor cut short by Here',FOL&&WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
+await reset();await here(la0,lo0);for(let i=1;i<5;i++){NOW+=3e3;await fix(la0+i*200*M,lo0);await pass(1e3)}{const n=MOVES.length;pinDue=0;mapResized();await tick();t('the phone turned while following: the map isn’t pulled back to the sheet’s place',FOL&&pinDue===0&&!MOVES.slice(n).some(m=>m.k==='ease'))}
+await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();await pass(7e4);GEO.w.clear();$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});await tick();clear();NAPI.l.clear();{const q=GEO.once.length;for(const [,no] of GEO.once.splice(0))no({code:1});await tick();await idle();t('Update refused while following: off, and no names asked for the view GPS made',q===1&&!HERE&&!FOL&&L().length===0)}
+await reset();await here(la0,lo0);NOW+=1e3;await fix(la0,lo0,{acc:300});gpsUpdate();await tick();NOW+=7e3;liveBeat();t('a good fix after a rough one: no rough-location line',FOL&&!$('livenote').textContent.includes('rough'));
 await reset();await here(la0,lo0);$('liveend').click();$('loc').click();await gerr(3);map.drag(300,0);await fix(la0,lo0);await tick();const eo=!$('spot').hidden&&/too long/.test($('panel').textContent);$('loc').click();await tick();t('Here on a dot that came later: the old “took too long” sheet goes',eo&&FOL&&$('spot').hidden);
 await reset();$('loc').click();map.drag(300,0);await gerr(3);{const c0=map.c.slice();await fix(la0,lo0);t('moved by hand while Here waits: the dot comes, the map stays',HERE&&!!ME&&!FOL&&map.c[0]===c0[0]&&map.c[1]===c0[1])}
 await reset();await here(la0,lo0);{const go=()=>show(44.2,-90.4,'CWD station');folEnd(true);map.easeTo({center:[-90.4,44.2]});map.once('moveend',go);await fix(la0,lo0);$('loc').click();await tick();t('Here during the glide to a CWD station: back to the dot, the station’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&Math.abs(map.c[0]-lo0)<.004)}
@@ -22880,6 +22884,10 @@ FT2_MUTS = [
     ("5 a saved spot ends the glide too late", "{if(map.isMoving())map.stop();VGPS=!!gps;", "{VGPS=!!gps;", "nor cut short by a saved spot"),
     ("19 a new map followed from afar", "VAT=null;if(FOL)GOJ=true;", "VAT=null;", "and it comes to the dot close enough to see the land"),
     ("7 an old error stays over a live dot", "lastShow[2]==='your location'&&$('hlive'))){clearSpot()", "lastShow[2]==='your location')){clearSpot()", "Here on a dot that came later: the old “took too long” sheet goes"),
+    ("1 a direct answer long after its tap asks", "hereAt(f,{r:false,at:HEREAT})", "hereAt(f)", "the first answer 2 minutes after the tap: dot and following, no names asked"),
+    ("14 a turned phone pulls the map back", "&&!FOL)pinDue=Date.now()", ")pinDue=Date.now()", "the phone turned while following: the map isn’t pulled back to the sheet’s place"),
+    ("13 rough is said over a good dot", "LVROUGH=!good;LVERR=false;WANT", "if(!good)LVROUGH=true;WANT", "a good fix after a rough one: no rough-location line"),
+    ("1 a refusal opens the gate", "if(c===1){liveOff(false);return}", "if(c===1){liveOff(true);return}", "Update refused while following: off, and no names asked for the view GPS made"),
     ("7 a waiting request turns it on again", "if(HEREQ===spotGen)spotGen++;", "", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
@@ -22985,7 +22993,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 95, f"FT2: {len(res)} of 95 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 99, f"FT2: {len(res)} of 99 runs")
 
 
 timed(check_ft2)
