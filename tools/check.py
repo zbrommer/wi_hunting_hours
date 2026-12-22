@@ -22842,13 +22842,14 @@ const HL=async h=>{await reset();location.hash=h;HASHV=undefined;map=null;padNow
 // FT2c: placing a spot by cross-hair at 320 x 568 with large text (credits 154 px, bar 341 or what .place-tight leaves it, 246): the cross-hair, drawn from --padl and
 // --padb as its CSS does, is under the top row, and the spot saved is exactly the one under it.
 {await reset();const H=document.documentElement,V={},sp=H.style.setProperty,ih=globalThis.innerHeight,tb=$('tbar'),ms=markSave,bh=()=>H.classList.contains('place-tight')?246:341;let got=null;map.box.clientHeight=map.cv.clientHeight=568;globalThis.innerHeight=568;H.style.setProperty=(k,v)=>{V[k]=parseFloat(v)};
- tb.getBoundingClientRect=()=>({left:0,top:568-bh(),right:390,bottom:568,width:390,height:bh()});$('cbar').offsetHeight=154;markSave=(k,s)=>{got=s};
+ tb.getBoundingClientRect=()=>({left:0,top:568-bh(),right:390,bottom:568,width:390,height:bh()});$('cbar').offsetHeight=154;markSave=(k,s)=>{got=s};const mb=$('mbot'),nb=()=>568-(V['--sheeth']||0)-(V['--credh']||0)-8;mb.offsetHeight=160;mb.getBoundingClientRect=()=>({left:8,top:nb()-mb.offsetHeight,right:270,bottom:nb(),width:262,height:mb.offsetHeight});
  markCross();await tick();map.drag(37,-21);const x=[195+V['--padl']/2,284-V['--padb']/2],q=map.unproject(x);t('placing a spot with large text: the cross-hair is clear of the top row',H.classList.contains('bar-place')&&x[1]-17>=56+8&&x[1]+17<=568-246-154);
+ t('nor is it under a tall help chip or note',mb.getBoundingClientRect().top<x[1]+17&&H.classList.contains('place-low'));mb.offsetHeight=40;fitSheet();t('a short one stays on screen',!H.classList.contains('place-low'));
  tb.onclick({target:{closest:k=>k==='[data-kind]'?{dataset:{kind:'stand'}}:null}});t('the spot saved is the one under the cross-hair',!!got&&got.gps===false&&Math.abs(got.lat-q.lat)<1e-9&&Math.abs(got.lon-q.lng)<1e-9);
- barHide();t('placed: the bar’s limit is gone',!H.classList.contains('place-tight'));markSave=ms;H.style.setProperty=sp;globalThis.innerHeight=ih;delete tb.getBoundingClientRect;$('cbar').offsetHeight=0}
+ barHide();t('placed: the bar’s limit is gone',!H.classList.contains('place-tight'));markSave=ms;H.style.setProperty=sp;globalThis.innerHeight=ih;delete tb.getBoundingClientRect;$('cbar').offsetHeight=mb.offsetHeight=0;delete mb.getBoundingClientRect}
 // FT2c: at zoom 17 in a strip, GPS noise while standing still steps the map every 10 s at most; walking as far, or a dot well away, at once.
-await reset();await here(la0,lo0);map.set({zoom:17});$('toprow').getBoundingClientRect=()=>({left:0,top:0,right:390,bottom:map.mid()[1]-4,width:390,height:56});clear();for(let i=0;i<20;i++){NOW+=3e3;await fix(la0+(i%2?5:-5)*M,lo0,{acc:5,s:i%3?null:0});await idle()}
-t('standing still at zoom 17: GPS noise steps the map every 10 seconds at most',MOVES.length>0&&MOVES.length<=6);map.set({center:[lo0,la0]});clear();FOLT=NOW;NOW+=3e3;await fix(la0+9*M,lo0,{acc:5,s:1.4,h:0});await idle();t('walking as far: the map follows at once',MOVES.length===1);clear();NOW+=3e3;await fix(la0+40*M,lo0,{acc:5});t('and a dot well away, too',MOVES.length===1);delete $('toprow').getBoundingClientRect;
+await reset();await here(la0,lo0);map.set({zoom:17});$('toprow').getBoundingClientRect=()=>({left:0,top:0,right:390,bottom:map.mid()[1]-24,width:390,height:56});clear();for(let i=0;i<20;i++){NOW+=3e3;await fix(la0+(i%2?5:-5)*M,lo0,{acc:5,s:i%3?null:0});await idle()}
+t('standing still at zoom 17: GPS noise steps the map every 10 seconds at most',MOVES.length>0&&MOVES.length<=6);map.set({center:[lo0,la0]});clear();FOLT=NOW;NOW+=3e3;await fix(la0+9*M,lo0,{acc:5,s:1.4,h:0});await idle();t('walking as far: the map follows at once',MOVES.length===1);clear();NOW+=3e3;await fix(la0+40*M,lo0,{acc:5});t('and a dot well away, too',MOVES.length===1);await idle();map.set({center:[lo0,la0]});clear();FOLT=NOW;NOW+=3e3;await fix(la0+9*M,lo0,{acc:8});t('a step within the noise waits',MOVES.length===0);NOW+=1e3;await fix(la0+13*M,lo0,{acc:8});t('but not with the dot behind the top row',MOVES.length===1);delete $('toprow').getBoundingClientRect;
 // 8. Age and accuracy, from the phone's own time.
 await reset();await here(la0,lo0);const old=()=>ME.el.classList.contains('old');t('fresh: solid',!old()&&ME.t.textContent==='');NOW+=1.9e4;liveBeat();t('19 seconds: solid',!old());await fix(la0,lo0,{t:NOW-1.8e4,s:2,h:90});t('a course shows its pointer',!ME.h.hidden);NOW+=3e3;liveBeat();t('over 20 seconds: hollow, no pointer',old()&&ME.h.hidden);
 clear();NOW+=2e3;map.c=[lo0,la0+2000*M];liveBeat();t('an old fix moves nothing',MOVES.length===0);NOW+=4e4;liveBeat();t('over a minute: its age',ME.t.textContent==='1 min ago');
@@ -23006,6 +23007,7 @@ FT2_MUTS = [
     ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
     ("2 the link's place not held", "if(z>12)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
     ("30 the cross-hair behind the top row", "if(up()<tb){HC.add('place-tight');again()}", "", "placing a spot with large text: the cross-hair is clear of the top row"),
+    ("30 the help chip over the cross-hair", "HC.add('place-low');", "{}", "nor is it under a tall help chip or note"),
     ("30 the map's middle apart from the cross-hair", "map.jumpTo({center:at,padding:p},{lm1:true})}", "map.jumpTo({center:at},{lm1:true})}", "the spot saved is the one under the cross-hair"),
     ("2 a town held", "if(z>12)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
 ]
@@ -23057,7 +23059,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 107, f"FT2: {len(res)} of 107 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 108, f"FT2: {len(res)} of 108 runs")
 
 
 timed(check_ft2)

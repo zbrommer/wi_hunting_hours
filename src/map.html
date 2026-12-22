@@ -190,6 +190,8 @@ a{color:var(--blazeInk)}
    side by side, the bar scrolls in the height that is left, and the notes over the credits are only read out. .low-icons:
    the lower buttons would take two rows, so each is its icon alone (their labels still name them; a check mark for "Check the cross-hair spot", which has no icon) and the distance is smaller.
    A bar's words keep 200 px, and its buttons go under them. */
+/* FT2c: while a spot is placed, a help chip or note that comes up to the cross-hair is only read out. */
+.place-low .mbot{clip-path:inset(50%)}
 @media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
   .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
   /* FT2c: placing a spot where the cross-hair would sit behind the top row: the bar is at most what keeps the clear
@@ -3071,7 +3073,7 @@ function peekFit(sp,open,wide,ch,lch){const R=document.documentElement,btn=open&
   const sh=open&&!wide?sp.getBoundingClientRect().height:0,tall=!!sh&&innerHeight-sh-ch-8-(innerHeight>560?mbH:0)-lowH<tb+120+zoomH+8;
   R.classList.toggle('spot-tall',tall);
   const a=document.activeElement;if(tall&&a&&a.closest&&a.closest('.col.up,.maplibregl-ctrl-top-right,.zoomhint'))$('panel').focus()}
-function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','low-icons','place-tight','place-top');const lc=$('lcol').offsetHeight;
+function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','low-icons','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
   try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
@@ -3081,8 +3083,9 @@ function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,g
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
   const again=()=>{sh=Math.ceil((open?sp:be).getBoundingClientRect().height);ch=$('cbar').offsetHeight;RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px')};
   try{if(lowFit(bar,open)){if(open)peekFit(sp,open,wide,ch,lc?lc+8:0);again();RS.setProperty('--mboth',(open?$('mbot').offsetHeight:0)+'px')}
-    // FT2c: the cross-hair is the middle of the clear map (the padding below): it never sits behind the top row or a status line.
+    // FT2c: the cross-hair is the middle of the clear map (the padding below): it never sits behind the top row, a status line or the help chip and notes.
     if(HC.contains('bar-place')&&bar&&!wide){const tb=$('toprow').getBoundingClientRect().bottom,up=()=>(innerHeight-sh-ch)/2-25;if(up()<tb){HC.add('place-tight');again()}if(lc&&up()<tb+8+lc)HC.add('place-top')}
+    if(HC.contains('bar-place')&&bar&&$('mbot').offsetHeight&&$('mbot').getBoundingClientRect().top<(innerHeight-(sh?sh+ch:0))/2+25)HC.add('place-low');
     if(be)be.scrollTop=bt;if(open&&$('panel').scrollTop!==pt)$('panel').scrollTop=pt}catch(e){console.error('FT1 lowFit',e)}
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
   if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
@@ -3534,7 +3537,7 @@ const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contai
 // so it is brought back before it goes under the top row (the dot's own 14 px counted). Never less than 8 px.
 const folPx=y=>Math.min(LV_PX,Math.max(8,y-$('toprow').getBoundingClientRect().bottom-14));
 // What GPS noise alone can move the dot, in px: 2.5 times the fix's accuracy, 40 at most; 0 for a fix that says we walk. A step
-// that short waits LV_STILL, so standing still in such a strip at zoom 17 doesn't step the map every 2 seconds.
+// that short waits LV_STILL, so standing still in such a strip at zoom 17 doesn't step the map every 2 seconds; not when the dot's middle is behind the top row.
 const folNoise=f=>f.s!==null&&f.s>=GO_SPEED?0:Math.min(40,2.5*f.acc/(40075016.7*Math.cos(f.lat*Math.PI/180)/(512*2**map.getZoom())));
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
 // Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed. Where the last step
@@ -3543,7 +3546,7 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
   if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y),d=Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y);
-  if(d<=far||now-FOLT<LV_STILL&&d<=folNoise(f))return;
+  if(d<=far||now-FOLT<LV_STILL&&d<=folNoise(f)&&q.y>=$('toprow').getBoundingClientRect().bottom)return;
   const m=map.getCenter(),z=map.getZoom(),l=FOLB;if(l&&l.z===z&&Math.hypot(m.lng-l.lng,m.lat-l.lat)<1e-7&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB={lng:m.lng,lat:m.lat,z,x:q.x,y:q.y};
   FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
