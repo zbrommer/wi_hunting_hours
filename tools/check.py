@@ -215,15 +215,15 @@ RAN = []            # the name of every timed check that ran to its end, once pe
 
 
 def check_workers():
-    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else 3 per 2 CPUs on GitHub's Linux runners (many
-    checks mostly wait on timers: 4 at a time took 148 s, 6 took 117 s, 8 took 120 s) and one elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
+    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else one per CPU on GitHub's Linux runners (more is
+    ~20% faster, but a slow runner then starves the checks that wait on short timers) and one elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
     import os
     if not sys.platform.startswith("linux"):
         return 1
     v = os.environ.get("CHECK_WORKERS", "")
     if v.isdigit() and int(v) > 0:
         return int(v)
-    return (os.cpu_count() or 1) * 3 // 2 if os.environ.get("GITHUB_ACTIONS") == "true" else 1
+    return (os.cpu_count() or 1) if os.environ.get("GITHUB_ACTIONS") == "true" else 1
 
 
 WORKERS = check_workers()
@@ -19699,8 +19699,8 @@ def check_dx17():
         env(GITHUB_ACTIONS="true")
         gh = check_workers()
         env(CHECK_WORKERS="3")
-        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) * 3 // 2 if linux else 1, 3 if linux else 1),
-              "DX40: timed checks run one at a time locally, 3 per 2 CPUs on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
+        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) if linux else 1, 3 if linux else 1),
+              "DX40: timed checks run one at a time locally, one per CPU on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
         check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
               f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
               f"{tempfile.gettempdir()}")
@@ -23885,9 +23885,12 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
     await ev(PROBE);
     for(const [lab,t,chk,,lng=-90.02,why='cross-hair',y=2026] of cs){
       const [hh,mm]=t.split(':').map(Number),exempt=BTN_EXEMPT.has(vp+' '+lab),e0=ERRS.length;
-      const d=await ev(`(async()=>{__at(${y},${hh},${mm});document.getElementById('mstat').textContent='';document.getElementById('retry').hidden=true;document.getElementById('zoomhint').hidden=false;
+      // The case starts with an empty status line. On a busy runner the page's own "couldn't load" line can land in the middle of
+      // it and move the layout (DX40: failed 1 of 16 runs): then the case is measured again, up to 4 times; the last one counts.
+      const measure=()=>ev(`(async()=>{__at(${y},${hh},${mm});document.getElementById('mstat').textContent='';document.getElementById('retry').hidden=true;document.getElementById('zoomhint').hidden=false;
         setChecking(false);if(${chk})setChecking(true);show(44.5115,${lng},${JSON.stringify(why)},12);
-        for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));return __probe(${JSON.stringify(lab)},${exempt})})()`);
+        for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));return {...__probe(${JSON.stringify(lab)},${exempt}),said:document.getElementById('mstat').textContent}})()`);
+      let d=await measure();for(let i=0;i<4&&d.said;i++)d=await measure();
       const why_=[],W=WANT[lab];
       if(d.vw!==w||d.vh!==h)why_.push(`viewport ${d.vw}x${d.vh}`);
       if(d.hidden||d.full)why_.push('sheet not at peek');
