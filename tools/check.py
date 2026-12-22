@@ -25714,7 +25714,7 @@ def _pl4_pre(src):
             + re.search(r"const parcelAt=[^\n]*\nconst pidAt=[^\n]*\n", src).group(0)
             # OFF1: these harnesses test the cards of a county whose land tile at the tap was read (check_off1 tests the rest).
             + "for(let z=PZ;z<=TILEZ;z++)ovMark(GEN,'035',z+'/'+tileXY(LNG0,LAT0,z).join('/'),true);\n"
-            + "const EL={innerHTML:''},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
+            + "const EL={innerHTML:'',contains:()=>false,querySelectorAll:()=>[]},MST={textContent:''},$=id=>id==='land'?EL:id==='mstat'?MST:null;\n" + la + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const BUDGET=()=>{const ring=[];for(let i=0;i<=NEAR_PTS+8;i++){const a=i/(NEAR_PTS+8)*2*Math.PI;ring.push(ll(3000*Math.cos(a),3000*Math.sin(a)))}
   return {properties:P('state','035000000010'),geometry:{type:'Polygon',coordinates:[ring]}}};
@@ -26741,7 +26741,8 @@ OFF1_MUTANTS = {
     "what the late neighbour tile holds never comes": ("if(LANDW||LANDC){", "if(LANDW){"),
     "a coarser MFL point that stays redraws for ever": ("{if(!far)edge=true;", "{"),
     "a neighbour tile without a frame stays unseen": ("(far?!fr:LANDC&&!edge)", "far&&!fr"),
-    "the redraw for the neighbour tile looks the owner up again": ("go=LANDW?run:draw;", "go=run;"),
+    "the redraw for the neighbour tile looks the owner up again": ("go=LANDW?run:late;", "go=run;"),
+    "another parcel is shown without a lookup": ("&&pidAt(lat,lng)===PID0)", ")"),
     "every late tile draws the spot again": ("if(landEdge(lat,lng,p,r)&&", "if("),
     "a late neighbour tile's parent holds up the answer": ("?got.filter(f=>!landFar(f)):got}", "?got:got}"),
     "the parent's parcel is looked up": ("const q=landHits(lat,lng).find(f=>f.layer.id==='hit-parcel');return q?q.properties||{}:{}};",
@@ -26828,7 +26829,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 175
+OFF1_MIN_CASES = 180
 
 
 def _off1_js(src):
@@ -27086,6 +27087,17 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     edge();{const a=await late();SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();T('an MFL point in the late neighbour tile: listed when it is in, one lookup',a&&said().includes('Likely open MFL')&&LOOK===1)}
     {const a=await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length,w=(ONCE[n-1]||[])[0]==='render',b=!said().includes('Likely open');HITS=[PRV(),MF(13,1)];FIRE();await tick();T('the same with no frame drawn: listed after the next one',a&&w&&b&&said().includes('Likely open MFL')&&LOOK===1)}
     {await late();SRC=true;HITS=[PRV(),MF(12)];T1(LAND_FOL);await tick();const n=ONCE.length;FIRE();await tick();T('a neighbour tile that never comes: no more redraws',ONCE.length===n&&said().includes('Private land')&&LOOK===1)}
+    // LY6d review: that answer was complete. A late neighbour tile never takes it away, and writes only what is new.
+    {let WR=0,H='';const PH=EL.innerHTML;Object.defineProperty(EL,'innerHTML',{get:()=>H,set:v=>{H=v;WR++},configurable:true});
+     const keep=async(k,go,back)=>{const a=await late(),h=H;WR=0;go();SRC=true;T1(LAND_FOL);await tick();if((ONCE[ONCE.length-1]||[])[0]==='render')FIRE();await tick();T('late neighbour tile, '+k+': the answer stays',a&&H===h&&WR===0&&LOOK===1&&PID==='123000000001'&&HL.parcel[2]==='123000000001');back()};
+     await keep('panned away',()=>{W=300;HITS=[]},()=>{W=800});
+     await keep('zoomed out below parcel zoom',()=>{Z=9.5;HITS=[]},()=>{Z=13.4});
+     await keep('nothing new in it',()=>{},()=>{});
+     await keep('another parcel at the spot now',()=>{HITS=[at(hit('parcel',P(null,'123000000002')),13)]},()=>{});
+     const mk=(k,o)=>({textContent:k,open:o,querySelector:()=>({textContent:k}),focus(){document.activeElement=this}});let old=[mk('How removal works',true),mk('Other',false)],nw=[mk('How removal works',false),mk('Other',false)];
+     const a=await late();document.activeElement=old[0];EL.contains=x=>old.includes(x);EL.querySelectorAll=()=>WR?nw:old;WR=0;SRC=true;HITS=[PRV(),MF(13,1)];T1(LAND_FOL);await tick();
+     T('a late card is added: what was open and focused stays so',a&&WR===1&&H.includes('Likely open MFL')&&nw[0].open===true&&nw[1].open===false&&document.activeElement===nw[0]&&LOOK===1);
+     delete EL.innerHTML;EL.innerHTML=PH;EL.querySelectorAll=()=>[];EL.contains=x=>x===INSIDE||x===EL;document.activeElement=BODY}
     map.project=pj;await late();T('far from its tile’s edge: no redraw for a late neighbour',ONCE.length===0)}
    // LY6d: the tiles come in while the page draws no frames (a phone in a pocket): the coarser tile is still there with the
    // source loaded. The next frame runs it again; a coarser shape that outlives that frame is still loading, with no more redraws.
