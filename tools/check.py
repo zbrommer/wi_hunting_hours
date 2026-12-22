@@ -19590,10 +19590,16 @@ def check_s77():
           and p.index("Secrets present?") < p.index("configure-aws-credentials") < p.index("tools/layers_s3.py")
           and '[ -z "$AWS_ACCESS_KEY_ID" ]' in p and "exit 1" in p,
           "S77: layers.yml publish fails closed: secrets gate red, role assumed with no continue-on-error, no creds = red")
+    conc = ("\nconcurrency:\n  group: ${{ inputs.what == 'off' && 'layers-off' || inputs.what == 'naip-off' && 'layers-naip-off'"
+            " || inputs.dry_run && 'layers-dry' || 'layers' }}\n  cancel-in-progress: false\n")
+    queues_ok = lambda t: t.count(conc) == 1 and len(re.findall(r"^\s*concurrency:", t, re.M)) == 1
     check("python3 tools/layers_s3.py --off" in p and "python3 tools/layers_s3.py --publish" in p
-          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ \(inputs\.what == 'off' \|\| inputs\.what == 'naip-off'\) && 'layers-off' \|\| inputs\.dry_run && 'layers-dry' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
+          and "python3 tools/layers_s3.py --build" in b and queues_ok(ly)
           and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive", ly),
           "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group (off in its own: never replaced)")
+    shared = ly.replace("inputs.what == 'naip-off' && 'layers-naip-off'", "inputs.what == 'naip-off' && 'layers-off'")
+    check(shared != ly and not queues_ok(shared),
+          "LY5: the mutant that puts naip-off back in off's queue (it could replace a pending off) must fail the pin")
     dr = lj.get("dry-run", "")
     ifs = {jn: re.findall(r"^    if: (.*)$", jt, re.M) for jn, jt in lj.items()}
     built = "(needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')"

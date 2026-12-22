@@ -66,11 +66,11 @@ on:
 permissions:
   contents: read
 
-# off (the kill switch) and naip-off have their own group, so a later dem / naip dispatch can never replace a pending off. Each off run
-# must be confirmed green (gh run watch <id> --exit-status); if a publish finished after it, run off again. Dry runs have
-# their own too: they never hold up or replace a publish.
+# off (the kill switch) has its own group, so a later dem / naip / naip-off dispatch can never replace a pending off;
+# naip-off has another (layers-naip-off). Each off run must be confirmed green (gh run watch <id> --exit-status); if a
+# publish finished after it, run off again. Dry runs have their own too: they never hold up or replace a publish.
 concurrency:
-  group: ${{ (inputs.what == 'off' || inputs.what == 'naip-off') && 'layers-off' || inputs.dry_run && 'layers-dry' || 'layers' }}
+  group: ${{ inputs.what == 'off' && 'layers-off' || inputs.what == 'naip-off' && 'layers-naip-off' || inputs.dry_run && 'layers-dry' || 'layers' }}
   cancel-in-progress: false
 
 env:
