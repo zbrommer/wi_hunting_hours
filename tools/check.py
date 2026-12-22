@@ -18545,7 +18545,7 @@ timed(check_nn1)
 
 def check_s77():
     """LY1 + S77: the map layers workflow (layers.yml) and tools/layers_s3.py. Manual dispatch only; id-token only on the
-    publish job (wi-site-layers role, fails closed); no environment:; no ${{ }} in run:; the build job has no secrets;
+    publish job (wi-site-layers role, fails closed); no environment:; no ${{ }} in run:; the build jobs have no secrets;
     only layers.yml uses LAYERS_ROLE_ARN; the site deploy never touches map/layers/; dist/map/layers/ is gitignored and
     untracked; CLAUDE.md's id-token list names layers.yml. Then layers_s3.py on a fake aws CLI: stub build, publish
     (archives first, index.json last, never overwrite, the other kind kept, fail closed on a bad folder or an unreadable
@@ -18560,11 +18560,14 @@ def check_s77():
           and "workflow_call" not in ly and "pull_request" not in ly and "push:" not in ly,
           "S77: layers.yml runs on workflow_dispatch only")
     lj = jobs_of(ly)
-    check(set(lj) == {"build", "publish"}, f"S77: layers.yml jobs are build + publish, got {sorted(lj)}")
+    check(set(lj) == {"build", "photo-plan", "photo-low", "photo-chunk", "dry-run", "publish"},
+          f"S77/LY5: layers.yml jobs are build (dem), photo-plan / -low / -chunk (naip), dry-run and publish, got {sorted(lj)}")
     b, p = lj.get("build", ""), lj.get("publish", "")
-    check("id-token" not in b and "secrets." not in b and "aws-actions/" not in b and "permissions:" in b
-          and not re.search(r"^\s+[\w-]+: write", b, re.M),
-          "S77: layers.yml build has no id-token, no secrets, no AWS and no write permission")
+    for jn, jt in lj.items():
+        if jn != "publish":
+            check("id-token" not in jt and "secrets." not in jt and "aws-actions/" not in jt
+                  and "    permissions:\n      contents: read\n" in jt and not re.search(r"^\s+[\w-]+: write", jt, re.M),
+                  f"S77: layers.yml {jn} has no id-token, no secrets, no AWS and no write permission")
     check("id-token: write" in p and not re.search(r"^\s+[\w-]+: write", p.replace("id-token: write", ""), re.M)
           and len(re.findall(r"^\s+id-token:", ly, re.M)) == 1,
           "S77: id-token: write only on layers.yml publish (and no other write right)")
@@ -18575,13 +18578,14 @@ def check_s77():
           "S77: layers.yml inputs reach scripts only through env: (no ${{ }} in run:)")
     check(re.search(r"^      replace_statewide:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
           and "AREA: ${{ inputs.area }}" in p and "REPLACE_STATEWIDE: ${{ inputs.replace_statewide }}" in p
-          and "replace_statewide" not in b,
-          "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish (through env:)")
+          and not any("replace_statewide" in jt for jn, jt in lj.items() if jn not in ("publish", "photo-plan")),
+          "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish and the photo plan "
+          "(LY5: the same refusal before hours of building), through env:")
     check(re.search(r"^      switch_on:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
-          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and "switch_on" not in b,
+          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and ly.count("inputs.switch_on") == 1,
           "R2: layers.yml input switch_on is a boolean, default false, read only by publish (through env:)")
     check(re.search(r'^      revoke:\n        description: [^\n]+\n        type: string\n        default: ""\n', ly, re.M)
-          and "REVOKE: ${{ inputs.revoke }}" in p and "revoke" not in b,
+          and "REVOKE: ${{ inputs.revoke }}" in p and ly.count("inputs.revoke") == 1,
           "LY4b: layers.yml input revoke is a string, default empty, read only by publish (through env:)")
     check("role-to-assume: ${{ secrets.LAYERS_ROLE_ARN }}" in p and "mask-aws-account-id: true" in p
           and "continue-on-error" not in ly and "ROLE: ${{ secrets.LAYERS_ROLE_ARN }}" in p
@@ -18589,17 +18593,25 @@ def check_s77():
           and '[ -z "$AWS_ACCESS_KEY_ID" ]' in p and "exit 1" in p,
           "S77: layers.yml publish fails closed: secrets gate red, role assumed with no continue-on-error, no creds = red")
     check("python3 tools/layers_s3.py --off" in p and "python3 tools/layers_s3.py --publish" in p
-          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ inputs\.what == 'off' && 'layers-off' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
+          and "python3 tools/layers_s3.py --build" in b and re.search(r"^concurrency:\n  group: \$\{\{ inputs\.what == 'off' && 'layers-off' \|\| inputs\.dry_run && 'layers-dry' \|\| 'layers' \}\}\n  cancel-in-progress: false\n", ly, re.M)
           and not re.search(r"aws s3 (sync|rm|cp|mv)|--recursive", ly),
           "S77: layers.yml publishes only through tools/layers_s3.py, in its own concurrency group (off in its own: never replaced)")
-    check(re.search(r"^    needs: build$", p, re.M)
-          and re.findall(r"^    if: (.*)$", p, re.M) == ["${{ !cancelled() && (needs.build.result == 'success' || "
-                                                         "(inputs.what == 'off' && needs.build.result == 'skipped')) }}"]
-          and re.findall(r"^    if: (.*)$", b, re.M) == ["inputs.what != 'off'"],
-          "S77 review: publish needs build and runs after a good build or alone for off (dropping it skips off green)")
-    check(ly.count("uses: actions/checkout@") == 2 and len(re.findall(
-              r"uses: actions/checkout@\S+ # v[\d.]+\n        with:\n          persist-credentials: false\n", ly)) == 2,
-          "S77 review: both layers.yml checkouts set persist-credentials: false")
+    dr = lj.get("dry-run", "")
+    ifs = {jn: re.findall(r"^    if: (.*)$", jt, re.M) for jn, jt in lj.items()}
+    built = "(needs.build.result == 'success' || needs.photo-plan.outputs.work == 'true')"
+    check(all("    needs: [build, photo-plan, photo-low, photo-chunk]\n" in j for j in (p, dr))
+          and ifs["publish"] == ["${{ !cancelled() && (inputs.what == 'off' || !inputs.dry_run && " + built + ") }}"]
+          and ifs["dry-run"] == ["${{ !cancelled() && inputs.dry_run && inputs.what != 'off' && " + built + " }}"]
+          and ifs["build"] == ["inputs.what == 'dem'"] and ifs["photo-plan"] == ["inputs.what == 'naip'"],
+          "S77 review / LY5: publish waits for every build job and runs after a good dem build or a photo plan with work "
+          "(also when a photo job failed: the index records the gap), or alone for off, dry_run or not (dropping it skips "
+          "off green); a dry run of dem / naip never reaches publish")
+    check(re.search(r"^      dry_run:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
+          and "python3 tools/layers_s3.py --publish --dry-run" in dr and "--publish --kind" not in dr,
+          "LY5: layers.yml input dry_run is a boolean, default false; its job only runs the publish's own dry run")
+    check(ly.count("uses: actions/checkout@") == 6 and len(re.findall(
+              r"uses: actions/checkout@\S+ # v[\d.]+\n        with:\n          persist-credentials: false\n", ly)) == 6,
+          "S77 review: every layers.yml checkout sets persist-credentials: false")
     for r in run_blocks(ly):
         check(not re.search(r"token", r, re.I) or "::add-mask::" in r or "layers_s3.py" in r,
               "S77: a layers.yml step that handles a token masks it (::add-mask::) first")
@@ -18759,6 +18771,11 @@ def check_s77():
               and entry_bad(lambda e: e["packs"].update({"53": {"file": e["file"], "size": e["size"], "sha256": e["sha256"]}}))
               and entry_bad(lambda e: e["low"].update(extra=1), "naip", nl)
               and entry_bad(lambda e: e["chunks"].update({"8/1/2": dict(e["low"])}), "naip", nl)
+              and entry_bad(lambda e: e.pop("missing"), "naip", nl) and entry_bad(lambda e: e.update(low=None), "naip", nl)
+              and entry_bad(lambda e: e.update(missing=["9/2/2", "9/1/2"]), "naip", nl)
+              and entry_bad(lambda e: e.update(missing=["8/1/2"]), "naip", nl)
+              and entry_bad(lambda e: (e["chunks"].update({"9/1/2": dict(e["low"])}), e.update(missing=["9/1/2"])), "naip", nl)
+              and not entry_bad(lambda e: e.update(missing=["9/1/2", "9/2/2"]), "naip", nl)
               and not entry_bad(lambda e: e["chunks"].update({"9/130/186": dict(e["low"])}), "naip", nl),
               "S83: index entries: allowlisted keys and types, credit from CREDIT, chunk / pack keys checked")
         for c, ok in (({"unit": "ft", "thresholds": {"11": [100, 500], "14": [10, 50]}}, True),
@@ -19080,6 +19097,79 @@ def check_s77():
         fa = Fake({IX: obj(json.dumps({"v": 1, "naip": dict(nl["entry"], area="all")}).encode()), **nl_files})
         got, _ = quiet(L.publish, td / "rtest", "dem", B, D, fa)
         check(got == "published", "LY3c: the guard is per kind (a statewide naip entry doesn't block a dem test)")
+        # LY5: photo builds arrive in parts. The live entry's archives of the same set are kept, "missing" lists what the
+        # area still lacks, a build never drops chunks the live entry has, and Topo's entry is never touched.
+        import layers_naip as LN
+        sn, sn2 = "naip2024-" + "a" * 12, "naip2024-" + "b" * 12
+
+        def photos(dst, chunks, missing, low=True, area="pilot", set_name=sn):
+            _sh.rmtree(dst, ignore_errors=True)
+            (dst / set_name).mkdir(parents=True)
+            fl = []
+
+            def arc_(stem, mz):
+                body = L.pmtiles_one(L.png(4, 4, (1, 2, 3)), 2, {"n": stem + area + set_name})
+                h = hashlib.sha256(body).hexdigest()
+                n = f"{set_name}/{stem}-{h[:12]}.pmtiles"
+                (dst / n).write_bytes(body)
+                fl.append({"name": n, "size": len(body), "sha256": h})
+                return {"file": n, "size": len(body), "sha256": h, "max": mz}
+            e = {"set": set_name, "credit": L.CREDIT["naip"], "tile": 256, "min": 5, "max": 16, "chunk_z": 9,
+                 "low": arc_("low", 14) if low else None, "packs": {"053": arc_("pack-053", 14)} if low else {},
+                 "chunks": {k: arc_("c" + k.replace("/", "-"), 16) for k in chunks}, "missing": missing, "area": area,
+                 "stub": False}
+            (dst / "layer.json").write_text(json.dumps({"v": 1, "kind": "naip", "area": area, "stub": False, "entry": e,
+                                                        "files": fl, "built": "2026-12-21T00:00:00Z"}), encoding="utf-8")
+            return e
+        topo = {"v": 1, "built": "2026-12-07T04:19:33Z", "dem": e_all, "revoked": ["dem-" + "c" * 12],
+                "contours": {"unit": "ft", "thresholds": {"11": [100, 500]}}}
+        dem_objs = {L.PREFIX + r_["file"]: obj(b"d") for r_ in L.entry_refs("dem", e_all)}
+        fp = Fake({IX: obj(json.dumps(topo).encode()), **dem_objs})
+        e1 = photos(td / "p1", ["9/1/1", "9/1/2"], ["9/1/3"])
+        got, log = quiet(L.publish, td / "p1", "naip", B, D, fp, area="pilot")
+        i1 = json.loads(fp.objs[IX][0])
+        check(got == "published" and i1["naip"] == e1 and "::warning::" in log and "9/1/3" in log
+              and {k: v for k, v in i1.items() if k not in ("naip", "built")} == {k: v for k, v in topo.items() if k != "built"}
+              and all(fp.objs[k] == v for k, v in dem_objs.items()),
+              f"LY5: a photo publish leaves Topo's entry, contours, revoked list and archives exactly as they were, and a "
+              f"chunk that wasn't built is recorded in missing with a ::warning:: ({got})")
+        # the re-run builds only the missing chunk and no low: the live ones stay
+        photos(td / "p2", ["9/1/3"], ["9/1/1", "9/1/2"], low=False)
+        n0 = len(fp.puts())
+        got, log = quiet(L.publish, td / "p2", "naip", B, D, fp, area="pilot")
+        i2 = json.loads(fp.objs[IX][0])["naip"]
+        check(got == "published" and i2["low"] == e1["low"] and i2["packs"] == e1["packs"] and i2["missing"] == []
+              and sorted(i2["chunks"]) == ["9/1/1", "9/1/2", "9/1/3"] and i2["chunks"]["9/1/1"] == e1["chunks"]["9/1/1"]
+              and len(fp.puts()) == n0 + 3 and "::warning::" not in log,
+              f"LY5: a re-run adds the missing chunk to the live set (1 archive + the 2 index files uploaded): {got}")
+        # statewide over the pilot, same set: the pilot's chunks stay
+        photos(td / "p3", ["9/2/2"], ["9/1/1", "9/1/2", "9/1/3", "9/3/3"], area="all")
+        got, _ = quiet(L.publish, td / "p3", "naip", B, D, fp, area="all")
+        i3 = json.loads(fp.objs[IX][0])["naip"]
+        check(got == "published" and i3["area"] == "all" and i3["missing"] == ["9/3/3"] and len(i3["chunks"]) == 4,
+              f"LY5: area=all keeps the pilot's chunks of the same set and lists only what is really missing: {got}")
+        before, n0 = fp.objs[IX], len(fp.puts())
+        photos(td / "p4", ["9/1/1"], [], area="pilot")
+        g4, _ = quiet(L.publish, td / "p4", "naip", B, D, fp)
+        photos(td / "p5", ["9/1/1", "9/1/2"], ["9/1/3", "9/2/2", "9/3/3"], area="all", set_name=sn2)
+        g5, _ = quiet(L.publish, td / "p5", "naip", B, D, fp)
+        photos(td / "p6", ["9/3/3"], ["9/1/1"], area="all", low=False, set_name=sn2)
+        g6, _ = quiet(L.publish, td / "p6", "naip", B, D, fp)
+        check(all(isinstance(g, L.Fail) for g in (g4, g5, g6)) and "area=all" in str(g4) and "2 photo chunk(s)" in str(g5)
+              and "--failed" in str(g5) and "no low archive" in str(g6) and fp.objs[IX] == before and len(fp.puts()) == n0,
+              f"LY5: refused before any upload: the pilot over statewide, a new set that would lose chunks, a build without "
+              f"low when the live set is another one: {[str(g)[:90] for g in (g4, g5, g6)]}")
+        g5b, log = quiet(L.publish, td / "p5", "naip", B, D, fp, override=True)
+        check(g5b == "published" and "::warning::" in log and json.loads(fp.objs[IX][0])["naip"]["set"] == sn2,
+              "LY5: replace_statewide lets the smaller new set through on purpose")
+        fg = Fake({IX: obj(json.dumps({"v": 1, "naip": e1}).encode())})   # e1's archives aren't in the bucket
+        got, _ = quiet(L.publish, td / "p2", "naip", B, D, fg)
+        check(isinstance(got, L.Fail) and "index.json" not in fg.puts() and "aren't there" in str(got),
+              "LY5: a kept archive that is gone from the bucket stops the publish (never an index pointing at nothing)")
+        f0 = Fake()
+        got, _ = quiet(L.publish, td / "p2", "naip", B, D, f0)
+        check(isinstance(got, L.Fail) and f0.puts() == [] and "no low archive" in str(got),
+              "LY5: chunks alone never start an index (no low anywhere)")
         # LY3d: deny only the index's own read / listing, so put_once's archive listings still work and the case
         # fails without the first guard (the mutant below proves each one would upload an archive).
         cases = (("a denied read", lambda: Fake({IX: obj(live_all)}, deny=("get-object",))),
@@ -19401,7 +19491,7 @@ def check_s77():
         r2 = run_bash(bash, gate, env={**env, "ROLE": "r", "SITE_BUCKET": "b", "SITE_DISTRIBUTION_ID": "d"})
         check(gate and r.returncode == 1 and "::error::" in r.stdout and r2.returncode == 0,
               "S77: layers.yml publish's secrets gate is red without the role secret, green with all three")
-        pub = next((r for r in run_blocks(ly) if "layers_s3.py --publish" in r), "")
+        pub = next((r for r in run_blocks(p) if "layers_s3.py --publish" in r), "")   # publish, not the dry run (LY5)
         stub = 'python3() { printf "ARGS:%s\\n" "$*"; }\n'
         base = {**env, "AWS_ACCESS_KEY_ID": "x", "WHAT": "dem", "AREA": "test", "RUNNER_TEMP": "/rt", "REVOKE": "",
                 "SWITCH_ON": ""}
@@ -19455,9 +19545,10 @@ def check_ly3():
     check(g and LD.IMAGE_RE.fullmatch(g.group(1)), "LY3: layers.yml pins GDAL_IMAGE by digest (name:tag@sha256:...)")
     lj = jobs_of(ly)
     b, p = lj.get("build", ""), lj.get("publish", "")
-    check(re.search(r"^    timeout-minutes: 90\b", b, re.M) and re.search(r"^    timeout-minutes: 30\b", p, re.M),
-          "LY3: layers.yml build has timeout-minutes 90, publish 30")
-    tools = next((r for r in run_blocks(ly) if "go-pmtiles" in r), "")
+    check(re.search(r"^    timeout-minutes: 90\b", b, re.M) and re.search(r"^    timeout-minutes: 60\b", p, re.M),
+          "LY3 / LY5: layers.yml build has timeout-minutes 90, publish 60 (statewide photos: ~20 GB; under the role's hour)")
+    _tl = [r for r in run_blocks(ly) if "go-pmtiles" in r]
+    tools = _tl[0] if len(_tl) == 3 and len(set(_tl)) == 1 else ""   # LY5: the same step in build, photo-low, photo-chunk
     check(tools and tools.index("sha256sum -c") < tools.index("tar -xzf") and 'docker pull -q "$GDAL_IMAGE"' in tools
           and "compression-level: 0" in b,
           "LY3: layers.yml checks the pmtiles download's sha256 before unpacking, pulls GDAL by its pinned digest, "
@@ -19904,6 +19995,311 @@ def check_ly3():
           "if it is all open lake (LAKES), and every absent cell in data/layers-dem.json is")
 
 timed(check_ly3)
+
+
+def check_ly5():
+    """LY5: the aerial photo build (tools/layers_naip.py, data/layers-naip.json, layers.yml what=naip). Pins: NAIP_SET =
+    the pin file's set, one photo per quarter quad, every county point covered. Pure parts: quarter-quad cells, the area's
+    chunks (the pilot's are statewide ones), tile lists, packs inside low, the dry run's sample, what a re-run still needs
+    from the live index, the COG header reader, range reads on a fake host (pinned ETag and size, retries, the public
+    token masked), the tile report's gap checks, joining the parts. The publish side is in check_s77. Then the live page's
+    own index reader: a real photo entry changes nothing for Topo."""
+    import contextlib as _cl, io as _io, shutil as _sh, struct, urllib.error as _ue
+    import layers_dem as LD, layers_naip as LN, layers_s3 as L, map_data as _md
+    ly = (ROOT / ".github" / "workflows" / "layers.yml").read_text(encoding="utf-8")
+    lj = jobs_of(ly)
+    pin, cos = LN.load_pin(), _md.load_counties()[0]
+    m = re.search(r'^  NAIP_SET: "([0-9a-f]{12})"', ly, re.M)
+    check(m and m.group(1) == LN.set_hash(pin) and pin["recipe"] == LN.RECIPE,
+          "LY5: layers.yml NAIP_SET is python3 tools/layers_naip.py --set and the pin's recipe is RECIPE (re-pin together)")
+    ch, lo, pl = lj.get("photo-chunk", ""), lj.get("photo-low", ""), lj.get("photo-plan", "")
+    mp = re.search(r"^      max-parallel: (\d+)$", ch, re.M)
+    check(mp and int(mp.group(1)) <= 3 and "      fail-fast: false" in ch and "continue-on-error" not in ly
+          and "chunk: ${{ fromJSON(needs.photo-plan.outputs.chunks) }}" in ch and '"--chunk=$CHUNK"' in ch
+          and '--low "--area=$AREA"' in lo and '--plan "--area=$AREA"' in pl
+          and all("python3 -I tools/layers_naip.py" in j for j in (ch, lo, pl)),
+          "LY5: photo chunks run at most 3 at a time (polite to the host; with low, map data keeps its 16 of 20 runners), one failure stops "
+          "no other, and every photo script runs with python3 -I")
+    src = (ROOT / "tools" / "layers_naip.py").read_text(encoding="utf-8")
+    hosts = set(re.findall(r"https?://([\w.-]+)", src))
+    check(hosts == {"naipeuwest.blob.core.windows.net", "planetarycomputer.microsoft.com", "wishootinghours.com"}
+          and "http://" not in src and "LD._docker(" in src and '"docker"' not in src,
+          f"LY5: layers_naip reads only the photo host, its public token and our own index, over HTTPS, and runs GDAL only "
+          f"through layers_dem._docker (--network none): {sorted(hosts)}")
+
+    # geometry: 44090 quad 45 ne = the 7.5-minute quad in row 6, column 5 of the block 44-45 N, 90-91 W
+    c = LN.cell_of("m_4409045_ne_15_060_20240928")
+    cells = {p_["cell"] for p_ in pin["photos"]}
+    check(LN.cell_bbox(c) == (-90.4375, 44.3125, -90.375, 44.375) and len(cells) == len(pin["photos"])
+          and LN.url_of(pin["photos"][0]).startswith("https://naipeuwest.blob.core.windows.net/naip/v002/wi/2024/"),
+          f"LY5: a photo's name gives its quarter quad ({LN.cell_bbox(c)}), one photo each")
+    miss = n = 0
+    for co in cos.values():
+        rings = _md.county_rings(co["name"])
+        w, s_, e, nn = co["bbox"]
+        for i in range(int((e - w) / 0.03) + 1):
+            for j in range(int((nn - s_) / 0.03) + 1):
+                x, y = w + i * 0.03, s_ + j * 0.03
+                if any(_md._in_ring(x, y, r_) for r_ in rings):
+                    n += 1
+                    miss += (int((x + 180) * 16), int((90 - y) * 16)) not in cells
+    check(n > 15000 and miss == 0, f"LY5: the pinned photos cover every county ({n} points, {miss} uncovered)")
+    allk, pil = LN.area_chunks("all", cos, pin["photos"]), LN.area_chunks("pilot", cos, pin["photos"])
+    check(set(pil) < set(allk) and 2 <= len(pil) <= 9 and 60 <= len(allk) <= 90 and len(set(allk)) == len(allk)
+          and all(LN.KEY_RE.fullmatch(k) for k in allk),
+          f"LY5: the pilot's {len(pil)} chunks are among the state's {len(allk)}, so the statewide run keeps them")
+    for bad in ("test", "north", "", "053"):
+        try:
+            LN.area_chunks(bad, cos, pin["photos"])
+            check(False, f"LY5: a photo build refuses area {bad!r}")
+        except LN.Fail:
+            pass
+    kx, ky = LN.key_xy(pil[0])
+    d15, d16 = LN.covered(cells, 15, (9, kx, ky)), LN.covered(cells, 16, (9, kx, ky))
+    one = LN.covered({c}, 16)
+    check({(x >> 1, y >> 1) for x, y in d16} == d15 and all((x >> 7, y >> 7) == (kx, ky) for x, y in d16)
+          and not LN.interior({c}, 9, *next(iter(LN.covered({c}, 9))))
+          and {LN.interior({c}, 16, *t) for t in one if len(LN.tile_cells(16, *t)) == 1} == {True}
+          and {LN.interior({c}, 16, *t) for t in one if len(LN.tile_cells(16, *t)) > 1} == {False},
+          "LY5: a chunk's tiles lie inside its z9 tile and nest; a tile counts as fully covered only when every quarter "
+          "quad under it is there")
+    phs = LN.photos_for(pin["photos"], LN.cell_bbox(c))
+    job = LN.tile_job(phs, [(10, x, y) for x, y in LN.covered({c}, 10)], 14, 5, 10, {c})
+    want = LN.expected(job)
+    check(len(phs) == 9 and sorted(want) == list(range(5, 15)) and all(
+              {(x >> 1, y >> 1) for x, y in want[z]} == want[z - 1] for z in range(6, 15)),
+          "LY5: a low build expects every zoom z5-14, each one the parents of the next; a block brings its quarter quad's "
+          "neighbours")
+    pk = LN.pack_tiles(LN.cell_bbox(c), want)
+    check(pk and {k[0] for k in pk} == set(range(8, 15)) and all((x, y) in want[z] for z, x, y in pk),
+          "LY5: a county pack holds z8-14 tiles of low only")
+    sm = LN.sample(allk)
+    check(len(sm) == LN.DRY_CHUNKS == len(set(sm)) and set(sm) <= set(allk) and LN.sample(pil[:2]) == pil[:2],
+          "LY5: a dry run builds a spread sample of at most DRY_CHUNKS chunks")
+
+    # what a re-run still needs
+    sn = "naip2024-" + LN.set_hash(pin)
+
+    def ref(stem, mz):
+        return {"file": f"{sn}/{stem}-{'a' * 12}.pmtiles", "size": 9, "sha256": "a" * 64, "max": mz}
+
+    def entry(chunks, area, set_name=sn):
+        e = {"set": set_name, "credit": LN.CREDIT, "tile": 256, "min": 5, "max": 16, "low": ref("low", 14), "chunk_z": 9,
+             "chunks": {k: ref("c9-" + k[2:].replace("/", "-"), 16) for k in chunks},
+             "missing": sorted(k for k in LN.area_chunks(area, cos, pin["photos"]) if k not in chunks),
+             "packs": {"053": ref("pack-053", 14)}, "area": area, "stub": False}
+        return json.loads(json.dumps(e).replace(sn, set_name))
+
+    def pn(area, live, **k):
+        return LN.plan(area, live, cos, pin, **k)
+    got = [pn("pilot", {}), pn("pilot", {"v": 1, "naip": entry(pil[1:], "pilot")}),
+           pn("pilot", {"v": 1, "naip": entry(pil, "pilot")}), pn("all", {"v": 1, "naip": entry(pil, "pilot")}),
+           pn("all", {"v": 1, "naip": entry(allk[1:], "all")}),
+           pn("pilot", {"v": 1, "naip": entry(pil, "pilot", "naip2024-" + "0" * 12)}), pn("all", {}, dry=True)]
+    check([(g["low"], len(g["chunks"])) for g in got] == [
+              (True, len(pil)), (False, 1), (False, 0), (True, len(allk) - len(pil)), (False, 1), (True, len(pil)), (True, 6)]
+          and got[1]["chunks"] == pil[:1] and got[4]["chunks"] == allk[:1],
+          f"LY5: the plan skips what the live index has of this set, builds everything for another set: "
+          f"{[(g['low'], len(g['chunks'])) for g in got]}")
+    refused = []
+    for live in ({"v": 1, "naip": entry(allk, "all")}, {"v": 2}, {"v": 1, "x": 1}):
+        try:
+            pn("pilot", live)
+            refused.append(False)
+        except LN.Fail:
+            refused.append(True)
+
+    def http(code):
+        return _ue.HTTPError("u", code, "x", {}, None)
+
+    class Resp:
+        def __init__(self, body, status=206, **h):
+            self.b, self.status, self.headers = _io.BytesIO(body), status, {k.replace("_", "-"): v for k, v in h.items()}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return self.b.read(n)
+
+    def seq(answers, seen):
+        it = iter(answers)
+
+        def op(req):
+            seen.append(req)
+            a = next(it)
+            if isinstance(a, Exception):
+                raise a
+            return a
+        return op
+
+    def li(answers):
+        try:
+            return LN.live_index(opener=seq(answers, []), pause=lambda s: None)
+        except LN.Fail:
+            return "fail"
+    check(refused == [True] * 3 and li([http(404)]) == {} and li([http(503), Resp(b'{"v":1}')]) == {"v": 1}
+          and li([http(503) for _ in range(4)]) == "fail" and li([Resp(b"<html>") for _ in range(4)]) == "fail",
+          "LY5: the plan refuses the pilot over statewide photos and an index it can't trust; an unreadable index stops it "
+          "(only a 404 means nothing is published)")
+
+    # the header reader and the range reads, on a small hand-made COG
+    def cog(widths=(1024, 512, 256), gap=0, magic=b"II+\0"):
+        heads, at = [], 16
+        for _ in widths:
+            heads.append(at)
+            at += 8 + 20 * 3 + 8 + 32   # 3 tags, the next pointer, room for 2 offsets
+        data, blobs = max(at, 1000), []
+        for k in range(len(widths) - 1, -1, -1):   # smallest overview first, like GDAL
+            blobs.append((k, data, data + 100 + gap))
+            data += 200 + gap
+        out = bytearray(data)
+        out[:16] = magic + struct.pack("<HHQ", 8, 0, heads[0])
+        for k, a0, a1 in blobs:
+            h, ex = heads[k], heads[k] + 8 + 60 + 8
+            struct.pack_into("<Q", out, h, 3)
+            struct.pack_into("<HHQHHI", out, h + 8, 256, 3, 1, widths[k], 0, 0)
+            struct.pack_into("<HHQQ", out, h + 28, 324, 16, 2, ex)
+            struct.pack_into("<HHQII", out, h + 48, 325, 4, 2, 100, 100)
+            struct.pack_into("<Q", out, h + 68, heads[k + 1] if k + 1 < len(widths) else 0)
+            struct.pack_into("<QQ", out, ex, a0, a1)
+            out[a0:a0 + 100], out[a1:a1 + 100] = bytes([65 + k]) * 100, bytes([97 + k]) * 100
+        return bytes(out)
+    f0 = cog()
+    r1 = LN.overview_range(f0, 0)
+    bads = []
+    for b_, lv in ((f0, 5), (cog(widths=(1024, 500, 256)), 0), (cog(gap=9000), 0), (cog(magic=b"II*\0"), 0), (f0[:60], 0),
+                   (b"II+\0" + struct.pack("<HHQ", 8, 0, 16) + b"\xff" * 300, 0)):
+        try:
+            LN.overview_range(b_, lv)
+            bads.append(False)
+        except LN.Fail:
+            bads.append(True)
+    check(f0[r1[0]:r1[1]] == b"B" * 100 + b"b" * 100 and bads == [True] * 6,
+          f"LY5: overview_range finds one overview's bytes and refuses files that aren't laid out like the pinned ones: {bads}")
+    ph = {"name": "m_4409045_ne_15_060_20240928", "size": len(f0), "etag": "0x8DF36BE0A738FAA", "cell": c}
+
+    def ok(a, b, **h):
+        return Resp(f0[a:b], **{"ETag": ph["etag"], "Content_Range": f"bytes {a}-{b - 1}/{len(f0)}", **h})
+    masked, reqs, waits = [], [], []
+
+    def rd(answers, a=0, b=50):
+        del masked[:], reqs[:], waits[:]
+        buf = bytearray()
+
+        def sink(at, x):
+            del buf[at:]
+            buf.extend(x)
+        s3 = LN.Source(opener=seq(answers, reqs), pause=waits.append, mask=masked.append)
+        try:
+            s3.range(ph, a, b, sink)
+            return bytes(buf)
+        except LN.Fail as e_:
+            return str(e_)
+    good, cr = f0[:50], f"bytes 0-49/{len(f0)}"
+    r_ok = rd([ok(0, 50)])
+    h_ok = {k.lower(): v for k, v in reqs[0].header_items()}
+    r_short = rd([ok(0, 20, Content_Range=cr), http(503), ok(0, 50)])
+    n_short = (len(reqs), waits[:])
+    r_tag, r_412 = rd([ok(0, 50, ETag="0x1")]), rd([http(412)])
+    r_size = rd([ok(0, 50, Content_Range="bytes 0-49/7")])
+    r_dead = rd([http(503) for _ in range(5)])
+    tok = "st=2026&se=2026&sp=rl&sig=abcDEF123%3D"
+    r_tok = rd([http(409), Resp(json.dumps({"token": tok}).encode(), 200), ok(0, 50)])
+    check(r_ok == good and h_ok["range"] == "bytes=0-49" and h_ok["if-match"] == '"0x8DF36BE0A738FAA"'
+          and r_short == good and n_short == (3, [3, 6]) and all("re-pin" in x for x in (r_tag, r_412, r_size))
+          and "after 5 tries (HTTP 503)" in r_dead,
+          "LY5: a photo read asks for the pinned ETag, retries short reads and 5xx, stops on another ETag or size (re-pin)")
+    check(r_tok == good and masked == [tok, "abcDEF123%3D"] and reqs[2].full_url.endswith(".tif?" + tok)
+          and "?" not in reqs[0].full_url,
+          "LY5: reads are anonymous; only a refusal fetches the host's public token, masked before it is used")
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        got_n = LN.Source(opener=seq([ok(0, len(f0)), ok(r1[0] - 16, r1[1])], [])).fetch(ph, 0, td / "x.tif")
+        sp = (td / "x.tif").read_bytes()
+        check(len(sp) == len(f0) and sp[r1[0]:r1[1]] == f0[r1[0]:r1[1]] and got_n == len(f0) + r1[1] - r1[0] + 16,
+              "LY5: a photo lands as a file of its full size holding the header and the one overview")
+
+        # the tile report: gaps are loud
+        def zs(**k):
+            return {**{str(z): {"tiles": len(t), "bytes": 9} for z, t in want.items()}, **k}
+
+        def rep(z, holes=0, ht=()):
+            return LN.STATS + json.dumps({"zooms": z, "hole_px": holes, "hole_tiles": list(ht)})
+
+        def st(text):
+            with _cl.redirect_stdout(_io.StringIO()):
+                try:
+                    LN.check_stats(text, want, 14)
+                    return "ok"
+                except LN.Fail as e_:
+                    return str(e_)
+        nozoom = zs()
+        nozoom.pop("9")
+        check(st("x\n" + rep(zs())) == "ok" and "z9" in st(rep(nozoom))
+              and "written" in st(rep(zs(**{"14": {"tiles": len(want[14]) - 1, "bytes": 9}})))
+              and "empty" in st(rep(zs(), LN.HOLE_MAX_PX + 1, [[14, 1, 1, 999]])) and "report" in st("nothing")
+              and "report" in st(rep(zs()) + "\n" + rep(zs())) and "report" in st(LN.STATS + "[]"),
+              "LY5: a tile that wasn't written, an empty patch inside the covered area or a missing report stops the build")
+
+        # joining the parts (real archives), then layers_s3's own check of the folder
+        def part(name, set_name=sn, **kw):
+            d = td / "parts" / name
+            (d / set_name).mkdir(parents=True)
+
+            def arc(stem, z):
+                h = LD.write_pmtiles(d / set_name / "t", {(z, 1, 1): stem.encode()}, {"n": 1}, (-92, 44, -91, 45))
+                nm = f"{set_name}/{stem}-{h[:12]}.pmtiles"
+                (d / set_name / "t").rename(d / nm)
+                return {"file": nm, "size": (d / nm).stat().st_size, "sha256": h, "max": z}
+            body = {"part": "chunk", "chunk": arc("c9-" + kw["key"][2:].replace("/", "-"), 16)} if "key" in kw else \
+                {"part": "low", "low": arc("low", 14), "packs": {"053": arc("pack-053", 14)}, "area": "pilot"}
+            (d / "part.json").write_text(json.dumps({"v": 1, "set": set_name, **body, **kw}), encoding="utf-8")
+
+        def joined(*parts):
+            _sh.rmtree(td / "parts", ignore_errors=True)
+            _sh.rmtree(td / "out", ignore_errors=True)
+            for i, kw in enumerate(parts):
+                part(f"photo-{i}", **kw)
+            with _cl.redirect_stdout(_io.StringIO()):
+                try:
+                    lay = LN.join("pilot", td / "parts", td / "out", counties=cos)
+                    return lay, L.check_local(td / "out", "naip")[1]
+                except (LN.Fail, L.Fail) as e_:
+                    return str(e_), None
+        both, only = joined({"key": pil[0]}, {}), joined({"key": pil[0]})
+        bad = [joined(), joined({"area": "all"}), joined({"key": "9/1/1"}), joined({"key": pil[0]}, {"key": pil[0]}),
+               joined({"key": pil[0], "set_name": "naip2024-" + "0" * 12})]
+        e = both[0]["entry"] if both[1] else {}
+        check(both[1] and len(both[1]) == 3 and e["missing"] == sorted(pil[1:]) and list(e["chunks"]) == [pil[0]]
+              and L.check_entry("naip", e) and only[1] and only[0]["entry"]["low"] is None
+              and all(x[1] is None for x in bad),
+              f"LY5: join makes a layer.json layers_s3 accepts, lists the chunks this run lacks, and refuses no parts, "
+              f"another area's low, a stray or repeated chunk and another set: {[str(x[0])[:60] for x in [both, only, *bad]]}")
+
+    # the page as it is: a real photo entry next to dem changes nothing for Topo
+    node = _sh.which("node")
+    mps = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+    fn = re.search(r"^const demRef=.*?^  return \{set:d\.set[^\n]*\n", mps, re.M | re.S)
+    check(bool(fn), "LY5: found the page's index reader (demRef, demOf) in src/map.html")
+    if node and fn:
+        ds = "dem-" + "1" * 12
+        dem = {"set": ds, "credit": "Elevation: USGS 3DEP", "encoding": "terrarium", "tile": 512, "min": 5, "max": 12,
+               "area": "all", "stub": False, "file": f"{ds}/dem-{'d' * 12}.pmtiles", "size": 5, "sha256": "d" * 64,
+               "packs": {"053": {"file": f"{ds}/pack-053-{'e' * 12}.pmtiles", "size": 5, "sha256": "e" * 64}}}
+        ix = {"v": 1, "built": "2026-12-21T00:00:00Z", "dem": dem}
+        ix2 = L.check_index({**ix, "naip": entry(pil[1:], "pilot")})
+        js = ("const HEX64=/^[0-9a-f]{64}$/;\n" + fn.group(0) + "const [a,b]=JSON.parse(process.argv[1]).map(demOf);"
+              "console.log(a&&a.packs['053']&&JSON.stringify(a)===JSON.stringify(b)?'same':'differs')")
+        r_ = subprocess.run([node, "-e", js, json.dumps([ix, ix2])], capture_output=True, text=True)
+        check(r_.stdout.strip() == "same", f"LY5: the page reads the same Topo entry with and without a photo entry next "
+                                           f"to it: {r_.stdout.strip()} {r_.stderr[:200]}")
+
+
+timed(check_ly5)
 
 
 YAML11_BOOLS = {"y", "n", "yes", "no", "on", "off", "true", "false"}

@@ -11,8 +11,8 @@
 #   same GDAL image -> WebP tiles (tools/layers_naip.py). area: pilot (Jackson) or all. The plan reads the live public
 #   index.json, so a re-run builds only what the set still lacks; low = z5-14 + a Save pack per county; one chunk job per
 #   z9 tile = z15-16. A failed chunk job turns the run red but doesn't stop the rest: the index lists it as missing.
-#   Same rights as build: none. At most 4 chunk jobs at once: polite to the photo host, and the account's 20 runners keep
-#   the 16 the map data build uses.
+#   Same rights as build: none. At most 3 chunk jobs at once: polite to the photo host, and with low that is 4 of the
+#   account's 20 runners, so the map data build keeps its 16.
 # - dry-run (input dry_run): the publish job's checks on the built files, no AWS; nothing is published. naip builds low
 #   and at most 6 chunks spread over the area (a size and time sample).
 # - publish: the only job with id-token: write. Assumes the wi-site-layers role (secret LAYERS_ROLE_ARN; it trusts only
@@ -193,7 +193,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false   # one bad chunk must not cost the others
-      max-parallel: 4
+      max-parallel: 3
       matrix:
         chunk: ${{ fromJSON(needs.photo-plan.outputs.chunks) }}
     env:

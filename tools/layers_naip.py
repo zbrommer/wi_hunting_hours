@@ -50,7 +50,7 @@ RECIPE = {"v": 1, "format": "webp", "quality": 75, "method": 6, "tile": TILE, "m
           "resampling": {"base": "lanczos", "down": "average"}}
 AREAS = {"pilot": ["053"]}   # pilot: Jackson; all: every county in data/map-counties.json
 DRY_CHUNKS = 6               # a dry run builds at most this many chunks, spread over the area (a size / time sample)
-STREAMS = 6                  # photo downloads at once in one job
+STREAMS = {0: 6, 2: 12}      # photo downloads at once in one job, by overview (the 8x reads are small: ~5 MB each)
 HOLE_MAX_PX = 256            # empty pixels allowed inside the covered area, per archive (the first builds: see the docs)
 NAME_RE = re.compile(r"m_(\d{2})(\d{3})(\d{2})_(ne|nw|se|sw)_(1[56])_060_(2024\d{4})")
 ETAG_RE = re.compile(r"0x[0-9A-F]{8,20}")
@@ -304,6 +304,7 @@ class Source:
         self.open = opener or (lambda req: urllib.request.urlopen(req, timeout=120))
         self.pause, self.tries, self.token, self.lock = pause, tries, "", threading.Lock()
         self.mask = mask or (lambda v: print(f"::add-mask::{v}", flush=True))
+        self.asked, self.failed = 0, {}   # requests made; failed tries by reason (logged: the host's error rate)
 
     def _token(self, had):
         with self.lock:
@@ -324,6 +325,8 @@ class Source:
         last = ""
         for i in range(self.tries):
             tok = self.token
+            with self.lock:
+                self.asked += 1
             try:
                 req = urllib.request.Request(url_of(ph) + ("?" + tok if tok else ""), headers={
                     "User-Agent": UA, "Range": f"bytes={a}-{b - 1}", "If-Match": f'"{ph["etag"]}"'})
@@ -353,6 +356,8 @@ class Source:
                         last += f", then no token ({type(e2).__name__})"
             except (OSError, ValueError, http.client.HTTPException) as e:
                 last = type(e).__name__
+            with self.lock:
+                self.failed[last] = self.failed.get(last, 0) + 1
             if i < self.tries - 1:
                 self.pause(3 * 2 ** i)
         raise Fail(f"photo {ph['name']}: read failed after {self.tries} tries ({last})")
@@ -382,11 +387,11 @@ class Source:
 
 
 def fetch_all(photos, level, folder, src=None):
-    """Every photo's overview into folder/<name>.tif, STREAMS at a time. Any failure stops the job."""
+    """Every photo's overview into folder/<name>.tif, STREAMS[level] at a time. Any failure stops the job."""
     src = src or Source()
     folder.mkdir(parents=True)
     t0, total = time.time(), 0
-    with concurrent.futures.ThreadPoolExecutor(STREAMS) as pool:
+    with concurrent.futures.ThreadPoolExecutor(STREAMS[level]) as pool:
         futs = [pool.submit(src.fetch, p, level, folder / f"{p['name']}.tif") for p in photos]
         try:
             for i, f in enumerate(concurrent.futures.as_completed(futs), 1):
@@ -398,7 +403,9 @@ def fetch_all(photos, level, folder, src=None):
                 f.cancel()
             raise
     s = max(time.time() - t0, 0.1)
-    log(f"read {len(photos)} photo(s), overview {level}: {total / 1e9:.2f} GB in {s:.0f} s ({total / 1e6 / s:.0f} MB/s)")
+    log(f"read {len(photos)} photo(s), overview {level}: {total / 1e9:.2f} GB in {s:.0f} s ({total / 1e6 / s:.0f} MB/s); "
+        f"{src.asked} request(s), {sum(src.failed.values())} failed and retried"
+        + (f" ({', '.join(f'{k} x{v}' for k, v in sorted(src.failed.items()))})" if src.failed else ""))
     return total
 
 
