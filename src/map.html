@@ -3338,13 +3338,13 @@ function markAcc(acc,live){const y=Math.round(acc*YD),k=y>MK_ROUGH?'rough':y>MK_
   else if(y>MK_WEAK)markNote(mkWeak(y),true,[ACT_R]);
   else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
-function markAsk(){const g=++MKG,l=liveNow(),t0=Date.now();MKF=null;MKL='';MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
+function markAsk(){const g=++MKG,l=liveNow();MKF=null;MKL='';MKA=false;clearTimeout(mkSlow);if(l&&!MKW){MKF=l;markAcc(l.acc);return}
   if(!navigator.geolocation){MKW='';markTiles('');$('markkinds').hidden=true;markNote((wiApp?'Location isn’t available in this app.':'This browser can’t share your location.')+' You can still mark a spot: put the cross-hair on it.',false,[ACT_X]);return}
   MKA=true;markNote(mkWait(),false,MKW?[['stop','Cancel']]:null);
   mkSlow=setTimeout(()=>{if(g===MKG)markNote('GPS is slow here. Keep waiting, or use the cross-hair.',false,[ACT_X,...(MKW?[['stop','Cancel']]:[])])},15000);
   navigator.geolocation.getCurrentPosition(p=>{if(g!==MKG)return;MKA=false;clearTimeout(mkSlow);const {latitude:lat,longitude:lng}=p.coords;
       if(!Number.isFinite(lat)||!Number.isFinite(lng)){MKW='';markTiles('');markNote('Your location isn’t available right now.',false,[ACT_X,ACT_R]);return}
-      const f=fixOf(p,t0-5e3),acc=f.acc;fixIn(f);MKF=f;const rough=!goodFix(f),w=MKW;
+      const f=fixOf(p),acc=f.acc;fixIn(f);MKF=f;const rough=!goodFix(f),w=MKW;
       if(w&&(!rough||MKR)){markSave(w,{lat,lon:lng,gps:true,acc});return}
       MKW='';markTiles('');MKR=rough;
       markAcc(acc)},
@@ -3426,22 +3426,23 @@ marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidde
 // worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
 // its first fix ({g: spotGen then, r: a rough place is shown meanwhile, at: when}). FOLT / FOLE: the last follow move, one is running.
 // ME: the dot's marker. GOT: when Go had its first fresh fix (0: not yet). GOJ: its first camera move is due. GONEAR: "about there" has been said.
-const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
+const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
 let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
-// A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes of the watch have come in step
-// for 3 seconds, all late by the same amount (within 2 s), that amount is the clock's (CLK), not their age.
+// A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes 3 seconds
+// apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
+// phone hands over again keeps its time, so it falls further behind and stays old.
 let CLK=0,CLKR=null;
 function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=0;CLKR=null;return}
   if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;CLK=Math.min(CLK,d)}
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
-// old, or before since, the earliest a request could be answered with), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
-function fixOf(p,since){const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
-  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5&&!(t+CLK<since)?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
+// old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
+function fixOf(p){liveClock(p&&p.timestamp);const c=p&&p.coords||{},now=Date.now(),t=p&&p.timestamp,n=v=>Number.isFinite(v)&&v>=0?v:null;
+  return Number.isFinite(c.latitude)&&Number.isFinite(c.longitude)?{lat:c.latitude,lng:c.longitude,acc:n(c.accuracy)===null?1e4:c.accuracy,t:Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now,h:n(c.heading),s:n(c.speed)}:null}
 // Every position goes through here first, before any camera move: its squares are held, its county is never counted, and FIX
 // takes it, unless it is older than FIX or a rough one that would replace a good one (that one just ages). True = good.
 function fixIn(f){gpsHold(f.lng,f.lat,f.acc);const n=countyAt(f.lat,f.lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
@@ -3454,7 +3455,7 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
   w.id=navigator.geolocation.watchPosition(p=>{if(LVW===w)liveFix(p)},e=>{if(LVW===w)liveErr(e)},{enableHighAccuracy:true,timeout:27000,maximumAge:0});
   if(LVW!==w){navigator.geolocation.clearWatch(w.id);return}clearInterval(LVT);LVT=setInterval(liveBeat,LV_BEAT)}
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
-function liveFix(p){liveClock(p&&p.timestamp);const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
+function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
   if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
   liveDraw();folStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
@@ -3498,10 +3499,10 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
 const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
 // On both maps (the real one, the plain one), as soon as they exist.
-// VGPS ends only once a move by hand has taken the middle more than LV_PX, at the zoom that move began at, from where it was
-// then (VGPS keeps both meanwhile): zooming, by hand or by button, never turns a nudge into a move away.
-function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={c:map.getCenter(),z:map.getZoom()};folEnd(true)});
-  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent&&!handZoom(e.originalEvent)){const a=map.project(VGPS.c),b=map.project(map.getCenter());if(Math.hypot(a.x-b.x,a.y-b.y)*2**(VGPS.z-map.getZoom())>LV_PX)VGPS=false}});
+// VGPS ends only once a move by hand has the middle both LV_PX on the screen and LV_FAR yards on the ground from where it was
+// (VGPS keeps that place meanwhile): no zoom, in or out, by hand or by button, turns a nudge into a move away.
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS=map.getCenter();folEnd(true)});
+  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent&&!handZoom(e.originalEvent)){const c=map.getCenter(),a=map.project(VGPS),b=map.project(c);if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX&&cwdKm(VGPS.lat,VGPS.lng,c.lat,c.lng)*1e3*YD>LV_FAR)VGPS=false}});
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
