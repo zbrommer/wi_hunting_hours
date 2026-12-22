@@ -2524,8 +2524,9 @@ $('panel').addEventListener('click',e=>{
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
-// LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
-function zoomHint(){if(!map)return;const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
+function zoomHint(){if(!map)return;
+  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
+  const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
   b.hidden=map.getZoom()>=PZ||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
@@ -3071,9 +3072,10 @@ let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false;
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
 const satAvail=()=>!!SAT&&(RANGE&&SATFRESH||SATP.size>0);
 const photoOn=()=>STYLES&&isPh(TOPO)&&satAvail();
-// The index entry, or null when any part isn't as layers_s3.py writes it. A bad chunk or pack is left out on its own.
+// The index entry, or null when any part isn't as layers_s3.py writes it. A bad chunk or pack is left out on its own. An area
+// other than 'all' covers only part of the state (satCov says so); 'test' is never shown.
 function satOf(ix){const d=ix&&typeof ix==='object'&&ix.v===1?ix.naip:null;
-  if(!d||typeof d!=='object'||d.stub!==false||!['all','pilot'].includes(d.area)||d.tile!==256||d.credit!=='Imagery: USDA NAIP 2024'||typeof d.set!=='string'||!NSET.test(d.set)
+  if(!d||typeof d!=='object'||d.stub!==false||typeof d.area!=='string'||!d.area||d.area==='test'||d.tile!==256||d.credit!=='Imagery: USDA NAIP 2024'||typeof d.set!=='string'||!NSET.test(d.set)
     ||![d.min,d.max,d.chunk_z,d.low&&d.low.max].every(Number.isInteger)||!(d.min>=0&&d.chunk_z<=d.low.max&&d.min<=d.low.max&&d.low.max<=d.max&&d.max<=16)
     ||!demRef(d.low,d.set,/^naip2024-[0-9a-f]{12}\/low-[0-9a-f]{12}\.pmtiles$/))return null;
   const chunks={},packs={},cp=d.chunks&&typeof d.chunks==='object'?d.chunks:{},pp=d.packs&&typeof d.packs==='object'?d.packs:{};

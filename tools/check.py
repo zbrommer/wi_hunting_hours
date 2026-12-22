@@ -26370,7 +26370,7 @@ def _off1_js(src):
                                                            r"function reopen\(f,pm,e\)[^\n]*", r"const BASEW=[^\n]*", r"function badSay\(c,slow\)\{[^\n]*\n[^\n]*\n[^\n]*", r"function landFocus\(\)[^\n]*", r"const NOTDL=[^\n]*\nfunction landRedraw\(\)\{[^\n]*\n[^\n]*\n[^\n]*\n[^\n]*"))
     return _pl4_pre(src) + r"""
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
-const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
+const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{},satDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
 // IndexedDB for getFile / openPacks (STORE) and the downloads they ask for (FETCHED; every download fails with a 500).
 const STORE=new Map(),FETCHED=[],tx=async(db,mode,fn)=>{const q=fn({get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}}});return q&&q.result};
 globalThis.fetch=async u=>{FETCHED.push(String(u));return {ok:false,status:500}};const DATA='https://x.test/map/data/',filesOf=c=>[c.base,c.overlays];
