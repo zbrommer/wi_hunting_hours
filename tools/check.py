@@ -6408,17 +6408,6 @@ console.log(JSON.stringify(r));""")
                        # OL9: the last resort always along the axis; always square to it
                        (_js5.replace(_lsx, "T.sl=w=>({sh:A.sl(w)});"), False),
                        (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))
-    def _pl1_run(js):   # DX40: 126 runs of ~0.35 s, in parallel
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "pl1.js"
-            f.write_text(js, encoding="utf-8")
-            return subprocess.run([node, str(f)], capture_output=True, text=True)
-    for _mi, ((_js, _want), rr) in enumerate(zip(_pl1, par_map(lambda c: _pl1_run(c[0]), _pl1))):
-        # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
-        check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
-              f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
-              f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
-    check(_mi == 125, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
     _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
@@ -6431,6 +6420,28 @@ console.log(JSON.stringify(r));""")
         _off = [t for t, row in zip(_pubtexts, _jn or []) for z, v in zip((12.5, 13, 13.5, 14, 14.5, 15), row) if abs(v - _lneed(t, z)) > 1e-6]
         check(_jn is not None and len(_jn) == len(_pubtexts) and not _off,
               f"PL2 coverage: the text-width mirror matches the page's lblW / lblWw / lblPx (OL1b): {_off[:3]} {rr.stderr.strip()[:200]}")
+
+def check_pl1_labels():
+    """The real owner-label code on the PL1 / PL2 / OL1 tests (_pl1, above), and once per rule mutant. Its own timed check
+    since DX40: 126 runs of ~0.35 s took 44 s one after another."""
+    if not node:
+        return
+
+    def run(js):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "pl1.js"
+            f.write_text(js, encoding="utf-8")
+            return subprocess.run([node, str(f)], capture_output=True, text=True)
+    for mi, ((_, want), rr) in enumerate(zip(_pl1, par_map(lambda c: run(c[0]), _pl1))):
+        # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+        check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if want else rr.stdout.strip().startswith('["')),
+              f"map page: PL1 / PL2 / OL1 label tests {'failed' if want else f'pass (or crash) with rule mutant {mi} (grid filter, OL1 room or cell rule)'}: "
+              f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+    check(len(_pl1) == 126, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {len(_pl1) - 1}")
+
+
+timed(check_pl1_labels)
+
 
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
