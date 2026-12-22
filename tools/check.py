@@ -16738,7 +16738,7 @@ def node_many(node, scripts, timeout=60):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "t.js"
             f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True, timeout=timeout)
+            rr = subprocess.run([node, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
             return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
     return par_map(one, scripts)
 
@@ -18206,7 +18206,7 @@ def check_na5():
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
-          and "gps=why==='your location'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,!!mk);" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "NAPI.mine=!!mine;if(mine)gpsHold(lng,lat);" in mp_src
+          and "gps=why==='your location'||why==='saved GPS spot'," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -21792,7 +21792,7 @@ t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">N
 show(44.5,-90.005,'your location',12.4);
 t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±12 m · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
 show(44.5,-90.005,'saved GPS spot','a1');t('a spot marked from GPS: no lookup, not counted',LAND[0]===true&&LAND[1]===true);
-show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap: looked up, not counted',LAND[0]===false&&LAND[1]===true);
+show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap or the cross-hair: no lookup, not counted, not held as GPS',LAND[0]===false&&LAND[1]===true);
 show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
 KN='bird';show(44.5,-90.005,'');t('a hunt type changed in another tab: its row first, its link',kind==='bird'&&(q=>q.includes('Waterfowl')&&(q.indexOf('Deer, bear')<0||q.indexOf('Waterfowl')<q.indexOf('Deer, bear')))(EL.panel.innerHTML.split('id="hrows">')[1]||'')&&EL.panel.innerHTML.includes('type=bird'));KN='';kind='big';
 HRS=false;show(44.5,-90.005,'');
@@ -21807,9 +21807,9 @@ console.log(JSON.stringify(r));""")
         "the title is Near <town>": ("(me?'You are here · near ':'Near ')", "(me?'You are here · near ':'')"),
         "the hidden live sentence has the area and zone": ("${area}, Zone ${zn}. ${ll}. <span", "${area}. ${ll}. <span"),
         "a hunt type changed in another tab: its row first, its link": ("kind=kindNow();const rg=", "const rg="),
-        "a spot marked from GPS: no lookup, not counted": ("gps=why==='your location'||why==='saved GPS spot';", "gps=why==='your location';"),
-        "a spot saved from a tap: looked up, not counted": ("landAt(lat,lng,gps,!!mk);", "landAt(lat,lng,gps||!!mk,!!mk);"),
-        "a tap: looked up, counted": ("landAt(lat,lng,gps,!!mk);", "landAt(lat,lng,gps,true);"),
+        "a spot marked from GPS: no lookup, not counted": ("gps=why==='your location'||why==='saved GPS spot',", "gps=why==='your location',"),
+        "a spot saved from a tap or the cross-hair: no lookup, not counted, not held as GPS": ("saved=why==='saved spot'||why==='saved GPS spot';", "saved=why==='saved GPS spot';"),
+        "a tap: looked up, counted": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,true);"),
         "no hours: one row says so": (".join('')||NO_HOURS}", ".join('')}"),
         "my location: You are here, GPS accuracy and Update": ("GPS ±${Math.round(acc)} m", "GPS"),
     }
@@ -21890,8 +21890,8 @@ const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(
       const kill=e=>{if(T.dead)return;T.dead=true;x.error=e;setImmediate(()=>x.onabort&&x.onabort())};
       const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang)return;if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();if(T.w.length&&F.mid){const g=F.mid;F.mid=null;g()}x.oncomplete()};
       const req=run=>{const q={};T.n++;setImmediate(()=>{if(T.dead)return;let e=null;try{q.result=run()}catch(z){e=z}
-        if(e){q.error=e;x.onerror({target:q});T.n--;kill(e);return}try{if(q.onsuccess)q.onsuccess()}catch(z){T.n--;kill(E('AbortError'));return}T.n--;setImmediate(fin)});return q};
-      x.objectStore=()=>({get:k=>req(()=>{const v=DISK.get(k);return v&&{...v}}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
+        if(e){let held=false;q.error=e;const ev={target:q,preventDefault(){held=true},stopPropagation(){}};if(q.onerror)q.onerror(ev);if(!held)x.onerror(ev);T.n--;if(held)setImmediate(fin);else kill(e);return}try{if(q.onsuccess)q.onsuccess()}catch(z){T.n--;kill(E('AbortError'));return}T.n--;setImmediate(fin)});return q};
+      x.objectStore=()=>({get:k=>req(()=>{if(F.row===k)throw E('DataError');const v=DISK.get(k);return v&&{...v}}),getAllKeys:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.keys()]}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);if(DISK.has(F.row))throw E('DataError');return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
         put:v=>{if(F.sync)throw E(F.sync);return req(()=>{if(F.put)throw E(F.put);if(!F.drop)T.w.push(()=>DISK.set(v.id,{...v,...(F.alter||{})}))})},
         delete:k=>req(()=>{if(F.del)throw E(F.del);if(!F.nodel)T.w.push(()=>DISK.delete(k))})});return x}};
   q.result=d;if(!MADE&&q.onupgradeneeded)q.onupgradeneeded();q.onsuccess()});return q}};
@@ -21951,9 +21951,13 @@ reset();F={put:'UnknownError'};await markSave('stand',P());F={};DISK.set(MARKS[0
 reset();await markSave('stand',P());F={read:'UnknownError'};MKREAD='';await marksLoad();t('unreadable: said, nothing deleted',MKREAD==='err'&&MARKS.length===1&&DISK.size===1);
 reset();DISK.set('bad00001',{id:'bad00001',kind:'zz'});DISK.set('good0001',{id:'good0001',kind:'camp',label:'C',lat:44,lon:-90});await marksLoad();
 t('damaged rows are counted and kept; no gps field = marked from GPS',MKBAD===1&&DISK.size===2&&MARKS.length===1&&MARKS[0].gps===true);
+DISK.set('bad00002',{id:'bad00002',kind:'camp',label:{toString:null,valueOf:null},lat:44,lon:-90});DISK.set('good0002',{id:'good0002',kind:'truck',label:'T',lat:44.1,lon:-90});await marksLoad().catch(()=>{});
+t('a row that throws hides no other spot',MARKS.map(m=>m.id).join()==='good0001,good0002'&&MKBAD===2&&MKREAD==='ok'&&DISK.size===4);
+MARKS=[];MKBAD=0;MKREAD='';F={row:'bad00002'};await marksLoad().catch(()=>{});t('a row the phone cannot hand over hides no other spot',MARKS.map(m=>m.id).join()==='good0001,good0002'&&MKBAD===2&&MKREAD==='ok'&&DISK.size===4);
+F={};DISK.delete('bad00002');DISK.delete('good0002');await marksLoad();
 // Lookups
 markShow(MARKS[0],true);t('a GPS spot opens held, before the map moves',JSON.stringify(TR)==='["jump held=true","show saved GPS spot id"]'&&CSEEN.has('053'));
-TR.length=0;NAPI.gh=[];markShow({...MARKS[0],gps:false,lat:44.4},true);t('a tapped spot opens as a tap does',JSON.stringify(TR)==='["jump held=false","show saved spot id"]');
+TR.length=0;NAPI.gh=[];markShow({...MARKS[0],gps:false,lat:44.4},true);t('a tapped spot is not held as a GPS one',JSON.stringify(TR)==='["jump held=false","show saved spot id"]');
 reset();markAsk();const fix=(a,la=44.2)=>GEO[0]({coords:{latitude:la,longitude:-90.2,accuracy:a}});fix(6);click('[data-kind]',{kind:'truck'});await tick();
 t('marked from the fix: held before the map moves, gps true',TR[0]==='jump held=true'&&one()&&one().gps===true&&/^GPS ±7 yd$/.test($('markacc').textContent));
 reset();markAsk();click('[data-kind]',{kind:'truck'});t('a kind tapped early waits',DISK.size===0&&/will be marked/.test($('markacc').textContent));fix(3000);await tick();
@@ -21979,6 +21983,8 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "a GPS spot opens held, before the map moves": ("if(m.gps)gpsHold(m.lon,m.lat);markGo(", "markGo("),
         "marked from the fix: held before the map moves, gps true": ("gpsHold(lng,lat);FIX={lat,lng,acc,t:Date.now()};MKF=FIX;", "FIX={lat,lng,acc,t:Date.now()};MKF=FIX;"),
         "damaged rows are counted and kept; no gps field = marked from GPS": ("gps:o.gps!==false", "gps:!!o.gps"),
+        "a row that throws hides no other spot": ("rows.map(markSafe)", "rows.map(markRec)"),
+        "a row the phone cannot hand over hides no other spot": ("g.onerror=e=>{skip(e);", "g.onerror=e=>{return;"),
         "a rough fix is not marked before its warning": ("if(w&&(!rough||MKR))", "if(w)"),
         "a fix after the sheet closed is dropped": ("p=>{if(g!==MKG)return;", "p=>{"),
         "the name only in wiSpotName, not in the link": ("p='Near '+PLACES[nearest(lat,lon)][0];return", "p=($('x'),MKSEL,'zz');return"),
@@ -22010,7 +22016,70 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
               f"FT1 mutant '{k}' must fail by that test: {so[:400]} {se[:300]}")
     red = json.loads(res[-1][1]) if res[-1][1].startswith("[") else []
     check(sum(x.startswith("failed write, ") for x in red) == 8, f"FT1 mutant 'a failed write shown as kept' must fail all 8 failed-write tests: {red}")
-    check(len(res) == len(muts) + 2 == 28, f"FT1: {len(res)} of 28 runs")
+    check(len(res) == len(muts) + 2 == 30, f"FT1: {len(res)} of 30 runs")
+    # No lookup by itself, end to end: the real markShow, markOpen, show, landAt and napiTap, with every names request counted
+    # (napiGet). A tap and the cross-hair ask once; a saved spot of any kind never does, however it is opened.
+    # The spots code draws a spot in two places only: a tap on the map, and markShow.
+    check(len(re.findall(r"(?<![\w.])show\(", re.sub(r"//[^\n]*", "", ft))) == 2 and "else show(e.lngLat.lat,e.lngLat.lng,'')}" in ft and "show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}" in ft,
+          "FT1: the spots code calls show() for a tap on the map and in markShow only, so saving, renaming, moving or changing a spot draws no land and asks nothing")
+    def chain(src):
+        ln = lambda p: src[src.index(p):src.index("\n", src.index(p))]
+        return (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<20;i++)await new Promise(f=>setImmediate(f))};
+const ASK=[];const napiGet=async(p,q,h)=>{ASK.push([p,h]);return {status:200,body:{n:null}}};
+const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',childNodes:[],classList:cl()});
+globalThis.document={documentElement:{classList:cl()}};
+let SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,headOf=null,BAR='',checking=false,pinAt=null,MKSEL='',FIX=null,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,CNT=[],HELD=[];
+const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
+const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
+const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
+const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},gpsHold=(x,y)=>HELD.push(y);
+const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
+const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
+"""
+                + cut(src, "function show(lat,lng,why,acc){", "// ---- Land at a tapped spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
+                + cut(src, "function landAt(", "// OFF1c: after Try again") + cut(src, "function markOpen(", "// A camera move of ours") + ln("function markShow(") + r"""
+(async()=>{const go=async f=>{NAPI.t.clear();ASK.length=CNT.length=HELD.length=0;f();await tick();return ASK.length};
+t('a tap asks once',await go(()=>show(44.1,-90.1,''))===1&&ASK[0][0]==='p'&&ASK[0][1]==='1/2/P44.1'&&CNT.length===1&&EL.land.innerHTML==='LAND');
+t('the cross-hair asks once',await go(()=>show(44.1,-90.1,'cross-hair'))===1);
+t('your location never asks',await go(()=>show(44.1,-90.1,'your location',5))===0&&HELD.length>0);
+for(const far of [false,true]){
+  t('a spot saved from a tap or the cross-hair never asks',await go(()=>markShow(M,far))===0&&CNT.length===0&&HELD.length===0&&EL.land.innerHTML==='TAPLINE');
+  t('a GPS spot never asks',await go(()=>markShow(G,far))===0&&CNT.length===0&&HELD.length>0&&EL.land.innerHTML==='TAPLINE')}
+markShow(M);await tick();const again=[...lastShow];t('checked again (Try again, Zoom in here): still never asks',await go(()=>show(...again))===0&&CNT.length===0);
+MARKS=[];t('a spot removed meanwhile never asks',await go(()=>show(...again))===0&&CNT.length===0);
+t('then a tap there asks',await go(()=>show(44.1,-90.1,''))===1);
+console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));""")
+    cm = {
+        "show(): only GPS spots are quiet": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,gps);", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
+        "show(): quiet only while the spot is in the list": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,!!mk);", ["a spot removed meanwhile never asks"]),
+        "landAt: quiet still looks up": ("const own=mine||quiet;", "const own=mine;", ["a spot saved from a tap or the cross-hair never asks", "a spot removed meanwhile never asks"]),
+        "landAt: a saved spot is held as a GPS one": ("if(mine)gpsHold(lng,lat);if(NAPI.on&&", "if(own)gpsHold(lng,lat);if(NAPI.on&&", ["a spot saved from a tap or the cross-hair never asks"]),
+        "napiTap: asks for its own spots too": ("  if(mine)return;\n", "", ["your location never asks", "a GPS spot never asks", "a spot saved from a tap or the cross-hair never asks"]),
+        "nothing is ever looked up": ("const own=mine||quiet;", "const own=true;", ["a tap asks once", "the cross-hair asks once", "then a tap there asks"])}
+    cres = node_many(node, [chain(mp_src)] + [chain(mp_src.replace(x, y)) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))" for x, y, _ in cm.values()])
+    check(cres[0][0] == 0 and cres[0][1] == "[]", f"FT1: a saved spot is never looked up by itself: {cres[0][1][:700]} {cres[0][2][:300]}")
+    for (k, (_, _, want)), (rc, so, se) in zip(cm.items(), cres[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(set(want) <= set(red) and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1 no-lookup mutant '{k}' must fail {want}: {so[:400]} {se[:300]}")
+    check(len(cres) == 7, f"FT1: {len(cres)} of 7 no-lookup runs")
+    # The pin of a tapped place stays clear of the buttons at 320 x 568 when no clear band is left in the middle (the button
+    # rows as measured in Chrome): panPin puts it at the nearest clear place beside them, else straight in the middle.
+    pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,padNow,MV=[],RC=[],Q;const W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
+const pin={getLngLat:()=>({})},map={isMoving:()=>false,getContainer:()=>({clientWidth:W,clientHeight:H}),project:()=>Q,easeTo:o=>MV.push(o.offset)},B=(left,top,right,bottom)=>({getClientRects:()=>[1],getBoundingClientRect:()=>({left,top,right,bottom})});
+globalThis.document={querySelectorAll:()=>RC};
+""" + src[src.index("const lowRects="):src.index("function spotSync(")] + r"""
+const run=(end,rc,q)=>{padNow={top:0,right:0,left:0,bottom:H-end};RC=rc;Q=q;MV=[];pinDue=Date.now();panPin();if(!MV.length)return null;return {x:W/2+MV[0][0],y:end/2+MV[0][1]}};
+const free=(p,rc)=>!!p&&p.x>=24&&p.x<=W-24&&!rc.some(e=>{const b=e.getBoundingClientRect();return p.x+16>b.left&&p.x-16<b.right&&p.y-16<b.bottom&&p.y+12>b.top});
+const tall=[B(8,64,107,112),B(115,64,163,112),B(171,64,268,112)],chk=[B(8,64,56,112),B(64,64,279,112),B(8,120,56,168),B(64,120,161,168)],low=[B(8,103,107,151),B(115,103,163,151),B(171,103,268,151)];
+t('a tall peek: beside the row of buttons',free(run(120,tall,{x:160,y:90}),tall));
+t('Check a spot on: beside its buttons',free(run(176,chk,{x:160,y:100}),chk));
+const m=run(159,low,{x:160,y:130});t('a clear band in the middle: in it',free(m,low)&&m.x===160);
+t('a pin already clear stays',run(159,low,{x:200,y:80})===null);
+console.log(JSON.stringify(r))""")
+    pf = "if(!clear(cx,end/2+dy)){"
+    pres = node_many(node, [pan(mp_src), pan(mp_src.replace(pf, "if(false){")) if mp_src.count(pf) == 1 else "console.log('[]')"])
+    check(pres[0][1] == "[]", f"FT1: the pin sits clear of the buttons at 320 x 568: {pres[0][1][:300]} {pres[0][2][:300]}")
+    check(pres[1][1] == '["a tall peek: beside the row of buttons","Check a spot on: beside its buttons"]', f"FT1: the mutant that always uses the middle must fail both: {pres[1][1][:300]} {pres[1][2][:200]}")
 
 timed(check_ft1)
 
