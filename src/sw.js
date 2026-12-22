@@ -29,36 +29,33 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())));
 
-// A vendor file (p: its path): the stored copy, else fetched once for everyone who asks meanwhile, and stored. FLY holds
-// what's on its way: res = the answer, kept = it is stored (rejects when the fetch or the store failed).
-const FLY = new Map();
-const fly = (p, req) => {
-  let f = FLY.get(p);
-  if (!f) {
-    const res = fetch(req || p);
-    const kept = res.then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); const c = r.clone(); return caches.open(CACHE).then(x => x.put(p, c)); });
-    const end = () => { FLY.delete(p); };
-    kept.then(end, end);
-    FLY.set(p, f = { res, kept });
-  }
-  return f;
-};
+// The vendor files the page is fetching right now (path -> stored, or failed), so keepMap doesn't fetch them a second time.
+// Only keepMap waits on these, and never for longer than LIMIT: a page's own request goes out by itself, always.
+const FLY = new Map(), LIMIT = 12e4;
+const limited = f => { const ac = new AbortController(), to = setTimeout(() => ac.abort(), LIMIT); return f(ac.signal).finally(() => clearTimeout(to)); };
 // The vendor files a map page needs to open: the ones its script and link tags name.
 const MAP = new URL('map/', self.registration.scope).pathname;
 const mapFiles = html => [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(vendor\/[^"?#]+)"/g)].map(m => MAP + m[1]);
 // Labels: kept too when they can be, but the page opens without them.
 const GLYPHS = ['noto-regular', 'noto-medium'].map(f => MAP + 'vendor/glyphs/' + f + '/0-255.pbf');
-const have = async (c, p) => { if (!await c.match(p)) await fly(p).kept; };
+const have = async (c, p) => {
+  if (await c.match(p)) return;
+  const f = FLY.get(p);
+  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});
+  if (f && await c.match(p)) return;
+  await limited(async signal => { const r = await fetch(p, { signal }); if (!r.ok) throw new Error('HTTP ' + r.status); await c.put(p, r); });
+};
 // Keep the map page (r: its answer from the network; none = the page asked) with what it needs to open offline. The page is
 // put last: when a file can't be fetched or stored, the copy that was there stays, whole, and the next visit tries again.
-// When the page asks, a whole copy already there is left alone, and a missing one comes from the browser's own cache of the
-// load just done (force-cache) when that still has it. Only the plain address is asked for and nothing of the visit's own
-// address (?…) is stored. One at a time.
-async function keepNow(r) {
+// When the page asks, a whole copy already there is left alone; else mode says how to ask: 'force-cache' = the browser's own
+// copy of the load just done, when the visit was to the plain address; 'no-cache' = checked with the server, when it had a
+// query (the browser's plain copy can be old). Only the plain address is asked for and nothing of the visit's own address
+// (?…) is stored. One at a time.
+async function keepNow(r, mode) {
   const c = await caches.open(CACHE), old = await c.match('map/'), was = old ? mapFiles(await old.text()) : [];
   if (!r) {
     if (was.length && (await Promise.all(was.map(p => c.match(p)))).every(Boolean)) return;
-    r = await fetch('map/', { cache: 'force-cache' });
+    r = await limited(async signal => { const x = await fetch('map/', { cache: mode, signal }); return new Response(await x.text(), { status: x.status, headers: x.headers }); });
   }
   const html = r.ok ? await r.text() : '', files = mapFiles(html);
   if (!files.length) return;
@@ -68,8 +65,9 @@ async function keepNow(r) {
   for (const p of GLYPHS) await have(c, p);
 }
 let keeping = Promise.resolve();
-const keepMap = r => keeping = keeping.then(() => keepNow(r)).catch(() => {});
-self.addEventListener('message', e => { if (e.data === 'keep-map') e.waitUntil(keepMap()); });
+const keepMap = (r, mode) => keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});
+const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache']]);
+self.addEventListener('message', e => { const m = ASKED.get(e.data); if (m) e.waitUntil(keepMap(null, m)); });
 
 self.addEventListener('fetch', e => {
   const req = e.request;
@@ -87,9 +85,11 @@ self.addEventListener('fetch', e => {
     if (p.startsWith(root + 'map/vendor/')) {
       e.respondWith(caches.match(p).then(hit => {
         if (hit) return hit;
-        const f = fly(p, req);
-        e.waitUntil(f.kept.catch(() => {}));
-        return f.res.then(r => r.clone());
+        const res = fetch(req), kept = res.then(r => { if (!r.ok) return; const c = r.clone(); return caches.open(CACHE).then(x => x.put(p, c)); })
+          .catch(() => {}).then(() => { if (FLY.get(p) === kept) FLY.delete(p); });
+        FLY.set(p, kept);
+        e.waitUntil(kept);
+        return res;
       }));
       return;
     }

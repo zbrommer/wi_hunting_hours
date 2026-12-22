@@ -22164,11 +22164,11 @@ def check_ft1b():
     check(sorted(files) == sorted(tags) == ["vendor/maplibre-gl.css", "vendor/maplibre-gl.js", "vendor/pmtiles.js"]
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
-    check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1
-          and len(re.findall(r"\bfetch\(", code)) == 4 and "fetch('map/', { cache: 'force-cache' })" in code,
-          "FT1b: the worker opens no database, reads nothing from a message but its fixed word, and asks only for the plain map/ and its files")
+    check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
+          and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 2 and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
-    check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("keep-map") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
+    check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
     check("server" not in cap and "iosScheme" not in json.dumps(cap), "FT1b: the iPhone app serves its page from capacitor://, so the https-only worker code never runs there")
     if not node or not pg:
@@ -22183,29 +22183,32 @@ globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
 const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?v.clone().text():''};
 // The network: what each path answers now; every request and its cache mode.
-const NET=new Map(),ASK=[];let UP=true;
+const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{};
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
-globalThis.fetch=async(q,o={})=>{const u=P(q);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
+globalThis.fetch=async(q,o={})=>{const u=P(q);const sg=o.signal||(typeof q==='object'&&q.signal);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(v==='stall'||typeof q==='object'&&HOLD===u)return new Promise((k,no)=>{DROP=()=>no(new TypeError('gone'));if(sg)sg.addEventListener('abort',()=>no(new Error('AbortError')))});if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
   if(v==='cut'){let i=0;const s=new Response(new ReadableStream({pull(c){i++?c.error(new TypeError('network error')):c.enqueue(new Uint8Array(9))}}));return s}
   const s=typeof v==='number'?real('no',{status:v}):real(v);Object.defineProperty(s,'url',{value:O+u});const c=s.clone.bind(s);s.clone=()=>{const x=c();Object.defineProperty(x,'url',{value:O+u});return x};return s};
 const H={},WAIT=[];globalThis.self={registration:{scope:O+'/'},skipWaiting(){},clients:{claim(){}},addEventListener:(k,f)=>{H[k]=f}};globalThis.location={origin:O};
-const settle=async()=>{await tick();while(WAIT.length)await WAIT.shift().catch(()=>{});await tick()};
+const settle=async()=>{await tick();while(WAIT.length)await Promise.race([WAIT.shift().catch(()=>{}),(async()=>{for(let i=0;i<9;i++)await tick()})()]);await tick()};
 const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()};
+// The worker's time limit runs out when expire() is called.
+const REALT=globalThis.setTimeout,TO=new Map();let TN=0;globalThis.setTimeout=(f,ms)=>{if(ms!==12e4)return REALT(f,ms);TO.set(++TN,f);return TN};globalThis.clearTimeout=i=>{TO.delete(i)};const expire=async()=>{const l=[...TO.values()];TO.clear();l.forEach(f=>f());await tick()};
 const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
 const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
 const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
 const pair=v=>['/map/',...['gl-'+v+'.css','gl-'+v+'.js','pm.js'].map(f=>'/map/vendor/'+f)],has=(...l)=>l.every(x=>kept().includes(x)),whole=async v=>has(...pair(v))&&(await text('/map/')).includes('<title>'+v);
-const fresh=async v=>{STORE.clear();ORDER.length=ASK.length=0;FULL=()=>false;UP=true;NET.clear();site(v||'1');if(v!==''){await msg('keep-map');ORDER.length=ASK.length=0}};
+const fresh=async v=>{STORE.clear();ORDER.length=ASK.length=0;FULL=()=>false;UP=true;HOLD='';NET.clear();site(v||'1');if(v!==''){await msg('keep-map');ORDER.length=ASK.length=0}};
 """
     js = r"""
 (async()=>{
 await fresh('');NET.set('/','home');STORE.set('wi-v6',new Map());await msg('keep-map');
 t('first visit: the page and all it needs are kept, the page last',await whole('1')&&has(...G)&&ORDER.indexOf('/map/')===3);
 t('first visit: the browser copy of the page is used, only plain addresses asked',JSON.stringify(ASK[0])==='["/map/","force-cache"]'&&ASK.length===6&&ASK.every(a=>!a[0].includes('?')));
-ASK.length=0;await msg('keep-map');t('a whole copy: no request',ASK.length===0);
+ASK.length=0;await msg('keep-map');await msg('keep-map-new');t('a whole copy: no request',ASK.length===0);
+await fresh('');await msg('keep-map-new');t('a visit with a query: the plain page is checked with the server',JSON.stringify(ASK[0])==='["/map/","no-cache"]'&&await whole('1'));
 UP=false;for(const u of ['/map/','/map/?styles=0','/map/index.html','/map/#44.3,-90.9,14']){const a=await get(u);t('no signal: the page opens, with a query or a place too',(await a.text()).includes('<title>1')&&a.headers.get('x-csp')==='1')}
 t('no signal: its files too',await (await get('/map/vendor/gl-1.js')).text()==='gl-1.js');await settle();
-await fresh('');await msg('other');await msg({k:'keep-map'});t('any other message: nothing',ASK.length===0&&!kept().includes('/map/'));
+await fresh('');await msg('other');await msg({k:'keep-map'});await msg('constructor');t('any other message: nothing',ASK.length===0&&!kept().includes('/map/'));
 // A later visit, controlled: the page's own requests and keepMap share one download.
 await fresh('');{const a=get('/map/?a=secret'),l=pair('1').slice(1).map(get);await a;await Promise.all(l);await settle()}
 t('a controlled visit: each file asked for once',await whole('1')&&pair('1').slice(1).every(p=>ASK.filter(a=>a[0]===p).length===1));
@@ -22222,46 +22225,55 @@ await fresh();(await caches.open('wi-v6')).delete('/map/vendor/gl-1.js');await m
 await fresh('');UP=false;await msg('keep-map');t('first visit, signal lost: nothing half kept',!kept().includes('/map/'));UP=true;await msg('keep-map');t('and tried again when asked',await whole('1'));
 await fresh('');NET.set(G[0],404);NET.set(G[1],404);await msg('keep-map');t('no label files: the page is kept all the same',await whole('1'));
 await fresh('');NET.set('/map/vendor/gl-1.js',404);{const a=await get('/map/vendor/gl-1.js');await settle();t('a file error reaches the page and is not kept',a.status===404&&!has('/map/vendor/gl-1.js'))}
+// A download that stalls: the page's own request never waits on it, and after the limit the next try runs.
+await fresh('');NET.set('/map/vendor/gl-1.js','stall');H.message({data:'keep-map',waitUntil:p=>WAIT.push(p)});await tick();NET.set('/map/vendor/gl-1.js','gl-1.js');{const a=await Promise.race([get('/map/vendor/gl-1.js'),tick().then(()=>null)]);t('a stalled keep never holds up the page',!!a&&await a.text()==='gl-1.js')}
+await tick();await expire();await expire();await settle();NET.set('/map/vendor/gl-1.js','gl-1.js');await msg('keep-map');t('a stalled file is given up, then tried again',await whole('1'));
+// The page's own request stalls or is dropped: the file is fetched for keeping all the same.
+await fresh('');HOLD='/map/vendor/gl-1.js';get('/map/vendor/gl-1.js').catch(()=>{});await tick();H.message({data:'keep-map',waitUntil:p=>WAIT.push(p)});await tick();await expire();await tick();t('a request the page gave up on does not stop the keeping',await whole('1'));HOLD='';DROP();await settle();
 // An older worker's cache has the same name: taking over drops other caches only.
 await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/api/names/x'])t('data, layers and names never pass through',get(u)===null);
-console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
     muts = {
         "first visit: the page and all it needs are kept, the page last": ("  for (const p of files) await have(c, p);\n  await c.put('map/', new Response(html, { headers: r.headers }));", "  await c.put('map/', new Response(html, { headers: r.headers }));\n  for (const p of files) await have(c, p);"),
-        "first visit: the browser copy of the page is used, only plain addresses asked": ("{ cache: 'force-cache' }", "{ cache: 'no-cache' }"),
+        "first visit: the browser copy of the page is used, only plain addresses asked": ("['keep-map', 'force-cache']", "['keep-map', 'no-cache']"),
         "a whole copy: no request": (".every(Boolean)) return;", ".every(Boolean)) {}"),
-        "any other message: nothing": ("if (e.data === 'keep-map') e.waitUntil", "e.waitUntil"),
+        "any other message: nothing": ("ASKED.get(e.data);", "'force-cache';"),
+        "a visit with a query: the plain page is checked with the server": ("['keep-map-new', 'no-cache']", "['keep-map-new', 'force-cache']"),
+        "a stalled keep never holds up the page": ("        const res = fetch(req), kept", "        const res = Promise.all([...FLY.values(), keeping]).then(() => fetch(req)), kept"),
+        "a stalled file is given up, then tried again": ("setTimeout(() => ac.abort(), LIMIT)", "0"),
+        "a request the page gave up on does not stop the keeping": ("  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});", "  if (f) { await f; }"),
         "no signal: the page opens, with a query or a place too": ("new Response(html, { headers: r.headers })", "new Response(html)"),
-        "a controlled visit: each file asked for once": ("  let f = FLY.get(p);", "  let f;"),
+        "a controlled visit: each file asked for once": ("        FLY.set(p, kept);\n", ""),
         "the visit address is not stored": ("await c.put('map/', new Response(html, { headers: r.headers }));", "const keepUrl = new Response(html, { headers: r.headers }); Object.defineProperty(keepUrl, 'url', { value: r.url }); await c.put('map/', keepUrl);"),
-        "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); const c", "const c"),
-        "update, no room for the file: the old pair stays": ("if (!await c.match(p)) await fly(p).kept;", "if (!await c.match(p)) await fly(p).kept.catch(() => {});"),
+        "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); await", "await"),
+        "update, no room for the file: the old pair stays": ("await c.put(p, r); });", "await c.put(p, r).catch(() => {}); });"),
         "update, lost: the next visit has the new pair": ("if (!files.includes(p)) await c.delete(p);", ";"),
         "an update drops only the files the old page named": ("for (const p of was) if (!files.includes(p)) await c.delete(p);", "for (const q of await caches.open(CACHE).then(() => [MAP + 'vendor/add.js', ...was])) if (!files.includes(q)) await c.delete(q);"),
         "an answer that is not the map page is not kept": ("if (!files.length) return;", ""),
         "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
         "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
         "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
-        "and tried again when asked": ("keeping = keeping.then(() => keepNow(r)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r)), keeping.catch(() => {}));"),
+        "and tried again when asked": ("keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r, mode)), keeping.catch(() => {}));"),
     }
     res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
     check(res[0][0] == 0 and res[0][1] == "[]", f"FT1b: sw.js keepMap tests failed: {res[0][1][:900]} {res[0][2][:400]}")
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 17, f"FT1b: {len(res)} of 17 worker runs")
+    check(len(res) == 21, f"FT1b: {len(res)} of 21 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
-    side = lambda s, proto: (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
-Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""'};
+    side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
 """ + s + r"""
 (async()=>{const w=()=>new Promise(f=>setTimeout(f,5));await w();W='new';if(L.controllerchange)L.controllerchange();await w();console.log(JSON.stringify(POST))})();""")
     want = '["register ../sw.js","old keep-map","new keep-map"]'
-    ps = node_many(node, [side(pg.group(0), "https:"), side(pg.group(0), "capacitor:"), side(pg.group(0), "http:"),
+    ps = node_many(node, [side(pg.group(0), "https:"), side(pg.group(0), "capacitor:"), side(pg.group(0), "http:"), side(pg.group(0), "https:", "?a=secret"),
                           side(pg.group(0).replace("sw.addEventListener('controllerchange',keep);", ""), "https:"), side(pg.group(0).replace(".then(keep,()=>{})", ".catch(()=>{})"), "https:")])
-    check([x[1] for x in ps[:3]] == [want, "[]", "[]"], f"FT1b: the page asks the worker that runs and the one that takes over, on https only: {[x[1][:120] + x[2][:120] for x in ps[:3]]}")
-    check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[3:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[3:]]}")
+    check([x[1] for x in ps[:4]] == [want, "[]", "[]", want.replace("keep-map", "keep-map-new")], f"FT1b: the page asks the worker that runs and the one that takes over, on https only: {[x[1][:120] + x[2][:120] for x in ps[:4]]}")
+    check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[4:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[4:]]}")
 
 timed(check_ft1b)
 
