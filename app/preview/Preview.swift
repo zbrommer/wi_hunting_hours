@@ -395,6 +395,8 @@ func nightDataProblems() -> [String] {
                 [s.label(p), s.label(p, large: true), s.smallLabel(p), s.shortLabel(p), s.spoken(p)]
             }
             if words(n.s) != words(x.s) { out.append("\(x.name): night changes the words") }
+            // The minimal island speaks the line without its ", in" on the phone: it must still be whole, ending in the time.
+            if !withoutIn(x.s.spoken(p)).hasSuffix(clock(x.s.target(p))) { out.append("\(x.name): the spoken line without its countdown is cut off") }
             if words(x.s).contains(where: { $0.lowercased().contains("now") }) { out.append("\(x.name): a drawing says now") }
         }
     }
