@@ -5184,7 +5184,7 @@ check("const PZ=10,TAXZ=15,OWNZ=13;" in mp_src and "filter:['!',ownIn()],minzoom
 check("{id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ" in mp_src and "'text-field':['get','t']" in mp_src
       and "'text-allow-overlap':false" in mp_src and "'text-transform':'uppercase'" in mp_src
       and "async function loadNames(db,m,c){NAMES.delete(c.fips);LBLN++;refreshLabels();try{await namesFile(db,m,c)}finally{LBLN++;refreshLabels()}}" in mp_src
-      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);" in mp_src
+      and "map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);\n  map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});" in mp_src
       and mp_src.count("ownLabels(") == 4,   # the function, the empty set below OWNZ, the build, the cleared set after a failed build (OL1b)
       "map page: owner labels are a symbol layer (text field, no HTML, collisions dropped) built only by ownLabels, "
       "refreshed (cleared first) by every loadNames")
@@ -22682,7 +22682,7 @@ const show0=h=>{document.hidden=h;for(const f of LI.visibilitychange||[])f()};
 // The map: Web Mercator at 512 px a tile, with padding; a glide (easeTo) ends when end() is called; idle when idle() is.
 const mx=l=>(l+180)/360,my=l=>(1-Math.asinh(Math.tan(l*Math.PI/180))/Math.PI)/2,lx=x=>x*360-180,ly=y=>Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI;let MOVES=[],MAPS=0,EVN=0;
 class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z=o.zoom??14;this.p={top:0,right:0,bottom:0,left:0};this.box=new El('map');this.cv=new El('canvas');this.mb=null;this.touchZoomRotate=this.keyboard={disableRotation(){}}}
-  on(k,f){if(typeof f==='function')(this.L[k]=this.L[k]||[]).push(f)}off(){}once(k,f){const g=(...a)=>{this.L[k]=this.L[k].filter(x=>x!==g);f(...a)};this.on(k,g)}
+  on(k,f){if(typeof f==='function')(this.L[k]=this.L[k]||[]).push(f)}off(k,f){this.L[k]=(this.L[k]||[]).filter(x=>x!==f)}triggerRepaint(){}once(k,f){const g=(...a)=>{this.L[k]=this.L[k].filter(x=>x!==g);f(...a)};this.on(k,g)}
   fire(k,e={}){EVN++;for(const f of (this.L[k]||[]).slice())f({type:k,...e})}
   s(){return 512*2**this.z}mid(){return [195+(this.p.left-this.p.right)/2,422+(this.p.top-this.p.bottom)/2]}
   project(q){const [lo,la]=Array.isArray(q)?q:[q.lng,q.lat],m=this.mid(),s=this.s();return {x:m[0]+(mx(lo)-mx(this.c[0]))*s,y:m[1]+(my(la)-my(this.c[1]))*s}}
@@ -22707,7 +22707,7 @@ let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=
 const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
-const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
+const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
             + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- Land at a tapped spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
@@ -22716,7 +22716,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let SV=[],SVK=[],kind='big';co
             + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("function hashView(){", "$('retry')") + r"""
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
-  map.on('idle',namesInView);liveDraw()};
+  map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
 const GPS={id:'gps-000001',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1,gps:true,acc:8},TAP={id:'tap-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1,gps:false,acc:null};
 const reset=async()=>{document.hidden=false;if(LVW)liveOff(true);if(dlg)closeDlg(false);checking=false;BAR='';clearSpot();await tick();for(const o of TMO)o.on=false;NAPI.on=true;NAPI.off=false;NAPI.fips=new Set(['053','019']);NAPI.box=[[-93,42,-86,47]];
   for(const k of ['l','t','pt','fu'])NAPI[k].clear();NAPI.gh.clear();NAPI.lq=[];NAPI.busyAt=0;NAPI.lw=NAPI.fw=false;NAPI.fb=0;NAPI.lf=NAPI.tp=0;NAPI.lp=false;FULL=REDUCE=false;OUT=null;FIX=null;WANT=null;LVMSG='';VGPS=false;CLK=0;CLKR=null;NOW+=1e7;GEO.w.clear();GEO.once=[];GEO.made=0;PLAIN=false;MARKS=[{...GPS},{...TAP}];MKREAD='ok';CSEEN.clear();LS.clear();
@@ -22883,6 +22883,17 @@ await reset();await here(la0,lo0);closeSpot();await tick();NOW+=11e3;$('mark').c
 await reset();await here(la0,lo0);goStart(markBy(GPS.id));PROBES=0;for(let i=0;i<9;i++){NOW+=2500;$('gobar').h=150+i%2*20;fitSheet();await fix(la0+i*300*M,lo0);map.end()}t('following uses up none of the range checks',PROBES===0&&MOVES.filter(m=>m.e.fol).length>=8);map.drag(9,9);t('a drag asks for one',PROBES===1);
 await reset();await here(la0,lo0);closeSpot();await tick();map.busy=true;const dp=map.project([lo0,la0]);await tapPx(dp.x,dp.y);t('while tiles load, the land block waits',/Reading/.test($('land').innerHTML)&&FOL);await pass(LAND_FOL);t('following: it fills in without the map ever going idle',$('land').innerHTML==='<p>LAND</p>');
 await reset();await here(la0,lo0);closeSpot();await tick();map.busy=map.slow=true;await tapPx(dp.x,dp.y);await pass(LAND_FOL+LOAD_WAIT);const ls=$('land').innerHTML;await pass(4e4);map.slow=false;await pass(LAND_FOL);t('land tiles that take most of a minute: drawn once they are in',ls==='still loading'&&$('land').innerHTML==='<p>LAND</p>');map.busy=false;
+// LY6 review: slow photos or elevation (map.busy: never idle) hold up no tap and no owner label; the land's own tiles do (map.slow: ov; own below).
+const frame=async()=>{map.fire('render');await tick()},P0=()=>ASK.filter(p=>p[0]!=='l').length,tapS=async()=>{await tapPx(200,400);map.end();await tick()};
+await reset();map.busy=true;await tapS();const r1=/Reading/.test($('land').innerHTML);await frame();t('slow photos: a tap is answered once the land tiles are in',r1&&$('land').innerHTML==='<p>LAND</p>');
+await reset();map.busy=map.slow=true;clear();await tapS();await frame();await frame();t('land tiles on the way: no answer and no lookup yet',/Reading/.test($('land').innerHTML)&&P0()===0);map.slow=false;await frame();t('then it answers',$('land').innerHTML==='<p>LAND</p>');
+await reset();let OWNIN=false;map.getSource=k=>k==='own'?{}:null;map.isSourceLoaded=()=>OWNIN;map.busy=true;await tapS();await frame();t('same-owner shapes on the way: not yet',/Reading/.test($('land').innerHTML));OWNIN=true;await frame();t('... then it answers',$('land').innerHTML==='<p>LAND</p>');
+await reset();map.busy=map.slow=true;await tapS();await pass(LAND_FOL+LOAD_WAIT);t('land tiles that hang: said after a few seconds, never a verdict',$('land').innerHTML==='still loading');map.slow=false;await frame();t('and answered when they come',$('land').innerHTML==='<p>LAND</p>');
+{const go=async()=>{map.drag(-300,120);clear()},asked=()=>L().sort().join(' ');
+  await reset();await go();await idle();const want=asked();STY=false;await reset();map.busy=true;await go();await frame();t('Map: only idle asks for labels',want!==''&&asked()==='');
+  STY=true;await reset();map.busy=map.slow=true;await go();await frame();t('labels wait for the land tiles',asked()==='');map.slow=false;map.G={o:{},e:{}};await frame();t('and for the map to stand still',asked()==='');map.G=null;await frame();t('slow photos: the view’s labels, the same ones idle asks for',asked()===want);
+  NAPI.l.clear();for(const o of TMO)o.on=false;NAPI.lq=[];NAPI.lf=0;clear();await frame();await frame();t('once per view, not on every frame',asked()==='');await reset();await go();await frame();await idle();t('idle after it asks nothing again',asked()===want);
+  await reset();await here(la0,lo0);closeSpot();await tick();map.busy=true;clear();for(let i=1;i<6;i++){NOW+=2500;await fix(la0+i*400*M,lo0);map.end();await frame()}t('following with slow photos asks for no labels',FOL&&asked()==='');STY=false}
 // 4. Why names are missing: once each time, 10 seconds.
 await reset();await here(la0,lo0);closeSpot();await tick();map.set({zoom:16});for(let i=1;i<12;i++){NOW+=2500;await fix(la0+i*200*M,lo0);map.end()}map.fire('idle');t('said once following shows unasked ground',$('lblnote').textContent===FOL_NOTE);await pass(1e4);t('for 10 seconds',$('lblnote').textContent==='');NOW+=2500;await fix(la0+3000*M,lo0);await idle();t('once each time following starts',$('lblnote').textContent==='');liveBox();t('and kept in Tools',$('livelbl').textContent===FOL_NOTE&&!$('livebox').hidden);
 FOLSAID=false;PLAIN=true;await idle();t('not on the plain map, which has no names',!FOLSAID);PLAIN=false;await idle();t('on the way back: not over the map',$('lblnote').textContent===FOL_NOTE);goStart(markBy(GPS.id));NOW+=2500;await fix(la0+3000*M,lo0);await idle();t('but in its bar, after the warning',$('lblnote').textContent===''&&/^Straight line/.test($('goi').textContent)&&(NOW+=16e3,await fix(la0+3000*M,lo0),$('goi').textContent===FOL_NOTE));$('gostop').click();folOn(true);
@@ -22990,7 +23001,16 @@ FT2_MUTS = [
     ("26 any live fix", "goodFix(FIX)&&fixAge()<=MK_FRESH?FIX:null", "goodFix(FIX)?FIX:null", "an older live fix: it asks, as before"),
     ("11 follow moves check the ranges", "e=>{if(!folMove(e))reprobe()}", "()=>reprobe()", "following uses up none of the range checks"),
     ("11 the padding jumps do", "!!e.fol||!!e.lm1&&FOL;", "!!e.fol;", "following uses up none of the range checks"),
-    ("11 the land block waits for idle", "if(FOL)w()};", "};", "following: it fills in without the map ever going idle"),
+    ("11 the land block waits for idle", "map.triggerRepaint();w()};", "map.triggerRepaint()};", "land tiles that hang: said after a few seconds, never a verdict"),
+    ("LY6 a tap waits for the photos", "else if(landIn())g()},", "},", "slow photos: a tap is answered once the land tiles are in"),
+    ("LY6 a tap doesn't wait for the land", "!map.isMoving()&&ovLoaded()&&", "!map.isMoving()&&", "land tiles on the way: no answer and no lookup yet"),
+    ("LY6 a tap doesn't wait for the shapes", "&&(!map.getSource('own')||map.isSourceLoaded('own')===true)", "", "same-owner shapes on the way: not yet"),
+    ("LY6 labels wait for the photos", "else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}", "", "slow photos: the view’s labels, the same ones idle asks for"),
+    ("LY6 labels don't wait for the land", "if(!landIn())LBLDUE=true;else if(LBLDUE)", "if(LBLDUE)", "labels wait for the land tiles"),
+    ("LY6 labels while the map moves", "!map.isMoving()&&ovLoaded()&&", "ovLoaded()&&", "and for the map to stand still"),
+    ("LY6 labels on every frame", "LBLDUE=false;namesInView()", "namesInView()", "once per view, not on every frame"),
+    ("LY6 Map asks before idle too", "if(!styleOn())return;if(!landIn())LBLDUE", "if(!landIn())LBLDUE", "Map: only idle asks for labels"),
+    ("LY6 labels skip the gate", "LBLDUE=false;namesInView()", "LBLDUE=false;NAPI.fol=false;namesInView()", "following with slow photos asks for no labels"),
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
     ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
@@ -23046,7 +23066,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 105, f"FT2: {len(res)} of 105 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 114, f"FT2: {len(res)} of 114 runs")
 
 
 timed(check_ft2)
@@ -24630,7 +24650,7 @@ d=await T(6,16,22);t('z6: the statewide file',d.data.n===3&&names().join()===NEN
 const [px,py]=xy(10,44.3,-90.8);PACK=()=>({data:new Uint8Array([7]).buffer});d=await T(10,px,py);t('a saved county: its pack first, no request',d.data.n===1&&RN===1&&names().length===1);PACK=()=>undefined;
 d=await T(16,126*128+5,185*128+7,true);t('z16: its own chunk, only that one opened',d.data.n===3&&names().length===2&&names()[1]===CH('9/126/185').file);
 await T(15,126*64+63,185*64,true);t('a tile at the chunk edge doesn’t open the next chunk',names().length===2);
-{const n=RN,g=AGOOD;d=await T(16,126*128+5,185*128+7,true);await T(6,16,22);t('a tile read before is not read again',d.data.n===3&&RN===n&&AGOOD===g)}
+{const n=RN,g=AGOOD;d=await T(16,126*128+5,185*128+7,true);await T(6,16,22);t('a tile read before is not read again, and counts as good',d.data.n===3&&RN===n&&AGOOD===g+1)}
 {const n=RN;d=await T(16,130*128,185*128,true).catch(e=>({data:e}));t('no chunk there: a clear tile, no request, not counted',d.data instanceof Uint8Array&&d.data.length===0&&RN===n&&ABAD===0&&names().length===2)}
 RDATA=async()=>undefined;d=await T(7,40,60);t('a tile the file doesn’t have is clear, not an error',d.data.length===0&&ABAD===0&&!DEMNOTE);
 for(let i=0;i<130;i++)satKeep('k'+i,Promise.resolve(1));t('kept tiles are capped',SATC.size===SATC_N&&SATC_N<=128);
@@ -24648,12 +24668,14 @@ IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that ca
 {SATC.clear();demNote('');MSTAT.textContent='';AGOOD=ABAD=APEND=0;RDATA=async()=>{throw new Error('500')};const s=SETS,h=await T(16,126*128+9,185*128,true).catch(e=>e);
   t('a sharp tile that fails is no reason to leave the photos',h instanceof Error&&photoOn()&&!DEMNOTE);
   await T(8,60,90).catch(e=>e);t('every photo failing: Map, said',TOPO==='map'&&!photoOn()&&SETS===s+1&&DEMNOTE==='Satellite didn’t load, so you’re seeing Map. Try again later.'&&MSTAT.textContent===DEMNOTE&&LS.get('wiMapStyle')==='satellite');
+  map.style={};satAgain();t('the signal is back: the photos that fell back to Map come back',TOPO==='satellite'&&photoOn()&&!DEMNOTE&&AGOOD+ABAD===0&&BTN.satellite._a['aria-pressed']==='true');
+  await T(8,60,90).catch(e=>e);const fell=TOPO;pickS('map');satAgain();t('a style picked since the fallback stays',fell==='map'&&TOPO==='map');delete map.style;
   pickS('hybrid');RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,61,90);RDATA=async()=>{throw new Error('500')};await T(8,62,90).catch(e=>e);t('part of the view failing: a note, photos stay, no roads added',photoOn()&&!SBARE&&DEMNOTE==='Aerial photos aren’t available for part of this view: the photos couldn’t be read right now; try again later.');
   {TOPO='satellite';demNote('');MSTAT.textContent='Offline.';const s=SETS;ONS.movestart();await T(8,64,90).catch(e=>e);t('the signal went, no photo in view: roads and names come back, said on the map',SBARE&&photoOn()&&SETS===s+1&&MSTAT.textContent.startsWith('Offline. Aerial photos aren’t available for this view')&&satStyle({sources:{},layers:[{id:'roads-minor',type:'line',minzoom:11,paint:{}}]},{}).layers.length===2);
     ONS.movestart();await T(8,65,90).catch(e=>e);t('... said once',SETS===s+1&&MSTAT.textContent.split('Aerial').length===2);
     RDATA=async()=>({data:new Uint8Array([1]).buffer});ONS.movestart();await T(8,66,90);t('a photo again: Satellite as before, the line back',!SBARE&&SETS===s+2&&MSTAT.textContent==='Offline.'&&!DEMNOTE);
     RDATA=async()=>{throw new Error('500')};await T(8,67,90).catch(e=>e);SBARE=false;TOPO='hybrid'}
-  const ST=[];map.style={};map.getSource=k=>({setTiles:u=>ST.push(k+' '+u[0])});const r0=SREL;satAgain();t('the signal is back: failed tiles asked again',SREL===r0+1&&ST.length===2&&ST[0].endsWith('&r='+SREL)&&DEMNOTE==='');satAgain();t('... once',SREL===r0+1);delete map.style;
+  const ST=[];map.style={};map.getSource=k=>({setTiles:u=>ST.push(k+' '+u[0])});const r0=SREL,s0=SETS;satAgain();t('the signal is back: failed tiles asked again by a restyle, never setTiles',SREL===r0+1&&SETS===s0+1&&ST.length===0&&satSrc().photo.tiles[0].endsWith('&r='+SREL)&&photoOn()&&DEMNOTE==='');satAgain();t('... once',SREL===r0+1&&SETS===s0+1);delete map.style;
   const f0=names().length;RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,63,90);t('after a failed read the file is opened again',names().length===f0+1)}
 // The style: photos over the ground and under the land fills, roads and names by style, a dark edge under the lines.
 {const L=(id,o={})=>Object.assign({id,type:'line',source:'s',paint:{'line-width':['interpolate',['linear'],['zoom'],10,.6,13,1]},layout:{visibility:'none'},filter:['==',1,2]},o),F=id=>({id,type:'fill',source:'ov',paint:{'fill-opacity':.24},layout:{}}),
@@ -24695,6 +24717,7 @@ await gone(()=>resp(200,NX({},{},false)));t('photos without Topo: Satellite and 
 RANGE=false;await gone(()=>resp(200,NX()),[]);t('no range reads and nothing saved: Map, said',!photoOn()&&MSTAT.textContent.startsWith('This connection can’t stream aerial photos'));RANGE=true;
 putP(N53.file,SHA);putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT()})));
 t('only Topo switched off: its files go, the photos stay and show',photoOn()&&BTN.topo.hidden&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&SATP.has('053')&&STORE.has('layers/index.json')&&MSTAT.textContent==='Topo was switched off on this site: removed its saved files for 1 county from this device.');
+putP(P53.file,H('b'));await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem'],naip:NENT({credit:'x'})})));t('Topo off next to a photo entry that can’t be used: the photos are kept, not called off',!photoOn()&&STORE.has('layers/'+N53.file)&&!STORE.has('layers/'+P53.file)&&!MSTAT.textContent.includes('were switched off'));
 putP(P53.file,H('b'));await gone(()=>resp(200,IX({},{off:['naip']})));
 t('only the photos switched off: their files go, Topo stays, said',!photoOn()&&demAvail()&&!STORE.has('layers/'+N53.file)&&STORE.has('layers/'+P53.file)&&MSTAT.textContent.startsWith('Aerial photos were switched off on this site: removed their saved files for 1 county from this device.')&&MSTAT.textContent.includes('showing Map'));
 putP(N53.file,SHA);await gone(()=>resp(200,JSON.stringify({v:1,built:'x',off:['dem','naip']})));t('both switched off: every layers file gone, said once',!photoOn()&&![...STORE.keys()].some(k=>k.startsWith('layers/'))&&STORE.has('b1')&&STORE.has('wiX')&&MSTAT.textContent.startsWith('Topo and aerial photos were switched off on this site: removed their saved files for 1 county'));
@@ -24718,7 +24741,10 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     M = [("wrong chunk", "SAT.cz+'/'+(x>>n)+'/'+(y>>n)", "SAT.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
          ("a missing chunk is an error", "if(!f)throw demErr('absent');if(satStream())", "if(!f)throw demErr('server');if(satStream())", "no chunk there"),
          ("saved pack not first", "if(z>=8){const bb=tileBox", "if(false){const bb=tileBox", "a saved county: its pack first"),
-         ("tiles read twice", "hit=!!h&&!!h.ok;const d=await satKeep(k,hit?h:", "hit=false;const d=await satKeep(k,hit?h:", "a tile read before"),
+         ("tiles read twice", "satKeep(k,h&&h.ok?h:", "satKeep(k,false?h:", "a tile read before"),
+         ("kept tiles don't count", "h=SATC.get(k),d=await", "h=SATC.get(k);if(h&&h.ok)AGOOD--;const d=await", "a tile read before"),
+         ("setTiles on failed tiles", "SREL++;demMove();demNote('');drawStyles();demRestyle()}", "SREL++;demMove();demNote('');for(const k of ['photo','photo-hi']){const q=map.getSource&&map.getSource(k);if(q&&q.setTiles)q.setTiles([satUrl(k!=='photo')])}}", "the signal is back: failed"),
+         ("a fallback is for good", "if(t&&TOPO==='map'){", "if(false){", "the signal is back: the photos"),
          ("night bright on failure", "if(!n)return im;const c=SATCV||(SATCV=document.createElement('canvas'));", "if(!n)return im;let c;try{c=document.createElement('canvas');c.getContext('2d')}catch(e){return im}", "night: a tile that can"),
          ("night same address", "&n=${night()?1:0}", "&n=0", "night tiles have"),
          ("a sharp tile counted", "mine=()=>!!m&&!m[1]&&", "mine=()=>!!m&&", "a sharp tile that fails"),
@@ -24736,6 +24762,8 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
          ("Remove leaves photos", "if(m&&m[1]===f)await tx(", "if(false)await tx(", "Remove deletes")]
     M4 = [("Topo off removes the photos", "if(keep&&(p||k===LIXK))continue;", "", "only Topo switched off"),
           ("photo picks counted", "  if(pic||isPh(was))return;\n", "", "Satellite to Hybrid"),
+          ("a pick doesn't end the fallback", "SATFELL='';", "", "a style picked since"),
+          ("a rejected photo entry deletes", "offd&&!!ix.naip&&!ix.off.includes('naip')", "offd&&!!satOf(ix)", "Topo off next to a photo entry"),
           ("Hybrid rereads", "if(t==='topo'||pic&&!isPh(was)){", "if(t!=='map'){", "Satellite to Hybrid"),
           ("fallback not named", "demNote(ph?satFail(k,was):", "demNote(false?satFail(k,was):", "every photo failing"),
           ("unavailable choice not said", "if(isPh(TOPO))return satNote();", "", "no photos on the site")]
@@ -25297,7 +25325,7 @@ def _pl4_pre(src):
             "const sq=f=>{const a=f.at;if(!a)return [ll(-30,-30),ll(30,-30),ll(30,30),ll(-30,30),ll(-30,-30)];const sx=a[0]<0?-1:1,sy=a[1]<0?-1:1,"
             "x2=a[0]+40*sx,y2=a[1]+40*sy;return [ll(a[0],a[1]),ll(x2,a[1]),ll(x2,y2),ll(a[0],y2),ll(a[0],a[1])]};\n"
             "const onScr=f=>{const a=f.at||[0,0],x=400+a[0]/mpp(),y=300+a[1]/mpp();return x>=0&&x<=W&&y>=0&&y<=H&&[x,y]};\n"
-            "const map={getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
+            "const map={triggerRepaint(){},getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
             " getContainer:()=>({clientWidth:W,clientHeight:H}),isSourceLoaded:k=>{if(SRC==='throw')throw new Error('no source');return k==='ov'?SRC:true},on:(e,f)=>{if(e==='sourcedata')LS.add(f)},off:(e,f)=>{if(e==='sourcedata')LS.delete(f)},\n"
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"

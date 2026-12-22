@@ -2470,11 +2470,20 @@ const pidAt=(lat,lng)=>{const v=parcelAt(lat,lng).pid;return val(v)?String(v):''
 const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // quiet (FT1): a saved spot. Its owner is not looked up (nobody tapped the parcel: "Tap the parcel on the map…", or a name
 // this page already has) and its kind of land is not counted. mine: from the phone's location; as quiet, and held (gpsHold).
-// landIdle (FT2): on the map's next idle; while the map follows the hunter that may not come (each move asks for new tiles),
-// so then after LAND_FOL at the latest; need: not before the overlay source has loaded (the one redraw of a "still loading"
-// block is not used up while its tiles are on the way).
+// landIn (LY6 review): the land layers' own tiles (ov, and own where there is one) are in and the map is still. Idle and areTilesLoaded
+// wait for every source, so slow photos or elevation held up every tap and owner label. Asked on 'render' only: by then the
+// frame has given the sources the current view, so tiles of the view before never count.
+// landIdle (FT2): on the next frame with the land in, or on idle; after LAND_FOL at the latest (following keeps the map moving,
+// and a land tile can hang): landHtml then judges what is there and never takes a missing tile for an answer. need: not before
+// the overlay source has loaded (the one redraw of a "still loading" block is not used up while its tiles are on the way).
 const LAND_FOL=4e3;
-const landIdle=(f,need)=>{let d=false;const tok=landTok,g=()=>{if(!d){d=true;f()}},w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!ovLoaded())w();else g()},LAND_FOL);map.once('idle',g);if(FOL)w()};
+const landIn=()=>{try{return !map.isMoving()&&ovLoaded()&&(!map.getSource('own')||map.isSourceLoaded('own')===true)}catch(e){return false}};
+const landIdle=(f,need)=>{let d=false;const tok=landTok,g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(landIn())g()},
+  w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!ovLoaded())w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
+// The owner labels' idle work once per view while photos or elevation still load (Map keeps idle alone): the same calls, so
+// the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
+let LBLDUE=true;
+function landLabels(){if(!styleOn())return;if(!landIn())LBLDUE=true;else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}}
 function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))return;if(PLAIN){$('land').innerHTML=PLAINLAND;return}
   // OFF1: a "still loading" block (LANDW) drawn while the overlay source is still loading is done once more on the next
   // idle, when the tile has arrived: the whole run (the owner lookup needs the parcel that is there now), once (again), and
@@ -2523,7 +2532,7 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(!map)return;
   // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
   const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
@@ -2760,7 +2769,7 @@ function goneMsg(T,P,how){const n=new Set([...T,...P]).size,two=P.length>0;
   return `${[T.length&&'Topo',P.length&&(T.length?'aerial photos':'Aerial photos')].filter(Boolean).join(' and ')} ${how==='off for this browser'?two?'are':'is':two?'were':'was'} ${how}: removed ${two?'their':'its'} saved files for ${n} ${n===1?'county':'counties'} from this device.`}
 async function demSetup(sv){
   if(!STYLES){if(STYLES_Q==='0')try{await demPurge('off')}catch(e){console.warn('Topo: saved files not removed:',e&&e.name)
-    DEMMSG='Topo is off for this browser, but its saved files couldn’t all be removed from this device.'}return}
+    DEMMSG='Topo and aerial photos are off for this browser, but their saved files couldn’t all be removed from this device.'}return}
   SAT=null;SATFRESH=false;DEMWHY='';try{let ix=null,fresh=false,gone=false,why='';
     try{const ctl=new AbortController(),to=setTimeout(()=>ctl.abort(),8000);
       const r=await fetch(LYR+'index.json',{cache:'no-cache',signal:ctl.signal}).finally(()=>clearTimeout(to));
@@ -2785,7 +2794,7 @@ async function demSetup(sv){
     if(gone&&!purge&&DB)try{const have=await tx(DB,'readonly',s=>s.get(LIXK));if(have&&!have.gone)await tx(DB,'readwrite',s=>s.put({...have,gone:g0}))}
       catch(e){console.warn('Topo: index copy not marked gone; removing it:',e&&e.name);await tx(DB,'readwrite',s=>s.delete(LIXK)).catch(e=>console.warn('Topo: index copy not removed:',e&&e.name))}
     // LY6: the photos have their own switch: an off index that still lists them keeps them.
-    if(gone||offd){if(purge)await demPurge('gone',offd&&!!satOf(ix));else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMWHY='gone'}await satSetup(sv,offd?ix:null,offd,'gone');return}
+    if(gone||offd){if(purge)await demPurge('gone',offd&&!!ix.naip&&!ix.off.includes('naip'));else{DEM=null;DEMFRESH=false;DEMR=null;DEMP=new Map();DEMWHY='gone'}await satSetup(sv,offd?ix:null,offd,'gone');return}
     // Offline or a server error: the copy from the last good read, if it isn't too old (it only opens saved packs);
     // a copy marked gone, or any 404 since the last fresh 200 (wiTopoGone: also when the mark and the delete both failed,
     // or a copy from before LY4c), opens nothing (LY4c).
@@ -2989,7 +2998,7 @@ async function demCont(p,ac){const m=/^wi:\/\/dem\/(\d+)\/(\d+)\/(\d+)\?c=1$/.ex
 const DEM_BLANK=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAgAAAAIAAQAAAADcA+lXAAAANklEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB8G4IAAAFjdVCkAAAAAElFTkSuQmCC'),c=>c.charCodeAt(0));
 // Every tile of this attempt failed: back to Map once (the stored choice stays Topo, so the next open tries again).
 // LY7: if the restyle to Map throws, the note says the map couldn't switch back (it may still show Topo), logged.
-function demFail(k){if(!styleOn())return;const was=TOPO,ph=photoOn();TOPO='map';DEMGEN++;APEND=0;topoMark(false);demNote(ph?satFail(k,was):DEM_FAIL[k]||DEM_FAIL.server,'fail');
+function demFail(k){if(!styleOn())return;const was=TOPO,ph=photoOn();if(ph)SATFELL=was;TOPO='map';DEMGEN++;APEND=0;topoMark(false);demNote(ph?satFail(k,was):DEM_FAIL[k]||DEM_FAIL.server,'fail');
   drawStyles();try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);
     demNote(`${inStyle(DEM_FAILED[k]||DEM_FAILED.server,was)} ${BACK_FAIL}`,'fail')}}
 // Save: the county's pack when a fresh index lists one this device doesn't draw yet (missing, or an older set's).
@@ -3035,7 +3044,7 @@ function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||p
 // kind 'pick': under the picker until the next pick (no idle or view clears it).
 // LY6: Satellite and Hybrid read the same tiles, so going from one to the other keeps them and the attempt. A pick from or to a photo style is not
 // counted: the counts stay "switching the map style between Map and Topo", as privacy.html says.
-$('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES)return;const k=b.dataset.style,t=k==='topo'||isPh(k)?k:'map';
+$('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES)return;const k=b.dataset.style,t=k==='topo'||isPh(k)?k:'map';SATFELL='';
   if(t===TOPO||!(t==='topo'?demAvail():isPh(t)?satAvail():demAvail()||satAvail()))return;const was=TOPO,pic=isPh(t);TOPO=t;
   if(t==='topo'||pic&&!isPh(was)){SBARE=false;DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
   demNote('');drawStyles();topoMark(t!=='map');
@@ -3067,7 +3076,7 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
 // Property lines over the photos: faint and thin until z14, or a city's lots are one solid color at z11-13. s: 1, or less for the black edge.
 const phOp=(s,f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,f(.15*s),13,f(.7*s),14.5,f(s)],PH_EDGE=.55;
-let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false;
+let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false,SATFELL='';
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
 const satAvail=()=>!!SAT&&(RANGE&&SATFRESH||SATP.size>0);
@@ -3162,25 +3171,29 @@ async function satImg(d,n){const im=await createImageBitmap(new Blob([d]));if(!n
   const x=c.getContext('2d');x.drawImage(im,0,0);x.globalCompositeOperation='multiply';x.fillStyle=PH_RED;x.fillRect(0,0,c.width,c.height);
   x.globalCompositeOperation='destination-in';x.drawImage(im,0,0);if(im.close)im.close();return createImageBitmap(c)}
 // A photo tile for MapLibre. No photo there: an empty (clear) tile, so what is under it shows. Counted like Topo's
-// (demFetch), the photo source only; a tile answered from SATC draws but doesn't prove that the photos can be read.
+// (demFetch), the photo source only. A tile kept in SATC counts as good: with one in view the photos stay and the note says what's missing.
 async function satFetch(p,ac){const m=/^wi:\/\/photo(-hi)?\/(\d+)\/(\d+)\/(\d+)\?g=(\d+)&n=([01])&/.exec(p.url),v=VE,sig=ac&&ac.signal,
-    mine=()=>!!m&&!m[1]&&+m[5]===DEMGEN,view=()=>mine()&&v===VE;let res='',hit=false;
+    mine=()=>!!m&&!m[1]&&+m[5]===DEMGEN,view=()=>mine()&&v===VE;let res='';
   if(mine()){APEND++;VPEND++;VN++}
   try{if(!m||!styleOn())throw demErr('server');if(sig&&sig.aborted)throw demErr('aborted');
-    const k=m[2]+'/'+m[3]+'/'+m[4],h=SATC.get(k);hit=!!h&&!!h.ok;const d=await satKeep(k,hit?h:satTile(+m[2],+m[3],+m[4],sig));
+    const k=m[2]+'/'+m[3]+'/'+m[4],h=SATC.get(k),d=await satKeep(k,h&&h.ok?h:satTile(+m[2],+m[3],+m[4],sig));
     let img;try{img=await satImg(d,m[6]==='1')}catch(e){SATC.delete(k);console.warn('Photos: a tile that can’t be drawn:',e&&e.name);throw e}
     res='good';return {data:img}}
   catch(e){if(sig&&sig.aborted)throw e;const k=e&&e.k||'server';if(k==='absent')return {data:new Uint8Array(0)};
     res=k;SMISS=true;if(m&&m[1]&&k!=='server')return {data:new Uint8Array(0)};throw e}
-  finally{if(mine()){APEND--;if(res==='good'){if(!hit)AGOOD++}else if(res){ABAD++;AK=res}
+  finally{if(mine()){APEND--;if(res==='good')AGOOD++;else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
     if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND){const t=VBAD?`Aerial photos aren’t available for ${VGOOD?'part of ':''}this view: ${PH_WHY[VK]||PH_WHY.server}.`:'';
       if(t?DEMNOTE!==t:DEMNK==='view')demNote(t);satBare(VBAD>0&&!VGOOD,t)}}}}
 function satBare(on,t){if(on&&!DEMSAID&&!SAVING){const b=$('mstat').textContent;say(b?b+' '+t:t);DEMSAID=$('mstat').textContent;DEMSB=b}
   if(on!==SBARE&&(on||VGOOD)){SBARE=on;demRestyle()}}
-// The signal is back: tiles that failed are asked again (the good ones come from SATC). Only while the photos stream.
-function satAgain(){if(!SMISS||!photoOn()||!satStream()||!map||!map.style)return;SMISS=false;SREL++;demMove();demNote('');
-  for(const hi of [false,true]){const s=map.getSource(hi?'photo-hi':'photo');if(s&&s.setTiles)s.setTiles([satUrl(hi)])}}
+// The signal is back: tiles that failed are asked again (the good ones come from SATC). Only while the photos stream. A restyle
+// (new addresses, so new sources), never setTiles: that reloads failed tiles as 'expired', which MapLibre 5.24 draws without
+// a picture and throws on every frame, and the land layers above are gone until all are in. SATFELL: the photo style that
+// fell back to Map in this open (demFail); it comes back with the signal, unless the hunter picked a style since.
+function satAgain(){if(!satStream()||!map||!map.style)return;const t=SATFELL;SATFELL='';
+  if(t&&TOPO==='map'){TOPO=t;SBARE=false;DEMGEN++;AGOOD=ABAD=APEND=0;AK='';topoMark(true)}else if(!SMISS||!photoOn())return;
+  SMISS=false;SREL++;demMove();demNote('');drawStyles();demRestyle()}
 // Save, sizes and Remove, as Topo's packs.
 const satNeed=c=>STYLES&&SAT&&SATFRESH&&c&&SAT.packs[c.fips]&&(!SATP.has(c.fips)||SATP.get(c.fips).file!==SAT.packs[c.fips].file)?SAT.packs[c.fips]:null;
 const satHave=c=>SATP.has(c.fips)?SATP.get(c.fips).size:0;
@@ -3905,6 +3918,7 @@ async function start(){plainEnd();
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
   fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});
   map.on('zoomend',zoomHint);map.on('load',zoomHint);map.on('idle',()=>{namesInView();refreshLabels()});map.on('sourcedata',ownTile);
+  map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});
   liveDraw();drawSave();secRefreshAll().catch(()=>{});
   map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);
   demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));
