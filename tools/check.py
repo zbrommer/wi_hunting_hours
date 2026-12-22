@@ -16948,7 +16948,7 @@ def _na5_js(src, contract, oldurls=None):
         r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*",
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
     loc = re.search(r"\$\('loc'\)\.addEventListener\('click',.*?maximumAge:[^{}]*?60000\}\)\}\);", src, re.S).group(0)
-    return (NODE_CLOCK + "const LOCBTN=" + json.dumps(loc) + ";\n"
+    return (NODE_CLOCK + "let FIX=null;const LOCBTN=" + json.dumps(loc) + ";\n"
             + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';let spotGen=0;\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
@@ -17347,10 +17347,13 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
   MAN=man({names_api:undefined});await napiSetup(MAN,'db');t('starts off',!NAPI.on);await namesApply(man());t('recheck: api turned on',NAPI.on&&NAPI.fips.has('053'));
   // The label tile holding a "Use my location" fix is never asked; the others are.
   await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=[-90.87,44.335];ASKED=[];NAPI.l.clear();namesInView();await settle();
-  t('gps tile not asked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));NAPI.gps=null;
+  t('gps tile not asked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
+  // FT1: every position held this open keeps its tile unasked, also after a newer one.
+  NAPI.gps=null;NAPI.gh=[];gpsHold(-90.87,44.335);gpsHold(-90.1,44.9);NAPI.l.clear();ASKED=[];namesInView();await settle();
+  t('an older held position keeps its tile unasked',ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));NAPI.gps=null;NAPI.gh=[];
   // "Use my location" through the real button (geolocation fake -> map move -> label requests): the fix is recorded
   // before the map moves, so a map that settles (idle -> namesInView) before show() runs never asks the user's own tile.
-  await napiSetup(man(),'db');NAPI.gps=null;NAPI.l.clear();ASKED=[];Z=14;
+  await napiSetup(man(),'db');NAPI.gps=null;NAPI.gh=[];NAPI.l.clear();ASKED=[];Z=14;
   {let click=null,SHOWN=null;const P={};const $f=id=>P[id]||(P[id]={innerHTML:'',addEventListener:(e,f)=>{if(id==='loc'&&e==='click')click=f}});
     const nav={geolocation:{getCurrentPosition:ok=>ok({coords:{latitude:tLat(5936.5,14),longitude:tLon(4056.5,14)}})}};
     // The fake map moves its view like the real one (3 x 1 z14 tiles): the user's own tile is the middle one, which a
@@ -17358,7 +17361,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     const V1={...VIEW};map={...MAP,jumpTo:o=>{Z=o.zoom;const hw=.03,hh=.003;Object.assign(VIEW,{w:o.center[0]-hw,e:o.center[0]+hw,s:o.center[1]-hh,n:o.center[1]+hh});namesInView()}};
     (($,navigator,show)=>eval(LOCBTN))($f,nav,(la,ln,w)=>{SHOWN=[la,ln,w]});click();await settle();
     t('use my location: own label tile never asked',!!click&&!!SHOWN&&SHOWN[2]==='your location'&&ASKED.length>0&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
-    map=MAP;NAPI.gps=null;Object.assign(VIEW,V1)}
+    map=MAP;NAPI.gps=null;NAPI.gh=[];Object.assign(VIEW,V1)}
   // One refresh run at a time.
   await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);await napiSetup(man({names_api:{v:1,run:'9000000006-1'}}),'db');
   OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000006-1'}};
@@ -17366,7 +17369,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
   // No database (IndexedDB upgrade blocked): saving fails and says so, nothing asked.
   await napiSetup(man(),null);ASKED=[];t('no db: save fails',await secSave(2,T0.la,T0.lo)==='nodb'&&ASKED.length===0&&SECS.length===0);
   // QA NA6 B1: at most LBL_MAX (2) label requests in flight, nearest the center first, the rest queued.
-  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=null;NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;namesInView();await tick();
+  await napiSetup(man(),'db');map=MAP;Z=14;NAPI.gps=null;NAPI.gh=[];NAPI.l.clear();ASKED=[];HELD=[];MAXINF.l=MAXINF.p=0;HOLD=true;namesInView();await tick();
   const lq0=NAPI.lq.length;t('labels: 2 in flight, the rest queued',nl()===2&&lq0>=2&&MAXINF.l===2);
   await drain();t('labels: all asked, never more than 2 at once',nl()===2+lq0&&MAXINF.l===2&&NAPI.lf===0&&NAPI.lq.length===0);
   // S126A5: the tab is hidden with tiles still queued: the 2 in flight finish, the queue is dropped unasked; back in
@@ -17388,7 +17391,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
   HOLDP=false;await drain();HOLD=false;HELD=[];
   // A tile queued before a "Use my location" fix is dropped when its turn comes.
   await napiSetup(man(),'db');NAPI.l.clear();ASKED=[];HELD=[];HOLD=true;namesInView();await tick();
-  const queued=NAPI.lq.map(j=>j.k);NAPI.gps=[-90.87,44.335];await drain();HOLD=false;NAPI.gps=null;
+  const queued=NAPI.lq.map(j=>j.k);NAPI.gps=[-90.87,44.335];await drain();HOLD=false;NAPI.gps=null;NAPI.gh=[];
   t('queued gps tile never asked',queued.includes('14/4056/5936')&&!ASKED.some(u=>u.endsWith('l/14/4056/5936')));
   // A tap refused with 429 is retried once after 300-800 ms; a second 429 reads "unavailable" (no third request).
   await napiSetup(man(),'db');const R1='05300000000400',R2='05300000000401',B429={status:429,body:{Reason:'ReservedFunctionConcurrentInvocationLimitExceeded'}};
@@ -17511,7 +17514,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     t('S126A2 a county switched on empties the points',NAPI.fips.has('125')&&NAPI.pt.size===0)}
   // S126A step 2: the page asks for exactly the label tiles the released iOS 1.1.4 page asks for, view by view (the
   // daily limit is per network; points ride on the same answers).
-  {SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;const V0={...VIEW},U={};
+  {SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;NAPI.gh=[];const V0={...VIEW},U={};
     for(const [nm,z,v] of LBLVIEWS){Object.assign(VIEW,V0,v);Z=z;NAPI.l.clear();NAPI.busyAt=0;ASKED=[];namesInView();await settle();U[nm]=ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l')}
     Object.assign(VIEW,V0);Z=14;
     t('S126A2 label requests per view are those of the released iOS 1.1.4 page, tile for tile: '+JSON.stringify(Object.fromEntries(Object.entries(U).map(([k,v])=>[k,v.length]))),
@@ -17525,7 +17528,7 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
     const VONE={w:tLon(16225,16)+E,e:tLon(16226,16)-E,n:tLat(23745,16)-E,s:tLat(23746,16)+E};      // one z16 tile, its 4 z17 tiles
     const VNINE={w:tLon(32449,17)+E,e:tLon(32453,17)-E,n:tLat(47489,17)-E,s:tLat(47493,17)+E};     // 9 z16 tiles, 16 z17 tiles
     const mine=[];const ovr=(k,v)=>{OVR[k]=v;mine.push(k)};
-    const reset=async(v,z)=>{SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;NAPI.fo=false;NAPI.fb=0;NAPI.fw=false;NAPI.fu.clear();NAPI.busyAt=0;NAPI.lw=false;
+    const reset=async(v,z)=>{SECST.clear();LS.clear();MAN=man();await napiSetup(MAN,'db');map=MAP;NAPI.gps=null;NAPI.gh=[];NAPI.fo=false;NAPI.fb=0;NAPI.fw=false;NAPI.fu.clear();NAPI.busyAt=0;NAPI.lw=false;
       OLDL=false;FULL16=false;F17=0;F17B={err:'unavailable'};delete MAP.isMoving;MODE='';APP(false);HOLD=false;for(const k of mine.splice(0))delete OVR[k];Object.assign(VIEW,v);Z=z;ASKED=[];WARN=[]};
     const pass=async()=>{namesInView();await settle();await settle()};
     const L=()=>ASKED.map(u=>u.slice(ROOT.length)).filter(p=>p[0]==='l'),L17=()=>L().filter(p=>lblZ(p)===17),L16=()=>L().filter(p=>lblZ(p)===16);
@@ -17658,9 +17661,10 @@ NA5_MUTANTS = [
     ("a recheck ending the API path clears the paused line (NA-lbl)", "  if(!on||lost||!fips.size)lblPaused(false,1);\n", ""),
     ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}", "if(!NAPI.off)a=await napiGet('p',1,tap)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
-    ("Use my location: fix recorded by the button", "    NAPI.gps=[lng,lat];\n    if(map)map.jumpTo(", "    if(map)map.jumpTo("),
-    ("Use my location: fix recorded before the map moves", "NAPI.gps=[lng,lat];\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
-     "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});NAPI.gps=[lng,lat];"),
+    ("Use my location: fix recorded by the button", "    gpsHold(lng,lat);FIX=", "    FIX="),
+    ("Use my location: fix recorded before the map moves", "gpsHold(lng,lat);FIX={lat,lng,acc:g.coords.accuracy,t:Date.now()};\n    if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});",
+     "if(map)map.jumpTo({center:[lng,lat],zoom:Math.max(map.getZoom(),13)});gpsHold(lng,lat);"),
+    ("FT1: a newer position never frees an older one's label tile", "[NAPI.gps,...NAPI.gh].some(", "[NAPI.gps].some("),
     ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "text=r.ok?await r.text().catch(()=>''):''}catch(e){r=null}"),
     ("recheck picks up added counties", "NAPI.on=on;NAPI.fips=fips;NAPI.box=", "if(lost){NAPI.on=on;NAPI.fips=fips}NAPI.box="),
     ("one refresh run at a time", "return SECRF||(SECRF=", "return (SECRF="),
@@ -17833,7 +17837,7 @@ def check_na5():
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
     check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
-          and "landAt(lat,lng,why==='your location');" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "NAPI.mine=!!mine;if(mine)NAPI.gps=[lng,lat];" in mp_src
+          and "gps=why==='your location'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,!!mk);" in mp_src and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);" in mp_src and "NAPI.mine=!!mine;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
           and "await namesFilesDrop();" in mp_src and "setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);" in mp_src
@@ -21185,7 +21189,7 @@ def check_lm1():
     lay, men, spt = sec("laysheet"), sec("menusheet"), sec("spot")
     ok = True
     for b, d, h in (("laybtn", "laysheet", "layh"), ("menubtn", "menusheet", "menuh")):
-        ok = ok and bool(re.search(r'<button type="button" class="fab round" id="' + b + r'" aria-label="[^"]+" aria-haspopup="dialog" aria-controls="' + d + r'" aria-expanded="false">', body))
+        ok = ok and bool(re.search(r'<button type="button" class="fab ' + ("tools" if b == "menubtn" else "round") + r'" id="' + b + r'" aria-label="[^"]+" aria-haspopup="dialog" aria-controls="' + d + r'" aria-expanded="false">', body))
         ok = ok and f'id="{d}" role="dialog" aria-modal="true" aria-labelledby="{h}" hidden>' in body and f'<h2 id="{h}" tabindex="-1">' in sec(d)
         ok = ok and bool(re.search(r'<button type="button" class="fab round x" data-close aria-label="Close [^"]+">', sec(d)))
     check(ok and all(f'id="{i}"' in lay for i in ("layers", "nightrow"))
@@ -21261,6 +21265,7 @@ const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){th
 let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0,SPOTLV=null;const highlight=h=>HL.push(h);
 // show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
 const inState=()=>false,countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
+let FIX=null;const markOpen=()=>null,gpsHold=()=>{};document.querySelectorAll=()=>[];mk('tbar',{hidden:true});
 const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 // A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
@@ -21403,11 +21408,11 @@ console.log(JSON.stringify(r));
 
     def _tp2(show_src):
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
-                "let spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
+                "let LAND=null,spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
                 "const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
-                "countEv=()=>{},landAt=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
+                "countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
                 + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _plain + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
                 + show_src + r"""
 show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
@@ -21418,6 +21423,9 @@ t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">N
 show(44.5,-90.005,'your location',12.4);
 t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±12 m · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
 HRS=false;show(44.5,-90.005,'');
+show(44.5,-90.005,'saved GPS spot','a1');t('a spot marked from GPS: no lookup, not counted',LAND[0]===true&&LAND[1]===true);
+show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap: looked up, not counted',LAND[0]===false&&LAND[1]===true);
+show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
 t('no hours: one row says so',/<ul class="hrs" id="hrows"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
 console.log(JSON.stringify(r));""")
     # IN3: show() writes the hours block through spotView / dayHead / rowsHtml (the live state), so they run too.
@@ -21428,6 +21436,9 @@ console.log(JSON.stringify(r));""")
         "both line warnings inside the hours block": ('<ul class="hrs" id="hrows">${rowsHtml(v)}</ul>', '<ul class="hrs" id="hrows">${rowsHtml(v)}</ul></div>'),
         "the title is Near <town>": ("(me?'You are here · near ':'Near ')", "(me?'You are here · near ':'')"),
         "the hidden live sentence has the area and zone": ("${area}, Zone ${zn}. ${ll}. <span", "${area}. ${ll}. <span"),
+        "a spot marked from GPS: no lookup, not counted": ("gps=why==='your location'||why==='saved GPS spot';", "gps=why==='your location';"),
+        "a spot saved from a tap: looked up, not counted": ("landAt(lat,lng,gps,!!mk);", "landAt(lat,lng,gps||!!mk,!!mk);"),
+        "a tap: looked up, counted": ("landAt(lat,lng,gps,!!mk);", "landAt(lat,lng,gps,true);"),
         "no hours: one row says so": (".join('')||NO_HOURS}", ".join('')}"),
         "my location: You are here, GPS accuracy and Update": ("GPS ±${Math.round(acc)} m", "GPS"),
     }
@@ -21439,9 +21450,169 @@ console.log(JSON.stringify(r));""")
     for _k, (rc, so, se) in zip(_tp2m, _res[1:]):
         check(rc == 0 and so == json.dumps([_k], separators=(",", ":"), ensure_ascii=False),
               f"LM1 (UX-TP2) mutant for '{_k}' should turn exactly it red: {so[:300]} {se[:200]}")
-    check(len(_res) == 1 + len(_tp2m) == 7, f"LM1 (UX-TP2): {len(_res)} of 7 show() runs")
+    check(len(_res) == 1 + len(_tp2m) == 10, f"LM1 (UX-TP2): {len(_res)} of 10 show() runs")
 
 timed(check_lm1)
+
+# FT1 (Dec 21): Mark and My spots. A lost spot or a spot that leaves the phone are the two failures that matter, so Node runs
+# the real storage, save, rename, move, remove, load and Mark-sheet code against a fake IndexedDB that fails the ways real
+# ones do (a request error, a put that throws, an abort at commit, a write that is dropped or changed, one that never
+# answers, an open that fails), with every way to send something trapped; one mutant per rule must turn exactly its test red.
+def check_ft1():
+    tpl_src = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    a, b = mp_src.index("const MK_MAX=500"), mp_src.index("async function start(){")
+    ft = mp_src[a:b]
+    outside = mp_src[:a] + mp_src[b:]
+    # Nothing is sent, counted or written in clear: static, over the whole FT1 section.
+    sends = re.findall(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|WebSocket|EventSource|new Image|\.src=|importScripts|napiGet|navigator\.share", ft)
+    check(not sends, f"FT1: the spots code sends and counts nothing: {sends}")
+    logs = re.findall(r"console\.\w+\([^;\n]*?\)(?=[;,}])", ft)
+    check(len(logs) >= 6 and not [x for x in logs if re.search(r"label|\.lat|\.lon|\bm\b|rec\b|JSON|\bv\b(?!\.style)", re.sub(r"'[^']*'", "", x))],
+          f"FT1: console lines hold an error name or a count, never a spot: {logs}")
+    check(not re.search(r"\$\{[^}]*\.(?:label|name)\b[^}]*\}", "".join(re.findall(r"(?:innerHTML\s*\+?=|insertAdjacentHTML\([^,]*,)\s*(?:`[^`]*`|'[^'\n]*')", ft))),
+          "FT1: a typed name is never put in HTML (textContent or a canvas only)")
+    check("a.href=hoursTo(" in ft and not re.search(r"href[^\n;]*label|encodeURIComponent\([^)]*label", ft)
+          and re.findall(r"localStorage\.setItem\('(\w+)'", ft) == ["wiSpotName", "wiMapView"] and "sessionStorage" not in ft,
+          "FT1: the Use for hours link has no name in it; the name goes to the hours page in localStorage wiSpotName only")
+    ls = re.findall(r"countEv\('([\w-]+)'", mp_src + tpl_src)
+    check(not [k for k in ls if re.search(r"mark|my-spot|walk|measure|send|go-to", k)], "FT1: no tap count for any field tool (owner, Dec 21)")
+    # The spots' own database: opened in one place, and nothing deletes it, clears it or lists it.
+    names = [f.name for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js") and "wiMarks" in f.read_text(encoding="utf-8")]
+    check(names == ["map.html"] and "wiMarks" not in outside and ft.count("indexedDB.open('wiMarks'") == 2 and ft.count("indexedDB") == 2
+          and not re.search(r"deleteDatabase|deleteObjectStore|localStorage\.clear|\.clear\(\)", ft)
+          and not any("deleteDatabase" in f.read_text(encoding="utf-8") or "localStorage.clear" in f.read_text(encoding="utf-8")
+                      for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js"))
+          and "MKDB" not in outside and "marksTx" not in outside,
+          f"FT1: wiMarks is opened only by marksDb and never deleted or cleared (Save's sweep, Remove saved map and the names kill switch can't reach it): {names}")
+    check(re.search(r"return ok\?\{id:o\.id,kind:o\.kind,label:markName\(o\.label\)\|\|MKK\[o\.kind\],lat:n5\(o\.lat\),lon:n5\(o\.lon\),t:[^{}]*?,gps:o\.gps!==false,acc:[^{}]*?\}:null\}", ft) is not None
+          and len(re.findall(r"\bs\.put\(", ft)) == 1 and "s.put(rec)" in ft,
+          "FT1: a stored spot is exactly id, kind, label, lat, lon, t, gps, acc (markRec), written in one place (markPut)")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check("<b>Spots you save on the land map.</b> Spots you mark (what kind it is, its name, where it is, when you saved it and how accurate GPS was) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
+          "FT1: privacy.html says what a saved spot holds and that it stays on the device")
+    check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
+          and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
+          "FT1: the hours page shows the name as text, only for the place it came with, and drops it when another is chosen")
+    check("watchPosition" not in mp_src, "FT1: one location fix per mark, no live tracking")
+    if not node:
+        return
+    cut = lambda src, x, y: src[src.index(x):src.index(y, src.index(x))]
+    def code(src):
+        return (cut(src, "const MK_MAX=500", "// ---- the markers").replace("MK_WAIT=6e3", "MK_WAIT=900")
+                + cut(src, "function markGo(", "// \"0.63 mi N\"") + cut(src, "const hoursTo=", "// ---- the bar after a change")
+                + cut(src, "const unsaved=", "function markSheet(") + cut(src, "const ACT_X=", "// The open sheet of a spot whose")
+                + cut(src, "function markMove(", "$('mapwrap')") + re.search(r"const gpsHold=[^\n]*", src).group(0) + "\n")
+    pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<80;i++)await new Promise(f=>setImmediate(f))};
+const TR=[],SENT=[],WARN=[],SAID=[],LS=new Map();console.warn=(...a)=>WARN.push(a.map(String).join(' '));console.error=console.warn;
+globalThis.fetch=(...a)=>{SENT.push(a);return Promise.reject(new Error('x'))};globalThis.XMLHttpRequest=function(){SENT.push('xhr')};
+const countEv=(...a)=>SENT.push(a);globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>LS.set(k,String(v)),removeItem:k=>LS.delete(k)};
+let GEO=null;Object.defineProperty(globalThis,'navigator',{configurable:true,value:{sendBeacon:(...a)=>SENT.push(a),storage:{persist:async()=>true},geolocation:{getCurrentPosition:(ok,no)=>{GEO=[ok,no]}}}});
+globalThis.location={protocol:'https:'};const wiApp=false;
+// A fake IndexedDB: requests answer later, writes land at commit. F: how it fails.
+const DISK=new Map();let MADE=null,F={};const E=n=>Object.assign(new Error(n),{name:n});
+const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{if(F.open){q.error=E(F.open);q.onerror();return}
+  const d={close(){},objectStoreNames:{contains:n=>(MADE||[]).includes(n)},createObjectStore:(n,o)=>{(MADE=MADE||[]).push(n);if(o.keyPath!=='id')r.push('keyPath')},
+    transaction:(st,mode)=>{const T={n:0,dead:false,w:[]},x={error:null,abort(){kill(null)}};
+      const kill=e=>{if(T.dead)return;T.dead=true;x.error=e;setImmediate(()=>x.onabort&&x.onabort())};
+      const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang)return;if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();x.oncomplete()};
+      const req=run=>{const q={};T.n++;setImmediate(()=>{if(T.dead)return;let e=null;try{q.result=run()}catch(z){e=z}
+        if(e){q.error=e;x.onerror({target:q});T.n--;kill(e);return}try{if(q.onsuccess)q.onsuccess()}catch(z){T.n--;kill(E('AbortError'));return}T.n--;setImmediate(fin)});return q};
+      x.objectStore=()=>({get:k=>req(()=>{const v=DISK.get(k);return v&&{...v}}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
+        put:v=>{if(F.sync)throw E(F.sync);return req(()=>{if(F.put)throw E(F.put);if(!F.drop)T.w.push(()=>DISK.set(v.id,{...v,...(F.alter||{})}))})},
+        delete:k=>req(()=>{if(F.del)throw E(F.del);if(!F.nodel)T.w.push(()=>DISK.delete(k))})});return x}};
+  q.result=d;if(!MADE&&q.onupgradeneeded)q.onupgradeneeded();q.onsuccess()});return q}};
+const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',classList:cl(),_h:{},addEventListener(k,f){this._h[k]=f},querySelectorAll:()=>[],querySelector:()=>null,focus(){},getClientRects:()=>[1]});
+let BAR='',dlg=null,dlgEnd=null,pinAt=null,pinDue=0,checking=false,FIX=null,kind='big',C={lat:44.7,lng:-90.7};
+const NAPI={gps:null,gh:[]},CSEEN=new Set(),MAN={counties:[{name:'Jackson',fips:'053'}]},countyAt=()=>'Jackson';
+let map={project:()=>({x:9e3,y:0}),getContainer:()=>({clientWidth:390,clientHeight:800}),getZoom:()=>12,getCenter:()=>C,
+  jumpTo:o=>TR.push('jump held='+NAPI.gh.some(p=>p[0]===o.center[0]&&p[1]===o.center[1]))};
+const barHide=()=>{BAR=''},setChecking=()=>{},clearSpot=()=>{},marksDraw=()=>{},marksList=()=>{},closeDlg=()=>{dlg=null},openDlg=()=>{},fitSheet=()=>{},kindsHtml0=0;
+const saidBar=o=>{BAR='said';SAID.push(o)},last=()=>SAID[SAID.length-1],nameSheet=()=>{},markRefresh=()=>{},mkSay=()=>{},markPlace=()=>{BAR='move';return true};
+const show=(la,lo,why,id)=>TR.push('show '+why+' '+(id?'id':''));
+const PLACES=[['Eleva']],nearest=()=>0,inNorth=()=>true,zoneFor=()=>'D';
+"""
+    js = r"""
+const P=(o={})=>({lat:44.123456,lon:-90.654321,gps:true,acc:8.4,...o}),reset=()=>{DISK.clear();MARKS=[];MKREAD='';MKBAD=0;MKDB=null;MKBUSY=false;F={};SAID.length=WARN.length=TR.length=0;NAPI.gps=null;NAPI.gh=[];FIX=null;BAR='';MKSEL='';GEO=null;MKF=null;MKR=false;MKW='';MKM='here'};
+const one=()=>[...DISK.values()][0],click=(sel,v)=>$('markbody')._h.click({target:{closest:s=>s===sel?{dataset:v}:null}});
+(async()=>{
+reset();await markSave('truck',P());
+t('the stored fields',JSON.stringify(Object.keys(one()||{}))==='["id","kind","label","lat","lon","t","gps","acc"]'&&one().lat===44.12346&&one().acc===8&&one().gps===true&&JSON.stringify(MADE)==='["spots","walks"]');
+t('saved: says marked and kept, with Undo and Name it',last().h==='Truck marked'&&last().s==='Kept on this phone'&&!!last().undo&&!!last().name&&!last().bad);
+await markSave('truck',P());t('the second is Truck 2',last().h==='Truck 2 marked'&&DISK.size===2);
+for(const [k,f,room] of [['a request error',{put:'UnknownError'}],['a full phone at the request',{put:'QuotaExceededError'},1],['a full phone at commit',{commit:'QuotaExceededError'},1],['a put that throws',{sync:'QuotaExceededError'},1],
+  ['a write that is dropped',{drop:1}],['a write that is changed',{alter:{lat:1}}],['a write that never answers',{hang:1}],['a database that doesn’t open',{open:'InvalidStateError'}]]){
+  reset();F=f;await markSave('stand',P());const o=last();
+  t('failed write, '+k,SAID.length===1&&o.h==='Stand isn’t saved'&&o.bad===true&&!!o.again&&!o.undo&&!/Kept/.test(o.s)&&o.s.startsWith(room?'There isn’t enough room on this phone.':'This browser won’t keep it.')&&MARKS.length===1&&MARKS[0].kept===false&&WARN.length===1)}
+F={};DISK.clear();MKDB=null;await marksLoad();t('a spot not kept stays through a read',MARKS.length===1&&MARKS[0].kept===false&&MKREAD==='ok');
+await last().again();t('try again: kept, and said',last().h==='Stand marked'&&last().s==='Kept on this phone'&&DISK.size===1&&MARKS.length===1&&!('kept' in MARKS[0])&&!('kept' in one()));
+reset();await markSave('camp',P());F={count:500};await markSave('camp',P());t('at the limit: said, nothing dropped',/500 spots/.test(last().s)&&last().bad&&DISK.size===1&&MARKS.length===1);
+// Changes
+reset();await markSave('stand',P());const m=MARKS[0];let e=null;F={commit:'UnknownError'};try{await markEdit(m,{label:'Oak'})}catch(x){e=x}
+t('a failed change: thrown, the spot as it was',!!e&&MARKS[0].label==='Stand'&&one().label==='Stand'&&/isn’t saved.*Stand is as it was/.test(notChanged(m,e)));
+F={};let n=await markEdit(m,{label:'  Oak\u202e\n <b>x</b> 0123456789012345'});t('a name: one line, 24 letters, no direction marks',n.label==='Oak <b>x</b> 01234567890'&&one().label===n.label);
+DISK.clear();e=null;try{await markEdit(n,{label:'Z'})}catch(x){e=x}t('a spot removed in another tab is not written back',e&&e.name==='gone'&&DISK.size===0);await tick();
+// Move: a GPS spot stays one; the answer is a failure when it isn't kept.
+reset();await markSave('stand',P());markMove(MARKS[0]);await $('tbar').onclick({target:{closest:()=>({dataset:{tb:'put'}})}});
+t('moved: still a GPS spot',one().lat===44.7&&one().gps===true&&one().acc===null&&/moved$/.test(last().h));
+markMove(MARKS[0]);C={lat:45,lng:-90};F={put:'UnknownError'};await $('tbar').onclick({target:{closest:()=>({dataset:{tb:'put'}})}});t('a failed move is said',/isn’t moved$/.test(last().h)&&last().bad&&one().lat===44.7&&MARKS[0].lat===44.7);
+// Remove
+reset();await markSave('stand',P());for(const f of [{del:'UnknownError'},{nodel:1}]){F=f;await markRemove(MARKS[0]);t('a failed remove is said, the spot stays',/isn’t removed$/.test(last().h)&&last().bad&&MARKS.length===1&&DISK.size===1)}
+F={};await markRemove(MARKS[0]);t('removed, with Undo',last().h==='Stand removed'&&MARKS.length===0&&DISK.size===0);const u=last().undo;F={put:'UnknownError'};await u();
+t('an undo that isn’t kept says so',last().h==='Stand isn’t saved'&&last().bad&&MARKS[0].kept===false);
+// Reading
+reset();await markSave('stand',P());F={read:'UnknownError'};MKREAD='';await marksLoad();t('unreadable: said, nothing deleted',MKREAD==='err'&&MARKS.length===1&&DISK.size===1);
+reset();DISK.set('bad00001',{id:'bad00001',kind:'zz'});DISK.set('good0001',{id:'good0001',kind:'camp',label:'C',lat:44,lon:-90});await marksLoad();
+t('damaged rows are counted and kept; no gps field = marked from GPS',MKBAD===1&&DISK.size===2&&MARKS.length===1&&MARKS[0].gps===true);
+// Lookups
+markShow(MARKS[0],true);t('a GPS spot opens held, before the map moves',JSON.stringify(TR)==='["jump held=true","show saved GPS spot id"]'&&CSEEN.has('053'));
+TR.length=0;NAPI.gh=[];markShow({...MARKS[0],gps:false,lat:44.4},true);t('a tapped spot opens as a tap does',JSON.stringify(TR)==='["jump held=false","show saved spot id"]');
+reset();markAsk();const fix=(a,la=44.2)=>GEO[0]({coords:{latitude:la,longitude:-90.2,accuracy:a}});fix(6);click('[data-kind]',{kind:'truck'});await tick();
+t('marked from the fix: held before the map moves, gps true',TR[0]==='jump held=true'&&one()&&one().gps===true&&/^GPS ±7 yd$/.test($('markacc').textContent));
+reset();markAsk();click('[data-kind]',{kind:'truck'});t('a kind tapped early waits',DISK.size===0&&/will be marked/.test($('markacc').textContent));fix(3000);await tick();
+t('a rough fix is not marked before its warning',DISK.size===0&&/rough location/.test($('markacc').textContent));click('[data-kind]',{kind:'truck'});await tick();t('then it is, and says so',DISK.size===1&&/^GPS was only good to ±3,281 yd/.test(last().s));
+reset();markAsk();const old=GEO;MKG++;old[0]({coords:{latitude:44,longitude:-90,accuracy:5}});t('a fix after the sheet closed is dropped',FIX===null&&NAPI.gh.length===0);
+// Nothing leaves
+hoursName({label:'zzNAMEzz',lat:44.1,lon:-90.6});t('the name only in wiSpotName, not in the link',JSON.parse(LS.get('wiSpotName')).n==='zzNAMEzz'&&[...LS.keys()].join()==='wiSpotName'&&!hoursTo(44.1,-90.6).href.includes('zz'));hoursName(null);t('and gone for a plain place',!LS.has('wiSpotName'));
+t('nothing sent or counted',SENT.length===0);clearTimeout(mkSlow);
+console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    muts = {
+        "the stored fields": (",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null}:null}", ",acc:Number.isFinite(o.acc)&&o.acc>=0?Math.round(o.acc):null,extra:1}:null}"),
+        "failed write, a write that is changed": ("if(JSON.stringify(markRec(back))!==JSON.stringify(rec))throw", "if(!back)throw"),
+        "failed write, a put that throws": ("put=()=>{try{s.put(rec)}catch(e){stop(e)}}", "put=()=>s.put(rec)"),
+        "at the limit: said, nothing dropped": ("if(c.result>=MK_MAX)stop(mkErr('limit'));else put()", "put()"),
+        "a spot removed in another tab is not written back": ("if(edit){stop(mkErr('gone'));return}", ""),
+        "a spot not kept stays through a read": ("MARKS=good.concat(MARKS.filter(m=>m.kept===false&&!good.some(g=>g.id===m.id)))", "MARKS=good"),
+        "unreadable: said, nothing deleted": ("if(MKREAD!=='ok')MKREAD='err';break}", "MKREAD='ok';break}"),
+        "a failed remove is said, the spot stays": ("{out.v=g.result!==undefined}}))throw mkErr('readback')}", "{out.v=false}}))throw mkErr('readback')}"),
+        "a GPS spot opens held, before the map moves": ("if(m.gps)gpsHold(m.lon,m.lat);markGo(", "markGo("),
+        "marked from the fix: held before the map moves, gps true": ("gpsHold(lng,lat);FIX={lat,lng,acc,t:Date.now()};MKF=FIX;", "FIX={lat,lng,acc,t:Date.now()};MKF=FIX;"),
+        "damaged rows are counted and kept; no gps field = marked from GPS": ("gps:o.gps!==false", "gps:!!o.gps"),
+        "a rough fix is not marked before its warning": ("if(w&&(!rough||MKR))", "if(w)"),
+        "a fix after the sheet closed is dropped": ("p=>{if(g!==MKG)return;", "p=>{"),
+        "the name only in wiSpotName, not in the link": ("p='Near '+PLACES[nearest(lat,lon)][0];return", "p=($('x'),MKSEL,'zz');return"),
+        "nothing sent or counted": ("function hoursName(m){try{", "function hoursName(m){countEv('x');try{"),
+        "a name: one line, 24 letters, no direction marks": (".slice(0,MK_NAME)", ""),
+        "a failed move is said": ("if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`", "if(0){saidBar({k:m.kind,h:`${m.label} isn’t moved`"),
+        "an undo that isn’t kept says so": ("if(err)unsaved(b,err);else saidBar(", "saidBar("),
+    }
+    runs = [pre + code(mp_src) + js]
+    for x, y in muts.values():
+        runs.append(pre + code(mp_src.replace(x, y)) + js if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))")
+    # An alternative failure for "Kept on this phone" after a failed write: every failed-write test must see it.
+    kept = "MKV++;MARKS.push(err?{...m,kept:false}:m);"
+    runs.append(pre + code(mp_src.replace(kept, "err=null;" + kept)) + js if mp_src.count(kept) == 1 else "console.log(JSON.stringify(['anchor missing']))")
+    res = node_many(node, runs)
+    rc, so, se = res[0]
+    check(rc == 0 and so == "[]", f"FT1: My spots tests failed: {so[:900]} {se[:400]}")
+    for k, (rc, so, se) in zip(muts, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red) and len(red) <= 3,
+              f"FT1 mutant '{k}' must fail by that test: {so[:400]} {se[:300]}")
+    red = json.loads(res[-1][1]) if res[-1][1].startswith("[") else []
+    check(sum(x.startswith("failed write, ") for x in red) == 8, f"FT1 mutant 'a failed write shown as kept' must fail all 8 failed-write tests: {red}")
+    check(len(res) == len(muts) + 2 == 20, f"FT1: {len(res)} of 20 runs")
+
+timed(check_ft1)
 
 
 # IN3: the land map's hours block is live (docs/land-map.md, Live hours). The real spotView / dayHead / rowsHtml / liveTick
@@ -21469,10 +21640,10 @@ def check_in3():
           "and Closed now are outlined")
     low = re.search(r'<div class="col low">\n(.*?)\n</div>', mp_src, re.S)
     btns = re.findall(r'id="([\w-]+)"', low.group(1)) if low else []
-    check(btns == ["menubtn", "checkgo", "check", "loc"]
+    check(btns == ["menubtn", "checkgo", "check", "mark", "loc"]
           and '<button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg' in low.group(1)
-          and low.group(1).rstrip().endswith("</svg>Here</button>") and ".fab.here{min-width:96px;border-color:var(--ink)}" in css,
-          f"IN3: the lower column is menu, Check the cross-hair, Check a spot, then the labelled Here pill (accessible name "
+          and low.group(1).rstrip().endswith("</svg>Here</button>") and ".fab.here,.fab.mark{min-width:104px;height:56px;border-color:var(--ink)" in css,
+          f"IN3: the lower column is Tools, Check the cross-hair, Check a spot, Mark (FT1), then the labelled Here pill (accessible name "
           f"'Here: use my location', WCAG 2.5.3; 96 px+), so Here is the lowest / right-most control: {btns}")
     check("function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}" in mp_src
           and "liveArm();document.addEventListener('visibilitychange',()=>{if(!document.hidden){try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}}});" in mp_src
@@ -22229,7 +22400,7 @@ t('LY7: the Wisconsin-only coverage line shows with the choice',!EL.stylecov.hid
   demNote('');t('UX-L1: no note: plain; none of it touched the status line',EL.stylenote.className==='fine'&&!EL.stylecov.hidden&&EL.stylenote.hidden===!EL.stylenote.textContent&&MSTAT.textContent==='Downloading x'&&SAY.length===s0);MSTAT.textContent=m0;
   if(O0)globalThis.OffscreenCanvas=O0;Object.defineProperty(globalThis,'navigator',{value:N0,configurable:true,writable:true});drawStyles()}
 t('LY10: a Topo tag on the Layers button and its name says Map style',!EL.topobadge.hidden&&EL.laybtn._a['aria-label']==='Map style (Map or Topo), layers and legend');
-t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in the menu.'&&MSTAT.textContent==='');
+t('LY4b: a county on an older set: noted under the picker',!EL.stylenote.hidden&&EL.stylenote.textContent==='Topo for Monroe County is from an older update; update it from Save offline in Tools.'&&MSTAT.textContent==='');
 const S=demSrc().dem;
 t('dem source',S&&S.type==='raster-dem'&&S.tiles[0]==='wi://dem/{z}/{x}/{y}?g=0'&&S.tileSize===512&&S.encoding==='terrarium'&&S.minzoom===5&&S.maxzoom===12&&S.bounds===BOUNDS);
 RANGE=false;t('no range reads: from z8 (saved packs only)',demSrc().dem.minzoom===8);RANGE=true;
@@ -22951,7 +23122,7 @@ t('Update with a Topo pack: a full save (map files counted, the map line) ('+las
 reset();LS.set('wiMapSaved','["053"]');drawSaveReal();const h0=EL.save.hidden;NEEDUP.add('053');drawSaveReal();
 t('drawSave: not up to date = marked in the list, Update offered ('+EL.save.textContent+')',h0&&!EL.save.hidden&&EL.save.textContent==='Update Jackson County offline (0.0 MB)'
   &&EL.saved.innerHTML.includes('Jackson County · 0.0 MB · not up to date'));
-t('needMsg wording',needMsg(['Jackson'])==='Your saved Jackson County map isn’t up to date on this device. Update it from Save offline in the menu.'
+t('needMsg wording',needMsg(['Jackson'])==='Your saved Jackson County map isn’t up to date on this device. Update it from Save offline in Tools.'
   &&needMsg(['A','B']).startsWith('2 of your saved county maps aren’t up to date'));
 // Copies in memory from before this Save (e.g. the fallback showing it) stay when this Save isn't kept.
 reset();PACKS.set('b1.pmtiles','old');PUTFAIL=f=>f==='o1.pmtiles'&&QUOTA();await saveCounty(C,false);
@@ -24348,9 +24519,9 @@ OFF1_MUTANTS = {
     "Remove leaves the county marked not up to date": ("  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);\n", "  BADSAID.delete(c.fips);\n"),
     "Remove keeps the unreadable-copy line's mark": ("  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);\n", "  NEEDUP.delete(c.fips);\n"),
     "Remove keeps the older-copy note": ("ovForget(c);OLDF.delete(f);", "ovForget(c);"),
-    "Reload offered for a host that never answered range reads": ("download it from Save offline in the menu.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in the menu.',onLine()?REMAP:'']"),
-    "Reload for 'not downloaded' offered with no connection": ("download it from Save offline in the menu.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in the menu.',RANGEBACK?REMAP:'']"),
-    "Reload for 'not downloaded' never offered": ("download it from Save offline in the menu.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in the menu.','']"),
+    "Reload offered for a host that never answered range reads": ("download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in Tools.',onLine()?REMAP:'']"),
+    "Reload for 'not downloaded' offered with no connection": ("download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in Tools.',RANGEBACK?REMAP:'']"),
+    "Reload for 'not downloaded' never offered": ("download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in Tools.','']"),
     "the status line never mentions the reload": ("${RANGEBACK&&onLine()?'Reload the map to see it, or download':'Download'} it from Save offline", "Download it from Save offline"),
     "focus is taken from another control": ("if(!l||a&&a!==document.body&&a!==l)return;", "if(!l)return;"),
     "focus is left on the page body": ("l.tabIndex=-1;l.focus({preventScroll:true})}", "}"),
@@ -24460,7 +24631,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   HITS=[hit('parcel',P(null,'091000000001'))];T('saved county offline: a parcel reads as before',txt().includes('Private land'));
   // 2. The same with a fresh manifest (a host without range reads): "not downloaded", and where to download it.
   reset();RANGE=false;savePepin();await read();
-  {const h=txt();T('no range reads: not downloaded, no verdict',NOD(h,'Vernon County’s land data isn’t downloaded on this device.')&&h.includes('Save offline in the menu')&&!h.includes('without a connection')&&!h.includes('Reload the map'))}
+  {const h=txt();T('no range reads: not downloaded, no verdict',NOD(h,'Vernon County’s land data isn’t downloaded on this device.')&&h.includes('Save offline in Tools')&&!h.includes('without a connection')&&!h.includes('Reload the map'))}
   // 3. Online, the county's read fails: didn't load + Try again; the other county's read in the same tile doesn't count for it.
   reset();V123.v='fail';T('failed read: the tile is still served',await read());T('failed read: both counties asked',ASKED.join()==='r91@13,r123@13');
   {const h=txt();T('failed read: did not load, no verdict, Try again',NOD(h,'Vernon County’s land data didn’t load here.')&&h.includes('Try again')&&landHtml(LAT0,LNG0).includes('data-reland'))}
@@ -24603,7 +24774,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   NAV.onLine=false;{const h=landHtml(LAT0,LNG0);T('not downloaded, range reads back, no connection: no reload',!h.includes('data-remap')&&!h.includes('Reload the map')&&h.includes('Move the map to this county'))}NAV.onLine=true;
   RANGEBACK=false;T('not downloaded, range reads never answered: no reload',!landHtml(LAT0,LNG0).includes('data-remap'));
   T('offMsg: the reload is named only once range reads are back, with a connection',(()=>{const a=offMsg('Vernon',[],true);RANGEBACK=true;const b=offMsg('Vernon',[],true);NAV.onLine=false;const c=offMsg('Vernon',[],true);NAV.onLine=true;const d=offMsg('Vernon',[],false);RANGEBACK=false;
-    return a==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in the menu.'&&b==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Reload the map to see it, or download it from Save offline in the menu.'&&c===a&&!d.includes('Reload')})());
+    return a==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in Tools.'&&b==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Reload the map to see it, or download it from Save offline in Tools.'&&c===a&&!d.includes('Reload')})());
   // OFF1c: range reads came back with an "isn't downloaded" block open (landRedraw, from reprobe): that block alone is
   // drawn again with its reload. No tap: nothing counted, the panel not shown again, no tile asked for, the last draw's
   // kind and wait mark kept.
@@ -24651,7 +24822,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   CN='Pepin';offNote();T('status: the saved line never replaces another message',MST.textContent===DONE);
   reset();st('Vernon');RANGE=true;MST.textContent=SAVED;OFFLEAD=SAVED;offNote();T('status: untouched while streaming',MST.textContent===SAVED);
   reset();st('Vernon',true);{const S2='Showing your saved Pepin County map.';MST.textContent=S2;OFFLEAD=S2;offNote();
-    T('status: a host without range reads says download',MST.textContent==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in the menu.')}
+    T('status: a host without range reads says download',MST.textContent==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in Tools.')}
   T('offMsg: two / many / none saved',offMsg('Vernon',['A','B'],false).endsWith('Your saved A and B County maps still work.')&&offMsg('Vernon',['A','B','C'],false).endsWith('Your 3 saved county maps still work.')
     &&offMsg('Vernon',[],false)==='Offline: Vernon County isn’t saved on this device, so its land isn’t shown.');
   console.log(JSON.stringify({n:N,fail:r}))})().catch(x=>console.log(JSON.stringify({n:N,fail:['threw '+x.stack]})));"""
@@ -24817,7 +24988,7 @@ const reset=()=>{MAN=mk();RANGE=true;GEN=0;OVG=-1;OVOK.clear();OVBAD.clear();OVW
 const read=async(k='ov',ac)=>{try{return await wiTile({url:`wi://${k}/0/0/0?g=${GEN}`},ac)}catch(e){return e}};
 const ok=f=>!!(OVOK.get(f)&&OVOK.get(f).has('0/0/0')),bad=f=>!!(OVBAD.get(f)&&OVBAD.get(f).has('0/0/0')),served=d=>!!d&&!!d.data&&d.data.length>0;
 const SLOWLINE='Your saved Dane County map is slow to open on this device, so the map is reading that county over your connection.';
-const BADLINE='Your saved Dane County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in the menu.';
+const BADLINE='Your saved Dane County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in Tools.';
 (async()=>{
   // 1. The QA repro: the county file's first read fails (as a dropped connection does), then the connection is back.
   reset();FAIL.add('oD');let d=await read();T('first read of a county file fails: the tile is served, that county marked failed, the other read',served(d)&&bad('025')&&ok('139')&&REQ.oD===1);
