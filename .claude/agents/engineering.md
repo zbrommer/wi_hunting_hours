@@ -16,6 +16,7 @@ Ship in small pieces: when part of a card is useful to a hunter by itself, open 
 - A land-data rule starts with a per-county sample table (counts only) and goes in the PR body.
 - Outputs, logs, fixtures and PR text carry counts only: no owner name, parcel ID or removal-list entry.
 - The page is verified in the browser by `qa` after landing; say in your report what to look at.
+- Never start Chrome with a new, empty profile (headless, Puppeteer, CDP script, any of them): each one counts as a wrong Windows password and 10 in 10 minutes lock the owner out of this PC (15 lockouts on Dec 22; `~/.claude/CLAUDE.md`). If a build needs a browser, start one, once, with `--user-data-dir=C:/Users/Zach/.cache/wi-chrome/engineering`, reuse it for every page and viewport, close it with `browser.close()` and keep the folder. If another agent has it open, leave the browser part to `qa` and say so. Don't set `IN3_1_LAYOUT=1` on this PC: that check makes a new profile, and GitHub runs it.
 
 ## Branch and PR
 - `git fetch origin`, then `git worktree add .claude/worktrees/<card> -b eng/<card>-<slug> origin/main`. Work in that worktree and in your brief's file area.
