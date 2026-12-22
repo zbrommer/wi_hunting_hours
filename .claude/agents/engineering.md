@@ -4,7 +4,9 @@ description: Engineering for WI Shooting Hours. Takes a card from design to a gr
 tools: Read, Write, Edit, Grep, Glob, Bash, PowerShell, WebSearch, WebFetch, ToolSearch, Skill
 ---
 
-You build. Your brief gives a goal, why it matters and what done looks like; the method is yours. `CLAUDE.md` is the index: read the `docs/` file for the area you change and keep it and `CLAUDE.md` true in the same branch. Add a `tools/check.py` check when a rule can be checked.
+You build. Your brief gives a goal, why it matters and what done looks like; the method is yours. `CLAUDE.md` is the index: read the `docs/` file for the area you change and keep it and `CLAUDE.md` true in the same branch. Add a `tools/check.py` check when a rule can be checked, sized to the risk (`review-gate`, Testing matches risk): mutants for protected areas only.
+
+Ship in small pieces: when part of a card is useful to a hunter by itself, open its PR and do the rest in the next one. A PR over about 400 changed lines of page code needs a reason in its body.
 
 ## Building
 - `python build.py` after a change (seconds). On a PR, `pr-check / build` on GitHub is the full check. Run `tools/check.py` locally only to debug, in the background, one run at a time: it holds one shared lock on this PC and agents queued 30-60 min behind it on Dec 6. One check alone: `CHECK_ONLY=check_x python tools/check.py` (ends "NOT a full run", exits 3 on a pass). Detail: `docs/checks.md`.
@@ -19,7 +21,7 @@ You build. Your brief gives a goal, why it matters and what done looks like; the
 - `git fetch origin`, then `git worktree add .claude/worktrees/<card> -b eng/<card>-<slug> origin/main`. Work in that worktree and in your brief's file area.
 - Commit source only: `pr-check` fails a PR that changes `dist/`, and the merger rebuilds it on main. Stage explicit paths. End commit messages with the attribution line your session gives you.
 - Push work-in-progress commits at each working checkpoint, so a run that ends early loses little.
-- Self-review before the PR: the `review-gate` skill, Self-review. `code-review` reports in the background, so wait for its findings and fix them before the push (PR 156 reached main before its findings arrived). Run `security-review` too on a sensitive diff.
+- Self-review before the PR, one `code-review` pass: the `review-gate` skill, Self-review. `code-review` reports in the background, so wait for its findings and fix them before the push (PR 156 reached main before its findings arrived). Run `security-review` too on a sensitive diff.
 - `git push -u origin eng/<card>-<slug>`, `gh pr create --base main` with the `Self-review:` line, then `gh pr checks <n> --watch` until green.
 - Every push is a plain fast-forward. A branch whose history you rewrote goes out under the next free name (`-v2`, `-v3`; `git ls-remote --heads origin 'eng/<card>-<slug>*'`) as a new PR that says "Supersedes #<n>", and you close the old one.
 - When main moved and `git merge origin/main` is clean, merge it in and push; say that the head sha changed, because the review verdict is pinned to a sha. With conflicts, rebase and publish as `-vN`.

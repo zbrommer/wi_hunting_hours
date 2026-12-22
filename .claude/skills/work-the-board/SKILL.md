@@ -19,7 +19,7 @@ Do a task yourself when it fits in your own context: a question to research, a c
 
 For anything else that wants its own context (a long research read, a data sample), use a general-purpose agent with a brief.
 
-A brief gives the goal, why it matters, what done looks like, the card id, the file area, and the notes worth reading first (`store/company/<area>/`, listed below). Leave the method to the agent. Tell long runs to push work-in-progress commits to their branch at each working checkpoint: on Dec 10 three Engineering runs died at the usage limit mid-work.
+A brief gives the goal, why it matters, what done looks like, the card id, the file area, and the notes worth reading first (`store/company/<area>/`, listed below). Leave the method to the agent. Cut a big feature into pieces a hunter can use one at a time, one PR each, and name the first piece in the brief (owner, Dec 22). Tell long runs to push work-in-progress commits to their branch at each working checkpoint: on Dec 10 three Engineering runs died at the usage limit mid-work.
 
 ## Flow for a change
 1. **Build.** `engineering` on a branch, to a green PR with its `Self-review:` line. Sensitive new handling gets the design read first (`review-gate`).

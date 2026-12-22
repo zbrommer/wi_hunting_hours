@@ -30,7 +30,7 @@ Sensitive work has two extra rules:
    - Limits: is every limit both per item and in total, at every zoom or level it applies to?
    - Measured: does a check measure the result, or re-derive it from the same inputs (8fcd5d7)?
    - Parses: does a regex or number parse silently truncate (`\d+` on `28.5`)?
-   - Right reason: each new test has a mutant that turns it red through its assertion, not through a crash, timeout or missing file (d84738c). A pass reads from a positive final line with a count.
+   - Right reason: a test on a **protected area** (next section) has a mutant that turns it red through its assertion, not through a crash, timeout or missing file (d84738c). Other tests need no mutant, and a missing one is not a finding. A pass reads from a positive final line with a count.
    - Real inputs: fixtures copy the real format from a log or the live layer (0680b71, PR 138).
    - Scope: a data rule applies where it was measured. A class, threshold or exception seen in some counties is a county list with its evidence (PL4k).
    - Own guards: for each guard, counter or saved mark the diff adds, what sets it, what clears it and what trips it falsely (page hidden, reload, back/forward, a second tab) (PR 155).
@@ -45,6 +45,10 @@ Sensitive work has two extra rules:
 
 A check is done when every item above that the diff can reach has a pass or a finding against it.
 
+## Testing matches risk (owner, Dec 22)
+- **Protected areas** keep heavy tests, with mutants: owner names and removals, privacy (what is requested, stored, counted or logged), shooting hours and season dates, deploys, workflows and AWS, and never losing a hunter's saved spots or saying "no public land" on missing data.
+- **Everything else** (layout, colours, wording, icons, animation) gets one plain test or a before/after screenshot. Small display bugs that slip through are fixed forward.
+
 ## What blocks
 - Round 1: any bug at 80% or more; any HIGH or CRITICAL silent failure; any broken protection at any level; a false sentence in `src/privacy.html`; a test gap on owner names, removals, shooting times or deploy safety that would let a real break pass.
 - Everything else is a follow-up: list it, and the PR lands.
@@ -58,4 +62,4 @@ One line per PR, naming the head reviewed. The merger lands only a head that sti
 Add `sensitive: yes|no`. A PR without the author's `Self-review:` line goes back for it first.
 
 ## Self-review (authors, before the push)
-Run the `code-review` skill at `medium` on your worktree, wait for its findings, and go through item 2 yourself. Put `Self-review: code-review medium on <sha7>: <n> findings, <fixed / left: why>` in the PR body.
+Run the `code-review` skill at `medium` **once**, on the finished diff, wait for its findings, fix them, and go through item 2 yourself. Check the fixes yourself; don't run a second pass, because the independent review reads the same head next (owner, Dec 22: FT2 ran 13 passes over about 3 hours). Put `Self-review: code-review medium on <sha7>: <n> findings, <fixed / left: why>` in the PR body.
