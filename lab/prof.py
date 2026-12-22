@@ -1,6 +1,6 @@
 """Throwaway (DX40 lab): runs tools/check.py statement by statement; prints slow top-level statements and what each timed
 check leaves changed in module state."""
-import ast, os, sys, time, types, threading, hashlib
+import resource, json, ast, os, sys, time, types, threading, hashlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); src = os.path.join(ROOT, "tools", "check.py")
 code = open(src, encoding="utf-8").read(); t = ast.parse(code); lines = code.splitlines()
 sys.path.insert(0, os.path.join(ROOT, "tools")); sys.argv = [src]
@@ -47,6 +47,18 @@ def timed(fn):
         newm = {x for x in new}
         ch = [k for k in ch if k.split(".")[0] not in newm]
         print(f"STATE {fn.__name__} {d:.1f}s threads={th} changed={ch[:40]} newmods={[x for x in new if '.' not in x][:20]}", file=real_out, flush=True)
+LAB = "/tmp/lab_nodes.jsonl"; open(LAB, "w").close()
+os.environ.update(LAB_OUT=LAB, LAB_NAME="(untimed)", NODE_OPTIONS="--require " + os.path.join(ROOT, "lab", "hook.js"))
+def ru():
+    a, b = resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)
+    return a.ru_utime + a.ru_stime, b.ru_utime + b.ru_stime
+def timed(fn):
+    g["TIMED_NAMES"].add(fn.__name__); os.environ["LAB_NAME"] = fn.__name__; r0 = ru(); t0 = time.perf_counter()
+    try: fn()
+    finally:
+        d = time.perf_counter() - t0; r1 = ru(); g["TIMES"].append((fn.__name__, d)); os.environ["LAB_NAME"] = "(untimed)"
+        ns = [json.loads(x) for x in open(LAB) if json.loads(x)[0] == fn.__name__]
+        print(f"CPU {fn.__name__} wall {d:.1f} self {r1[0]-r0[0]:.1f} children {r1[1]-r0[1]:.1f} node n={len(ns)} busy {sum(x[1] for x in ns)/1e3:.1f} leftover {sum(x[2] for x in ns)/1e3:.1f} maxleft {max([x[2] for x in ns] or [0])/1e3:.1f} cpu {sum(x[3] for x in ns)/1e3:.1f}", file=real_out, flush=True)
 rows = []
 try:
     for n in t.body:
