@@ -16330,7 +16330,11 @@ OU1_ROWS = [{**dict(zip(("season", "area", "label", "kind", "open", "close", "st
     ("Gray and fox squirrel", "statewide", "", "big", "2026-09-12", "2027-02-28", "published"),
     ("Cottontail rabbit", "Southern zone", "Southern rabbit zone only", "big", "2026-10-17", "2027-02-28", "published"),
     ("Canada goose", "Mississippi", "Mississippi River Goose Zone only", "bird", "2026-10-17", "2027-01-05", "published"),
+    # Grouse Zone B really closes Dec 8; Jan 31 here on purpose, so a row with a region is open in January (area filter).
     ("Ruffed grouse", "Zone B", "Grouse Zone B only (southern WI)", "big", "2026-10-17", "2027-01-31", "published", "S"),
+    # Two duck zones that close together (they don't in the real table): not the whole state, so both stay named.
+    ("Duck (and coot)", "Southern", "Southern Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
+    ("Duck (and coot)", "Open Water", "Open Water Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
     ("Canada goose", "Southern", "Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
     ("Antlerless-only holiday deer hunt", "counties", "Select Farmland Zone 2 counties only", "big", "2026-12-24", "2027-01-01", "published"),
     ("Spring turkey Period A", "statewide", "", "bird", "2027-04-21", "2027-04-27", "published"),
@@ -16355,11 +16359,11 @@ def ou1_problems(node, tp, table):
     """What is wrong with the open-now rows of this template, as messages."""
     A, X, R, Q = ("Archery and crossbow deer through Sun, Jan 3", "Archery and crossbow deer (extended) through Sun, Jan 31",
                   "Cottontail rabbit through Sun, Feb 28", "Gray and fox squirrel through Sun, Feb 28")
-    XL, RL, GL = " | Metro and extended-season units only", " | Northern rabbit zone and Southern rabbit zone only", " | Grouse Zone B only (southern WI)"
+    XL, GL = " | Metro and extended-season units only", " | Grouse Zone B only (southern WI)"
     NB = " | No bucks where an antlerless-only hunt is open"
     H, HL = "Antlerless-only holiday deer hunt through ", " | Select Farmland Zone 2 counties only"
     F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sun, Jan 31"
-    more = "+ and %d more open now: see the DNR’s season dates"
+    more = "+ Not every open season is listed: see the DNR’s season dates"
     GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
     GSL, GML = " | Southern Goose Zone only", " | Mississippi River Goose Zone only"
     td = lambda s: s.replace("through ", "through today, ")
@@ -16367,20 +16371,21 @@ def ou1_problems(node, tp, table):
     want = {
         ("2026-12-20T12:00", "big"): ([], []),                       # an opener (Dec 24) is within 30 days
         ("2026-11-24T12:00", "big"): ([], []),                       # 30 days before it; the day before that, 31
-        ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 2], [A + ", 2027", F + ", 2027", X + ", 2027" + XL, more % 3]),
-        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027", more % 3], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027", more % 4]),
-        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A + NB, F, more % 3], [H + "today, Fri, Jan 1" + HL, A + NB, F, more % 4]),
-        ("2027-01-01T16:40", "big"): ([A, F, X + XL, more % 2], [A, F, X + XL, more % 3]),   # the antlerless-only hunt has ended
-        ("2027-01-02T00:00", "big"): ([A, F, X + XL, more % 2], [A, F, X + XL, more % 3]),
-        ("2027-01-03T16:39", "big"): ([td(A), td(F), X + XL, more % 2], [td(A), td(F), X + XL, more % 3]),
-        ("2027-01-03T16:40", "big"): ([X + XL, R + RL, Q], [X + XL, G + GL, R + RL, more % 1]),
-        ("2027-01-04T06:00", "big"): ([X + XL, R + RL, Q], [X + XL, G + GL, R + RL, more % 1]),
-        ("2027-01-31T12:00", "big"): ([td(X) + XL, R + RL, Q], [td(X) + XL, td(G) + GL, R + RL, more % 1]),
-        ("2027-02-01T12:00", "big"): ([R + RL, Q], [R + RL, Q]),
-        ("2027-02-28T12:00", "big"): ([td(R) + RL, td(Q)], [td(R) + RL, td(Q)]),
+        ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL], [A + ", 2027", F + ", 2027", X + ", 2027" + XL]),
+        ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"]),
+        ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A + NB, F], [H + "today, Fri, Jan 1" + HL, A + NB, F]),
+        ("2027-01-01T16:40", "big"): ([A, F, X + XL], [A, F, X + XL]),   # the antlerless-only hunt has ended
+        ("2027-01-02T00:00", "big"): ([A, F, X + XL], [A, F, X + XL]),
+        ("2027-01-03T16:39", "big"): ([td(A), td(F), X + XL], [td(A), td(F), X + XL]),
+        ("2027-01-03T16:40", "big"): ([X + XL, R, Q], [X + XL, G + GL, R]),
+        ("2027-01-04T06:00", "big"): ([X + XL, R, Q], [X + XL, G + GL, R]),
+        ("2027-01-31T12:00", "big"): ([td(X) + XL, R, Q], [td(X) + XL, td(G) + GL, R]),
+        ("2027-02-01T12:00", "big"): ([R, Q], [R, Q]),
+        ("2027-02-28T12:00", "big"): ([td(R), td(Q)], [td(R), td(Q)]),
         ("2027-02-28T23:59", "big"): ([], []),
         ("2027-03-01T00:00", "big"): ([], []),
         ("2027-10-20T12:00", "big"): ([], []),                       # an expected row spans it: never called open
+        ("2026-11-10T12:00", "bird"): (["Duck (and coot) through Wed, Dec 16 | Southern Duck Zone and Open Water Duck Zone only", GM + ", 2027" + GML],) * 2,
         ("2026-12-31T12:00", "bird"): ([GS + ", 2027" + GSL, GM + ", 2027" + GML],) * 2,
         ("2027-01-01T12:00", "bird"): ([GS + GSL, GM + GML],) * 2,
         ("2027-01-03T12:00", "bird"): ([GM + GML],) * 2,
@@ -16402,6 +16407,7 @@ def ou1_problems(node, tp, table):
     out = []
     for (t, rg, k), got in zip(cases, pinned):
         exp = want[(t, k)]["NS".index(rg)]
+        exp = exp and exp + [more]   # the list never reads as complete
         if got["on"] != exp:
             out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
     for when, k, first in (("2027-01-04T06:00", "big", "Archery and crossbow deer opens"), ("2027-01-01T12:00", "bird", None),
@@ -16421,13 +16427,15 @@ def ou1_problems(node, tp, table):
         rows = [x for x in got["on"] if not x.startswith("+ ")]
         if min(3, len(live)) != len(rows):
             out.append(f"sweep {d} {rg} {k}: {len(rows)} rows for {len(live)} open seasons")
-        extra = re.search(r"and (\d+) more", got["on"][-1]) if got["on"] and got["on"][-1].startswith("+ ") else None
-        if (int(extra.group(1)) if extra else 0) != max(0, len(live) - 3):
-            out.append(f"sweep {d} {rg} {k}: the 'more' count is wrong")
+        if (got["on"][-1:] == [more]) != bool(live):
+            out.append(f"sweep {d} {rg} {k}: the 'not every season' line is missing or shown alone")
         for x in rows:
             hit = [labs for (s, c), labs in live.items() if x.split(" | ")[0] in (f"{s} through {day(c)}", f"{s} through today, {day(c)}", f"{s} through {day(c)}, {c[:4]}")]
             if len(hit) != 1:
                 out.append(f"sweep {d} {rg} {k}: {x!r} is not a season open that day in the table")
+            elif sorted(hit[0]) == ["Northern rabbit zone only", "Southern rabbit zone only"]:
+                if " | " in x:
+                    out.append(f"sweep {d} {rg} {k}: {x!r} names zones though rabbit is open in both")
             elif any(l and re.sub(r" only$", "", l) not in x for l in hit[0]) or (any(hit[0]) and "only" not in x):
                 out.append(f"sweep {d} {rg} {k}: {x!r} drops a qualifier of {hit[0]}")
     return out
@@ -16448,10 +16456,12 @@ def check_ou1():
             ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
             ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
-            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2027-01-04T06:00"),
+            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2026-11-10"),
+            ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
+            ("rabbit in both zones still says only", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "false", "2027-01-04T06:00"),
             ("deer rows silent about an antlerless-only hunt", "if(L.some(al))", "if(false)", "2026-12-31"),
             ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
-            ("no count of the rest", "more>0?", "more>99?", "2027-01-04T06:00 S"),
+            ("the list reads as complete", "+'<li class=\"more\">Not every", "&&'<li class=\"more\">Not every", "2027-01-04T06:00"),
             ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
     res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
     for (name, _o, _n, word), got in zip(muts, res):
