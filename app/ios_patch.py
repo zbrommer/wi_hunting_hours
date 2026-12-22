@@ -45,7 +45,7 @@ plist = APP / "Info.plist"
 info = plistlib.loads(plist.read_bytes())
 info.update({
     "CFBundleDisplayName": "WI Hours",
-    "NSLocationWhenInUseUsageDescription": "Your location picks your shooting-hours zone and area. It stays on your phone.",
+    "NSLocationWhenInUseUsageDescription": "Shows where you are on the map, marks spots you save, and picks your shooting-hours zone. It stays on your phone.",
     "ITSAppUsesNonExemptEncryption": False,
     "UISupportedInterfaceOrientations": ["UIInterfaceOrientationPortrait"],
     "UIStatusBarStyle": "UIStatusBarStyleLightContent",  # white status bar text over the dark countdown bar
