@@ -18100,7 +18100,7 @@ NA5_MUTANTS = [
     ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}", "if(!NAPI.off)a=await napiGet('p',1,tap)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "const good=fixIn(f);VGPS=true;", "const good=goodFix(f);VGPS=true;"),
-    ("Use my location: fix recorded before the map moves", "const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);\n  if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});",
+    ("Use my location: fix recorded before the map moves", "const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);if(!good)folEnd(false);\n  if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});",
      "if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});const good=fixIn(f);"),
     ("FT1: a newer position never frees an older one's label tile", "const m=acc>0&&acc<=HOLD_M", "NAPI.gh.clear();const m=acc>0&&acc<=HOLD_M"),
     ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "text=r.ok?await r.text().catch(()=>''):''}catch(e){r=null}"),
@@ -22796,6 +22796,7 @@ await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
 await reset();await here(la0,lo0);for(let i=1;i<5;i++){NOW+=3e3;await fix(la0+i*200*M,lo0);await pass(1e3)}{const n=MOVES.length;pinDue=0;mapResized();await tick();t('the phone turned while following: the map isn’t pulled back to the sheet’s place',FOL&&pinDue===0&&!MOVES.slice(n).some(m=>m.k==='ease'))}
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();await pass(7e4);GEO.w.clear();$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});await tick();clear();NAPI.l.clear();{const q=GEO.once.length;for(const [,no] of GEO.once.splice(0))no({code:1});await tick();await idle();t('Update refused while following: off, and no names asked for the view GPS made',q===1&&!HERE&&!FOL&&L().length===0)}
+await reset();await here(la0,lo0);closeSpot();await tick();NOW+=12e3;$('loc').click();await fix(la0+1500*M,lo0,{acc:700});NOW+=2500;liveBeat();await tick();t('a rough place while following: the map stays there, following off, the good dot kept',!FOL&&HERE&&!!ME&&FIX.lat===la0&&map.c[1]>la0+800*M);
 await reset();fixIn({lat:la0+1500*M,lng:lo0,acc:1600,t:NOW});await here(la0,lo0,{t:NOW-1500});t('a good fix a moment older than a rough one: the good place',FOL&&!!ME&&FIX.lat===la0&&Math.abs(map.c[1]-la0)<.02);
 await reset();await here(la0,lo0);NOW+=1e3;await fix(la0,lo0,{acc:300});gpsUpdate();await tick();NOW+=7e3;liveBeat();t('a good fix after a rough one: no rough-location line',FOL&&!$('livenote').textContent.includes('rough'));
 await reset();await here(la0,lo0);$('liveend').click();$('loc').click();await gerr(3);map.drag(300,0);await fix(la0,lo0);await tick();const eo=!$('spot').hidden&&/too long/.test($('panel').textContent);$('loc').click();await tick();t('Here on a dot that came later: the old “took too long” sheet goes',eo&&FOL&&$('spot').hidden);
@@ -22916,6 +22917,7 @@ FT2_MUTS = [
     ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
     ("8 an old fix moves the map", "||fixAge()>=LV_OLD||checking", "||checking", "an old fix moves nothing"),
     ("8 rough replaces good", "if(!FIX||g&&!h||g===h&&(", "if(!FIX||(", "a rough fix never replaces a good one"),
+    ("13 following goes on from a rough place", "if(!good)folEnd(false);", "", "a rough place while following: the map stays there, following off, the good dot kept"),
     ("8 a good fix older than a rough one is dropped", "if(!FIX||g&&!h||g===h&&(", "if(!FIX||(g||!h)&&(", "a good fix a moment older than a rough one: the good place"),
     ("8 the circle at the wrong size", "2*FIX.acc/(40075016.7", "FIX.acc/(40075016.7", "the circle is to scale"),
     ("14 no wait between moves", "if(now-FOLT<LV_MOVE)return;", "", "at most one move in 2 seconds"),
@@ -22995,7 +22997,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 100, f"FT2: {len(res)} of 100 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 101, f"FT2: {len(res)} of 101 runs")
 
 
 timed(check_ft2)
