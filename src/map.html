@@ -2592,10 +2592,11 @@ $('panel').addEventListener('click',e=>{
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(!map)return;
-  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
-  const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
-  b.hidden=map.getZoom()>=PZ||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
-$('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
+  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6c: over photos the
+  // lines can hardly be seen before PHPL, so the button stays until then.
+  const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph&&map.getZoom()<PZ?(pl?'photos and property lines':'photos'):'property lines'}`;
+  b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
+$('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
@@ -3091,7 +3092,7 @@ function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||p
   $('laybtn').setAttribute('aria-label',ok?`Map style (${nm.slice(0,-1).join(', ')} or ${nm[nm.length-1]}), layers and legend`:'Layers and legend');$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]')){const k=b.dataset.style;b.hidden=k==='topo'?!dm:isPh(k)?!ph:false;b.setAttribute('aria-pressed',String(k===now))}
   // The legend's squares follow the colors on the map (pal).
-  if(photoOn()!==!!drawStyles.ph){drawStyles.ph=photoOn();drawToggles();zoomHint()}}
+  const k=photoOn()?'photo':now;if(k!==(drawStyles.k||'map')){drawStyles.k=k;drawToggles();zoomHint()}}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 // A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
 // LYS1: style() or setStyle throwing: the pick goes back (TOPO, the buttons; wiMapStyle is written only after the
@@ -3133,7 +3134,10 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
 // Property lines over the photos: nearly gone until z12 and faint at z13, or a city's lots cover the photo (LY6c). s: 1, or less for the black edge.
-const phOp=(s,f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,0,12,f(.08*s),13,f(.25*s),14.5,f(s)],PH_EDGE=.55;
+// lotDim: open MFL parcels' own lines are fainter here too (mflDim), but never under .2 where the others are over it, or
+// two open tracts side by side read as one.
+const PHPL=13,lotDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],Math.max(o/5,Math.min(o,.2)),o];
+const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,0,12,f(.08*s),13,f(.25*s),14.5,f(s)],PH_EDGE=.55;
 let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false,SATFELL='';
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
@@ -3189,7 +3193,7 @@ const satSrc=()=>{const S=(hi,a,b)=>({type:'raster',tiles:[satUrl(hi)],tileSize:
 // the light contours, see-through, and slate blue (lot in COLORS) so they never read as a brown contour or a white road.
 // They get stronger with zoom, so a town's small lots stay a light pattern until its lots are big enough to use.
 // Only paint changes: what a tap answers comes from the hit layers, and the tapped property's own outline stays as strong.
-const tpOp=(f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,f(.2),13,f(.5),14.5,f(.65),16,f(.8)];
+const tpOp=(f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,f(.2),13,f(.5),14.5,f(.65),16,f(.8)];
 function topoLots(st){const zi=(...a)=>['interpolate',['linear'],['zoom'],...a],w=zi(PZ,.4,13,.7,16,1.2),
     P={'parcel-line':{'line-opacity':parcelOp(),'line-width':w},'own-line':{'line-opacity':tpOp(x=>x),'line-width':w},
       'parcel-tax-line':{'line-opacity':zi(TAXZ,0,16,.3),'line-width':zi(TAXZ,.4,17,.8)}};

@@ -25041,7 +25041,7 @@ IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that ca
 // Counts and picks: Satellite <-> Hybrid keep the attempt; none counted.
 {const g=DEMGEN,s=SETS;pickS('hybrid');t('Satellite to Hybrid: same tiles, stored, nothing counted',TOPO==='hybrid'&&DEMGEN===g&&SETS===s+1&&LS.get('wiMapStyle')==='hybrid'&&EVS.length===0&&BTN.hybrid._a['aria-pressed']==='true');
   pickS('topo');t('photos to Topo: not counted, Topo on',topoOn()&&!photoOn()&&EVS.length===0&&EL.satcr.hidden&&!EL.demcr.hidden);pickS('satellite');t('Topo to Satellite: not counted, a new attempt',photoOn()&&EVS.length===0&&AGOOD===0&&DEMGEN>g);
-  pickS('map');pickS('topo');pickS('map');t('Map and Topo picks are counted as before; a pick from photos to Map isn’t',EVS.join()==='map-style-topo,map-style-map');EVS.length=0;pickS('satellite')}
+  pickS('map');const tg=TOGS;pickS('topo');pickS('map');t('the legend is drawn again between Map and Topo',TOGS===tg+2);t('Map and Topo picks are counted as before; a pick from photos to Map isn’t',EVS.join()==='map-style-topo,map-style-map');EVS.length=0;pickS('satellite')}
 // Fallback: every read of the attempt failing = Map with the style's name, stored choice kept.
 {SATC.clear();demNote('');MSTAT.textContent='';AGOOD=ABAD=APEND=0;RDATA=async()=>{throw new Error('500')};const s=SETS,h=await T(16,126*128+9,185*128,true).catch(e=>e);
   t('a sharp tile that fails is no reason to leave the photos',h instanceof Error&&photoOn()&&!DEMNOTE);
@@ -25171,16 +25171,17 @@ def check_ly6c():
         return
     blk = mp_src[mp_src.index("// ---- LY6: Satellite and Hybrid"):mp_src.index("// ---- LM1: full-screen layout")]
     pick = lambda p: re.search(p, mp_src).group(0)
-    js = ("const PZ=10,TAXZ=15,off=new Set(),photoOn=()=>false,topoOn=()=>true;\n" + pick(r"const mflDim=[^\n]*") + "\n" + pick(r"const parcelOp=[^\n]*") + "\n"
-          + pick(r"const phOp=[^\n]*") + "\n" + blk[blk.index("const tpOp="):blk.index("// The style of Map, turned into")] + r"""
-off.add('mfl');const at=(e,z)=>{const s=e.slice(3);if(z<=s[0])return s[1];for(let i=2;i<s.length;i+=2)if(z<=s[i])return s[i-1]+(s[i+1]-s[i-1])*(z-s[i-2])/(s[i]-s[i-2]);return s[s.length-1]};
+    js = ("let PH=false;const PZ=10,TAXZ=15,off=new Set(),photoOn=()=>PH,topoOn=()=>true;\n" + pick(r"const mflDim=[^\n]*") + "\n" + pick(r"const parcelOp=[^\n]*") + "\n"
+          + pick(r"const PHPL=[^\n]*") + "\n" + pick(r"const phOp=[^\n]*") + "\n" + pick(r"function zoomHint\(\)\{[\s\S]*?b\.textContent=t\}") + "\n" + blk[blk.index("const tpOp="):blk.index("// The style of Map, turned into")] + r"""
+const mfl=e=>e.map(v=>Array.isArray(v)&&v[0]==='case'?v[2]:v),M=[tpOp(),phOp(1)].map(mfl);off.add('mfl');const at=(e,z)=>{const s=e.slice(3);if(z<=s[0])return s[1];for(let i=2;i<s.length;i+=2)if(z<=s[i])return s[i-1]+(s[i+1]-s[i-1])*(z-s[i-2])/(s[i]-s[i-2]);return s[s.length-1]};
 const L=id=>({id,type:'line',filter:['==',1,2],minzoom:3,layout:{visibility:'none'},paint:{'line-color':'#123456','line-opacity':1,'line-width':9}}),
   st={v:1,layers:['contour','parcel-line','parcel-tax-line','own-line','hl-own','hit-own'].map(L)},was=JSON.stringify(st),o=topoLots(st);
 const bare=l=>JSON.stringify({...l,paint:l.paint['line-color']});
 console.log(JSON.stringify({same:JSON.stringify(st)===was&&o.layers.every((l,i)=>bare(l)===bare(st.layers[i])),
   touched:o.layers.filter((l,i)=>l!==st.layers[i]).map(l=>l.id),
   z:Object.fromEntries(o.layers.filter((l,i)=>l!==st.layers[i]).map(l=>[l.id,[13,14.5,16].map(z=>[at(l.paint['line-width'],z),at(l.paint['line-opacity'],z)])])),
-  photo:[11,12,13,14.5].map(z=>at(phOp(1),z))}));""")
+  photo:[11,12,13,14.5].map(z=>at(phOp(1),z)),mfl:M.map(e=>[13,14.5,16].map(z=>at(e,z))),
+  hint:[[0,9.5],[0,10.1],[1,9.5],[1,10.1],[1,13]].map(([p,z])=>{const b={textContent:'',hidden:false};globalThis.map={getZoom:()=>z};globalThis.$=()=>b;PH=!!p;zoomHint();return b.hidden?'':b.textContent})}));""")
     rc, so, se = node_many(node, [js])[0]
     if rc:
         return check(False, f"LY6c: the Topo property line test broke: {se[:300]}")
@@ -25194,6 +25195,9 @@ console.log(JSON.stringify({same:JSON.stringify(st)===was&&o.layers.every((l,i)=
           and all(t[1] <= .3 and t[0] < a[0] for t, a in zip(d["z"]["parcel-tax-line"], own)),
           f"LY6c: Topo's property lines are thinner than the index contours, see-through, fainter zoomed out (a town's lots): {d['z']}")
     check(d["photo"][1] <= .1 and d["photo"][2] <= .3 and d["photo"][3] == 1, f"LY6c: over the photos property lines are nearly gone at z12, faint at z13, full from z14.5: {d['photo']}")
+    check(all(.2 <= x <= .21 for e in d["mfl"] for x in e), f"LY6c: open MFL parcels' lines stay visible (.2) on Topo and over the photos: {d['mfl']}")
+    check(d["hint"] == ["Zoom in for property lines", "", "Zoom in for photos and property lines", "Zoom in for property lines", ""],
+          f"LY6c: the zoom button stays until property lines can be seen, z13 over the photos: {d['hint']}")
     # Topo's own floor, at the drawn opacity: 3:1 by day like the other overlay lines, 2:1 at night (docs/land-map.md says why).
     for mode, body, floor in (("day", _co.group(1), 3), ("night", _co.group(2), 2)):
         c = dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", body))
