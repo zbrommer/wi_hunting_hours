@@ -162,7 +162,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--blaze);outline-
 .bar .goose{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(135deg,#ff8a3d 0 5px,transparent 5px 10px)}
 .legend{font-size:13px;color:var(--mute);margin:6px 0 0}.legend i{display:inline-block;width:14px;height:10px;margin-right:5px;vertical-align:-1px;border-radius:2px;background:repeating-linear-gradient(135deg,#ff8a3d 0 3px,var(--night) 3px 6px)}.night .legend i{background:repeating-linear-gradient(135deg,#b4250f 0 3px,#120100 3px 6px)}
 .times .alt{display:block;margin:6px 0 0;font-size:15px;font-weight:600;color:var(--ink)}.times .alt b{font:700 24px/1 var(--cond);letter-spacing:0}
-.modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 2px}.modeline b{font:700 13px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.modeline .linkbtn{min-height:44px;padding:0 0 0 12px}
+.modeline{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 2px}.modeline b{font:700 13px/1.2 var(--sans);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}.modeline .linkbtn{flex:none;min-height:44px;padding:0 0 0 12px}
 .times .rule{display:block;margin:4px 0 0;font-size:15px;font-weight:600;line-height:1.25;color:var(--ink)}.times .rule.sun{color:var(--blazeInk)}
 .tkhint{display:grid;grid-template-columns:1fr auto;gap:4px 8px;align-items:start;margin:12px 0 0;padding:10px 12px;border-left:4px solid var(--blaze);border-radius:0 8px 8px 0;background:color-mix(in srgb,var(--blaze) 8%,var(--card));font-size:15px;line-height:1.4;color:var(--ink)}.tkhint[hidden]{display:none}
 .tkhint p{margin:0}.tkhint .x{width:44px;height:44px;margin:-8px -8px 0 0;border:0;background:none;color:var(--mute);font:600 20px var(--sans);cursor:pointer}.tkhint .go{grid-column:1/-1;justify-self:start}
@@ -757,12 +757,13 @@ const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{k
 // earlier close (✕ hides it for that year, wiTkNote). Spring turkey, on a day no spring season is open: fall turkey has deer
 // hours. It says spring turkey "isn't open" only for a year whose dates are in the table. Returns whether it shows.
 function turkeyNote(iso,c){
+  const at=m=>plain(m).replace(' ','\u00a0');
   const S=SEASONS.filter(r=>r.mode==='turkey'),on=S.some(r=>r.open<=iso&&iso<=r.close),y=iso.slice(0,4);let h='',b='';
   if(first);
   else if(hunt==='big'&&(on||S.some(r=>r.open>iso&&r.open<=addDays(iso,21)))){let off='';try{off=localStorage.getItem('wiTkNote')}catch(e){}
     const e=closeAs('bird',iso);
-    if(off!==y){h=`<b>Turkey hunting?</b> Spring turkey ends at sunset, <b>${plain(e)}</b>, ${c-e} min before these hours.`;b='Show spring turkey hours'}}
-  else if(hunt==='turkey'&&!on){const e=plain(closeAs('big',iso)),fall=SEASONS.some(r=>/^Fall turkey/.test(r.season)&&r.open<=iso&&iso<=r.close),n=S.find(r=>r.open>iso);
+    if(off!==y){h=`<b>Turkey hunting?</b> Spring turkey ends at sunset, <b>${at(e)}</b>, ${c-e} min before these hours.`;b='Show spring turkey hours'}}
+  else if(hunt==='turkey'&&!on){const e=at(closeAs('big',iso)),fall=SEASONS.some(r=>/^Fall turkey/.test(r.season)&&r.open<=iso&&iso<=r.close),n=S.find(r=>r.open>iso);
     h=(!fall&&S.some(r=>r.open.slice(0,4)===y)?`<b>Spring turkey isn’t open on this date.</b> Fall turkey uses deer hours, to 20 min after sunset (${e}).`
       :`<b>Fall turkey uses deer hours:</b> they end 20 min after sunset, <b>${e}</b>.`)+(n?` ${esc(n.season)} opens ${sname(n.open)}, ${n.open.slice(0,4)}.`:'');
     b=fall?'Show fall turkey hours':'Show deer hours'}
