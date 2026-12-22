@@ -710,7 +710,8 @@ const COLORS={
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
 // brightness: owner names a full, still deep red (the hl red, 6.8:1 on black), street names a dim one (3.3:1; under the
 // 4.5:1 the other labels keep, on purpose), 2:1 between them. The street names' halo is wider at night, so the brighter
-// road line doesn't show between their letters. By day both are as before (text, mute).
+// road line hardly shows between their letters (2.4 px: about the widest that 12 px text draws clean, MapLibre's glyphs
+// carry no more border). By day both are as before (text, mute).
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
 // hs*: the Topo hillshade (LY4): shadow / highlight / accent; at night near-black reds only, so the
 // relief stays dim and the red lines and labels keep their contrast on the night land.
@@ -928,7 +929,7 @@ function style(){
         'circle-color':['case',['==',['get','d'],1],C.halo,C.cwd],'circle-stroke-color':['case',['==',['get','d'],1],C.cwd,C.halo],'circle-stroke-width':['case',['==',['get','d'],1],3,2]}}]:[]),
       ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
-        layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?3:1.6}},
+        layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street,'text-halo-width':night()?2.4:1.6}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
@@ -1547,10 +1548,11 @@ const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.len
 // angle); poly: () -> the test of the own shapes under the point (lblShapes) or null, asked only when the circle is too
 // small. With poly the test has v: the same for the label turned a quarter turn (its box H wide and W tall, in the shape),
 // o: the same for the label along the shape's own axis (OL7: {sh}, how far along the axis it slid to fit, or false; text up to LBLAXW px
-// wide), x: the same square to that axis (OL9: {sh, an}, an the angle), ax(): that axis (null without a shape), sl(W): the slide of a label W wide that fits nowhere.
+// wide), x: the same square to that axis (OL9: {sh, an}, an the angle), ax(): that axis (null without a shape), sl(W): the way of a label W wide that fits nowhere
+// ({sh, an?}: along the axis, or square to it where the lot is longer that way, OL9).
 const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):P,F=(W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};
   if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.ax=()=>{const q=sh();return q&&q.o&&Number.isFinite(q.ax)?q.ax:null};
-    F.o=(W,H)=>W<=LBLAXW&&F.ax()!=null&&sh().o(W+2*LBLPAD16,H+2*LBLPAD16);F.x=(W,H)=>W<=LBLAXW&&F.ax()!=null&&!!sh().x&&sh().x(W+2*LBLPAD16,H+2*LBLPAD16);F.sl=W=>F.ax()!=null&&sh().sl?sh().sl(W+2*LBLPAD16):0}return F};
+    F.o=(W,H)=>W<=LBLAXW&&F.ax()!=null&&sh().o(W+2*LBLPAD16,H+2*LBLPAD16);F.x=(W,H)=>W<=LBLAXW&&F.ax()!=null&&!!sh().x&&sh().x(W+2*LBLPAD16,H+2*LBLPAD16);F.sl=W=>F.ax()!=null&&sh().sl?sh().sl(W+2*LBLPAD16):{sh:0}}return F};
 // OL4 round 2 (QA on live, Dec 10: with the fit alone a subdivision showed 3 of 235 names at z16, about 20 % at z16.5
 // and all of them only at z17; and on narrow lots the cut labels were one- and two-letter fragments). Shorter forms are
 // tried before a label waits, and the text may run up the lot:
@@ -1646,12 +1648,13 @@ const lblKey=(n,last)=>{const k=lblKeys(n,last);return k.length?k[k.length-1]:''
 function lblForms(n,last){const T=lblText(n),N=n.length-1,S=N?lblText([n[0]])+' +'+N:T,ks=lblKeys(n,last),K=ks.length?ks[ks.length-1]:'',out=[T];
   for(const t of [S].concat(...ks.map(k=>[N?k+' +'+N:'',k])))if(t&&lblEm(t)<lblEm(out[out.length-1]))out.push(t);return {out,K}}
 // The top zoom's last resort: the key word K on one line at LBLSMIN, cut to the most letters (LBLCUT at least) that fit
-// the room F with an ellipsis, level, turned or along the lot's axis (lblWays); nothing fits: LBLCUT letters and the ellipsis (K whole when that is no
+// the room F with an ellipsis, level, turned, along the lot's axis or square to it (lblWays); nothing fits: LBLCUT letters and the ellipsis (K whole when that is no
 // longer), and it is marked x: it doesn't fit, so it is placed after every label that does (k from 30100: after
 // public land's labels too; of two last resorts the roomier first) and loses its cell to any label that fits (e). It
 // is still drawn however far it reaches (QA on live, Dec 11: 31 of 42 such labels in one view reached 2.5 to 3.5 px
 // over the line; a lot without a name is worse). OL7: with the lot's shape it runs along the lot's axis, slid along it
-// to the lot's middle where the point sits near an end (F.sl), so it reaches over the line least; and every last resort
+// to the lot's middle where the point sits near an end (F.sl), so it reaches over the line least (OL9: square to the axis
+// where the lot runs longer that way through the point, a flag lot's arm); and every last resort
 // is a line feature (level without a shape), drawn by own-label-axis after every label own-label drew.
 // lblWays: the ways a label is tried, in order: level, a quarter turn, along the lot's axis, square to it (OL9). lblTurn
 // marks the layout o with its way (ro -90; an: the angle, the axis unless g has its own, sh: the slide g gave).
@@ -1659,9 +1662,9 @@ const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[]),...(F.x
 function lblCut(K,F){const s=LBLSMIN,c=[...String(K).replace(/\s+/g,' ').trim()],H=LBLLH*s,j=k=>c.slice(0,k).join('').trimEnd()+'…';if(!c.length)return null;
   const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();
   for(let k=c.length-1;k>=k0;k--){const t=j(k),W=lblEm(t)*s;for(const [G,ro] of lblWays(F)){const g=G(W,H);if(g)return lblTurn(lblOut([t],s),ro,F,g)}}
-  const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s);o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,{sh:F.sl(o.W)}):o}
+  const o=lblOut([c.length<=k0+1?c.join(''):j(k0)],s);o.x=1;return F.ax&&F.ax()!=null?lblTurn(o,'ax',F,F.sl(o.W)):o}
 // The layout of owner names n at zoom z (the half step ownLabels works at) in the room F (lblRoomy): {t, s, W, H, ro?, an?, sh?}
-// (text with its line breaks, size, width and height in px, ro -90 when turned, an and sh when along the lot's axis), or null when nothing fits (cut: then
+// (text with its line breaks, size, width and height in px, ro -90 when turned, an and sh when along the lot's axis or square to it, OL9: an is the label's own angle), or null when nothing fits (cut: then
 // draw the key word, or a name of initials, cut, the owner's floor point at LBLTOP). big: the room step of lblPx. last: the county's word
 // order (lblOrder). key: an owner's names (the shorter forms and the cut apply). lc: a Map that keeps each text's layouts for one label build (never longer: it holds label
 // text). A text that fits at no layout at LBLSMIN fits at no size, so it is dropped after that one pass.
@@ -1749,7 +1752,7 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
     const ins=(g,x,y)=>g.some(o=>x>=o.a&&x<=o.c&&y>=o.b&&y<=o.d&&inside(o.P,x,y));
     // a point t of the way along the edge p-q lies inside the shape g on both sides of the edge: no outline there (a tile edge's cut)
     const open=(g,p,q,t)=>{const dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy)||1,nx=-dy/l*LBLAXE,ny=dx/l*LBLAXE,x=p[0]+dx*t,y=p[1]+dy*t;return ins(g,x+nx,y+ny)&&ins(g,x-nx,y-ny)};
-    // the room along the angle an (the axis, or square to it): {o, sl}
+    // the room along the angle an (the axis, or square to it): {o, sl, len: the free run through the point}
     const along=an=>{const cs=Math.cos(an),sn=Math.sin(an);
     // the box w x h along it, its middle s px along it from the point, lies inside every shape
     const box=(s,w,h)=>{const cx=X+s*cs,cy=Y+s*sn,hw=w/2,hh=h/2;
@@ -1763,8 +1766,9 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
     const sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};
     const o=(w,h)=>{const [f,b]=runs();if(!(w<=f+b))return false;const lo=w/2-b,hi=f-w/2,s0=sl(w);
       for(let i=0;i<LBLAXN;i++){const s=s0+(i%2?1:-1)*LBLAXS*Math.ceil(i/2);if(s>=lo&&s<=hi&&box(s,w,h))return {sh:Math.round(s*10)/10}}return false};
-    return {o,sl}};
-    const A=along(T.ax),an=lblUp(T.ax+Math.PI/2);let C=null;T.o=A.o;T.sl=A.sl;T.x=(w,h)=>{const g=(C||(C=along(an))).o(w,h);return g&&{sh:g.sh,an}};
+    return {o,sl,len:()=>runs()[0]+runs()[1]}};
+    const A=along(T.ax),an=lblUp(T.ax+Math.PI/2);let C=null;const B=()=>C||(C=along(an));T.o=A.o;T.x=(w,h)=>{const g=B().o(w,h);return g&&{sh:g.sh,an}};
+    T.sl=w=>B().len()>A.len()+1?{sh:B().sl(w),an}:{sh:A.sl(w)};
     return T}}
 let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;const LBLORD=new Set();
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
