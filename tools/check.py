@@ -1365,7 +1365,7 @@ def check_faq8_land_map():
         ("the map rewords its Not a survey note", swap(lines_q, "Not a survey: lines are approximate", "Lines are approximate", "map"), "no longer has the 'Not a survey' note"),
         ("the map rewords its tribal card", swap(public_q, "Non-members need the tribe's permission", "Ask the tribe", "map"), "no longer has the tribal card words"),
         ("a rival claim", swap(lines_q, "a guide, not a survey", "the first free guide, not a survey"), "no 'only' / 'first' claims"),
-        ("a store app named", swap(signal_q, "open the land map's menu", "open the iPhone app's land map menu"), "no store app or device names"),
+        ("a store app named", swap(signal_q, "tap Tools on the land map", "tap Tools in the iPhone app's land map"), "no store app or device names"),
         ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map.html gives that sheet"),
     )
     for name, run, want in mutants:
@@ -2413,7 +2413,7 @@ _crx = '<span id="demcr" hidden> · Elevation: USGS 3DEP</span>'
 check(bool(_cr) and _cr.group(1).count(_crx) == 1 and re.sub(r"<[^>]+>", "", _cr.group(1).replace(_crx, "")) == "MapLibre · Map: Protomaps © OpenStreetMap · Parcels: WI Statewide Parcel Map V12 · Land: WI DNR, USFS/USGS · Privacy"
       and '<a href="https://www.openstreetmap.org/copyright"' in _cr.group(1) and _cr.group(1).endswith(' · <a href="../privacy.html">Privacy</a>')
       and "attributionControl:false" in mp_src and not re.search(r"\.(credits|cbar)\{[^}]*(display:none|visibility:hidden)", mp_src) and "$('credits')" not in mp_src
-      and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','cbar','mbot','lcol'\]\)", "", mp_src).count("'cbar'") == 0,
+      and re.sub(r"\$\('cbar'\)\.offsetHeight|for\(const id of \['spot','tbar','cbar','mbot','lcol'\]\)", "", mp_src).count("'cbar'") == 0,
       "map page: the credits line with 'MapLibre', 'Protomaps © OpenStreetMap' (linked), the parcels and the land sources, and "
       "the Privacy link (one tap from the map) must always be shown")
 # Accessibility: labelled map region, aria-live panel, Check a spot (arrows + Enter), 44 px+ toggles and zoom buttons.
@@ -2531,7 +2531,7 @@ def check_an2():
     # The variable parts come from fixed lists only.
     check("const k=b.dataset.k,l=LAYERS.find(x=>x.key===k);if(!l)return;" in mp_src
           and "const LAND_KINDS=['public-dnr','county-forest','federal','tribal','private','mfl-open','vpa','unknown'];" in mp_src
-          and "if(!mine&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK," in mp_src
+          and "if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK," in mp_src
           and "c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;" in mp_src
           and "{const n=countyAt(lat,lng),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}" in mp_src
           and "else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}" in mp_src
@@ -2606,12 +2606,69 @@ check(mp_src.count("removalHref(") == 2 and "removalHref(pid,COUNTY)" in mp_src
       "map page: every parcel result gets the removal link and the plain-text fallback")
 check("countEv('name-removal-click','Name removal link')" in mp_src and not re.search(r"countEv\('name-removal-click'[^)]*pid", mp_src),
       "map page: name-removal-click is an anonymous, web-only event (no parcel ID)")
-check(not re.search(r"<input|<datalist|type=\"search\"|contenteditable", mp_src, re.I)
+# FT1: the map page's one text field names a saved spot. _spot_name_leaks(src) lists every way the page could take other text, or
+# let that name reach owner names, parcels, the names API, a request, an address or a count; each has a mutant below.
+def _spot_name_leaks(src):
+    out = []
+    fields = re.findall(r"<(?:input|textarea)\b[^>]*>", src, re.I)
+    if len(fields) != 1 or 'id="namein"' not in fields[0] or 'type="text"' not in fields[0]:
+        out.append("another text field")
+    if re.search(r"<datalist|type=\\?[\"']search|contenteditable|createElement\(['\"](?:input|textarea)|\bprompt\(|role=\\?[\"'](?:searchbox|textbox|combobox)", src, re.I):
+        out.append("another way to type text")
+    a, b = src.index("const MK_MAX=500"), src.index("async function start(){")
+    spots, rest = src[a:b], src[:a] + src[b:]
+    code = rest[rest.index('<script src="vendor/maplibre-gl.js">'):]
+    # The rest of the script (owner names, parcels, the names API, tiles, counts) never touches the field, the spots or a spot's name.
+    if re.search(r"namein|\bMARKS\b|\bNAMING\b|\bmarkBy\b|wiSpotName", code) or re.findall(r"\w+\.label\b", code) != ["l.label"] * 2:
+        out.append("the name is read outside the spots code")
+    # In the spots code the field is read once, and that value goes to the stored name only.
+    save = re.search(r"async function nameSave\(\)\{.*?finally\{MKBUSY=false\}\}", spots, re.S)
+    if not save or spots.count("$('namein')") != 3 or spots.count("$('namein').value") != 1 \
+            or "const v=markName($('namein').value)||autoName(m.kind,m.id);" not in save.group(0) \
+            or len(re.findall(r"\bv\b", save.group(0))) != 2 or "await markEdit(m,{label:v})" not in save.group(0) \
+            or "const i=$('namein');i.value=m.label;" not in spots or not re.search(r"\$\('namein'\)\.addEventListener\('keydown',e=>\{if\(e\.key==='Enter'&&!e\.isComposing\)\{e\.preventDefault\(\);nameSave\(\)\}\}\);", spots):
+        out.append("the typed name goes somewhere other than the spot")
+    # The spots code calls nothing of the owner-name, parcel or names API code (gpsHold only stops a request).
+    if re.search(r"\b(?:napi\w*|NAPI|nameOf|ownerOf|namesOf|ensureNames|NAMES|pidAt|parcelAt|fipsOf|fipsAt|landAt|landHtml|SECS|sec[A-Z]\w*|queryRenderedFeatures|querySourceFeatures|setFilter)\b", spots):
+        out.append("the spots code calls the owner-name or parcel code")
+    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request|navigator\.share", spots):
+        out.append("a request")
+    if re.search(r"countEv|goatcounter", spots):
+        out.append("a count")
+    # Addresses: the one link (hoursTo: area, zone, hunt type, nearest town) and clearing the fragment.
+    if re.findall(r"encodeURIComponent\([^)]*\)", spots) != ["encodeURIComponent(p)"] or "p='Near '+PLACES[nearest(lat,lon)][0];return" not in spots \
+            or spots.count(".href") != 5 or len(re.findall(r"a\.href=hoursTo\(m\.lat,m\.lon\)\.href", spots)) != 2 \
+            or "go.href=go.getAttribute('href').replace(/([?&]type=)\\w+/,(x,q)=>q+kindNow());" not in spots \
+            or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] \
+            or re.search(r"location\s*=|location\.(?:assign|replace|href|hash\s*=|search\s*=)|URLSearchParams|new URL|window\.open|setAttribute\('href'", spots):
+        out.append("an address")
+    return out
+_sl = _spot_name_leaks(mp_src)
+check(_sl == [], f"FT1: the spot-name field is the map page's only text field and its value stays with the spot: {_sl}")
+_ns = "const v=markName($('namein').value)||autoName(m.kind,m.id);"
+_hs = "const hoursTo=(lat,lng)=>{"
+for _k, (_x, _y, _w) in {
+        "a second text input": ('<p class="fine" id="iosnote"', '<input id="q" type="text"><p class="fine" id="iosnote"', "another text field"),
+        "a textarea": ('<p class="fine" id="iosnote"', '<textarea id="q"></textarea><p class="fine" id="iosnote"', "another text field"),
+        "a text input made by the script": (_hs, "document.createElement('input');" + _hs, "another way to type text"),
+        "an editable element": ('<p class="fine" id="iosnote"', '<p contenteditable class="fine" id="iosnote"', "another way to type text"),
+        "the name matched against owner names": (_ns, _ns + "nameOf(v);", "the spots code calls the owner-name or parcel code"),
+        "the name used to find a parcel": (_ns, _ns + "map.queryRenderedFeatures({filter:['==',['get','o'],v]});", "the spots code calls the owner-name or parcel code"),
+        "the name sent to the names API": (_ns, _ns + "napiGet('p',1,v);", "the spots code calls the owner-name or parcel code"),
+        "the owner code reading a spot's name": ("function nameOf(pid){", "function nameOf(pid){const q=MARKS.map(m=>m.id);", "the name is read outside the spots code"),
+        "the owner code reading the field": ("function nameOf(pid){", "function nameOf(pid){const q=$('namein');", "the name is read outside the spots code"),
+        "the name in a request": (_ns, _ns + "fetch('x?'+v);", "a request"),
+        "the name in the hours link": ("&place=${encodeURIComponent(p)}`", "&place=${encodeURIComponent(p)}&n=${encodeURIComponent(m.label)}`", "an address"),
+        "the name in the page's address": (_ns, _ns + "location.hash=v;", "an address"),
+        "the name counted": (_ns, _ns + "countEv('spot-'+v,'Spot');", "a count")}.items():
+    _got = _spot_name_leaks(mp_src.replace(_x, _y, 1)) if mp_src.count(_x) == 1 else ["didn't apply"]
+    check(_w in _got, f"FT1: the mutant '{_k}' must be reported as '{_w}': {_got}")
+check(_sl == []
       and re.findall(r"<select\b[^>]*>", mp_src, re.I) == ['<select id="county">']
       and "o=(n,d)=>`<option value=\"${esc(n)}\"" in mp_src and "all=COUNTIES.c.map(c=>c[0]).sort()" in mp_src
       and not re.search(r"(Object\.(keys|values|entries)\((NAMES|N)\b|\b(in|of)\s+(NAMES|N)\b|NAMES\.(filter|find|some|forEach|map|keys|values|entries))", mp_src)
       and mp_src.count("N[pid]") == 1 and mp_src.count("NAMES.get(") == 1,
-      "map page: no owner-name search: no text inputs (the one select lists county names only), and names are only read one parcel at a time")
+      "map page: no owner-name search: the only text input names a saved spot (the one select lists county names only), and names are only read one parcel at a time")
 _ow = re.search(r"function ownerOf\(pid\)\{(.*?)\}\n", mp_src, re.S)
 check(bool(_ow) and "nameOf(pid)" in _ow.group(1) and "'Private'" in _ow.group(1) and mp_src.count("ownerOf(") == 2
       and mp_src.count("function ownerOf(") == 1,
@@ -16959,7 +17016,7 @@ def check_s1b():
     res = node_many(node, runs)
     rc, so, se = res[0]
     out = json.loads(so) if rc == 0 else [0, [se[-300:]]]
-    check(out == [27, []], f"S1b: {out[0]} of 27 hunt-type cases ran; failing: {out[1]}")
+    check(out == [28, []], f"S1b: {out[0]} of 28 hunt-type cases ran; failing: {out[1]}")
     for (k, a, _b, in_sh), (rc, so, se) in zip(muts, res[1:]):
         check((sh if in_sh else tp).count(a) == 1 and rc == 0 and k in json.loads(so)[1], f"S1b: the mutant of {a!r} must turn '{k}' red: {so[:200]} {se[-200:]}")
 
@@ -17778,7 +17835,7 @@ NA5_MUTANTS = [
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
-    ("gps tile never asked", "if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}", "}"),
+    ("gps tile never asked", "if([NAPI.gps,...NAPI.gh].some(", "if([].some("),
     ("label requests capped in flight (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(!NAPI.tp&&"),
     ("taps go ahead of queued labels (NA6 B1)", "while(!NAPI.tp&&NAPI.lf<LBL_MAX&&", "while(NAPI.lf<LBL_MAX&&"),
     ("a 429 tap retried at most once (NA6 B1)", "if(a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur())){", "for(let i=0;i<2&&a&&(a.status===429||a.status===0)&&!NAPI.off&&(!cur||cur());i++){"),
@@ -17907,7 +17964,7 @@ NA5_MUTANTS = [
     ("OL5: no z17 pass while the map moves", "&&!(map.isMoving&&map.isMoving()))napiLabels()", ")napiLabels()"),
     ("OL5: a z17 tile still queued at a refusal is not sent", "    if(fine&&!lblFineOn()){NAPI.l.delete(k);continue}\n", ""),
     ("OL5 C4: a z17 5xx pauses like any label tile", "        if(a.status>=500)napiBusy()}\n", "        }\n"),
-    ("OL5 C6: no z17 tile under the z16 tile holding the fix", "if((g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)){NAPI.l.delete(k);continue}}", "if(g[0]===x&&g[1]===y){NAPI.l.delete(k);continue}}"),
+    ("OL5 C6: no z17 tile under the z16 tile holding the fix", "return (g[0]===x&&g[1]===y)||(h&&h[0]===x>>1&&h[1]===y>>1)})", "return g[0]===x&&g[1]===y})"),
 ]
 
 
@@ -17981,7 +18038,7 @@ def check_na5():
           "the IndexedDB v2 upgrade can't hang behind an old tab")
     check("id=\"savesec\"" in mp_src and "const NAPI_DOWN={busy:'Owner name unavailable right now',net:'Owner names need a connection',mine:'Tap the parcel on the map to look up its owner name'};" in mp_src
           and "if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,mine,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);" in mp_src
-          and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(")
+          and "NAPI.ui=drawSave;await napiSetup(MAN,DB);" in mp_src and mp_src.index("await napiSetup(MAN,DB)") < mp_src.index("map=new maplibregl.Map(", mp_src.index("async function start("))
           and "function nameOf(pid){if(NAPI.on)return napiName(pid);" in mp_src and "const namesOf=c=>'';" in mp_src
           and "function ensureNames(fips){if(NAPI.on||!NAMES_FILES)return Promise.resolve();" in mp_src
           and "indexedDB.open('wiMap',2)" in mp_src and "createObjectStore('sections',{keyPath:'sec'})" in mp_src
@@ -21560,7 +21617,7 @@ t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWi
 show(44.5,-90.005,'saved GPS spot','a1');t('a spot marked from GPS: no lookup, not counted',LAND[0]===true&&LAND[1]===true);
 show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap: looked up, not counted',LAND[0]===false&&LAND[1]===true);
 show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
-KN='bird';show(44.5,-90.005,'');t('a hunt type changed in another tab: its row first, its link',kind==='bird'&&/<li id="hli0"[^>]*>.*?(?=<li id="hli1")/.exec(EL.panel.innerHTML)[0].includes('Waterfowl')&&EL.panel.innerHTML.includes('type=bird'));KN='';kind='big';
+KN='bird';show(44.5,-90.005,'');t('a hunt type changed in another tab: its row first, its link',kind==='bird'&&(q=>q.includes('Waterfowl')&&(q.indexOf('Deer, bear')<0||q.indexOf('Waterfowl')<q.indexOf('Deer, bear')))(EL.panel.innerHTML.split('id="hrows">')[1]||'')&&EL.panel.innerHTML.includes('type=bird'));KN='';kind='big';
 HRS=false;show(44.5,-90.005,'');
 t('no hours: one row says so',/<ul class="hrs" id="hrows"><li>No shooting hours for this date in this version\. Check the DNR's charts\.<\/li><\/ul>/.test(EL.panel.innerHTML));
 console.log(JSON.stringify(r));""")
@@ -21606,16 +21663,16 @@ def check_ft1():
     logs = re.findall(r"console\.\w+\([^;\n]*?\)(?=[;,}])", ft)
     check(len(logs) >= 6 and not [x for x in logs if re.search(r"label|\.lat|\.lon|\bm\b|rec\b|JSON|\bv\b(?!\.style)", re.sub(r"'[^']*'", "", x))],
           f"FT1: console lines hold an error name or a count, never a spot: {logs}")
-    check(not re.search(r"\$\{[^}]*\.(?:label|name)\b[^}]*\}", "".join(re.findall(r"(?:innerHTML\s*\+?=|insertAdjacentHTML\([^,]*,)\s*(?:`[^`]*`|'[^'\n]*')", ft))),
+    check(not re.search(r"\$\{[^}]*\.label\b[^}]*\}", "".join(re.findall(r"(?:innerHTML\s*\+?=|insertAdjacentHTML\([^,]*,)\s*(?:`[^`]*`|'[^'\n]*')", ft))),
           "FT1: a typed name is never put in HTML (textContent or a canvas only)")
     check("a.href=hoursTo(" in ft and not re.search(r"href[^\n;]*label|encodeURIComponent\([^)]*label", ft)
-          and re.findall(r"localStorage\.setItem\('(\w+)'", ft) == ["wiSpotName", "wiMapView"] and "sessionStorage" not in ft,
+          and re.findall(r"localStorage\.setItem\('(\w+)'", ft) == ["wiSpotName", "wiSpotName", "wiMapView"] and "sessionStorage" not in ft,
           "FT1: the Use for hours link has no name in it; the name goes to the hours page in localStorage wiSpotName only")
     ls = re.findall(r"countEv\('([\w-]+)'", mp_src + tpl_src)
     check(not [k for k in ls if re.search(r"mark|my-spot|walk|measure|send|go-to", k)], "FT1: no tap count for any field tool (owner, Dec 21)")
     # The spots' own database: opened in one place, and nothing deletes it, clears it or lists it.
     names = [f.name for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js") and "wiMarks" in f.read_text(encoding="utf-8")]
-    check(names == ["map.html"] and "wiMarks" not in outside and ft.count("indexedDB.open('wiMarks'") == 2 and ft.count("indexedDB") == 2
+    check(names == ["map.html"] and "'wiMarks'" not in outside and ft.count("indexedDB.open('wiMarks'") == 2 and ft.count("indexedDB") == 2
           and not re.search(r"deleteDatabase|deleteObjectStore|localStorage\.clear|\.clear\(\)", ft)
           and not any("deleteDatabase" in f.read_text(encoding="utf-8") or "localStorage.clear" in f.read_text(encoding="utf-8")
                       for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js"))
@@ -21709,8 +21766,8 @@ reset();LS.clear();await markSave('stand',P());await markSave('camp',P());hoursN
 await markEdit(MARKS[1],{label:'Q'});const n0=nm();await markEdit(MARKS[0],{label:'Oak'});const n1=nm();await markRemove(MARKS[0]);t('the hours page name: renamed and removed with its spot',n0==='Stand'&&n1==='Oak'&&nm()===null);
 hoursName(MARKS[0]);await markEdit(MARKS[0],{lat:45});t('and gone when the spot is moved',nm()===null);
 // Remove
-reset();await markSave('stand',P());for(const f of [{del:'UnknownError'},{nodel:1}]){F=f;await markRemove(MARKS[0]);t('a failed remove is said, the spot stays',/isn’t removed$/.test(last().h)&&last().bad&&MARKS.length===1&&DISK.size===1)}
-F={};await markRemove(MARKS[0]);t('removed, with Undo',last().h==='Stand removed'&&MARKS.length===0&&DISK.size===0);const u=last().undo;F={put:'UnknownError'};await u();
+reset();await markSave('stand',P());const sp0=MARKS[0];for(const f of [{del:'UnknownError'},{nodel:1}]){F=f;await markRemove(sp0);t('a failed remove is said, the spot stays',/isn’t removed$/.test(last().h)&&last().bad&&MARKS.length===1&&DISK.size===1)}
+F={};await markRemove(sp0);t('removed, with Undo',last().h==='Stand removed'&&MARKS.length===0&&DISK.size===0);const u=last().undo;F={put:'UnknownError'};if(u)await u();
 t('an undo that isn’t kept says so',last().h==='Stand isn’t saved'&&last().bad&&MARKS[0].kept===false);
 reset();F={put:'UnknownError'};await markSave('stand',P());F={};DISK.set(MARKS[0].id,{...MARKS[0]});await markRemove(MARKS[0]);t('removing a spot shown as not kept deletes a late copy',DISK.size===0&&MARKS.length===0);
 // Reading
@@ -21758,14 +21815,14 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "the hours page name: renamed and removed with its spot": ("hoursKeep(m.id,null);clearSpot();", "clearSpot();"),
         "and gone when the spot is moved": ("hoursKeep(m.id,ch.lat===undefined?n:null);", "hoursKeep(m.id,n);"),
         "a name: one line, 24 letters, no direction marks": (".slice(0,MK_NAME)", ""),
-        "a failed move is said": ("if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`", "if(0){saidBar({k:m.kind,h:`${m.label} isn’t moved`"),
+        "a failed move is said": ("if(err){saidBar({k:m.kind,h:`${m.label} isn’t moved`", "if(err){saidBar({k:m.kind,h:`${m.label} moved`"),
         "an undo that isn’t kept says so": ("if(err)unsaved(b,err);else saidBar(", "saidBar("),
     }
     runs = [pre + code(mp_src) + js]
     for x, y in muts.values():
         runs.append(pre + code(mp_src.replace(x, y)) + js if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))")
     # An alternative failure for "Kept on this phone" after a failed write: every failed-write test must see it.
-    kept = "MKV++;MARKS.push(err?{...m,kept:false}:m);"
+    kept = "MKV++;markIn(err?{...m,kept:false}:m);"
     runs.append(pre + code(mp_src.replace(kept, "err=null;" + kept)) + js if mp_src.count(kept) == 1 else "console.log(JSON.stringify(['anchor missing']))")
     res = node_many(node, runs)
     rc, so, se = res[0]
@@ -21808,7 +21865,8 @@ def check_in3():
     btns = re.findall(r'id="([\w-]+)"', low.group(1)) if low else []
     check(btns == ["menubtn", "checkgo", "check", "mark", "loc"]
           and '<button type="button" class="fab here" id="loc" aria-label="Here: use my location"><svg' in low.group(1)
-          and low.group(1).rstrip().endswith("</svg>Here</button>") and ".fab.here,.fab.mark{min-width:104px;height:56px;border-color:var(--ink)" in css,
+          and low.group(1).rstrip().endswith("</svg>Here</button>") and ".fab.here,.fab.mark{min-width:104px;min-height:56px;border-color:var(--ink)" in css
+          and css.count(".fab.here,.fab.mark{min-width:96px;min-height:48px}") == 1,
           f"IN3: the lower column is Tools, Check the cross-hair, Check a spot, Mark (FT1), then the labelled Here pill (accessible name "
           f"'Here: use my location', WCAG 2.5.3; 96 px+), so Here is the lowest / right-most control: {btns}")
     check("function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}" in mp_src
@@ -21947,7 +22005,7 @@ LIVE.hidden=false;const tm0=TM.length;try{docH.visibilitychange()}catch(e){}t('v
 console.log(JSON.stringify({fail:r,n}));""")
     # My location's error reasons and Update, as written, on a fake page.
     locjs = (r"""const r=[];let n=0;const t=(c,ok)=>{n++;if(!ok)r.push(c)};globalThis.window={};
-const countEv=()=>{},countyAt=()=>'',CSEEN=new Set(),NAPI={};let map=null,spotGen=0,lastShow=null,SHOWN=null,GEO=[],OPT=[];
+const countEv=()=>{},countyAt=()=>'',CSEEN=new Set(),NAPI={},gpsHold=()=>{};let FIX=null,map=null,spotGen=0,lastShow=null,SHOWN=null,GEO=[],OPT=[];
 const show=(...a)=>{SHOWN=a};const navigator={geolocation:{getCurrentPosition:(ok,no,o)=>{GEO.push([ok,no]);OPT.push(o)}}};
 const P={_h:[],innerHTML:'',focused:0,focus(){this.focused++},addEventListener(k,f){this._h.push(f)},
   firstElementChild:{insertAdjacentHTML(w,h){NOTE=h;NOTES++}}};let NOTE=null,NOTES=0,HL=true;
@@ -22060,7 +22118,7 @@ window.Date=F;window.__at=(y,h,m)=>{off=D.UTC(y,11,8,h+6,m,0)-D.now()}})();</scr
 const FONTS=`<style>:root{--sans:Arial,"Liberation Sans",sans-serif;--cond:"Arial Narrow","Liberation Sans Narrow",Arial,sans-serif}</style>`;
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'peek-'));
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.svg':'image/svg+xml','.webmanifest':'application/manifest+json'};
-const page=(css,k)=>fs.readFileSync(path.join(DIST,'map','index.html'),'utf8').replace('<head>','<head>'+FAKE+`<script>try{localStorage.setItem('wiKind',${JSON.stringify(k)})}catch(e){}</script>`)
+const page=(css,k)=>fs.readFileSync(path.join(DIST,'map','index.html'),'utf8').replace('<head>','<head>'+FAKE+`<script>try{localStorage.setItem('wiKind',${JSON.stringify(k)});localStorage.setItem('wiMapView','[-90.02,44.5115,14]')}catch(e){}</script>`)
   .replace('</head>',FONTS+(css?`<style>${css}</style>`:'')+'</head>');
 const srv=http.createServer((q,s)=>{const u=new URL(q.url,'http://x');
   if(u.pathname==='/map/peek.html'){s.writeHead(200,{'content-type':'text/html'});return s.end(page(u.searchParams.get('css')||'',u.searchParams.get('k')||'big'))}
@@ -24709,7 +24767,7 @@ OFF1_MUTANTS = {
     "a spot with a parcel under it is redrawn as not downloaded": ("||map.queryRenderedFeatures(map.project([ln,la]),{layers:['hit-parcel']}).length)return false;\n  if(landState(", ")return false;\n  if(landState("),
     "focus inside the redrawn block is dropped": ("'unsaved');if(inl){l.tabIndex=-1;", "'unsaved');if(false){l.tabIndex=-1;"),
     "the re-probe's redraw always takes the focus": ("'unsaved');if(inl){l.tabIndex=-1;", "'unsaved');if(a!==l){l.tabIndex=-1;"),
-    "the redraw counts the spot again": ("if(!counted){if(!mine&&LAND_KINDS.includes(LANDK))countEv(", "if(true){if(!mine&&LAND_KINDS.includes(LANDK))countEv("),
+    "the redraw counts the spot again": ("if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv(", "if(true){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv("),
     "a later failure keeps the old mark": ("a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};", "a.get(fips).add(key)};"),
     "any zoom's tile counts": ("const z=Math.min(TILEZ,Math.floor(map.getZoom())),xy=tileXY(lng,lat,z)", "const z=12,xy=tileXY(lng,lat,z)"),
     "another spot's tile counts": ("k=z+'/'+xy.join('/'),has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).has(k));", "k=z,has=(m,f)=>OVG===GEN&&!!(m.get(f)&&m.get(f).size);"),

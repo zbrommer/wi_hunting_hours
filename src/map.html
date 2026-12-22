@@ -2360,6 +2360,8 @@ function landHtml(lat,lng){
 let landTok=0;
 // PLAIN (FT1): the map drawn with no map data (plainMap).
 let PLAIN=false;
+// The zoom range of both maps (the land map and the plain one).
+const MAPZ={minZoom:7.5,maxZoom:17};
 // null until landHtml reaches the land cards (outside the covered counties or below PZ nothing is counted).
 let LANDK=null;
 // The fixed land kinds a spot's details count under (AN2, map-check-<kind>; tools/check.py matches privacy.html).
@@ -3324,7 +3326,7 @@ function plainStyle(){const C=COLORS[night()?'night':'day'],ln=(k,color,w,x)=>({
 function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)return;PLAIN=true;let v=null;if(HASHV===undefined)HASHV=hashView();
   try{v=HASHV||JSON.parse(localStorage.getItem('wiMapView')||'null');if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))v=null}catch(e){}
   if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
-  try{map=new maplibregl.Map({container:'map',style:style(),center:v?[v[0],v[1]]:[-89.8,44.6],zoom:v?v[2]:7.5,maxBounds:[-93.2,42.2,-86.4,47.4],minZoom:7.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+  try{map=new maplibregl.Map({container:'map',style:style(),center:v?[v[0],v[1]]:[-89.8,44.6],zoom:v?v[2]:7.5,maxBounds:[-93.2,42.2,-86.4,47.4],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
   map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.on('error',e=>console.error(e&&e.error||e));
@@ -3392,7 +3394,7 @@ async function start(){plainEnd();
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
   maplibregl.addProtocol('wi',wiTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
-    maxBounds:[w-.25,s-.2,e+.25,n+.2],minZoom:7.5,maxZoom:17,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
+    maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
   catch(err){say('This device can’t draw the map (WebGL is off or not supported).');return}
   if(!view){
