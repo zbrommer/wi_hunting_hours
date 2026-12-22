@@ -2343,7 +2343,11 @@ function landHtml(lat,lng){
     &&!(map.getZoom()<PZ&&coverKm(lat,lng)<=EDGE_KM)){
     highlight({});return outsideHtml(cn)}
   if(map.getZoom()<PZ){highlight({});return `<h3>Land here</h3><p class="sub">Zoom in closer to see the land, deer unit and owner for this spot.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>`}
-  const p=map.project([lng,lat]),got=map.queryRenderedFeatures(p,{layers:HIT}),
+  // FT2: only what is on the screen can be read off the map. A spot the map has moved away from (it follows the hunter while
+  // this block waits for its tiles) is never judged: an empty answer there would read "No public land here".
+  const p=map.project([lng,lat]),bx=map.getContainer();if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){highlight({});
+    return '<h3>Land here</h3><p class="sub">This spot is off the screen now, so its land can’t be checked.</p><button type="button" class="qbtn" data-zoomin>Show this spot</button>'}
+  const got=map.queryRenderedFeatures(p,{layers:HIT}),
     pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
     uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
     by=k=>uniq(got.filter(f=>f.layer.id==='hit-'+k)),
@@ -2490,7 +2494,7 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);VGPS=w==='your location'||w==='saved GPS spot';map.easeTo({center:[ln,la],zoom:14});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);VGPS=w==='your location'||w==='saved GPS spot';map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
@@ -2512,13 +2516,13 @@ function hereAt(f,w){const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
   folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
 $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
-  if(!up&&hereBack())return;
   if(up||!HERE)countEv('map-locate','Map my location');
+  if(!up&&hereBack())return;
   if(lf){hereAt(lf);return}
   if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
-  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=++spotGen;
-  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;const f=fixOf(g);if(f)hereAt(f);else{say('Your location isn’t available right now.');hereWait(2)}},
-    err=>{if(gen!==spotGen)return;const c=err&&err.code;
+  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=HEREQ=++spotGen;
+  navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;HEREQ=0;const f=fixOf(g);if(f)hereAt(f);else{say('Your location isn’t available right now.');hereWait(2)}},
+    err=>{if(gen!==spotGen)return;HEREQ=0;const c=err&&err.code;
       say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
         :c===2?'Your location isn’t available right now.':c===3?'Finding your location took too long.':'Couldn’t get your location.');hereWait(c)},{enableHighAccuracy:true,timeout:15000,maximumAge:up?0:60000})});
 // The dot tapped: the hours where you are, as "your location" (no owner lookup, nothing counted). An old, hollow dot: where
@@ -3077,7 +3081,7 @@ function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pi
     dy=Math.round(Math.max(t+up+4,Math.min(b-14,(t+b+up-12)/2))-end/2);
   // No clear band in the middle (320 x 568 with a tall peek or Check a spot on): the nearest clear place, beside the buttons.
   let to=[0,dy];if(!clear(cx,end/2+dy)){let best=1e9;for(let y=Math.ceil(y0);y<=y1;y+=2)for(let x=Math.ceil(x0);x<=x1;x+=2){const d=Math.hypot(x-cx,y-end/2-dy);if(d<best&&clear(x,y)){best=d;to=[x-cx,y-end/2]}}}
-  map.easeTo({center:p,offset:to},{lm1:true})}
+  if(pinGps())VGPS=true;map.easeTo({center:p,offset:to},{lm1:true})}
 function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$('sph').innerHTML=''}
   const has=$('panel').childNodes.length>0,fresh=has&&!!lastShow&&!(seen&&seen[0]===lastShow[0]&&seen[1]===lastShow[1]);
   if(has&&lastShow)seen=lastShow;if(!has)seen=null;
@@ -3236,6 +3240,8 @@ function markOpen(why,acc){if(why!==null&&why!=='your location')folEnd(true);meM
 // A camera move of ours to a spot is never counted, nor is its county later on (as for "your location").
 function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
   if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
+// The place panPin eases into view is the phone's: "You are here", or a spot marked from GPS (its sheet, or just marked).
+const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot');
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
 // tile it is in is not asked for by that move either.
 function markShow(m,go){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
@@ -3431,7 +3437,7 @@ const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
-let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
+let HERE=false,HEREQ=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
 // A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes 3 seconds
 // apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
@@ -3465,8 +3471,9 @@ function liveBeat(){if(document.hidden)return;if(Date.now()-LVAT>LV_OLD&&!LVRE){
 document.addEventListener('visibilitychange',()=>{if(document.hidden)watchOff();else{watchOn();liveDraw()}});
 addEventListener('pagehide',watchOff);addEventListener('pageshow',()=>{watchOn();liveDraw()});
 // Turn off (act: the hunter's own tap), or refused: no watch, dot, circle, line or Go. A request of Here or Update still
-// waiting for its answer is dropped too (spotGen), with its "Finding your location" line, so nothing turns it on again.
-function liveOff(act){HERE=false;GOID='';watchOff();spotGen++;{const n=$('gpsnote'),F='Finding your location';if(n&&n.textContent.startsWith(F))n.remove();if($('panel').textContent.startsWith(F))clearSpot()}folEnd(act);LVROUGH=LVERR=GOJ=false;LVMSG='';fitSheet();liveDraw()}
+// waiting for its answer (HEREQ, its spotGen) is dropped too, so nothing turns it on again; without one spotGen stays, for a
+// land block that is being read again.
+function liveOff(act){HERE=false;GOID='';watchOff();WANT=null;if(HEREQ===spotGen)spotGen++;HEREQ=0;{const n=$('gpsnote'),F='Finding your location';if(n&&n.textContent.startsWith(F))n.remove();if($('panel').textContent.startsWith(F))clearSpot()}folEnd(act);LVROUGH=LVERR=GOJ=false;LVMSG='';fitSheet();liveDraw()}
 
 // ---- Here ----
 // After hereAt() has moved the map and opened the sheet: the dot goes to the middle of what the sheet leaves clear, and that
@@ -3478,8 +3485,9 @@ function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,a
 // The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us.
 function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
 // The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
+// On the way back without Here, the tap turns Here on (counted once, as ever), so Stop leaves the dot.
 function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
-  LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
+  HERE=true;LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
 
 // ---- following ----
 const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};

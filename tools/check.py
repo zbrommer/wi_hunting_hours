@@ -17372,7 +17372,7 @@ def _loc_js(src, handler=True):
     a = src.index("function hereAt(f,w){")
     b = re.compile(r"maximumAge:[^{}]*?60000\}\)\}\);").search(src, a).end()
     c = src.index("const goodFix=f=>")
-    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,VGPS=false,MET=0,MEAWAY=false;"
+    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,HEREQ=0,VGPS=false,MET=0,MEAWAY=false;"
             "const liveNow=()=>null,hereBack=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
             + src[src.index("let CLK=0,CLKR=null;", c):src.index("// The live dot's fix", c)]
             + re.search(r"const goodFix=f=>[^,]*", src).group(0) + ";\n" + (src[a:b] + "\n" if handler else ""))
@@ -22172,7 +22172,7 @@ const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-const ro=()=>{fitSheet();panPin()};
+const ro=()=>{fitSheet();panPin()},pinGps=()=>false;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the sheet opens (after the observer runs), padding under it (sheet + credits) keeps the view still, the pin under
@@ -22603,7 +22603,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     # The pin of a tapped place stays clear of the buttons at 320 x 568 when no clear band is left in the middle (the button
     # rows as measured in Chrome): panPin puts it at the nearest clear place beside them, else straight in the middle.
     pan = lambda src: (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let dlg=null,BAR='',pinAt=null,pinDue=0,padNow,MV=[],RC=[],Q;const W=320,H=568,mapSized=()=>true,$=id=>id==='spot'?{hidden:false}:{getBoundingClientRect:()=>({bottom:56})};
-const pin={getLngLat:()=>({})},map={isMoving:()=>false,getContainer:()=>({clientWidth:W,clientHeight:H}),project:()=>Q,easeTo:o=>MV.push(o.offset)},B=(left,top,right,bottom)=>({getClientRects:()=>[1],getBoundingClientRect:()=>({left,top,right,bottom})});
+const pin={getLngLat:()=>({})},map={isMoving:()=>false,getContainer:()=>({clientWidth:W,clientHeight:H}),project:()=>Q,easeTo:o=>MV.push(o.offset)},pinGps=()=>false,B=(left,top,right,bottom)=>({getClientRects:()=>[1],getBoundingClientRect:()=>({left,top,right,bottom})});
 globalThis.document={querySelectorAll:()=>RC};
 """ + src[src.index("const lowRects="):src.index("function spotSync(")] + r"""
 const run=(end,rc,q)=>{padNow={top:0,right:0,left:0,bottom:H-end};RC=rc;Q=q;MV=[];pinDue=Date.now();panPin();if(!MV.length)return null;return {x:W/2+MV[0][0],y:end/2+MV[0][1]}};
@@ -22788,6 +22788,9 @@ await pass(2e4);const m0=GEO.made;await pass(6e3);t('20 seconds without a fix: o
 await fix(la0,lo0);$('gostop').click();$('spot').hidden||closeSpot();await tick();const mk0=ME.mk;const dd=map.project([lo0,la0]);await tapPx(dd.x,dd.y);t('the sheet offers Turn off',$('gpsoff')&&$('gpsoff').textContent==='Turn off');$('sph').fire('click',{target:{closest:s=>s==='#gpsoff'}});t('Turn off: no watch, dot or following; Update again',GEO.w.size===0&&!ME&&mk0.gone&&!HERE&&!FOL&&!NAPI.fol&&!!$('gpsup')&&TICK.every(o=>!o.on||o.ms!==2000));
 await reset();$('loc').click();await gerr(1);t('refused: nothing runs, and why',GEO.w.size===0&&!HERE&&/allowed for this site/.test($('panel').textContent));
 for(const [k,f] of [['answered',()=>fix(la0,lo0)],['timed out',()=>gerr(3)]]){await reset();await here(la0,lo0);closeSpot();await tick();map.drag(90,0);NOW+=21e3;$('loc').click();await tick();const wait=GEO.once.length===1&&/^Finding/.test($('panel').textContent);$('liveend').click();await tick();await f();t('Turn off while Here still waits, then '+k+': stays off',wait&&!HERE&&!FOL&&!ME&&GEO.w.size===0&&$('spot').hidden)}
+await reset();await here(la0,lo0);$('panel').fire('click',{target:{closest:s=>s==='[data-zoomin]'}});{const ls=lastShow;$('liveend').click();await pass(1e3);await idle();t('Turn off while the land is read again: it still comes back',!HERE&&lastShow!==ls&&lastShow[2]==='your location')}
+await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(90,0);await tick();CNT.length=0;$('loc').click();await tick();const h1=HERE&&FOL&&CNT.length===1;$('gostop').click();t('Here tapped on the way back turns it on, once: Stop leaves the dot',h1&&HERE&&!!ME&&!GOID&&GEO.w.size===1);
+await reset();await here(la0,lo0);closeSpot();await tick();map.drag(180,0);const w2=WR.length,d2=map.project([lo0,la0]);await tapPx(d2.x,d2.y);await pass(1e3);await idle();const near=Math.abs(map.c[0]-lo0)<.004;map.zoom(1);t('the dot tapped after a move away: brought to the middle, and that view is not stored',w2===1&&near&&WR.length===w2);
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+95*M,lo0);NOW+=12e3;$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});const wu=GEO.once.length===1;$('liveend').click();await fix(la0,lo0);t('Turn off while Update still waits: stays off',wu&&!HERE&&!FOL&&!ME&&GEO.w.size===0);
 await reset();goStart(markBy(GPS.id));await gerr(1);t('refused on the way back: it ends and says the spot is still there',!GOID&&GEO.w.size===0&&$('livenote').textContent==='Turn on location to see the way back. Truck is still on the map.');
 await reset();await here(la0,lo0);for(let i=0;i<6;i++){NOW+=1000;await fix(la0,lo0,{t:NOW-40e3,acc:6})}t('a phone clock 40 seconds ahead: the fixes count as fresh',fixAge()<2e3&&!ME.el.classList.contains('old'));NOW+=1000;await fix(la0+5*M,lo0,{t:NOW-9e4});t('a fix older than that is still old',fixAge()>=5e4||FIX.lat===la0);
@@ -22858,7 +22861,10 @@ FT2_MUTS = [
     ("1 a drag leaves the gate shut", "x:0,y:0};folEnd(true)});", "x:0,y:0};folEnd(false)});", "a drag ends following"),
     ("1 a good fix after a rough one asks again", "!w||!w.r&&Date.now()-w.at<LBL_VIEW", "true", "the good fix after it: dot and following, no second view of names"),
     ("1 a rough fix long after its tap asks", "if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);", "", "a rough first fix long after the tap: the place, no names asked"),
-    ("7 a waiting request turns it on again", "watchOff();spotGen++;{const n=", "watchOff();{const n=", "Turn off while Update still waits: stays off"),
+    ("7 Turn off drops a land block being read", "if(HEREQ===spotGen)spotGen++;", "spotGen++;", "Turn off while the land is read again: it still comes back"),
+    ("7 Here on the way back isn't on", "  HERE=true;LVMSG='';VGPS=true;map.jumpTo", "  LVMSG='';VGPS=true;map.jumpTo", "Here tapped on the way back turns it on, once: Stop leaves the dot"),
+    ("5 the dot brought to the middle", "if(pinGps())VGPS=true;", "", "the dot tapped after a move away: brought to the middle, and that view is not stored"),
+    ("7 a waiting request turns it on again", "if(HEREQ===spotGen)spotGen++;", "", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
     ("2 checked when queued only", "    if(NAPI.gh.has(fine?", "    if(0&&NAPI.gh.has(fine?", "a square already queued when the fix comes is dropped"),
@@ -22960,7 +22966,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 84, f"FT2: {len(res)} of 84 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 87, f"FT2: {len(res)} of 87 runs")
 
 
 timed(check_ft2)
@@ -24999,7 +25005,7 @@ def _pl4_pre(src):
             "x2=a[0]+40*sx,y2=a[1]+40*sy;return [ll(a[0],a[1]),ll(x2,a[1]),ll(x2,y2),ll(a[0],y2),ll(a[0],a[1])]};\n"
             "const onScr=f=>{const a=f.at||[0,0],x=400+a[0]/mpp(),y=300+a[1]/mpp();return x>=0&&x<=W&&y>=0&&y<=H&&[x,y]};\n"
             "const map={getZoom:()=>Z,getLayer:()=>false,setFilter:()=>{},getCanvas:()=>({clientWidth:W,clientHeight:H}),loaded:()=>true,areTilesLoaded:()=>true,once:()=>{},\n"
-            " isSourceLoaded:k=>{if(SRC==='throw')throw new Error('no source');return k==='ov'?SRC:true},on:(e,f)=>{if(e==='sourcedata')LS.add(f)},off:(e,f)=>{if(e==='sourcedata')LS.delete(f)},\n"
+            " getContainer:()=>({clientWidth:W,clientHeight:H}),isSourceLoaded:k=>{if(SRC==='throw')throw new Error('no source');return k==='ov'?SRC:true},on:(e,f)=>{if(e==='sourcedata')LS.add(f)},off:(e,f)=>{if(e==='sourcedata')LS.delete(f)},\n"
             " project:([lng,lat])=>({x:400+(lng-LNG0)*KX/mpp(),y:300-(lat-LAT0)*KY/mpp()}),\n"
             " querySourceFeatures:(k,o)=>k==='ov'&&o.sourceLayer==='parcel'?HITS.filter(f=>f.layer.id==='hit-parcel').map(f=>({properties:f.properties,geometry:{type:'Polygon',coordinates:[sq(f)]}})).concat(BIG?[BIG]:[]):[],\n"
             " queryRenderedFeatures:(g,o)=>HITS.filter(f=>o.layers.includes(f.layer.id)&&(Array.isArray(g)?(()=>{const s=onScr(f);"
@@ -25987,6 +25993,7 @@ OFF1_MUTANTS = {
     "still loading redraws for ever": ("else if(!again){again=true;landIdle(", "else if(true){again=true;landIdle("),
     "the redraw skips the owner lookup": ("else if(!again){again=true;landIdle(()=>run(),true)}}};", "else if(!again){again=true;landIdle(()=>draw(),true)}}};"),
     # Round 2: a tile that was mid-load at a retile is on the map without a current mark.
+    "a spot off the screen is judged": ("if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){", "if(false){"),
     "an unmarked loaded tile is not re-read": ("if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
     "an unmarked loaded tile is only redrawn": ("{healed=true;ovRetile();landIdle(", "{healed=true;landIdle("),
     "the re-read ignores the connection": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(!healed){healed=true;"),
@@ -26135,6 +26142,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   V123.v='fail';await read();T('a failure after a good read: did not load',NOD(txt(),'Vernon County’s land data didn’t load here.'));
   // 4. Online, the county's file answers "no tile here": a real empty answer.
   reset();await read();T('read, nothing there: No public land here + No parcel here',EMPTY(txt())&&txt().includes('No parcel here in the Vernon County parcel map.'));
+  {const p0=map.project;map.project=()=>({x:W+40,y:10});const h=landHtml(LAT0,LNG0);map.project=p0;T('a spot off the screen (FT2): never judged, offered to be shown',!h.includes('No p')&&h.includes('off the screen')&&h.includes('data-zoomin'))}
   V123.v='tile';reset();V123.v='tile';await read();T('read, a tile: the empty spot answer stands',EMPTY(txt()));
   // 5. The tile at the spot was never read: another zoom's tile, a neighbouring tile, a base tile, an aborted read.
   reset();T('nothing read yet: still loading, no verdict',NOD(txt(),'The land data for this spot is still loading.')&&txt().includes('Try again'));
