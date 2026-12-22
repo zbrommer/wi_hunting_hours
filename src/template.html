@@ -462,7 +462,10 @@ const spoken=s=>{const m=Math.ceil(s/60),h=Math.floor(m/60),r=m%60;if(!m)return 
   return [h?`${h} hour${h>1?'s':''}`:'',r?`${r} minute${r>1?'s':''}`:''].filter(Boolean).join(' ')};
 const clampIso=iso=>iso<FIRST?FIRST:iso>LAST?LAST:iso;
 const get=iso=>hoursAt(iso,region,zone);
-const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace')}catch(e){}};
+const setPlace=p=>{place=p;try{p?localStorage.setItem('wiPlace',p):localStorage.removeItem('wiPlace');localStorage.removeItem('wiSpotName')}catch(e){}};
+// FT1: the name of a spot saved on the land map, left there by its "Use for hours" (wiSpotName {n, p, a, z}; on this device
+// only, never in a link). Shown only while the place, area and zone are still the ones it was left with; text, never HTML.
+const spotName=()=>{try{const v=JSON.parse(localStorage.getItem('wiSpotName'));return v&&typeof v.n==='string'&&place&&v.p===place&&v.a===region&&v.z===zone?v.n.slice(0,48):''}catch(e){return ''}};
 $('date').min=FIRST;$('date').max=LAST;$('date').value=clampIso(chi().iso);
 
 function renderZones(){
@@ -473,6 +476,7 @@ function renderZones(){
   for(const b of document.querySelectorAll('#kinds button'))b.setAttribute('aria-pressed',b.dataset.k===kind);
   $('kindhint').textContent=`Hours run ${KINDS[kind].rule}.`+(kind==='bird'?' Early teal: sunrise to sunset.':'');
   $('spotsum').textContent=(place?place+' · ':'')+`${region==='N'?'Northern':'Southern'} · Zone ${zone} · ${KINDS[kind].short}`;
+  if(spotName())$('spotsum').prepend(spotName()+' · ');
   $('adjnow').textContent=`now ${region==='N'?'Northern':'Southern'}, Zone ${zone}`;
   showFirst();drawMap();drawLand();
 }
