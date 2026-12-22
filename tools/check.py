@@ -22181,7 +22181,7 @@ const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k
   delete:async k=>m.delete(abs(k)),addAll:async l=>{for(const k of l)m.set(abs(k),new Response('core'))}}};
 globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
-const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const v=STORE.get('wi-v6').get(O+k);return v?v.clone().text():null};
+const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?v.clone().text():''};
 // The network: what each path answers now; every request and its cache mode.
 const NET=new Map(),ASK=[];let UP=true;
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
@@ -22218,7 +22218,7 @@ for(const [k,f] of [['lost',()=>NET.set('/map/vendor/gl-2.js','lost')],['cut hal
 await fresh();await (await caches.open('wi-v6')).put('/map/vendor/add.js',new Response('x'));site('2');await get('/map/');await settle();t('an update drops only the files the old page named',has('/map/vendor/add.js',...G,'/map/vendor/pm.js')&&await whole('2'));
 await fresh();NET.set('/map/','<title>sign in</title>');await get('/map/');await settle();t('an answer that is not the map page is not kept',await whole('1'));
 await fresh();NET.set('/map/',500);await get('/map/');await settle();t('an error page is not kept',await whole('1'));
-await fresh();STORE.get('wi-v6').delete(O+'/map/vendor/gl-1.js');await msg('keep-map');t('a missing file is brought back',await whole('1'));
+await fresh();(await caches.open('wi-v6')).delete('/map/vendor/gl-1.js');await msg('keep-map');t('a missing file is brought back',await whole('1'));
 await fresh('');UP=false;await msg('keep-map');t('first visit, signal lost: nothing half kept',!kept().includes('/map/'));UP=true;await msg('keep-map');t('and tried again when asked',await whole('1'));
 await fresh('');NET.set(G[0],404);NET.set(G[1],404);await msg('keep-map');t('no label files: the page is kept all the same',await whole('1'));
 await fresh('');NET.set('/map/vendor/gl-1.js',404);{const a=await get('/map/vendor/gl-1.js');await settle();t('a file error reaches the page and is not kept',a.status===404&&!has('/map/vendor/gl-1.js'))}
