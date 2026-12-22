@@ -10874,6 +10874,186 @@ timed(check_e48_map_paths)
 timed(check_cron1_watchdog)
 
 
+def mapnet_tools_problem(bash, script, case):
+    """MAPNET: one run of the county job's "Map tools" script with fake tools. case: want ("ok" / "fail"), third (the
+    image's other apt source answers 403), upd / deb (how many apt-get update / download runs fail first), curl (what each
+    download gives: 504, bad = a wrong file with exit 0, good), nosrc (no ubuntu.sources on the image), and optionally
+    n_upd / n_deb / n_curl (runs wanted) and says (a line wanted in the log). Returns the first problem, "" when none."""
+    import hashlib
+    good, bad = "pmtiles archive\n", "<html>try again</html>\n"
+    stub = ('n_upd=0; n_deb=0; n_curl=0\n'
+            'sudo() { "$@"; }\n'
+            'sleep() { echo "SLEEP $1" >> "$LOG"; }\n'
+            'timeout() { [ "$1 $2" = "-k 10" ] && [ "$3" -gt 0 ] || { echo "UNEXPECTED timeout $*" >> "$LOG"; return 1; }; shift 3; limited=1; '
+            'local rc=0; "$@" || rc=$?; limited=""; return "$rc"; }\n'
+            'apt-get() {\n'
+            '  local a="$*" own="" dl=""\n'
+            '  case "$a" in *"Dir::Etc::sourcelist=$SRC "*"Dir::Etc::sourceparts=/dev/null "*) own=1 ;; esac\n'
+            '  case "$a" in\n'
+            '    *update) [ -n "$limited" ] || echo "UNLIMITED update" >> "$LOG"; n_upd=$((n_upd + 1)); echo UPD >> "$LOG"\n'
+            '      if [ -n "$THIRD" ] && [ -z "$own" ]; then echo "E: Failed to fetch https://packages.microsoft.com/InRelease  403  Forbidden" >&2; return 100; fi\n'
+            '      [ "$n_upd" -gt "$UPD" ] || return 100 ;;\n'
+            '    *"--download-only tippecanoe gdal-bin") [ -n "$limited" ] || echo "UNLIMITED download" >> "$LOG"; n_deb=$((n_deb + 1)); echo DEB >> "$LOG"\n'
+            '      [ "$n_deb" -gt "$DEB" ] || return 100; have=1 ;;\n'
+            '    *"install -y tippecanoe gdal-bin") [ -n "$have" ] || return 100; echo INSTALL >> "$LOG" ;;\n'
+            '    *) echo "UNEXPECTED apt-get $a" >> "$LOG"; return 1 ;;\n'
+            '  esac\n'
+            '}\n'
+            'curl() {\n'
+            '  local o="" prev="" m="" a w\n'
+            '  for a in "$@"; do [ "$prev" != -o ] || o="$a"; [ "$prev" != --max-time ] || m="$a"; prev="$a"; done\n'
+            '  [ -n "$m" ] || echo "UNLIMITED curl" >> "$LOG"\n'
+            '  [ ! -e "$o" ] || echo "OLD FILE left before a download" >> "$LOG"\n'
+            '  set -- $CURL; w=""; [ "$n_curl" -ge "$#" ] || { shift "$n_curl"; w="$1"; }; n_curl=$((n_curl + 1)); echo CURL >> "$LOG"\n'
+            '  case "$w" in good) printf "%s" "$GOOD" > "$o" ;; bad) printf "%s" "$BAD" > "$o" ;; *) return 22 ;; esac\n'
+            '}\n'
+            'tar() { echo "TAR $(tr -d "\\n" < "$2")" >> "$LOG"; }\n'
+            'tippecanoe() { echo "tippecanoe v2.49"; }\nogr2ogr() { echo "GDAL 3.8.4"; }\n')
+    with tempfile.TemporaryDirectory() as td:
+        d = Path(td).as_posix()
+        src = f"{d}/ubuntu.sources"
+        if not case.get("nosrc"):
+            Path(src).write_text("Types: deb\n", encoding="utf-8")
+        log = Path(td) / "log"
+        log.write_text("", encoding="utf-8")
+        env = {**os.environ, "LOG": log.as_posix(), "RUNNER_TEMP": d, "GITHUB_PATH": f"{d}/path", "SRC": src,
+               "GOOD": good, "BAD": bad, "THIRD": "1" if case.get("third") else "", "UPD": str(case.get("upd", 0)),
+               "DEB": str(case.get("deb", 0)), "CURL": case.get("curl", "good"), "PMTILES_VERSION": "1.31.2",
+               "PMTILES_SHA256": hashlib.sha256(good.encode()).hexdigest()}
+        r = run_bash(bash, stub + script.replace("/etc/apt/sources.list.d/ubuntu.sources", src), env)
+        got = log.read_text(encoding="utf-8").splitlines()
+        path = Path(td, "path").read_text(encoding="utf-8").strip() if Path(td, "path").exists() else ""
+    said = r.stdout + r.stderr
+    odd = [x for x in got if x.startswith(("UNEXPECTED", "UNLIMITED", "OLD FILE"))]
+    if odd:
+        return odd[0]
+    tars = [x for x in got if x.startswith("TAR ")]
+    if any(x != "TAR " + good.strip() for x in tars):
+        return "unpacked a file that failed the sha256 check"
+    if (r.returncode == 0) != (case["want"] == "ok"):
+        return f"exit {r.returncode}, wanted {case['want']}: {said[-200:]!r}"
+    if case["want"] == "ok" and not ("INSTALL" in got and tars and path == f"{d}/bin"):
+        return f"passed without its tools: {got}"
+    if case["want"] == "fail" and (tars or path or "::error::map tools: " not in said):
+        return "failed without its ::error:: line, or left tools behind"
+    for key, word in (("n_upd", "UPD"), ("n_deb", "DEB"), ("n_curl", "CURL")):
+        if key in case and got.count(word) != case[key]:
+            return f"{got.count(word)} {word} runs, wanted {case[key]}"
+    waits = [x for x in got if x.startswith("SLEEP ")]
+    if "waits" in case and waits != [f"SLEEP {w}" for w in case["waits"]]:
+        return f"waited {waits}, wanted {case['waits']}"
+    if case.get("says", "") not in said:
+        return f"never said {case['says']!r}"
+    return ""
+
+
+def mapnet_pip_problem(bash, script, fails_first, want):
+    """MAPNET: the assemble job's "Build" script with a fake pip whose first runs fail. Returns the problem or ""."""
+    stub = ('n=0; np=0\nsleep() { :; }\n'
+            'timeout() { [ "$1 $2" = "-k 10" ] || return 1; shift 3; limited=1; local rc=0; "$@" || rc=$?; limited=""; return "$rc"; }\n'
+            'pip() { [ "$*" = "install -r requirements.txt" ] && [ -n "$limited" ] || echo UNEXPECTED >> "$LOG"\n'
+            '  np=$((np + 1)); echo PIP >> "$LOG"; [ "$np" -gt "$FAILS" ]; }\n'
+            'python() { echo "PY $*" >> "$LOG"; }\n')
+    with tempfile.TemporaryDirectory() as td:
+        log = Path(td) / "log"
+        log.write_text("", encoding="utf-8")
+        r = run_bash(bash, stub + script, {**os.environ, "LOG": log.as_posix(), "FAILS": str(fails_first)})
+        got = log.read_text(encoding="utf-8").splitlines()
+    wanted = ["PIP"] * min(fails_first + 1, 4) + (["PY build.py"] if want == "ok" else [])
+    if got != wanted or (r.returncode == 0) != (want == "ok"):
+        return f"exit {r.returncode}, ran {got}, wanted {wanted}"
+    return "" if want == "ok" or "::error::pip install" in r.stdout else "failed without its ::error:: line"
+
+
+def check_mapnet():
+    """MAPNET (Dec 2026): a 403 from an apt source we don't use (Dec 15, Grant) and a 504 on the go-pmtiles download (Dec
+    16, Ashland and Oneida) each failed a county and so the run's fresh build. Runs map-data.yml's "Map tools" script (and
+    the assemble job's pip install) with fake tools: a blip or a broken other source passes, a lasting failure is red after
+    exactly 4 tries, every download has a time limit, and only a file that passed the sha256 is unpacked; each with a
+    mutant. Where the image has apt, the real apt-get reads the same options and must see only Ubuntu's sources. PMB1:
+    docs/map-data.md names the pinned basemap build."""
+    y = (ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8")
+    mjs = jobs_of(y)
+    nets = [(j, b) for j, t in mjs.items() for b in run_blocks(t)
+            if re.search(r"^(?!\s*#).*\b(?:curl|wget|apt-get|pip3? install|docker pull)\b", b, re.M)]
+    if [j for j, _ in nets] != ["county", "assemble"]:
+        check(False, f"MAPNET: map-data.yml downloads in {[j for j, _ in nets]}; only the county job's Map tools and the "
+                     "assemble job's Build may (give a new download the same retries, and a case here)")
+        return
+    script, pip = nets[0][1], nets[1][1]
+    tool_step = mjs["county"].split("        name: Map tools\n", 1)[-1].split("        run: |\n", 1)[0]
+    tm = re.search(r"^        timeout-minutes: (\d+)$", tool_step, re.M)
+    check(tm and 37 <= int(tm.group(1)) <= 60 and "continue-on-error" not in tool_step,
+          "MAPNET: the Map tools step has its own timeout-minutes (37-60: every try at its limit fits) and fails its job")
+    pin = re.search(r'^  PROTOMAPS_BUILD: "(\d{8})"', y, re.M).group(1)
+    check(f"now `{pin}`" in (ROOT / "docs" / "map-data.md").read_text(encoding="utf-8"),
+          f"PMB1: docs/map-data.md (Basemap build pin) must say the pin is now `{pin}` (map-data.yml PROTOMAPS_BUILD)")
+    bash = shutil.which("bash")
+    if not bash:
+        print("MAPNET script tests skipped (no bash)")
+        return
+    cases = {
+        "clean": dict(want="ok", n_upd=1, n_deb=1, n_curl=1, waits=[]),
+        "Dec 15 (403 from another apt source)": dict(want="ok", third=1, n_upd=1),
+        "Dec 16 (504 from GitHub)": dict(want="ok", curl="504 good", n_curl=2, waits=[15]),
+        "apt-get update blips": dict(want="ok", upd=3, n_upd=4, waits=[15, 30, 60]),
+        "package download blips": dict(want="ok", deb=1, n_upd=2, n_deb=2),
+        "a wrong file, then the right one": dict(want="ok", curl="bad 504 bad good", n_curl=4),
+        "always a wrong file": dict(want="fail", curl="bad bad bad bad good", n_curl=4, says="get_pmtiles still failing"),
+        "GitHub down": dict(want="fail", curl="504 504 504 504 good", n_curl=4, says="get_pmtiles still failing"),
+        "Ubuntu's archive down": dict(want="fail", upd=9, n_upd=4, n_deb=0, says="get_debs still failing"),
+        "packages can't be downloaded": dict(want="fail", deb=9, n_deb=4, says="get_debs still failing"),
+        "no ubuntu.sources": dict(want="ok", nosrc=1, says="::warning::map tools: "),
+    }
+    for (name, _), p in zip(cases.items(), par_map(lambda c: mapnet_tools_problem(bash, script, c[1]), list(cases.items()))):
+        check(not p, f"MAPNET: Map tools, {name}: {p}")
+    muts = (   # (mutant, text, its replacement, the case it breaks, words of the problem that must be reported)
+        ("every apt source", ' -o Dir::Etc::sourceparts=/dev/null', "", "Dec 15 (403 from another apt source)", "exit 1"),
+        ("one try for the archive", "tries get_pmtiles", "get_pmtiles", "Dec 16 (504 from GitHub)", "exit "),
+        ("one try for the packages", "tries get_debs", "get_debs", "apt-get update blips", "exit "),
+        ("three tries", "for n in 1 2 3 4; do", "for n in 1 2 3; do", "apt-get update blips", "exit 1"),
+        ("no waits", '[ "$n" -eq 4 ] || sleep', '[ "$n" -le 4 ] || sleep', "Dec 16 (504 from GitHub)", "waited"),
+        ("update's failure ignored", '"${apt[@]}" update \\\n    &&', '"${apt[@]}" update \\\n    ;', "Ubuntu's archive down", "exit 0"),
+        ("sha256 not checked", "| sha256sum -c -", "| cat", "a wrong file, then the right one", "unpacked a file"),
+        ("sha256 checked, result ignored", "| sha256sum -c -", "| sha256sum -c - || true", "always a wrong file", "unpacked a file"),
+        ("the last failure swallowed", "tries get_pmtiles", "tries get_pmtiles || true", "GitHub down", "OLD FILE|unpacked|exit 0"),
+        ("the old file kept", '  rm -f "$t"\n', "", "a wrong file, then the right one", "OLD FILE"),
+        ("no time limit on curl", " --max-time 120", "", "clean", "UNLIMITED curl"),
+        ("no time limit on update", "timeout -k 10 120 ", "", "clean", "UNLIMITED update"),
+        ("no time limit on the packages", "timeout -k 10 240 ", "", "clean", "UNLIMITED download"),
+        ("a failure that says nothing", 'echo "::error::map tools: ', 'echo "map tools: ', "GitHub down", "without its ::error::"),
+    )
+    got = par_map(lambda m: mapnet_tools_problem(bash, script.replace(m[1], m[2]), cases[m[3]]), list(muts))
+    for (name, a, _, cn, word), p in zip(muts, got):
+        check(script.count(a) == 1 and re.search(word, p),
+              f"MAPNET: the mutant '{name}' wasn't reported by '{cn}' ({word!r}; its text is there {script.count(a)}x), got {p!r}")
+    for fails_first, want in ((0, "ok"), (3, "ok"), (9, "fail")):
+        p = mapnet_pip_problem(bash, pip, fails_first, want)
+        check(not p, f"MAPNET: assemble Build with {fails_first} failed pip runs: {p}")
+    for name, a, b, args in (("one pip try", "for n in 1 2 3 4; do", "for n in 4; do", (3, "ok")),
+                             ("a lasting pip failure ignored", "exit 1; }", "}", (9, "fail"))):
+        check(pip.count(a) == 1 and mapnet_pip_problem(bash, pip.replace(a, b), *args),
+              f"MAPNET: the assemble Build mutant '{name}' wasn't reported")
+    # The real apt (Linux runner image, no root, no network): the step's own options leave only Ubuntu's sources.
+    src = Path("/etc/apt/sources.list.d/ubuntu.sources")
+    runner = os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("RUNNER_OS") == "Linux"
+    if runner:
+        check(shutil.which("apt-get") and src.is_file(), f"MAPNET: the runner image has apt-get and {src} (Map tools reads it)")
+    if shutil.which("apt-get") and src.is_file():
+        opts = script[script.index("apt=(-qq)"):script.index("# Only the downloads are retried")]
+        ask = 'apt-get %s indextargets --no-release-info --format \'$(SOURCESENTRY) $(REPO_URI)\'\n'
+        r = run_bash(bash, opts + ask % '"${apt[@]}"')
+        rows = r.stdout.split("\n")[:-1]
+        every = {x.split(":")[0] for x in run_bash(bash, ask % "-qq").stdout.splitlines()}
+        check(r.returncode == 0 and rows and all(x.startswith(f"{src}:") for x in rows),
+              f"MAPNET: apt-get with the Map tools options reads only {src}, got exit {r.returncode}, "
+              f"{sorted({x.split(':')[0] for x in rows})} {r.stderr[-200:]!r}")
+        print(f"MAPNET: apt reads {len(rows)} index targets, all from {src.name} (the image has {len(every)} source files)")
+
+
+timed(check_mapnet)
+
+
 def check_ios_sdk27b():
     """IOS-SDK27b (PR 149 silent-failure follow-ups). Runs the real scripts on fixtures and pins each case with mutants:
     (A) app/ios_patch.py on the iOS SPM template files of the locked @capacitor/ios (tools/fixtures/capacitor-<version>-ios,
