@@ -306,12 +306,18 @@ for y in years:
             for d, (b, w) in enumerate(zip(D[y]["big"][r][m], D[y]["bird"][r][m]), 1):
                 check(b[0] == w[0] and b[1] - w[1] == 20, f"{y} {r} {m+1}/{d}: waterfowl {w} vs deer {b} (expected same open, close 20 min earlier)")
 
-# A few times read off the 2026 DNR charts by hand, in case the PDF parser ever misreads a column.
+# A few times read off the DNR charts by hand, in case the PDF parser ever misreads a column.
 ANCHORS = {("2026", 1, 1): {"N": [421, 997], "S": [415, 1005]},
            ("2026", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
            ("2026", 3, 8): {"N": [406, 1147], "S": [405, 1149]},
            ("2026", 11, 30): {"N": [399, 988], "S": [394, 995]},
-           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]}}
+           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]},
+           ("2027", 1, 1): {"N": [421, 997], "S": [415, 1004]},
+           ("2027", 3, 14): {"N": [395, 1155], "S": [395, 1156]},
+           ("2027", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
+           ("2027", 11, 7): {"N": [368, 1009], "S": [365, 1014]},
+           ("2027", 11, 20): {"N": [386, 995], "S": [381, 1001]},
+           ("2027", 12, 31): {"N": [421, 996], "S": [415, 1003]}}
 for (y, m, d), want in ANCHORS.items():
     if y in D and y not in EST:
         for r, v in want.items():
