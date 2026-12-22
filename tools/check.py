@@ -22790,6 +22790,9 @@ await reset();$('loc').click();await gerr(1);t('refused: nothing runs, and why',
 for(const [k,f] of [['answered',()=>fix(la0,lo0)],['timed out',()=>gerr(3)]]){await reset();await here(la0,lo0);closeSpot();await tick();map.drag(90,0);NOW+=21e3;$('loc').click();await tick();const wait=GEO.once.length===1&&/^Finding/.test($('panel').textContent);$('liveend').click();await tick();await f();t('Turn off while Here still waits, then '+k+': stays off',wait&&!HERE&&!FOL&&!ME&&GEO.w.size===0&&$('spot').hidden)}
 await reset();await here(la0,lo0);$('panel').fire('click',{target:{closest:s=>s==='[data-zoomin]'}});{const ls=lastShow;$('liveend').click();await pass(1e3);await idle();t('Turn off while the land is read again: it still comes back',!HERE&&lastShow!==ls&&lastShow[2]==='your location')}
 await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(90,0);await tick();CNT.length=0;$('loc').click();await tick();const h1=HERE&&FOL&&CNT.length===1;$('gostop').click();t('Here tapped on the way back turns it on, once: Stop leaves the dot',h1&&HERE&&!!ME&&!GOID&&GEO.w.size===1);
+await reset();await here(la0,lo0);{const go=()=>show(44.2,-90.4,'CWD station');folEnd(true);map.easeTo({center:[-90.4,44.2]});map.once('moveend',go);await fix(la0,lo0);$('loc').click();await tick();t('Here during the glide to a CWD station: back to the dot, the station’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&Math.abs(map.c[0]-lo0)<.004)}
+await reset();goStart(markBy(TAP.id));$('loc').click();await tick();{const k0=MARKS;MARKS=MARKS.filter(m=>m.id!==TAP.id);marksList();await tick();const w=!GOID&&GEO.w.size===0&&/^Finding/.test($('panel').textContent);await fix(la0,lo0);t('the spot removed while Here waits for its answer: Here still comes on',w&&HERE&&FOL&&!!ME&&GEO.w.size===1);MARKS=k0}
+await reset();await here(la0,lo0);closeSpot();await tick();NOW+=5e3;{const n=MOVES.length;openDlg('marksheet',$('mark'));await fix(la0+900*M,lo0);const still=MOVES.length===n;closeDlg(false);NOW+=1e3;await fix(la0+900*M,lo0);t('an open sheet such as Tools: the map waits under it, then follows on',still&&FOL&&MOVES.length>n)}
 await reset();await here(la0,lo0);closeSpot();await tick();map.drag(180,0);const w2=WR.length,d2=map.project([lo0,la0]);await tapPx(d2.x,d2.y);await pass(1e3);await idle();const near=Math.abs(map.c[0]-lo0)<.004;map.zoom(1);t('the dot tapped after a move away: brought to the middle, and that view is not stored',w2===1&&near&&WR.length===w2);
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+95*M,lo0);NOW+=12e3;$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});const wu=GEO.once.length===1;$('liveend').click();await fix(la0,lo0);t('Turn off while Update still waits: stays off',wu&&!HERE&&!FOL&&!ME&&GEO.w.size===0);
 await reset();goStart(markBy(GPS.id));await gerr(1);t('refused on the way back: it ends and says the spot is still there',!GOID&&GEO.w.size===0&&$('livenote').textContent==='Turn on location to see the way back. Truck is still on the map.');
@@ -22864,6 +22867,9 @@ FT2_MUTS = [
     ("7 Turn off drops a land block being read", "if(HEREQ===spotGen)spotGen++;", "spotGen++;", "Turn off while the land is read again: it still comes back"),
     ("7 Here on the way back isn't on", "  HERE=true;LVMSG='';VGPS=true;map.jumpTo", "  LVMSG='';VGPS=true;map.jumpTo", "Here tapped on the way back turns it on, once: Stop leaves the dot"),
     ("5 the dot brought to the middle", "if(pinGps())VGPS=true;", "", "the dot tapped after a move away: brought to the middle, and that view is not stored"),
+    ("23 a station's sheet opens over the dot", "if(map.isMoving())map.stop();if(!$('spot').hidden", "if(!$('spot').hidden", "Here during the glide to a CWD station: back to the dot, the station’s sheet closed"),
+    ("7 the way back ending takes Here with it", "if(!HERE&&HEREQ!==spotGen)liveOff(!auto);", "if(!HERE)liveOff(!auto);", "the spot removed while Here waits for its answer: Here still comes on"),
+    ("10 follows under a sheet", "||checking||dlg||BAR==='cross'", "||checking||BAR==='cross'", "an open sheet such as Tools: the map waits under it, then follows on"),
     ("7 a waiting request turns it on again", "if(HEREQ===spotGen)spotGen++;", "", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
@@ -22966,7 +22972,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 87, f"FT2: {len(res)} of 87 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 90, f"FT2: {len(res)} of 90 runs")
 
 
 timed(check_ft2)

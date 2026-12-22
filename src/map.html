@@ -3486,7 +3486,8 @@ function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,a
 function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
 // The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
 // On the way back without Here, the tap turns Here on (counted once, as ever), so Stop leaves the dot.
-function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
+// A glide to a CWD station is ended first: its moveend opens the station's sheet, which then closes like any other place's.
+function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;if(map.isMoving())map.stop();if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
   HERE=true;LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
 
 // ---- following ----
@@ -3498,7 +3499,7 @@ const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
 // Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed.
-function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
+function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||dlg||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
   if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c);
@@ -3562,8 +3563,9 @@ function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);L
   if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
   GOID=m.id;GOT=0;GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);folQuiet();FOLSAID=false;GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
   mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
-// said: the caller says why. auto: it ended by itself (no act of the hunter: the names gate stays shut). Without Here the dot goes too.
-function goStop(said,auto){GOID='';GOJ=false;GOSAY=0;if(!HERE)liveOff(!auto);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
+// said: the caller says why. auto: it ended by itself (no act of the hunter: the names gate stays shut). Without Here the dot goes too; a Here tap
+// still waiting for its answer goes on, and starts the watch itself.
+function goStop(said,auto){GOID='';GOJ=false;GOSAY=0;if(!HERE&&HEREQ!==spotGen)liveOff(!auto);else{if(!HERE){watchOff();folEnd(!auto)}fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
 $('gostop').addEventListener('click',()=>goStop());
 $('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
 function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true,true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
