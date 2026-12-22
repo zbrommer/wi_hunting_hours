@@ -361,6 +361,9 @@ const WIMAP=__OUTLINE__;
 const COUNTIES=__COUNTIES__;
 const TRIBAL=__TRIBAL__;
 let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
+// The hunt type saved now: the hours page may have changed it in another tab since this page opened. Every link to the hours page
+// uses it; kind itself changes only in show(), which draws the rows again (liveTick writes them by place in that order).
+const kindNow=()=>{try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')return k}catch(e){}return kind};
 __SHARED__
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
@@ -1092,7 +1095,7 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
   if(map){if(!pin){const el=document.createElement('div');el.className='pin';el.setAttribute('aria-hidden','true');pin=new maplibregl.Marker({element:el}).setLngLat([lng,lat]).addTo(map)}else pin.setLngLat([lng,lat])}
   const ll=`${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W${why&&!mk?' ('+why+')':''}`;
   if(!inState(lat,lng)){box.innerHTML='<p>That spot is outside Wisconsin.</p>'+(mk?'<div id="mkbox"></div>':'');spotHead('Outside Wisconsin',ll);if(mk)markPanel(mk,'Outside Wisconsin',ll);highlight({});return}
-  const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
+  kind=kindNow();const rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)],tol=Math.max(1,tolKm(lat)),
     zkm=Math.abs(lon-Math.round(lon))*79,akm=lineKm(lat,lon),v=spotView(rg,zn),
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
@@ -3159,7 +3162,7 @@ function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn
     '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+
     `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`}
 $('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
-  if(go){hoursName(m);return}
+  if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
   if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}
   if(!b||!m)return;const k=b.dataset.mk;
   if(k==='name')nameSheet(m,b);else if(k==='kind')markSheet('kind',b,m);else if(k==='move')markMove(m);else if(k==='del')markRemove(m);else if(k==='again')markAgain(m);else if(k==='copy')markCopy(b)});
@@ -3169,7 +3172,7 @@ async function markCopy(b){let ok=false;try{await navigator.clipboard.writeText(
 const mkSay=t=>{$('mksay').textContent='';setTimeout(()=>{$('mksay').textContent=t},60)};
 // "Use for hours": the link carries what it always did (area, zone, hunt, "Near <town>"); the spot's name goes to the hours
 // page through this phone's localStorage only (wiSpotName, with the link's own words, so an older name is ignored there).
-const hoursTo=(lat,lng)=>{const lon=-lng,rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p='Near '+PLACES[nearest(lat,lon)][0];return {rg,zn,p,href:`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent(p)}`}};
+const hoursTo=(lat,lng)=>{const lon=-lng,rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p='Near '+PLACES[nearest(lat,lon)][0];return {rg,zn,p,href:`../?area=${rg}&zone=${zn}&type=${kindNow()}&place=${encodeURIComponent(p)}`}};
 function hoursName(m){try{if(!m){localStorage.removeItem('wiSpotName');return}const h=hoursTo(m.lat,m.lon);localStorage.setItem('wiSpotName',JSON.stringify({i:m.id,n:m.label,p:h.p,a:h.rg,z:h.zn}))}catch(e){}}
 // The spot the hours page names was renamed (its new name there too), or removed or moved (m null: no name there any more).
 function hoursKeep(id,m){try{const v=JSON.parse(localStorage.getItem('wiSpotName'));if(!v||v.i!==id)return;if(m)localStorage.setItem('wiSpotName',JSON.stringify({...v,n:m.label}));else localStorage.removeItem('wiSpotName')}catch(e){}}
@@ -3309,7 +3312,7 @@ function marksList(){const box=$('mklist');box.textContent='';const p=t=>{const 
     li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+PLACES[nearest(m.lat,-m.lon)][0];
     if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.innerHTML=mkSvg('M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2')+'Hours';li.append(a)}ul.append(li)}
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
-$('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){hoursName(markBy(a.dataset.id));return}
+$('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
   if(e.target.closest('[data-mkread]')){marksLoad();return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
 $('menubtn').addEventListener('click',marksList);
 marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidden)marksLoad()});
