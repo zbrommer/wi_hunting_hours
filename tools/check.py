@@ -11057,6 +11057,139 @@ def check_mapnet():
 timed(check_mapnet)
 
 
+def mapnet_base_problem(src, case):
+    """MAPNET: map_data.basemap() (src: its code, from the real file or a mutant) for one county with a fake pmtiles and a
+    fake Protomaps. case: plan (what each extract does: ok, 504 = fails leaving part of a file, hang = hits its time limit
+    likewise, short = "works" but the file is cut off, junk = "works" but isn't PMTiles v3, absent = no pmtiles on the
+    machine), pin (the answer to each "still served?" request, the last one repeats: 206, 404, 503, net), calls (what
+    each basemap() call must give: ok or words of its error), n (extracts wanted), waits, cached (an extract is there
+    already). Returns the first problem, "" when none."""
+    import contextlib as _cl, io as _io, struct as _st, urllib.error as _ue, urllib.request as _ur
+    head = b"PMTiles\x03" + _st.pack("<8Q", 127, 10, 137, 10, 0, 0, 147, 50) + bytes(127 - 72)
+    good = head + bytes(range(70))
+    waits, runs, asked, odd = [], [], [], []
+    ns = dict(vars(map_data))
+    exec(compile(src, "basemap", "exec"), ns)   # its own BASE_USED each time
+    plan, pins = list(case["plan"]), list(case.get("pin", [206]))
+
+    def run(cmd, quiet=False, timeout=None):
+        out, did = Path(cmd[3]), plan[len(runs)] if len(runs) < len(plan) else "504"
+        runs.append(did)
+        if cmd[:3] != ["pmtiles", "extract", "https://build.protomaps.com/20990101.pmtiles"] or cmd[4:] != ["--bbox=1,2,3,4", "--maxzoom=15"]:
+            odd.append(f"ran {cmd}")
+        if not timeout:
+            odd.append("an extract without a time limit")
+        if out.name == "20990101-999.pmtiles":
+            odd.append("an extract written straight into the cache")
+        if out.exists():
+            odd.append("a file left over from the try before")
+        if did == "absent":
+            raise FileNotFoundError("pmtiles")
+        out.write_bytes({"ok": good, "junk": b"PMTiles\x02" + good[8:]}.get(did, good[:150]))
+        if did in ("504", "hang"):
+            raise map_data.Fail("pmtiles timed out" if did == "hang" else "pmtiles failed (exit 1)")
+
+    def urlopen(req, timeout=None):
+        a = pins[min(len(asked), len(pins) - 1)]
+        asked.append(a)
+        if req.full_url != "https://build.protomaps.com/20990101.pmtiles" or req.get_header("Range") != "bytes=0-0" or not timeout:
+            odd.append("a pin request without its range or time limit")
+        if a == 206:
+            return _io.BytesIO(b"P")
+        raise _ue.URLError("reset") if a == "net" else _ue.HTTPError(req.full_url, a, "x", {}, None)
+    ns.update(run=run, _sleep=waits.append)
+    saved, _ur.urlopen = _ur.urlopen, urlopen
+    try:
+        with tempfile.TemporaryDirectory() as td, _cl.redirect_stdout(_io.StringIO()):
+            cache, dest = Path(td) / "cache", Path(td) / "base.pmtiles"
+            c = cache / "base" / "20990101-999.pmtiles"
+            if case.get("cached"):
+                c.parent.mkdir(parents=True)
+                c.write_bytes(good)
+            for i, want in enumerate(case["calls"]):
+                dest.unlink(missing_ok=True)
+                try:
+                    ns["basemap"]({"fips": "999", "bbox": [1, 2, 3, 4]}, cache, "20990101", dest)
+                    got = "ok"
+                except (map_data.Fail, OSError) as e:
+                    got = f"{type(e).__name__}: {e}"
+                if odd:
+                    return odd[0]
+                files = sorted(p.name for p in c.parent.iterdir())
+                if files != ([c.name] if want == "ok" else []):
+                    return f"call {i + 1}: the cache folder holds {files}"
+                if dest.exists() != (want == "ok") or want == "ok" and (dest.read_bytes() != good or c.read_bytes() != good):
+                    return f"call {i + 1}: a basemap that isn't the whole extract"
+                if (got != "ok") if want == "ok" else (want not in got):
+                    return f"call {i + 1}: {got!r}, wanted {want!r}"
+    finally:
+        _ur.urlopen = saved
+    if len(runs) != case["n"]:
+        return f"{len(runs)} extracts, wanted {case['n']}"
+    if waits != case.get("waits", waits):
+        return f"waited {waits}, wanted {case['waits']}"
+    return ""
+
+
+def check_mapnet_basemap():
+    """MAPNET: map_data.basemap() fetches a county's basemap from build.protomaps.com, all 72 of them on the first build
+    after a new pin. A blip, a hang or a cut-off file is tried again (4 tries, each with a time limit); a partial extract
+    is never used or cached; a county with owner names calls it twice and gets 6 tries in all, which must fit the county
+    job; an expired pin (404) fails at once and says so; a lasting failure raises Fail, so the county keeps its last good
+    copy. Each with a mutant."""
+    src = (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+    src = src[src.index("def basemap(cfg, cache, build, dest):"):src.index("def write_json(path, obj):")]
+    no, gone = "no whole extract", "has expired (Protomaps answers 404): set PROTOMAPS_BUILD"
+    cases = {
+        "clean": dict(plan=["ok"], calls=["ok", "ok"], n=1, waits=[]),
+        "a 504, a hang, a 504": dict(plan=["504", "hang", "504", "ok"], calls=["ok"], n=4, waits=[15, 30, 60]),
+        "cut off, then not PMTiles, then whole": dict(plan=["short", "junk", "ok"], calls=["ok"], n=3),
+        "always cut off": dict(plan=["short"] * 9, calls=[no], n=4),
+        "down for a county with names": dict(plan=["504"] * 9, calls=[no, no], n=6, waits=[15, 30, 60, 15]),
+        "back for the second call": dict(plan=["504"] * 4 + ["ok"], calls=[no, "ok"], n=5),
+        "expired pin": dict(plan=["ok"], pin=[404], calls=[gone, gone], n=0, waits=[]),
+        "the pin expires between tries": dict(plan=["504", "ok"], pin=[206, 404], calls=[gone], n=1),
+        "the pin request blips": dict(plan=["504", "ok"], pin=[503, "net"], calls=["ok"], n=2),
+        "cached": dict(plan=[], pin=[404], calls=["ok"], n=0, cached=1),
+        "no pmtiles tool": dict(plan=["absent"], calls=["FileNotFoundError"], n=1, waits=[]),
+    }
+    for name, c in cases.items():
+        p = mapnet_base_problem(src, c)
+        check(not p, f"MAPNET: basemap(), {name}: {p}")
+    muts = (   # (mutant, text, its replacement, the case it breaks, words of the problem that must be reported)
+        ("one try", "BASE_TRIES = 4 ", "BASE_TRIES = 1 ", "a 504, a hang, a 504", "holds"),
+        ("no time limit", "\n                    timeout=BASE_SECS)", ")", "clean", "without a time limit"),
+        ("no waits", "_sleep(BASE_WAIT * 2 ** (n - 2))", "pass", "a 504, a hang, a 504", "waited"),
+        ("extract straight into the cache", "c.with_name(f\"part-{c.name}\")", "c.with_name(c.name)", "clean", "straight into the cache"),
+        ("cut-off extracts accepted", "                base_whole(part)\n", "", "always cut off", "holds"),
+        ("length not checked", "path.stat().st_size < max(", "0 > max(", "always cut off", "holds"),
+        ("header not checked", 'or head[:8] != b"PMTiles\\x03"', "", "cut off, then not PMTiles, then whole", "isn't the whole"),
+        ("a partial file left in the cache", "            finally:\n                part.unlink(missing_ok=True)\n", "", "always cut off", "holds"),
+        ("tries not shared by the two calls", "BASE_TRIES_ALL - BASE_USED.get(c, 0)", "BASE_TRIES_ALL", "down for a county with names", "8 extracts"),
+        ("an expired pin tried anyway", "if base_gone(url):", "if False:", "expired pin", "holds"),
+        ("any pin error is an expired pin", "return e.code in (404, 410)", "return True", "the pin request blips", "holds"),
+        ("a lasting failure not raised", 'raise Fail(f"basemap: no whole', 'print(f"basemap: no whole', "always cut off", "wanted 'no whole"),
+    )
+    for name, a, b, cn, word in muts:
+        p = mapnet_base_problem(src.replace(a, b), cases[cn])
+        check(src.count(a) == 1 and re.search(word, p),
+              f"MAPNET: the basemap() mutant '{name}' wasn't reported by '{cn}' ({word!r}; its text is there {src.count(a)}x), got {p!r}")
+    # Every try at its limit (30 s for the pin request) + the Map tools step at its limit + 30 min for the rest of the
+    # county's build (its slowest cold build took 18 min, Dec 7) must fit the county job.
+    M = map_data
+    waits = [M.BASE_WAIT * 2 ** i for k in (M.BASE_TRIES, M.BASE_TRIES_ALL - M.BASE_TRIES) for i in range(k - 1)]
+    worst = (M.BASE_TRIES_ALL * (M.BASE_SECS + 30) + sum(waits)) / 60
+    county = jobs_of((ROOT / ".github" / "workflows" / "map-data.yml").read_text(encoding="utf-8"))["county"]
+    job = int(re.search(r"^    timeout-minutes: (\d+)", county, re.M).group(1))
+    step = int(re.search(r"name: Map tools\n(?:        #.*\n)*        timeout-minutes: (\d+)", county).group(1))
+    check(M.BASE_TRIES < M.BASE_TRIES_ALL and M.BASE_SECS >= 420 and worst + step + 30 <= job,
+          f"MAPNET: the basemap tries at their limit ({worst:.0f} min) + Map tools ({step}) + 30 fit the county job ({job} min), "
+          "and a try has 7 min or more")
+
+
+timed(check_mapnet_basemap)
+
+
 def check_ios_sdk27b():
     """IOS-SDK27b (PR 149 silent-failure follow-ups). Runs the real scripts on fixtures and pins each case with mutants:
     (A) app/ios_patch.py on the iOS SPM template files of the locked @capacitor/ios (tools/fixtures/capacitor-<version>-ios,
