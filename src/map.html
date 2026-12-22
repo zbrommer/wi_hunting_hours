@@ -148,7 +148,7 @@ a{color:var(--blazeInk)}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
-.god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.god.txt{font-size:24px;line-height:1.15}#gobar .tbt b{font-size:16px;color:var(--mute)}#gobar .tbt small{color:var(--ink)}
+.god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbr{flex-wrap:wrap}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}
 .goi{margin:6px 0 0;font-size:14px;line-height:1.3;color:var(--ink)}.goi:empty{display:none}.dlg-open #gobar{display:none}
 #gopill{flex:1;justify-content:flex-start;overflow:hidden}#gopill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .night .goc{color:#ff8466;border-color:#ff8466}
@@ -1218,7 +1218,7 @@ const lblGate=on=>{if(on&&!NAPI.fol)lblDrop();NAPI.fol=on;if(!on)NAPI.fz=null};
 const lblFreeze=()=>{if(NAPI.fol&&map)NAPI.fz={b:map.getBounds(),z:map.getZoom(),at:Date.now()}};
 const lblView=()=>{if(!NAPI.fol)return {b:map.getBounds(),z:map.getZoom()};if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;return NAPI.fz};
 // Are there label tiles in the view that moving the map by hand would load (the follow line)? Never the held ones.
-const lblNames=()=>NAPI.on&&!NAPI.off&&NAPI.box.length>0;
+const lblNames=()=>NAPI.on&&!NAPI.off&&!PLAIN&&NAPI.box.length>0;
 function lblSkipped(){if(!NAPI.fol||NAPI.lp||!map||!lblNames())return false;const z=map.getZoom(),now=Date.now();if(z<OWNZ)return false;const lz=Math.min(16,Math.max(14,Math.floor(z)));
   return lblWant(map.getBounds(),lz).slice(0,LBL_TILES).some(([x,y])=>{const k=lz+'/'+x+'/'+y,e=NAPI.l.get(k),bb=tileBox(lz,x,y);
     return !(e&&now-e<NAPI_TTL)&&!NAPI.gh.has(k)&&NAPI.box.some(c=>meets(c,bb))&&!SECS.some(s=>s.hp&&secUsable(s)&&secHas(s,x>>(lz-13),y>>(lz-13)))})}
@@ -3531,7 +3531,7 @@ $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
 // Nothing is looked up and no owner name asked for: the camera follows with the gate shut and no view to ask for.
 function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);LVMSG=wiApp?'Location isn’t available in this app.':'This browser can’t share your location.';clearSpot();liveDraw();return}
   if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
-  GOID=m.id;GOT=Date.now();GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
+  GOID=m.id;GOT=Date.now();GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);folQuiet();FOLSAID=false;GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
   mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
 // said: the caller says why. Without Here the dot goes too.
 function goStop(said){GOID='';GOJ=false;GOSAY=0;if(!HERE)liveOff(true);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
@@ -3571,7 +3571,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
   map.on('moveend',viewSave);liveHooks();
   padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 // Try again (start) replaces it with the real map.
-function plainEnd(){if(!PLAIN)return;clearSpot();barHide();meGone();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
+function plainEnd(){if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
 async function start(){plainEnd();
   $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
