@@ -24973,7 +24973,7 @@ def check_ly6():
     check("if(pic||isPh(was))return;\n  if(t==='topo')countEv(" in mp_src and "Map and Topo" in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8"),
           "LY6: only picks between Map and Topo are counted, as privacy.html's tap list says")
     check(LY6_SENT in (ROOT / "src" / "privacy.html").read_text(encoding="utf-8"), "LY6: privacy.html says where the aerial photos come from (the owner approved this wording; change both together)")
-    check("  return satStyle({version:8," in _st and "...markLayers()]},C);" in _st and "const C=pal()," in _st and _st.count("{id:'dnr-fill'") == 0
+    check("  return zoomed(satStyle({version:8," in _st and "...markLayers()]},C));" in _st and "const C=pal()," in _st and _st.count("{id:'dnr-fill'") == 0
           and "...land('dnr','dnr','dnr',C.dnr)" in _st and _st.index("id:'water-line'") < _st.index("...land('dnr'"),
           "LY6: style() ends in satStyle, which puts the photos right under the first land fill, over the base map's ground")
     for k in ("PH_BASE", "PH_CASED"):
@@ -25161,6 +25161,58 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 
 timed(check_ly6)
+
+
+# QA of PR 203: after Satellite, the main roads and town names were gone on every other style (MapLibre's setStyle keeps a zoom
+# range the new style leaves out). MapLibre's own Style.setState, addLayer and diff (the vendored file) run in Node on the built
+# page's real style(): each switch between two styles, day and night, must leave every layer (zoom range, paint, layout,
+# filter, order) as a fresh load of the second style has it. Only sources are faked. No browser.
+LY6_SWITCH = r"""
+const fs=require('fs');let NIGHT=false;const CL={contains:c=>c==='night'&&NIGHT,add(){},remove(){},toggle(){}},g=globalThis;
+// A page with nothing on it: every element, method and property answers with this.
+const P=new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>'':k===Symbol.iterator?function*(){}:k==='then'?undefined:k==='length'?0:k==='classList'?CL:k==='textContent'||k==='innerHTML'?'':P,set:()=>true,apply:()=>P,construct:()=>P,has:()=>true});
+Object.defineProperty(g,'navigator',{value:{onLine:true,userAgent:'node',language:'en',hardwareConcurrency:2},configurable:true});
+Object.assign(g,{window:g,self:g,document:P,location:{protocol:'http:',hash:'',search:'',pathname:'/map/',href:'http://x.test/map/',hostname:'x.test',origin:'http://x.test'},indexedDB:P,caches:P,pmtiles:P,innerWidth:390,innerHeight:844,
+  matchMedia:()=>({matches:false,addEventListener(){},addListener(){}}),addEventListener(){},requestAnimationFrame:()=>0,setInterval:()=>0,setTimeout:()=>0,getComputedStyle:()=>P,fetch:async()=>{throw new Error('no network')}});
+g.ResizeObserver=g.MutationObserver=g.IntersectionObserver=class{observe(){}disconnect(){}};URL.createObjectURL=()=>'blob:x';
+for(const k of ['localStorage','sessionStorage'])Object.defineProperty(g,k,{value:{getItem:()=>null,setItem(){},removeItem(){}},configurable:true});
+// The vendored MapLibre, with its Style class handed out.
+let ml=fs.readFileSync(__ML__,'utf8');const m=/class (\w+) extends t\.E\{constructor\(e,i=\{\}\)\{var o,a;super\(\),this\._rtlPluginLoaded/.exec(ml);
+ml=ml.slice(0,m.index)+'globalThis.STYLE=()=>'+m[1]+';'+ml.slice(m.index);const mod={exports:{}};new Function('module','exports',ml)(mod,mod.exports);g.maplibregl=mod.exports;
+// The page's script up to its start.
+new Function(__PAGE__+"globalThis.EV=x=>eval(x);\n}")();
+const err=[],mk=sp=>{const s=Object.create(STYLE().prototype);s.map={_requestManager:{},getTerrain:()=>null};s.fire=e=>{if(e&&e.error)err.push(String(e.error.message))};s._checkLoaded=()=>{};s.imageManager={};s.glyphManager={setURL(){}};
+  s._setInitialValues();s._resetUpdates();s.addSource=(id,o)=>{s.tileManagers[id]={pause(){},resume(){},clearTiles(){},reload(){},setRasterFadeDuration(){},getSource:()=>({type:o.type}),serialize:()=>o}};s.removeSource=id=>{delete s.tileManagers[id]};s.setGeoJSONSourceData=()=>{};s._validateLayer=()=>{};
+  sp=JSON.parse(JSON.stringify(sp));s.stylesheet=sp;for(const k in sp.sources)s.addSource(k,sp.sources[k]);for(const l of sp.layers)s.addLayer(l,undefined,{validate:false});s._loaded=true;s._serializedLayers=null;return s};
+const set=o=>JSON.stringify(Object.entries(o||{}).filter(x=>x[1]!==undefined).sort((a,b)=>a[0]<b[0]?-1:1)),
+  dump=s=>s._order.map(id=>{const l=s._layers[id],q=l.serialize();return [id,{type:q.type,source:q.source+'/'+q['source-layer'],zoom:l.minzoom+'-'+l.maxzoom,paint:set(q.paint),layout:set(q.layout),filter:JSON.stringify(q.filter)}]});
+EV("RANGE=true;MAN={files:{},counties:[]};BOUNDS=[-93,42,-86,47];SATFRESH=DEMFRESH=true;SAT={area:'all',min:5,max:16,lo:14,cz:9,chunks:{},packs:{},low:'x'};DEM={min:5,max:12,packs:{}};OWN='own';OWNF=new Set(['053']);MFLO=new Set(['053']);CWD={s:[]}");
+const V=[];for(const n of [false,true])for(const [k,st,b,c] of [['Map','map',0,2],['Topo','topo',0,2],['Topo without contours','topo',0,3],['Satellite','satellite',0,2],['Hybrid','hybrid',0,2],['Satellite, every photo failed','satellite',1,2]]){NIGHT=n;EV(`TOPO='${st}';SBARE=${!!b};CTR=${c}`);const s=EV('style()');V.push([k+(n?' at night':''),s,dump(mk(s))])}
+const out=[];let N=0;for(const a of V)for(const b of V){if(a===b)continue;N++;const s=mk(a[1]);s.setState(b[1],{validate:false});const d=dump(s),f=b[2],w=[];
+  if(d.map(x=>x[0]).join()!==f.map(x=>x[0]).join())w.push('order');else d.forEach(([id,q],i)=>{for(const k in q)if(q[k]!==f[i][1][k])w.push(id+' '+k)});if(w.length)out.push(a[0]+' > '+b[0]+': '+w.join(', '))}
+process.stdout.write(JSON.stringify({n:N,layers:V.map(v=>v[2].length),bad:out,err:[...new Set(err)]})+'\n',()=>process.exit(0));
+"""
+
+
+def check_ly6_switch():
+    if not node:
+        return
+    pg = mp[mp.index('<script src="vendor/pmtiles.js"></script>'):]
+    pg = pg[pg.index("<script>") + 8:]
+    pg = pg[:pg.index("if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')")]
+    cut = pg.replace("({minzoom:0,maxzoom:24,...l})", "({minzoom:0,...l})")
+    check(cut != pg, "LY6 switch: mutant anchor missing (the explicit maxzoom in zoomed)")
+    ml = str(ROOT / "src" / "map" / "vendor" / "maplibre-gl.js")
+    res = [json.loads(so) if rc == 0 and so.startswith("{") else {"n": 0, "bad": [f"no result: {so[:200]} {se[-500:]}"], "err": [], "layers": [0]}
+           for rc, so, se in node_many(node, [LY6_SWITCH.replace("__ML__", json.dumps(ml)).replace("__PAGE__", json.dumps(p)) for p in (pg, cut)])]
+    r, m = res
+    check(r["n"] == 132 and min(r["layers"]) > 40 and not r["bad"] and not r["err"],
+          f"LY6 switch: after a style switch the map must be the same as a fresh load of that style ({r['n']} of 132 switches): {r['bad'][:4]} {r['err'][:3]}")
+    check(m["n"] == 132 and "Satellite > Map: roads-case zoom, roads zoom, places zoom" in m["bad"] and all(re.search(r"^Satellite( at night)? > ", x) for x in m["bad"]),
+          f"LY6 switch: the mutant without an explicit maxzoom must lose the roads and town names after Satellite: {m['bad'][:3]}")
+
+
+timed(check_ly6_switch)
 
 
 # SV1 (Dec 7): Save says "saved on this device" only when the device kept every county file. Node runs the real tx,

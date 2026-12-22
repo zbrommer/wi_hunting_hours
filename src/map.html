@@ -994,6 +994,9 @@ const mflOld=()=>['all',['==',['get','cls'],'mfl-open'],['in',['slice',['to-stri
 const mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o];
 const parcelOp=()=>photoOn()?phOp(1):['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
+// Every layer says its zoom range, in every style: MapLibre 5.24's setStyle keeps a layer's old minzoom / maxzoom when the new
+// style gives none, so Satellite's maxzoom 10 on the main roads and town names stayed on Map, Topo and Hybrid (QA, PR 203).
+const zoomed=s=>({...s,layers:s.layers.map(l=>({minzoom:0,maxzoom:24,...l}))});
 function style(){
   if(PLAIN)return plainStyle();
   const C=pal(),vis=k=>({visibility:off.has(k)?'none':'visible'}),
@@ -1007,7 +1010,7 @@ function style(){
     txt={'text-color':C.text,'text-halo-color':C.halo,'text-halo-width':1.6},
     // Every county file through one source per kind (wiTile): overlays from z7, ownership lines from PZ, all to z15.
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
-  return satStyle({version:8,glyphs:GLYPHS,
+  return zoomed(satStyle({version:8,glyphs:GLYPHS,
     sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
       ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL,buffer:256}}:{})},
     layers:[
@@ -1082,7 +1085,7 @@ function style(){
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt},
       // FT1: the hunter's own spots, above everything (the cross-hair is HTML over the map).
-      ...markLayers()]},C);
+      ...markLayers()]},C));
 }
 
 // The tapped (or cross-hair) spot: area (real area line), zone (longitude), today's hours for both hunt types, line warnings.
