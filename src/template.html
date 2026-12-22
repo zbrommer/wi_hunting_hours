@@ -781,16 +781,17 @@ const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.re
 // leaves when its last day's hours end. Only
 // published rows: "open" is never said of a date the DNR hasn't published. The zone rows of one season that close together
 // share a line naming each zone, or no zone at all when they make up the whole state: WHOLE, by hand, because the table leaves out
-// zones that closed earlier (the Northern duck zone), so "every zone in the table" isn't every zone. While an antlerless-only hunt is on
-// the list, the other deer seasons say so: no bucks where it is held (DNR season dates, note under archery).
+// zones that closed earlier (the Northern duck zone), so "every zone in the table" isn't every zone. On the days of an
+// antlerless-only hunt (its first morning too) the other deer seasons say so: no bucks where it is held (DNR season dates, note under archery).
 const WHOLE={'Cottontail rabbit':['DNR’s Northern rabbit zone only','DNR’s Southern rabbit zone only']};
 const opensAt=r=>r.opens_9am?540:get(r.open)?.[0],begun=(r,now)=>r.open<now.iso||r.open===now.iso&&opensAt(r)!=null&&now.min>=opensAt(r);
 function openNow(now){
-  const c=get(now.iso)?.[1],by=new Map();
-  for(const r of SEASONS)if(mine(r)&&r.status==='published'&&begun(r,now)&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
+  const c=get(now.iso)?.[1],by=new Map(),al=r=>/antlerless-only/i.test(r.season);let noBuck=false;
+  for(const r of SEASONS)if(mine(r)&&r.status==='published'&&r.open<=now.iso&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
+    if(al(r))noBuck=true;if(!begun(r,now))continue;
     const k=[r.season,r.close,/ only$/.test(r.label)||r.label].join('|');const o=by.get(k);o?(o.label.push(r.label),o.open=r.open):by.set(k,{...r,label:[r.label]})}
-  const L=[...by.values()].sort((a,b)=>(b.open===now.iso)-(a.open===now.iso)||(a.close<b.close?-1:a.close>b.close?1:0)),al=r=>/antlerless-only/i.test(r.season);
-  if(L.some(al))for(const r of L)if(/\bdeer\b/.test(r.season)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
+  const L=[...by.values()].sort((a,b)=>(b.open===now.iso)-(a.open===now.iso)||(a.close<b.close?-1:a.close>b.close?1:0));
+  if(noBuck)for(const r of L)if(/\bdeer\b/.test(r.season)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
 }
 // The openers under it: 3, or fewer beside open seasons so the card stays short: those within 30 days (else only the next one,
