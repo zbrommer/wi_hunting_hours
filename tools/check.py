@@ -24530,7 +24530,7 @@ def check_ly6():
     check(all(f'data-style="{k}" aria-pressed="false" hidden>{n}</button>' in body for k, n in (("satellite", "Satellite"), ("hybrid", "Hybrid")))
           and '<p class="fine" id="satsave" hidden>' in body and "Saved photos are less sharp up close than with a signal." in body,
           "LY6: Satellite and Hybrid sit in the map style choice, hidden in the markup until the photos can draw; Save says saved photos are less sharp")
-    check(not re.search(r"fetch\(|https?://|countEv|sendBeacon|XMLHttpRequest|wiMarks|napi|NAPI|gpsHold|\bsay\(|FIX\b", blk)
+    check(not re.search(r"fetch\(|https?://|countEv|sendBeacon|XMLHttpRequest|wiMarks|napi|NAPI|gpsHold|FIX\b", blk)
           and "new pmtiles.PMTiles(LYR+f)" in blk and blk.count("LYR") == 2 and "onp,LYR+p.file,SAVE_STALL);" in blk
           and rest.count("wi:\\/\\/photo") == 1 and "return demFetch(p,ac);if(/^wi:\\/\\/photo/.test(p.url))return satFetch(p,ac);" in rest,
           "LY6: the photo block reads only our own /map/layers/ files, counts nothing, and never touches owner names, saved "
@@ -24553,7 +24553,7 @@ def check_ly6():
         n = {**dict(re.findall(r"(\w+):'(#[0-9a-f]{6})'", _co.group(2))), **n}
         check(d["halo"] == "#000000" and all(ratio(d[k], "#000000") >= 12 for k in ("text", "mute", "own", "street", "parcel", "county", "road")),
               "LY6: day labels, property lines, county lines and roads over photos must be bright on their black edge (>= 12:1)")
-        check(d["parcel"] != d["road"] and ratio(d["parcel"], "#000000") >= 12, "LY6: property lines never look like Hybrid's roads")
+        check(d["parcel"] != d["road"] and ratio(n["parcel"], n["road"]) >= 2, "LY6: property lines never look like Hybrid's roads (night: 2:1 in brightness)")
         check(all(ratio(d[k], "#26301f") >= 3 for k in ("dnr", "cfl", "fed", "vpa", "mfl", "dmu", "cwd", "closed", "hl")),
               "LY6: land colors on dark woods >= 3:1")
         check(all(ratio(n[k], _red.group(1)) >= 3 for k in ("own", "text", "parcel", "county", "hl")),
@@ -24611,7 +24611,11 @@ IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that ca
 {SATC.clear();demNote('');MSTAT.textContent='';AGOOD=ABAD=APEND=0;RDATA=async()=>{throw new Error('500')};const s=SETS,h=await T(16,126*128+9,185*128,true).catch(e=>e);
   t('a sharp tile that fails is no reason to leave the photos',h instanceof Error&&photoOn()&&!DEMNOTE);
   await T(8,60,90).catch(e=>e);t('every photo failing: Map, said',TOPO==='map'&&!photoOn()&&SETS===s+1&&DEMNOTE==='Satellite didn’t load, so you’re seeing Map. Try again later.'&&MSTAT.textContent===DEMNOTE&&LS.get('wiMapStyle')==='satellite');
-  pickS('hybrid');RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,61,90);RDATA=async()=>{throw new Error('500')};await T(8,62,90).catch(e=>e);t('part of the view failing: a note, photos stay',photoOn()&&DEMNOTE==='Aerial photos aren’t available for part of this view: the photos couldn’t be read right now; try again later.');
+  pickS('hybrid');RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,61,90);RDATA=async()=>{throw new Error('500')};await T(8,62,90).catch(e=>e);t('part of the view failing: a note, photos stay, no roads added',photoOn()&&!SBARE&&DEMNOTE==='Aerial photos aren’t available for part of this view: the photos couldn’t be read right now; try again later.');
+  {TOPO='satellite';demNote('');MSTAT.textContent='Offline.';const s=SETS;ONS.movestart();await T(8,64,90).catch(e=>e);t('the signal went, no photo in view: roads and names come back, said on the map',SBARE&&photoOn()&&SETS===s+1&&MSTAT.textContent.startsWith('Offline. Aerial photos aren’t available for this view')&&satStyle({sources:{},layers:[{id:'roads-minor',type:'line',minzoom:11,paint:{}}]},{}).layers.length===2);
+    ONS.movestart();await T(8,65,90).catch(e=>e);t('... said once',SETS===s+1&&MSTAT.textContent.split('Aerial').length===2);
+    RDATA=async()=>({data:new Uint8Array([1]).buffer});ONS.movestart();await T(8,66,90);t('a photo again: Satellite as before, the line back',!SBARE&&SETS===s+2&&MSTAT.textContent==='Offline.'&&!DEMNOTE);
+    RDATA=async()=>{throw new Error('500')};await T(8,67,90).catch(e=>e);SBARE=false;TOPO='hybrid'}
   const ST=[];map.style={};map.getSource=k=>({setTiles:u=>ST.push(k+' '+u[0])});const r0=SREL;satAgain();t('the signal is back: failed tiles asked again',SREL===r0+1&&ST.length===2&&ST[0].endsWith('&r='+SREL)&&DEMNOTE==='');satAgain();t('... once',SREL===r0+1);delete map.style;
   const f0=names().length;RDATA=async()=>({data:new Uint8Array([1]).buffer});await T(8,63,90);t('after a failed read the file is opened again',names().length===f0+1)}
 // The style: photos over the ground and under the land fills, roads and names by style, a dark edge under the lines.
@@ -24681,6 +24685,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
          ("night bright on failure", "if(!n)return im;const c=SATCV||(SATCV=document.createElement('canvas'));", "if(!n)return im;let c;try{c=document.createElement('canvas');c.getContext('2d')}catch(e){return im}", "night: a tile that can"),
          ("night same address", "&n=${night()?1:0}", "&n=0", "night tiles have"),
          ("a sharp tile counted", "mine=()=>!!m&&!m[1]&&", "mine=()=>!!m&&", "a sharp tile that fails"),
+         ("bare ground without photos", "satBare(VBAD>0&&!VGOOD,t)", "", "the signal went"),
          ("no retry", "SREL++;demMove()", "demMove()", "the signal is back"),
          ("failed file kept", "&&SATR.get(f)===pm)SATR.delete(f)", "&&false)SATR.delete(f)", "after a failed read"),
          ("packs left on off", "if(fresh&&offd){const P=await del(keys)", "if(false){const P=await del(keys)", "only the photos switched off"),

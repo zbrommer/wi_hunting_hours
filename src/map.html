@@ -829,7 +829,7 @@ const COLORS={
 const PHOTO={
  day:{text:'#ffffff',mute:'#f1eee2',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
   dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8',hl:'#ff5f00',hlp:'#ff6fd0'},
- night:{parcel:'#e0503a',road:'#e0503a',path:'#e0503a',street:'#d04632',county:'#e8553f'}};
+ night:{parcel:'#f27860',road:'#a03824',path:'#a03824',street:'#d04632',county:'#e8553f'}};
 const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:COLORS[n]};
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
@@ -3028,7 +3028,7 @@ function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||p
 // counted: the counts stay "switching the map style between Map and Topo", as privacy.html says.
 $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-style]');if(!b||!STYLES)return;const k=b.dataset.style,t=k==='topo'||isPh(k)?k:'map';
   if(t===TOPO||!(t==='topo'?demAvail():isPh(t)?satAvail():demAvail()||satAvail()))return;const was=TOPO,pic=isPh(t);TOPO=t;
-  if(t==='topo'||pic&&!isPh(was)){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
+  if(t==='topo'||pic&&!isPh(was)){SBARE=false;DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();DEMR=null}
   demNote('');drawStyles();topoMark(t!=='map');
   try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed:',x);TOPO=was;if(t!=='map')DEMGEN++;topoMark(false);
     let back=true;try{if(map)map.setStyle(style())}catch(y){back=false;console.warn('Map style not restored:',y)}
@@ -3051,12 +3051,14 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // The zoom button then says "Zoom in for photos ..." (zoomHint), and Satellite keeps the roads and names until they are in.
 // Night: every tile is multiplied by PH_RED on a canvas before MapLibre gets it, so a photo is never drawn bright: one that
 // can't be recolored isn't drawn at all (the dark base map shows).
+// SBARE: every photo of the view failed (the signal went): Satellite draws the base roads and names again, so the map isn't
+// bare ground, until a view has a photo (satBare); the reason goes in the status line too.
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a photo-hi tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
 // Property lines over the photos: faint and thin until z14, or a city's lots are one solid color at z11-13. s: 1, or less for the black edge.
-const phOp=(s,f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,f(.15*s),13,f(.5*s),14.5,f(s)],PH_EDGE=.55;
-let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0;
+const phOp=(s,f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,f(.15*s),13,f(.7*s),14.5,f(s)],PH_EDGE=.55;
+let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false;
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
 const satAvail=()=>!!SAT&&(RANGE&&SATFRESH||SATP.size>0);
@@ -3112,7 +3114,7 @@ const satSrc=()=>{const S=(hi,a,b)=>({type:'raster',tiles:[satUrl(hi)],tileSize:
 // highlights, spots) is style()'s own, untouched.
 const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','water-label','places'];
 const PH_CASED=['roads-minor','roads-path','parcel-line','own-line','county-line','area-line','zone-line','dmu-line'];
-function satStyle(st,C){if(!photoOn())return st;const hy=TOPO==='hybrid',n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
+function satStyle(st,C){if(!photoOn())return st;const hy=TOPO==='hybrid'||SBARE,n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
     wide=(w,d)=>Array.isArray(w)?w.map((v,i)=>i>3&&i%2===0?v+d:v):w+d,
     road={'roads-case':{'line-opacity':n?.6:.35,'line-width':zi(9,1.8,15,4.2,17,5.5)},roads:{'line-opacity':.75,'line-width':zi(9,.8,15,2.6,17,3.4)},
       'roads-minor':{'line-opacity':.7,'line-width':zi(11,.6,15,1.9,17,2.6)},'roads-path':{'line-opacity':.65,'line-width':1}};
@@ -3162,7 +3164,10 @@ async function satFetch(p,ac){const m=/^wi:\/\/photo(-hi)?\/(\d+)\/(\d+)\/(\d+)\
     res=k;SMISS=true;if(m&&m[1]&&k!=='server')return {data:new Uint8Array(0)};throw e}
   finally{if(mine()){APEND--;if(res==='good'){if(!hit)AGOOD++}else if(res){ABAD++;AK=res}
     if(view()){VPEND--;if(res==='good')VGOOD++;else if(res){VBAD++;VK=res}}
-    if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND&&AGOOD&&(VBAD||DEMNK==='view'))demNote(VBAD?`Aerial photos aren’t available for ${VGOOD?'part of ':''}this view: ${PH_WHY[VK]||PH_WHY.server}.`:'')}}}
+    if(!APEND&&ABAD&&!AGOOD)demFail(AK);else if(view()&&!VPEND){const t=VBAD?`Aerial photos aren’t available for ${VGOOD?'part of ':''}this view: ${PH_WHY[VK]||PH_WHY.server}.`:'';
+      if(t?DEMNOTE!==t:DEMNK==='view')demNote(t);satBare(VBAD>0&&!VGOOD,t)}}}}
+function satBare(on,t){if(on&&!DEMSAID&&!SAVING){const b=$('mstat').textContent;say(b?b+' '+t:t);DEMSAID=$('mstat').textContent;DEMSB=b}
+  if(on!==SBARE&&(on||VGOOD)){SBARE=on;demRestyle()}}
 // The signal is back: tiles that failed are asked again (the good ones come from SATC). Only while the photos stream.
 function satAgain(){if(!SMISS||!photoOn()||!satStream()||!map||!map.style)return;SMISS=false;SREL++;demMove();demNote('');
   for(const hi of [false,true]){const s=map.getSource(hi?'photo-hi':'photo');if(s&&s.setTiles)s.setTiles([satUrl(hi)])}}
