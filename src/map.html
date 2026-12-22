@@ -3424,7 +3424,7 @@ const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
-let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0;
+let HERE=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
 // old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
@@ -3488,8 +3488,9 @@ function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZ
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it.
 function viewSave(e){if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
-// Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it.
-function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
+// Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
+// way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
+function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),GOT+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
 function folQuiet(){clearTimeout(folTm);if($('lblnote').textContent===FOL_NOTE)$('lblnote').textContent=''}
 
 // ---- drawing ----
@@ -3527,10 +3528,10 @@ $('liveend').addEventListener('click',()=>{closeDlg();liveOff(true)});
 // Nothing is looked up and no owner name asked for: the camera follows with the gate shut and no view to ask for.
 function goStart(m){LVMSG='';if(!navigator.geolocation){if(dlg)closeDlg(false);LVMSG=wiApp?'Location isn’t available in this app.':'This browser can’t share your location.';clearSpot();liveDraw();return}
   if(m.gps)gpsHold(m.lon,m.lat,m.acc);if(dlg)closeDlg(false);if(checking)setChecking(false);if(BAR)barHide();clearSpot();
-  GOID=m.id;GOT=Date.now();GONEAR=false;$('maphelp').classList.add('used');lblGate(false);folOn(true);GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
+  GOID=m.id;GOT=Date.now();GONEAR=false;GOSAY=0;$('maphelp').classList.add('used');lblGate(false);folOn(true);GOJ=true;watchOn();spotSync();liveDraw();folStep();$('got').focus({preventScroll:true});
   mkSay(`${goName(m)}. ${$('god').textContent}. Straight line. Watch for water, cliffs and private land.`)}
 // said: the caller says why. Without Here the dot goes too.
-function goStop(said){GOID='';GOJ=false;if(!HERE)liveOff(true);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
+function goStop(said){GOID='';GOJ=false;GOSAY=0;if(!HERE)liveOff(true);else{fitSheet();liveDraw()}if(!said){mkSay('Stopped');$('loc').focus({preventScroll:true})}}
 $('gostop').addEventListener('click',()=>goStop());
 $('gopill').addEventListener('click',()=>{if(checking)setChecking(false);if(BAR)barHide();if(!$('spot').hidden)clearSpot();spotSync();liveDraw();$('got').focus({preventScroll:true})});
 function goCheck(){if(GOID&&MKREAD==='ok'&&!markBy(GOID)){goStop(true);LVMSG='That spot was removed, so the way back stopped.'}liveDraw()}
@@ -3542,15 +3543,15 @@ function goHours(m){if(!inState(m.lat,m.lon))return '';const keep=kind;kind=kind
 function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FIX:null,old=!!f&&fixAge()>=LV_OLD,yd=f?ydOf(m):0,sum=f?(f.acc+(m.acc||0))*YD:0,near=!!f&&!old&&(yd<=GO_NEAR||yd<=sum),
     c=near?null:course(f),dir=f?cwdDir(f.lat,f.lng,m.lat,m.lon,true):'',set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
   const d=!f?'Finding you…':near?(sum>GO_SUM?`Within ${(Math.ceil(sum/5)*5).toLocaleString('en-US')} yd`:'You’re about there'):`${distTxt(yd)} ${dir}`;
-  set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m));set('gopilt',(f?d:'Finding you')+' · '+m.label);
+  set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m).replace(/ (AM|PM)/g,'\u00a0$1'));set('gopilt',(f?d:'Finding you')+' · '+m.label);
   $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
   set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN?'Straight line. Watch for water, cliffs and private land.'
-    :near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null?'Arrow assumes you’re facing the way you walk.':(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+'Walk a few steps and the arrow shows the way.');
-  $('goarr').toggleAttribute('hidden',c===null);set('godir',c===null?dir:'');if(c!==null){GOA+=((bearTo(f,m)-c-GOA)%360+540)%360-180;$('goarr').style.transform=`rotate(${GOA}deg)`}
+    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null?'Arrow assumes you’re facing the way you walk.':(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+'Walk a few steps and the arrow shows the way.');
+  $('goarr').toggleAttribute('hidden',c===null);set('godir',near?'✓':c===null?dir:'');if(c!==null){GOA+=((bearTo(f,m)-c-GOA)%360+540)%360-180;$('goarr').style.transform=`rotate(${GOA}deg)`}
   if(near&&!GONEAR)mkSay(d+'. '+m.label);GONEAR=near}
-// The line from the dot's edge to the spot, clipped to the screen (a spot can be far outside it).
+// The line from the dot's edge to the spot's marker, clipped to the screen (a spot can be far outside it).
 function goLine(){if(!ME)return;const m=markBy(GOID);ME.ln.style.display=m?'':'none';if(!m)return;const b=map.getContainer(),a=map.project([FIX.lng,FIX.lat]),z=map.project([m.lon,m.lat]),dx=z.x-a.x,dy=z.y-a.y,L=Math.hypot(dx,dy);
-  let u=L>16?16/L:1,v=1;for(const [p,q] of [[-dx,a.x+20],[dx,b.clientWidth+20-a.x],[-dy,a.y+20],[dy,b.clientHeight+20-a.y]]){if(!p){if(q<0)u=2;continue}const t=q/p;if(p<0)u=Math.max(u,t);else v=Math.min(v,t)}
+  let u=L>16?16/L:1,v=1;const B=dx*(a.x-z.x)+dy*(a.y-z.y+20),D=B*B-L*L*((a.x-z.x)**2+(a.y-z.y+20)**2-676);if(D>0&&B<0)v=Math.min(1,Math.max(0,(-B-Math.sqrt(D))/(L*L)));for(const [p,q] of [[-dx,a.x+20],[dx,b.clientWidth+20-a.x],[-dy,a.y+20],[dy,b.clientHeight+20-a.y]]){if(!p){if(q<0)u=2;continue}const t=q/p;if(p<0)u=Math.max(u,t);else v=Math.min(v,t)}
   for(const l of ME.ln.children){l.style.display=u<v?'':'none';if(u<v)for(const [k,n] of [['x1',a.x+dx*u],['y1',a.y+dy*u],['x2',a.x+dx*v],['y2',a.y+dy*v]])l.setAttribute(k,n.toFixed(1))}}
 
 // ---- the map with no map data: opened with no signal and nothing saved, spots still show and can be marked ----
