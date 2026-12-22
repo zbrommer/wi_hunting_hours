@@ -154,9 +154,9 @@ a{color:var(--blazeInk)}
 .night .goc{color:#ff8466;border-color:#ff8466}
 @media (max-width:379px){.goc{width:60px;height:60px}.goc svg{width:38px;height:38px}.god{font-size:32px}.god.txt{font-size:20px}}
 /* The live dot: a marker with no size of its own; taps go through it (tapNext finds it). Night: pale red and black only. */
-.me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff}.night .me{--me:#ff8466;--mr:#000}
+.me,.me i,.me b{position:absolute;pointer-events:none}.me{width:0;height:0;--me:#1668d8;--mr:#fff;--ma:22,104,216}.night .me{--me:#ff8466;--mr:#000;--ma:255,132,102}
 .me i{left:0;top:0;box-sizing:border-box;border-radius:50%;transform:translate(-50%,-50%)}
-.me .mc{border:1.5px solid color-mix(in srgb,var(--me) 60%,transparent);background:color-mix(in srgb,var(--me) 14%,transparent)}
+.me .mc{border:1.5px solid rgba(var(--ma),.6);background:rgba(var(--ma),.14)}
 .me .md{width:25px;height:25px;border:3.5px solid var(--mr);background:var(--me);box-shadow:0 0 0 1.5px #000}.night .me .md{box-shadow:0 0 0 1.5px var(--me)}
 .me.old .md{background:var(--mr);border-color:var(--me)}.night .me.old .md{box-shadow:0 0 0 1.5px #000}
 .me .mh{width:0;height:0;border:0;border-radius:0}.me .mh::before{content:'';position:absolute;left:-8px;top:-28px;border:8px solid transparent;border-top:0;border-bottom:13px solid var(--me);filter:drop-shadow(0 0 1px var(--mr))}
@@ -3470,7 +3470,7 @@ function hereBack(f){if(!f||FOL||!map||checking)return false;if(!$('spot').hidde
 // ---- following ----
 const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};
 // act: the hunter did something (moved the map, opened a place); then owner names load as they always do.
-function folEnd(act){WANT=null;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act)lblGate(false)}
+function folEnd(act){WANT=null;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act){lblGate(false);if(LVMSG)LVMSG=$('livenote').textContent=''}}
 // Following's own moves: its steps (fol) and, meanwhile, the padding jumps when Go's bar grows or shrinks.
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
