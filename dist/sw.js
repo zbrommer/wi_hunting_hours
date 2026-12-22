@@ -7,7 +7,11 @@
 // wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
 // Land map (/map/): the page is network-first like the others (stored as map/); its vendored code and glyphs
 // (/map/vendor/, pinned by hash in tools/check.py) are cache-first, cached when first used (not on install, so home-page
-// visitors don't download MapLibre). Bump CACHE whenever a vendor file changes. wi-v4 added the map.
+// visitors don't download MapLibre). wi-v4 added the map.
+// The map page is stored only by keepMap (FT1b), after every vendor file its own tags name is stored, so the stored page and
+// its MapLibre always belong together. A vendor file is never changed under its name: a new version gets a new file name
+// (check_ft1b), which needs no CACHE bump. The first visit's page and MapLibre load before this worker controls it, so the
+// map page asks for keepMap itself ('keep-map').
 // wi-v5: the move from GitHub Pages to CloudFront, so every device fetches fresh copies from the new host.
 // The county map files (/map/data/) are never put in Cache Storage: the map page keeps them in IndexedDB.
 // Owner-name lookups (/api/, card NA5) pass straight through too: never stored, never answered from a cache.
@@ -25,6 +29,46 @@ self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim())));
 
+// The vendor files the page is fetching right now (path -> stored, or failed), so keepMap doesn't fetch them a second time.
+// Only keepMap waits on these, and never for longer than LIMIT: a page's own request goes out by itself, always.
+const FLY = new Map(), LIMIT = 12e4;
+const limited = f => { const ac = new AbortController(), to = setTimeout(() => ac.abort(), LIMIT); return f(ac.signal).finally(() => clearTimeout(to)); };
+// The vendor files a map page needs to open: the ones its script and link tags name.
+const MAP = new URL('map/', self.registration.scope).pathname;
+const mapFiles = html => [...html.matchAll(/<(?:script|link)\b[^>]*?\s(?:src|href)="(vendor\/[^"?#]+)"/g)].map(m => MAP + m[1]);
+// Labels: kept too when they can be, but the page opens without them.
+const GLYPHS = ['noto-regular', 'noto-medium'].map(f => MAP + 'vendor/glyphs/' + f + '/0-255.pbf');
+const have = async (c, p) => {
+  if (await c.match(p)) return;
+  const f = FLY.get(p);
+  if (f) await limited(s => Promise.race([f, new Promise(k => { s.onabort = k; })])).catch(() => {});
+  if (f && await c.match(p)) return;
+  await limited(async signal => { const r = await fetch(p, { signal }); if (!r.ok) throw new Error('HTTP ' + r.status); await c.put(p, r); });
+};
+// Keep the map page (r: its answer from the network; none = the page asked) with what it needs to open offline. The page is
+// put last: when a file can't be fetched or stored, the copy that was there stays, whole, and the next visit tries again.
+// When the page asks, a whole copy already there is left alone; else mode says how to ask: 'force-cache' = the browser's own
+// copy of the load just done, when the visit was to the plain address; 'no-cache' = checked with the server, when it had a
+// query (the browser's plain copy can be old). Only the plain address is asked for and nothing of the visit's own address
+// (?…) is stored. One at a time.
+async function keepNow(r, mode) {
+  const c = await caches.open(CACHE), old = await c.match('map/'), was = old ? mapFiles(await old.text()) : [];
+  if (!r) {
+    if (was.length && (await Promise.all(was.map(p => c.match(p)))).every(Boolean)) return;
+    r = await limited(async signal => { const x = await fetch('map/', { cache: mode, signal }); return new Response(await x.text(), { status: x.status, headers: x.headers }); });
+  }
+  const html = r.ok ? await r.text() : '', files = mapFiles(html);
+  if (!files.length) return;
+  for (const p of files) await have(c, p);
+  await c.put('map/', new Response(html, { headers: r.headers }));
+  for (const p of was) if (!files.includes(p)) await c.delete(p);
+  for (const p of GLYPHS) await have(c, p);
+}
+let keeping = Promise.resolve();
+const keepMap = (r, mode) => keeping = keeping.then(() => keepNow(r, mode)).catch(() => {});
+const ASKED = new Map([['keep-map', 'force-cache'], ['keep-map-new', 'no-cache']]);
+self.addEventListener('message', e => { const m = ASKED.get(e.data); if (m) e.waitUntil(keepMap(null, m)); });
+
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
@@ -39,16 +83,20 @@ self.addEventListener('fetch', e => {
     // The home page under './' (queries ignored), the map page under 'map/'; everything else under its own path.
     const root = new URL(self.registration.scope).pathname, p = url.pathname;
     if (p.startsWith(root + 'map/vendor/')) {
-      e.respondWith(caches.match(p).then(hit => hit || fetch(req).then(r => {
-        if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(p, c))); }
-        return r;
-      })));
+      e.respondWith(caches.match(p).then(hit => {
+        if (hit) return hit;
+        const res = fetch(req), kept = res.then(r => { if (!r.ok) return; const c = r.clone(); return caches.open(CACHE).then(x => x.put(p, c)); })
+          .catch(() => {}).then(() => { if (FLY.get(p) === kept) FLY.delete(p); });
+        FLY.set(p, kept);
+        e.waitUntil(kept);
+        return res;
+      }));
       return;
     }
     const key = p === root || p === root + 'index.html' ? './' : p === root + 'map/' || p === root + 'map/index.html' ? 'map/' : p;
     // no-cache: revalidate with the server so a reload never serves a copy from before the last deploy.
     const net = fetch(req, { cache: 'no-cache' }).then(r => {
-      if (r.ok) { const c = r.clone(); e.waitUntil(caches.open(CACHE).then(x => x.put(key, c))); }
+      if (r.ok) { const c = r.clone(); e.waitUntil(key === 'map/' ? keepMap(c) : caches.open(CACHE).then(x => x.put(key, c))); }
       return r;
     });
     e.waitUntil(net.catch(() => {}));
