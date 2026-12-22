@@ -1,11 +1,11 @@
 // App side of the Lock Screen / Dynamic Island banner (Live Activity).
-// The web page calls LiveHunt.start({spot, open, close, tealOpen, tomorrow, endedToday, place, zone, area, kind})
-// (times in ms since 1970; tealOpen/endedToday may be null) each time the app comes to the front or the spot
-// changes, unless the "Lock Screen countdown" switch is off (then it calls stop). iOS only lets an app start a
+// The web page calls LiveHunt.start({spot, open, close, tealOpen, tomorrow, endedToday, night, place, zone, area, kind})
+// (times in ms since 1970; tealOpen/endedToday may be null) each time the app comes to the front, the spot changes
+// or Night mode is switched, unless the "Lock Screen countdown" switch is off (then it calls stop). iOS only lets an app start a
 // Live Activity while it's open. The banner's countdowns tick on their own, its staleDate is the next boundary
 // (so iOS redraws it there and the headline moves on a phase), and iOS ends it after about 8 hours.
 // start doesn't flicker the banner on every open: if the one running shows the same window and spot and is under
-// maxAge old, it's kept (updated in place if its phase moved on); only otherwise is it ended and a new one started.
+// maxAge old, it's kept (updated in place if its phase moved on or Night mode was switched); only otherwise is it ended and a new one started.
 // Resolves {ok, why, kept}; the page shows a status line from it. Calls run one at a time (startQueue): a second call
 // that arrives while the first is still waiting for the app to become active waits for it, then sees its activity,
 // so two overlapping calls can't leave two banners. stop joins the same queue, so a quick off -> on can't end the new
@@ -59,7 +59,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         let open = ms(o), close = ms(c)
         guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
         let tealOpen = call.getDouble("tealOpen").map(ms), endedToday = call.getDouble("endedToday").map(ms)
-        let tomorrow = call.getBool("tomorrow") ?? false
+        let tomorrow = call.getBool("tomorrow") ?? false, night = call.getBool("night") ?? false
         let attributes = HuntAttributes(spot: spot, place: call.getString("place") ?? "", zone: call.getString("zone") ?? "",
                                         area: call.getString("area") ?? "", kind: call.getString("kind") ?? "big")
         let reply = SendableCall(call: call)
@@ -71,7 +71,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
             let mine = Task { @MainActor in
                 await before?.value
                 await Self.run(reply, attributes, open: open, close: close, tealOpen: tealOpen, tomorrow: tomorrow,
-                               endedToday: endedToday, deadline: deadline)
+                               endedToday: endedToday, night: night, deadline: deadline)
             }
             Self.startQueue = mine
             await mine.value
@@ -86,7 +86,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @available(iOS 17.0, *)
     @MainActor static func run(_ call: SendableCall, _ attributes: HuntAttributes, open: Date, close: Date,
-                               tealOpen: Date?, tomorrow: Bool, endedToday: Date?, deadline: Date) async {
+                               tealOpen: Date?, tomorrow: Bool, endedToday: Date?, night: Bool, deadline: Date) async {
         guard close > Date() else { call.resolve(["ok": false, "why": "past"]); return }
         // Waited in the queue past the page's patience: answer now; the page retries on its next refresh.
         guard Date() < deadline else { call.resolve(["ok": false, "why": "busy"]); return }
@@ -94,7 +94,7 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         // Leave a second of the budget for the request itself.
         await Self.waitUntilActive(by: deadline.addingTimeInterval(-1))
         let state = HuntAttributes.ContentState(started: Date(), open: open, close: close, tealOpen: tealOpen,
-                                                tomorrow: tomorrow, endedToday: endedToday)
+                                                tomorrow: tomorrow, endedToday: endedToday, night: night)
         // Same window and spot, and young enough: leave it up (no end + restart flicker on every open).
         let live = Activity<HuntAttributes>.activities.filter { $0.activityState == .active || $0.activityState == .stale }
         if live.count == 1, let a = live.first, Self.same(a, attributes, state),
@@ -104,6 +104,11 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
             // place so its staleDate points at the next boundary again.
             if a.activityState == .stale || old.phase(at: old.started) != state.phase(at: state.started) {
                 await a.update(ActivityContent(state: state, staleDate: state.nextBoundary, relevanceScore: 50))
+            } else if old.night != night {
+                // Only Night mode changed: recolor it. Same `started`, so the same phase, staleDate and progress bars.
+                var recolored = old
+                recolored.night = night
+                await a.update(ActivityContent(state: recolored, staleDate: old.nextBoundary, relevanceScore: 50))
             }
             call.resolve(["ok": true, "kept": true]); return
         }
@@ -169,12 +174,13 @@ public class LiveHuntPlugin: CAPPlugin, CAPBridgedPlugin {
         set { UserDefaults.standard.set(newValue.mapValues { $0.timeIntervalSince1970 }, forKey: "liveHuntBorn") }
     }
 
-    /// Same spot and the same window (everything but `started`, which is just when it was drawn).
+    /// Same spot and the same window (everything but `started`, which is just when it was drawn, and `night`, its colors).
     @available(iOS 16.2, *)
     static func same(_ a: Activity<HuntAttributes>, _ attr: HuntAttributes, _ state: HuntAttributes.ContentState) -> Bool {
         let x = a.attributes
         var old = a.content.state
         old.started = state.started
+        old.night = state.night
         return x.spot == attr.spot && x.place == attr.place && x.zone == attr.zone && x.area == attr.area
             && x.kind == attr.kind && old == state
     }

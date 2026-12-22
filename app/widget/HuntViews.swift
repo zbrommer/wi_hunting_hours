@@ -16,8 +16,31 @@ enum Brand {
 
 let spruce = Color(red: 0x13 / 255, green: 0x20 / 255, blue: 0x1B / 255)  // background, text on blaze
 let blaze = Color(red: 1, green: 0x5F / 255, blue: 0)                   // legal time only
-let flare = Color(red: 1, green: 0x8A / 255, blue: 0x3D / 255)          // brand word, "Legal now", teal
+let flare = Color(red: 1, green: 0x8A / 255, blue: 0x3D / 255)          // brand word, "Legal until", teal
 let ink2 = Color.white.opacity(0.72)                                    // secondary text
+
+// Night mode (i7): dim red on black, the page's own night colors (root.night in src/template.html: --bg, --ink, --mute,
+// and #b4250f, its bar fill; check.py keeps them equal), so a 5 AM Lock Screen doesn't cost the hunter's night vision.
+let nightBack = Color.black
+let nightInk = Color(red: 0xE8 / 255, green: 0x55 / 255, blue: 0x3F / 255)    // text, countdown (5.8:1 on black)
+let nightQuiet = Color(red: 0xD0 / 255, green: 0x46 / 255, blue: 0x32 / 255)  // secondary text (4.6:1)
+let nightFill = Color(red: 0xB4 / 255, green: 0x25 / 255, blue: 0x0F / 255)   // the legal stretch, keyline
+
+/// The colors of the Lock Screen banner and the Dynamic Island: the day look, or Night mode. Only colors differ: the
+/// words, times and phases are the same in both. Red has no blaze / white split, so before legal light the night sun is
+/// an outline (`outlineSun`) and it fills in at legal light.
+struct ActivityColors {
+    var ink = Color.white, quiet = ink2, hot = blaze, warm = flare
+    var sun = blaze, sunWaiting = Color.white, horizon = flare, outlineSun = false
+    var wait = Color.white, geese = Color.white.opacity(0.5), legal = blaze, last = flare    // step track segments
+    var nodeOn = Color.white, nodeOff = Color.white.opacity(0.5), ringTrack = Color.primary.opacity(0.25)
+    static let day = ActivityColors()
+    static let night = ActivityColors(ink: nightInk, quiet: nightQuiet, hot: nightInk, warm: nightInk,
+                                      sun: nightInk, sunWaiting: nightInk, horizon: nightQuiet, outlineSun: true,
+                                      wait: nightQuiet, geese: nightInk.opacity(0.4), legal: nightFill, last: nightInk,
+                                      nodeOn: nightInk, nodeOff: nightInk.opacity(0.5), ringTrack: nightInk.opacity(0.25))
+    static func of(night: Bool) -> ActivityColors { night ? .night : .day }
+}
 
 // MARK: - Clock text (always Wisconsin time; the charts are local clock time)
 
@@ -181,11 +204,12 @@ struct Ring: View {
     var countsDown = false
     var tint: Color? = nil
     var width: CGFloat = 3
+    var track = Color.primary.opacity(0.25)  // frozen previews only: iOS draws the live ring's track itself
     @Environment(\.frozenNow) private var frozen
     var body: some View {
         if let f = frozen {
             ZStack {
-                Circle().stroke(Color.primary.opacity(0.25), lineWidth: width)
+                Circle().stroke(track, lineWidth: width)
                 Circle().trim(from: 0, to: fraction(range, at: f, countsDown: countsDown))
                     .stroke(tint ?? .primary, style: StrokeStyle(lineWidth: width, lineCap: .round))
                     .rotationEffect(.degrees(-90))
@@ -206,10 +230,14 @@ struct SunMark: View {
     var w: CGFloat = 20
     var sun: Color = blaze
     var horizon: Color = flare
+    var outline = false  // Night mode before legal light: an empty sun (shape, not hue, tells it from legal)
     var body: some View {
         let d = w * 0.65
         VStack(spacing: 0) {
-            Circle().fill(sun).frame(width: d, height: d)
+            Group {
+                if outline { Circle().strokeBorder(sun, lineWidth: max(1.5, w * 0.075)) } else { Circle().fill(sun) }
+            }
+            .frame(width: d, height: d)
                 .frame(width: d, height: d / 2, alignment: .top).clipped()  // top half only
             Capsule().fill(horizon).frame(width: w, height: max(1.5, w * 0.075))
         }
@@ -237,13 +265,17 @@ extension HuntAttributes.ContentState {
         p == .waiting ? span(started, legalOpen) : span(legalOpen, close)
     }
     func target(_ p: HuntPhase) -> Date { p == .waiting ? legalOpen : close }
-    /// The banner headline label; `large` (text bigger than the default) uses shorter words so it fits (QA i11).
+    /// What to paint with: Night mode's dim red, or the day colors.
+    var colors: ActivityColors { .of(night: night) }
+    /// The banner headline label. The legal phase names its end instead of saying "now": one activity gets one redraw
+    /// (staleDate), so a banner started before legal light can still show this text after close, with the countdown at
+    /// 0:00, and "Legal now" would then be false (i5). `large` (text bigger than the default) uses shorter words so it fits (QA i11).
     func label(_ p: HuntPhase, large: Bool = false) -> String {
         switch p {
         case .waiting:
             if tomorrow { return large ? (teal ? "Tomorrow · teal" : "Tomorrow") : teal ? "Tomorrow · teal legal in" : "Tomorrow · legal light in" }
             return teal ? "Teal legal in" : "Legal light in"
-        case .legal: return large ? "Ends in" : "Legal now · ends in"
+        case .legal: return large ? "Ends in" : "Legal until \(clock(close))"
         case .lastLight: return "Last light · ends in"
         case .closed: return "Shooting hours ended"
         }
@@ -256,7 +288,7 @@ extension HuntAttributes.ContentState {
     func shortLabel(_ p: HuntPhase) -> String {
         switch p {
         case .waiting: return teal ? "Teal in" : "Legal in"
-        case .legal: return "Legal now"
+        case .legal: return "Legal to \(shortClock(close))"
         case .lastLight: return "Last light"
         case .closed: return "Ended"
         }
@@ -265,7 +297,7 @@ extension HuntAttributes.ContentState {
     func spoken(_ p: HuntPhase) -> String {
         switch p {
         case .waiting: return "\(tomorrow ? "Tomorrow, " : "")\(teal ? "teal " : "")legal light at \(clock(legalOpen)), in"
-        case .legal: return "Legal now. Shooting hours end at \(clock(close)), in"
+        case .legal: return "Legal until \(clock(close)), in"
         case .lastLight: return "Last light. Shooting hours end at \(clock(close)), in"
         case .closed: return "Shooting hours ended at \(clock(close))"
         }
@@ -304,6 +336,7 @@ struct StepTrack: View {
     @Environment(\.dynamicTypeSize) private var dts
 
     var showWait: Bool { s.started < s.open }
+    var c: ActivityColors { s.colors }
     var fWait: CGFloat { showWait ? 0.26 : 0 }
     var fTeal: CGFloat { s.teal ? 0.09 : 0 }
     let fLast: CGFloat = 0.18
@@ -315,10 +348,10 @@ struct StepTrack: View {
                 let W = g.size.width
                 ZStack(alignment: .leading) {
                     HStack(spacing: 0) {
-                        if showWait { seg(span(s.started, s.open), W * fWait, .white) }
-                        if let t = s.tealOpen { seg(span(s.open, t), W * fTeal, .white.opacity(0.5)) }
-                        seg(span(s.legalOpen, s.lastStart), W * (1 - fWait - fTeal - fLast), blaze)
-                        seg(span(s.lastStart, s.close), W * fLast, flare)
+                        if showWait { seg(span(s.started, s.open), W * fWait, c.wait) }
+                        if let t = s.tealOpen { seg(span(s.open, t), W * fTeal, c.geese) }
+                        seg(span(s.legalOpen, s.lastStart), W * (1 - fWait - fTeal - fLast), c.legal)
+                        seg(span(s.lastStart, s.close), W * fLast, c.last)
                     }
                     ForEach(nodes(now), id: \.x) { n in
                         ZStack {
@@ -337,11 +370,11 @@ struct StepTrack: View {
 
     struct Node { let x: CGFloat; let c: Color }
     func nodes(_ now: Date) -> [Node] {
-        let dot = { (d: Date) in d <= now ? Color.white : Color.white.opacity(0.5) }
-        var n = [Node(x: 0, c: .white)]
+        let dot = { (d: Date) in d <= now ? c.nodeOn : c.nodeOff }
+        var n = [Node(x: 0, c: c.nodeOn)]
         if showWait { n.append(Node(x: fWait, c: dot(s.open))) }
         if let t = s.tealOpen { n.append(Node(x: fWait + fTeal, c: dot(t))) }
-        n.append(Node(x: 1 - fLast, c: phase >= .lastLight ? blaze : dot(s.lastStart)))
+        n.append(Node(x: 1 - fLast, c: phase >= .lastLight ? c.hot : dot(s.lastStart)))
         n.append(Node(x: 1, c: dot(s.close)))
         return n
     }
@@ -353,13 +386,13 @@ struct StepTrack: View {
     var labels: some View {
         var items: [(CGFloat, String, Color)] = []
         if let t = s.tealOpen {
-            items.append((fWait, shortClock(s.open), ink2))
-            items.append((fWait + fTeal, "\(shortClock(t)) teal", flare))
+            items.append((fWait, shortClock(s.open), c.quiet))
+            items.append((fWait + fTeal, "\(shortClock(t)) teal", c.warm))
         } else {
-            items.append((fWait, clock(s.legalOpen), ink2))
+            items.append((fWait, clock(s.legalOpen), c.quiet))
         }
-        if phase == .legal || phase == .lastLight { items.append((1 - fLast, shortClock(s.lastStart), ink2)) }
-        items.append((1, clock(s.close), ink2))
+        if phase == .legal || phase == .lastLight { items.append((1 - fLast, shortClock(s.lastStart), c.quiet)) }
+        items.append((1, clock(s.close), c.quiet))
         return AnchorRow(anchors: items.map(\.0)) {
             ForEach(items.indices, id: \.self) { i in
                 Text(items[i].1).foregroundStyle(items[i].2).lineLimit(1).fixedSize()
@@ -379,18 +412,20 @@ struct BannerView: View {
     @Environment(\.isLuminanceReduced) private var dim
     @Environment(\.dynamicTypeSize) private var dts
 
-    var white: Color { dim ? .white.opacity(0.8) : .white }
-    var hot: Color { dim ? flare.opacity(0.8) : blaze }
+    // Always-On dims the day colors; Night mode is dim enough already.
+    var c: ActivityColors { s.colors }
+    var white: Color { dim && !s.night ? .white.opacity(0.8) : c.ink }
+    var hot: Color { dim && !s.night ? flare.opacity(0.8) : c.hot }
     var on: Bool { phase == .legal || phase == .lastLight }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 7) {
-                SunMark(w: 20)
-                Text(Brand.name).font(.footnote.weight(.semibold)).foregroundStyle(flare)
+                SunMark(w: 20, sun: c.sun, horizon: c.horizon, outline: c.outlineSun && phase == .waiting)
+                Text(Brand.name).font(.footnote.weight(.semibold)).foregroundStyle(c.warm)
                     .lineLimit(1).fixedSize().layoutPriority(2)  // the place text truncates first
                 Spacer(minLength: 8)
-                Text(a.spotShort).font(.footnote.weight(.medium)).foregroundStyle(ink2)
+                Text(a.spotShort).font(.footnote.weight(.medium)).foregroundStyle(c.quiet)
                     .lineLimit(1).truncationMode(.middle)
             }
             .frame(minHeight: 18)
@@ -398,7 +433,7 @@ struct BannerView: View {
             HStack(alignment: .lastTextBaseline) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(s.label(phase, large: dts > .large)).font(.subheadline.weight(.semibold))
-                        .foregroundStyle(on ? flare : ink2).lineLimit(1)
+                        .foregroundStyle(on ? c.warm : c.quiet).lineLimit(1)
                         .accessibilityLabel(s.spoken(phase))
                     hero
                 }
@@ -412,7 +447,7 @@ struct BannerView: View {
                             .accessibilityHidden(true)
                     }
                     Text(sub).font(.footnote.weight(.medium))
-                        .foregroundStyle(phase == .waiting && s.teal ? flare : ink2)
+                        .foregroundStyle(phase == .waiting && s.teal ? c.warm : c.quiet)
                         .multilineTextAlignment(.trailing).lineLimit(2)
                 }
                 .fixedSize()
@@ -420,7 +455,7 @@ struct BannerView: View {
             .accessibilityElement(children: .combine)
             .padding(.top, 8)
 
-            StepTrack(s: s, phase: phase).padding(.top, 10)
+            StepTrack(s: s, phase: phase, bg: s.night ? nightBack : spruce).padding(.top, 10)
         }
         // 10 pt at the bottom (not 14) keeps the default-size banner near 156 pt, under iOS's 160 pt (QA i11).
         .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 10)
@@ -433,7 +468,7 @@ struct BannerView: View {
         if phase == .closed {
             // Static close time in Wisconsin time (style: .time would use the phone's zone), with a small AM/PM.
             (Text(shortClock(s.close)).font(font) + Text(" " + ampm(s.close)).font(.headline))
-                .monospacedDigit().foregroundStyle(ink2).lineLimit(1).minimumScaleFactor(0.7)
+                .monospacedDigit().foregroundStyle(c.quiet).lineLimit(1).minimumScaleFactor(0.7)
         } else {
             Countdown(range: s.heroRange(phase)).font(font).lineLimit(1).minimumScaleFactor(0.7)
                 .foregroundStyle(phase == .lastLight ? hot : white)
@@ -459,7 +494,12 @@ struct BannerView: View {
 @available(iOS 16.1, *)
 struct IslandCompactLeading: View {
     let phase: HuntPhase
-    var body: some View { SunMark(w: 24, sun: phase == .waiting ? .white : blaze).padding(.leading, 2) }
+    var night = false
+    var body: some View {
+        let c = ActivityColors.of(night: night), waiting = phase == .waiting
+        SunMark(w: 24, sun: waiting ? c.sunWaiting : c.sun, horizon: c.horizon, outline: c.outlineSun && waiting)
+            .padding(.leading, 2)
+    }
 }
 
 @available(iOS 16.1, *)
@@ -470,11 +510,11 @@ struct IslandCompactTrailing: View {
     var body: some View {
         Group {
             if phase == .closed {
-                Text(shortClock(s.close)).foregroundStyle(ink2)
+                Text(shortClock(s.close)).foregroundStyle(s.colors.quiet)
             } else if s.tomorrow && phase == .waiting {
-                Text(shortClock(s.legalOpen)).foregroundStyle(.white)  // no seconds overnight; "11:20:15" won't fit
+                Text(shortClock(s.legalOpen)).foregroundStyle(s.colors.ink)  // no seconds overnight; "11:20:15" won't fit
             } else {
-                Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .waiting ? .white : blaze)
+                Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .waiting ? s.colors.ink : s.colors.hot)
             }
         }
         .font(scaledFont(14, .callout, min(dts, TypeCap.compact), weight: .semibold, design: .rounded).monospacedDigit())
@@ -491,10 +531,10 @@ struct IslandMinimal: View {
     let phase: HuntPhase
     @Environment(\.frozenNow) private var frozen
     var body: some View {
-        let waiting = phase == .waiting
+        let waiting = phase == .waiting, c = s.colors
         ZStack {
-            Ring(range: s.heroRange(phase), countsDown: !waiting, tint: waiting ? .white : blaze)
-            SunMark(w: 12, sun: waiting ? .white : blaze)
+            Ring(range: s.heroRange(phase), countsDown: !waiting, tint: waiting ? c.sunWaiting : c.sun, track: c.ringTrack)
+            SunMark(w: 12, sun: waiting ? c.sunWaiting : c.sun, horizon: c.horizon, outline: c.outlineSun && waiting)
         }
         .frame(width: 24, height: 24)
         .accessibilityElement(children: .ignore)
@@ -510,9 +550,9 @@ struct IslandExpandedLeading: View {
     let phase: HuntPhase
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            SunMark(w: 26)
+            SunMark(w: 26, sun: s.colors.sun, horizon: s.colors.horizon, outline: s.colors.outlineSun && phase == .waiting)
             Text(s.shortLabel(phase)).font(.footnote.weight(.semibold))
-                .foregroundStyle(phase == .waiting || phase == .closed ? ink2 : flare).lineLimit(1)
+                .foregroundStyle(phase == .waiting || phase == .closed ? s.colors.quiet : s.colors.warm).lineLimit(1)
         }
         .padding(.top, 4)
         .dynamicTypeSize(...TypeCap.island)
@@ -527,15 +567,15 @@ struct IslandExpandedTrailing: View {
         VStack(alignment: .trailing, spacing: 0) {
             Group {
                 if phase == .closed {
-                    Text(shortClock(s.close)).foregroundStyle(ink2)
+                    Text(shortClock(s.close)).foregroundStyle(s.colors.quiet)
                 } else {
-                    Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .lastLight ? blaze : .white)
+                    Countdown(range: s.heroRange(phase)).foregroundStyle(phase == .lastLight ? s.colors.hot : s.colors.ink)
                 }
             }
             .font(.system(.title, design: .rounded).weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
             .multilineTextAlignment(.trailing)
             Text(phase == .closed ? "ended" : "until \(clock(s.target(phase)))")
-                .font(.caption.weight(.medium)).foregroundStyle(ink2).lineLimit(1)
+                .font(.caption.weight(.medium)).foregroundStyle(s.colors.quiet).lineLimit(1)
         }
         .accessibilityElement(children: .combine)
         .dynamicTypeSize(...TypeCap.island)
@@ -551,11 +591,11 @@ struct IslandExpandedBottom: View {
         VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 (Text(a.zone.isEmpty ? a.placeOrArea : "\(a.placeOrArea) · ")
-                    + Text(a.zone.isEmpty ? "" : "Zone \(a.zone)").foregroundColor(flare))
-                    .font(.subheadline.weight(.semibold)).foregroundStyle(.white)
+                    + Text(a.zone.isEmpty ? "" : "Zone \(a.zone)").foregroundColor(s.colors.warm))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(s.colors.ink)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
-                Text(a.kindShort).font(.footnote.weight(.medium)).foregroundStyle(ink2)
+                Text(a.kindShort).font(.footnote.weight(.medium)).foregroundStyle(s.colors.quiet)
                     .lineLimit(1).fixedSize()
             }
             StepTrack(s: s, phase: phase, bg: .black)
@@ -569,7 +609,8 @@ struct IslandExpandedBottom: View {
 // without it CarPlay showed only the compact island pair). Read at a glance while driving: what the countdown is to,
 // a big countdown, the day's open–close, the teal start on early-teal days, and the place and zone.
 // CarPlay and the watch can draw it light or dark, so the colors follow colorScheme (blaze on a light platter is
-// under 3:1, so light mode uses the darker blazeInk).
+// under 3:1, so light mode uses the darker blazeInk). Night mode is dim red on black in both, on a black backing of its
+// own: CarPlay may put its card where activityBackgroundTint would go, and red on a light card is hard to read.
 
 let paper = Color(red: 0xF6 / 255, green: 0xF2 / 255, blue: 0xE9 / 255)     // small activity, light background
 let blazeInk = Color(red: 0xB3 / 255, green: 0x3F / 255, blue: 0)          // blaze for text on paper (5:1)
@@ -585,12 +626,14 @@ struct SmallActivityView: View {
     @Environment(\.isLuminanceReduced) private var dim
     @Environment(\.dynamicTypeSize) private var dts
 
-    static func background(_ scheme: ColorScheme) -> Color { scheme == .dark ? spruce : paper }
+    static func background(_ scheme: ColorScheme, night: Bool = false) -> Color {
+        night ? nightBack : scheme == .dark ? spruce : paper
+    }
     var dark: Bool { scheme == .dark }
-    var ink: Color { dark ? (dim ? .white.opacity(0.8) : .white) : spruce }
-    var quiet: Color { dark ? ink2 : spruce.opacity(0.75) }
-    var hot: Color { dark ? (dim ? flare.opacity(0.8) : blaze) : blazeInk }
-    var warm: Color { dark ? (dim ? flare.opacity(0.8) : flare) : blazeInk }
+    var ink: Color { s.night ? nightInk : dark ? (dim ? .white.opacity(0.8) : .white) : spruce }
+    var quiet: Color { s.night ? nightQuiet : dark ? ink2 : spruce.opacity(0.75) }
+    var hot: Color { s.night ? nightInk : dark ? (dim ? flare.opacity(0.8) : blaze) : blazeInk }
+    var warm: Color { s.night ? nightInk : dark ? (dim ? flare.opacity(0.8) : flare) : blazeInk }
     var on: Bool { phase == .legal || phase == .lastLight }
 
     /// Our own inset (IOS-CP1): CarPlay gives the small family no content margins, so without it the text sat on the
@@ -632,6 +675,7 @@ struct SmallActivityView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .padding(Self.inset)
+        .background(s.night ? nightBack : .clear)
         .foregroundStyle(ink)
         .dynamicTypeSize(...TypeCap.small)
     }

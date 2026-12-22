@@ -1,6 +1,6 @@
 // CI-only preview renderer (.github/workflows/widget-preview.yml): a tiny simulator app that draws the real
 // Lock Screen / Dynamic Island / widget view structs from app/widget/HuntViews.swift with fixed sample data,
-// then writes one PNG per state (light and dark) to its Documents folder and a "done" file.
+// then writes one PNG per state (light, dark and Night mode) to its Documents folder and a "done" file.
 // Timers are frozen at each sample's `now` through the frozenNow environment value; on the phone it's nil.
 // Not part of the app; never signed or uploaded.
 import SwiftUI
@@ -21,9 +21,12 @@ struct LA {
     let name: String
     let now: Date
     let a: HuntAttributes
-    let s: HuntAttributes.ContentState
+    var s: HuntAttributes.ContentState
     var stale = false
-    var phase: HuntPhase { s.display(isStale: stale, now: now) }
+    var left: HuntPhase? = nil  // the phase of an older drawing that iOS left up (never redrawn since)
+    var phase: HuntPhase { left ?? s.display(isStale: stale, now: now) }
+    /// The same sample with the page's Night mode on.
+    var night: LA { var x = self; x.s.night = true; return x }
 }
 
 let eauClaire = HuntAttributes(spot: "Northern Zone E · Deer & small game", place: "Eau Claire", zone: "E", area: "N", kind: "big")
@@ -33,7 +36,7 @@ let activities: [LA] = [
        s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
     LA(name: "legal", now: t(11, 30, 10, 14, 57), a: eauClaire,
        s: .init(started: t(11, 30, 7, 30), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41))),
-    // Started before legal light; staleDate (legal light) has passed: the headline has moved on to "Legal now".
+    // Started before legal light; staleDate (legal light) has passed: the headline has moved on to "Legal until".
     LA(name: "legal-from-stale", now: t(11, 30, 7, 2, 10), a: eauClaire,
        s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
     // Started mid-day, stale at close − 30: "Last light".
@@ -44,6 +47,10 @@ let activities: [LA] = [
                 endedToday: t(11, 30, 16, 41))),
     LA(name: "closed", now: t(11, 30, 16, 52), a: eauClaire,
        s: .init(started: t(11, 30, 16, 20), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true),
+    // The same 5:12 banner after close, when iOS never redrew it (its one staleDate went at legal light): what's left on
+    // the Lock Screen must not claim it's legal now.
+    LA(name: "left-after-close", now: t(11, 30, 16, 55), a: eauClaire,
+       s: .init(started: t(11, 30, 5, 12), open: t(11, 30, 6, 49), close: t(11, 30, 16, 41)), stale: true, left: .legal),
     LA(name: "teal", now: t(9, 5, 5, 20), a: horicon,
        s: .init(started: t(9, 5, 5, 0), open: t(9, 5, 5, 57), close: t(9, 5, 19, 20), tealOpen: t(9, 5, 6, 27))),
     // Teal day after teal start, after close, and the night before a teal morning (small activity hides "Teal from").
@@ -99,7 +106,7 @@ struct Wallpaper: View {
 func bannerShot(_ x: LA, dark: Bool, dim: Bool = false) -> some View {
     BannerView(a: x.a, s: x.s, phase: x.phase)
         .frame(width: 371)
-        .background(spruce)
+        .background(x.s.night ? nightBack : spruce)
         .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
         .environment(\.isLuminanceReduced, dim)
         .padding(11)
@@ -108,12 +115,12 @@ func bannerShot(_ x: LA, dark: Bool, dim: Bool = false) -> some View {
 
 func compactShot(_ x: LA) -> some View {
     HStack(spacing: 0) {
-        IslandCompactLeading(phase: x.phase).frame(width: 52, alignment: .leading).padding(.leading, 8)
+        IslandCompactLeading(phase: x.phase, night: x.s.night).frame(width: 52, alignment: .leading).padding(.leading, 8)
         Color.black.frame(width: 126)
         IslandCompactTrailing(s: x.s, phase: x.phase).frame(width: 52, alignment: .trailing).padding(.trailing, 8)
     }
     .frame(height: 37)
-    .background(Capsule().fill(.black).overlay(Capsule().stroke(blaze.opacity(0.6), lineWidth: 1)))
+    .background(Capsule().fill(.black).overlay(Capsule().stroke((x.s.night ? nightFill : blaze).opacity(0.6), lineWidth: 1)))
     .padding(16)
     .background(Wallpaper(dark: true))
 }
@@ -139,7 +146,7 @@ func expandedShot(_ x: LA) -> some View {
     .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 16)
     .frame(width: 371)
     .background(RoundedRectangle(cornerRadius: 44, style: .continuous).fill(.black)
-        .overlay(RoundedRectangle(cornerRadius: 44, style: .continuous).stroke(blaze.opacity(0.55), lineWidth: 1)))
+        .overlay(RoundedRectangle(cornerRadius: 44, style: .continuous).stroke((x.s.night ? nightFill : blaze).opacity(0.55), lineWidth: 1)))
     .padding(11)
     .background(Wallpaper(dark: true))
 }
@@ -151,7 +158,7 @@ func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
     let scheme: ColorScheme = dark ? .dark : .light
     return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
         .frame(width: size.width, height: size.height)
-        .background(SmallActivityView.background(scheme))
+        .background(SmallActivityView.background(scheme, night: x.s.night))
         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         .padding(12)
         .background(dark ? Color.black : Color(red: 0.88, green: 0.89, blue: 0.91))
@@ -161,7 +168,7 @@ func smallShot(_ x: LA, dark: Bool, size: CGSize) -> some View {
 /// `cover` paints background-colour rectangles (pt, in slot coordinates) over parts of rows: the self-test's "row
 /// drawn in the background colour" and "row cut short" mutants.
 func slotShot(_ x: LA, dark: Bool, size: CGSize, cover: [CGRect] = []) -> some View {
-    let bg = SmallActivityView.background(dark ? .dark : .light)
+    let bg = SmallActivityView.background(dark ? .dark : .light, night: x.s.night)
     return SmallActivityView(a: x.a, s: x.s, phase: x.phase)
         .frame(width: size.width, height: size.height)
         .overlay(alignment: .topLeading) {
@@ -180,7 +187,7 @@ func slotShot(_ x: LA, dark: Bool, size: CGSize, cover: [CGRect] = []) -> some V
 func idealShot(_ x: LA, dark: Bool, step: Int) -> some View {
     SmallActivityView(a: x.a, s: x.s, phase: x.phase, only: step)
         .fixedSize()
-        .background(SmallActivityView.background(dark ? .dark : .light))
+        .background(SmallActivityView.background(dark ? .dark : .light, night: x.s.night))
 }
 
 /// Slot sizes from Apple's HIG (Live Activities, Specifications): CarPlay 240x100, 240x78, 170x78; the watch row
@@ -315,6 +322,88 @@ func matchingStep(_ slot: [Band], _ ideals: [[Band]], heroMayShrink: Bool = fals
 /// 6 pt of ink margin means a real inset, not the line's own leading) and 4 pt inside the rounded corners.
 let minSideInk: CGFloat = 10, minEndInk: CGFloat = 6, minCornerInk: CGFloat = 4
 
+/// The bare Night mode surfaces for the color probe, on black with no wallpaper or keyline.
+func nightBare(_ x: LA) -> [(String, AnyView)] {
+    [("banner", AnyView(BannerView(a: x.a, s: x.s, phase: x.phase).frame(width: 371).background(nightBack))),
+     ("compact", AnyView(HStack(spacing: 40) {
+         IslandCompactLeading(phase: x.phase, night: x.s.night)
+         IslandCompactTrailing(s: x.s, phase: x.phase)
+     }.padding(8).background(Color.black))),
+     ("minimal", AnyView(IslandMinimal(s: x.s, phase: x.phase).padding(8).background(Color.black))),
+     ("expanded", AnyView(VStack(spacing: 10) {
+         HStack(alignment: .top) { IslandExpandedLeading(s: x.s, phase: x.phase); Spacer(); IslandExpandedTrailing(s: x.s, phase: x.phase) }
+         IslandExpandedBottom(a: x.a, s: x.s, phase: x.phase)
+     }.padding(16).frame(width: 371).background(Color.black))),
+     ("small", AnyView(slotShot(x, dark: false, size: carSlots[0].1)))]
+}
+
+/// Night mode's color rule, measured on the drawn pixels: nothing brighter than nightInk (0xE8 0x55 0x3F) in any channel,
+/// and green and blue at most half of (red + `nightGrey`). So the one grey that passes is a dim one (up to `nightGrey`): the
+/// empty part of iOS's own progress bar, about rgb(43, 43, 46) in dark mode, which has no color setting. The rule is
+/// linear, so the blended pixels where a red fill meets that grey pass too. Returns the worst pixel, or nil if all pass. `seen`: how many red pixels there were, so a blank render can't pass.
+let nightGrey = 56
+func nightLeak(_ img: UIImage) -> (seen: Int, worst: String?) {
+    guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (0, "unreadable") }
+    let w = cg.width, h = cg.height
+    var px = [UInt8](repeating: 0, count: w * h * 4)
+    let drawn: Bool = px.withUnsafeMutableBytes { buf in
+        guard let ctx = CGContext(data: buf.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return true
+    }
+    guard drawn else { return (0, "unreadable") }
+    var seen = 0, bad = 0, worst = (0, 0, 0)
+    for i in stride(from: 0, to: px.count, by: 4) {
+        let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
+        if r > 100 { seen += 1 }
+        let tooBright = r > 0xE8 + 4 || g > 0x55 + 4 || b > 0x3F + 4
+        let notRed = max(g, b) * 2 > r + nightGrey
+        if tooBright || notRed {
+            bad += 1
+            if r + g + b > worst.0 + worst.1 + worst.2 { worst = (r, g, b) }
+        }
+    }
+    return (seen, bad == 0 ? nil : "\(bad) px, brightest rgb(\(worst.0), \(worst.1), \(worst.2))")
+}
+
+/// Night mode's data rules, no drawing: a state saved by an older app version (no `night` key) still decodes and shows the
+/// day look; `night` survives a round trip and changes no time, phase or word; and no drawing says "now", because iOS can
+/// leave one up after close. One line per rule that breaks.
+func nightDataProblems() -> [String] {
+    var out: [String] = []
+    let dec = JSONDecoder(), enc = JSONEncoder()
+    let old115 = #"{"started":806757120,"open":806762940,"close":806798460,"tomorrow":false}"#  // as 1.1.5 encodes it
+    let old10 = #"{"started":806757120,"open":806762940,"close":806798460}"#                    // build 10: three dates
+    for (name, json) in [("1.1.5", old115), ("build 10", old10)] {
+        guard let s = try? dec.decode(HuntAttributes.ContentState.self, from: Data(json.utf8)) else {
+            out.append("a \(name) state doesn't decode"); continue
+        }
+        if s.night { out.append("a \(name) state decodes as night") }
+        if s.close.timeIntervalSinceReferenceDate != 806798460 || s.open.timeIntervalSinceReferenceDate != 806762940 {
+            out.append("a \(name) state's times changed")
+        }
+    }
+    for x in activities {
+        let n = x.night
+        guard let d = try? enc.encode(n.s), let back = try? dec.decode(HuntAttributes.ContentState.self, from: d) else {
+            out.append("\(x.name): night state doesn't round-trip"); continue
+        }
+        if back != n.s || !back.night { out.append("\(x.name): night lost in a round trip") }
+        if n.phase != x.phase || n.s.nextBoundary != x.s.nextBoundary { out.append("\(x.name): night changes the phase or staleDate") }
+        for p in [HuntPhase.waiting, .legal, .lastLight, .closed] {
+            let words = { (s: HuntAttributes.ContentState) in
+                [s.label(p), s.label(p, large: true), s.smallLabel(p), s.shortLabel(p), s.spoken(p)]
+            }
+            if words(n.s) != words(x.s) { out.append("\(x.name): night changes the words") }
+            // The minimal island speaks the line without its ", in" on the phone: it must still be whole, ending in the time.
+            if !withoutIn(x.s.spoken(p)).hasSuffix(clock(x.s.target(p))) { out.append("\(x.name): the spoken line without its countdown is cut off") }
+            if words(x.s).contains(where: { $0.lowercased().contains("now") }) { out.append("\(x.name): a drawing says now") }
+        }
+    }
+    return out
+}
+
 func widgetShot(_ face: WidgetFace, _ m: WidgetModel, dark: Bool, look: WidgetLook = .filled) -> some View {
     let ink = dark ? Color.white.opacity(0.9) : Color(red: 0.08, green: 0.12, blue: 0.18).opacity(0.85)
     return Group {
@@ -408,6 +497,20 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         let by = Dictionary(uniqueKeysWithValues: activities.map { ($0.name, $0) })
+        // Night mode (i7): every banner state on the dark wallpaper, two on the light one, and the island.
+        for x in activities.map(\.night) {
+            await shot("banner-\(x.name)-night", x.now, dark: true, in: w, bannerShot(x, dark: true))
+        }
+        for n in ["pre", "legal"] {
+            await shot("banner-\(n)-night-lightwall", by[n]!.now, dark: false, in: w, bannerShot(by[n]!.night, dark: false))
+        }
+        await shot("banner-legal-night-alwayson", by["legal"]!.now, dark: true, in: w, bannerShot(by["legal"]!.night, dark: true, dim: true))
+        for n in ["pre", "legal", "last", "after", "teal"] {
+            let x = by[n]!.night
+            await shot("island-compact-\(n)-night", x.now, dark: true, in: w, compactShot(x))
+            await shot("island-minimal-\(n)-night", x.now, dark: true, in: w, minimalShot(x))
+            await shot("island-expanded-\(n)-night", x.now, dark: true, in: w, expandedShot(x))
+        }
         await shot("banner-legal-alwayson", by["legal"]!.now, dark: true, in: w, bannerShot(by["legal"]!, dark: true, dim: true))
         for n in ["pre", "legal", "last", "after", "teal"] {
             let x = by[n]!
@@ -426,26 +529,30 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             await shot("widget-small-\(n)-standby", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .bare))
             await shot("widget-small-\(n)-tinted", m.date, dark: true, in: w, widgetShot(.small, m, dark: true, look: .tinted))
         }
-        // Small activity (CarPlay / Apple Watch), every phase, light and dark, at each CarPlay slot size.
-        for x in activities {
-            for dark in [true, false] {
-                let mode = dark ? "dark" : "light"
-                for (tag, size) in carSlots {
+        // Small activity (CarPlay / Apple Watch), every phase, light, dark and Night mode, at each CarPlay slot size.
+        // Night is drawn with the light color scheme, the harder case: it must be red on black there too.
+        let modes: [(mode: String, dark: Bool, night: Bool)] = [("dark", true, false), ("light", false, false), ("night", false, true)]
+        // Night has the day layout's exact text, so three samples cover its rows (its colors are probed for every sample).
+        let nightRows: Set<String> = ["pre", "legal", "teal"]
+        for day in activities {
+            for (mode, dark, night) in modes {
+                let x = night ? day.night : day
+                for (tag, size) in carSlots where !night || tag == "240x100" {
                     await shot("small-car-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: size))
                 }
                 await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
             }
         }
-        // IOS-CP1 probe: every phase in every slot, bare (CarPlay adds no margins), light and dark, at the default text
+        // IOS-CP1 probe: every phase in every slot, bare (CarPlay adds no margins), light, dark and night, at the default text
         // size (the view caps type at TypeCap.small = the default, so larger sizes draw the same). Margins: ink clear
         // of every edge and corner. Content: the slot's ink rows match one ViewThatFits step drawn at its ideal size
         // (matchingStep). Then a self-test: mutants that hide or truncate a row must fail the content check.
         // Writes small-margins.txt ending "; F failing of N"; the workflow needs F = 0 and N at least the full count.
         var report: [String] = [], failed = 0, probes = 0
         var ideals: [String: [[Band]]] = [:]
-        for x in activities {
-            for dark in [true, false] {
-                let mode = dark ? "dark" : "light"
+        for day in activities {
+            for (mode, dark, night) in modes where !night || nightRows.contains(day.name) {
+                let x = night ? day.night : day
                 var steps: [[Band]] = []
                 for k in 0..<SmallActivityView.steps {
                     let img = await shot("ideal-\(x.name)-\(k)-\(mode)", x.now, dark: dark, in: w, idealShot(x, dark: dark, step: k))
@@ -457,10 +564,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             }
         }
         var legalBands: [Band] = [], legal70: [Band] = []   // "legal" rows (dark) in 240x100 and 170x70, for the self-test
-        for x in activities {
+        for day in activities {
             for (tag, size) in probeSlots {
-                for dark in [true, false] {
-                    let mode = dark ? "dark" : "light"
+                for (mode, dark, night) in modes where !night || nightRows.contains(day.name) {
+                    let x = night ? day.night : day
                     probes += 1
                     let img = await shot("probe-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, slotShot(x, dark: dark, size: size))
                     guard let map = InkMap(img), let m = inkMargins(map) else {
@@ -511,6 +618,31 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         } else {
             failed += 1; report.append("FAIL self-test: no 'legal' 240x100 / 170x70 rows to mutate")
         }
+        // Night mode's colors, measured on every surface and state (nightLeak), and its data rules (nightDataProblems).
+        // Self-test: the day banner must fail the color rule.
+        for x in activities.map(\.night) {
+            for (surface, view) in nightBare(x) {
+                probes += 1  // dark mode has the lighter track; the small view's harder case is light mode
+                let (seen, worst) = nightLeak(await shot("nightprobe-\(surface)-\(x.name)", x.now, dark: surface != "small", in: w, view))
+                let ok = worst == nil && seen >= 50
+                if !ok { failed += 1 }
+                report.append("\(ok ? "ok  " : "FAIL") night colors \(surface) \(x.name): \(worst ?? "only red on black") (\(seen) red px)")
+            }
+        }
+        probes += 1
+        let dayBanner = by["legal"]!
+        let caught = nightLeak(await shot("selftest-night", dayBanner.now, dark: false, in: w, nightBare(dayBanner)[0].1)).worst
+        if caught == nil { failed += 1 }
+        report.append("\(caught == nil ? "FAIL" : "ok  ") self-test: the day banner \(caught.map { "fails the night color rule (\($0))" } ?? "PASSED the night color rule")")
+        probes += 1
+        let data = nightDataProblems()
+        if !data.isEmpty { failed += 1 }
+        report.append(data.isEmpty ? "ok   night data: older states decode, night changes no time, phase or word, no drawing says now"
+                                   : "FAIL night data: \(data.joined(separator: "; "))")
+        // 13 samples x 5 slots x light and dark, 3 samples x 5 slots at night, 6 mutants, 13 x 5 night surfaces, and the
+        // two above: a loop that ran short fails.
+        let expected = 13 * 5 * 2 + 3 * 5 + 6 + 13 * 5 + 2
+        if probes != expected { failed += 1; report.append("FAIL ran \(probes) probes, expected \(expected) (update it with the samples)") }
         report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt, corners >= \(minCornerInk) pt "
                       + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
         // The workflow passes only if this file exists and its last line ends "; 0 failing of N" with N at least the

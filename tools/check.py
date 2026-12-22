@@ -360,6 +360,8 @@ for r in SEASONS:
     check(bool(lab) != r.get("area", "").lower().startswith("statewide"), f"{name}: label must be empty exactly for statewide records")
     check(r.get("region") in (None, "N", "S") and not (r.get("region") and r.get("area", "").lower().startswith("statewide")),
           f"{name}: region must be N or S (or absent) and never set on a statewide record")
+    # OU1b: "Southern Goose Zone" under a spot the page calls "Southern" reads as the page's own area; the lines differ.
+    check(not re.match(r"(Northern|Southern)\b", r.get("label", "")), f"{name}: the label must say whose zone it is (\"DNR’s Southern …\")")
     nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
     check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
 
@@ -16744,24 +16746,33 @@ def node_many(node, scripts, timeout=60):
 # OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
 # at each year-end rollover on rows pinned here (copied from the 2026-27 table, so a new season table doesn't break them;
 # hours stubbed to 6:40 AM - 4:40 PM), then a sweep of every day the real table covers, both areas, each hunt type, against
-# the table read independently in Python: every season shown is open that day with its close date and every zone qualifier.
+# the table read independently in Python: every season shown is open that day with its close date and every zone qualifier, an
+# opener close by never hides it (OU1b: from Dec 11 to 23 the holiday antlerless hunt hid an open archery season), and the openers
+# beside it are the few that are next.
 OU1_ROWS = [{**dict(zip(("season", "area", "label", "kind", "open", "close", "status", "region"), r)),
-             **({"mode": "turkey"} if r[0].startswith("Spring turkey") else {})} for r in (
+             **({"mode": "turkey"} if r[0].startswith("Spring turkey") else {}),
+             **({"opens_9am": True} if r[1] == "Southern zone" else {})} for r in (
     ("Archery and crossbow deer", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
     ("Archery and crossbow deer (extended)", "units", "Metro and extended-season units only", "big", "2026-09-12", "2027-01-31", "published"),
-    ("Cottontail rabbit", "Northern zone", "Northern rabbit zone only", "big", "2026-09-12", "2027-02-28", "published"),
+    ("Cottontail rabbit", "Northern zone", "DNR’s Northern rabbit zone only", "big", "2026-09-12", "2027-02-28", "published"),
     ("Fall turkey", "statewide", "", "big", "2026-09-12", "2027-01-03", "published"),
     ("Gray and fox squirrel", "statewide", "", "big", "2026-09-12", "2027-02-28", "published"),
-    ("Cottontail rabbit", "Southern zone", "Southern rabbit zone only", "big", "2026-10-17", "2027-02-28", "published"),
+    ("Cottontail rabbit", "Southern zone", "DNR’s Southern rabbit zone only", "big", "2026-10-17", "2027-02-28", "published"),
+    ("Canada goose", "Northern", "DNR’s Northern Goose Zone only", "bird", "2026-09-16", "2026-12-16", "published"),
     ("Canada goose", "Mississippi", "Mississippi River Goose Zone only", "bird", "2026-10-17", "2027-01-05", "published"),
     # Grouse Zone B really closes Dec 8; Jan 31 here on purpose, so a row with a region is open in January (area filter).
     ("Ruffed grouse", "Zone B", "Grouse Zone B only (southern WI)", "big", "2026-10-17", "2027-01-31", "published", "S"),
     # Two duck zones that close together (they don't in the real table): not the whole state, so both stay named.
-    ("Duck (and coot)", "Southern", "Southern Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
+    ("Duck (and coot)", "Southern", "DNR’s Southern Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
     ("Duck (and coot)", "Open Water", "Open Water Duck Zone only", "bird", "2026-10-17", "2026-12-16", "published"),
-    ("Canada goose", "Southern", "Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
+    ("Canada goose", "Southern", "DNR’s Southern Goose Zone only", "bird", "2026-12-19", "2027-01-02", "published"),
     ("Antlerless-only holiday deer hunt", "counties", "Select Farmland Zone 2 counties only", "big", "2026-12-24", "2027-01-01", "published"),
     ("Spring turkey Period A", "statewide", "", "bird", "2027-04-21", "2027-04-27", "published"),
+    ("Spring turkey Period B", "statewide", "", "bird", "2027-04-28", "2027-05-04", "published"),
+    ("Spring turkey Period C", "statewide", "", "bird", "2027-05-05", "2027-05-11", "published"),
+    ("Spring turkey Period D", "statewide", "", "bird", "2027-05-12", "2027-05-18", "published"),
+    ("Spring turkey Period E", "statewide", "", "bird", "2027-05-19", "2027-05-25", "published"),
+    ("Spring turkey Period F", "statewide", "", "bird", "2027-05-26", "2027-06-01", "published"),
     ("Archery and crossbow deer", "statewide", "", "big", "2027-09-18", "2028-01-09", "expected"))]
 
 
@@ -16789,13 +16800,20 @@ def ou1_problems(node, tp, table):
     F, G = "Fall turkey through Sun, Jan 3", "Ruffed grouse through Sun, Jan 31"
     more = "+ Not every open season is listed: see the DNR’s season dates"
     GS, GM = "Canada goose through Sat, Jan 2", "Canada goose through Tue, Jan 5"
-    GSL, GML = " | Southern Goose Zone only", " | Mississippi River Goose Zone only"
+    GSL, GML = " | DNR’s Southern Goose Zone only", " | Mississippi River Goose Zone only"
+    GN = "Canada goose through Wed, Dec 16 | DNR’s Northern Goose Zone only"
+    AFX = [A + ", 2027", F + ", 2027", X + ", 2027" + XL]
     td = lambda s: s.replace("through ", "through today, ")
     # (minute, hunt type) -> the open-now lines in the Northern Area, in the Southern Area
     want = {
-        ("2026-12-20T12:00", "big"): ([], []),                       # an opener (Dec 24) is within 30 days
-        ("2026-11-24T12:00", "big"): ([], []),                       # 30 days before it; the day before that, 31
-        ("2026-11-23T12:00", "big"): ([A + ", 2027", F + ", 2027", X + ", 2027" + XL], [A + ", 2027", F + ", 2027", X + ", 2027" + XL]),
+        ("2026-09-11T12:00", "big"): ([], []),
+        ("2026-09-12T06:39", "big"): ([], []),                       # opening day, before the hours start
+        ("2026-10-17T08:59", "big"): (AFX, [G + ", 2027" + GL] + AFX[:2]),   # Grouse Zone B opened at 6:40: first on its day
+        ("2026-10-17T09:00", "big"): ([R + ", 2027"] + AFX[:2], [G + ", 2027" + GL, R + ", 2027", AFX[0]]),   # rabbit opens at 9:00
+        ("2026-11-23T12:00", "big"): (AFX, AFX), ("2026-11-24T12:00", "big"): (AFX, AFX),   # Dec 24 is 31 days off, then 30
+        ("2026-12-21T12:00", "big"): (AFX, AFX),                     # live on Dec 21, 2026: archery is open to Jan 3, holiday hunt in 3 days
+        ("2026-12-24T06:00", "big"): ([A + ", 2027" + NB, F + ", 2027", X + ", 2027" + XL + NB.replace(" | ", " · ")],) * 2,   # its first morning: no bucks there all day
+        ("2026-12-24T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"],) * 2,
         ("2026-12-31T12:00", "big"): ([H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"], [H + "Fri, Jan 1, 2027" + HL, A + ", 2027" + NB, F + ", 2027"]),
         ("2027-01-01T12:00", "big"): ([H + "today, Fri, Jan 1" + HL, A + NB, F], [H + "today, Fri, Jan 1" + HL, A + NB, F]),
         ("2027-01-01T16:40", "big"): ([A, F, X + XL], [A, F, X + XL]),   # the antlerless-only hunt has ended
@@ -16809,7 +16827,9 @@ def ou1_problems(node, tp, table):
         ("2027-02-28T23:59", "big"): ([], []),
         ("2027-03-01T00:00", "big"): ([], []),
         ("2027-10-20T12:00", "big"): ([], []),                       # an expected row spans it: never called open
-        ("2026-11-10T12:00", "bird"): (["Duck (and coot) through Wed, Dec 16 | Southern Duck Zone and Open Water Duck Zone only", GM + ", 2027" + GML],) * 2,
+        ("2027-09-18T12:00", "big"): ([], []),
+        ("2026-09-16T12:00", "bird"): ([GN],) * 2,
+        ("2026-11-10T12:00", "bird"): ([GN, "Duck (and coot) through Wed, Dec 16 | DNR’s Southern Duck Zone and Open Water Duck Zone only", GM + ", 2027" + GML],) * 2,
         ("2026-12-31T12:00", "bird"): ([GS + ", 2027" + GSL, GM + ", 2027" + GML],) * 2,
         ("2027-01-01T12:00", "bird"): ([GS + GSL, GM + GML],) * 2,
         ("2027-01-03T12:00", "bird"): ([GM + GML],) * 2,
@@ -16818,6 +16838,34 @@ def ou1_problems(node, tp, table):
         ("2027-02-28T12:00", "bird"): ([], []), ("2027-03-01T12:00", "bird"): ([], []),
         ("2027-01-01T12:00", "turkey"): ([], []), ("2027-03-21T12:00", "turkey"): ([], []),   # Jan 1: fall turkey is a deer row
         ("2027-04-22T12:00", "turkey"): (["Spring turkey Period A through Tue, Apr 27"],) * 2, ("2027-04-22T12:00", "bird"): ([], []),
+    }
+    # Each turkey period stays listed until it closes, though the next one is days off (qa: on Apr 23 the list began at Period B).
+    for r in (r for r in OU1_ROWS if r.get("mode") == "turkey"):
+        o, c, end = dt.date.fromisoformat(r["open"]), r["close"], f"{dt.date.fromisoformat(r['close']):%a, %b} {int(r['close'][8:])}"
+        for i in range(7):
+            d = (o + dt.timedelta(i)).isoformat()
+            want[(d + "T16:39", "turkey")] = ([f"{r['season']} through {'today, ' if d == c else ''}{end}"],) * 2
+        want[(c + "T16:40", "turkey")] = ([], [])
+    XP = " | Expected: not yet published, check the DNR regulations"
+    AN, HN = "Archery and crossbow deer opens again Sat, Sep 18, 2027 · in %d days" + XP, "Antlerless-only holiday deer hunt opens "
+    # The openers under them, in the Northern Area: few beside open seasons, and one that is open today says "again".
+    nxt = {
+        ("2026-09-11T12:00", "big"): ["Archery and crossbow deer opens Sat, Sep 12 · tomorrow",
+                                      "Archery and crossbow deer (extended) opens Sat, Sep 12 · tomorrow" + XL,
+                                      "Cottontail rabbit opens Sat, Sep 12 · tomorrow | DNR’s Northern rabbit zone only"],
+        ("2026-10-17T08:59", "big"): ["Cottontail rabbit opens today, Sat, Oct 17 at 9:00 AM · in 1 min | DNR’s Southern rabbit zone only · "
+                                      "Opening day starts at 9:00 AM, not at legal light"],
+        ("2026-12-21T12:00", "big"): [HN + "Thu, Dec 24 · in 3 days" + HL],
+        ("2026-12-24T06:00", "big"): [HN + "today, Thu, Dec 24 · in 40 min" + HL],
+        ("2026-12-24T12:00", "big"): [AN % 268],
+        ("2026-12-31T12:00", "big"): [AN % 261],
+        ("2027-01-04T06:00", "big"): ["Archery and crossbow deer opens Sat, Sep 18 · in 257 days" + XP],
+        ("2027-09-18T12:00", "big"): ["Archery and crossbow deer opened today, Sat, Sep 18" + XP],
+        ("2027-04-23T16:39", "turkey"): ["Spring turkey Period B opens Wed, Apr 28 · in 5 days", "Spring turkey Period C opens Wed, May 5 · in 12 days",
+                                         "Spring turkey Period D opens Wed, May 12 · in 19 days"],
+        ("2026-09-16T12:00", "bird"): ["Canada goose opens Sat, Oct 17 · in 31 days" + GML,
+                                       "Duck (and coot) opens Sat, Oct 17 · in 31 days | DNR’s Southern Duck Zone only",
+                                       "Duck (and coot) opens Sat, Oct 17 · in 31 days | Open Water Duck Zone only"],
     }
     cases = [(t, rg, k) for t, k in want for rg in "NS"]
     lo = dt.date.fromisoformat(min(r["open"] for r in table)) - dt.timedelta(40)
@@ -16831,13 +16879,15 @@ def ou1_problems(node, tp, table):
         return [f"openers() crashed: {se[-300:]}"]
     pinned, swept, one = json.loads(so)
     out = []
-    if one[0]["on"] != [R + " | Northern rabbit zone only", more]:
+    if one[0]["on"] != [R + " | DNR’s Northern rabbit zone only", more]:
         out.append(f"one rabbit zone open: shows {one[0]['on']}, want its zone kept")
     for (t, rg, k), got in zip(cases, pinned):
         exp = want[(t, k)]["NS".index(rg)]
         exp = exp and exp + [more]   # the list never reads as complete
         if got["on"] != exp:
             out.append(f"{t} {rg} {k}: shows {got['on']}, want {exp}")
+        if rg == "N" and got["next"] != nxt.get((t, k), got["next"]):
+            out.append(f"next {t} {rg} {k}: shows {got['next']}, want {nxt[(t, k)]}")
     for when, k, first in (("2027-01-04T06:00", "big", "Archery and crossbow deer opens"), ("2027-01-01T12:00", "bird", None),
                            ("2027-03-21T12:00", "turkey", "Spring turkey Period A opens")):
         nx = pinned[cases.index((when, "N", k))]["next"]
@@ -16847,24 +16897,31 @@ def ou1_problems(node, tp, table):
     for (t, rg, k), got in zip(sweep, swept):
         d = t[:10]
         ours = [r for r in table if (r.get("mode") == "turkey" if k == "turkey" else r["kind"] == k and "mode" not in r) and r.get("region") in (None, rg)]
-        near = any(d <= r["open"] <= (dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat() for r in ours)
-        live = {} if near else {(r["season"], r["close"]): [] for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
+        live = {(r["season"], r["close"]): [] for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
         for r in ours:
             if (r["season"], r["close"]) in live and r["open"] <= d and r["status"] == "published":
                 live[(r["season"], r["close"])].append(r["label"])
         rows = [x for x in got["on"] if not x.startswith("+ ")]
         if min(3, len(live)) != len(rows):
             out.append(f"sweep {d} {rg} {k}: {len(rows)} rows for {len(live)} open seasons")
+        # At noon a published opener of that day is open, so it isn't "next" any more.
+        up = sorted((r for r in ours if r["open"] > d or (r["open"] == d and r["status"] != "published")), key=lambda r: (r["open"], r["season"]))
+        soon = max([(dt.date.fromisoformat(d) + dt.timedelta(30)).isoformat()] + [r["open"] for r in up[:1]])
+        up = [r for r in up if r["open"] <= soon][:min(3, 5 - len(rows))] if rows else up[:3]
+        opened = {(r["season"], r["label"]) for r in ours if r["status"] == "published" and r["open"] <= d <= r["close"]}
+        verb = lambda r: "opened today," if r["open"] == d else "opens again" if (r["season"], r["label"]) in opened else "opens"
+        if len(up) != len(got["next"]) or not all(x.startswith(f"{r['season']} {verb(r)} {day(r['open'])}") for r, x in zip(up, got["next"])):
+            out.append(f"sweep {d} {rg} {k}: next openers {got['next']}, want {[(r['season'], verb(r), r['open']) for r in up]}")
         if (got["on"][-1:] == [more]) != bool(live):
             out.append(f"sweep {d} {rg} {k}: the 'not every season' line is missing or shown alone")
         for x in rows:
             hit = [labs for (s, c), labs in live.items() if x.split(" | ")[0] in (f"{s} through {day(c)}", f"{s} through today, {day(c)}", f"{s} through {day(c)}, {c[:4]}")]
             if len(hit) != 1:
                 out.append(f"sweep {d} {rg} {k}: {x!r} is not a season open that day in the table")
-            elif sorted(hit[0]) == ["Northern rabbit zone only", "Southern rabbit zone only"]:
+            elif sorted(hit[0]) == ["DNR’s Northern rabbit zone only", "DNR’s Southern rabbit zone only"]:
                 if " | " in x:
                     out.append(f"sweep {d} {rg} {k}: {x!r} names zones though rabbit is open in both")
-            elif any(l and re.sub(r" only$", "", l) not in x for l in hit[0]) or (any(hit[0]) and "only" not in x):
+            elif any(l and re.sub(r" only$", "", l) not in x for l in hit[0]) or (any(l.endswith(" only") for l in hit[0]) and "only" not in x):
                 out.append(f"sweep {d} {rg} {k}: {x!r} drops a qualifier of {hit[0]}")
     return out
 
@@ -16876,6 +16933,18 @@ def check_ou1():
     if not node:
         check(os.environ.get("GITHUB_ACTIONS") != "true", "OU1: Node is missing on the runner, so the open-season rows were not run")
         return
+    check(re.search(r"tr\.dst td:first-child\{white-space:normal\}", tp),
+          "OU1b: the 14-day table's '· clocks change' date must be able to wrap (th,td is nowrap): at 320 px it made the page scroll sideways")
+    # The small line in an unpicked hunt or area button: its color at its opacity on the card, day, dark and night (was 3.57 at night).
+    tok = lambda css, n: re.search(rf"--{n}:(?:light-dark\((#\w+),(#\w+)\)|(#\w+))", css).groups()
+    long = lambda h: h if len(h) == 7 else "#" + "".join(x * 2 for x in h[1:])
+    base, nite = re.search(r"\n:root\{[^}]*\}", tp).group(0), re.search(r":root\.night\{[^}]*\}", tp).group(0)
+    small, dim = re.search(r"\.regions button small\{[^}]*?opacity:([\d.]+)", tp), re.search(r"\.night \.regions button small\{opacity:([\d.]+)\}", tp)
+    for name, css, i, o in (("day", base, 0, small), ("dark", base, 1, small), ("night", nite, 2, dim or small)):
+        ink, card = long(tok(css, "ink")[i]), long(tok(css, "card")[i])
+        a = float(o.group(1))
+        seen = "#" + "".join(f"{round(int(ink[j:j + 2], 16) * a + int(card[j:j + 2], 16) * (1 - a)):02x}" for j in (1, 3, 5))
+        check(ratio(seen, card) >= 4.5, f"OU1b: the small line in an unpicked hunt button is {ratio(seen, card):.2f}:1 ({name}), under 4.5")
     # The page's own rows: what build.py passed through, not the source table.
     got = ou1_problems(node, tp, page_seasons)
     check(not got, f"OU1: {len(got)} problem(s): {'; '.join(got[:4])[:900]}")
@@ -16884,12 +16953,21 @@ def check_ou1():
             ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
             ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
-            ("only the first zone named", "by.get(k).label.push(r.label)", "0", "2026-11-10"),
+            ("only the first zone named", "o.label.push(r.label)", "0", "2026-11-10"),
             ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
             ("one open rabbit zone loses its zone", "WHOLE[r.season]?.every(", "WHOLE[r.season]?.some(", "one rabbit zone open"),
             ("rabbit in both zones still says only", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "false", "2027-01-04T06:00"),
-            ("deer rows silent about an antlerless-only hunt", "if(L.some(al))", "if(false)", "2026-12-31"),
-            ("shown next to a near opener", "addDays(now.iso,30)", "addDays(now.iso,1)", "2026-12-20"),
+            ("deer rows silent about an antlerless-only hunt", "if(noBuck)", "if(false)", "2026-12-31"),
+            ("no antlerless-only note before its first hours", "if(noBuck)", "if(L.some(al))", "2026-12-24T06:00"),
+            ("an opener close by hides open seasons", "const on=openNow(now),",
+             "const on=SEASONS.some(r=>mine(r)&&r.open>=now.iso&&r.open<=addDays(now.iso,30))?[]:openNow(now),", "2026-12-21"),
+            ("called open before its first hours", "if(!begun(r,now))continue;", "", "2026-10-17T08:59"),
+            ("a season that opened today can be cut", "b.fresh-a.fresh||", "", "2026-10-17T09:00"),
+            ("a merged zone that opened today can be cut", ",o.fresh=fresh", "", "2026-10-17T09:00"),
+            ("a full list of openers beside the open ones", "r.open<=addDays(now.iso,30)||r.open===next[0].open", "true", "next 2026-12-21"),
+            ("one of the openers that share a day", "||r.open===next[0].open", "", "next 2026-09-16"),
+            ("in both lists on opening day", "&&!(r.status==='published'&&begun(r,now))", "", "next 2026-12-24T12:00"),
+            ("an open season's next opener reads as closed", "again?'opens again':", "", "next 2026-12-31"),
             ("the list reads as complete", "+'<li class=\"more\">Not every", "&&'<li class=\"more\">Not every", "2027-01-04T06:00"),
             ("no year across New Year", "${yr(r.close)}", "${sname(r.close)}", "2026-12-31"))
     res = par_map(lambda m: ou1_problems(node, tp.replace(m[1], m[2]), page_seasons) if m[1] in tp else [], muts)
@@ -16898,6 +16976,105 @@ def check_ou1():
 
 
 timed(check_ou1)
+
+
+# i7 / i5: the page's Night mode reaches the Lock Screen banner. (A) The page's own liveSync() and night button in Node:
+# one LiveHunt.start per switch, only `night` differs, and an unchanged page sends nothing. (B) Swift source rules: an
+# older version's banner (no `night` key) decodes, a Night switch recolors the running banner instead of restarting it, the
+# night colors are root.night's, and no Live Activity text says "now" (iOS can leave an old drawing up after close).
+# What the colors draw is measured on the pixels by widget-preview.yml (Preview.swift nightLeak).
+_I7_JS = r"""
+const calls=[],cls=new Set();let click=null;
+const document={documentElement:{classList:{contains:c=>cls.has(c)}}};
+const CAP={nativePromise:(p,m,a)=>{calls.push([m,a]);return Promise.resolve({ok:true})}};
+const NATIVE=true,KINDS={big:{short:'Deer'}},region='N',zone='E',kind='big',hunt='big';let first=false,place='Eau Claire';
+const chi=()=>({iso:'2026-11-30',sec:6*3600}),get=()=>[409,1001],addDays=()=>'2026-12-01',chiOff=()=>-6,teal=()=>null,liveNote=()=>{};
+const realNow=Date.now;Date.now=()=>Date.UTC(2026,10,30,12);globalThis.setTimeout=()=>0;
+const $=()=>({addEventListener:(e,f)=>{click=f}}),countEv=()=>{};let night=false;
+const setNight=on=>{night=on;on?cls.add('night'):cls.delete('night')};
+__PAGE__
+const r=[],t=(n,ok)=>{if(!ok)r.push(n)},rest=a=>JSON.stringify({...a,night:0});
+liveSync();t('first call: one start, night false',calls.length===1&&calls[0][0]==='start'&&calls[0][1].night===false);
+liveSync();t('nothing changed: no call',calls.length===1);
+click();t('night on: one start, night true',calls.length===2&&calls[1][1].night===true);
+t('night on: only night differs',calls.length>1&&rest(calls[1][1])===rest(calls[0][1]));
+liveSync();t('still on: no call',calls.length===2);
+click();t('night off: one start, night false',calls.length===3&&calls[2][1].night===false);
+console.log(JSON.stringify(r)+' 6 cases');
+"""
+
+
+def i7_page_problems(node, tp):
+    fn = re.search(r"let liveKey='',liveOn=true;.*?\nfunction liveSync\(force\)\{.*?\n\}\n", tp, re.S)
+    btn = re.search(r"\$\('nightbtn'\)\.addEventListener\('click',[^\n]*", tp)
+    if not fn or not btn:
+        return ["liveSync or the night button's click line not found"]
+    rc, out, err = node_many(node, [_I7_JS.replace("__PAGE__", fn.group(0) + btn.group(0))])[0]
+    m_ = re.search(r"(\[.*\]) 6 cases\s*$", out)
+    return json.loads(m_.group(1)) if rc == 0 and m_ else [f"crashed: {(err or out)[-300:]}"]
+
+
+def i7_swift_problems(attrs, livesw, viewsw, tp):
+    out = []
+    if "var night: Bool = false" not in attrs or "night = try c.decodeIfPresent(Bool.self, forKey: .night) ?? false" not in attrs:
+        out.append("ContentState.night must default to false and decode when missing (a banner from an older version)")
+    same = re.search(r"static func same\(.*?\n    \}\n", livesw, re.S)
+    if not same or "old.night = state.night" not in same.group(0):
+        out.append("LiveHunt.same must ignore night (a Night switch would end and restart the banner)")
+    if not re.search(r"else if old\.night != night \{.*?recolored\.night = night\n\s*await a\.update\(ActivityContent\(state: recolored, "
+                     r"staleDate: old\.nextBoundary", livesw, re.S):
+        out.append("LiveHunt.run must update the running banner in place when only night changed")
+    root = re.search(r"root\.night\{([^}]*)\}", tp)
+    page = dict(re.findall(r"--(\w+):(#[0-9a-f]+)", root.group(1))) if root else {}
+    fill = re.search(r"\.night #tbfill\{background:(#[0-9a-f]{6})\}", tp)
+    want = {"nightInk": page.get("ink"), "nightQuiet": page.get("mute"), "nightFill": fill and fill.group(1)}
+    for name, hexv in want.items():
+        c = re.search(rf"^let {name} = Color\(red: 0x(\w\w) / 255, green: 0x(\w\w) / 255, blue: 0x(\w\w) / 255\)", viewsw, re.M)
+        got = "#" + "".join(c.groups()).lower() if c else None
+        if not hexv or got != hexv:
+            out.append(f"{name} {got} isn't the page's night color {hexv}")
+    if page.get("bg") != "#000" or "let nightBack = Color.black" not in viewsw:
+        out.append("the night banner's background must be the page's (black)")
+    copy = re.search(r"// MARK: - Live Activity copy\n(.*?)// MARK: - ", viewsw, re.S)
+    texts = re.findall(r'"((?:[^"\\]|\\.)*)"', re.sub(r"//[^\n]*", "", copy.group(1))) if copy else []
+    if not texts or any(re.search(r"\bnow\b", x, re.I) for x in texts):
+        out.append("Live Activity text must not say now: iOS may never redraw it after close")
+    return out
+
+
+def check_i7():
+    tp = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    attrs = (ROOT / "app" / "widget" / "HuntAttributes.swift").read_text(encoding="utf-8")
+    srcs = (attrs, live, views, tp)
+    got = i7_swift_problems(*srcs)
+    check(not got, f"i7: {'; '.join(got)}")
+    muts = (("night required", 0, "decodeIfPresent(Bool.self, forKey: .night) ?? false", "decode(Bool.self, forKey: .night)", "older version"),
+            ("restart on a switch", 1, "        old.night = state.night\n", "", "ignore night"),
+            ("no recolor", 1, "} else if old.night != night {", "} else if false {", "in place"),
+            ("other red", 2, "0xE8 / 255, green: 0x55", "0xFF / 255, green: 0x55", "nightInk"),
+            ("page red changed", 3, "--mute:#d04632", "--mute:#d04633", "nightQuiet"),
+            ("legal now again", 2, '"Legal until \\(clock(close))"', '"Legal now · ends in"', "must not say now"))
+    for name, i, o, n, word in muts:
+        m_ = list(srcs)
+        check(o in m_[i], f"i7 mutant '{name}' no longer applies (update it)")
+        m_[i] = m_[i].replace(o, n)
+        check(any(word in g for g in i7_swift_problems(*m_)), f"i7: the mutant '{name}' wasn't reported")
+    node = shutil.which("node")
+    if not node:
+        check(os.environ.get("GITHUB_ACTIONS") != "true", "i7: Node is missing on the runner, so the liveSync cases were not run")
+        return
+    got = i7_page_problems(node, tp)
+    check(not got, f"i7: liveSync and the night button: {got}")
+    for name, o, n, word in (("night not in the key", "isTeal,night].join()", "isTeal].join()", "night on: one start"),
+                             ("night not sent", "endedToday,night,", "endedToday,", "first call"),
+                             ("the button doesn't sync", "setNight(!night);liveSync()", "setNight(!night)", "night on: one start"),
+                             ("sent on every refresh", "if(!force&&key===liveKey)return;", "", "nothing changed")):
+        check(o in tp, f"i7 mutant '{name}' no longer applies (update it)")
+        got = i7_page_problems(node, tp.replace(o, n))
+        check(any(word in g for g in got) and not any("crashed" in g for g in got), f"i7: the mutant '{name}' wasn't reported: {got[:2]}")
+
+
+timed(check_i7)
 
 
 # S1b: spring turkey as its own hunt type. hunt (big / bird / turkey) is what the hunter picked, kind (big / bird) the chart it
