@@ -1555,7 +1555,7 @@ def check_faq8_land_map():
             if src.count(old) != 1:
                 return [f"mutant text {old!r} found {src.count(old)} times (the wording changed: update this mutant with it)"]
             out = src.replace(old, new)
-            return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp)
+            return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp_src)
         return run
     mutants = (
         ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names or owners in its own words"),
@@ -2601,8 +2601,8 @@ def map_join_problem(src, page):
     return "" if at == len(page) else "the built page goes on after the source ends"
 
 
-_mj = map_join_problem(mp_src, mp)
-check(not _mj, f"DX41: dist/map/index.html is not build.map_source() with its placeholders filled in (run python build.py): {_mj}")
+_join_bad = map_join_problem(mp_src, mp)
+check(not _join_bad, f"DX41: dist/map/index.html is not build.map_source() with its placeholders filled in (run python build.py): {_join_bad}")
 
 
 def _map_join_cases():
