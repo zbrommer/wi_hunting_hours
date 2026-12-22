@@ -21983,7 +21983,7 @@ def check_w1w2():
           "nothing, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
-    check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;" in _st and "\nlet HASHV;\n" in mp_src
+    check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
           and "function picked(){locate.tok=(locate.tok||0)+1;" in tp and "if(o){hereNote('');locate.tok=(locate.tok||0)+1}" in tp
           and "if(!stale())got(fix)" in tp and "if(stale())return;" in tp,
@@ -22690,7 +22690,7 @@ globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
 let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>true,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
@@ -22766,7 +22766,10 @@ $('county').value='Clark';$('county').fire('change');t('the county list stores i
 await reset();location.hash='#44.3021,-90.8493,14';HASHV=undefined;map=null;plainMap();map.zoom(1);t('a view from a link is not stored either',WR.length===0&&map.c[1]===44.3021);location.hash='';
 await reset();map=null;padNow=null;HASHV=null;plainMap();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);t('the plain map: the dot, following, and no view stored',!!ME&&FOL&&WR.length===0);map.drag(50,50);t('the plain map: a drag stores it',WR.length===1);
 NOW+=3e4;await fix(la0,lo0);goStart(markBy(TAP.id));plainEnd();realMap();t('Try again: the dot and the way back are on the new map',!!ME&&ME.map===map&&GOID===TAP.id&&$('gobar').hidden===false);
-await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(40,0);t('moved well away by hand: stored',WR.length===1);
+await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(100,0);t('moved well away by hand: stored',WR.length===1);
+await reset();await here(la0,lo0);map.drag(40,0);map.zoom(1);map.zoom(1,{type:'dblclick'});t('a nudge, then zooming in: still not stored',WR.length===0);
+await reset();await here(la0,lo0);$('liveend').click();NOW+=1e3;$('loc').click();await fix(la0+300*M,lo0,{acc:300});t('a rough place far from the last good one is still where you are',$('sph').h2.textContent.startsWith('You are here')&&!!$('gpsoff'));
+await reset();$('mark').click();await fix(la0,lo0,{t:NOW-3e4,acc:5});t('Mark on a phone whose clock is 30 seconds ahead: the fix is new',!!MKF&&Date.now()-MKF.t<1e3);
 // 6. Counts.
 await reset();await here(la0,lo0);t('Here counts once, turning it on',CNT.join()==='map-locate');clear();$('loc').click();await idle();map.drag(200,0);$('loc').click();await idle();t('again, and centering, count nothing',CNT.length===0&&FOL);
 for(let i=0;i<40;i++){NOW+=2500;await fix(44.55+i*300*M,lo0);await idle()}const dq=map.project([FIX.lng,FIX.lat]);if(!$('spot').hidden)closeSpot();await tick();clear();await tapPx(dq.x,dq.y);await idle();
@@ -22826,6 +22829,7 @@ await reset();await here(la0,lo0);closeSpot();await tick();NOW+=11e3;$('mark').c
 // 11. reprobe, the land block.
 await reset();await here(la0,lo0);goStart(markBy(GPS.id));PROBES=0;for(let i=0;i<9;i++){NOW+=2500;$('gobar').h=150+i%2*20;fitSheet();await fix(la0+i*300*M,lo0);map.end()}t('following uses up none of the range checks',PROBES===0&&MOVES.filter(m=>m.e.fol).length>=8);map.drag(9,9);t('a drag asks for one',PROBES===1);
 await reset();await here(la0,lo0);closeSpot();await tick();map.busy=true;const dp=map.project([lo0,la0]);await tapPx(dp.x,dp.y);t('while tiles load, the land block waits',/Reading/.test($('land').innerHTML)&&FOL);await pass(LAND_FOL);t('following: it fills in without the map ever going idle',$('land').innerHTML==='<p>LAND</p>');
+await reset();await here(la0,lo0);closeSpot();await tick();map.busy=map.slow=true;await tapPx(dp.x,dp.y);await pass(LAND_FOL+LOAD_WAIT);const ls=$('land').innerHTML;await pass(4e4);map.slow=false;await pass(LAND_FOL);t('land tiles that take most of a minute: drawn once they are in',ls==='still loading'&&$('land').innerHTML==='<p>LAND</p>');map.busy=false;
 // 4. Why names are missing: once each time, 10 seconds.
 await reset();await here(la0,lo0);closeSpot();await tick();map.set({zoom:16});for(let i=1;i<12;i++){NOW+=2500;await fix(la0+i*200*M,lo0);map.end()}map.fire('idle');t('said once following shows unasked ground',$('lblnote').textContent===FOL_NOTE);await pass(1e4);t('for 10 seconds',$('lblnote').textContent==='');NOW+=2500;await fix(la0+3000*M,lo0);await idle();t('once each time following starts',$('lblnote').textContent==='');liveBox();t('and kept in Tools',$('livelbl').textContent===FOL_NOTE&&!$('livebox').hidden);
 FOLSAID=false;PLAIN=true;await idle();t('not on the plain map, which has no names',!FOLSAID);PLAIN=false;await idle();t('on the way back: not over the map',$('lblnote').textContent===FOL_NOTE);goStart(markBy(GPS.id));NOW+=2500;await fix(la0+3000*M,lo0);await idle();t('but in its bar, after the warning',$('lblnote').textContent===''&&/^Straight line/.test($('goi').textContent)&&(NOW+=16e3,await fix(la0+3000*M,lo0),$('goi').textContent===FOL_NOTE));$('gostop').click();folOn(true);
@@ -22845,7 +22849,7 @@ FT2_MUTS = [
     ("1 a follow move is an act", "if(e.fol)FOLE=false;else", "if(e.fol){FOLE=false;lblFreeze()}else", "following: the map going idle asks for no names"),
     ("1 a view never lapses", "if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;", "", "an asked view lapses after a minute"),
     ("1 zoom buttons ask for nothing", "else if(handZoom(e.originalEvent))lblFreeze()});", "});", "a zoom button keeps following and asks for that one view"),
-    ("1 a drag leaves the gate shut", "VGPS=map.getCenter();folEnd(true)});", "VGPS=map.getCenter();folEnd(false)});", "a drag ends following"),
+    ("1 a drag leaves the gate shut", "z:map.getZoom()};folEnd(true)});", "z:map.getZoom()};folEnd(false)});", "a drag ends following"),
     ("1 a good fix after a rough one asks again", "!w||!w.r&&Date.now()-w.at<LBL_VIEW", "true", "the good fix after it: dot and following, no second view of names"),
     ("1 a rough fix long after its tap asks", "if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);", "", "a rough first fix long after the tap: the place, no names asked"),
     ("7 a waiting request turns it on again", "watchOff();spotGen++;{const n=", "watchOff();{const n=", "Turn off while Update still waits: stays off"),
@@ -22872,7 +22876,7 @@ FT2_MUTS = [
     ("7 Turn off leaves it on", "function liveOff(act){HERE=false;GOID='';watchOff();", "function liveOff(act){GOID='';watchOff();", "Turn off: no watch, dot or following; Update again"),
     ("7 restarts over and over", "LVAT=a;LVRE=true}", "LVAT=a}", "only one"),
     ("8 age from when it came", "?Math.min(t+CLK,now):now,", "?now:now,", "over 20 seconds: hollow, no pointer"),
-    ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
+    ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5&&!(t+CLK<since)?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
     ("8 an old fix moves the map", "||fixAge()>=LV_OLD||checking", "||checking", "an old fix moves nothing"),
     ("8 rough replaces good", "if(!FIX||(g||!goodFix(FIX))&&", "if(!FIX||", "a rough fix never replaces a good one"),
     ("8 the circle at the wrong size", "2*FIX.acc/(40075016.7", "FIX.acc/(40075016.7", "the circle is to scale"),
@@ -22889,7 +22893,11 @@ FT2_MUTS = [
     ("9 the arrow without a course", "&&f.h!==null&&f.h<=360?f.h%360:null", "?(f.h||0)%360:null", "too slow, no course, a bad course or a poor fix: no arrow"),
     ("9 the arrow with a poor fix", "&&f.acc*YD<=MK_WEAK&&f.s", "&&f.s", "too slow, no course, a bad course or a poor fix: no arrow"),
     ("9 the arrow points north-up", "((bearTo(f,m)-c-GOA)%360", "((bearTo(f,m)-GOA)%360", "walking: the arrow, and what it assumes"),
-    ("5 any zoom by hand makes the view the hunter's", "if(VGPS===true)VGPS=map.getCenter();", "VGPS=false;", "a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored"),
+    ("5 any zoom by hand makes the view the hunter's", "if(VGPS===true)VGPS={c:map.getCenter(),z:map.getZoom()};", "VGPS=false;", "a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored"),
+    ("5 a nudge grows with the zoom", "*2**(VGPS.z-map.getZoom())>LV_PX", ">LV_PX", "a nudge, then zooming in: still not stored"),
+    ("27 measured from an older fix", "&&FIX.t>MET&&", "&&", "a rough place far from the last good one is still where you are"),
+    ("8 Mark's answer aged by a fast clock", "fixOf(p,t0-5e3)", "fixOf(p)", "Mark on a phone whose clock is 30 seconds ahead: the fix is new"),
+    ("11 its one redraw used up while tiles load", "landIdle(()=>run(),true)", "landIdle(()=>run())", "land tiles that take most of a minute: drawn once they are in"),
     ("8 no clock of its own", "?Math.min(t+CLK,now):now,", "?Math.min(t,now):now,", "a phone clock 40 seconds ahead: the fixes count as fresh"),
     ("8 any late fix is the clock's", "else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;", "else CLK=CLKR.d;", "old fixes handed over at once stay old"),
     ("27 an old dot is here", "MEAWAY=fixAge()>=LV_OLD;", "MEAWAY=false;", "an old dot tapped: where you were, with Update, no pin over it"),
@@ -22908,7 +22916,7 @@ FT2_MUTS = [
     ("26 any live fix", "goodFix(FIX)&&fixAge()<=MK_FRESH?FIX:null", "goodFix(FIX)?FIX:null", "an older live fix: it asks, as before"),
     ("11 follow moves check the ranges", "e=>{if(!folMove(e))reprobe()}", "()=>reprobe()", "following uses up none of the range checks"),
     ("11 the padding jumps do", "!!e.fol||!!e.lm1&&FOL;", "!!e.fol;", "following uses up none of the range checks"),
-    ("11 the land block waits for idle", "if(FOL)setTimeout(g,LAND_FOL)", "", "following: it fills in without the map ever going idle"),
+    ("11 the land block waits for idle", "if(FOL)w()};", "};", "following: it fills in without the map ever going idle"),
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
 ]
@@ -22942,7 +22950,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 76, f"FT2: {len(res)} of 76 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 80, f"FT2: {len(res)} of 80 runs")
 
 
 timed(check_ft2)
@@ -25965,12 +25973,12 @@ OFF1_MUTANTS = {
     "a failed read isn't logged": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(false){OVW.add(f);console.warn('Land map"),
     "a saved copy's failure blames the signal": ("const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';", "const bad='failed';"),
     "Try again can't re-read a saved copy offline": ("if(st==='badsave'||es==='badsave')return true;", ""),
-    "still loading is never drawn again": ("        else if(!again){again=true;landIdle(()=>run())}}};", "        }};"),
-    "still loading redraws for ever": ("else if(!again){again=true;map.once(", "else if(true){again=true;map.once("),
-    "the redraw skips the owner lookup": ("else if(!again){again=true;landIdle(()=>run())}}};", "else if(!again){again=true;landIdle(()=>draw())}}};"),
+    "still loading is never drawn again": ("        else if(!again){again=true;landIdle(()=>run(),true)}}};", "        }};"),
+    "still loading redraws for ever": ("else if(!again){again=true;landIdle(", "else if(true){again=true;landIdle("),
+    "the redraw skips the owner lookup": ("else if(!again){again=true;landIdle(()=>run(),true)}}};", "else if(!again){again=true;landIdle(()=>draw(),true)}}};"),
     # Round 2: a tile that was mid-load at a retile is on the map without a current mark.
     "an unmarked loaded tile is not re-read": ("if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
-    "an unmarked loaded tile is only redrawn": ("{healed=true;ovRetile();map.once(", "{healed=true;map.once("),
+    "an unmarked loaded tile is only redrawn": ("{healed=true;ovRetile();landIdle(", "{healed=true;landIdle("),
     "the re-read ignores the connection": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(!healed){healed=true;"),
     "the re-read repeats for ever": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(relandRe(lat,lng)){healed=true;"),
     "no re-read after the timeout redraw": ("if(!healed&&relandRe(lat,lng)){healed=true;", "if(!healed&&!again&&relandRe(lat,lng)){healed=true;"),
