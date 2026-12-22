@@ -1,6 +1,7 @@
 """Throwaway (DX40 lab): whole check.py runs with different worker counts."""
 import os, re, resource, subprocess, sys, threading, time
 subprocess.run(["git", "checkout", "-q", "HEAD^1", "--", ".github/workflows/pr-check.yml"], check=True)
+if os.path.exists("lab/flags.py"): subprocess.run([sys.executable, "lab/flags.py"])
 for w in open("lab/plan.txt").read().split():
     low = [1 << 40]; stop = threading.Event()
     def mem():
