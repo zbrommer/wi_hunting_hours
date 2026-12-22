@@ -15,7 +15,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 | `docs/site-deploy.md` | touch `site.yml`, `tools/site_deploy.py`, cache / content-type rules, CSP / security headers, CloudFront, S3, DNS or `assetlinks.json` |
 | `docs/ios-app.md` | touch `app/`, `ios.yml`, `widget-preview.yml`, the widget, the Live Activity, or the template's `NATIVE` / `liveSync` code |
 | `docs/map-data.md` | touch `tools/map_data.py`, `tools/mapdata_s3.py`, `map-data.yml`, `data/map-counties.json`, the removal list, names files, kill switch, restores, manifest, or add a county |
-| `docs/land-map.md` | change `src/map.html`: loading, streaming, Save, style and layers, the tap panel and land cards, tribal land, the removal link |
+| `docs/land-map.md` | change `src/map.html`: loading, streaming, Save, style and layers, Mark and My spots, the tap panel and land cards, tribal land, the removal link |
 | `docs/ownership.md` | change ownership lines, public-land merging, label points / grid, `own-*.pmtiles`, or the page's property lines, highlight and owner labels |
 | `docs/names-api.md` | touch the names API: shards, `tools/names_publish.py` (stage / flip / off), its alerts, the manifest `names_api` switch, or the page's `napi*` / saved-area code |
 | `docs/workflows.md` | change `pages.yml` (the "Map data" workflow): the push gate, jobs, S3 publish report, `map-alert`, re-runs |
@@ -47,6 +47,9 @@ This file is the index: what each part of the repo is, the rules every change ke
 
 ### Outside requests and app privacy
 - The only outside requests are Google Fonts and GoatCounter, only on the website, injected only `if(!wiApp)`; the land map loads no fonts and, besides GoatCounter on the website, only our own domain's files; every counted tap is a fixed path in `shared.js` `countEv` that matches the privacy.html tap list (`check_an2`), never a spot, parcel, town, typed text or the hunter's own county; the apps send no analytics ("Data Not Collected"). Keep `src/privacy.html` true for anything the pages collect or send (`docs/home-page.md`).
+
+### Saved spots (land map, FT1)
+- A hunter's saved spots (name, kind, place) stay on the phone, in IndexedDB `wiMarks`: never in a request, a link, a count, a log or an error, and no tap counts on the field tools (owner, Dec 21). Nothing else on the site opens, clears or deletes `wiMarks` (not Save's sweep, "Remove saved map" or the names kill switch). A failed write always says so on screen. A spot marked from the phone's location is never looked up by itself. `check_ft1`; detail in `docs/land-map.md` (Mark and My spots).
 
 ### Brand
 - The brand people read is **WI Shooting Hours** (page copy, install prompts and help titles, App Store promo, alert notes, widget/Live Activity strings via `Brand.name`). "WI Hours" stays only as the icon label / the name iPhone Settings shows: `apple-mobile-web-app-title`, manifest `short_name`, capacitor `appName`, `CFBundleDisplayName` (ios_patch.py, widget Info.plist), and help steps that point at that label ("the new **WI Hours** icon", "Settings → WI Hours → …", "Notifications, then WI Hours"). `tools/check.py` flags any other "WI Hours" in the template, privacy page, seo.json, sw.js and widget Swift strings.
