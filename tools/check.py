@@ -2,7 +2,7 @@
 """Checks the built site before it ships. Run after build.py:  python tools/check.py
 Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
 """
-import calendar, datetime as dt, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
+import calendar, datetime as dt, functools, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 T_START = time.perf_counter()
@@ -25810,6 +25810,24 @@ def _pl4g_cells(geom):
     return out
 
 
+# DX40: the cases run ~2,100 times over the same few units, so the fake's pure steps remember their answers: a line's
+# properties and cells, the shape written for a set of cells, a parcel's line.
+@functools.lru_cache(maxsize=512)
+def _pl4g_line(line):
+    ft = json.loads(line)
+    return ft["properties"], frozenset(_pl4g_cells(ft["geometry"]))
+
+
+@functools.lru_cache(maxsize=512)
+def _pl4g_shape(cells):
+    return json.dumps({"type": "MultiPolygon", "coordinates": [_pl4g_rect(i, j, i + 1, j + 1)["coordinates"] for i, j in sorted(cells)]})
+
+
+@functools.lru_cache(maxsize=512)
+def _pl4g_parcel(pid, cls, box):
+    return json.dumps(map_data.feature("parcel", {"pid": pid, **({"cls": cls} if cls else {})}, _pl4g_rect(*box))) + "\n"
+
+
 def _pl4g_notch():
     """A 30 x 20-cell unit's ring with a 0.3 x 0.2-cell notch on its south edge: six of its nine vertices sit on that edge."""
     x0, y0, x1, y1 = _PL4G_X, _PL4G_Y, _PL4G_X + 30 * _PL4G_C, _PL4G_Y + 20 * _PL4G_C
@@ -25840,15 +25858,14 @@ def _pl4g_fake(mode=None, log=None, rows=None):
             raise map_data.Fail("ogr2ogr failed (exit 1)")
         land, by = {}, {}
         for line in src.read_text(encoding="utf-8").splitlines():
-            ft = json.loads(line)
-            pr = ft["properties"]
+            pr, at = _pl4g_line(line)
             check(set(pr) == {"u", "r"}, "PL4g: GDAL sees only the unit number and the row kind (no parcel ID, no name)")
             if rows is not None:
                 rows.setdefault(pr["u"], []).append(pr["r"])
             if pr["r"] == 0:
-                land[pr["u"]] = _pl4g_cells(ft["geometry"])
+                land[pr["u"]] = at
             else:
-                by.setdefault((pr["u"], pr["r"]), set()).update(_pl4g_cells(ft["geometry"]))
+                by.setdefault((pr["u"], pr["r"]), set()).update(at)
         out = []
         for u, cells in land.items():
             cut = by.get((u, 1))
@@ -25857,8 +25874,7 @@ def _pl4g_fake(mode=None, log=None, rows=None):
                 gj = map_data.TRIM_NONE
             else:
                 d = cells - cut
-                gj = map_data.TRIM_EMPTY if not d else json.dumps({"type": "MultiPolygon", "coordinates": [
-                    _pl4g_rect(i, j, i + 1, j + 1)["coordinates"] for i, j in sorted(d)]})
+                gj = map_data.TRIM_EMPTY if not d else _pl4g_shape(d)
             if mode == "err" and u == min(land):
                 gj = map_data.TRIM_ERR
             if mode == "grow" and u == min(land):
@@ -25930,8 +25946,7 @@ def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None, fips=None):
     units_by, parcels = fixture or ({"dnr": _PL4G_DNR, "cfl": _PL4G_CFL}, _PL4G_PARCELS)
     tmp = Path(_tf.mkdtemp())
     parcel = tmp / "parcel.geojson"
-    parcel.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p, **({"cls": c} if c else {})}, _pl4g_rect(*r)))
-                              + "\n" for p, c, r in parcels), encoding="utf-8")
+    parcel.write_text("".join(_pl4g_parcel(*x) for x in parcels), encoding="utf-8")
     shapes, stats, log, buf, seen = {}, {}, [], io.StringIO(), {}
     saved = ns.get("run")
     try:
@@ -25946,8 +25961,7 @@ def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None, fips=None):
                 src.write_text("".join(json.dumps(map_data.feature(name, pr, _pl4g_rect(*b))) + "\n" for _, pr, b in units),
                                encoding="utf-8")
                 f, st = ns["trim_land"](name, src, tmp, parcel, fips=fips)
-                got = {json.loads(x)["properties"]["name"]: _pl4g_cells(json.loads(x)["geometry"])
-                       for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
+                got = {pr["name"]: set(at) for pr, at in map(_pl4g_line, (x for x in f.read_text(encoding="utf-8").splitlines() if x.strip()))}
                 shapes[name] = {k: got.get(pr["name"]) for k, pr, _ in units}
                 stats[name] = st
     finally:
@@ -26330,27 +26344,6 @@ def check_pl4g():
     with contextlib.redirect_stdout(buf):
         map_data.print_lines([{"lines": [{"k": "trim-dnr", **z, "units": 4, "trimmed": 2}]}], totals=False)
     check("::warning::land trim" not in buf.getvalue(), "PL4g: a clean trim prints no warning")
-    killed, alive, drift, crashed, crash_only = 0, [], [], [], []
-    for fn, a, b in PL4G_MUTANTS:
-        src = _insp.getsource(getattr(map_data, fn))
-        if a not in src:
-            drift.append(f"{fn}: {a!r}")
-            continue
-        ns = _pl4g_ns()
-        try:
-            exec(compile(src.replace(a, b, 1), f"<PL4g mutant {fn}>", "exec"), ns)
-        except Exception as e:   # noqa: BLE001
-            crashed.append(f"{fn}: {type(e).__name__}")
-            continue
-        r = _pl4g_cases(ns)
-        if r and all(x.startswith("crashed:") for x in r):   # killed only by a crash, no case caught it (PL4k)
-            crash_only.append(f"{fn}: {a!r} -> {b!r} ({r[0]})")
-        elif r:
-            killed += 1
-        else:
-            alive.append(f"{fn}: {a!r} -> {b!r}")
-    check(not alive and not drift and not crashed and not crash_only,
-          f"PL4g mutants: survived {alive}, crashed {crashed}, didn't apply {drift}, killed only by a crash {crash_only}")
     # PL4k: the hold list names real counties (Dane is 025); the capped-count guard is gone; constant mutants must fail.
     fipss = {c.get("fips") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
     check(set(map_data.TRIM_HOLD) <= set(map_data.TRIM) and all(f in fipss for v in map_data.TRIM_HOLD.values() for f in v)
@@ -26385,6 +26378,45 @@ def check_pl4g():
 
 
 timed(check_pl4g)
+
+
+def pl4g_mutants(todo):   # DX40: PL4G_MUTANTS in two halves, which run side by side
+    import inspect as _insp
+    killed, alive, drift, crashed, crash_only = 0, [], [], [], []
+    for fn, a, b in todo:
+        src = _insp.getsource(getattr(map_data, fn))
+        if a not in src:
+            drift.append(f"{fn}: {a!r}")
+            continue
+        ns = _pl4g_ns()
+        try:
+            exec(compile(src.replace(a, b, 1), f"<PL4g mutant {fn}>", "exec"), ns)
+        except Exception as e:   # noqa: BLE001
+            crashed.append(f"{fn}: {type(e).__name__}")
+            continue
+        r = _pl4g_cases(ns)
+        if r and all(x.startswith("crashed:") for x in r):   # killed only by a crash, no case caught it (PL4k)
+            crash_only.append(f"{fn}: {a!r} -> {b!r} ({r[0]})")
+        elif r:
+            killed += 1
+        else:
+            alive.append(f"{fn}: {a!r} -> {b!r}")
+    check(not alive and not drift and not crashed and not crash_only,
+          f"PL4g mutants: survived {alive}, crashed {crashed}, didn't apply {drift}, killed only by a crash {crash_only}")
+
+
+def check_pl4g_mutants1():
+    pl4g_mutants(PL4G_MUTANTS[::2])
+
+
+timed(check_pl4g_mutants1)
+
+
+def check_pl4g_mutants2():
+    pl4g_mutants(PL4G_MUTANTS[1::2])
+
+
+timed(check_pl4g_mutants2)
 
 
 # OFF1 (QA Dec 10, 43.6842,-90.573: offline with only Pepin County saved, a tap in Vernon County read "No public land
