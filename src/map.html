@@ -700,13 +700,16 @@ $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=
 // Map colors. Night = the home page's :root.night tokens (dim red on black); tools/check.py checks the contrast of both.
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
-  text:'#18211d',mute:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
+  text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
   hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
-  text:'#e8553f',mute:'#d04632',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
+  text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
   hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
+// own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
+// brightness: owner names a full, still deep red (the hl red, 6.8:1 on black), street names a dim one (3.3:1; under the
+// 4.5:1 the other labels keep, on purpose), 2:1 between them. By day both are as before (text, mute).
 // Night cwd is a lighter red, so a CWD sampling dot reads apart from the darker MFL dots (mfl) at night (IN2c).
 // hs*: the Topo hillshade (LY4): shadow / highlight / accent; at night near-black reds only, so the
 // relief stays dim and the red lines and labels keep their contrast on the night land.
@@ -924,7 +927,7 @@ function style(){
         'circle-color':['case',['==',['get','d'],1],C.halo,C.cwd],'circle-stroke-color':['case',['==',['get','d'],1],C.cwd,C.halo],'circle-stroke-width':['case',['==',['get','d'],1],3,2]}}]:[]),
       ...ctrLabel(C),
       {id:'road-label',type:'symbol',source:'base','source-layer':'roads',minzoom:12,filter:kindIs('highway','major_road','minor_road'),
-        layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.mute}},
+        layout:{...lbl(12),'text-field':name,'symbol-placement':'line'},paint:{...txt,'text-color':C.street}},
       {id:'water-label',type:'symbol',source:'base','source-layer':'water',minzoom:11,filter:['==',['geometry-type'],'Point'],layout:{...lbl(12),'text-field':name},paint:{...txt,'text-color':C.mute}},
       {id:'dmu-label',type:'symbol',source:'ov','source-layer':'dmu',layout:{...vis('dmu'),...lbl(13),'text-font':['noto-medium'],'text-field':['get','name'],'symbol-placement':'line','symbol-spacing':400},paint:txt},
       // Owner labels (only while names are live): uppercase text with a 2 px halo, collisions dropped (text-allow-overlap
@@ -938,11 +941,11 @@ function style(){
       // label along its lot's own axis, and every last resort, drawn along the line with the same font, spacing and padding.
       ...(OWN?[{id:'own-label-axis',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center','text-font':['noto-medium'],'text-size':['get','s'],
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-line-height':1.1,'text-keep-upright':false,
-        'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-halo-width':2}},
+        'text-padding':LBLPAD16,'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k']},paint:{...txt,'text-color':C.own,'text-halo-width':2}},
       {id:'own-label',type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'Point'],layout:{...vis('parcel'),'text-font':['noto-medium'],'text-size':lblSize(),
         'text-field':['get','t'],'text-transform':'uppercase','text-letter-spacing':.03,'text-max-width':['coalesce',['get','w'],7],'text-line-height':1.1,'text-rotate':['coalesce',['get','ro'],0],
         'text-padding':['interpolate',['linear'],['zoom'],13,14,15,8,16,LBLPAD16],'text-allow-overlap':false,'text-ignore-placement':false,'symbol-sort-key':['get','k'],
-        'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-halo-width':2}}]:[]),
+        'text-variable-anchor-offset':['case',['==',['get','a'],1],['literal',['center',[0,0],'top',[0,0],'bottom',[0,0]]],['literal',['center',[0,0]]]]},paint:{...txt,'text-color':C.own,'text-halo-width':2}}]:[]),
       {id:'places',type:'symbol',source:'base','source-layer':'places',filter:kindIs('locality','neighbourhood'),
         layout:{'text-font':['noto-medium'],'text-size':['match',['get','kind'],'locality',15,12],'text-field':name},paint:txt}]};
 }
@@ -1543,10 +1546,10 @@ const lblOut=(ls,s)=>({t:ls.join('\n'),s,W:Math.max(...ls.map(lblEm))*s,H:ls.len
 // angle); poly: () -> the test of the own shapes under the point (lblShapes) or null, asked only when the circle is too
 // small. With poly the test has v: the same for the label turned a quarter turn (its box H wide and W tall, in the shape),
 // o: the same for the label along the shape's own axis (OL7: {sh}, how far along the axis it slid to fit, or false; text up to LBLAXW px
-// wide), ax(): that axis (null without a shape), sl(W): the slide of a label W wide that fits nowhere.
+// wide), x: the same square to that axis (OL9: {sh, an}, an the angle), ax(): that axis (null without a shape), sl(W): the slide of a label W wide that fits nowhere.
 const lblRoomy=(R,poly)=>{let P;const sh=()=>P===undefined?(P=poly?poly():null):P,F=(W,H)=>{const w=W+2*LBLPAD16,h=H+2*LBLPAD16;if(w*w+h*h<=R*R)return true;const q=sh();return !!(q&&q(w,h))};
   if(poly){F.v=(W,H)=>{const q=sh();return !!(q&&q(H+2*LBLPAD16,W+2*LBLPAD16))};F.ax=()=>{const q=sh();return q&&q.o&&Number.isFinite(q.ax)?q.ax:null};
-    F.o=(W,H)=>W<=LBLAXW&&F.ax()!=null&&sh().o(W+2*LBLPAD16,H+2*LBLPAD16);F.sl=W=>F.ax()!=null&&sh().sl?sh().sl(W+2*LBLPAD16):0}return F};
+    F.o=(W,H)=>W<=LBLAXW&&F.ax()!=null&&sh().o(W+2*LBLPAD16,H+2*LBLPAD16);F.x=(W,H)=>W<=LBLAXW&&F.ax()!=null&&!!sh().x&&sh().x(W+2*LBLPAD16,H+2*LBLPAD16);F.sl=W=>F.ax()!=null&&sh().sl?sh().sl(W+2*LBLPAD16):0}return F};
 // OL4 round 2 (QA on live, Dec 10: with the fit alone a subdivision showed 3 of 235 names at z16, about 20 % at z16.5
 // and all of them only at z17; and on narrow lots the cut labels were one- and two-letter fragments). Shorter forms are
 // tried before a label waits, and the text may run up the lot:
@@ -1649,9 +1652,9 @@ function lblForms(n,last){const T=lblText(n),N=n.length-1,S=N?lblText([n[0]])+' 
 // over the line; a lot without a name is worse). OL7: with the lot's shape it runs along the lot's axis, slid along it
 // to the lot's middle where the point sits near an end (F.sl), so it reaches over the line least; and every last resort
 // is a line feature (level without a shape), drawn by own-label-axis after every label own-label drew.
-// lblWays: the ways a label is tried, in order: level, a quarter turn, along the lot's axis. lblTurn marks the layout o
-// with its way (ro -90; an: the axis angle, sh: the slide g gave).
-const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[])],lblTurn=(o,ro,F,g)=>ro==='ax'?Object.assign(o,{an:F.ax(),sh:g&&g.sh||0}):ro?Object.assign(o,{ro}):o;
+// lblWays: the ways a label is tried, in order: level, a quarter turn, along the lot's axis, square to it (OL9). lblTurn
+// marks the layout o with its way (ro -90; an: the angle, the axis unless g has its own, sh: the slide g gave).
+const lblWays=F=>[[F,0],...(F.v?[[F.v,-90]]:[]),...(F.o?[[F.o,'ax']]:[]),...(F.x?[[F.x,'ax']]:[])],lblTurn=(o,ro,F,g)=>ro==='ax'?Object.assign(o,{an:g&&g.an!=null?g.an:F.ax(),sh:g&&g.sh||0}):ro?Object.assign(o,{ro}):o;
 function lblCut(K,F){const s=LBLSMIN,c=[...String(K).replace(/\s+/g,' ').trim()],H=LBLLH*s,j=k=>c.slice(0,k).join('').trimEnd()+'…';if(!c.length)return null;
   const k0=(()=>{let m=0,i=0;for(;i<c.length&&m<LBLCUT;i++)if(c[i]!==' ')m++;return i})();
   for(let k=c.length-1;k>=k0;k--){const t=j(k),W=lblEm(t)*s;for(const [G,ro] of lblWays(F)){const g=G(W,H);if(g)return lblTurn(lblOut([t],s),ro,F,g)}}
@@ -1703,14 +1706,18 @@ const LBLSG=128,LBLSMAX=64;
 // the lot (on a side of the piece's bounding box, when the shape has more than one piece) are left out. Text reads
 // left to right; within LBLAXUP of upright it reads upward (like the quarter turn, so one block's lots a degree either
 // side of upright don't alternate; the flip is at 10 degrees past upright instead, where a block's lots can still differ).
+// OL9: when no form fits along the axis either, the forms are tried square to it (lblShapes' T.x), slid the same way: an
+// L-shaped or flag lot whose outline runs mostly one way while the room at its point runs the other (two of the last
+// resorts a Milwaukee view dropped were such lots, 87 x 21 px where the label sits), and a lot whose point is a px too near a side for the level form.
 const LBLAXUP=10*Math.PI/180,LBLAXT=5*Math.PI/180,LBLAXE=.75,LBLAXW=200,LBLAXL=2,LBLAXS=4,LBLAXN=9;
+const lblUp=a=>a>Math.PI/2-LBLAXUP?a-Math.PI:a;
 function lblAx(g){const es=[],E=.01,cut=(o,p,q)=>g.length>1&&((Math.abs(p[0]-q[0])<E&&(Math.abs(p[0]-o.a)<E||Math.abs(p[0]-o.c)<E))||(Math.abs(p[1]-q[1])<E&&(Math.abs(p[1]-o.b)<E||Math.abs(p[1]-o.d)<E)));
   for(const skip of [true,false]){for(const o of g)for(const r of o.P)for(let i=1;i<r.length;i++){const p=r[i-1],q=r[i];if(skip&&cut(o,p,q))continue;const x=q[0]-p[0],y=q[1]-p[1],l=Math.hypot(x,y);if(!l)continue;
       es.push([Math.atan2(y,x),l,(x*x-y*y)/l,2*x*y/l])}if(es.length)break}
   const near=(a,b)=>{let d=Math.abs(a-b)%Math.PI;if(d>Math.PI/2)d=Math.PI-d;return d<=LBLAXT};let best=null,bs=0,sx=0,sy=0;
   for(const e of es){let s=0;for(const f of es)if(near(e[0],f[0]))s+=f[1];if(s>bs+1e-9){bs=s;best=e}}if(!best)return 0;
   for(const f of es)if(near(best[0],f[0])){sx+=f[2];sy+=f[3]}
-  let a=Math.atan2(sy,sx)/2;if(a>Math.PI/2-LBLAXUP)a-=Math.PI;return a}
+  return lblUp(Math.atan2(sy,sx)/2)}
 // World pixels of lon / lat at zoom z (512 px tiles, like MapLibre's), and the line own-label-axis draws a label along:
 // len px long at zoom z through the point at angle an, as [[lon, lat], [lon, lat]].
 const lblWorld=(x,y,z)=>{const W=512*2**z,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);return [(x+180)/360*W,(.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W]};
@@ -1738,21 +1745,24 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
     const gs=[...G.values()],ga=g=>{let a=Infinity,b=Infinity,c=-Infinity,d=-Infinity;for(const o of g){if(o.a<a)a=o.a;if(o.b<b)b=o.b;if(o.c>c)c=o.c;if(o.d>d)d=o.d}return (c-a)*(d-b)};
     T.ax=lblAx(gs.reduce((p,g)=>ga(g)<ga(p)?g:p));
     const ins=(g,x,y)=>g.some(o=>x>=o.a&&x<=o.c&&y>=o.b&&y<=o.d&&inside(o.P,x,y));
-    const cs=Math.cos(T.ax),sn=Math.sin(T.ax);
     // a point t of the way along the edge p-q lies inside the shape g on both sides of the edge: no outline there (a tile edge's cut)
     const open=(g,p,q,t)=>{const dx=q[0]-p[0],dy=q[1]-p[1],l=Math.hypot(dx,dy)||1,nx=-dy/l*LBLAXE,ny=dx/l*LBLAXE,x=p[0]+dx*t,y=p[1]+dy*t;return ins(g,x+nx,y+ny)&&ins(g,x-nx,y-ny)};
-    // the box w x h along the axis, its middle s px along the axis from the point, lies inside every shape
+    // the room along the angle an (the axis, or square to it): {o, sl}
+    const along=an=>{const cs=Math.cos(an),sn=Math.sin(an);
+    // the box w x h along it, its middle s px along it from the point, lies inside every shape
     const box=(s,w,h)=>{const cx=X+s*cs,cy=Y+s*sn,hw=w/2,hh=h/2;
       return gs.every(g=>g.every(o=>o.P.every(r=>r.every((q,i)=>{if(!i)return true;const p=r[i-1],ax=p[0]-cx,ay=p[1]-cy,bx=q[0]-cx,by=q[1]-cy,
         c=lblSeg(ax*cs+ay*sn,ay*cs-ax*sn,bx*cs+by*sn,by*cs-bx*sn,-hw,-hh,hw,hh);return !c||[c[0],(c[0]+c[1])/2,c[1]].every(t=>open(g,p,q,t))}))))};
-    // the free run along the axis from the point to the outline, forward and back, in px
+    // the free run along it from the point to the outline, forward and back, in px
     let run=null;const runs=()=>{if(run)return run;let f=Infinity,b=Infinity;
       for(const g of gs)for(const o of g)for(const r of o.P)for(let i=1;i<r.length;i++){const p=r[i-1],q=r[i],v1=(p[1]-Y)*cs-(p[0]-X)*sn,v2=(q[1]-Y)*cs-(q[0]-X)*sn;if((v1>0)===(v2>0))continue;
         const k=v1/(v1-v2),t=(p[0]+(q[0]-p[0])*k-X)*cs+(p[1]+(q[1]-p[1])*k-Y)*sn;if(open(g,p,q,k))continue;if(t>=0){if(t<f)f=t}else if(-t<b)b=-t}
       return run=[f,b]};
-    T.sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};
-    T.o=(w,h)=>{const [f,b]=runs();if(!(w<=f+b))return false;const lo=w/2-b,hi=f-w/2,s0=T.sl(w);
+    const sl=w=>{const [f,b]=runs();return Number.isFinite(f+b)?(w<=f+b?Math.max(w/2-b,Math.min(f-w/2,0)):(f-b)/2):0};
+    const o=(w,h)=>{const [f,b]=runs();if(!(w<=f+b))return false;const lo=w/2-b,hi=f-w/2,s0=sl(w);
       for(let i=0;i<LBLAXN;i++){const s=s0+(i%2?1:-1)*LBLAXS*Math.ceil(i/2);if(s>=lo&&s<=hi&&box(s,w,h))return {sh:Math.round(s*10)/10}}return false};
+    return {o,sl}};
+    const A=along(T.ax),an=lblUp(T.ax+Math.PI/2);let C=null;T.o=A.o;T.sl=A.sl;T.x=(w,h)=>{const g=(C||(C=along(an))).o(w,h);return g&&{sh:g.sh,an}};
     return T}}
 let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;const LBLORD=new Set();
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
