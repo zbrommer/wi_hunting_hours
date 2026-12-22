@@ -1057,7 +1057,7 @@ function style(){
 // FIX: the last position the phone gave this open ({lat, lng, acc, t}; memory only, never stored or sent), for "0.63 mi N".
 let map=null,pin=null,checking=false,lastShow=null,spotGen=0,FIX=null;
 // FT2. VGPS: the middle of the map came from the phone's location (Here, following, Go, a jump to a spot marked from it) and
-// the hunter hasn't moved it by hand since; that view is never stored (viewSave) and its county never counted. MET / MEAWAY:
+// the hunter hasn't moved it by hand since, or from a link with a spot in it (#lat,lon: maybe the home page's GPS spot); that view is never stored (viewSave) and its county never counted. MET / MEAWAY:
 // the time of the fix the "You are here" sheet shows, and whether the hunter has walked away from it since (meHead).
 let VGPS=false,MET=0,MEAWAY=false;
 const tolKm=lat=>map?Math.max(.05,8*156543.03*Math.cos(lat*Math.PI/180)/2**map.getZoom()/1000):.5;
@@ -2504,11 +2504,11 @@ $('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Ente
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its
 // last fix. Off, or following: center and open the hours sheet. The dot on but the map moved by hand: center only
 // (hereBack). Counted (map-locate) only when the tap turns Here on, and for Update as before.
-// hereAt(f): the squares around the fix are held and its county marked as already counted (AN2: the county you're in is
+// hereAt(f, w): w, the tap this fix answers late (WANT). The squares around the fix are held and its county marked as already counted (AN2: the county you're in is
 // never counted) before the map moves: it can settle (idle -> owner-label requests) before show() gets here.
-function hereAt(f){const good=fixIn(f);VGPS=true;
+function hereAt(f,w){const good=fixIn(f);VGPS=true;
   if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});
-  folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good)}
+  folOn(good);MET=f.t;MEAWAY=false;show(f.lat,f.lng,'your location',f.acc);hereSet(good,!w||!w.r&&Date.now()-w.at<LBL_VIEW)}
 $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive')),lf=liveNow(),say=m=>{if(up)gpsNote(m);else $('panel').innerHTML=`<p>${m}</p>`};
   if(!up&&hereBack(lf))return;
   if(up||!HERE)countEv('map-locate','Map my location');
@@ -3235,7 +3235,7 @@ function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.countie
   if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
 // tile it is in is not asked for by that move either.
-function markShow(m,go){if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
+function markShow(m,go){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
 // "0.63 mi N" from the last position (at most 10 minutes old, and a real one: 110 yd or better), or ''.
 const fixOk=()=>!!FIX&&Date.now()-FIX.t<FIX_MAX&&FIX.acc*YD<=MK_ROUGH;
 const ydOf=m=>cwdKm(FIX.lat,FIX.lng,m.lat,m.lon)*1000*YD;
@@ -3417,7 +3417,7 @@ marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidde
 // What the phone's position may never cause: an owner-name request (gpsHold, lblGate, lblFreeze: "one view per act").
 // LVAT: when the last fix came (or the watch began). LVRE: this silence already had its one restart. LVROUGH: the last fix was
 // worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
-// its first fix ({g: spotGen then, r: a rough place is shown meanwhile}). FOLT / FOLE: the last follow move, one is running.
+// its first fix ({g: spotGen then, r: a rough place is shown meanwhile, at: when}). FOLT / FOLE: the last follow move, one is running.
 // ME: the dot's marker. GOT: when Go was tapped. GOJ: its first camera move is due. GONEAR: "about there" has been said.
 const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_PX=60,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
@@ -3443,7 +3443,7 @@ function watchOn(){if(LVW||!liveOn()||document.hidden||!navigator.geolocation)re
   if(LVW!==w){navigator.geolocation.clearWatch(w.id);return}clearInterval(LVT);LVT=setInterval(liveBeat,LV_BEAT)}
 function watchOff(){const w=LVW;LVW=null;clearInterval(LVT);LVT=0;if(w)navigator.geolocation.clearWatch(w.id)}
 function liveFix(p){const f=fixOf(p);if(!f)return;LVAT=Date.now();LVRE=LVERR=false;const g=fixIn(f);LVROUGH=!g;
-  if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f);return}
+  if(WANT&&WANT.g!==spotGen)WANT=null;if(WANT&&(g||!WANT.r)){hereAt(f,WANT);return}
   liveDraw();folStep()}
 // Refused: everything off, and why. Anything else (no fix yet, a time-out): the watch goes on, and the page says so.
 function liveErr(e){if(e&&e.code===1){const m=markBy(GOID);liveOff(false);LVMSG=m?`Turn on location to see the way back. ${m.label} is still on the map.`:location.protocol==='capacitor:'||wiApp?'Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Location is off for this site.'}else LVERR=true;liveDraw()}
@@ -3456,12 +3456,13 @@ function liveOff(act){HERE=false;GOID='';watchOff();folEnd(act);LVROUGH=LVERR=GO
 
 // ---- Here ----
 // After hereAt() has moved the map and opened the sheet: the dot goes to the middle of what the sheet leaves clear, and that
-// view is the one whose owner names this tap may ask for. A rough place shows its hours, with no dot and no following.
-function hereSet(good){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true};spotSync();
-  if(map&&good&&FOL){pinDue=0;map.jumpTo({center:[FIX.lng,FIX.lat]},{lm1:true,fol:true})}lblFreeze();
+// view is the one whose owner names this tap may ask for (ask: not when a rough place already had that view, nor when the
+// first fix came over a minute after the tap). A rough place shows its hours, with no dot and no following.
+function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,at:Date.now()};spotSync();
+  if(map&&good&&FOL){pinDue=0;map.jumpTo({center:[FIX.lng,FIX.lat]},{lm1:true,fol:true})}if(ask)lblFreeze();
   if(!good){LVROUGH=true;gpsNote(LV_ROUGH,true)}watchOn();liveDraw()}
 // The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us.
-function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false};watchOn();liveDraw()}
+function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
 // The dot is on and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
 function hereBack(f){if(!f||FOL||!map||checking)return false;if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
   LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
@@ -3470,6 +3471,8 @@ function hereBack(f){if(!f||FOL||!map||checking)return false;if(!$('spot').hidde
 const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};
 // act: the hunter did something (moved the map, opened a place); then owner names load as they always do.
 function folEnd(act){WANT=null;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act)lblGate(false)}
+// Following's own moves: its steps (fol) and, meanwhile, the padding jumps when Go's bar grows or shrinks.
+const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
 // Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed.
@@ -3501,7 +3504,7 @@ const bearTo=(a,m)=>{const r=Math.PI/180,d=(m.lon-a.lng)*r,y=Math.sin(d)*Math.co
 function meGone(){if(ME){ME.mk.remove();ME.ln.remove();ME=null}}
 function meSize(){if(ME&&FIX)ME.c.style.width=ME.c.style.height=2*FIX.acc/(40075016.7*Math.cos(FIX.lat*Math.PI/180)/(512*2**map.getZoom()))+'px'}
 function meMake(){const el=document.createElement('div');el.className='me';el.setAttribute('aria-hidden','true');el.innerHTML='<i class="mc"></i><i class="mh"></i><i class="md"></i><b class="mt"></b>';
-  const ln=document.createElementNS('http://www.w3.org/2000/svg','svg');ln.setAttribute('class','goline');ln.setAttribute('aria-hidden','true');ln.innerHTML='<line/><line/>';map.getCanvas().after(ln);
+  const w=document.createElement('div');w.innerHTML='<svg class="goline" aria-hidden="true"><line/><line/></svg>';const ln=w.firstElementChild;map.getCanvas().after(ln);
   return {map,el,ln,c:el.children[0],h:el.children[1],t:el.children[3],mk:new maplibregl.Marker({element:el}).setLngLat([FIX.lng,FIX.lat]).addTo(map)}}
 // Everything the last fix shows: the dot (solid; hollow, with no arrow, after 20 seconds; its age after a minute), the circle
 // to scale, the line, the bar, the sheet's title, the Here button and the one line of trouble.
@@ -3515,7 +3518,7 @@ const meAt=p=>{if(!ME||!map)return false;const q=map.project([FIX.lng,FIX.lat]);
 // No orange pin over the dot; it comes back once the hunter has walked away from the place the sheet is for.
 const meMark=()=>document.documentElement.classList.toggle('me-dot',!!ME&&!!lastShow&&lastShow[2]==='your location'&&!MEAWAY);
 // The "You are here" title row: Turn off while the dot is on; over 100 yd away it is where you were, with Update.
-function meHead(){const h=$('sph').querySelector('h2'),b=$('gpsup')||$('gpsoff');
+function meHead(){const h=$('sph').querySelector('h2'),b=$('sph').querySelector('.qbtn');
   if(lastShow&&lastShow[2]==='your location'&&h){if(HERE&&FIX&&goodFix(FIX)&&ydOf({lat:lastShow[0],lon:lastShow[1]})>LV_AWAY)MEAWAY=true;
     if(MEAWAY){const t='You were here · '+ago(MET);if(h.textContent!==t)h.textContent=t}
     if(b){const off=HERE&&!MEAWAY;b.id=off?'gpsoff':'gpsup';const t=off?'Turn off':'Update';if(b.textContent!==t)b.textContent=t}}meMark()}
@@ -3559,7 +3562,7 @@ const PLAINLAND='<h3>Land here</h3><div class="lc"><p><b>This part of the map is
 function plainStyle(){const C=COLORS[night()?'night':'day'],ln=(k,color,w,x)=>({id:k+'-line',type:'line',source:'lines',filter:['==',['get','k'],k],paint:{'line-color':color,'line-width':w,...x}});
   return {version:8,sources:{lines:{type:'geojson',data:LINES},...markSrc()},layers:[{id:'bg',type:'background',paint:{'background-color':C.bg}},ln('county',C.county,1.2),ln('area',C.text,2.5,{'line-opacity':.8}),ln('zone',C.mute,1.5,{'line-dasharray':[6,4]}),...markLayers()]}}
 function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)return;PLAIN=true;let v=null;if(HASHV===undefined)HASHV=hashView();
-  try{v=HASHV||JSON.parse(localStorage.getItem('wiMapView')||'null');if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))v=null}catch(e){}
+  try{if(HASHV)VGPS=true;v=HASHV||JSON.parse(localStorage.getItem('wiMapView')||'null');if(!Array.isArray(v)||v.length!==3||!v.every(Number.isFinite))v=null}catch(e){}
   if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   try{map=new maplibregl.Map({container:'map',style:style(),center:v?[v[0],v[1]]:[-89.8,44.6],zoom:v?v[2]:7.5,maxBounds:[-93.2,42.2,-86.4,47.4],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;return}
@@ -3612,7 +3615,7 @@ async function start(){plainEnd();
   // IN6 / W1: a link from the hours page (map/#lat,lon[,zoom]) opens there instead of the last view (hashView); the
   // fragment is then cleared from the address bar. Like the saved view, its county is never counted (below).
   // Read once per page (HASHV), so Retry after a failed first load still opens there.
-  {if(HASHV===undefined)HASHV=hashView();if(HASHV)view=HASHV;if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
+  {if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
   // AN2: the opening view's county is never counted on this load (the saved view can be where My location left the map).
   if(view){const n=countyAt(view[1],view[0]),c=n&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips)}
   // QA AN2 (2026-12-06): with no saved view the map opens on the first county's outline; that county (and the county at
@@ -3641,9 +3644,9 @@ async function start(){plainEnd();
   map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(COLORS[m[1]].closed))});
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
-  // the hunter (e.fol) resets nothing, counts nothing and uses up none of reprobe's tries.
-  map.on('moveend',e=>{if(!e.fol)SECN=4;viewSave(e);drawSave();if(!e.lm1&&!VGPS)countCounty()});
-  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!e.fol)reprobe()});liveHooks();
+  // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
+  map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!VGPS)countCounty()});
+  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});
