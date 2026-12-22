@@ -857,7 +857,7 @@ def main(argv=None):
             if os.environ.get("GITHUB_OUTPUT"):
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
                     f.write(f"low={'true' if p['low'] else 'false'}\nwork={'true' if work else 'false'}\n"
-                            f"chunks={json.dumps(p['chunks'], separators=(',', ':'))}\n")
+                            f"chunks={json.dumps([k.replace('/', '-') for k in p['chunks']], separators=(',', ':'))}\n")
         elif not a.out:
             raise Fail("--out is required")
         elif a.join:
@@ -865,7 +865,7 @@ def main(argv=None):
         elif a.low:
             build_low(a.area, a.out)
         else:
-            build_chunk(a.chunk, a.out)
+            build_chunk(a.chunk.replace("-", "/"), a.out)   # the matrix writes 9-x-y
         return 0
     except Fail as e:
         print(f"::error::map layers photos: {e}")

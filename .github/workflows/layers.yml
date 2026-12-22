@@ -217,16 +217,13 @@ jobs:
           docker pull -q "$GDAL_IMAGE"
           df -h / "$RUNNER_TEMP"
       - name: Build z15-16 of one z9 tile
-        id: chunk
-        run: |
-          python3 -I tools/layers_naip.py "--chunk=$CHUNK" --out "$RUNNER_TEMP/part"
-          echo "name=photo-chunk-$(echo "$CHUNK" | tr / -)" >> "$GITHUB_OUTPUT"   # an artifact name can't hold a slash
+        run: python3 -I tools/layers_naip.py "--chunk=$CHUNK" --out "$RUNNER_TEMP/part"
       - name: Disk after the build
         if: always()
         run: df -h / "$RUNNER_TEMP"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: ${{ steps.chunk.outputs.name }}
+          name: photo-chunk-${{ matrix.chunk }}   # 9-<x>-<y> (an artifact name can't hold a slash)
           path: ${{ runner.temp }}/part
           retention-days: 3   # a failed job or publish can be re-run without building the rest again
           if-no-files-found: error
