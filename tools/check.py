@@ -18100,7 +18100,7 @@ NA5_MUTANTS = [
     ("an outdated tap isn't retried after its wait (NA6 B1 review)", "if(!NAPI.off&&(!cur||cur()))a=await napiGet('p',1,tap)}", "if(!NAPI.off)a=await napiGet('p',1,tap)}"),
     ("saved area town in degrees west (NA6 B2)", "PLACES[nearest(la,-lo)]", "PLACES[nearest(la,lo)]"),
     ("Use my location: fix recorded by the button", "const good=fixIn(f);VGPS=true;", "const good=goodFix(f);VGPS=true;"),
-    ("Use my location: fix recorded before the map moves", "const good=fixIn(f);VGPS=true;\n  if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});",
+    ("Use my location: fix recorded before the map moves", "const good=fixIn(f);VGPS=true;if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);\n  if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});",
      "if(map)map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)});const good=fixIn(f);"),
     ("FT1: a newer position never frees an older one's label tile", "const m=acc>0&&acc<=HOLD_M", "NAPI.gh.clear();const m=acc>0&&acc<=HOLD_M"),
     ("body read failure is offline", "text=r.ok?await r.text():''}catch(e){r=null}", "text=r.ok?await r.text().catch(()=>''):''}catch(e){r=null}"),
@@ -22279,6 +22279,7 @@ t('following: the finer second pass stays in the asked view',L().length>0&&L().e
 await reset();$('loc').click();await fix(la0,lo0,{acc:3000});await idle();t('a rough place: its hours, no dot, no following, and why',lastShow[2]==='your location'&&!ME&&!FOL&&HERE&&$('livenote').textContent===LV_ROUGH);
 NOW+=5e3;clear();NAPI.l.clear();await fix(la0,lo0);await idle();t('the good fix after it: dot and following, no second view of names',!!ME&&FOL&&L().length===0);
 await reset();$('loc').click();await gerr(3);t('too slow: the watch goes on, and says so',HERE&&GEO.w.size===1&&$('livenote').textContent===LV_LOOK&&/too long/.test($('panel').textContent));await pass(7e4);clear();NAPI.l.clear();await fix(la0,lo0);await idle();t('its first fix still answers the tap, with no names asked a minute later',!!lastShow&&FOL&&L().length===0);
+await reset();$('loc').click();await gerr(3);await pass(9e4);clear();NAPI.l.clear();await fix(la0,lo0,{acc:300});await idle();t('a rough first fix long after the tap: the place, no names asked',lastShow[2]==='your location'&&!FOL&&MOVES.length>0&&L().length===0);map.drag(5,5);await idle();t('until the hunter moves the map',L().length>0);
 // 2. Squares, not positions.
 await reset();{const z=16,[x,y]=tileXY(lo0,la0,z),b=tileBox(z,x,y),la=b[3]-20*M,lo=b[2]-20*M/Math.cos(b[3]*Math.PI/180);await here(la,lo,{acc:60});const want=[[x,y],[x+1,y],[x,y-1],[x+1,y-1]].map(a=>'16/'+a.join('/'));
   t('every square the fix’s circle touches is held',want.every(k=>NAPI.gh.has(k))&&[...NAPI.gh].filter(k=>k.startsWith('16/')).length===4);
@@ -22314,6 +22315,8 @@ await reset();$('loc').click();t('one request first',GEO.once.length===1&&GEO.w.
 await pass(2e4);const m0=GEO.made;await pass(6e3);t('20 seconds without a fix: one fresh start',GEO.made===m0+1&&GEO.w.size===1);await pass(6e4);t('only one',GEO.made===m0+1);
 await fix(la0,lo0);$('gostop').click();$('spot').hidden||closeSpot();await tick();const mk0=ME.mk;const dd=map.project([lo0,la0]);await tapPx(dd.x,dd.y);t('the sheet offers Turn off',$('gpsoff')&&$('gpsoff').textContent==='Turn off');$('sph').fire('click',{target:{closest:s=>s==='#gpsoff'}});t('Turn off: no watch, dot or following; Update again',GEO.w.size===0&&!ME&&mk0.gone&&!HERE&&!FOL&&!NAPI.fol&&!!$('gpsup')&&TICK.every(o=>!o.on||o.ms!==2000));
 await reset();$('loc').click();await gerr(1);t('refused: nothing runs, and why',GEO.w.size===0&&!HERE&&/allowed for this site/.test($('panel').textContent));
+for(const [k,f] of [['answered',()=>fix(la0,lo0)],['timed out',()=>gerr(3)]]){await reset();await here(la0,lo0);closeSpot();await tick();map.drag(90,0);NOW+=12e3;$('loc').click();await tick();const wait=GEO.once.length===1&&/^Finding/.test($('panel').textContent);$('liveend').click();await tick();await f();t('Turn off while Here still waits, then '+k+': stays off',wait&&!HERE&&!FOL&&!ME&&GEO.w.size===0&&$('spot').hidden)}
+await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+95*M,lo0);NOW+=12e3;$('sph').fire('click',{target:{closest:s=>s==='#gpsup'}});const wu=GEO.once.length===1;$('liveend').click();await fix(la0,lo0);t('Turn off while Update still waits: stays off',wu&&!HERE&&!FOL&&!ME&&GEO.w.size===0);
 await reset();goStart(markBy(GPS.id));await gerr(1);t('refused on the way back: it ends and says the spot is still there',!GOID&&GEO.w.size===0&&$('livenote').textContent==='Turn on location to see the way back. Truck is still on the map.');
 // 8. Age and accuracy, from the phone's own time.
 await reset();await here(la0,lo0);const old=()=>ME.el.classList.contains('old');t('fresh: solid',!old()&&ME.t.textContent==='');NOW+=1.9e4;liveBeat();t('19 seconds: solid',!old());await fix(la0,lo0,{t:NOW-1.8e4,s:2,h:90});t('a course shows its pointer',!ME.h.hidden);NOW+=3e3;liveBeat();t('over 20 seconds: hollow, no pointer',old()&&ME.h.hidden);
@@ -22375,6 +22378,8 @@ FT2_MUTS = [
     ("1 zoom buttons ask for nothing", "else if(handZoom(e.originalEvent))lblFreeze()});", "});", "a zoom button keeps following and asks for that one view"),
     ("1 a drag leaves the gate shut", "VGPS=false;folEnd(true)});", "VGPS=false;folEnd(false)});", "a drag ends following"),
     ("1 a good fix after a rough one asks again", "!w||!w.r&&Date.now()-w.at<LBL_VIEW", "true", "the good fix after it: dot and following, no second view of names"),
+    ("1 a rough fix long after its tap asks", "if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);", "", "a rough first fix long after the tap: the place, no names asked"),
+    ("7 a waiting request turns it on again", "watchOff();spotGen++;{const n=", "watchOff();{const n=", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
     ("2 checked when queued only", "    if(NAPI.gh.has(fine?", "    if(0&&NAPI.gh.has(fine?", "a square already queued when the fix comes is dropped"),
@@ -22460,7 +22465,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 66, f"FT2: {len(res)} of 66 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 68, f"FT2: {len(res)} of 68 runs")
 
 
 timed(check_ft2)
