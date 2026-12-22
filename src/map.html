@@ -2486,7 +2486,7 @@ $('panel').addEventListener('click',e=>{
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).
   // OFF1c: the button is replaced with its block; when it had the focus, the focus goes to the land block (landFocus).
   if(e.target.closest('[data-reland]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,kb=document.activeElement===e.target.closest('[data-reland]');
-    if(relandRe(la,ln)){const g=spotGen;if($('land'))$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';if(kb)landFocus();ovRetile();map.once('idle',()=>{if(g===spotGen){NOHEAL=true;show(la,ln,w,ac);NOHEAL=false;if(kb)landFocus()}})}
+    if(relandRe(la,ln)){const g=spotGen;if($('land'))$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';if(kb)landFocus();ovRetile();landIdle(()=>{if(g===spotGen){NOHEAL=true;show(la,ln,w,ac);NOHEAL=false;if(kb)landFocus()}},true)}
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
@@ -3437,7 +3437,7 @@ const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,live
 // apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
 // phone hands over again keeps its time, so it falls further behind and stays old.
 let CLK=0,CLKR=null;
-function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=0;CLKR=null;return}
+function liveClock(ts){const d=Date.now()-ts;if(!(d>1e4&&d<864e5)){CLK=d<864e5?Math.min(CLK,Math.max(0,d)):0;CLKR=null;return}
   if(!CLKR||Math.abs(d-CLKR.d)>2e3||ts<CLKR.ts)CLKR={ts,d};else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;CLK=Math.min(CLK,d)}
 // A position from the phone: its own time (the arrival time when that can't be right: missing, in the future, over a day
 // old), accuracy in m (unknown = very rough), course and speed (null when missing or negative). null = no position.
@@ -3499,10 +3499,14 @@ function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fi
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
 const handZoom=o=>!!o&&(o.type==='click'||o.type==='keydown'&&/^[-+=_]$/.test(o.key));
 // On both maps (the real one, the plain one), as soon as they exist.
-// VGPS ends only once a move by hand has the middle both LV_PX on the screen and LV_FAR yards on the ground from where it was
-// (VGPS keeps that place meanwhile): no zoom, in or out, by hand or by button, turns a nudge into a move away.
-function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS=map.getCenter();folEnd(true)});
-  map.on('move',e=>{if(VGPS&&VGPS!==true&&e.originalEvent&&!handZoom(e.originalEvent)){const c=map.getCenter(),a=map.project(VGPS),b=map.project(c);if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX&&cwdKm(VGPS.lat,VGPS.lng,c.lat,c.lng)*1e3*YD>LV_FAR)VGPS=false}});
+// VGPS ends only once the hunter has panned the map by hand LV_PX on the screen and LV_FAR yards on the ground: VGPS adds up
+// just those steps (yards e, n; pixels x, y). A zoom, even off the middle, and our own moves (padding, follow) add nothing.
+let VAT=null;
+function handPan(e){const c=map.getCenter(),z=map.getZoom(),l=VAT,o=e.originalEvent;VAT={lat:c.lat,lng:c.lng,z};
+  if(!l||!VGPS||VGPS===true||!o||handZoom(o)||Math.abs(z-l.z)>1e-6)return;
+  const k=111320*YD,s=512*2**z/360/k,n=(c.lat-l.lat)*k,w=(c.lng-l.lng)*k,q=Math.cos(c.lat*Math.PI/180),v=VGPS;v.e+=w*q;v.n+=n;v.x+=w*s;v.y+=n*s/q;
+  if(Math.hypot(v.x,v.y)>LV_PX&&Math.hypot(v.e,v.n)>LV_FAR)VGPS=false}
+function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
