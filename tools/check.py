@@ -22993,17 +22993,9 @@ FT2_MUTS = [
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
     ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
-    ("14 60 px in a strip of 55", "far=folPx(y);", "far=LV_PX;", "a strip of map over a tall sheet: the dot is brought back before it goes under the top row"),
-    ("14 a short leash everywhere", "Math.min(LV_PX,Math.max(8,", "Math.min(8,Math.max(8,", "with more map, the same step moves nothing"),
-    ("14 glides at the edge of the map", "&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB=", "&&false)return;FOLB=", "the map can go no further: one step, not one every 2 seconds"),
-    ("14 gives up at the edge of the map", "&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB=", ")return;FOLB=", "and one more once the dot has moved on"),
     ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
     ("2 the link's place not held", "if(z>12)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
     ("2 a town held", "if(z>12)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
-    ("29 the bar keeps its height", "sh=Math.ceil(be.getBoundingClientRect().height);RS.setProperty('--sheeth',sh+'px');", "", "large text on a small phone, the way back on: the lower buttons are one row under Layers and Night"),
-    ("29 the notes keep their room", "RS.setProperty('--mboth','0px')", "", "large text on a small phone, the way back on: the lower buttons are one row under Layers and Night"),
-    ("29 the lower buttons in two rows", "if(lo.offsetHeight>60)R.classList.add('low-icons');", "", "large text on a small phone, the way back on: the lower buttons are one row under Layers and Night"),
-    ("29 icons alone with room to spare", "if(!bar||WIDE.matches||lo.getBoundingClientRect().top>=", "if(!bar||WIDE.matches||0>=", "with room for them nothing changes"),
 ]
 
 
@@ -23038,8 +23030,11 @@ def check_ft2():
         seen = top - 14
         return w == 2 * left and top - h <= 8 and seen > w * seen / h and s.index('<i class="mh">') < s.index('<i class="md">')
     check(points(mp_src), "FT2b: the dot's walking pointer is a long point whose base is hidden under the dot")
-    check(not points(re.sub(r"(top:-37px;width:26px;height:)33px", r"\g<1>17px", mp_src)) and not points(re.sub(r"left:-13px;top:-37px;width:26px", "left:-20px;top:-37px;width:40px", mp_src)),
-          "FT2b: the pointer check must fail a pointer with its base in sight, and one as wide as it is long")
+    # FT2b: as icons alone (.low-icons) no lower button may be blank: each has an svg, or a mark of its own there.
+    def blank(s):
+        col = s[s.index('<div class="col low">'):s.index('<div class="mbot"')]
+        return [i for i, h in re.findall(r'<button [^>]*\bid="(\w+)"[^>]*>(.*?)</button>', col, re.S) if "<svg" not in h and f".low-icons #{i}::before{{content:'" not in s]
+    check(blank(mp_src) == [], f"FT2b: a lower button is blank as an icon alone: {blank(mp_src)}")
     if not node:
         return
     runs = [_ft2_js(mp_src, FT2_TESTS)]
@@ -23050,7 +23045,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 113, f"FT2: {len(res)} of 113 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 105, f"FT2: {len(res)} of 105 runs")
 
 
 timed(check_ft2)

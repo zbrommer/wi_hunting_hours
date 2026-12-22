@@ -188,11 +188,11 @@ a{color:var(--blazeInk)}
   .go-bar.low-row #mark{display:inline-flex}.go-bar.low-row .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.go-bar.low-row .fab.here,.go-bar.low-row .fab.mark{min-width:88px;padding:0 8px}}
 /* FT2b: large text on a small phone, with a bar up: the lower row reached the upper buttons (.low-tight). Layers and Night go
    side by side, the bar scrolls in the height that is left, and the notes over the credits are only read out. .low-icons:
-   the lower buttons would take two rows, so each is its icon alone (their labels still name them) and the distance is smaller.
+   the lower buttons would take two rows, so each is its icon alone (their labels still name them; a check mark for "Check the cross-hair spot", which has no icon) and the distance is smaller.
    A bar's words keep 200 px, and its buttons go under them. */
 @media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
   .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
-  .low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
+  .low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
 /* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
    the peek: its icon alone there (the aria-label still names it). */
 @media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
