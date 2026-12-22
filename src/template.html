@@ -425,8 +425,9 @@ const KINDS={big:{name:'Deer, bear, small game & fall turkey',short:'Deer & smal
  bird:{name:'Waterfowl & spring turkey',short:'Waterfowl & spring turkey',rule:'30 min before sunrise to sunset'}};
 let kind='big';
 const PLACES=__PLACES__;
-// Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, label, region?, kind, open, status, opens_9am?}.
+// Season openers (data/season-dates.json, filled in by build.py), sorted by date: {season, area, label, region?, kind, mode?, open, close, status, opens_9am?}.
 // label = short subtitle ("" for statewide); region N/S only when the record clearly applies to just that area, else it shows in both.
+// mode "turkey" = a spring turkey row (kind bird: it shares the waterfowl hours); fall turkey is a deer-hours row, kind big, no mode.
 // Only these dates are ever shown; status "expected" = worked out from the DNR's rules but not yet published.
 const SEASONS=__SEASONS__;
 // Northern/Southern Area line: the county lines between the Northern counties and the rest (Census TIGER/Line), west to east, [lon, lat].

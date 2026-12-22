@@ -306,12 +306,18 @@ for y in years:
             for d, (b, w) in enumerate(zip(D[y]["big"][r][m], D[y]["bird"][r][m]), 1):
                 check(b[0] == w[0] and b[1] - w[1] == 20, f"{y} {r} {m+1}/{d}: waterfowl {w} vs deer {b} (expected same open, close 20 min earlier)")
 
-# A few times read off the 2026 DNR charts by hand, in case the PDF parser ever misreads a column.
+# A few times read off the DNR charts by hand, in case the PDF parser ever misreads a column.
 ANCHORS = {("2026", 1, 1): {"N": [421, 997], "S": [415, 1005]},
            ("2026", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
            ("2026", 3, 8): {"N": [406, 1147], "S": [405, 1149]},
            ("2026", 11, 30): {"N": [399, 988], "S": [394, 995]},
-           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]}}
+           ("2026", 12, 31): {"N": [421, 996], "S": [415, 1004]},
+           ("2027", 1, 1): {"N": [421, 997], "S": [415, 1004]},
+           ("2027", 3, 14): {"N": [395, 1155], "S": [395, 1156]},
+           ("2027", 6, 21): {"N": [271, 1263], "S": [279, 1256]},
+           ("2027", 11, 7): {"N": [368, 1009], "S": [365, 1014]},
+           ("2027", 11, 20): {"N": [386, 995], "S": [381, 1001]},
+           ("2027", 12, 31): {"N": [421, 996], "S": [415, 1003]}}
 for (y, m, d), want in ANCHORS.items():
     if y in D and y not in EST:
         for r, v in want.items():
@@ -356,9 +362,53 @@ for r in SEASONS:
           f"{name}: region must be N or S (or absent) and never set on a statewide record")
     nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
     check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
+
+
+def turkey_rows(rows):
+    """S1a: what is wrong with the turkey rows, as a list of messages. Spring turkey closes at sunset (NR 10.06(7)), so its
+    rows are kind bird (the waterfowl hours) with mode "turkey"; fall turkey keeps the deer hours, so kind big and no mode."""
+    bad = []
+    for r in rows:
+        s, m = str(r.get("season", "")), r.get("mode")
+        name = f"season-dates {s!r} ({r.get('open')})"
+        spring, fall = bool(re.search(r"spring turkey", s, re.I)), bool(re.search(r"fall turkey", s, re.I))
+        if "mode" in r and m != "turkey":
+            bad.append(f"{name}: mode {m!r} must be 'turkey' or left out")
+        elif m == "turkey" and not spring:
+            bad.append(f"{name}: mode turkey on a row that isn't spring turkey")
+        if re.search(r"turkey", s, re.I) and spring == fall:
+            bad.append(f"{name}: a turkey row must say 'Spring turkey' or 'Fall turkey'")
+        elif spring:
+            if m != "turkey":
+                bad.append(f"{name}: a spring turkey row needs mode 'turkey'")
+            if r.get("kind") != "bird":
+                bad.append(f"{name}: a spring turkey row must be kind bird (closes at sunset)")
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(r.get("close", ""))):
+                bad.append(f"{name}: a spring turkey row needs its close date")
+        elif fall and r.get("kind") != "big":
+            bad.append(f"{name}: a fall turkey row is kind big (deer hours)")
+    return bad
+
+
+for _m in turkey_rows(SEASONS):
+    check(False, _m)
+# Each rule fires, and only on its own mistake.
+_sp = {"season": "Spring turkey Period A", "kind": "bird", "mode": "turkey", "open": "2027-04-21", "close": "2027-04-27"}
+_fa = {"season": "Fall turkey", "kind": "big", "open": "2026-09-12", "close": "2027-01-03"}
+check(turkey_rows([_sp, _fa, {"season": "Canada goose", "kind": "bird"}]) == [], "S1a: turkey_rows() rejects good rows")
+for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"), ({**_sp, "kind": "big"}, "must be kind bird"),
+                  ({k: v for k, v in _sp.items() if k != "close"}, "needs its close"), ({**_fa, "kind": "bird"}, "is kind big"),
+                  ({**_fa, "mode": "turkey"}, "isn't spring turkey"), ({"season": "Canada goose", "kind": "bird", "mode": "turkey"}, "isn't spring turkey"),
+                  ({"season": "Duck", "kind": "bird", "mode": "teal"}, "or left out"), ({"season": "Turkey", "kind": "big"}, "must say")):
+    _got = turkey_rows([_r])
+    check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
-check(sorted((s["open"], s["season"], s["area"]) for s in page_seasons) == sorted((s.get("open"), s.get("season"), s.get("area")) for s in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json; rebuild")
+# The whole row, not just its name: the page filters by mode and shows close dates (S1a).
+_SF = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
+      == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
+      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, region, kind, mode, open, close, "
+      "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
@@ -21194,11 +21244,11 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year]
 const CASES=[['legal','10:00',1,'big'],['bird-after-close','16:30',1,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-2027','16:30',1,'bird',-90.02,'cross-hair',2027]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal'},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Tomorrow's"},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
-  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-2027':{cls:'chip legal',est:1}};
+  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1}};
 // "Use this spot" may sit under the peek only where a zone-line warning takes the peek to its cap.
 const BTN_EXEMPT=new Set(['320x568 zone-warn','667x375 zone-warn']);
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
@@ -21415,7 +21465,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     runs = ([{"name": "main", "vp": v} for v in vps]
             + [{"name": k, "vp": v, "css": c, **({"only": o} if o else {})} for k, (v, c, o, _, _, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
-           .replace("__RUNS__", json.dumps(runs)))
+           .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
     try:
         rc, so, se = node_many(node, [hjs], timeout=420)[0]
     except subprocess.TimeoutExpired:
