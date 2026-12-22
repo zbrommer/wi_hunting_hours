@@ -781,7 +781,7 @@ const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.re
 // whose table dates span today, then a line saying the list isn't complete (the table doesn't hold every season). Order (OU1c):
 // statewide deer seasons, other statewide seasons, then those with a limit (a zone, metro units), so a limited one never pushes out
 // a statewide one; within each, those that opened today, then the one that closes first. Two kinds are kept even past
-// 3 rows: an antlerless-only hunt, because the other deer rows point at it, and a season on its opening day. A longer season for some units that doesn't fit, "X (extended)", is told on
+// 3 rows: a deer season (metro gun; an antlerless-only hunt, which the other deer rows point at) and any season on its opening day. A longer season for some units that doesn't fit, "X (extended)", is told on
 // X's row. A season joins when its first day's hours start (at 9:00 AM for opens_9am) and leaves when its last day's hours end. Only
 // published rows: "open" is never said of a date the DNR hasn't published. The zone rows of one season that close together
 // share a line naming each zone, or no zone at all when they make up the whole state: WHOLE, by hand, because the table leaves out
@@ -790,25 +790,26 @@ const mine=r=>(hunt==='turkey'?r.mode==='turkey':r.kind===hunt&&!r.mode)&&(!r.re
 const WHOLE={'Cottontail rabbit':['DNR’s Northern rabbit zone only','DNR’s Southern rabbit zone only']};
 const opensAt=r=>r.opens_9am?540:get(r.open)?.[0],begun=(r,now)=>r.open<now.iso||r.open===now.iso&&opensAt(r)!=null&&now.min>=opensAt(r);
 function openNow(now){
-  const c=get(now.iso)?.[1],by=new Map(),al=r=>/antlerless-only/i.test(r.season);let noBuck=false;
+  const c=get(now.iso)?.[1],by=new Map(),al=r=>/antlerless-only/i.test(r.season),deer=r=>/\bdeer\b/.test(r.season);let noBuck=false;
   for(const r of SEASONS)if(mine(r)&&r.status==='published'&&r.open<=now.iso&&(r.close>now.iso||r.close===now.iso&&(c==null||now.min<c))){
     if(al(r))noBuck=true;if(!begun(r,now))continue;
     const k=[r.season,r.close,/ only$/.test(r.label)||r.label].join('|'),o=by.get(k),fresh=r.open===now.iso;o?(o.label.push(r.label),o.fresh=fresh):by.set(k,{...r,fresh,label:[r.label]})}
   const L=[...by.values()];
-  for(const r of L){r.where=WHOLE[r.season]?.every(x=>r.label.includes(x))?'':r.label.map((x,i)=>i<r.label.length-1?x.replace(/ only$/,''):x).join(' and ');r.rank=r.where?2:/\bdeer\b/.test(r.season)?0:1}
+  for(const r of L){r.where=WHOLE[r.season]?.every(x=>r.label.includes(x))?'':r.label.map((x,i)=>i<r.label.length-1?x.replace(/ only$/,''):x).join(' and ');r.rank=r.where?2:deer(r)?0:1}
   L.sort((a,b)=>a.rank-b.rank||b.fresh-a.fresh||(a.close<b.close?-1:a.close>b.close?1:0));
   const longer=(x,r)=>x.season.startsWith(r.season+' (')&&x.close>r.close;
-  L.forEach((r,i)=>r.top=i<3||al(r)||r.fresh&&!L.some(b=>b.top&&longer(r,b)));
+  L.forEach((r,i)=>r.top=i<3||(deer(r)||r.fresh)&&!L.some(b=>b.top&&longer(r,b)));
   for(const r of L)r.longer=L.find(x=>!x.top&&longer(x,r));
-  if(noBuck)for(const r of L)if(/\bdeer\b/.test(r.season)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
+  if(noBuck)for(const r of L)if(deer(r)&&!al(r))r.buck='No bucks where an antlerless-only hunt is open';
   return L;
 }
 // The openers under it: 3, or fewer beside open seasons so the card stays short: those within 30 days (else only the next one,
-// with any that open the same day), 5 rows in both lists (at least one opener). One that is open today says "opens again".
+// with any that open the same day), 5 rows in both lists (at least one opener; all that open today). One that is open today says "opens again".
 function openers(now){
   const on=openNow(now),top=on.filter(r=>r.top),yr=iso=>sname(iso)+(iso.slice(0,4)!==now.iso.slice(0,4)?', '+iso.slice(0,4):''),
     next=SEASONS.filter(r=>mine(r)&&r.open>=now.iso&&!(r.status==='published'&&begun(r,now))),
-    list=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open).slice(0,Math.max(1,Math.min(3,5-top.length))):next.slice(0,3);
+    near=on.length?next.filter(r=>r.open<=addDays(now.iso,30)||r.open===next[0].open):next,room=Math.max(1,Math.min(3,5-top.length)),
+    list=near.filter((r,i)=>i<room||r.open===now.iso);
   $('opener').hidden=!list.length&&!on.length;$('onbox').hidden=!on.length;$('oph').hidden=!list.length;
   put('onlist',top.map(r=>{const l=[r.where,r.buck].filter(Boolean).join(' · '),x=r.longer;
     return `<li><b>${esc(r.season)}</b> through ${r.close===now.iso?'today, ':''}${yr(r.close)}${x?`<small>${esc(x.where)}: through ${yr(x.close)}</small>`:''}${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')
