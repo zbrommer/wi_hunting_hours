@@ -2341,7 +2341,8 @@ check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: da
 
 # Land map page (Map Step B, card B4): dist/map/index.html from src/map.html. Vendored MapLibre GL JS 5.24.1 (UMD),
 # pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
-# A vendor change = rerun map-vendor.yml, update these hashes and bump CACHE in sw.js. Adding a file needs no bump (the
+# A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
+# hash here; no CACHE bump. Adding a file needs no bump either (the
 # service worker caches /map/vendor/ files when first used): LY10 added maplibre-contour 0.2.0's add-protocol-worker.js.
 VENDOR = {
     "LICENSE-maplibre-contour.txt": "b4a3261f4af65db24e6a2ca23093ac25619e6fe0b5ca5ec75fb09a49817b5c8d",
@@ -21835,7 +21836,7 @@ console.log(JSON.stringify(r));
         return ("const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};\n"
                 "let KN='',LAND=null,spotGen=0,lastShow=null,map=null,pin=null,kind='big',cwdHit=false,headOf=null,HRS=true;\n"
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
-                "const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
+                "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
                 "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
                 + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _plain + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
@@ -21846,7 +21847,7 @@ t('both line warnings inside the hours block',blk.includes('from the zone line a
 t('the title is Near <town>',EL.sph.innerHTML.startsWith('<h2>Near Eleva</h2>'));
 t('the hidden live sentence has the area and zone',h.startsWith('<p class="vh">Near Eleva: Northern Area, Zone D. '));
 show(44.5,-90.005,'your location',12.4);
-t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±12 m · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
+t('my location: You are here, GPS accuracy and Update',EL.sph.innerHTML.startsWith('<h2>You are here · near Eleva</h2><p>Northern Area · Zone D · GPS ±14 yd · <button type="button" class="qbtn" id="gpsup">Update</button><span class="ll">'));
 show(44.5,-90.005,'saved GPS spot','a1');t('a spot marked from GPS: no lookup, not counted',LAND[0]===true&&LAND[1]===true);
 show(44.5,-90.005,'saved spot','a1');t('a spot saved from a tap or the cross-hair: no lookup, not counted, not held as GPS',LAND[0]===false&&LAND[1]===true);
 show(44.5,-90.005,'');t('a tap: looked up, counted',LAND[0]===false&&LAND[1]===false);
@@ -21867,7 +21868,7 @@ console.log(JSON.stringify(r));""")
         "a spot saved from a tap or the cross-hair: no lookup, not counted, not held as GPS": ("saved=why==='saved spot'||why==='saved GPS spot';", "saved=why==='saved GPS spot';"),
         "a tap: looked up, counted": ("landAt(lat,lng,gps,saved);", "landAt(lat,lng,gps,true);"),
         "no hours: one row says so": (".join('')||NO_HOURS}", ".join('')}"),
-        "my location: You are here, GPS accuracy and Update": ("GPS ±${Math.round(acc)} m", "GPS"),
+        "my location: You are here, GPS accuracy and Update": ("Math.round(acc*YD).toLocaleString('en-US')} yd`", "Math.round(acc)} yd`"),
     }
     _runs = [_tp2(_show)] + [_tp2(_show.replace(a, b)) if _show.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))"
                              for a, b in _tp2m.values()]
@@ -22094,7 +22095,7 @@ const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},gpsHold=(x,y)=>HELD.push(y);
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
-const tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
+const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
                 + cut(src, "function show(lat,lng,why,acc){", "// ---- Land at a tapped spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
                 + cut(src, "function landAt(", "// OFF1c: after Try again") + cut(src, "function markOpen(", "// A camera move of ours") + ln("function markShow(") + r"""
@@ -22142,6 +22143,127 @@ console.log(JSON.stringify(r))""")
     check(pres[1][1] == '["a tall peek: beside the row of buttons","Check a spot on: beside its buttons"]', f"FT1: the mutant that always uses the middle must fail both: {pres[1][1][:300]} {pres[1][2][:200]}")
 
 timed(check_ft1)
+
+# FT1b (Dec 22): the land map opens with no signal after one visit straight to /map/. That visit's page and MapLibre load
+# before the service worker controls the page, so the worker keeps them when the page asks (keepMap, 'keep-map'). The real
+# sw.js runs in Node on a fake network and Cache Storage; each mutant must turn its own test red.
+def check_ft1b():
+    sw = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
+    code = re.sub(r"(?m)^\s*//.*$", "", sw)
+    # What phones have stored under a vendor file's name must stay that file: the worker answers from its copy for good.
+    kept_names = {"maplibre-gl.js": "a9c9e2aa36d4d5b63b131f27c1272f1a28883eeecc0eddd1e0dbfae4033bc7c9",
+                  "maplibre-gl.css": "ab1e70d59ec40465bae7e7030da2f3ccf28133fd502e62bd598eefbadfd7a732",
+                  "pmtiles.js": "caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c",
+                  "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f"}
+    check(not [k for k, h in kept_names.items() if VENDOR.get(k, h) != h] and {k for k in VENDOR if k.endswith((".js", ".css"))} <= set(kept_names),
+          "FT1b: a vendor script or stylesheet never changes under its name (phones keep it by name): give a new version a new "
+          "file name, use it in src/map.html's tag, and add a row here (rows are never edited)")
+    rx = re.search(r"html\.matchAll\(/(.*?)/g\)", sw)
+    files = re.findall(rx.group(1).replace("\\/", "/"), mp) if rx else []
+    tags = re.findall(r'<script [^>]*src="([^"]+)"', mp) + re.findall(r'<link [^>]*rel="stylesheet"[^>]*href="([^"]+)"', mp)
+    check(sorted(files) == sorted(tags) == ["vendor/maplibre-gl.css", "vendor/maplibre-gl.js", "vendor/pmtiles.js"]
+          and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
+          f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
+    check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1
+          and len(re.findall(r"\bfetch\(", code)) == 4 and "fetch('map/', { cache: 'force-cache' })" in code,
+          "FT1b: the worker opens no database, reads nothing from a message but its fixed word, and asks only for the plain map/ and its files")
+    pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
+    check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("keep-map") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
+    cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
+    check("server" not in cap and "iosScheme" not in json.dumps(cap), "FT1b: the iPhone app serves its page from capacitor://, so the https-only worker code never runs there")
+    if not node or not pg:
+        return
+    pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const O='https://h.test',tick=async()=>{for(let i=0;i<60;i++)await new Promise(f=>setImmediate(f))};
+const abs=x=>{const u=new URL(typeof x==='string'?x:x.url,O+'/sw.js');u.hash='';return u.href},P=x=>abs(x).slice(O.length);
+// Cache Storage: put reads the whole body first (a cut body or a full phone stores nothing).
+const STORE=new Map(),ORDER=[];let FULL=()=>false;
+const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k));return v&&v.clone()},put:async(k,v)=>{const u=v.url,b=await v.arrayBuffer();if(FULL(P(k)))throw new Error('QuotaExceededError');const s=new Response(b,{status:v.status,headers:v.headers});s.from=u;m.set(abs(k),s);ORDER.push(P(k))},
+  delete:async k=>m.delete(abs(k)),addAll:async l=>{for(const k of l)m.set(abs(k),new Response('core'))}}};
+globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
+  match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
+const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const v=STORE.get('wi-v6').get(O+k);return v?v.clone().text():null};
+// The network: what each path answers now; every request and its cache mode.
+const NET=new Map(),ASK=[];let UP=true;
+const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
+globalThis.fetch=async(q,o={})=>{const u=P(q);ASK.push([u,o.cache||'']);await new Promise(f=>setImmediate(f));const v=NET.get(u.split('?')[0]);if(!UP||v===undefined||v==='lost')throw new TypeError('Failed to fetch');
+  if(v==='cut'){let i=0;const s=new Response(new ReadableStream({pull(c){i++?c.error(new TypeError('network error')):c.enqueue(new Uint8Array(9))}}));return s}
+  const s=typeof v==='number'?real('no',{status:v}):real(v);Object.defineProperty(s,'url',{value:O+u});const c=s.clone.bind(s);s.clone=()=>{const x=c();Object.defineProperty(x,'url',{value:O+u});return x};return s};
+const H={},WAIT=[];globalThis.self={registration:{scope:O+'/'},skipWaiting(){},clients:{claim(){}},addEventListener:(k,f)=>{H[k]=f}};globalThis.location={origin:O};
+const settle=async()=>{await tick();while(WAIT.length)await WAIT.shift().catch(()=>{});await tick()};
+const msg=async d=>{H.message({data:d,waitUntil:p=>WAIT.push(p)});await settle()};
+const get=u=>{let a=null;H.fetch({request:{method:'GET',url:O+u},waitUntil:p=>WAIT.push(p),respondWith:p=>{a=p}});return a};
+const page=v=>`<title>${v}</title><link rel="stylesheet" href="vendor/gl-${v}.css"><script src="vendor/gl-${v}.js"></script><script src="vendor/pm.js"></script>`,G=['/map/vendor/glyphs/noto-medium/0-255.pbf','/map/vendor/glyphs/noto-regular/0-255.pbf'];
+const site=v=>{NET.set('/map/',page(v));for(const f of ['gl-'+v+'.css','gl-'+v+'.js','pm.js'])NET.set('/map/vendor/'+f,f);for(const g of G)NET.set(g,'glyph')};
+const pair=v=>['/map/',...['gl-'+v+'.css','gl-'+v+'.js','pm.js'].map(f=>'/map/vendor/'+f)],has=(...l)=>l.every(x=>kept().includes(x)),whole=async v=>has(...pair(v))&&(await text('/map/')).includes('<title>'+v);
+const fresh=async v=>{STORE.clear();ORDER.length=ASK.length=0;FULL=()=>false;UP=true;NET.clear();site(v||'1');if(v!==''){await msg('keep-map');ORDER.length=ASK.length=0}};
+"""
+    js = r"""
+(async()=>{
+await fresh('');NET.set('/','home');STORE.set('wi-v6',new Map());await msg('keep-map');
+t('first visit: the page and all it needs are kept, the page last',await whole('1')&&has(...G)&&ORDER.indexOf('/map/')===3);
+t('first visit: the browser copy of the page is used, only plain addresses asked',JSON.stringify(ASK[0])==='["/map/","force-cache"]'&&ASK.length===6&&ASK.every(a=>!a[0].includes('?')));
+ASK.length=0;await msg('keep-map');t('a whole copy: no request',ASK.length===0);
+UP=false;for(const u of ['/map/','/map/?styles=0','/map/index.html','/map/#44.3,-90.9,14']){const a=await get(u);t('no signal: the page opens, with a query or a place too',(await a.text()).includes('<title>1')&&a.headers.get('x-csp')==='1')}
+t('no signal: its files too',await (await get('/map/vendor/gl-1.js')).text()==='gl-1.js');await settle();
+await fresh('');await msg('other');await msg({k:'keep-map'});t('any other message: nothing',ASK.length===0&&!kept().includes('/map/'));
+// A later visit, controlled: the page's own requests and keepMap share one download.
+await fresh('');{const a=get('/map/?a=secret'),l=pair('1').slice(1).map(get);await a;await Promise.all(l);await settle()}
+t('a controlled visit: each file asked for once',await whole('1')&&pair('1').slice(1).every(p=>ASK.filter(a=>a[0]===p).length===1));
+t('the visit address is not stored',!kept().some(k=>k.includes('?'))&&[...STORE.get('wi-v6').values()].every(v=>!/secret/.test(v.from||''))&&!(await text('/map/')).includes('secret'));
+// A new version (new file names) that doesn't arrive whole: the old pair stays; the next visit brings the new one.
+for(const [k,f] of [['lost',()=>NET.set('/map/vendor/gl-2.js','lost')],['cut halfway',()=>NET.set('/map/vendor/gl-2.js','cut')],['an error answer',()=>NET.set('/map/vendor/gl-2.js',503)],
+  ['no room for the file',()=>{FULL=p=>p.endsWith('gl-2.js')}],['no room for the page',()=>{FULL=p=>p==='/map/'}]]){
+  await fresh();site('2');f();const a=await get('/map/');await settle();t('update, '+k+': the old pair stays',(await a.text()).includes('<title>2')&&await whole('1'));
+  FULL=()=>false;site('2');await get('/map/');await settle();t('update, '+k+': the next visit has the new pair',await whole('2')&&!has('/map/vendor/gl-1.js')&&!has('/map/vendor/gl-1.css'))}
+await fresh();await (await caches.open('wi-v6')).put('/map/vendor/add.js',new Response('x'));site('2');await get('/map/');await settle();t('an update drops only the files the old page named',has('/map/vendor/add.js',...G,'/map/vendor/pm.js')&&await whole('2'));
+await fresh();NET.set('/map/','<title>sign in</title>');await get('/map/');await settle();t('an answer that is not the map page is not kept',await whole('1'));
+await fresh();NET.set('/map/',500);await get('/map/');await settle();t('an error page is not kept',await whole('1'));
+await fresh();STORE.get('wi-v6').delete(O+'/map/vendor/gl-1.js');await msg('keep-map');t('a missing file is brought back',await whole('1'));
+await fresh('');UP=false;await msg('keep-map');t('first visit, signal lost: nothing half kept',!kept().includes('/map/'));UP=true;await msg('keep-map');t('and tried again when asked',await whole('1'));
+await fresh('');NET.set(G[0],404);NET.set(G[1],404);await msg('keep-map');t('no label files: the page is kept all the same',await whole('1'));
+await fresh('');NET.set('/map/vendor/gl-1.js',404);{const a=await get('/map/vendor/gl-1.js');await settle();t('a file error reaches the page and is not kept',a.status===404&&!has('/map/vendor/gl-1.js'))}
+// An older worker's cache has the same name: taking over drops other caches only.
+await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
+await msg('keep-map');t('and asks for nothing again',ASK.length===0);
+for(const u of ['/map/data/manifest.json','/map/layers/index.json','/api/names/x'])t('data, layers and names never pass through',get(u)===null);
+console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
+    run = lambda s: pre + s + js
+    muts = {
+        "first visit: the page and all it needs are kept, the page last": ("  for (const p of files) await have(c, p);\n  await c.put('map/', new Response(html, { headers: r.headers }));", "  await c.put('map/', new Response(html, { headers: r.headers }));\n  for (const p of files) await have(c, p);"),
+        "first visit: the browser copy of the page is used, only plain addresses asked": ("{ cache: 'force-cache' }", "{ cache: 'no-cache' }"),
+        "a whole copy: no request": (".every(Boolean)) return;", ".every(Boolean)) {}"),
+        "any other message: nothing": ("if (e.data === 'keep-map') e.waitUntil", "e.waitUntil"),
+        "no signal: the page opens, with a query or a place too": ("new Response(html, { headers: r.headers })", "new Response(html)"),
+        "a controlled visit: each file asked for once": ("  let f = FLY.get(p);", "  let f;"),
+        "the visit address is not stored": ("await c.put('map/', new Response(html, { headers: r.headers }));", "const keepUrl = new Response(html, { headers: r.headers }); Object.defineProperty(keepUrl, 'url', { value: r.url }); await c.put('map/', keepUrl);"),
+        "update, an error answer: the old pair stays": ("if (!r.ok) throw new Error('HTTP ' + r.status); const c", "const c"),
+        "update, no room for the file: the old pair stays": ("if (!await c.match(p)) await fly(p).kept;", "if (!await c.match(p)) await fly(p).kept.catch(() => {});"),
+        "update, lost: the next visit has the new pair": ("if (!files.includes(p)) await c.delete(p);", ";"),
+        "an update drops only the files the old page named": ("for (const p of was) if (!files.includes(p)) await c.delete(p);", "for (const q of await caches.open(CACHE).then(() => [MAP + 'vendor/add.js', ...was])) if (!files.includes(q)) await c.delete(q);"),
+        "an answer that is not the map page is not kept": ("if (!files.length) return;", ""),
+        "a missing file is brought back": ("(await Promise.all(was.map(p => c.match(p)))).every(Boolean)", "true"),
+        "no label files: the page is kept all the same": ("  for (const p of files) await have(c, p);", "  for (const p of [...files, ...GLYPHS]) await have(c, p);"),
+        "taking over keeps the stored map": ("ks.filter(k => k !== CACHE)", "ks"),
+        "and tried again when asked": ("keeping = keeping.then(() => keepNow(r)).catch(() => {});", "(keeping = keeping.then(() => keepNow(r)), keeping.catch(() => {}));"),
+    }
+    res = node_many(node, [run(sw)] + [run(sw.replace(a, b)) if sw.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for a, b in muts.values()])
+    check(res[0][0] == 0 and res[0][1] == "[]", f"FT1b: sw.js keepMap tests failed: {res[0][1][:900]} {res[0][2][:400]}")
+    for k, (rc, so, se) in zip(muts, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
+    check(len(res) == 17, f"FT1b: {len(res)} of 17 worker runs")
+    # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
+    side = lambda s, proto: (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
+Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""'};
+""" + s + r"""
+(async()=>{const w=()=>new Promise(f=>setTimeout(f,5));await w();W='new';if(L.controllerchange)L.controllerchange();await w();console.log(JSON.stringify(POST))})();""")
+    want = '["register ../sw.js","old keep-map","new keep-map"]'
+    ps = node_many(node, [side(pg.group(0), "https:"), side(pg.group(0), "capacitor:"), side(pg.group(0), "http:"),
+                          side(pg.group(0).replace("sw.addEventListener('controllerchange',keep);", ""), "https:"), side(pg.group(0).replace(".then(keep,()=>{})", ".catch(()=>{})"), "https:")])
+    check([x[1] for x in ps[:3]] == [want, "[]", "[]"], f"FT1b: the page asks the worker that runs and the one that takes over, on https only: {[x[1][:120] + x[2][:120] for x in ps[:3]]}")
+    check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[3:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[3:]]}")
+
+timed(check_ft1b)
 
 
 # IN3: the land map's hours block is live (docs/land-map.md, Live hours). The real spotView / dayHead / rowsHtml / liveTick
