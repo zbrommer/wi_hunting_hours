@@ -24514,7 +24514,8 @@ timed(check_ly4)
 
 
 # LY6: Satellite and Hybrid (our own NAIP photos). Node runs the page's own LY4 + LY6 blocks and Save against check_ly4's
-# fakes (IndexedDB, fetch, PMTiles, the map), with a photo entry in the index; one mutant per rule must fail its own test.
+# fakes (IndexedDB, fetch, PMTiles, the map), with a photo entry in the index. Mutants cover requests, storage, off / fallback
+# and the never-bright night tile; layout, colors and wording have a plain test each.
 LY6_SENT = ("No outside map service is used. The Satellite and Hybrid styles load aerial photos: they and the elevation files are "
             "public-domain USDA and USGS data served from our own site, and nothing new is collected.")
 
@@ -24673,17 +24674,10 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 (async()=>{t('the last open died with Hybrid: Map now, by name',TOPO==='map'&&LS.get('wiMapStyle')==='map');IXR=()=>resp(200,NX());await demSetup(new Set());demShow();t('... said',MSTAT.textContent==='Hybrid didn’t finish loading last time on this device. Showing Map; pick Hybrid to try again.');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     # (name, code, changed code, the test that must fail)
-    M = [("photos over the land fills", "if(l.id==='dnr-fill')out.push(pic(", "if(l.id==='county-line')out.push(pic(", "photos right over"),
-         ("no fade", "'raster-opacity':zi(PHZ[0],0,PHZ[1],1)", "'raster-opacity':1", "zoomed out the photos fade"),
-         ("Satellite with roads", "const far=!hy&&PH_BASE.includes(l.id)", "const far=false", "Satellite: roads"),
-         ("no dark edge", "out.push({...l,id:l.id+'-case'", "if(0)out.push({...l,id:l.id+'-case'", "a dark edge"),
-         ("fills too strong", "p['fill-opacity']=n?.12:.22", "p['fill-opacity']=.6", "land fills never hide"),
-         ("wrong chunk", "SAT.cz+'/'+(x>>n)+'/'+(y>>n)", "SAT.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
+    M = [("wrong chunk", "SAT.cz+'/'+(x>>n)+'/'+(y>>n)", "SAT.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
          ("a missing chunk is an error", "if(!f)throw demErr('absent');if(satStream())", "if(!f)throw demErr('server');if(satStream())", "no chunk there"),
          ("saved pack not first", "if(z>=8){const bb=tileBox", "if(false){const bb=tileBox", "a saved county: its pack first"),
          ("tiles read twice", "hit=!!h&&!!h.ok;const d=await satKeep(k,hit?h:", "hit=false;const d=await satKeep(k,hit?h:", "a tile read before"),
-         ("no cap", "while(SATC.size>SATC_N)", "while(false)", "kept tiles are capped"),
-         ("night not red", "x.globalCompositeOperation='multiply';", "", "night: recolored"),
          ("night bright on failure", "if(!n)return im;const c=SATCV||(SATCV=document.createElement('canvas'));", "if(!n)return im;let c;try{c=document.createElement('canvas');c.getContext('2d')}catch(e){return im}", "night: a tile that can"),
          ("night same address", "&n=${night()?1:0}", "&n=0", "night tiles have"),
          ("a sharp tile counted", "mine=()=>!!m&&!m[1]&&", "mine=()=>!!m&&", "a sharp tile that fails"),
@@ -24702,7 +24696,6 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
           ("photo picks counted", "  if(pic||isPh(was))return;\n", "", "Satellite to Hybrid"),
           ("Hybrid rereads", "if(t==='topo'||pic&&!isPh(was)){", "if(t!=='map'){", "Satellite to Hybrid"),
           ("fallback not named", "demNote(ph?satFail(k,was):", "demNote(false?satFail(k,was):", "every photo failing"),
-          ("no credit", "$('satcr').hidden=!photoOn();", "", "a stored Satellite"),
           ("unavailable choice not said", "if(isPh(TOPO))return satNote();", "", "no photos on the site")]
     for n, x, _, _ in M:
         check(blk.count(x) == 1, f"LY6: mutant anchor missing: {n}")

@@ -145,7 +145,7 @@ z17 (0.85 m per pixel, from the full photos) would add about 35–45 GB (about $
 - Tile lookup: a saved pack that holds it (z8–14, its county's box); else z ≤ `low.max` → `low`; else the chunk `chunk_z`/(x >> (z − `chunk_z`))/(y >> (z − `chunk_z`)) in `chunks`. When that key is in `missing`, or in neither list (outside the photos), throw nothing and answer "no tile": for a `missing` key draw the z14 parent from `low` (MapLibre doesn't fall back by itself: return the parent's quarter scaled up, or cap that area at z14).
 - Save: `packs[fips]` (z8–14, `size` + `sha256` to check like the DEM packs). `revoked` can list `naip2024-…` sets, and `off` can list `naip`: treat both as Topo does. `off` can list `naip` alone (`what=naip-off`), beside a live `dem` entry.
 - Pages before LY6, and the app 1.1.5, ignore the `naip` key: they read only `dem`, `off` (for `dem`) and `revoked`.
-- `src/privacy.html` names only Topo's elevation files under what the land map loads. LY6 adds the aerial photos there, in the same change that first loads them.
+- The page's side is built (LY6): `docs/land-map.md`, Satellite and Hybrid. `src/privacy.html` names the photos under what the land map loads. For a `missing` key the page answers a clear tile and the z14 photo under it shows.
 
 ## Page (LY4, LY7)
 
@@ -196,7 +196,9 @@ QA's Dec 9 pan loop (390×844, 4x CPU, Topo, `easeTo` across 8 Driftless points 
 - Clean up / kill switch: `gh workflow run layers.yml -f what=off`, then confirm that run is green (writes the off index; archives stay). A red off run whose log says "off is in place, but …" has still switched off (the index and invalidation are done); read the message: the revoked list couldn't be carried, a revoke name wasn't a set name or the 100 cap dropped sets (LY4c), or the write had to be unconditional, so check the index; if a set was revoked: to stay off, run off again with `-f revoke=…` (off merges into the live list and stays off); only when turning Topo back on, publish with `revoke=…` and `switch_on=true`. Read it back: `curl -s https://wishootinghours.com/map/layers/index.json` shows `"off":["dem","naip"]`. To turn a kind back on later: `gh workflow run layers.yml -f what=dem -f area=all -f switch_on=true` (without it the publish is refused).
 - Locally: `python tools/layers_s3.py --build --kind dem --area test --out <empty dir>` (no `DEM_SET` in your shell = a stub), then `--publish --kind dem --dir <dir> --dry-run` and `--off --dry-run` (no AWS calls). The real DEM build needs Linux + docker (CI).
 
-## Checks (`check_s77`, `check_ly3`, `check_ly4`, `check_ly5`, `check_ly10`)
+## Checks (`check_s77`, `check_ly3`, `check_ly4`, `check_ly5`, `check_ly6`, `check_ly10`)
+
+`check_ly6` (LY6, the page's photo styles): see `docs/checks.md`.
 
 `check_ly5` (LY5): `NAIP_SET` equals the pin's set and the pin's recipe is `RECIPE`; the photo jobs run at most 3 chunks at once, without `fail-fast`, with `python3 -I`; the tool names only the photo host, its token address and our own index; one photo per quarter quad and every county point covered; the pilot's chunks are statewide chunks; tile lists nest and packs stay inside `low`; the plan on live indexes (same set, other set, complete, one missing, statewide, unreadable); the COG header reader and the range reads on a fake host (pinned ETag and size, retries, the masked token); a tile that wasn't written, an empty patch or a missing report stops the build; `--join`; and the page's real `demOf` reads the same Topo entry with and without a photo entry beside it. The publish side (`merge_live`, gaps, refusals, `naip-off`, Topo's entry untouched) is in `check_s77`.
 
