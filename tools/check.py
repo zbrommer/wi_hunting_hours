@@ -11115,8 +11115,9 @@ def mapnet_base_problem(src, case):
                     got = f"{type(e).__name__}: {e}"
                 if odd:
                     return odd[0]
-                files = sorted(p.name for p in c.parent.iterdir())
-                if files != ([c.name] if want == "ok" else []):
+                # After a failure the folder must be gone too: actions/cache would save an empty one for good.
+                files = sorted(p.name for p in c.parent.iterdir()) if c.parent.exists() else None
+                if files != ([c.name] if want == "ok" else None):
                     return f"call {i + 1}: the cache folder holds {files}"
                 if dest.exists() != (want == "ok") or want == "ok" and (dest.read_bytes() != good or c.read_bytes() != good):
                     return f"call {i + 1}: a basemap that isn't the whole extract"
@@ -11164,7 +11165,8 @@ def check_mapnet_basemap():
         ("cut-off extracts accepted", "                base_whole(part)\n", "", "always cut off", "holds"),
         ("length not checked", "path.stat().st_size < max(", "0 > max(", "always cut off", "holds"),
         ("header not checked", 'or head[:8] != b"PMTiles\\x03"', "", "cut off, then not PMTiles, then whole", "isn't the whole"),
-        ("a partial file left in the cache", "            finally:\n                part.unlink(missing_ok=True)\n", "", "always cut off", "holds"),
+        ("a partial file left in the cache", "                part.unlink(missing_ok=True)\n", "", "always cut off", "left over|holds"),
+        ("an empty cache folder left", "                    c.parent.rmdir()\n", "                    pass\n", "always cut off", r"holds \[\]"),
         ("tries not shared by the two calls", "BASE_TRIES_ALL - BASE_USED.get(c, 0)", "BASE_TRIES_ALL", "down for a county with names", "8 extracts"),
         ("an expired pin tried anyway", "if base_gone(url):", "if False:", "expired pin", "holds"),
         ("any pin error is an expired pin", "return e.code in (404, 410)", "return True", "the pin request blips", "holds"),
