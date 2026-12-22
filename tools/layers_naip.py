@@ -33,6 +33,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import layers_dem as LD   # tile ids, the PMTiles writer and checks, the GDAL container call
+import layers_s3 as L   # the index schema, the publish guard, mask
 
 ROOT = Path(__file__).resolve().parent.parent
 PIN_FILE = ROOT / "data" / "layers-naip.json"
@@ -303,7 +304,7 @@ class Source:
     def __init__(self, opener=None, pause=time.sleep, mask=None, tries=5):
         self.open = opener or (lambda req: urllib.request.urlopen(req, timeout=120))
         self.pause, self.tries, self.token, self.lock = pause, tries, "", threading.Lock()
-        self.mask = mask or (lambda v: print(f"::add-mask::{v}", flush=True))
+        self.mask = mask or L.mask
         self.asked, self.failed = 0, {}   # requests made; failed tries by reason (logged: the host's error rate)
 
     def _token(self, had):
@@ -615,11 +616,9 @@ def live_index(url=INDEX_URL, opener=None, pause=time.sleep, tries=4):
     raise Fail(f"couldn't read the live layers index ({last}); nothing built")
 
 
-def plan(area, live, counties, pin, override=False, dry=False):
+def plan(area, live, counties, pin, override=False, dry=False, switch_on=False):
     """{"low": bool, "chunks": [keys], "have": n, "all": n}: what this area still needs, given the live index. The same
-    refusals as the publish (layers_s3.may_replace, a kind switched off isn't one: that needs the live S3 read), made
-    before hours of building."""
-    import layers_s3 as L
+    refusals as the publish (a narrower area, photos switched off), made before hours of building."""
     keys = area_chunks(area, counties, pin["photos"])
     set_name = f"naip2024-{set_hash(pin)}"
     try:
@@ -627,6 +626,8 @@ def plan(area, live, counties, pin, override=False, dry=False):
         cur = (live or {}).get("naip")
         if cur is not None and not dry:
             L.may_replace("naip", cur, {"area": area, "stub": False}, override)
+        if L.is_off(live or {}, "naip") and not (switch_on or dry):
+            raise L.off_refusal("naip", live, None)
     except L.Fail as e:
         raise Fail(str(e)) from None
     same = cur is not None and not cur["stub"] and cur["set"] == set_name
@@ -819,6 +820,7 @@ def main(argv=None):
     ap.add_argument("--out", default="")
     ap.add_argument("--dry-run", action="store_true", help="plan: at most DRY_CHUNKS chunks, spread over the area")
     ap.add_argument("--replace-statewide", action="store_true", help="plan: as layers_s3.py --publish")
+    ap.add_argument("--switch-on", action="store_true", help="plan: as layers_s3.py --publish")
     a = ap.parse_args(argv)
     try:
         if a.tiles:
@@ -832,7 +834,7 @@ def main(argv=None):
             pin = load_pin()
             if os.environ.get("NAIP_SET", "").strip() != set_hash(pin) or pin["recipe"] != RECIPE:
                 raise Fail("NAIP_SET, data/layers-naip.json and RECIPE don't match; re-pin and update NAIP_SET together")
-            p = plan(a.area, live_index(), counties_now(), pin, a.replace_statewide, a.dry_run)
+            p = plan(a.area, live_index(), counties_now(), pin, a.replace_statewide, a.dry_run, a.switch_on)
             log(f"area {a.area}: {p['all']} chunk(s), {p['have']} already published; building {len(p['chunks'])}"
                 f"{' (dry run: a sample)' if a.dry_run else ''} and low: {'yes' if p['low'] else 'no, already published'}")
             work = bool(p["low"] or p["chunks"])

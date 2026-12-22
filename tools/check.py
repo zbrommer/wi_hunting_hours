@@ -18582,8 +18582,9 @@ def check_s77():
           "LY3c: layers.yml input replace_statewide is a boolean, default false, read only by publish and the photo plan "
           "(LY5: the same refusal before hours of building), through env:")
     check(re.search(r"^      switch_on:\n        description: [^\n]+\n        type: boolean\n        default: false\n", ly, re.M)
-          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and ly.count("inputs.switch_on") == 1,
-          "R2: layers.yml input switch_on is a boolean, default false, read only by publish (through env:)")
+          and "SWITCH_ON: ${{ inputs.switch_on }}" in p and ly.count("inputs.switch_on") == 2
+          and "SWITCH_ON: ${{ inputs.switch_on }}" in lj.get("photo-plan", ""),
+          "R2: layers.yml input switch_on is a boolean, default false, read only by publish and the photo plan (through env:)")
     check(re.search(r'^      revoke:\n        description: [^\n]+\n        type: string\n        default: ""\n', ly, re.M)
           and "REVOKE: ${{ inputs.revoke }}" in p and ly.count("inputs.revoke") == 1,
           "LY4b: layers.yml input revoke is a string, default empty, read only by publish (through env:)")
@@ -20102,7 +20103,7 @@ def check_ly5():
           f"LY5: the plan skips what the live index has of this set, builds everything for another set: "
           f"{[(g['low'], len(g['chunks'])) for g in got]}")
     refused = []
-    for live in ({"v": 1, "naip": entry(allk, "all")}, {"v": 2}, {"v": 1, "x": 1}):
+    for live in ({"v": 1, "naip": entry(allk, "all")}, {"v": 2}, {"v": 1, "x": 1}, {"v": 1, "off": ["naip"]}):
         try:
             pn("pilot", live)
             refused.append(False)
@@ -20141,9 +20142,9 @@ def check_ly5():
             return LN.live_index(opener=seq(answers, []), pause=lambda s: None)
         except LN.Fail:
             return "fail"
-    check(refused == [True] * 3 and li([http(404)]) == {} and li([http(503), Resp(b'{"v":1}')]) == {"v": 1}
+    check(refused == [True] * 4 and pn("pilot", {"v": 1, "off": ["naip"]}, switch_on=True)["low"] and li([http(404)]) == {} and li([http(503), Resp(b'{"v":1}')]) == {"v": 1}
           and li([http(503) for _ in range(4)]) == "fail" and li([Resp(b"<html>") for _ in range(4)]) == "fail",
-          "LY5: the plan refuses the pilot over statewide photos and an index it can't trust; an unreadable index stops it "
+          "LY5: the plan refuses the pilot over statewide photos, photos switched off (without switch_on) and an index it can't trust; an unreadable index stops it "
           "(only a 404 means nothing is published)")
 
     # the header reader and the range reads, on a small hand-made COG
