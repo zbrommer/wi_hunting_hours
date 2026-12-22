@@ -3110,10 +3110,13 @@ async function markPut(m,edit){const rec=markRec(m);if(!rec)throw mkErr('shape')
 async function markDel(id){await marksTx('readwrite',s=>{s.delete(id)});
   if(await marksTx('readonly',(s,out)=>{const g=s.getKey?s.getKey(id):s.get(id);g.onsuccess=()=>{out.v=g.result!==undefined}}))throw mkErr('readback')}
 // Every stored row, damaged ones included (null or whatever is there): when the phone can't hand them over together, one by
-// one. A damaged row never hides the others: it is counted (MKBAD, said in the list), never shown and never deleted.
+// one. A damaged row never hides the others: it is counted (MKBAD, said in the list), never shown and never deleted. A row
+// that can't be handed over keeps the copy already on the map, if any; when none can be, the read failed (tried again, then
+// MKREAD 'err'), so a moment's trouble never empties the list.
 const markSafe=o=>{try{return markRec(o)}catch(e){return null}};
-function markRows(s,out){const skip=e=>{e.preventDefault();e.stopPropagation()},g=s.getAll();g.onsuccess=()=>{out.v=g.result};
-  g.onerror=e=>{skip(e);const k=s.getAllKeys();k.onsuccess=()=>{out.v=k.result.map(()=>null);k.result.forEach((id,i)=>{const q=s.get(id);q.onsuccess=()=>{out.v[i]=q.result};q.onerror=skip})}}}
+function markRows(s,out,t){const skip=e=>{e.preventDefault();e.stopPropagation()},g=s.getAll();g.onsuccess=()=>{out.v=g.result};
+  g.onerror=e=>{skip(e);const k=s.getAllKeys(),no=()=>{out.e=g.error||mkErr('idb');t.abort()};k.onsuccess=()=>{const n=k.result.length;let left=n,got=0;if(!n){no();return}
+    const end=()=>{if(!--left&&!got)no()};out.v=k.result.map(id=>markBy(id));k.result.forEach((id,i)=>{const q=s.get(id);q.onsuccess=()=>{got++;out.v[i]=q.result;end()};q.onerror=x=>{skip(x);end()}})}}}
 async function marksLoad(){for(let i=0;i<4;i++){const v=MKV;let rows;
     try{rows=await marksTx('readonly',markRows)}
     catch(e){console.warn('My spots: not read:',e&&e.name);if(MKREAD!=='ok')MKREAD='err';break}

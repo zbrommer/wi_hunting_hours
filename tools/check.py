@@ -21891,7 +21891,7 @@ const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(
       const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang)return;if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();if(T.w.length&&F.mid){const g=F.mid;F.mid=null;g()}x.oncomplete()};
       const req=run=>{const q={};T.n++;setImmediate(()=>{if(T.dead)return;let e=null;try{q.result=run()}catch(z){e=z}
         if(e){let held=false;q.error=e;const ev={target:q,preventDefault(){held=true},stopPropagation(){}};if(q.onerror)q.onerror(ev);if(!held)x.onerror(ev);T.n--;if(held)setImmediate(fin);else kill(e);return}try{if(q.onsuccess)q.onsuccess()}catch(z){T.n--;kill(E('AbortError'));return}T.n--;setImmediate(fin)});return q};
-      x.objectStore=()=>({get:k=>req(()=>{if(F.row===k)throw E('DataError');const v=DISK.get(k);return v&&{...v}}),getAllKeys:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.keys()]}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);if(DISK.has(F.row))throw E('DataError');return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
+      x.objectStore=()=>({get:k=>req(()=>{if(F.row===k||F.rows)throw E('DataError');const v=DISK.get(k);return v&&{...v}}),getAllKeys:()=>req(()=>{if(F.read)throw E(F.read);return [...DISK.keys()]}),getKey:k=>req(()=>DISK.has(k)?k:undefined),getAll:()=>req(()=>{if(F.read)throw E(F.read);if(DISK.has(F.row)||F.rows)throw E('DataError');return [...DISK.values()].map(v=>({...v}))}),count:()=>req(()=>F.count??DISK.size),
         put:v=>{if(F.sync)throw E(F.sync);return req(()=>{if(F.put)throw E(F.put);if(!F.drop)T.w.push(()=>DISK.set(v.id,{...v,...(F.alter||{})}))})},
         delete:k=>req(()=>{if(F.del)throw E(F.del);if(!F.nodel)T.w.push(()=>DISK.delete(k))})});return x}};
   q.result=d;if(!MADE&&q.onupgradeneeded)q.onupgradeneeded();q.onsuccess()});return q}};
@@ -21954,6 +21954,8 @@ t('damaged rows are counted and kept; no gps field = marked from GPS',MKBAD===1&
 DISK.set('bad00002',{id:'bad00002',kind:'camp',label:{toString:null,valueOf:null},lat:44,lon:-90});DISK.set('good0002',{id:'good0002',kind:'truck',label:'T',lat:44.1,lon:-90});await marksLoad().catch(()=>{});
 t('a row that throws hides no other spot',MARKS.map(m=>m.id).join()==='good0001,good0002'&&MKBAD===2&&MKREAD==='ok'&&DISK.size===4);
 MARKS=[];MKBAD=0;MKREAD='';F={row:'bad00002'};await marksLoad().catch(()=>{});t('a row the phone cannot hand over hides no other spot',MARKS.map(m=>m.id).join()==='good0001,good0002'&&MKBAD===2&&MKREAD==='ok'&&DISK.size===4);
+F={row:'good0002'};await marksLoad().catch(()=>{});t('a spot on the map stays when only its row cannot be read again',MARKS.map(m=>m.id).join()==='good0001,good0002'&&MKREAD==='ok');
+F={rows:1};await marksLoad().catch(()=>{});const kept2=MARKS.length===2&&MKREAD==='ok';MARKS=[];MKREAD='';MKBAD=0;await marksLoad().catch(()=>{});t('no row can be read: a failed read, never an empty list',kept2&&MARKS.length===0&&MKREAD==='err'&&MKBAD===0&&DISK.size===4);
 F={};DISK.delete('bad00002');DISK.delete('good0002');await marksLoad();
 // Lookups
 markShow(MARKS[0],true);t('a GPS spot opens held, before the map moves',JSON.stringify(TR)==='["jump held=true","show saved GPS spot id"]'&&CSEEN.has('053'));
@@ -21985,6 +21987,8 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
         "damaged rows are counted and kept; no gps field = marked from GPS": ("gps:o.gps!==false", "gps:!!o.gps"),
         "a row that throws hides no other spot": ("rows.map(markSafe)", "rows.map(markRec)"),
         "a row the phone cannot hand over hides no other spot": ("g.onerror=e=>{skip(e);", "g.onerror=e=>{return;"),
+        "a spot on the map stays when only its row cannot be read again": ("out.v=k.result.map(id=>markBy(id));", "out.v=k.result.map(()=>null);"),
+        "no row can be read: a failed read, never an empty list": ("if(!--left&&!got)no()", "--left"),
         "a rough fix is not marked before its warning": ("if(w&&(!rough||MKR))", "if(w)"),
         "a fix after the sheet closed is dropped": ("p=>{if(g!==MKG)return;", "p=>{"),
         "the name only in wiSpotName, not in the link": ("p='Near '+PLACES[nearest(lat,lon)][0];return", "p=($('x'),MKSEL,'zz');return"),
@@ -22016,7 +22020,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
               f"FT1 mutant '{k}' must fail by that test: {so[:400]} {se[:300]}")
     red = json.loads(res[-1][1]) if res[-1][1].startswith("[") else []
     check(sum(x.startswith("failed write, ") for x in red) == 8, f"FT1 mutant 'a failed write shown as kept' must fail all 8 failed-write tests: {red}")
-    check(len(res) == len(muts) + 2 == 30, f"FT1: {len(res)} of 30 runs")
+    check(len(res) == len(muts) + 2 == 32, f"FT1: {len(res)} of 32 runs")
     # No lookup by itself, end to end: the real markShow, markOpen, show, landAt and napiTap, with every names request counted
     # (napiGet). A tap and the cross-hair ask once; a saved spot of any kind never does, however it is opened.
     # The spots code draws a spot in two places only: a tap on the map, and markShow.
