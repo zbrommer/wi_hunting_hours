@@ -2484,7 +2484,7 @@ $('panel').addEventListener('click',e=>{
   const cb=e.target.closest('[data-cwd]'),cq=cb&&CWD&&CWD.s[+cb.dataset.cwd];
   // IN2c: with Reduce Motion easeTo jumps (its moveend fires before it returns), so show() runs at once when the map
   // isn't moving after easeTo; else on its moveend (attached after easeTo, so a move that easeTo stops can't fire it early).
-  if(cq&&map){folEnd(true);VGPS=false;countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
+  if(cq&&map){folEnd(true);viewAway();countEv('cwd-show','CWD show on map');const g=spotGen,go=()=>{if(g===spotGen)show(cq.y,cq.x,'CWD station')};map.easeTo({center:[cq.x,cq.y],zoom:Math.max(map.getZoom(),12)});
     if(map.isMoving())map.once('moveend',go);else go()}
   // OFF1 "Try again": the land tiles are asked for again when that can change this spot's answer (relandRe), then the spot
   // is checked again; otherwise it is just checked again (landAt waits for a source that is still loading).
@@ -2494,7 +2494,7 @@ $('panel').addEventListener('click',e=>{
     else{show(la,ln,w,ac);if(kb)landFocus()}return}
   // OFF1: the map opened without a connection and has one again: a reload reads the counties that aren't saved.
   if(e.target.closest('[data-remap]')){location.reload();return}
-  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);VGPS=w==='your location'||w==='saved GPS spot';map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
+  if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});map.once('idle',()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(map)$('zoomhint').hidden=map.getZoom()>=PZ||off.has('parcel')}
 $('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
@@ -2520,7 +2520,7 @@ $('loc').addEventListener('click',e=>{const up=!!(e&&e.fresh&&lastShow&&$('hlive
   if(!up&&hereBack())return;
   if(lf){hereAt(lf);return}
   if(!navigator.geolocation){say(wiApp?'Location isn’t available in this app. Tap the map to check a spot.':'This browser can’t share your location.');return}
-  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=HEREQ=++spotGen;
+  if(up)gpsNote('Finding your location…',true);else $('panel').innerHTML='<p>Finding your location…</p>';const gen=HEREQ=++spotGen;HEREMV=false;
   navigator.geolocation.getCurrentPosition(g=>{if(gen!==spotGen)return;HEREQ=0;const f=fixOf(g);if(f)hereAt(f);else{say('Your location isn’t available right now.');hereWait(2)}},
     err=>{if(gen!==spotGen)return;HEREQ=0;const c=err&&err.code;
       say(c===1?(window.wiApp?'Couldn’t get your location. Location is off for WI Shooting Hours: turn it on in your phone’s Settings.':'Couldn’t get your location. Check that location is allowed for this site.')
@@ -3121,7 +3121,7 @@ function drawPicker(have){const on=new Set(have.map(c=>c.name)),all=COUNTIES.c.m
     o=(n,d)=>`<option value="${esc(n)}"${d?' disabled':''}>${esc(n)}${d?' (no land data yet)':''}</option>`;
   $('county').innerHTML='<option value="">Go to a county…</option><optgroup label="Land data">'+all.filter(n=>on.has(n)).map(n=>o(n,false)).join('')+
     '</optgroup><optgroup label="No land data yet">'+all.filter(n=>!on.has(n)).map(n=>o(n,true)).join('')+'</optgroup>'}
-$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;folEnd(true);VGPS=false;countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
+$('county').addEventListener('change',e=>{const n=e.target.value;if(!n||!map)return;folEnd(true);viewAway();countEv('map-picker','Map county picker');countyAt(0,0);const c=CO.find(x=>x[0]===n);
   if(c)map.fitBounds([[c[2][0],c[2][2]],[c[2][1],c[2][3]]],{padding:10})});
 // ---- FT1: My spots (field tools, PR 1; docs/land-map.md "Page: My spots") ----
 // A spot the hunter marks (a kind, an optional name, a place) lives in its own IndexedDB, wiMarks, apart from wiMap: the
@@ -3437,7 +3437,7 @@ const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
   FOL_NOTE='Owner names don’t load while the map follows you. Move the map to load them, or tap a property.';
-let HERE=false,HEREQ=0,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
+let HERE=false,HEREQ=0,HEREMV=false,FOL=false,LVW=null,LVT=0,LVAT=0,LVRE=false,LVROUGH=false,LVERR=false,LVMSG='',WANT=null,FOLT=0,FOLE=false,FOLSAID=false,folTm=0,ME=null,GOT=0,GOJ=false,GONEAR=false,GOA=0,GOSAY=0;
 const goodFix=f=>Math.round(f.acc*YD)<=MK_ROUGH,fixAge=()=>Date.now()-FIX.t,liveOn=()=>HERE||!!GOID;
 // A phone whose clock runs ahead of GPS time gives every fix the same false age. Once fixes 3 seconds
 // apart have come late by the same amount (within 2 s), that amount is the clock's (CLK), not their age: an old position the
@@ -3482,18 +3482,19 @@ function liveOff(act){HERE=false;GOID='';watchOff();WANT=null;if(HEREQ===spotGen
 function hereSet(good,ask){HERE=true;LVMSG='';WANT=good?null:{g:spotGen,r:true,at:Date.now()};spotSync();
   if(map&&good&&FOL){pinDue=0;map.jumpTo({center:[FIX.lng,FIX.lat]},{lm1:true,fol:true})}if(ask)lblFreeze();
   if(!good){LVROUGH=true;gpsNote(LV_ROUGH,true)}watchOn();liveDraw()}
-// The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us.
-function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT={g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
+// The first request failed (c, its code): refused ends it; otherwise the dot comes when the phone has found us,
+// and the map goes there unless the hunter moved it, or began another thing, since the tap (HEREMV).
+function hereWait(c){if(c===1){liveOff(true);return}HERE=true;LVMSG='';LVERR=true;WANT=HEREMV?null:{g:spotGen,r:false,at:Date.now()};watchOn();liveDraw()}
 // The dot is on, still solid, and the map was moved by hand: center on it again, no sheet (another place's closes), nothing counted.
 // On the way back without Here, the tap turns Here on (counted once, as ever), so Stop leaves the dot.
 // A glide to a CWD station is ended first: its moveend opens the station's sheet, which then closes like any other place's.
-function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;if(map.isMoving())map.stop();if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
+function hereBack(){const f=FIX;if(!LVW||!f||!goodFix(f)||fixAge()>=LV_OLD||FOL||!map||checking)return false;VGPS=true;if(map.isMoving())map.stop();if(!$('spot').hidden&&!(lastShow&&lastShow[2]==='your location')){clearSpot();spotSync()}
   HERE=true;LVMSG='';VGPS=true;map.jumpTo({center:[f.lng,f.lat],zoom:Math.max(map.getZoom(),13)},{lm1:true,fol:true});folOn(true);lblFreeze();liveDraw();return true}
 
 // ---- following ----
 const folOn=ok=>{if(!ok||checking)return;if(!FOL)FOLSAID=false;FOL=true;lblGate(true)};
 // act: the hunter did something (moved the map, opened a place); then owner names load as they always do.
-function folEnd(act){WANT=null;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act){lblGate(false);if(LVMSG)LVMSG=$('livenote').textContent=''}}
+function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if(FOLE&&map)map.stop();hereBtn();folQuiet()}if(act){lblGate(false);if(LVMSG)LVMSG=$('livenote').textContent=''}}
 // Following's own moves: its steps (fol) and, meanwhile, the padding jumps when Go's bar grows or shrinks.
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
@@ -3515,12 +3516,17 @@ function handPan(e){const c=map.getCenter(),z=map.getZoom(),l=VAT,o=e.originalEv
   if(!l||!VGPS||VGPS===true||!o||handZoom(o)||Math.abs(z-l.z)>1e-6)return;
   const k=111320*YD,s=512*2**z/360/k,n=(c.lat-l.lat)*k,w=(c.lng-l.lng)*k,q=Math.cos(c.lat*Math.PI/180),v=VGPS;v.e+=w*q;v.n+=n;v.x+=w*s;v.y+=n*s/q;
   if(Math.hypot(v.x,v.y)>LV_PX&&Math.hypot(v.e,v.n)>LV_FAR)VGPS=false}
+// The hunter chose another place (county list, CWD station, Zoom in here): VGPS ends when that move has come as far as handPan
+// asks (seen at its moveend, viewSave), not when it starts: cut short by a finger or Here, the map is still at the phone.
+function viewAway(){if(!VGPS)return;if(map.isMoving())map.stop();VGPS={e:0,n:0,x:0,y:0,from:map.getCenter()}}
+function viewCame(){const f=VGPS.from,c=map.getCenter(),a=map.project(f),b=map.project(c);delete VGPS.from;
+  if(Math.hypot(a.x-b.x,a.y-b.y)>LV_PX&&cwdKm(f.lat,f.lng,c.lat,c.lng)*1e3*YD>LV_FAR)VGPS=false}
 function liveHooks(){map.on('movestart',e=>{const o=e.originalEvent;if(!o||handZoom(o))return;if(VGPS===true)VGPS={e:0,n:0,x:0,y:0};folEnd(true)});VAT=null;map.on('move',handPan);
   map.on('moveend',e=>{if(e.fol)FOLE=false;else if(handZoom(e.originalEvent))lblFreeze()});
   map.on('move',()=>{meSize();goLine()});map.on('idle',folSay)}
 // The last view, for the next open (localStorage wiMapView): only one the hunter chose by hand. Never the phone's position:
 // not a view Here, following, Go or a jump to a spot marked from GPS made, nor a zoom of one, nor our own moves after it.
-function viewSave(e){if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
+function viewSave(e){if(VGPS&&VGPS.from&&!(e&&e.lm1))viewCame();if(VGPS||e&&e.lm1)return;const c=map.getCenter();try{localStorage.setItem('wiMapView',JSON.stringify([+c.lng.toFixed(4),+c.lat.toFixed(4),+map.getZoom().toFixed(2)]))}catch(x){}}
 // Why owner names are missing, once each time following starts, for 10 seconds; the "paused" line wins. Tools keeps it. On the
 // way back it is said in Go's bar, after its warning (GOSAY: until when), so the clear map stays as tall.
 function folSay(){if(!FOL||FOLSAID||off.has('parcel')||!lblSkipped())return;FOLSAID=true;if(goUp()){GOSAY=Math.max(Date.now(),(GOT||Date.now())+GO_WARN)+1e4;return}$('lblnote').textContent=FOL_NOTE;clearTimeout(folTm);folTm=setTimeout(folQuiet,1e4)}
