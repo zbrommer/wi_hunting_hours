@@ -824,10 +824,10 @@ $('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=
 const COLORS={
  day:{bg:'#f4f2ec',earth:'#f1eee6',forest:'#dbe6d0',water:'#9cc3d5',road:'#ffffff',roadCase:'#c9c2b2',path:'#8c8577',boundary:'#8c8577',
   text:'#18211d',mute:'#4d5650',own:'#18211d',street:'#4d5650',halo:'#f4f2ec',dnr:'#2e7d43',cfl:'#5f7f12',fed:'#6a4c9c',vpa:'#1c6fa3',mfl:'#9a6700',dmu:'#c24300',parcel:'#5f584a',county:'#4d5650',closed:'#b3261e',hl:'#ff5f00',hlp:'#c0157f',waterEdge:'#9cc3d5',cwd:'#8b1a4a',
-  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22'},
+  hsShadow:'#3b342a',hsHigh:'#ffffff',hsAccent:'#6f6656',ctr:'#8a6235',ctrText:'#6b4a22',lot:'#454a66'},
  night:{bg:'#000000',earth:'#0a0000',forest:'#140200',water:'#3a0800',road:'#c0381c',roadCase:'#000000',path:'#b03020',boundary:'#7a1e10',
   text:'#e8553f',mute:'#d04632',own:'#ff5a3c',street:'#b0321e',halo:'#000000',dnr:'#e8553f',cfl:'#d04632',fed:'#d44834',vpa:'#e0503a',mfl:'#d8402f',dmu:'#e8553f',parcel:'#b4250f',county:'#d04632',closed:'#ff3b1f',hl:'#ff5a3c',hlp:'#e8553f',waterEdge:'#b8321e',cwd:'#ff8466',
-  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632'}};
+  hsShadow:'#000000',hsHigh:'#4a0c02',hsAccent:'#200300',ctr:'#b8341c',ctrText:'#d04632',lot:'#c23820'}};
 // hl = the tapped property (solid: the ownership shape with ownership lines, else the tax parcel), hlp = the tapped public-land unit (dashed, another color). Night roads and water edges are >= 3:1
 // on the night land (QA B5 retest: roads were 1.74:1); the night water fill stays dark, its edge carries the contrast.
 // own / street (OL9): owner names and street names run along the same blocks since OL7, so at night they are told apart by
@@ -845,7 +845,7 @@ const PHOTO={
  day:{text:'#ffffff',mute:'#f1eee2',own:'#ffffff',street:'#f1eee2',halo:'#000000',road:'#ffffff',roadCase:'#000000',path:'#ffffff',parcel:'#ffe45c',county:'#ffffff',
   dnr:'#35e06f',cfl:'#c8ea2e',fed:'#c08bff',vpa:'#4cc6ff',mfl:'#ffab2e',dmu:'#ffa04d',closed:'#ff3b30',cwd:'#ff7ab8',hl:'#ff5f00',hlp:'#ff6fd0'},
  night:{parcel:'#f27860',road:'#a03824',path:'#a03824',street:'#d04632',county:'#e8553f'}};
-const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:COLORS[n]};
+const pal=()=>{const n=night()?'night':'day';return photoOn()?{...COLORS[n],...PHOTO[n]}:topoOn()?{...COLORS[n],parcel:COLORS[n].lot}:COLORS[n]};
 // Toggleable layers (localStorage wiMapLayers2 = the keys switched off; DMU starts off). Land layers are fills only, no
 // outlines: outlines of the DNR / county forest 40-acre pieces and tile-clipped edges drew a grid over the map (owner, Dec 2).
 // The only lines drawn by default are parcel (property) lines and county lines; a tapped property gets its hl- outline. MFL "likely open" = parcels whose AUXCLASS is
@@ -992,7 +992,7 @@ const mflOld=()=>['all',['==',['get','cls'],'mfl-open'],['in',['slice',['to-stri
 // "MFL likely open" layer is on (MFL2): with it off there is no fill, so those lines draw at full strength. style() reads
 // the toggle on every restyle; the toggle click resets parcel-line's opacity (parcelOp).
 const mflDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],o/5,o];
-const parcelOp=()=>photoOn()?phOp(1):['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)];
+const parcelOp=()=>photoOn()?phOp(1):topoOn()?tpOp():['interpolate',['linear'],['zoom'],PZ,mflDim(.7),13,mflDim(1)];
 const ownIn=()=>['in',['slice',['to-string',['get','pid']],0,3],['literal',[...OWNF]]];
 // Every layer says its zoom range, in every style: MapLibre 5.24's setStyle keeps a layer's old minzoom / maxzoom when the new
 // style gives none, so Satellite's maxzoom 10 on the main roads and town names stayed on Map, Topo and Hybrid (QA, PR 203).
@@ -2592,10 +2592,11 @@ $('panel').addEventListener('click',e=>{
   if(e.target.closest('[data-remap]')){location.reload();return}
   if(e.target.closest('[data-zoomin]')&&map&&lastShow){const [la,ln,w,ac]=lastShow,g=spotGen;folEnd(true);if(w==='your location'||w==='saved GPS spot')VGPS=true;else viewAway();map.easeTo({center:[ln,la],zoom:Math.max(map.getZoom(),14)});landIdle(()=>{if(g===spotGen)show(la,ln,w,ac)})}});
 function zoomHint(){if(!map)return;
-  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both.
-  const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph?(pl?'photos and property lines':'photos'):'property lines'}`;
-  b.hidden=map.getZoom()>=PZ||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
-$('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:PZ+1})}});
+  // LY6: the photos start at about the same zoom as the property lines (PHZ), so one button says both. LY6c: over photos the
+  // lines can hardly be seen before PHPL, so the button stays until then.
+  const b=$('zoomhint'),ph=photoOn(),pl=!off.has('parcel'),t=`Zoom in for ${ph&&map.getZoom()<PZ?(pl?'photos and property lines':'photos'):'property lines'}`;
+  b.hidden=map.getZoom()>=(ph&&pl?PHPL:PZ)||!pl&&!ph;if(b.textContent!==t)b.textContent=t}
+$('zoomhint').addEventListener('click',()=>{if(map){countEv('map-zoomhint','Map zoom hint');map.easeTo({zoom:photoOn()&&!off.has('parcel')?PHPL:PZ+1})}});
 function setChecking(on){if(on)folEnd(true);if(!on&&checking&&$('panel').textContent.startsWith(CHECK_MSG))clearSpot();checking=on;$('check').setAttribute('aria-pressed',on);$('cross').hidden=$('checkgo').hidden=!on;
   if(on&&map){map.getCanvas().focus();$('panel').innerHTML=`<p>${CHECK_MSG}</p>`}}
 const CHECK_MSG='Move the map under the cross-hair (drag, or arrow keys), then press Enter or Check the cross-hair spot. Esc ends it.';
@@ -3091,7 +3092,7 @@ function drawStyles(){const dm=STYLES&&demAvail(),ph=STYLES&&satAvail(),ok=dm||p
   $('laybtn').setAttribute('aria-label',ok?`Map style (${nm.slice(0,-1).join(', ')} or ${nm[nm.length-1]}), layers and legend`:'Layers and legend');$('demcr').hidden=!topoOn();$('satcr').hidden=!photoOn();drawNote();
   for(const b of $('stylepick').querySelectorAll('[data-style]')){const k=b.dataset.style;b.hidden=k==='topo'?!dm:isPh(k)?!ph:false;b.setAttribute('aria-pressed',String(k===now))}
   // The legend's squares follow the colors on the map (pal).
-  if(photoOn()!==!!drawStyles.ph){drawStyles.ph=photoOn();drawToggles();zoomHint()}}
+  const k=photoOn()?'photo':now;if(k!==(drawStyles.k||'map')){drawStyles.k=k;drawToggles();zoomHint()}}
 // A pick restyles the map (night mode keeps working: style() reads both); focus stays on the pressed button.
 // A pick that changes the style counts map-style-<t> once the switch is done (AN-topo); a re-pick does nothing.
 // LYS1: style() or setStyle throwing: the pick goes back (TOPO, the buttons; wiMapStyle is written only after the
@@ -3132,8 +3133,11 @@ $('stylepick').addEventListener('click',e=>{const b=e.target.closest('[data-styl
 // Counts, notes, fallback and start mark: Topo's (LY4 above), only for the photo source: a photo-hi tile that can't be read
 // is a less sharp spot, not a hole. SMISS: some read failed, so when the signal comes back both sources ask again (satAgain).
 const NPACKK=/^layers\/naip2024-[0-9a-f]{12}\/pack-(\d{3})-([0-9a-f]{12})\.pmtiles$/,NSET=/^naip2024-[0-9a-f]{12}$/,SATC_N=96,PH_RED='#6e1006',PHZ=[9,PZ];
-// Property lines over the photos: faint and thin until z14, or a city's lots are one solid color at z11-13. s: 1, or less for the black edge.
-const phOp=(s,f=mflDim)=>['interpolate',['linear'],['zoom'],PZ,f(.15*s),13,f(.7*s),14.5,f(s)],PH_EDGE=.55;
+// Property lines over the photos: nearly gone until z12 and faint at z13, or a city's lots cover the photo (LY6c). s: 1, or less for the black edge.
+// lotDim: open MFL parcels' own lines are fainter here too (mflDim), but never under .2 where the others are over it, or
+// two open tracts side by side read as one.
+const PHPL=13,lotDim=o=>off.has('mfl')?o:['case',['==',['get','cls'],'mfl-open'],Math.max(o/5,Math.min(o,.2)),o];
+const phOp=(s,f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,0,12,f(.08*s),13,f(.25*s),14.5,f(s)],PH_EDGE=.55;
 let SAT=null,SATFRESH=false,SATWHY='',SMISS=false,SREL=0,SBARE=false,SATFELL='';
 // SATP: fips -> {pm, file, size} of its saved photo pack; SATR: the open streamed files; SATC: 'z/x/y' -> its bytes (a promise, .ok once read).
 let SATP=new Map();const SATR=new Map(),SATC=new Map();
@@ -3185,13 +3189,22 @@ const satUrl=hi=>`wi://photo${hi?'-hi':''}/{z}/{x}/{y}?g=${DEMGEN}&n=${night()?1
 const satStream=()=>RANGE&&SATFRESH;
 const satSrc=()=>{const S=(hi,a,b)=>({type:'raster',tiles:[satUrl(hi)],tileSize:256,minzoom:a,maxzoom:b,...(BOUNDS?{bounds:BOUNDS}:{})});
   return {photo:S(false,satStream()?SAT.min:Math.max(SAT.min,8),SAT.lo),...(satStream()&&SAT.max>SAT.lo?{'photo-hi':S(true,SAT.lo+1,SAT.max)}:{})}};
+// LY6c: Topo's property lines come second to the terrain (owner, Dec 22: too bold over the topo features): about as thin as
+// the light contours, see-through, and slate blue (lot in COLORS) so they never read as a brown contour or a white road.
+// They get stronger with zoom, so a town's small lots stay a light pattern until its lots are big enough to use.
+// Only paint changes: what a tap answers comes from the hit layers, and the tapped property's own outline stays as strong.
+const tpOp=(f=lotDim)=>['interpolate',['linear'],['zoom'],PZ,f(.2),13,f(.5),14.5,f(.65),16,f(.8)];
+function topoLots(st){const zi=(...a)=>['interpolate',['linear'],['zoom'],...a],w=zi(PZ,.4,13,.7,16,1.2),
+    P={'parcel-line':{'line-opacity':parcelOp(),'line-width':w},'own-line':{'line-opacity':tpOp(x=>x),'line-width':w},
+      'parcel-tax-line':{'line-opacity':zi(TAXZ,0,16,.3),'line-width':zi(TAXZ,.4,17,.8)}};
+  return {...st,layers:st.layers.map(l=>P[l.id]?{...l,paint:{...l.paint,...P[l.id]}}:l)}}
 // The style of Map, turned into Satellite or Hybrid: the photos over the base map's ground; the base roads and names go
 // (Satellite) or are drawn thin and see-through (Hybrid: a road line can be 5-15 m off the photo's road); stronger land
 // fills; a black edge under every line. Colors come from pal(). Everything else (hit layers, owner labels, switches,
 // highlights, spots) is style()'s own, untouched.
 const PH_BASE=['roads-case','roads-minor','roads-path','roads','boundaries','road-label','water-label','places'];
 const PH_CASED=['roads-minor','roads-path','parcel-line','own-line','county-line','area-line','zone-line','dmu-line'];
-function satStyle(st,C){if(!photoOn())return st;const hy=TOPO==='hybrid'||SBARE,n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
+function satStyle(st,C){if(!photoOn())return topoOn()?topoLots(st):st;const hy=TOPO==='hybrid'||SBARE,n=night(),zi=(...a)=>['interpolate',['linear'],['zoom'],...a],
     wide=(w,d)=>Array.isArray(w)?w.map((v,i)=>i>3&&i%2===0?v+d:v):w+d,
     road={'roads-case':{'line-opacity':n?.6:.35,'line-width':zi(9,1.8,15,4.2,17,5.5)},roads:{'line-opacity':.75,'line-width':zi(9,.8,15,2.6,17,3.4)},
       'roads-minor':{'line-opacity':.7,'line-width':zi(11,.6,15,1.9,17,2.6)},'roads-path':{'line-opacity':.65,'line-width':1}};
