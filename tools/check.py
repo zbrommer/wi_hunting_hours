@@ -362,9 +362,53 @@ for r in SEASONS:
           f"{name}: region must be N or S (or absent) and never set on a statewide record")
     nine = bool(re.search(r"pheasant|quail|partridge", r.get("season", ""), re.I)) or ("rabbit" in r.get("season", "").lower() and "southern" in r.get("area", "").lower())
     check(r.get("opens_9am", False) is nine, f"{name}: opens_9am should be {nine} (pheasant, quail, partridge and Southern rabbit open at 9 a.m.)")
+
+
+def turkey_rows(rows):
+    """S1a: what is wrong with the turkey rows, as a list of messages. Spring turkey closes at sunset (NR 10.06(7)), so its
+    rows are kind bird (the waterfowl hours) with mode "turkey"; fall turkey keeps the deer hours, so kind big and no mode."""
+    bad = []
+    for r in rows:
+        s, m = str(r.get("season", "")), r.get("mode")
+        name = f"season-dates {s!r} ({r.get('open')})"
+        spring, fall = bool(re.search(r"spring turkey", s, re.I)), bool(re.search(r"fall turkey", s, re.I))
+        if "mode" in r and m != "turkey":
+            bad.append(f"{name}: mode {m!r} must be 'turkey' or left out")
+        elif m == "turkey" and not spring:
+            bad.append(f"{name}: mode turkey on a row that isn't spring turkey")
+        if re.search(r"turkey", s, re.I) and spring == fall:
+            bad.append(f"{name}: a turkey row must say 'Spring turkey' or 'Fall turkey'")
+        elif spring:
+            if m != "turkey":
+                bad.append(f"{name}: a spring turkey row needs mode 'turkey'")
+            if r.get("kind") != "bird":
+                bad.append(f"{name}: a spring turkey row must be kind bird (closes at sunset)")
+            if not re.fullmatch(r"\d{4}-\d\d-\d\d", str(r.get("close", ""))):
+                bad.append(f"{name}: a spring turkey row needs its close date")
+        elif fall and r.get("kind") != "big":
+            bad.append(f"{name}: a fall turkey row is kind big (deer hours)")
+    return bad
+
+
+for _m in turkey_rows(SEASONS):
+    check(False, _m)
+# Each rule fires, and only on its own mistake.
+_sp = {"season": "Spring turkey Period A", "kind": "bird", "mode": "turkey", "open": "2027-04-21", "close": "2027-04-27"}
+_fa = {"season": "Fall turkey", "kind": "big", "open": "2026-09-12", "close": "2027-01-03"}
+check(turkey_rows([_sp, _fa, {"season": "Canada goose", "kind": "bird"}]) == [], "S1a: turkey_rows() rejects good rows")
+for _r, _want in (({k: v for k, v in _sp.items() if k != "mode"}, "needs mode"), ({**_sp, "kind": "big"}, "must be kind bird"),
+                  ({k: v for k, v in _sp.items() if k != "close"}, "needs its close"), ({**_fa, "kind": "bird"}, "is kind big"),
+                  ({**_fa, "mode": "turkey"}, "isn't spring turkey"), ({"season": "Canada goose", "kind": "bird", "mode": "turkey"}, "isn't spring turkey"),
+                  ({"season": "Duck", "kind": "bird", "mode": "teal"}, "or left out"), ({"season": "Turkey", "kind": "big"}, "must say")):
+    _got = turkey_rows([_r])
+    check(len(_got) == 1 and _want in _got[0], f"S1a: turkey_rows() on a bad row ({_want}): {_got}")
 page_seasons = json.loads(re.search(r"const SEASONS=(\[.*?\]);", html).group(1))
-check(sorted((s["open"], s["season"], s["area"]) for s in page_seasons) == sorted((s.get("open"), s.get("season"), s.get("area")) for s in SEASONS),
-      "the page's SEASONS differ from data/season-dates.json; rebuild")
+# The whole row, not just its name: the page filters by mode and shows close dates (S1a).
+_SF = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+check(sorted(json.dumps(s, sort_keys=True) for s in page_seasons)
+      == sorted(json.dumps({k: r[k] for k in _SF if k in r}, sort_keys=True) for r in SEASONS),
+      "the page's SEASONS differ from data/season-dates.json (build.py passes season, area, label, region, kind, mode, open, close, "
+      "status and opens_9am); rebuild")
 check('href="https://dnr.wisconsin.gov/topic/hunt/dates.html"' in html, "the season openers must link the DNR season dates page")
 
 # The sunrise/sunset formula used for estimated years must still match the newest real chart.
