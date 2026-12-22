@@ -21330,11 +21330,11 @@ PEEK_LAYOUT_JS = r"""const fs=require('fs'),path=require('path'),http=require('h
 const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 // [label, Chicago clock, Check a spot on, saved hunt type, longitude, why, year]
 const CASES=[['legal','10:00',1,'big'],['bird-after-close','16:30',1,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
-  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-2027','16:30',1,'bird',-90.02,'cross-hair',2027]];
+  ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
 const WANT={legal:{chip:'Legal now',cls:'chip legal'},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
   'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Tomorrow's"},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
-  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-2027':{cls:'chip legal',est:1}};
+  'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1}};
 // "Use this spot" may sit under the peek only where a zone-line warning takes the peek to its cap.
 const BTN_EXEMPT=new Set(['320x568 zone-warn','667x375 zone-warn']);
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
@@ -21551,7 +21551,7 @@ console.log(JSON.stringify({fail:r,n}));""")
     runs = ([{"name": "main", "vp": v} for v in vps]
             + [{"name": k, "vp": v, "css": c, **({"only": o} if o else {})} for k, (v, c, o, _, _, _) in MUTS.items()])
     hjs = (PEEK_LAYOUT_JS.replace("__DIST__", json.dumps(str(ROOT / "dist"))).replace("__CHROME__", json.dumps(chrome))
-           .replace("__RUNS__", json.dumps(runs)))
+           .replace("__ESTYEAR__", EST[0]).replace("__RUNS__", json.dumps(runs)))
     try:
         rc, so, se = node_many(node, [hjs], timeout=420)[0]
     except subprocess.TimeoutExpired:
