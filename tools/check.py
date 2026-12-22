@@ -17372,9 +17372,9 @@ def _loc_js(src, handler=True):
     a = src.index("function hereAt(f,w){")
     b = re.compile(r"maximumAge:[^{}]*?60000\}\)\}\);").search(src, a).end()
     c = src.index("const goodFix=f=>")
-    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,VGPS=false,MET=0,MEAWAY=false,CLK=0;"
+    return ("const YD=1.0936133,MK_ROUGH=110,LBL_VIEW=6e4,liveOn=()=>false,fixAge=()=>0;let HERE=false,VGPS=false,MET=0,MEAWAY=false;"
             "const liveNow=()=>null,hereBack=()=>false,hereWait=()=>{},hereSet=()=>{},folOn=()=>{},folEnd=()=>{},meHead=()=>{},liveOff=()=>{};\n"
-            + src[src.index("function fixOf(p,since){", c):src.index("// The live dot's fix", c)]
+            + src[src.index("let CLK=0,CLKR=null;", c):src.index("// The live dot's fix", c)]
             + re.search(r"const goodFix=f=>[^,]*", src).group(0) + ";\n" + (src[a:b] + "\n" if handler else ""))
 
 
@@ -22761,15 +22761,18 @@ await reset();await here(la0,lo0);await idle();clear();NAPI.l.clear();const ev0=
 // 5. The last view is the hunter's own.
 await reset();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);closeSpot();await tick();goStart(markBy(GPS.id));NOW+=3e3;await fix(la0+1800*M,lo0);await idle();$('gostop').click();markShow(markBy(GPS.id),true);await idle();map.zoom(1);await tick();
 t('Here, following, Go, a GPS spot and zooms there: the last view is not stored',WR.length===0&&MOVES.length>4);
-map.drag(50,50);t('a drag stores it',WR.length===1);const w1=WR.length;$('spot').h=300;fitSheet();markGo(44.1,-90.4,2);t('our own moves after it don’t',WR.length===w1&&MOVES[MOVES.length-1].o.center[1]===44.1);
+map.drag(250,250);t('a drag stores it',WR.length===1);const w1=WR.length;$('spot').h=300;fitSheet();markGo(44.1,-90.4,2);t('our own moves after it don’t',WR.length===w1&&MOVES[MOVES.length-1].o.center[1]===44.1);
 $('county').value='Clark';$('county').fire('change');t('the county list stores its view',WR.length===2);
 await reset();location.hash='#44.3021,-90.8493,14';HASHV=undefined;map=null;plainMap();map.zoom(1);t('a view from a link is not stored either',WR.length===0&&map.c[1]===44.3021);location.hash='';
-await reset();map=null;padNow=null;HASHV=null;plainMap();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);t('the plain map: the dot, following, and no view stored',!!ME&&FOL&&WR.length===0);map.drag(50,50);t('the plain map: a drag stores it',WR.length===1);
+await reset();map=null;padNow=null;HASHV=null;plainMap();await here(la0,lo0);NOW+=3e3;await fix(la0+900*M,lo0);await idle();map.zoom(1);t('the plain map: the dot, following, and no view stored',!!ME&&FOL&&WR.length===0);map.drag(250,250);t('the plain map: a drag stores it',WR.length===1);
 NOW+=3e4;await fix(la0,lo0);goStart(markBy(TAP.id));plainEnd();realMap();t('Try again: the dot and the way back are on the new map',!!ME&&ME.map===map&&GOID===TAP.id&&$('gobar').hidden===false);
-await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(100,0);t('moved well away by hand: stored',WR.length===1);
+await reset();await here(la0,lo0);map.zoom(1,{type:'dblclick'});t('a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored',!FOL&&WR.length===0);map.drag(30,0);t('nor after a nudge',WR.length===0);map.drag(300,0);t('moved well away by hand: stored',WR.length===1);
 await reset();await here(la0,lo0);map.drag(40,0);map.zoom(1);map.zoom(1,{type:'dblclick'});t('a nudge, then zooming in: still not stored',WR.length===0);
 await reset();await here(la0,lo0);$('liveend').click();NOW+=1e3;$('loc').click();await fix(la0+300*M,lo0,{acc:300});t('a rough place far from the last good one is still where you are',$('sph').h2.textContent.startsWith('You are here')&&!!$('gpsoff'));
-await reset();$('mark').click();await fix(la0,lo0,{t:NOW-3e4,acc:5});t('Mark on a phone whose clock is 30 seconds ahead: the fix is new',!!MKF&&Date.now()-MKF.t<1e3);
+await reset();await here(la0,lo0);map.zoom(4);{const e={originalEvent:{type:'wheel'}},c=map.project(map.getCenter());map.fire('movestart',e);const q=map.unproject([c.x+9,c.y]);map.c=[q.lng,q.lat];map.z-=.01;map.fire('move',e);const q2=map.unproject([c.x+1,c.y]);map.z-=6;map.fire('move',e);map.c=[map.c[0]+.004,map.c[1]];map.fire('move',e);map.fire('moveend',e)}t('zooming out by hand near the dot: still not stored',WR.length===0);
+await reset();await here(la0,lo0);map.zoom(3,{type:'dblclick'});map.drag(500,0);map.drag(500,0);t('zoomed in, then dragged several screens: stored',WR.length>0);
+await reset();const mk=async t=>{$('mark').click();await fix(la0,lo0,{t,acc:5});const a=!!MKF&&Date.now()-MKF.t<1e3;closeDlg(false);await tick();return a};const k1=await mk(NOW-3e4);NOW+=6e3;t('Mark on a phone whose clock is 30 seconds ahead: right from the second answer on',!k1&&await mk(NOW-3e4)&&fixOk());
+await reset();const od=NOW-18e4,o1=await mk(od);NOW+=6e3;t('a position the phone kept for 3 minutes and hands over twice is old both times',!o1&&!await mk(od));
 // 6. Counts.
 await reset();await here(la0,lo0);t('Here counts once, turning it on',CNT.join()==='map-locate');clear();$('loc').click();await idle();map.drag(200,0);$('loc').click();await idle();t('again, and centering, count nothing',CNT.length===0&&FOL);
 for(let i=0;i<40;i++){NOW+=2500;await fix(44.55+i*300*M,lo0);await idle()}const dq=map.project([FIX.lng,FIX.lat]);if(!$('spot').hidden)closeSpot();await tick();clear();await tapPx(dq.x,dq.y);await idle();
@@ -22849,7 +22852,7 @@ FT2_MUTS = [
     ("1 a follow move is an act", "if(e.fol)FOLE=false;else", "if(e.fol){FOLE=false;lblFreeze()}else", "following: the map going idle asks for no names"),
     ("1 a view never lapses", "if(NAPI.fz&&Date.now()-NAPI.fz.at>=LBL_VIEW)NAPI.fz=null;", "", "an asked view lapses after a minute"),
     ("1 zoom buttons ask for nothing", "else if(handZoom(e.originalEvent))lblFreeze()});", "});", "a zoom button keeps following and asks for that one view"),
-    ("1 a drag leaves the gate shut", "z:map.getZoom()};folEnd(true)});", "z:map.getZoom()};folEnd(false)});", "a drag ends following"),
+    ("1 a drag leaves the gate shut", "VGPS=map.getCenter();folEnd(true)});", "VGPS=map.getCenter();folEnd(false)});", "a drag ends following"),
     ("1 a good fix after a rough one asks again", "!w||!w.r&&Date.now()-w.at<LBL_VIEW", "true", "the good fix after it: dot and following, no second view of names"),
     ("1 a rough fix long after its tap asks", "if(w&&(w.r||Date.now()-w.at>=LBL_VIEW))lblGate(true);", "", "a rough first fix long after the tap: the place, no names asked"),
     ("7 a waiting request turns it on again", "watchOff();spotGen++;{const n=", "watchOff();{const n=", "Turn off while Update still waits: stays off"),
@@ -22876,7 +22879,7 @@ FT2_MUTS = [
     ("7 Turn off leaves it on", "function liveOff(act){HERE=false;GOID='';watchOff();", "function liveOff(act){GOID='';watchOff();", "Turn off: no watch, dot or following; Update again"),
     ("7 restarts over and over", "LVAT=a;LVRE=true}", "LVAT=a}", "only one"),
     ("8 age from when it came", "?Math.min(t+CLK,now):now,", "?now:now,", "over 20 seconds: hollow, no pointer"),
-    ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5&&!(t+CLK<since)?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
+    ("8 any time believed", "Number.isFinite(t)&&t<=now+5e3&&now-t<864e5?Math.min(t+CLK,now):now", "Number.isFinite(t)?t:now", "an impossible time: the time it came"),
     ("8 an old fix moves the map", "||fixAge()>=LV_OLD||checking", "||checking", "an old fix moves nothing"),
     ("8 rough replaces good", "if(!FIX||(g||!goodFix(FIX))&&", "if(!FIX||", "a rough fix never replaces a good one"),
     ("8 the circle at the wrong size", "2*FIX.acc/(40075016.7", "FIX.acc/(40075016.7", "the circle is to scale"),
@@ -22893,10 +22896,11 @@ FT2_MUTS = [
     ("9 the arrow without a course", "&&f.h!==null&&f.h<=360?f.h%360:null", "?(f.h||0)%360:null", "too slow, no course, a bad course or a poor fix: no arrow"),
     ("9 the arrow with a poor fix", "&&f.acc*YD<=MK_WEAK&&f.s", "&&f.s", "too slow, no course, a bad course or a poor fix: no arrow"),
     ("9 the arrow points north-up", "((bearTo(f,m)-c-GOA)%360", "((bearTo(f,m)-GOA)%360", "walking: the arrow, and what it assumes"),
-    ("5 any zoom by hand makes the view the hunter's", "if(VGPS===true)VGPS={c:map.getCenter(),z:map.getZoom()};", "VGPS=false;", "a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored"),
-    ("5 a nudge grows with the zoom", "*2**(VGPS.z-map.getZoom())>LV_PX", ">LV_PX", "a nudge, then zooming in: still not stored"),
+    ("5 any zoom by hand makes the view the hunter's", "if(VGPS===true)VGPS=map.getCenter();", "VGPS=false;", "a pinch or double-tap zoom over the dot: following ends, the view is still the phone’s and not stored"),
+    ("5 a nudge grows with the zoom", "*YD>LV_FAR)VGPS=false", "*YD>0)VGPS=false", "a nudge, then zooming in: still not stored"),
+    ("5 a drift grows zooming out", ">LV_PX&&cwdKm(", ">0&&cwdKm(", "zooming out by hand near the dot: still not stored"),
     ("27 measured from an older fix", "&&FIX.t>MET&&", "&&", "a rough place far from the last good one is still where you are"),
-    ("8 Mark's answer aged by a fast clock", "fixOf(p,t0-5e3)", "fixOf(p)", "Mark on a phone whose clock is 30 seconds ahead: the fix is new"),
+    ("8 only the watch learns the clock", "function fixOf(p){liveClock(p&&p.timestamp);", "function fixOf(p){if(LVW)liveClock(p&&p.timestamp);", "Mark on a phone whose clock is 30 seconds ahead: right from the second answer on"),
     ("11 its one redraw used up while tiles load", "landIdle(()=>run(),true)", "landIdle(()=>run())", "land tiles that take most of a minute: drawn once they are in"),
     ("8 no clock of its own", "?Math.min(t+CLK,now):now,", "?Math.min(t,now):now,", "a phone clock 40 seconds ahead: the fixes count as fresh"),
     ("8 any late fix is the clock's", "else if(ts-CLKR.ts>=3e3)CLK=CLKR.d;", "else CLK=CLKR.d;", "old fixes handed over at once stay old"),
@@ -22950,7 +22954,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 80, f"FT2: {len(res)} of 80 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 81, f"FT2: {len(res)} of 81 runs")
 
 
 timed(check_ft2)
