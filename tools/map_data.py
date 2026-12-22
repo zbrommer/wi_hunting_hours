@@ -5031,7 +5031,6 @@ def basemap(cfg, cache, build, dest):
     if c.exists():
         print(f"basemap: cached extract of build {build}")
     else:
-        c.parent.mkdir(parents=True, exist_ok=True)
         url, part = f"https://build.protomaps.com/{build}.pmtiles", c.with_name(f"part-{c.name}")
         tries = min(BASE_TRIES, BASE_TRIES_ALL - BASE_USED.get(c, 0))
         for n in range(1, tries + 1):
@@ -5042,7 +5041,7 @@ def basemap(cfg, cache, build, dest):
                 raise Fail(f"the pinned basemap build {build} has expired (Protomaps answers 404): set PROTOMAPS_BUILD to "
                            "a build it still serves (docs/map-data.md, Basemap build pin)")
             try:
-                part.unlink(missing_ok=True)
+                c.parent.mkdir(parents=True, exist_ok=True)
                 run(["pmtiles", "extract", url, str(part), "--bbox=" + ",".join(map(str, cfg["bbox"])), "--maxzoom=15"],
                     timeout=BASE_SECS)
                 base_whole(part)
@@ -5052,6 +5051,10 @@ def basemap(cfg, cache, build, dest):
                 print(f"basemap: try {n} of {tries} failed ({where(e)})")
             finally:
                 part.unlink(missing_ok=True)
+                # No empty folder either: actions/cache would save it under this pin's key, and that county could then
+                # never cache a real extract (a saved key is never replaced).
+                if not any(c.parent.iterdir()):
+                    c.parent.rmdir()
         else:
             raise Fail(f"basemap: no whole extract of build {build} after {tries} tries")
     shutil.copyfile(c, dest)
