@@ -297,7 +297,7 @@ extension HuntAttributes.ContentState {
     func spoken(_ p: HuntPhase) -> String {
         switch p {
         case .waiting: return "\(tomorrow ? "Tomorrow, " : "")\(teal ? "teal " : "")legal light at \(clock(legalOpen)), in"
-        case .legal: return "Legal until \(clock(close)). Shooting hours end, in"
+        case .legal: return "Legal until \(clock(close)), in"
         case .lastLight: return "Last light. Shooting hours end at \(clock(close)), in"
         case .closed: return "Shooting hours ended at \(clock(close))"
         }

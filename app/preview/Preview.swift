@@ -338,8 +338,9 @@ func nightBare(_ x: LA) -> [(String, AnyView)] {
 }
 
 /// Night mode's color rule, measured on the drawn pixels: nothing brighter than nightInk (0xE8 0x55 0x3F) in any channel,
-/// and every pixel that isn't near black is red (green and blue at most 0.5 of red). Returns the worst pixel, or nil if
-/// all pass. `seen`: how many red pixels there were, so a blank render can't pass.
+/// and every pixel above `nightGrey` is red (green and blue at most 0.5 of red). The one grey is the empty part of iOS's own
+/// progress bar, about rgb(43, 43, 46) in dark mode, which has no color setting. Returns the worst pixel, or nil if all pass. `seen`: how many red pixels there were, so a blank render can't pass.
+let nightGrey = 48
 func nightLeak(_ img: UIImage) -> (seen: Int, worst: String?) {
     guard let cg = img.cgImage, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return (0, "unreadable") }
     let w = cg.width, h = cg.height
@@ -356,7 +357,7 @@ func nightLeak(_ img: UIImage) -> (seen: Int, worst: String?) {
         let r = Int(px[i]), g = Int(px[i + 1]), b = Int(px[i + 2])
         if r > 100 { seen += 1 }
         let tooBright = r > 0xE8 + 4 || g > 0x55 + 4 || b > 0x3F + 4
-        let notRed = max(r, g, b) > 24 && max(g, b) * 2 > r + 8
+        let notRed = max(r, g, b) > nightGrey && max(g, b) * 2 > r + 8
         if tooBright || notRed {
             bad += 1
             if r + g + b > worst.0 + worst.1 + worst.2 { worst = (r, g, b) }
@@ -394,6 +395,8 @@ func nightDataProblems() -> [String] {
                 [s.label(p), s.label(p, large: true), s.smallLabel(p), s.shortLabel(p), s.spoken(p)]
             }
             if words(n.s) != words(x.s) { out.append("\(x.name): night changes the words") }
+            // The minimal island speaks the line without its ", in" on the phone: it must still be whole, ending in the time.
+            if !withoutIn(x.s.spoken(p)).hasSuffix(clock(x.s.target(p))) { out.append("\(x.name): the spoken line without its countdown is cut off") }
             if words(x.s).contains(where: { $0.lowercased().contains("now") }) { out.append("\(x.name): a drawing says now") }
         }
     }
@@ -528,10 +531,12 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Small activity (CarPlay / Apple Watch), every phase, light, dark and Night mode, at each CarPlay slot size.
         // Night is drawn with the light color scheme, the harder case: it must be red on black there too.
         let modes: [(mode: String, dark: Bool, night: Bool)] = [("dark", true, false), ("light", false, false), ("night", false, true)]
+        // Night has the day layout's exact text, so three samples cover its rows (its colors are probed for every sample).
+        let nightRows: Set<String> = ["pre", "legal", "teal"]
         for day in activities {
             for (mode, dark, night) in modes {
                 let x = night ? day.night : day
-                for (tag, size) in carSlots {
+                for (tag, size) in carSlots where !night || tag == "240x100" {
                     await shot("small-car-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: size))
                 }
                 await shot("small-watch-\(x.name)-\(mode)", x.now, dark: dark, in: w, smallShot(x, dark: dark, size: watchSlot))
@@ -545,7 +550,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         var report: [String] = [], failed = 0, probes = 0
         var ideals: [String: [[Band]]] = [:]
         for day in activities {
-            for (mode, dark, night) in modes {
+            for (mode, dark, night) in modes where !night || nightRows.contains(day.name) {
                 let x = night ? day.night : day
                 var steps: [[Band]] = []
                 for k in 0..<SmallActivityView.steps {
@@ -560,7 +565,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         var legalBands: [Band] = [], legal70: [Band] = []   // "legal" rows (dark) in 240x100 and 170x70, for the self-test
         for day in activities {
             for (tag, size) in probeSlots {
-                for (mode, dark, night) in modes {
+                for (mode, dark, night) in modes where !night || nightRows.contains(day.name) {
                     let x = night ? day.night : day
                     probes += 1
                     let img = await shot("probe-\(tag)-\(x.name)-\(mode)", x.now, dark: dark, in: w, slotShot(x, dark: dark, size: size))
@@ -616,11 +621,11 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Self-test: the day banner must fail the color rule.
         for x in activities.map(\.night) {
             for (surface, view) in nightBare(x) {
-                probes += 1
-                let (seen, worst) = nightLeak(await shot("nightprobe-\(surface)-\(x.name)", x.now, dark: false, in: w, view))
+                probes += 1  // dark mode has the lighter track; the small view's harder case is light mode
+                let (seen, worst) = nightLeak(await shot("nightprobe-\(surface)-\(x.name)", x.now, dark: surface != "small", in: w, view))
                 let ok = worst == nil && seen >= 50
                 if !ok { failed += 1 }
-                report.append("\(ok ? "ok  " : "FAIL") night colors \(surface) \(x.name): \(worst ?? "all red on black") (\(seen) red px)")
+                report.append("\(ok ? "ok  " : "FAIL") night colors \(surface) \(x.name): \(worst ?? "only red on black") (\(seen) red px)")
             }
         }
         probes += 1
@@ -633,8 +638,9 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         if !data.isEmpty { failed += 1 }
         report.append(data.isEmpty ? "ok   night data: older states decode, night changes no time, phase or word, no drawing says now"
                                    : "FAIL night data: \(data.joined(separator: "; "))")
-        // 13 samples x 5 slots x 3 modes + 6 mutants, 13 x 5 night surfaces, and the two above: a loop that ran short fails.
-        let expected = 13 * 5 * 3 + 6 + 13 * 5 + 2
+        // 13 samples x 5 slots x light and dark, 3 samples x 5 slots at night, 6 mutants, 13 x 5 night surfaces, and the
+        // two above: a loop that ran short fails.
+        let expected = 13 * 5 * 2 + 3 * 5 + 6 + 13 * 5 + 2
         if probes != expected { failed += 1; report.append("FAIL ran \(probes) probes, expected \(expected) (update it with the samples)") }
         report.append("floors: left/right >= \(minSideInk) pt, top/bottom >= \(minEndInk) pt, corners >= \(minCornerInk) pt "
                       + "inside a \(cardRadius) pt radius, rows match a step within \(bandSlack) pt; \(failed) failing of \(probes)")
