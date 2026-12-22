@@ -2,7 +2,7 @@
 """Checks the built site before it ships. Run after build.py:  python tools/check.py
 Exits non-zero (and the Pages deploy stops) if anything looks wrong. Runs in .github/workflows/pages.yml.
 """
-import calendar, datetime as dt, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
+import calendar, datetime as dt, functools, html as htmllib, json, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 T_START = time.perf_counter()
@@ -30,6 +30,22 @@ def par_map(fn, items):
         return list(ex.map(fn, items))
 
 
+def lock_file(f):
+    """Lock an open file without waiting; the OS drops the lock when its process ends. False when another process has it."""
+    import os
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def one_check_at_a_time():
     """dx17: one local check.py per machine. On Dec 5 an agent started three overlapping runs in one worktree (a foreground
     run that hit the 2-min tool timeout kept running in the background) and the PC ran out of page file (bash: MEM_COMMIT
@@ -41,22 +57,14 @@ def one_check_at_a_time():
     f = open(Path(SYS_TMP) / "wi-check.lock", "a+")   # the system temp folder, never this run's (dx18)
     t0, said = time.time(), False
     while True:
-        try:
-            if os.name == "nt":
-                import msvcrt
-                f.seek(0)
-                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if lock_file(f):
             return f
-        except OSError:
-            if not said:
-                print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
-                said = True
-            if time.time() - t0 > 1800:
-                sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
-            time.sleep(5)
+        if not said:
+            print("check.py: another check.py is running on this machine; waiting for it to finish (dx17)", flush=True)
+            said = True
+        if time.time() - t0 > 1800:
+            sys.exit("check.py: waited 30 min for another check.py; find it with: tasklist | findstr python")
+        time.sleep(5)
 
 
 SYS_TMP = tempfile.gettempdir()   # read before run_temp() points tempfile at the run folder
@@ -85,8 +93,9 @@ def rm_tree(path):
 
 def sweep_stale(tmp, lock, min_age=7200, say=True):
     """dx18: a killed run never runs its atexit cleanup, so the next run that holds the machine lock deletes stale run
-    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*, untouched
-    for 2 h (a CHECK_LOCK=off run in progress keeps its folder's mtime fresh; runs take minutes). Skipped without the
+    folders: only real folders (no links or junctions) directly in the system temp folder named wi-check-*. A run holds a
+    lock on its folder's "alive" file (DX40), so a folder whose lock is free (and a minute old) belongs to a dead run and
+    goes at once; one that is locked stays; one without the file goes after 2 h untouched. Skipped without the machine
     lock (CI, CHECK_LOCK=off). Returns (deleted, failed)."""
     import os
     if lock is None:
@@ -96,7 +105,14 @@ def sweep_stale(tmp, lock, min_age=7200, say=True):
     for e in os.scandir(tmp):
         try:
             if not e.name.startswith("wi-check-") or e.is_symlink() or getattr(os.path, "isjunction", lambda _: False)(e.path) \
-                    or not e.is_dir(follow_symlinks=False) or now - e.stat(follow_symlinks=False).st_mtime < min_age:
+                    or not e.is_dir(follow_symlinks=False):
+                continue
+            alive = Path(e.path) / "alive"
+            if alive.exists():
+                with open(alive, "a+") as f:
+                    if now - os.stat(alive).st_mtime < 60 or not lock_file(f):
+                        continue
+            elif now - e.stat(follow_symlinks=False).st_mtime < min_age:
                 continue
         except OSError:
             continue
@@ -114,6 +130,19 @@ def sweep_stale(tmp, lock, min_age=7200, say=True):
 
 
 SWEPT = sweep_stale(SYS_TMP, CHECK_LOCK)
+ENDED = []   # set by the last lines of this file
+
+
+def ended_guard():
+    """DX40: runs after every other exit step. sys.exit(0) from code under test, before the last check, would otherwise
+    end this run early with exit code 0."""
+    if not ENDED:
+        import os
+        print("check.py stopped before its last check (DX40)", file=sys.stderr, flush=True)
+        os._exit(1)
+
+
+__import__("atexit").register(ended_guard)
 
 
 def run_temp():
@@ -129,11 +158,15 @@ def run_temp():
     for k in ("TMP", "TEMP", "TMPDIR"):
         os.environ[k] = d
 
+    alive = open(Path(d) / "alive", "w")   # held until this process ends, however it ends (sweep_stale)
+    lock_file(alive)
+
     def clean():
+        alive.close()
         errs = rm_tree(d)
         if errs and Path(d).exists():   # a child still holding a file: say so rather than leak quietly
             print(f"check.py: could not fully delete this run's temp folder {d} ({errs[0]}); the next locked run deletes it "
-                  f"after 2 h (dx18)", file=sys.stderr, flush=True)
+                  f"(dx18)", file=sys.stderr, flush=True)
     atexit.register(clean)
     return d
 
@@ -171,15 +204,191 @@ def run_end(only, seen, problems):
 TIMED_NAMES = set()   # every timed() check name this run reached (CHECK_ONLY typos fail at the end)
 
 
+# DX40 runner. On GitHub's Linux runners each timed check runs in its own forked copy of this process, taken where its
+# timed(...) line stands, so it sees the module exactly as it was there, minus what earlier timed checks did. WORKERS
+# of them run at a time. Elsewhere (Windows and Mac have no safe fork) they run one after another in this process.
+WORKER_SECS = 480   # one check's limit once it starts (check_in3_1's own Chrome limit is 420 s); the kernel kills it
+RUN_SECS = 720      # everything done by then, inside the jobs' 15-minute limit, so a hang is named and not just cut off
+KIDS = []           # {name, pid, base, left} per forked check, in source order
+THIS_FILE = Path(__file__).read_text(encoding="utf-8")   # now, not at the end: a local edit during a run changes nothing
+RAN = []            # the name of every timed check that ran to its end, once per run
+
+
+def check_workers():
+    """DX40: how many timed checks run at once. CHECK_WORKERS=<n> wins; else one per CPU on GitHub's Linux runners (more is
+    ~20% faster, but a slow runner then starves the checks that wait on short timers) and one elsewhere. Always 1 without Linux's fork. It changes the speed only: every check runs whatever the number."""
+    import os
+    if not sys.platform.startswith("linux"):
+        return 1
+    v = os.environ.get("CHECK_WORKERS", "")
+    if v.isdigit() and int(v) > 0:
+        return int(v)
+    return (os.cpu_count() or 1) if os.environ.get("GITHUB_ACTIONS") == "true" else 1
+
+
+WORKERS = check_workers()
+
+
 def timed(fn):
-    TIMED_NAMES.add(fn.__name__)
-    if ONLY and fn.__name__ not in ONLY:
-        return None
+    name = fn.__name__
+    TIMED_NAMES.add(name)
+    if ONLY and name not in ONLY:
+        return
+    if WORKERS > 1:
+        fork_check(fn)
+        return
     t0 = time.perf_counter()
     try:
-        return fn()
+        fn()
+        RAN.append(name)
     finally:
-        TIMES.append((fn.__name__, time.perf_counter() - t0))
+        TIMES.append((name, time.perf_counter() - t0))
+
+
+def fork_check(fn):
+    """Start fn in a forked child. The child waits for a free slot, runs fn with its output going to its own file, writes
+    its result file last and exits 0; join_checks() reads both. It never returns from here into the module's code."""
+    import os, signal, threading, traceback
+    check(threading.active_count() == 1, f"DX40: a thread was still running when {fn.__name__} was forked (a lock it holds would hang the check)")
+    base = Path(RUN_TMP) / "workers" / f"{len(KIDS):03d}-{fn.__name__}"
+    base.parent.mkdir(exist_ok=True)
+    sys.stdout.flush()
+    sys.stderr.flush()
+    parent, pid = os.getpid(), os.fork()
+    if pid:
+        try:
+            os.setpgid(pid, pid)   # its own process group, so its Node / bash children can be killed with it
+        except OSError:
+            pass   # the child did it first, or is gone already (join_checks() reads how it ended)
+        KIDS.append({"name": fn.__name__, "pid": pid, "base": base, "left": True})
+        return
+    code = 70
+    try:
+        os.setpgid(0, 0)
+        KIDS.clear()
+        fails.clear()
+        _ANNOT.leaked.clear()
+        fd = os.open(f"{base}.out", os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND)
+        os.dup2(fd, 1)   # this check's prints, and anything its children write to the output they inherit
+        os.dup2(fd, 2)
+        slot = worker_slot(base.parent, parent)   # held (an open file) until this process ends, however it ends
+        signal.signal(signal.SIGALRM, signal.SIG_DFL)
+        signal.alarm(WORKER_SECS)
+        t0 = time.perf_counter()
+        try:
+            fn()
+        except BaseException as e:   # SystemExit too: a check that exits the process has not passed
+            traceback.print_exc()
+            fails.append(f"{fn.__name__} stopped on {type(e).__name__}: {str(e)[:300]} (traceback above)")
+        sys.stdout.flush()
+        sys.stderr.flush()
+        res = {"name": fn.__name__, "pid": os.getpid(), "secs": time.perf_counter() - t0, "fails": [str(f) for f in fails],
+               "leaked": _ANNOT.leaked}
+        Path(f"{base}.tmp").write_text(json.dumps(res), encoding="utf-8")
+        os.replace(f"{base}.tmp", f"{base}.json")
+        code = 0
+        del slot
+    except BaseException:
+        traceback.print_exc()   # the runner's own trouble (disk full, say): exit code 70, with this in the check's output
+        sys.stderr.flush()
+    finally:
+        os._exit(code)
+
+
+def worker_slot(folder, parent):
+    """Wait for one of WORKERS lock files. The kernel drops the lock when the holder ends, also when it is killed."""
+    import os
+    while True:
+        for i in range(WORKERS):
+            f = open(folder / f"slot-{i}", "w")
+            if lock_file(f):
+                return f
+            f.close()
+        if os.getppid() != parent:   # check.py itself was killed: don't start
+            os._exit(71)
+        time.sleep(.05)
+
+
+def kill_check(k):
+    """Kill a forked check and its Node / bash children (its process group)."""
+    import os, signal
+    for kill in (os.killpg, os.kill) if k["left"] else (os.killpg,):   # its pid is its own only until it is waited for
+        try:
+            kill(k["pid"], signal.SIGKILL)
+        except OSError:
+            pass   # nothing of it is left
+
+
+def child_result(k, status):
+    """(result, None) for a forked check that ended normally with a whole result of its own, else (None, what happened)."""
+    import os, signal
+    if os.WIFSIGNALED(status):
+        s = os.WTERMSIG(status)
+        return None, (f"was killed after its {WORKER_SECS} s limit" if s == signal.SIGALRM else f"was killed by signal {s}")
+    if os.WEXITSTATUS(status) != 0:
+        return None, f"ended with exit code {os.WEXITSTATUS(status)}"
+    try:
+        r = json.loads(Path(f"{k['base']}.json").read_text(encoding="utf-8"))
+        if r["name"] == k["name"] and r["pid"] == k["pid"] and r["secs"] >= 0 and all(isinstance(r[x], list) for x in ("fails", "leaked")):
+            return r, None
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None, "ended without a usable result"
+
+
+def join_checks():
+    """Wait for every forked check, print each one's output in one piece in source order, and take over its failures. A
+    check that did not hand in its own result fails the run by name."""
+    import os
+    while any(k["left"] for k in KIDS):
+        late = time.perf_counter() - T_START > RUN_SECS
+        for k in KIDS:
+            if not k["left"]:
+                continue
+            if late:
+                kill_check(k)
+            pid, status = os.waitpid(k["pid"], 0 if late else os.WNOHANG)
+            if pid:
+                k["left"], (k["res"], k["why"]) = False, child_result(k, status)
+                if late and k["why"]:
+                    k["why"] = f"was not done when the run reached its {RUN_SECS} s limit"
+                if k["why"]:
+                    kill_check(k)   # what a dead check leaves running
+        time.sleep(.02)
+    for k in KIDS:
+        try:
+            out = Path(f"{k['base']}.out").read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            out = ""
+        if out:   # through the stdout guard: a workflow command a child process wrote is caught here
+            print(out, end="" if out.endswith("\n") else "\n")
+        if k["why"]:
+            fails.append(f"{k['name']} {k['why']}; it counts as failed (DX40)")
+            continue
+        RAN.append(k["name"])
+        TIMES.append((k["name"], k["res"]["secs"]))
+        fails.extend(k["res"]["fails"])
+        _ANNOT.leaked.extend(k["res"]["leaked"])
+
+
+CHECK_HELPERS = {"check_jobs", "check_only", "check_workers"}   # named check_*, but not checks
+
+
+def ledger_problems(src, only, ran):
+    """DX40: proof that nothing was skipped. src is this file: every timed(check_x) line, at the left margin, must have run to
+    its end exactly once (with CHECK_ONLY: the named ones), nothing else may have, and every def check_x() must have such
+    a line or be called by name."""
+    names = re.findall(r"^timed\((\w+)\)", src, re.M)
+    bad = [f"timed({n}) is there {names.count(n)} times" for n in sorted(set(names)) if names.count(n) > 1]
+    bad += [f"{n}() is defined but nothing runs it" for n in re.findall(r"^def (check_\w+)\(\):", src, re.M)
+            if n not in names and n not in CHECK_HELPERS and not re.search(rf"^\s*{n}\(\)", src, re.M)]
+    want = [n for n in dict.fromkeys(names) if not only or n in only]
+    bad += [f"{n} ran {ran.count(n)} times, not once" for n in want if ran.count(n) != 1]
+    bad += [f"{n} ran, but it has no timed({n}) line at the left margin" for n in sorted(set(ran) - set(want))]
+    if not names:
+        bad.append("no timed(...) line found")
+    return [f"DX40: {b}" for b in bad]
+
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -259,6 +468,7 @@ class _AnnotGuard:
 _ANNOT = _AnnotGuard(sys.stdout)
 sys.stdout = _ANNOT
 __import__("atexit").register(_ANNOT.flush)   # held text is written (after its check) at exit
+__import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
@@ -6030,7 +6240,7 @@ console.log(JSON.stringify(r));""")
           "map page: ownLabels has the OL1 room rule (under LBLFIT px of room: no label; no d: the old rules) and the roomiest-wins cell rule")
     # Mutants (each must fail the tests): the PL2 grid filter dropped; the OL1 room rule dropped; a point without d
     # labelled; the lowest parcel ID winning a cell again.
-    for _mi, (_js, _want) in enumerate(((_js5, True), (_js5.replace(_flt, ""), False),
+    _pl1 = ((_js5, True), (_js5.replace(_flt, ""), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d<0||(z!=null&&!fl&&lblRoom(d,y,z)<lblFit(z)))continue;"), False),
                        (_js5.replace(_fit, "fl=q.b===1&&z>=16;if(d>=0&&z!=null&&lblRoom(d,y,z)<lblFit(z))continue;"), False),
@@ -6198,16 +6408,7 @@ console.log(JSON.stringify(r));""")
                        (_js5.replace(_lta, "Object.assign(o,{an:F.ax(),sh:g&&g.sh||0})"), False),
                        # OL9: the last resort always along the axis; always square to it
                        (_js5.replace(_lsx, "T.sl=w=>({sh:A.sl(w)});"), False),
-                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))):
-        with tempfile.TemporaryDirectory() as tmp:
-            f = Path(tmp) / "pl1.js"
-            f.write_text(_js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, text=True)
-            # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
-            check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if _want else rr.stdout.strip().startswith('["')),
-                  f"map page: PL1 / PL2 / OL1 label tests {'failed' if _want else f'pass (or crash) with rule mutant {_mi} (grid filter, OL1 room or cell rule)'}: "
-                  f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
-    check(_mi == 125, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {_mi}")
+                       (_js5.replace(_lsx, "T.sl=w=>({sh:B().sl(w),an});"), False))
     # OL1b review: the PL2 coverage test's text-width mirror (_lneed) gives the page's own lblW(t, lblPx(z), lblWw(t, z))
     # for every public label text at every half step it checks.
     _jsm = ("const OWNZ=13;\n" + mp_src[mp_src.index("const LBLM=.25"):mp_src.index("// OL1 label text")]
@@ -6221,6 +6422,28 @@ console.log(JSON.stringify(r));""")
         check(_jn is not None and len(_jn) == len(_pubtexts) and not _off,
               f"PL2 coverage: the text-width mirror matches the page's lblW / lblWw / lblPx (OL1b): {_off[:3]} {rr.stderr.strip()[:200]}")
 
+def check_pl1_labels():
+    """The real owner-label code on the PL1 / PL2 / OL1 tests (_pl1, above), and once per rule mutant. Its own timed check
+    since DX40: 126 runs of ~0.35 s took 44 s one after another."""
+    if not node:
+        return
+
+    def run(js):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / "pl1.js"
+            f.write_text(js, encoding="utf-8")
+            return subprocess.run([node, str(f)], capture_output=True, text=True)
+    for mi, ((_, want), rr) in enumerate(zip(_pl1, par_map(lambda c: run(c[0]), _pl1))):
+        # A mutant fails by a test that says so (exit 0, a list of failed tests), never by a crash of the script (OL9).
+        check(rr.returncode == 0 and (rr.stdout.strip() == "[]" if want else rr.stdout.strip().startswith('["')),
+              f"map page: PL1 / PL2 / OL1 label tests {'failed' if want else f'pass (or crash) with rule mutant {mi} (grid filter, OL1 room or cell rule)'}: "
+              f"{rr.stdout.strip()[:600]} {rr.stderr.strip()[:300]}")
+    check(len(_pl1) == 126, f"map page: the label tests run 125 rule mutants (docs/ownership.md gives the count; update both): {len(_pl1) - 1}")
+
+
+timed(check_pl1_labels)
+
+
 # mb21 (owner Dec 2: a tap on a merged ownership of four 40s still showed four boxes): the tap highlight is ONE solid line
 # from the own source filtered by shape number o (line only, so tile pieces join and clip edges don't show), it replaces
 # the tax-parcel outline (no hl-parcel when an ownership shape is under the tap; never one highlight per member parcel),
@@ -6229,7 +6452,7 @@ _hlo = re.search(r"\{id:'hl-own',[^\n]*?\}\}", mp_src)
 check(_hlo and "source:'own','source-layer':'own'" in _hlo.group(0) and "filter:hlFilter(HL.own)" in _hlo.group(0)
       and "'line-color':C.hl," in _hlo.group(0) and "dasharray" not in _hlo.group(0)
       and "HL={own:['own','o',null]" in mp_src and mp_src.count("h.parcel=") == 1 and mp_src.count("h.own=") == 1
-      and "tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])" in mp_src
+      and "os=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).filter(f=>!landFar(f)):[],o0=os();tapHL(h,pid,o0);" in mp_src
       and "{id:'hl-own',type:'fill'" not in mp_src,
       "map page: the tap highlight is one solid hl-own line from the own source by shape id o, set only through tapHL (mb21)")
 if node:
@@ -11455,17 +11678,19 @@ def check_ios_sdk27b():
             ("root not swapped", 'text.replace(old_root, "window?.rootViewController = MainViewController()")', "text"),
             ("storyboard required again", ' if board.exists() else ""', "")]
 
-    def prun(script):
-        return par_map(lambda c: c[2](patch_run(script, c[1])), pcases)
+    def grid(run, scripts, cases):
+        """run(script, case) for every script on every case, all in one par_map (DX40); one list per script, in order."""
+        got = iter(par_map(lambda sc: run(*sc), [(s, c) for s in scripts for c in cases]))
+        return [[next(got) for _ in cases] for _ in scripts]
 
-    res = prun(patch_src)
+    res, *pres = grid(lambda s, c: c[2](patch_run(s, c[1])), [patch_src] + [patch_src.replace(a, b) for _, a, b in pmut], pcases)
     pfail = [f"{c[0]}: {'; '.join(b)}" for c, b in zip(pcases, res) if b]
     check(not pfail and len(pcases) >= 6, f"ios_patch.py on the Capacitor 8.6.3 template: {len(pfail)} failing of {len(pcases)}: {pfail}")
-    for name, a, b in pmut:
+    for (name, a, b), got in zip(pmut, pres):
         if patch_src.count(a) != 1:
             check(False, f"check_ios_sdk27b: ios_patch.py mutant '{name}' no longer applies (update the mutant)")
             continue
-        check(any(prun(patch_src.replace(a, b))), f"ios_patch.py mutant '{name}' passed every fixture case")
+        check(any(got), f"ios_patch.py mutant '{name}' passed every fixture case")
     if not bash:
         return
 
@@ -11514,13 +11739,11 @@ def check_ios_sdk27b():
             ("build id not compared", '[ "$BID" = "$XCODE_BUILD" ]', '[ -n "$XCODE_BUILD" ]'),
             ("any build id with the pinned prefix", '[ "$BID" = "$XCODE_BUILD" ]', '[ "${BID:0:3}" = "${XCODE_BUILD:0:3}" ]')]
 
-    def srun(script):
-        return [x for x in par_map(lambda c: sel_run(script, c), scases) if x]
-
-    sf = srun(sel[0])
+    sf, *sres = grid(sel_run, [sel[0]] + [sel[0].replace(a, b) for _, a, b in smut], scases)
+    sf = [x for x in sf if x]
     check(not sf, f"Select Xcode step: {len(sf)} failing of {len(scases)}: {sf}")
-    for name, a, b in smut:
-        check(sel[0].count(a) == 1 and srun(sel[0].replace(a, b)), f"Select Xcode mutant '{name}' passed every case (or no longer applies)")
+    for (name, a, _), got in zip(smut, sres):
+        check(sel[0].count(a) == 1 and any(got), f"Select Xcode mutant '{name}' passed every case (or no longer applies)")
 
     # (C) widget-preview's render step with a fake simctl (the wait shortened from 360 x 2 s to 15 x 2 s).
     render = step_run(prev, "Render on a simulator")
@@ -11609,13 +11832,11 @@ def check_ios_sdk27b():
             ("pid not required", '[ -n "$PID" ] ||', "true ||"),
             ("PNG count not checked", '[ "$NPNG" -ge 100 ] ||', "true ||")]
 
-    def rrun(script):
-        return [x for x in par_map(lambda c: render_run(script, c), rcases) if x]
-
-    rf = rrun(render[0])
+    rf, *rres = grid(render_run, [render[0]] + [render[0].replace(a, b) for _, a, b in rmut], rcases)
+    rf = [x for x in rf if x]
     check(not rf, f"widget-preview render step: {len(rf)} failing of {len(rcases)}: {rf}")
-    for name, a, b in rmut:
-        check(render[0].count(a) == 1 and rrun(render[0].replace(a, b)),
+    for (name, a, _), got in zip(rmut, rres):
+        check(render[0].count(a) == 1 and any(got),
               f"widget-preview render step mutant '{name}' passed every case (or no longer applies)")
 
 
@@ -16734,15 +16955,30 @@ NODE_CLOCK = (
     "globalThis.clearTimeout=h=>{if(h!=null)Q.delete(typeof h==='object'?h.id:+h)};})();\n")
 
 
+# DX40: page code leaves timers behind (a 60 s read limit, a 6 s race) and Node stays open until they run out: check_off1c's
+# 61 runs each printed their result after 3 s and sat for 8 more. Timers of 1 s and over don't keep a script open. A script
+# that ends without printing anything (it was waiting on such a timer) exits 97, and node_many fails the run.
+NODE_HOOK = Path(RUN_TMP) / "node-hook.js"
+NODE_HOOK.write_text("""const st=globalThis.setTimeout;let said=false;
+const f=function setTimeout(fn,ms,...a){const t=st(fn,ms,...a);if(ms>=1000)t.unref();return t};
+Object.defineProperties(f,Object.getOwnPropertyDescriptors(st));globalThis.setTimeout=f;
+const w=process.stdout.write;process.stdout.write=function(...a){said=true;return w.apply(this,a)};
+process.on('exit',c=>{if(!c&&!said){process.stderr.write('ended without printing a result');process.exitCode=97}});
+""", encoding="utf-8")
+
+
 def node_many(node, scripts, timeout=60):
     """Run Node scripts in parallel (dx-v: mutants used to run one after another); [(returncode, stdout, stderr)] in order."""
     def one(js):
         with tempfile.TemporaryDirectory() as tmp:
             f = Path(tmp) / "t.js"
             f.write_text(js, encoding="utf-8")
-            rr = subprocess.run([node, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
+            rr = subprocess.run([node, "--require", str(NODE_HOOK), str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=timeout)   # Node writes UTF-8 (Windows would read cp1252)
             return rr.returncode, rr.stdout.strip(), rr.stderr.strip()
-    return par_map(one, scripts)
+    res = par_map(one, scripts)
+    mute = sum(1 for r in res if r[0] == 97)
+    check(not mute, f"node_many: {mute} of {len(res)} Node script(s) ended without printing a result (DX40: a wait of 1 s or more?)")
+    return res
 
 
 # OU1: "Seasons open now" in the times card. The real openers() / openNow() run in Node on a faked Chicago clock: exact text
@@ -19441,7 +19677,7 @@ def check_dx17():
     wi-check-* folder while the lock stays in the system temp folder; GITHUB_ACTIONS / CI runners ignore CHECK_ONLY and
     no workflow mentions it."""
     import os
-    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY")}
+    saved = {k: os.environ.get(k) for k in ("GITHUB_ACTIONS", "CI", "CHECK_JOBS", "CHECK_LOCK", "CHECK_ONLY", "CHECK_WORKERS")}
     try:
         def env(**kw):
             for k in saved:
@@ -19458,6 +19694,14 @@ def check_dx17():
         check(check_jobs() == 1 and par_map(lambda x: x * 2, [1, 2, 3]) == [2, 4, 6], "dx17: CHECK_JOBS=1 runs in order")
         env(CHECK_LOCK="off")
         check(one_check_at_a_time() is None, "dx17: CHECK_LOCK=off skips the lock")
+        linux = sys.platform.startswith("linux")
+        env()
+        here = check_workers()
+        env(GITHUB_ACTIONS="true")
+        gh = check_workers()
+        env(CHECK_WORKERS="3")
+        check((here, gh, check_workers()) == (1, (os.cpu_count() or 1) if linux else 1, 3 if linux else 1),
+              "DX40: timed checks run one at a time locally, one per CPU on GitHub's Linux runners; CHECK_WORKERS sets it on Linux")
         check(Path(tempfile.gettempdir()) == Path(RUN_TMP) and Path(RUN_TMP).name.startswith("wi-check-"),
               f"dx18: temp files go under this run's wi-check-* folder (deleted at exit), not the system temp folder: "
               f"{tempfile.gettempdir()}")
@@ -19485,8 +19729,18 @@ def check_dx17():
         past = time.time() - 3 * 3600
         for d in (old, other, rt / "wi-check.lock", rt / "wi-check-file.lock"):
             os.utime(d, (past, past))
+        dead, live = rt / "wi-check-dead", rt / "wi-check-live"   # DX40: a killed run's folder, and one whose run goes on
+        for d in (dead, live):
+            d.mkdir()
+            (d / "alive").write_text("")
+            os.utime(d / "alive", (time.time() - 120,) * 2)
+            os.utime(d, (past if d == live else time.time(),) * 2)
+        hold = open(live / "alive", "a+")
+        check(lock_file(hold), "DX40: the live run's lock is taken")
         got = sweep_stale(str(rt), object(), say=False)
-        check(got == (1, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
+        check(not dead.exists() and live.exists(), "DX40: a killed run's folder goes with the next run, not 2 h later; a running one's stays")
+        hold.close()
+        check(got == (2, 0) and not old.exists() and new.exists() and other.exists() and (rt / "wi-check.lock").exists()
               and (rt / "wi-check-file.lock").exists() and sweep_stale(str(rt), None) == (0, 0),
               f"dx18: the sweep deletes only stale wi-check-* folders (read-only files too), never fresh ones, other "
               f"names, files or the lock file, and never without the lock: {got}")
@@ -19503,6 +19757,109 @@ def check_dx17():
 
 
 timed(check_dx17)
+
+
+DX40_ABC = "".join(f"def check_{x}():\n    print('{x} one')\n    time.sleep(.1)\n    print('{x} two')\n\n\ntimed(check_{x})\n" for x in "abc")
+
+
+def dx40_b(*lines):   # the three toy checks, b's body replaced
+    a, b = DX40_ABC.index("    print('b one')"), DX40_ABC.index("\n\n\ntimed(check_b)")
+    return DX40_ABC[:a] + "    import os, signal, subprocess\n    tempfile.mkdtemp()   # goes with the run folder, however this ends\n" + "\n".join("    " + x for x in lines) + DX40_ABC[b:]
+
+
+# name: (toy checks, exit code, text the output must have, "fork" = only with forked checks, extra env)
+DX40_CASES = {
+    "all pass, output in order": (DX40_ABC, 0, "a one\na two\nb one\nb two\nc one\nc two\n", "", {}),
+    "a check fails": (dx40_b("check(False, 'b says no')"), 1, " - b says no", "", {}),
+    "a check throws": (dx40_b("raise KeyError('kaput')"), 1, "KeyError: 'kaput'", "", {}),
+    "a check exits with 0": (dx40_b("sys.exit(0)"), 1, "", "", {}),
+    "a check's process ends with 0, no result": (dx40_b("os._exit(0)"), 1, "check_b ended without a usable result", "fork", {}),
+    "a check's process dies": (dx40_b("os.kill(os.getpid(), signal.SIGKILL)"), 1, "check_b was killed by signal 9", "fork", {}),
+    "a check's process fails after its result": (
+        dx40_b("r = os.replace", "os.replace = lambda *a: (r(*a), os._exit(5))"), 1, "check_b ended with exit code 5", "fork", {}),
+    "a check hangs": (dx40_b("subprocess.run(['sleep', '4'])"), 1, "check_b was killed after its 1 s limit", "fork", {}),
+    "the run is out of time": (dx40_b("time.sleep(8)"), 1, "check_b was not done when the run reached its 2 s limit", "fork", {}),
+    "a check runs twice": (DX40_ABC + "timed(check_b)\n", 1, "DX40: timed(check_b) is there 2 times", "", {}),
+    "a check's timed line is gone": (DX40_ABC.replace("timed(check_b)\n", ""), 1, "DX40: check_b() is defined but nothing runs it", "", {}),
+    "a check's timed line is never reached": (DX40_ABC.replace("timed(check_b)", "if not years:\n    timed(check_b)"), 1,
+                                              "DX40: check_b() is defined but nothing runs it", "", {}),
+    "the runner drops a check": ("_t = timed\ntimed = lambda f: f.__name__ == 'check_b' or _t(f)\n" + DX40_ABC, 1,
+                                 "DX40: check_b ran 0 times, not once", "", {}),
+    "a check prints a command": (dx40_b("print('::warning::x')"), 1, "check.py, leaked test output: ::warning::x", "", {}),
+    "a check's child prints a command": (
+        dx40_b("subprocess.run([sys.executable, '-c', 'print(\"::error::y\")'])"), 1, "check.py, leaked test output: ::error::y", "fork", {}),
+    "a line outside the checks throws": (DX40_ABC + "raise KeyError('top')\n", 1, "KeyError: 'top'", "", {}),
+    "a line outside the checks exits with 0": (DX40_ABC + "sys.exit(0)\n", 1, "check.py stopped before its last check", "", {}),
+    "a check sees the module as it was at its line": (
+        "SEEN = 1\n" + dx40_b("check(SEEN == 1, 'SEEN moved on')").replace("timed(check_b)", "timed(check_b)\nSEEN = 2"), 0, "3 timed checks", "", {}),
+    "CHECK_ONLY": (DX40_ABC, 3, "NOT a full run", "", {"CHECK_ONLY": "check_b"}),
+}
+# name: (the runner's line, its replacement, the cases that must then come out wrong)
+DX40_MUTANTS = {
+    "no ledger": ("for _p in ledger_problems(", "for _p in () and ledger_problems(",
+                  ["a check runs twice", "a check's timed line is gone", "a check's timed line is never reached", "the runner drops a check"]),
+    "a check's failures not taken over": ('fails.extend(k["res"]["fails"])', "pass", ["a check fails", "a check throws", "a check exits with 0"]),
+    "a check's leaked commands not taken over": ('_ANNOT.leaked.extend(k["res"]["leaked"])', "pass", ["a check prints a command"]),
+    "the output's guard bypassed": ("            print(out, end=", "            print(out, file=_ANNOT._out, end=", ["a check's child prints a command"]),
+    "exit codes ignored": ("if os.WEXITSTATUS(status) != 0:", "if False:", ["a check's process fails after its result"]),
+    "a missing result counts as a pass": ('return None, "ended without a usable result"',
+                                          'return {"name": 0, "secs": 0, "fails": [], "leaked": []}, None', ["a check's process ends with 0, no result"]),
+    "a killed check counts as a pass": ("if os.WIFSIGNALED(status):", 'if os.WIFSIGNALED(status):\n        return {"secs": 0, "fails": [], "leaked": []}, None',
+                                        ["a check's process dies", "a check hangs", "the run is out of time"]),
+    "no limit per check": ("signal.alarm(WORKER_SECS)", "signal.alarm(0)", ["a check hangs"]),
+    "a check's temp files outside the run folder": ("    tempfile.tempdir = d\n", "", ["a check fails", "a check hangs"]),
+    "an early exit passes": ("    if not ENDED:", "    if False:", ["a line outside the checks exits with 0"]),
+}
+
+
+def check_dx40():
+    """DX40: every timed check runs exactly once and its failure reaches the exit code, however it ends. Runs this file's own
+    first part (runner, stdout guard) and last lines around three toy checks, one after another and (Linux) three at a
+    time; each guard has a mutant that makes its cases come out wrong."""
+    import os
+    src = THIS_FILE
+    head, tail = src[:src.index('\nhtml = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
+    limits = {"a check hangs": ("\nWORKER_SECS = 480 ", "\nWORKER_SECS = 1 "), "the run is out of time": ("\nRUN_SECS = 720 ", "\nRUN_SECS = 2 ")}
+    for a, _ in limits.values():
+        check(head.count(a) == 1, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
+
+    def toy(c):
+        name, workers, (old, new, _) = c
+        body, _, _, _, extra = DX40_CASES[name]
+        with tempfile.TemporaryDirectory() as td:
+            (Path(td) / "tools").mkdir()
+            (Path(td) / "build.py").write_text("", encoding="utf-8")
+            f = Path(td) / "tools" / "check.py"
+            text = head + 'years, EST, PLACES = ["2026"], [], []\n' + body + tail
+            for x, y in ((old, new), limits.get(name, ("", ""))):
+                text = text.replace(x, y) if x else text
+            f.write_text(text, encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if k not in ("GITHUB_ACTIONS", "CI", "CHECK_ONLY")}
+            sys_tmp = Path(td) / "systemp"
+            sys_tmp.mkdir()
+            r = subprocess.run([sys.executable, str(f)], capture_output=True, encoding="utf-8", errors="replace", timeout=60,
+                               env={**env, "CHECK_LOCK": "off", "CHECK_WORKERS": str(workers), "PYTHONIOENCODING": "utf-8",
+                                    **dict.fromkeys(("TMP", "TEMP", "TMPDIR"), str(sys_tmp)), **extra})
+            return r.returncode, r.stdout + r.stderr, sorted(x.name for x in sys_tmp.iterdir())
+
+    def right(name, got):
+        _, rc, text, _, _ = DX40_CASES[name]
+        return got[2] == [] and got[0] == rc and text in got[1] and ("all checks passed" in got[1]) == (rc == 0) and "\n::" not in "\n" + got[1]
+
+    modes = (1, 3) if sys.platform.startswith("linux") else (1,)
+    plain = ("", "", None)
+    runs = [(n, w, plain, "") for n, c in DX40_CASES.items() for w in modes if w > 1 or c[3] != "fork"]
+    for k, m in DX40_MUTANTS.items():
+        check((head + tail).count(m[0]) == 1, f"DX40 mutant '{k}' no longer applies (update it)")
+        runs += [(n, w, m, k) for n in m[2] for w in modes[-1:] if w > 1 or DX40_CASES[n][3] != "fork" and not k.startswith("a check's")]
+    for (n, w, _, k), got in zip(runs, par_map(lambda c: toy(c[:3]), runs)):
+        check(right(n, got) != bool(k), f"DX40 '{n}', {w} at a time" + (f": mutant '{k}' was not caught" if k else "")
+              + f": exit code {got[0]}, left in the temp folder {got[2][:3]}, output ends {got[1][-300:]!r}")
+    if len(modes) == 1:
+        print("note: DX40's forked checks NOT run (not Linux); pr-check runs them")
+
+
+timed(check_dx40)
 
 
 def check_nn1():
@@ -22585,7 +22942,7 @@ const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G=
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
 const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
-const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
+const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
                 + cut(src, "function show(lat,lng,why,acc){", "// ---- Land at a tapped spot") + cut(src, "async function napiTap(", "// A tile's points are dropped")
@@ -22684,7 +23041,7 @@ const mx=l=>(l+180)/360,my=l=>(1-Math.asinh(Math.tan(l*Math.PI/180))/Math.PI)/2,
 class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z=o.zoom??14;this.p={top:0,right:0,bottom:0,left:0};this.box=new El('map');this.cv=new El('canvas');this.mb=null;this.touchZoomRotate=this.keyboard={disableRotation(){}}}
   on(k,f){if(typeof f==='function')(this.L[k]=this.L[k]||[]).push(f)}off(k,f){this.L[k]=(this.L[k]||[]).filter(x=>x!==f)}triggerRepaint(){}once(k,f){const g=(...a)=>{this.L[k]=this.L[k].filter(x=>x!==g);f(...a)};this.on(k,g)}
   fire(k,e={}){EVN++;for(const f of (this.L[k]||[]).slice())f({type:k,...e})}
-  s(){return 512*2**this.z}mid(){return [195+(this.p.left-this.p.right)/2,422+(this.p.top-this.p.bottom)/2]}
+  s(){return 512*2**this.z}mid(){return [195+(this.p.left-this.p.right)/2,this.box.clientHeight/2+(this.p.top-this.p.bottom)/2]}
   project(q){const [lo,la]=Array.isArray(q)?q:[q.lng,q.lat],m=this.mid(),s=this.s();return {x:m[0]+(mx(lo)-mx(this.c[0]))*s,y:m[1]+(my(la)-my(this.c[1]))*s}}
   unproject(q){const [x,y]=Array.isArray(q)?q:[q.x,q.y],m=this.mid(),s=this.s();return {lng:lx(mx(this.c[0])+(x-m[0])/s),lat:ly(my(this.c[1])+(y-m[1])/s)}}
   getBounds(){const a=this.unproject([0,844]),b=this.unproject([390,0]);return {getWest:()=>a.lng,getSouth:()=>a.lat,getEast:()=>b.lng,getNorth:()=>b.lat}}
@@ -22703,13 +23060,13 @@ globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{construct
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
-            + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- Land at a tapped spot")
+            + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- Land at a tapped spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
             + cut("const WIDE=matchMedia(", "// County picker: every county") + cut("$('county').addEventListener('change'", "// ---- FT1: My spots")
@@ -22836,10 +23193,21 @@ const HL=async h=>{await reset();location.hash=h;HASHV=undefined;map=null;padNow
 {const [n,h,k]=await HL('#44.3021,-90.8493,14');t('the hours page’s “Land map here”: its squares are held before there is a map',k===1&&n>=3&&h);const [n2,h2,k2]=await HL('#44.3021,-90.8493,12');t('a town’s center from the hours page holds nothing',k2===1&&n2===0&&!h2)}
 // Large text at 320 x 568: the bar is 341 px, or what .low-tight leaves it; the lower buttons take two rows, one as icons alone.
 {await reset();const H=document.documentElement,C=k=>H.classList.contains(k),V={},sp=H.style.setProperty,ih=globalThis.innerHeight,gb=$('gobar'),lo={get offsetHeight(){return C('low-icons')?48:104},getBoundingClientRect(){const b=568-(parseFloat(V['--sheeth'])||0)-(parseFloat(V['--credh'])||0)-(parseFloat(V['--mboth'])||0)-8;return {top:b-this.offsetHeight,bottom:b}}};
- H.style.setProperty=(k,v)=>{V[k]=v};globalThis.innerHeight=568;document.querySelector=q=>q==='.col.low'?lo:null;let BH=()=>C('low-tight')?238:341;gb.getBoundingClientRect=()=>({left:0,top:568-BH(),right:320,bottom:568,width:320,height:BH()});$('cbar').offsetHeight=154;$('mbot').offsetHeight=100;gb.scrollTop=30;
- goStart(MARKS[0]);await tick();gb.scrollTop=30;fitSheet();const r1=lo.getBoundingClientRect();t('large text on a small phone, the way back on: the lower buttons are one row under Layers and Night',C('low-tight')&&C('low-icons')&&r1.top>=56+56&&r1.bottom<=568-238-154);t('its bar is as far down as it was scrolled',gb.scrollTop===30);
+ H.style.setProperty=(k,v)=>{V[k]=v};globalThis.innerHeight=568;document.querySelector=q=>q==='.col.low'?lo:null;let BH=()=>C('low-tight')?238:341;gb.getBoundingClientRect=()=>({left:0,top:568-BH(),right:320,bottom:568,width:320,height:BH()});$('cbar').offsetHeight=154;$('mbot').offsetHeight=100;let st=0;Object.defineProperty(gb,'scrollTop',{configurable:true,get:()=>st=Math.min(st,420-BH()),set:v=>{st=Math.min(v,420-BH())}});
+ goStart(MARKS[0]);await tick();gb.scrollTop=150;fitSheet();const r1=lo.getBoundingClientRect();t('large text on a small phone, the way back on: the lower buttons are one row under Layers and Night',C('low-tight')&&C('low-icons')&&r1.top>=56+56&&r1.bottom<=568-238-154);t('its bar is as far down as it was scrolled',gb.scrollTop===150);
  BH=()=>150;$('cbar').offsetHeight=50;$('mbot').offsetHeight=0;fitSheet();t('with room for them nothing changes',!C('low-tight')&&!C('low-icons'));
- goStop();H.style.setProperty=sp;globalThis.innerHeight=ih;document.querySelector=()=>null;delete gb.getBoundingClientRect;$('cbar').offsetHeight=$('mbot').offsetHeight=0;fitSheet()}
+ goStop();H.style.setProperty=sp;globalThis.innerHeight=ih;document.querySelector=()=>null;delete gb.getBoundingClientRect;delete gb.scrollTop;gb.scrollTop=0;$('cbar').offsetHeight=$('mbot').offsetHeight=0;fitSheet()}
+// FT2c: placing a spot by cross-hair at 320 x 568 with large text (credits 154 px, bar 341 or what .place-tight leaves it, 246): the cross-hair, drawn from --padl and
+// --padb as its CSS does, is under the top row, and the spot saved is exactly the one under it.
+{await reset();const H=document.documentElement,V={},sp=H.style.setProperty,ih=globalThis.innerHeight,tb=$('tbar'),ms=markSave,bh=()=>H.classList.contains('place-tight')?246:341;let got=null;map.box.clientHeight=map.cv.clientHeight=568;globalThis.innerHeight=568;H.style.setProperty=(k,v)=>{V[k]=parseFloat(v)};
+ tb.getBoundingClientRect=()=>({left:0,top:568-bh(),right:390,bottom:568,width:390,height:bh()});$('cbar').offsetHeight=154;markSave=(k,s)=>{got=s};const mb=$('mbot'),nb=()=>568-(V['--sheeth']||0)-(V['--credh']||0)-8;mb.offsetHeight=160;mb.getBoundingClientRect=()=>({left:8,top:nb()-mb.offsetHeight,right:270,bottom:nb(),width:262,height:mb.offsetHeight});
+ markCross();await tick();map.drag(37,-21);const x=[195+V['--padl']/2,284-V['--padb']/2],q=map.unproject(x);t('placing a spot with large text: the cross-hair is clear of the top row',H.classList.contains('bar-place')&&x[1]-17>=56+8&&x[1]+17<=568-246-154);
+ t('nor is it under a tall help chip or note',mb.getBoundingClientRect().top<x[1]+17&&H.classList.contains('place-low'));mb.offsetHeight=40;fitSheet();t('a short one stays on screen',!H.classList.contains('place-low'));
+ tb.onclick({target:{closest:k=>k==='[data-kind]'?{dataset:{kind:'stand'}}:null}});t('the spot saved is the one under the cross-hair',!!got&&got.gps===false&&Math.abs(got.lat-q.lat)<1e-9&&Math.abs(got.lon-q.lng)<1e-9);
+ barHide();t('placed: the bar’s limit is gone',!H.classList.contains('place-tight'));markSave=ms;H.style.setProperty=sp;globalThis.innerHeight=ih;delete tb.getBoundingClientRect;$('cbar').offsetHeight=mb.offsetHeight=0;delete mb.getBoundingClientRect}
+// FT2c: at zoom 17 in a strip, GPS noise while standing still steps the map every 10 s at most; walking as far, or a dot well away, at once.
+await reset();await here(la0,lo0);map.set({zoom:17});$('toprow').getBoundingClientRect=()=>({left:0,top:0,right:390,bottom:map.mid()[1]-24,width:390,height:56});clear();for(let i=0;i<20;i++){NOW+=3e3;await fix(la0+(i%2?5:-5)*M,lo0,{acc:5,s:i%3?null:0});await idle()}
+t('standing still at zoom 17: GPS noise steps the map every 10 seconds at most',MOVES.length>0&&MOVES.length<=6);map.set({center:[lo0,la0]});clear();FOLT=NOW;NOW+=3e3;await fix(la0+9*M,lo0,{acc:5,s:1.4,h:0});await idle();t('walking as far: the map follows at once',MOVES.length===1);clear();NOW+=3e3;await fix(la0+40*M,lo0,{acc:5});t('and a dot well away, too',MOVES.length===1);await idle();map.set({center:[lo0,la0]});clear();FOLT=NOW;NOW+=3e3;await fix(la0+9*M,lo0,{acc:8});t('a step within the noise waits',MOVES.length===0);NOW+=1e3;await fix(la0+13*M,lo0,{acc:8});t('but not with the dot behind the top row',MOVES.length===1);delete $('toprow').getBoundingClientRect;
 // 8. Age and accuracy, from the phone's own time.
 await reset();await here(la0,lo0);const old=()=>ME.el.classList.contains('old');t('fresh: solid',!old()&&ME.t.textContent==='');NOW+=1.9e4;liveBeat();t('19 seconds: solid',!old());await fix(la0,lo0,{t:NOW-1.8e4,s:2,h:90});t('a course shows its pointer',!ME.h.hidden);NOW+=3e3;liveBeat();t('over 20 seconds: hollow, no pointer',old()&&ME.h.hidden);
 clear();NOW+=2e3;map.c=[lo0,la0+2000*M];liveBeat();t('an old fix moves nothing',MOVES.length===0);NOW+=4e4;liveBeat();t('over a minute: its age',ME.t.textContent==='1 min ago');
@@ -22938,7 +23306,7 @@ FT2_MUTS = [
     ("2 a z17 tile checked by itself", "NAPI.gh.has(fine?(lz-1)+'/'+(x>>1)+'/'+(y>>1):k)", "NAPI.gh.has(k)", "a finer square in a held one is not asked for, its own answer long in"),
     ("2 a rough fix's whole circle", "acc<=HOLD_M?acc*1.01:0", "acc<=1e5?acc*1.01:0", "a rough fix holds its own square only"),
     ("3 positions kept", "NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);if(!m)continue;", "NAPI.gh.add(z+'/'+o[0]+'/'+o[1]);NAPI.gh.add(lng+','+lat);if(!m)continue;", "5,000 fixes leave a few squares and no track"),
-    ("4 every fix moves the map", ",q.y-y)<=far)return;\n", ",q.y-y)<=0)return;\n", "100 fixes without a camera move: no map event, no request"),
+    ("4 every fix moves the map", "if(d<=far||now-FOLT", "if(d<=0||now-FOLT", "100 fixes without a camera move: no map event, no request"),
     ("5 our own moves stored", "if(VGPS||e&&e.lm1)return;", "if(VGPS)return;", "our own moves after it don’t"),
     ("5 a zoom at the phone's place stored", "if(VGPS||e&&e.lm1)return;", "if(e&&e.lm1)return;", "Here, following, Go, a GPS spot and zooms there: the last view is not stored"),
     ("5 the plain map stores every view", "  map.on('moveend',viewSave);liveHooks();", "  map.on('moveend',()=>{VGPS=false;viewSave()});liveHooks();", "the plain map: the dot, following, and no view stored"),
@@ -22982,7 +23350,7 @@ FT2_MUTS = [
     ("5 a zoom off the middle is a pan", "||Math.abs(z-l.z)>1e-6)return;", ")return;", "zooming out by hand off the middle: still not stored"),
     ("27 measured from an older fix", "&&FIX.t>MET&&", "&&", "a rough place far from the last good one is still where you are"),
     ("8 only the watch learns the clock", "function fixOf(p){liveClock(p&&p.timestamp);", "function fixOf(p){if(LVW)liveClock(p&&p.timestamp);", "Mark on a phone whose clock is 30 seconds ahead: right from the second answer on"),
-    ("11 its one redraw used up while tiles load", "landIdle(()=>run(),true)", "landIdle(()=>run())", "land tiles that take most of a minute: drawn once they are in"),
+    ("11 its one redraw used up while tiles load", "far?()=>ovLoaded()||!landWait(lat,lng):true)", "undefined)", "land tiles that take most of a minute: drawn once they are in"),
     ("8 no clock of its own", "?Math.min(t+CLK,now):now,", "?Math.min(t,now):now,", "a phone clock 40 seconds ahead: the fixes count as fresh"),
     ("8 any late fix is the clock's", "else if(ts-CLKR.ts>=LV_STEADY)CLK=CLKR.d;", "else CLK=CLKR.d;", "old fixes handed over at once stay old"),
     ("27 an old dot is here", "MEAWAY=fixAge()>=LV_OLD;", "MEAWAY=false;", "an old dot tapped: where you were, with Update, no pin over it"),
@@ -23002,9 +23370,9 @@ FT2_MUTS = [
     ("11 follow moves check the ranges", "e=>{if(!folMove(e))reprobe()}", "()=>reprobe()", "following uses up none of the range checks"),
     ("11 the padding jumps do", "!!e.fol||!!e.lm1&&FOL;", "!!e.fol;", "following uses up none of the range checks"),
     ("11 the land block waits for idle", "map.triggerRepaint();w()};", "map.triggerRepaint()};", "land tiles that hang: said after a few seconds, never a verdict"),
-    ("LY6 a tap waits for the photos", "else if(landIn())g()},", "},", "slow photos: a tap is answered once the land tiles are in"),
+    ("LY6 a tap waits for the photos", "else if(nf?!map.isMoving()&&need():landIn())g()},", "},", "slow photos: a tap is answered once the land tiles are in"),
     ("LY6 a tap doesn't wait for the land", "!map.isMoving()&&ovLoaded()&&", "!map.isMoving()&&", "land tiles on the way: no answer and no lookup yet"),
-    ("LY6 a tap doesn't wait for the shapes", "&&(!map.getSource('own')||map.isSourceLoaded('own')===true)", "", "same-owner shapes on the way: not yet"),
+    ("LY6 a tap doesn't wait for the shapes", "&&ovLoaded()&&ownLoaded()", "&&ovLoaded()", "same-owner shapes on the way: not yet"),
     ("LY6 labels wait for the photos", "else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}", "", "slow photos: the view’s labels, the same ones idle asks for"),
     ("LY6 labels don't wait for the land", "if(!landIn())LBLDUE=true;else if(LBLDUE)", "if(LBLDUE)", "labels wait for the land tiles"),
     ("LY6 labels while the map moves", "!map.isMoving()&&ovLoaded()&&", "ovLoaded()&&", "and for the map to stand still"),
@@ -23016,6 +23384,9 @@ FT2_MUTS = [
     ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
     ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
     ("2 the link's place not held", "if(z>12)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
+    ("30 the cross-hair behind the top row", "if(up()<tb){HC.add('place-tight');again()}", "", "placing a spot with large text: the cross-hair is clear of the top row"),
+    ("30 the help chip over the cross-hair", "HC.add('place-low');", "{}", "nor is it under a tall help chip or note"),
+    ("30 the map's middle apart from the cross-hair", "map.jumpTo({center:at,padding:p},{lm1:true})}", "map.jumpTo({center:at},{lm1:true})}", "the spot saved is the one under the cross-hair"),
     ("2 a town held", "if(z>12)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
 ]
 
@@ -23066,7 +23437,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 114, f"FT2: {len(res)} of 114 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 117, f"FT2: {len(res)} of 117 runs")
 
 
 timed(check_ft2)
@@ -23518,10 +23889,14 @@ const PROBE=`window.__probe=(lab,exempt)=>{const $=id=>document.getElementById(i
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
+// Chrome gets 30 s to start and up to 3 tries, each with its own profile (DX40: on a busy runner 20 s ran out once).
+let prof='',why='';for(let n=0;n<3&&!dport;n++){prof=path.join(tmp,'p'+n);
 ch=spawn(CHROME,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-component-update',
-  '--disable-sync','--remote-debugging-port=0',`--user-data-dir=${tmp}`,...(process.platform==='linux'?['--no-sandbox']:[]),'about:blank'],{stdio:'ignore'});
-for(let i=0;i<200&&!dport;i++){await sleep(100);try{dport=+fs.readFileSync(path.join(tmp,'DevToolsActivePort'),'utf8').split('\n')[0]}catch(e){}}
-if(!dport)throw new Error('chrome did not start');
+  '--disable-sync','--remote-debugging-port=0',`--user-data-dir=${prof}`,...(process.platform==='linux'?['--no-sandbox']:[]),'about:blank'],{stdio:'ignore'});
+ch.on('error',e=>{why+=' '+e.code});
+for(let i=0;i<300&&!dport&&ch.exitCode===null&&!ch.signalCode;i++){await sleep(100);try{dport=+fs.readFileSync(path.join(prof,'DevToolsActivePort'),'utf8').split('\n')[0]}catch(e){}}
+if(!dport){why+=` try ${n+1}: exit ${ch.exitCode} ${ch.signalCode||''}`;ch.kill('SIGKILL')}}
+if(!dport)throw new Error('chrome did not start:'+why);
 const tg=(await (await fetch(`http://127.0.0.1:${dport}/json`)).json()).find(t=>t.type==='page');
 const ws=new WebSocket(tg.webSocketDebuggerUrl);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j});
 let id=0,OUT=0;const wait=new Map(),ERRS=[];
@@ -23544,14 +23919,17 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
     // The saved hunt type is read at load (wiKind; kind is block-scoped, out of reach of evaluate), so each type gets its own
     // load; the state checks (WANT) catch a load that kept the wrong one.
     await cdp('Page.navigate',{url:`http://127.0.0.1:${port}/map/peek.html?k=${k}&css=${encodeURIComponent(run.css||'')}`});
-    let ready=false;for(let i=0;i<120&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
+    let ready=false;for(let i=0;i<300&&!ready;i++){await sleep(100);try{ready=await ev(`document.readyState==='complete'&&typeof show==='function'&&typeof setChecking==='function'`)}catch(e){}}
     if(!ready)throw new Error(`page not ready at ${vp} (${k})`);
     await ev(PROBE);
     for(const [lab,t,chk,,lng=-90.02,why='cross-hair',y=2026] of cs){
       const [hh,mm]=t.split(':').map(Number),exempt=BTN_EXEMPT.has(vp+' '+lab),e0=ERRS.length;
-      const d=await ev(`(async()=>{__at(${y},${hh},${mm});document.getElementById('mstat').textContent='';document.getElementById('retry').hidden=true;document.getElementById('zoomhint').hidden=false;
+      // The case starts with an empty status line. On a busy runner the page's own "couldn't load" line can land in the middle of
+      // it and move the layout (DX40: failed 1 of 16 runs): then the case is measured again, up to 4 times; the last one counts.
+      const measure=()=>ev(`(async()=>{__at(${y},${hh},${mm});document.getElementById('mstat').textContent='';document.getElementById('retry').hidden=true;document.getElementById('zoomhint').hidden=false;
         setChecking(false);if(${chk})setChecking(true);show(44.5115,${lng},${JSON.stringify(why)},12);
-        for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));return __probe(${JSON.stringify(lab)},${exempt})})()`);
+        for(let i=0;i<4;i++)await new Promise(r=>requestAnimationFrame(()=>setTimeout(r,30)));return {...__probe(${JSON.stringify(lab)},${exempt}),said:document.getElementById('mstat').textContent}})()`);
+      let d=await measure();for(let i=0;i<4&&d.said;i++)d=await measure();
       const why_=[],W=WANT[lab];
       if(d.vw!==w||d.vh!==h)why_.push(`viewport ${d.vw}x${d.vh}`);
       if(d.hidden||d.full)why_.push('sheet not at peek');
@@ -25746,6 +26124,24 @@ def _pl4g_cells(geom):
     return out
 
 
+# DX40: the cases run ~2,100 times over the same few units, so the fake's pure steps remember their answers: a line's
+# properties and cells, the shape written for a set of cells, a parcel's line.
+@functools.lru_cache(maxsize=512)
+def _pl4g_line(line):
+    ft = json.loads(line)
+    return ft["properties"], frozenset(_pl4g_cells(ft["geometry"]))
+
+
+@functools.lru_cache(maxsize=512)
+def _pl4g_shape(cells):
+    return json.dumps({"type": "MultiPolygon", "coordinates": [_pl4g_rect(i, j, i + 1, j + 1)["coordinates"] for i, j in sorted(cells)]})
+
+
+@functools.lru_cache(maxsize=512)
+def _pl4g_parcel(pid, cls, box):
+    return json.dumps(map_data.feature("parcel", {"pid": pid, **({"cls": cls} if cls else {})}, _pl4g_rect(*box))) + "\n"
+
+
 def _pl4g_notch():
     """A 30 x 20-cell unit's ring with a 0.3 x 0.2-cell notch on its south edge: six of its nine vertices sit on that edge."""
     x0, y0, x1, y1 = _PL4G_X, _PL4G_Y, _PL4G_X + 30 * _PL4G_C, _PL4G_Y + 20 * _PL4G_C
@@ -25776,15 +26172,14 @@ def _pl4g_fake(mode=None, log=None, rows=None):
             raise map_data.Fail("ogr2ogr failed (exit 1)")
         land, by = {}, {}
         for line in src.read_text(encoding="utf-8").splitlines():
-            ft = json.loads(line)
-            pr = ft["properties"]
+            pr, at = _pl4g_line(line)
             check(set(pr) == {"u", "r"}, "PL4g: GDAL sees only the unit number and the row kind (no parcel ID, no name)")
             if rows is not None:
                 rows.setdefault(pr["u"], []).append(pr["r"])
             if pr["r"] == 0:
-                land[pr["u"]] = _pl4g_cells(ft["geometry"])
+                land[pr["u"]] = at
             else:
-                by.setdefault((pr["u"], pr["r"]), set()).update(_pl4g_cells(ft["geometry"]))
+                by.setdefault((pr["u"], pr["r"]), set()).update(at)
         out = []
         for u, cells in land.items():
             cut = by.get((u, 1))
@@ -25793,8 +26188,7 @@ def _pl4g_fake(mode=None, log=None, rows=None):
                 gj = map_data.TRIM_NONE
             else:
                 d = cells - cut
-                gj = map_data.TRIM_EMPTY if not d else json.dumps({"type": "MultiPolygon", "coordinates": [
-                    _pl4g_rect(i, j, i + 1, j + 1)["coordinates"] for i, j in sorted(d)]})
+                gj = map_data.TRIM_EMPTY if not d else _pl4g_shape(d)
             if mode == "err" and u == min(land):
                 gj = map_data.TRIM_ERR
             if mode == "grow" and u == min(land):
@@ -25866,8 +26260,7 @@ def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None, fips=None):
     units_by, parcels = fixture or ({"dnr": _PL4G_DNR, "cfl": _PL4G_CFL}, _PL4G_PARCELS)
     tmp = Path(_tf.mkdtemp())
     parcel = tmp / "parcel.geojson"
-    parcel.write_text("".join(json.dumps(map_data.feature("parcel", {"pid": p, **({"cls": c} if c else {})}, _pl4g_rect(*r)))
-                              + "\n" for p, c, r in parcels), encoding="utf-8")
+    parcel.write_text("".join(_pl4g_parcel(*x) for x in parcels), encoding="utf-8")
     shapes, stats, log, buf, seen = {}, {}, [], io.StringIO(), {}
     saved = ns.get("run")
     try:
@@ -25882,8 +26275,7 @@ def _pl4g_run(ns, mode=None, layers=("dnr", "cfl"), fixture=None, fips=None):
                 src.write_text("".join(json.dumps(map_data.feature(name, pr, _pl4g_rect(*b))) + "\n" for _, pr, b in units),
                                encoding="utf-8")
                 f, st = ns["trim_land"](name, src, tmp, parcel, fips=fips)
-                got = {json.loads(x)["properties"]["name"]: _pl4g_cells(json.loads(x)["geometry"])
-                       for x in f.read_text(encoding="utf-8").splitlines() if x.strip()}
+                got = {pr["name"]: set(at) for pr, at in map(_pl4g_line, (x for x in f.read_text(encoding="utf-8").splitlines() if x.strip()))}
                 shapes[name] = {k: got.get(pr["name"]) for k, pr, _ in units}
                 stats[name] = st
     finally:
@@ -26266,27 +26658,6 @@ def check_pl4g():
     with contextlib.redirect_stdout(buf):
         map_data.print_lines([{"lines": [{"k": "trim-dnr", **z, "units": 4, "trimmed": 2}]}], totals=False)
     check("::warning::land trim" not in buf.getvalue(), "PL4g: a clean trim prints no warning")
-    killed, alive, drift, crashed, crash_only = 0, [], [], [], []
-    for fn, a, b in PL4G_MUTANTS:
-        src = _insp.getsource(getattr(map_data, fn))
-        if a not in src:
-            drift.append(f"{fn}: {a!r}")
-            continue
-        ns = _pl4g_ns()
-        try:
-            exec(compile(src.replace(a, b, 1), f"<PL4g mutant {fn}>", "exec"), ns)
-        except Exception as e:   # noqa: BLE001
-            crashed.append(f"{fn}: {type(e).__name__}")
-            continue
-        r = _pl4g_cases(ns)
-        if r and all(x.startswith("crashed:") for x in r):   # killed only by a crash, no case caught it (PL4k)
-            crash_only.append(f"{fn}: {a!r} -> {b!r} ({r[0]})")
-        elif r:
-            killed += 1
-        else:
-            alive.append(f"{fn}: {a!r} -> {b!r}")
-    check(not alive and not drift and not crashed and not crash_only,
-          f"PL4g mutants: survived {alive}, crashed {crashed}, didn't apply {drift}, killed only by a crash {crash_only}")
     # PL4k: the hold list names real counties (Dane is 025); the capped-count guard is gone; constant mutants must fail.
     fipss = {c.get("fips") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
     check(set(map_data.TRIM_HOLD) <= set(map_data.TRIM) and all(f in fipss for v in map_data.TRIM_HOLD.values() for f in v)
@@ -26323,6 +26694,45 @@ def check_pl4g():
 timed(check_pl4g)
 
 
+def pl4g_mutants(todo):   # DX40: PL4G_MUTANTS in two halves, which run side by side
+    import inspect as _insp
+    killed, alive, drift, crashed, crash_only = 0, [], [], [], []
+    for fn, a, b in todo:
+        src = _insp.getsource(getattr(map_data, fn))
+        if a not in src:
+            drift.append(f"{fn}: {a!r}")
+            continue
+        ns = _pl4g_ns()
+        try:
+            exec(compile(src.replace(a, b, 1), f"<PL4g mutant {fn}>", "exec"), ns)
+        except Exception as e:   # noqa: BLE001
+            crashed.append(f"{fn}: {type(e).__name__}")
+            continue
+        r = _pl4g_cases(ns)
+        if r and all(x.startswith("crashed:") for x in r):   # killed only by a crash, no case caught it (PL4k)
+            crash_only.append(f"{fn}: {a!r} -> {b!r} ({r[0]})")
+        elif r:
+            killed += 1
+        else:
+            alive.append(f"{fn}: {a!r} -> {b!r}")
+    check(not alive and not drift and not crashed and not crash_only,
+          f"PL4g mutants: survived {alive}, crashed {crashed}, didn't apply {drift}, killed only by a crash {crash_only}")
+
+
+def check_pl4g_mutants1():
+    pl4g_mutants(PL4G_MUTANTS[::2])
+
+
+timed(check_pl4g_mutants1)
+
+
+def check_pl4g_mutants2():
+    pl4g_mutants(PL4G_MUTANTS[1::2])
+
+
+timed(check_pl4g_mutants2)
+
+
 # OFF1 (QA Dec 10, 43.6842,-90.573: offline with only Pepin County saved, a tap in Vernon County read "No public land
 # here ... Treat it as private" and "No parcel here in the Vernon County parcel map" on Wildcat Mountain State Park): an
 # empty query result is an answer only when that county's land tile for the spot was really read. The real wiTile (fake
@@ -26352,9 +26762,20 @@ OFF1_MUTANTS = {
     "a failed read isn't logged": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(false){OVW.add(f);console.warn('Land map"),
     "a saved copy's failure blames the signal": ("const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';", "const bad='failed';"),
     "Try again can't re-read a saved copy offline": ("if(st==='badsave'||es==='badsave')return true;", ""),
-    "still loading is never drawn again": ("        else if(!again){again=true;landIdle(()=>run(),true)}}};", "        }};"),
-    "still loading redraws for ever": ("else if(!again){again=true;landIdle(", "else if(true){again=true;landIdle("),
-    "the redraw skips the owner lookup": ("else if(!again){again=true;landIdle(()=>run(),true)}}};", "else if(!again){again=true;landIdle(()=>draw(),true)}}};"),
+    "still loading is never drawn again": ("      else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "      }};"),
+    "still loading redraws for ever": ("else if(!again||far&&!ov){again=true;landIdle(", "else if(true){again=true;landIdle("),
+    "the redraw skips the owner lookup": ("else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "else if(!again||far&&!ov){again=true;landIdle(()=>draw(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};"),
+    # LY6 review: a shape from the tile of the zoom before is never an answer.
+    "a coarse parcel is looked up": ("if(landWait(lat,lng)){draw();return}", ""),
+    "a coarse parcel is judged": ("if(w){highlight({});return noDataHtml(cn,w)}", ""),
+    "a coarse parcel counts as the spot's own": ("landFar=f=>f._z<landZ()", "landFar=f=>false"),
+    "a coarse parcel stands in for a failed tile": ("return far?(st==='ok'||st==='none'?'wait':st)", "return far?(st==='ok'||st==='none'?'wait':st==='failed'?'':st)"),
+    "a coarse parcel keeps its highlight": ("if(w){highlight({});return noDataHtml(cn,w)}", "if(w)return noDataHtml(cn,w)"),
+    "a shape that doesn't say its tile is trusted": ("if(!far&&got.every(f=>Number.isInteger(f._z)))return '';", "if(!far)return '';"),
+    "the wait for a late tile ends after one redraw": ("else if(!again||far&&!ov)", "else if(!again)"),
+    "one late neighbour tile holds up the answer": ("far?()=>ovLoaded()||!landWait(lat,lng):true", "far?()=>ovLoaded():true"),
+    "a coarse same-owner shape is highlighted": (".filter(f=>!landFar(f)):[],o0", ":[],o0"),
+    "the same-owner shape is never highlighted after a wait": ("if(OWNW){const h=OWNW;", "if(false){const h=OWNW;"),
     # Round 2: a tile that was mid-load at a retile is on the map without a current mark.
     "a spot off the screen is judged": ("if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){", "if(false){"),
     "an unmarked loaded tile is not re-read": ("if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}", ""),
@@ -26428,7 +26849,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 138
+OFF1_MIN_CASES = 158
 
 
 def _off1_js(src):
@@ -26519,8 +26940,8 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   reset();await read();SRC=false;T('source loading, nothing under the tap: still loading',NOD(txt(),'The land data for this spot is still loading.'));
   HITS=[hit('fed',{name:'TEST REFUGE'})];{const h=txt();T('source loading, a land card: the card, and no "No parcel here"',h.includes('Federal land')&&h.includes('The parcel map for this spot is still loading.')&&!h.includes('No parcel here'))}
   SRC=true;{const h=txt();T('source loaded, a land card: "No parcel here" as before',h.includes('Federal land')&&h.includes('No parcel here in the Vernon County parcel map.'))}
-  // 7. A parcel under the tap is the data itself: answered whatever the marks say.
-  reset();HITS=[hit('parcel',P(null,'123000000001'))];T('a parcel under the tap: answered',txt().includes('Private land')&&!txt().includes('still loading'));
+  // 7. A parcel from the spot's own tile (_z) is the data itself: answered whatever the marks say.
+  reset();HITS=[{...hit('parcel',P(null,'123000000001')),_z:13}];T('a parcel under the tap: answered',txt().includes('Private land')&&!txt().includes('still loading'));
   // 8. County line: nothing under the tap, in a loaded county, within EDGE_KM of a county that isn't loaded.
   reset();RANGE=false;MAN.fresh=false;savePepin();await read();CN='Pepin';EDGE=pick=>pick('Vernon')?.2:Infinity;
   T('at the line of a county not on the device: its no-data line',NOD(txt(),'This spot is at the Vernon County line. Vernon County’s land data isn’t saved on this device.'));
@@ -26655,6 +27076,32 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   landFocus();T('focus already on the land block: stays',document.activeElement===EL);
   reset();document.activeElement=OTHER;landFocus();T('focus on another control: left there',FOC===0&&document.activeElement===OTHER);
   reset();document.activeElement=null;landFocus();T('no focused element: moved to the land block',FOC===1);
+  // LY6 review: zoomed in, the spot's own tile (z13) late, a parcel from the tile of the zoom before (z12) under the tap: no
+  // lookup, no owner, no removal link, no highlight, however long it takes; then the real answer after exactly one lookup.
+  // The same for a tap, the phone's own place (mine) and a saved spot (quiet).
+  {const tick=async()=>{for(let i=0;i<8;i++)await Promise.resolve()},T1=ms=>{const q=TIMERS.filter(x=>x[0]&&x[1]===ms).pop();if(q){const f=q[0];q[0]=null;f()}};let LOOK=0;napiTap=async()=>{LOOK++};
+   const at=(f,z)=>({...f,_z:z}),FARP=()=>at(hit('parcel',P(null,'123000000009')),12),OWNP=()=>at(hit('parcel',P('mfl-closed','123000000001')),13),LATE='The land data for this spot is still loading.',said=()=>EL.innerHTML.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+   HL.parcel=['ov','pid',null];HL.own=['own','o',null];
+   for(const [k,mine,quiet] of [['a tap',false,false],['the phone’s place',true,false],['a saved spot',false,true]]){
+    reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];highlight({parcel:'x'});landAt(LAT0,LNG0,mine,quiet);await tick();T1(LOAD_WAIT);await tick();
+    T(k+', a parcel from the zoom before: still loading, no lookup, no owner, no highlight',NOD(said(),LATE)&&!/remov/i.test(EL.innerHTML)&&LOOK===0&&HL.parcel[2]===null);
+    for(let i=0;i<4;i++){T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick()}T(k+': the same after a long wait',NOD(said(),LATE)&&LOOK===0&&HL.parcel[2]===null);
+    await read();T1(LAND_FOL);await tick();T(k+', the tile read but not on the map yet: still loading',NOD(said(),LATE)&&LOOK===0);
+    HITS=[OWNP()];T1(LAND_FOL);await tick();T1(LOAD_WAIT);await tick();T(k+', its own tile in (another tile still on its way): the real parcel, one lookup',said().includes('MFL land closed')&&LOOK===1&&HL.parcel[2]==='123000000001')}
+   // The own tile fails: said so, and never the parcel of the zoom before.
+   reset();NAPI.on=true;LOOK=0;HITS=[FARP()];V123.v='fail';await read();landAt(LAT0,LNG0,false);await tick();FIRE();await tick();
+   T('its own tile failed: didn’t load, never the parcel from the zoom before',NOD(said(),'Vernon County’s land data didn’t load here.')&&EL.innerHTML.includes('data-reland')&&LOOK===0&&HL.parcel[2]===null);
+   // Zoomed in during the lookup: the draw checks again. Zoomed in again after the redraw: it waits again.
+   reset();NAPI.on=true;LOOK=0;await read();HITS=[OWNP()];napiTap=async()=>{LOOK++;HITS=[FARP()]};landAt(LAT0,LNG0,false);await tick();T('zoomed in during the lookup: not judged',NOD(said(),LATE)&&HL.parcel[2]===null);napiTap=async()=>{LOOK++};
+   reset();NAPI.on=true;LOOK=0;SRC=false;HITS=[FARP()];landAt(LAT0,LNG0,false);await tick();FIRE();await tick();T('waits again when there is a coarser tile again',NOD(said(),LATE)&&ONCE.length===2&&LOOK===0);
+   // A feature that doesn't say which tile it is from: only once the spot's own tile was read.
+   reset();HITS=[hit('parcel',P(null,'123000000001'))];T('no tile zoom on the feature, tile not read: still loading',NOD(txt(),LATE));await read();T('no tile zoom on the feature, tile read: answered',txt().includes('Private land'));
+   // The same-owner shape from the zoom before is never the highlight: the tax parcel, then the shape once its own tile is in.
+   {const gl=map.getLayer,sl=map.isSourceLoaded;let OL=false;OWN='own';OWNF.add('123');map.getLayer=k=>k==='hit-own';map.isSourceLoaded=k=>k==='own'?OL:SRC;const own=(o,z)=>at(hit('own',{o}),z);
+    reset();await read();HITS=[OWNP(),own(7,12)];landAt(LAT0,LNG0,false);await tick();T('a same-owner shape from the zoom before: the tax parcel is outlined',HL.own[2]===null&&HL.parcel[2]==='123000000001');
+    OL=true;HITS=[OWNP(),own(8,13)];T1(LAND_FOL);await tick();T('then the shape from its own tile',HL.own[2]===8&&HL.parcel[2]===null);
+    OWN='';OWNF.delete('123');map.getLayer=gl;map.isSourceLoaded=sl}
+   delete HL.parcel;delete HL.own;reset()}
   // 9. Not in the manifest's data / its land file not listed.
   T('landState: no county / no data = none',landState(undefined,LAT0,LNG0)==='none'&&landState(MAN.counties[2],LAT0,LNG0)==='none');
   reset();await read();delete MAN.files.o123;T('land file not listed: failed',landState(VERNON,LAT0,LNG0)==='failed');MAN.files.o123={};
@@ -26723,6 +27170,10 @@ def check_off1():
     check(gate > 0 and mp_src.count("No public land here") - mp_src.count('"No public land here') == 1 and mp_src.count("No parcel here in the") == 1
           and lh.find("card('No public land here'") > gate and lh.find("No parcel here in the") > gate,
           "OFF1: 'No public land here' and 'No parcel here' are each said in one place, after the land-data gate in landHtml")
+    # LY6 review: landWait tells a coarser tile's shape by MapLibre's private _z (the tile a queried feature came from).
+    check(len(re.findall(r'this\.type="Feature",this\._vectorTileFeature=(\w+),this\._x=\w+,this\._y=\w+,this\._z=\w+,this\.properties=\1\.properties',
+                         (ROOT / "src" / "map" / "vendor" / "maplibre-gl.js").read_text(encoding="utf-8"))) == 1,
+          "OFF1: the vendored MapLibre still gives queried features their tile zoom as _z (landWait; re-check it in a browser after a MapLibre update)")
     if not node:
         check(False, "OFF1: Node is needed for the land-data-not-loaded tests")
         return
@@ -27043,15 +27494,20 @@ check(_g.leaked == ["::warning::x", "::error::y", "::Warning::split", "::add-mas
       and "b::notice::z mid-line" in _gl and "::1 is not a command" in _gl and "x\x0c::warning::ff" in _gl
       and ": held colon" in _gl and "q\r\nr\n" in _g._out.getvalue(),
       f"MD14b: the stdout guard catches and defuses workflow commands at line starts only: {_g.leaked}")
+_serial = time.perf_counter() - T_START - sum(v for _, v in TIMES)
+join_checks()
 check(not _ANNOT.leaked,
       f"MD14b: {len(_ANNOT.leaked)} workflow command line(s) from the tests reached the real log (fake annotations); "
       f"capture them with contextlib.redirect_stdout and assert on the captured text. First: {_ANNOT.leaked[:1]}")
 _tot = time.perf_counter() - T_START
 print("check times (s): " + ", ".join(f"{k} {v:.1f}" for k, v in sorted(TIMES, key=lambda x: -x[1]))
-      + f", other checks {_tot - sum(v for _, v in TIMES):.1f}; total {_tot:.1f}")
+      + f", other checks {_serial:.1f}; total {_tot:.1f}; {len(RAN)} timed checks, {WORKERS} at a time")
+for _p in ledger_problems(THIS_FILE, ONLY, RAN):
+    check(False, _p)
 _code, _lines = run_end(ONLY, TIMED_NAMES, fails)
 for _l in _lines:
     print(_l)
+ENDED.append(True)
 if _code:
     sys.exit(_code)
 print(f"all checks passed ({', '.join(years)}; estimated {', '.join(EST)}; {len(PLACES)} towns)")

@@ -183,16 +183,22 @@ a{color:var(--blazeInk)}
    zoom buttons; the credits sit on the sheet, which keeps the home-indicator padding. */
 @media (max-width:767px){.spot-full .col.low,.spot-full .mbot,.spot-full .col.up,.spot-full .maplibregl-ctrl-top-right,.spot-tall .mbot,.spot-tall .col.up,.spot-tall .maplibregl-ctrl-top-right,.spot-tall .zoomhint{display:none}.spot-open .col.low,.low-row .col.low{left:calc(var(--sl) + 8px);flex-direction:row;flex-wrap:wrap;justify-content:flex-end}.spot-open .credits,.bar-open .credits{padding-bottom:2px}
   #spot:not(.full) .go1{margin-top:8px}.spot-open #mark{display:none}.spot-open .fab.here{min-width:96px;min-height:48px}}
-@media (max-width:379px){.low-row #mark{display:none}
+@media (max-width:379px){.bar-open.low-row #mark{display:none}
   /* On the way back Mark stays: Tools is its icon alone and the two pills are a little narrower, so all four fit in 304 px. */
   .go-bar.low-row #mark{display:inline-flex}.go-bar.low-row .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.go-bar.low-row .fab.here,.go-bar.low-row .fab.mark{min-width:88px;padding:0 8px}}
 /* FT2b: large text on a small phone, with a bar up: the lower row reached the upper buttons (.low-tight). Layers and Night go
    side by side, the bar scrolls in the height that is left, and the notes over the credits are only read out. .low-icons:
    the lower buttons would take two rows, so each is its icon alone (their labels still name them; a check mark for "Check the cross-hair spot", which has no icon) and the distance is smaller.
    A bar's words keep 200 px, and its buttons go under them. */
+/* FT2c: while a spot is placed, a help chip or note that comes up to the cross-hair is only read out. */
+.place-low .mbot{clip-path:inset(50%)}
 @media (max-width:767px){.low-tight .col.up{flex-direction:row}.low-tight .lcol{right:calc(var(--sr) + 120px)}.low-tight .mbot{height:1px;overflow:hidden;clip-path:inset(50%)}
   .low-tight .sheet.tbar{max-height:max(120px,calc(100vh - var(--st) - 176px - var(--credh)));max-height:max(120px,calc(100dvh - var(--st) - 176px - var(--credh)))}
-  .low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
+  /* FT2c: placing a spot where the cross-hair would sit behind the top row: the bar is at most what keeps the clear
+     map's middle, where the cross-hair is, 28 px under it (the credits stay). .place-top: a status line over it steps aside too. */
+  .place-top .lcol{visibility:hidden}
+  .place-tight .sheet.tbar{max-height:min(60vh,max(96px,calc(100vh - 2*(var(--st) + 84px) - var(--credh))));max-height:min(60dvh,max(96px,calc(100dvh - 2*(var(--st) + 84px) - var(--credh))))}
+  .low-icons:not(.spot-open) #mark{display:inline-flex}.low-icons .col.low>.fab{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}.low-icons #checkgo::before{content:'✓';content:'✓' / '';font-size:16px}.low-icons #gobar .god{font-size:20px}.low-icons #gobar .tbt,.low-tight #tbar .tbt{min-width:200px}.low-tight #tbar .tbr{flex-wrap:wrap}}
 /* FT1: beside "Check the cross-hair spot" the Tools pill would push the row onto a third line at 320 px and "Use for hours" under
    the peek: its icon alone there (the aria-label still names it). */
 @media (max-width:359px){.spot-open .col.low:has(#checkgo:not([hidden])) .fab.tools{width:48px;min-width:48px;padding:0;gap:0;font-size:0;justify-content:center}}
@@ -227,7 +233,8 @@ a{color:var(--blazeInk)}
    buttons and the chips step aside (pinch still zooms; × brings them back) so the lower row has room above the sheet. At the
    peek the live line and the day heading share a row, the two hours rows sit side by side, and the spacing, the title
    buttons (44 px), "Use this spot" (44 px) and the row labels (14 px, status 12 px) are tighter. */
-@media (max-width:767px) and (max-height:560px){#spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
+@media (max-width:767px) and (max-height:560px){.low-icons #spot:not(.full){max-height:min(max(60vh,var(--peekh)),calc(100vh - var(--st) - 120px - var(--credh)));max-height:min(max(60dvh,var(--peekh)),calc(100dvh - var(--st) - 120px - var(--credh)))}
+  #spot:not(.full){max-height:max(60vh,var(--peekh));max-height:max(60dvh,var(--peekh))}.spot-open .col.up,.spot-open .maplibregl-ctrl-top-right,.spot-open .mbot{display:none}
   #spot:not(.full) .shead{padding:2px 0}#spot:not(.full) .panel .hours .live{margin:0 0 2px}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}#spot:not(.full) .sph h2{font-size:20px}#spot:not(.full) .sph p{font-size:13px}
   #spot:not(.full) .hours{margin-top:4px;padding-top:4px;border-top-width:4px}#spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px}
   #spot:not(.full) .hours{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px}#spot:not(.full) .hours>*{flex:1 0 100%}#spot:not(.full) .hours>.live,#spot:not(.full) .hours>h3{flex:0 1 auto}
@@ -2289,6 +2296,7 @@ function mflLines(pts,dist){const seen=new Set(),out=[];
 // z10-11 the box stays NEAR_M and doesn't grow to ~108 m, PL4d). With a tax parcel under
 // the tap nothing more is queried.
 const ovLoaded=()=>{try{return map.isSourceLoaded('ov')===true}catch(e){return false}};
+const ownLoaded=()=>{try{return !map.getSource('own')||map.isSourceLoaded('own')===true}catch(e){return false}};
 function nearOnScreen(p,lat){const mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*2**map.getZoom()),r=Math.min(NEAR_PX,NEAR_M/mpp);
   return map.queryRenderedFeatures([[p.x-r,p.y-r],[p.x+r,p.y+r]],{layers:['hit-parcel']}).map(f=>f.properties||{})}
 function parcelsNear(lat,lng){const kx=111320*Math.cos(lat*Math.PI/180),ky=110574,out=[];let n=0;
@@ -2325,9 +2333,20 @@ function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
   // nothing there (the spot is the neighbour's by a hair of the simplified border: edgeNoData judges that county).
   if(!c.bbox)return 'failed';if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';
   return has(OVOK,c.fips)?'ok':has(OVBAD,c.fips)?bad:'wait'}
+// landWait (LY6 review): after a zoom in, the tile of the zoom before stays on the map until the spot's own tile is in, and
+// its simplified shapes can put another parcel under the tap. Any land shape at the spot from a tile of a lower zoom (_z, the
+// tile a feature came from: a private field, pinned by check.py) is no answer: 'wait', or why the own tile can't come ('failed'
+// ...). '' = what is there comes from the spot's own tile, or nothing is there (landHtml's landState gate judges that).
+// A feature without _z (a MapLibre update) counts as the spot's own only once its tile was read.
+const landZ=()=>Math.min(TILEZ,Math.floor(map.getZoom())),landFar=f=>f._z<landZ();
+function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=map.queryRenderedFeatures(map.project([lng,lat]),{layers:HIT}),far=got.some(landFar);
+  if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
+  const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
+    st=landState(C.find(c=>c.fips===pf)||C.find(c=>c.name===cn),lat,lng);
+  return far?(st==='ok'||st==='none'?'wait':st):st==='ok'||st==='none'?'':st}
 const NODATA_NOT=['offline','unsaved','failed','badsave'];
 // LANDW: the last land block said "still loading" (landAt draws it once more on the next idle). NOHEAL: see landAt.
-let LANDW=false,NOHEAL=false;
+let LANDW=false,NOHEAL=false,OWNW=null;
 // OFF1c: see reprobe (range reads answered again after the map opened without them).
 let RANGEBACK=false,PROBING=false;
 const AGAIN='<button type="button" class="qbtn" data-reland>Try again</button>',REMAP='<button type="button" class="qbtn" data-remap>Reload the map</button>';
@@ -2376,6 +2395,8 @@ function landHtml(lat,lng){
   // this block waits for its tiles) is never judged: an empty answer there would read "No public land here".
   const p=map.project([lng,lat]),bx=map.getContainer();if(p.x<0||p.y<0||p.x>bx.clientWidth||p.y>bx.clientHeight){highlight({});
     return '<h3>Land here</h3><p class="sub">This spot is off the screen now, so its land can’t be checked.</p><button type="button" class="qbtn" data-zoomin>Show this spot</button>'}
+  // Nothing below (cards, owner, removal link, highlight) is read off a tile of a lower zoom.
+  {const w=landWait(lat,lng);if(w){highlight({});return noDataHtml(cn,w)}}
   const got=map.queryRenderedFeatures(p,{layers:HIT}),
     pts=map.queryRenderedFeatures([[p.x-14,p.y-14],[p.x+14,p.y+14]],{layers:['hit-mfl']}),
     uniq=fs=>{const seen=new Set();return fs.map(f=>f.properties||{}).filter(q=>{const k=JSON.stringify(q);if(seen.has(k))return false;seen.add(k);return true})},
@@ -2422,7 +2443,9 @@ function landHtml(lat,lng){
     L.push(tr?card(tr,['Not on a DNR public-land layer here: check who manages it before you hunt.']):stopCard('Private land',["Ask the owner's permission before you hunt here."]));priv=!tr}
   let own;
   if(parcel){const pid=val(parcel.pid)?String(parcel.pid):'';own=ownerHtml(pid,cls,trl);
-    tapHL(h,pid,!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(p,{layers:['hit-own']}):[])}
+    // The same for the same-owner shape: until its own tile is in, the tax parcel is outlined, then the shape (OWNW, landAt).
+    const os=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).filter(f=>!landFar(f)):[],o0=os();tapHL(h,pid,o0);
+    if(!trl&&!o0.length&&!ownLoaded())OWNW=()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}}}
   // OFF1: "No parcel here" only from a loaded overlay source (a tile still on its way to the map answers nothing).
   else own=ovLoaded()?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
@@ -2474,12 +2497,13 @@ const fipsAt=(lat,lng)=>fipsOf(pidAt(lat,lng));
 // wait for every source, so slow photos or elevation held up every tap and owner label. Asked on 'render' only: by then the
 // frame has given the sources the current view, so tiles of the view before never count.
 // landIdle (FT2): on the next frame with the land in, or on idle; after LAND_FOL at the latest (following keeps the map moving,
-// and a land tile can hang): landHtml then judges what is there and never takes a missing tile for an answer. need: not before
-// the overlay source has loaded (the one redraw of a "still loading" block is not used up while its tiles are on the way).
+// and a land tile can hang). The spot's own tile may not be in then: landWait and landHtml say "still loading", never an answer
+// from a missing tile or from the coarser one drawn in its place. need: not before the overlay source has loaded (the one
+// redraw of a "still loading" block is not used up while its tiles are on the way), or, a function, not before it says so.
 const LAND_FOL=4e3;
-const landIn=()=>{try{return !map.isMoving()&&ovLoaded()&&(!map.getSource('own')||map.isSourceLoaded('own')===true)}catch(e){return false}};
-const landIdle=(f,need)=>{let d=false;const tok=landTok,g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(landIn())g()},
-  w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!ovLoaded())w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
+const landIn=()=>{try{return !map.isMoving()&&ovLoaded()&&ownLoaded()}catch(e){return false}};
+const landIdle=(f,need)=>{let d=false;const tok=landTok,nf=typeof need==='function',g=()=>{if(!d){d=true;map.off('render',c);f()}},c=()=>{if(tok!==landTok)map.off('render',c);else if(nf?!map.isMoving()&&need():landIn())g()},
+  w=()=>setTimeout(()=>{if(d||tok!==landTok)return;if(need&&!(nf?need():ovLoaded()))w();else g()},LAND_FOL);map.once('idle',g);map.on('render',c);map.triggerRepaint();w()};
 // The owner labels' idle work once per view while photos or elevation still load (Map keeps idle alone): the same calls, so
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
 let LBLDUE=true;
@@ -2491,13 +2515,16 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   // current mark (mid-load at a retile): nothing more is coming by itself, so the land tiles are asked for again first
   // (ovRetile, when relandRe allows it: not for a streamed county with no connection), once per tap (healed), whether or
   // not the redraw above already ran. NOHEAL: Try again has just re-read the tiles itself, so its landAt doesn't.
+  // LY6 review: while landWait says so, no owner is looked up and nothing is judged; the redraw comes with the spot's own tile
+  // (each time a zoom puts a coarser tile there again).
   let again=false,counted=false,healed=NOHEAL;NOHEAL=false;
-  const run=async()=>{if(tok!==landTok||!$('land'))return;const f=fipsAt(lat,lng);const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
-    // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
-    const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDW=false;$('land').innerHTML=landHtml(lat,lng);
-      if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
-      if(LANDW){if(ovLoaded()){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
-        else if(!again){again=true;landIdle(()=>run(),true)}}};
+  // PL4a: tiles can start loading again during the owner lookup; draw once the overlay source is loaded (once).
+  const draw=()=>{if(tok!==landTok||!$('land'))return;LANDK=null;LANDW=false;OWNW=null;$('land').innerHTML=landHtml(lat,lng);
+    if(!counted){if(!mine&&!quiet&&LAND_KINDS.includes(LANDK))countEv('map-check-'+LANDK,'Map spot details: '+LANDK);counted=LAND_KINDS.includes(LANDK)}
+    if(OWNW){const h=OWNW;OWNW=null;landIdle(()=>{if(tok===landTok)h()},ownLoaded)}
+    if(LANDW){const far=landWait(lat,lng)==='wait',ov=ovLoaded();if(ov&&(again||!far)){if(!healed&&relandRe(lat,lng)){healed=true;ovRetile();landIdle(()=>run())}}
+      else if(!again||far&&!ov){again=true;landIdle(()=>run(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};
+  const run=async()=>{if(tok!==landTok||!$('land'))return;const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);if(landWait(lat,lng)){draw();return}const f=fipsAt(lat,lng);if(NAPI.on&&!own)$('land').innerHTML='<p class="sub">Looking up the owner…</p>';if(NAPI.on)await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok);else if(f&&!NAMES.has(f))await ensureNames(f);
     // Wait for the overlay source (not every source: base tiles can be slow), at most LOAD_WAIT; landHtml then judges what's there.
     if(tok===landTok&&$('land')){if(ovLoaded())draw();else{let done=false,tm=0;const go=()=>{if(done)return;done=true;map.off('sourcedata',chk);clearTimeout(tm);draw()},
       chk=()=>{if(ovLoaded())go()};map.on('sourcedata',chk);tm=setTimeout(go,LOAD_WAIT)}}};
@@ -3243,11 +3270,17 @@ function barHide(){if(!BAR)return;const f=barEnd;BAR='';barEnd=null;$('tbar').hi
 // (.low-row); where even that, or the column at rest, has no room, zoom steps aside (.zoom-off; pinch still zooms). Not
 // for the tap sheet (peekFit's .spot-tall); a short landscape screen always has the row. Where the row itself comes up to
 // Layers and Night (large text on a small phone) it gets .low-tight, and .low-icons if it takes two rows; the bar is then
-// lower, so fitSheet() measures it again (true).
+// lower, so fitSheet() measures it again (true). FT2c: Check a spot's long button gets the icon form too where it would reach the
+// top row over an open tap sheet (true: measure again), or, with nothing open, Layers and Night or the cross-hair itself (in a
+// row, .low-row).
 function lowFit(bar,open){const R=document.documentElement,lo=document.querySelector('.col.low');R.classList.remove('low-row','zoom-off','low-tight','low-icons');
-  if(!lo||open&&!WIDE.matches||!lo.offsetHeight||innerHeight<=560&&!bar)return;const z=$('toprow').getBoundingClientRect().bottom+120+zoomH+8,hit=()=>lo.getBoundingClientRect().top<z;
-  if(bar&&!WIDE.matches&&innerHeight>560&&hit())R.classList.add('low-row');if(hit())R.classList.add('zoom-off');
-  if(!bar||WIDE.matches||lo.getBoundingClientRect().top>=$('toprow').getBoundingClientRect().bottom+116)return false;R.classList.add('low-tight');if(lo.offsetHeight>60)R.classList.add('low-icons');return true}
+  if(!lo||!lo.offsetHeight)return false;const wide=WIDE.matches,tb=$('toprow').getBoundingClientRect().bottom,top=()=>lo.getBoundingClientRect().top,hit=()=>top()<tb+120+zoomH+8,
+    icons=()=>{if(lo.offsetHeight>60)R.classList.add('low-icons')},
+    onCross=()=>{const g=$('checkgo');if(g.hidden)return false;const r=g.getBoundingClientRect(),y=innerHeight/2;return r.top<y+8&&r.bottom>y-8&&r.left<innerWidth/2+8};
+  if(open&&!wide){if(top()>=tb+4)return false;icons();return true}
+  if(innerHeight<=560&&!bar){if(!wide&&top()<tb+116)icons();return false}
+  if(!wide&&innerHeight>560&&(bar?hit():top()<tb+116||onCross())){R.classList.add('low-row');if(!bar)icons()}if(hit())R.classList.add('zoom-off');
+  if(!bar||wide||top()>=tb+116)return false;R.classList.add('low-tight');icons();return true}
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
@@ -3273,15 +3306,20 @@ function peekFit(sp,open,wide,ch,lch){const R=document.documentElement,btn=open&
   const sh=open&&!wide?sp.getBoundingClientRect().height:0,tall=!!sh&&innerHeight-sh-ch-8-(innerHeight>560?mbH:0)-lowH<tb+120+zoomH+8;
   R.classList.toggle('spot-tall',tall);
   const a=document.activeElement;if(tall&&a&&a.closest&&a.closest('.col.up,.maplibregl-ctrl-top-right,.zoomhint'))$('panel').focus()}
-function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const lc=$('lcol').offsetHeight;
+function fitSheet(){const sp=$('spot'),open=!sp.hidden&&!dlg,wide=WIDE.matches,go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('county').hidden=!!GOID&&!go;const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','low-icons','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   document.documentElement.classList.toggle('spot-open',open);document.documentElement.classList.toggle('spot-full',open&&sp.classList.contains('full'));
   RS.setProperty('--lcolh',(lc?lc+8:0)+'px');
   try{peekFit(sp,open,wide,$('cbar').offsetHeight,lc?lc+8:0)}catch(e){console.error('IN3-1 peekFit',e);RS.setProperty('--peekh','0px')}
   const bar=(!!BAR||go)&&!open&&!dlg;document.documentElement.classList.toggle('bar-open',bar);document.documentElement.classList.toggle('go-bar',bar&&go);
-  const be=bar?$(go?'gobar':'tbar'):null,bs=be?be.scrollTop:0;document.documentElement.classList.remove('low-tight','low-icons');
-  const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&wide?Math.ceil(r.right):0,ch=$('cbar').offsetHeight;let sh=r&&!wide?Math.ceil(r.height):0;
+  const be=bar?$(go?'gobar':'tbar'):null;
+  const r=open?sp.getBoundingClientRect():be?be.getBoundingClientRect():null,pl=r&&wide?Math.ceil(r.right):0;let ch=$('cbar').offsetHeight,sh=r&&!wide?Math.ceil(r.height):0;
   RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px');RS.setProperty('--mboth',$('mbot').offsetHeight+'px');
-  try{if(lowFit(bar,open)){sh=Math.ceil(be.getBoundingClientRect().height);RS.setProperty('--sheeth',sh+'px');RS.setProperty('--mboth','0px')}if(be)be.scrollTop=bs}catch(e){console.error('FT1 lowFit',e)}
+  const again=()=>{sh=Math.ceil((open?sp:be).getBoundingClientRect().height);ch=$('cbar').offsetHeight;RS.setProperty('--sheeth',sh+'px');RS.setProperty('--credh',ch+'px')};
+  try{if(lowFit(bar,open)){if(open)peekFit(sp,open,wide,ch,lc?lc+8:0);again();RS.setProperty('--mboth',(open?$('mbot').offsetHeight:0)+'px')}
+    // FT2c: the cross-hair is the middle of the clear map (the padding below): it never sits behind the top row, a status line or the help chip and notes.
+    if(HC.contains('bar-place')&&bar&&!wide){const tb=$('toprow').getBoundingClientRect().bottom,up=()=>(innerHeight-sh-ch)/2-25;if(up()<tb){HC.add('place-tight');again()}if(lc&&up()<tb+8+lc)HC.add('place-top')}
+    if(HC.contains('bar-place')&&bar&&$('mbot').offsetHeight&&$('mbot').getBoundingClientRect().top<(innerHeight-(sh?sh+ch:0))/2+25)HC.add('place-low');
+    if(be)be.scrollTop=bt;if(open&&$('panel').scrollTop!==pt)$('panel').scrollTop=pt}catch(e){console.error('FT1 lowFit',e)}
   const p={top:0,right:0,bottom:sh?sh+ch:0,left:pl};
   if(!map){RS.setProperty('--padb',p.bottom+'px');RS.setProperty('--padl',p.left+'px');return}
   if(!padNow)padNow={top:0,right:0,bottom:0,left:0};if(p.bottom===padNow.bottom&&p.left===padNow.left)return;
@@ -3659,7 +3697,7 @@ marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidde
 // worse than 110 yd. LVERR: the phone said it can't find us yet. LVMSG: why it stopped. WANT: a tap on Here still waiting for
 // its first fix ({g: spotGen then, r: a rough place is shown meanwhile, at: when}). FOLT / FOLE: the last follow move, one is running.
 // ME: the dot's marker. GOT: when Go had its first fresh fix (0: not yet). GOJ: its first camera move is due. GONEAR: "about there" has been said.
-const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_STEADY=1e4,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
+const LV_OLD=2e4,LV_BEAT=2e3,LV_MOVE=2e3,LV_STILL=1e4,LV_STEADY=1e4,LV_PX=60,LV_FAR=300,LV_AWAY=100,GO_NEAR=30,GO_SUM=60,GO_SPEED=.67,GO_WARN=15e3;
 const GOP='M12 3.5 18.5 19.5 12 16 5.5 19.5z';
 const LV_LOOK='Still looking for your location. GPS can take a few minutes with no signal.',LV_ROUGH='Your phone is only sharing a rough location. Turn on Precise Location for a real dot.',
   LV_OUT='You’re off this map, so it stopped following you.',LV_PLAIN='This part of the map isn’t saved on your phone.',
@@ -3729,16 +3767,19 @@ function folEnd(act){WANT=null;if(act)HEREMV=true;GOJ=false;if(FOL){FOL=false;if
 const folMove=e=>!!e.fol||!!e.lm1&&FOL;
 const inMap=f=>{const b=map.getMaxBounds&&map.getMaxBounds();return !b||b.contains([f.lng,f.lat])};
 // How far the dot may leave the middle (y) of the clear map before a step: LV_PX, less where a tall sheet leaves only a strip,
-// so it is brought back before it goes under the top row (the dot's own 14 px counted).
+// so it is brought back before it goes under the top row (the dot's own 14 px counted). Never less than 8 px.
 const folPx=y=>Math.min(LV_PX,Math.max(8,y-$('toprow').getBoundingClientRect().bottom-14));
+// What GPS noise alone can move the dot, in px: 2.5 times the fix's accuracy, 40 at most; 0 for a fix that says we walk. A step
+// that short waits LV_STILL, so standing still in such a strip at zoom 17 doesn't step the map every 2 seconds; not when the dot's middle is behind the top row.
+const folNoise=f=>f.s!==null&&f.s>=GO_SPEED?0:Math.min(40,2.5*f.acc/(40075016.7*Math.cos(f.lat*Math.PI/180)/(512*2**map.getZoom())));
 // One camera step, only when the dot has left the middle of the clear map: at most every 2 seconds, 300 ms (a jump with
 // Reduce Motion), never during another move, with an old or rough fix, or while a spot is being placed. Where the last step
 // could not move the map (FOLB: the map and the dot as it began; the edge of the map), not again until the dot has moved on.
 function folStep(){const f=FIX,now=Date.now();if(!FOL||!map||!f||!goodFix(f)||fixAge()>=LV_OLD||checking||dlg||BAR==='cross'||BAR==='move'||map.isMoving()||!mapSized())return;
   if(!inMap(f)){folEnd(false);LVMSG=LV_OUT;liveDraw();return}
   const c=[f.lng,f.lat],tag={lm1:true,fol:true};if(GOJ){GOJ=false;VGPS=true;FOLT=now;map.jumpTo({center:c,zoom:Math.max(map.getZoom(),13)},tag);return}
-  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y);
-  if(Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y)<=far)return;
+  if(now-FOLT<LV_MOVE)return;const p=padNow||{top:0,right:0,bottom:0,left:0},b=map.getContainer(),q=map.project(c),y=(b.clientHeight+p.top-p.bottom)/2,far=folPx(y),d=Math.hypot(q.x-(b.clientWidth+p.left-p.right)/2,q.y-y);
+  if(d<=far||now-FOLT<LV_STILL&&d<=folNoise(f)&&q.y>=$('toprow').getBoundingClientRect().bottom)return;
   const m=map.getCenter(),z=map.getZoom(),l=FOLB;if(l&&l.z===z&&Math.hypot(m.lng-l.lng,m.lat-l.lat)<1e-7&&Math.hypot(q.x-l.x,q.y-l.y)<=far)return;FOLB={lng:m.lng,lat:m.lat,z,x:q.x,y:q.y};
   FOLT=now;VGPS=true;if(matchMedia('(prefers-reduced-motion: reduce)').matches)map.jumpTo({center:c},tag);else{FOLE=true;map.easeTo({center:c,duration:300},tag)}}
 // A zoom button or key keeps following; every other move by hand (drag, pinch, wheel, arrow keys) ends it.
