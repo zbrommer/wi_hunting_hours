@@ -22792,6 +22792,7 @@ await reset();await here(la0,lo0);$('panel').fire('click',{target:{closest:s=>s=
 await reset();goStart(markBy(GPS.id));await fix(la0,lo0);await idle();map.drag(90,0);await tick();CNT.length=0;$('loc').click();await tick();const h1=HERE&&FOL&&CNT.length===1;$('gostop').click();t('Here tapped on the way back turns it on, once: Stop leaves the dot',h1&&HERE&&!!ME&&!GOID&&GEO.w.size===1);
 await reset();await here(la0,lo0);$('county').value='Clark';{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}map.stop();t('a move to a county cut short at once: that view is not stored',WR.length===0);map.drag(30,0);t('nor after a nudge there',WR.length===0);
 await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}NOW+=3e3;await fix(la0,lo0);$('loc').click();await tick();t('nor cut short by Here',FOL&&WR.length===0);
+await reset();await here(la0,lo0);{const fb=map.fitBounds;map.fitBounds=()=>map.easeTo({center:[-90.6,44.7]});$('county').fire('change');map.fitBounds=fb}markShow(markBy(TAP.id),true);await tick();t('nor cut short by a saved spot',WR.length===0&&Math.abs(map.c[0]-TAP.lon)<.004);
 await reset();$('loc').click();map.drag(300,0);await gerr(3);{const c0=map.c.slice();await fix(la0,lo0);t('moved by hand while Here waits: the dot comes, the map stays',HERE&&!!ME&&!FOL&&map.c[0]===c0[0]&&map.c[1]===c0[1])}
 await reset();await here(la0,lo0);{const go=()=>show(44.2,-90.4,'CWD station');folEnd(true);map.easeTo({center:[-90.4,44.2]});map.once('moveend',go);await fix(la0,lo0);$('loc').click();await tick();t('Here during the glide to a CWD station: back to the dot, the station’s sheet closed',FOL&&$('spot').hidden&&!lastShow&&Math.abs(map.c[0]-lo0)<.004)}
 await reset();goStart(markBy(TAP.id));$('loc').click();await tick();{const k0=MARKS;MARKS=MARKS.filter(m=>m.id!==TAP.id);marksList();await tick();const w=!GOID&&GEO.w.size===0&&/^Finding/.test($('panel').textContent);await fix(la0,lo0);t('the spot removed while Here waits for its answer: Here still comes on',w&&HERE&&FOL&&!!ME&&GEO.w.size===1);MARKS=k0}
@@ -22875,6 +22876,7 @@ FT2_MUTS = [
     ("10 follows under a sheet", "||checking||dlg||BAR==='cross'", "||checking||BAR==='cross'", "an open sheet such as Tools: the map waits under it, then follows on"),
     ("5 a county picked is a county seen", "VGPS={e:0,n:0,x:0,y:0,from:map.getCenter()}}", "VGPS=false}", "a move to a county cut short at once: that view is not stored"),
     ("7 a late first fix takes the map back", "WANT=HEREMV?null:{", "WANT={", "moved by hand while Here waits: the dot comes, the map stays"),
+    ("5 a saved spot ends the glide too late", "{if(map.isMoving())map.stop();VGPS=!!gps;", "{VGPS=!!gps;", "nor cut short by a saved spot"),
     ("7 a waiting request turns it on again", "if(HEREQ===spotGen)spotGen++;", "", "Turn off while Update still waits: stays off"),
     ("2 the fix's own square only", "const m=acc>0&&acc<=HOLD_M?acc*1.01:0;", "const m=0;", "every square the fix’s circle touches is held"),
     ("2 held after the move", "function hereAt(f,w){const good=fixIn(f);VGPS=true;", "function hereAt(f,w){const good=goodFix(f);if(map)map.jumpTo({center:[f.lng,f.lat]});fixIn(f);VGPS=true;", "held before the map moves"),
@@ -22965,6 +22967,9 @@ def check_ft2():
           and mp_src.count("localStorage.setItem('wiMapView'") == 1,
           "FT2: the live-location code stores, sends, counts and logs nothing; the last view is written in one place (viewSave)")
     check(not re.search(r"deviceorientation|DeviceOrientation|webkitCompassHeading|wakeLock", mp_src), "FT2: no compass and no wake lock in this step")
+    check(mp_src.count("VGPS=false") == 3 and mp_src.count("VGPS=!!gps") == 1 and mp_src.count("viewAway();") == 3,
+          "FT2: VGPS (the view is the phone's: never stored) ends only in handPan and viewCame, and in markGo after the glide is stopped; "
+          "another place the hunter chooses goes through viewAway(), never VGPS=false")
     check(mp_src.count("lblFreeze()") == 3 and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
           "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked; a held square is never let go")
     if not node:
@@ -22977,7 +22982,7 @@ def check_ft2():
     for (k, _, _, w), (rc, so, se) in zip(FT2_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT2 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT2_MUTS) + 1 == 92, f"FT2: {len(res)} of 92 runs")
+    check(len(res) == len(FT2_MUTS) + 1 == 93, f"FT2: {len(res)} of 93 runs")
 
 
 timed(check_ft2)

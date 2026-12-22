@@ -3239,7 +3239,7 @@ function markOpen(why,acc){if(why!==null&&why!=='your location')folEnd(true);meM
   document.documentElement.classList.toggle('mk-open',!!m);if(id!==MKSEL){MKSEL=id;marksDraw()}return m}
 // A camera move of ours to a spot is never counted, nor is its county later on (as for "your location").
 function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
-  if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
+  if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){if(map.isMoving())map.stop();VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
 // The place panPin eases into view is the phone's: "You are here", or a spot marked from GPS (its sheet, or just marked).
 const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot');
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
