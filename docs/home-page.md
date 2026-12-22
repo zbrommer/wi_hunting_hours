@@ -70,6 +70,8 @@ The times card has its own ‹ date › header (tap the date for a picker). Its 
 
 ## Hunt types (S1b: spring turkey)
 
+The small line in the hunt and area buttons is at 75% opacity by day and full opacity at night, where 75% was only 3.6:1 (now 5.7:1; the picked button is the filled one).
+
 Two variables. `hunt` (`big` / `bird` / `turkey`) is the type picked and drives everything the page says: the pressed button, `kindhint`, the Your spot line, alert and share text, the chart line, openers, teal and the notes. `kind` (`big` / `bird`) is the chart it reads, always `KINDS[hunt].data`; spring turkey reads the waterfowl chart, because it closes at sunset (NR 10.06(7)). Only `kind` goes to `hoursAt`, `wiKind`, the land map and `LiveHunt.start`, all of which know just `big` and `bird` (the app labels anything else "Deer & small game"), so the widget, the Live Activity and the land map still say "Waterfowl & spring turkey".
 
 Saved as `wiKind` plus `wiMode`, which is `turkey` or absent and counts only while `wiKind` is `bird`; an older page ignores it and shows waterfowl, with the same hours. A share link carries the chart in `type` and, for the bird chart, the picked type in `hunt` (`type=bird&hunt=turkey`), so a page cached from before S1b opens it as waterfowl, with the same close, and never keeps deer hours. `type=bird` alone (the land map's "Use this spot", older links) keeps a saved spring turkey, except on early teal days, when it opens as waterfowl so the teal start shows. `type=turkey` works too.
