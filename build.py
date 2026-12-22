@@ -223,12 +223,36 @@ def build_places():
     return sorted(out)
 
 
+# The land map page's source: the files of src/map/, joined in this order with nothing between them (docs/land-map.md, Source
+# files). The .js files are one script and share one scope, so their order matters like the order of lines in one file.
+MAP_PARTS = ("head.html", "page.css", "body.html", "load.js", "style.js", "hours.js", "names.js", "land.js", "controls.js",
+             "topo.js", "photos.js", "sheets.js", "spots.js", "live.js", "start.js", "end.html")
+
+
+def map_source(src: Path = ROOT / "src") -> str:
+    """The land map page's whole source, before build_map() fills it in. tools/check.py reads the page through this too.
+    Stops on anything that would leave code out or run two files together: a file missing from src/map/, one MAP_PARTS
+    doesn't list, a src/map.html (the one-file source until DX41, e.g. from an older branch), a file that doesn't end
+    with a newline (an empty one too), or a byte order mark."""
+    here = {p.name for p in (src / "map").iterdir()} - {"vendor"}
+    bad = [f"src/map/{n} is missing" for n in MAP_PARTS if n not in here]
+    bad += [f"src/map/{n} is not in MAP_PARTS (build.py), so it would be left out of the page" for n in sorted(here - set(MAP_PARTS))]
+    if (src / "map.html").exists():
+        bad.append("src/map.html is back: the page is built from src/map/ now, so move its changes there")
+    parts = {n: (src / "map" / n).read_text(encoding="utf-8") for n in MAP_PARTS if n in here}
+    bad += [f"src/map/{n} doesn't end with a newline" for n, t in parts.items() if not t.endswith("\n")]
+    bad += [f"src/map/{n} starts with a byte order mark" for n, t in parts.items() if t.startswith("\ufeff")]
+    if bad:
+        sys.exit("land map source: " + "; ".join(bad))
+    return "".join(parts[n] for n in MAP_PARTS)
+
+
 def build_map(home: str):
-    """The land map page (/map/): src/map.html gets the same hours data, towns, outline, area line and shared code as the
+    """The land map page (/map/): map_source() gets the same hours data, towns, outline, area line and shared code as the
     home page (copied from the finished home page, so both always agree), plus the vendored MapLibre / pmtiles / glyphs.
     dist/map/data/ is left alone (built in CI by map-data.yml, never committed)."""
     grab = lambda pat: re.search(pat, home).group(1)
-    m = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
+    m = map_source()
     m = m.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
     for k, pat in (("__DATA__", r"const D=(\{.*?\}),EST="), ("__EST__", r"EST=new Set\((\[.*?\])\)"),
                    ("__PLACES__", r"const PLACES=(\[.*?\]);"), ("__AREALINE__", r"const AREALINE=(\[.*?\]);"),

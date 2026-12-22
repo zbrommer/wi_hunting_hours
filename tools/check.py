@@ -471,6 +471,9 @@ __import__("atexit").register(_ANNOT.flush)   # held text is written (after its 
 __import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
 html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+# The land map page's whole source: the files of src/map/, joined as build.py joins them (it stops on a missing or unlisted
+# one). Every check reads the page's source from here, never one of its files; map_join_problem() below ties it to dist/.
+mp_src = build.map_source()
 check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
 D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
 EST = json.loads(re.search(r"EST=new Set\((\[.*?\])\)", html).group(1))
@@ -1443,7 +1446,7 @@ FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\
 
 
 def faq8_problems(by_q, privacy_page, map_page):
-    """Every FAQ8 rule, on a {question: answer} FAQ, privacy.html's text and map.html's text; returns the problems.
+    """Every FAQ8 rule, on a {question: answer} FAQ, privacy.html's text and src/map/'s text; returns the problems.
     A function of its inputs so the check can run it on changed copies (the mutants in check_faq8_land_map)."""
     bad = []
     missing = [n for n in FAQ8_QUESTIONS if n not in by_q]
@@ -1509,7 +1512,7 @@ def faq8_problems(by_q, privacy_page, map_page):
             bad.append(f"the no-signal answer lacks privacy.html's sentence {x!r}")
     menu = "Save offline and map info"
     if f'"{menu}"' not in by_q[signal_q] or f">{menu}</h2>" not in map_page:
-        bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map.html gives that sheet")
+        bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map/ gives that sheet")
     if "clear saved maps" not in by_q[signal_q]:
         bad.append("the no-signal answer says a browser can clear saved maps")
     # Lines and public-land answers: the pinned text, which follows the land map's own notes.
@@ -1517,12 +1520,12 @@ def faq8_problems(by_q, privacy_page, map_page):
         bad.append("the lines answer changed (FAQ8_LINES: 'No.', 'can be off by many feet', 'a guide, not a survey'); "
                    "ask privacy-compliance, then change both")
     if "Not a survey: lines are approximate and can be off by many feet." not in map_page:
-        bad.append("src/map.html no longer has the 'Not a survey' note the lines answer follows")
+        bad.append("src/map/ no longer has the 'Not a survey' note the lines answer follows")
     if by_q[public_q] != FAQ8_PUBLIC:
         bad.append("the public-land answer changed (FAQ8_PUBLIC: 'Not by itself.', whoever manages the land decides, the owner's "
                    "permission, the tribal card's words); ask privacy-compliance, then change both")
     if "Tribal rules apply. Non-members need the tribe's permission" not in map_page:
-        bad.append("src/map.html no longer has the tribal card words the public-land answer uses")
+        bad.append("src/map/ no longer has the tribal card words the public-land answer uses")
     return bad
 
 
@@ -1533,8 +1536,7 @@ def check_faq8_land_map():
     claim (other free parcel maps exist) and never call a line exact or a spot open."""
     by_q = {q["name"]: q["acceptedAnswer"]["text"] for q in faq}
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    mp = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
-    bad = faq8_problems(by_q, pv, mp)
+    bad = faq8_problems(by_q, pv, mp_src)
     for b in bad:
         check(False, f"FAQ8: {b}")
     got = faq8_privacy_sentences("<h2>For landowners</h2>\n<p><b>To remove a name</b>, tap &ldquo;Go.&rdquo; Then wait.</p>")
@@ -1548,11 +1550,11 @@ def check_faq8_land_map():
 
     def swap(q, old, new, page="faq"):
         def run():
-            src = {"faq": by_q[q], "privacy": pv, "map": mp}[page]
+            src = {"faq": by_q[q], "privacy": pv, "map": mp_src}[page]
             if src.count(old) != 1:
                 return [f"mutant text {old!r} found {src.count(old)} times (the wording changed: update this mutant with it)"]
             out = src.replace(old, new)
-            return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp)
+            return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp_src)
         return run
     mutants = (
         ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names or owners in its own words"),
@@ -1578,7 +1580,7 @@ def check_faq8_land_map():
         ("the map rewords its tribal card", swap(public_q, "Non-members need the tribe's permission", "Ask the tribe", "map"), "no longer has the tribal card words"),
         ("a rival claim", swap(lines_q, "a guide, not a survey", "the first free guide, not a survey"), "no 'only' / 'first' claims"),
         ("a store app named", swap(signal_q, "tap Tools on the land map", "tap Tools in the iPhone app's land map"), "no store app or device names"),
-        ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map.html gives that sheet"),
+        ("the map renames its menu sheet", swap(signal_q, ">Save offline and map info</h2>", ">Save and info</h2>", "map"), "the title src/map/ gives that sheet"),
     )
     for name, run, want in mutants:
         got = run()
@@ -2549,7 +2551,7 @@ import make_icons  # noqa: E402
 _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted")
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
-# Land map page (Map Step B, card B4): dist/map/index.html from src/map.html. Vendored MapLibre GL JS 5.24.1 (UMD),
+# Land map page (Map Step B, card B4): dist/map/index.html from src/map/. Vendored MapLibre GL JS 5.24.1 (UMD),
 # pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
 # A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
 # hash here; no CACHE bump. Adding a file needs no bump either (the
@@ -2581,8 +2583,59 @@ for where in (ROOT / "src" / "map" / "vendor", ROOT / "dist" / "map" / "vendor")
     check(not bad, f"{where.relative_to(ROOT).as_posix()}: vendored map files missing, extra or changed: {bad[:5]}")
 _ga = (ROOT / ".gitattributes").read_text(encoding="utf-8") if (ROOT / ".gitattributes").exists() else ""
 check("src/map/vendor/** -text" in _ga, ".gitattributes must keep src/map/vendor byte-exact (-text), or Windows checkouts change the pinned hashes")
-mp_src = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
 mp = (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8")
+
+
+def map_join_problem(src, page):
+    """DX41: '' when page is src from its first to its last character with only the __PLACEHOLDER__s filled in, else what
+    differs. So a source that is empty, short or out of order can't stand in for the page the checks are about."""
+    bits, at = re.split(r"__[A-Z_]+__", src), 0
+    if len(bits) < 8 or not page.startswith(bits[0]) or not page.endswith(bits[-1]):
+        return "the start, the end or the placeholders differ"
+    for i, x in enumerate(bits):
+        at = page.find(x, at)
+        if at < 0:
+            return f"the text after placeholder {i} differs, near {x.strip()[:60]!r}"
+        at += len(x)
+    return "" if at == len(page) else "the built page goes on after the source ends"
+
+
+_join_bad = map_join_problem(mp_src, mp)
+check(not _join_bad, f"DX41: dist/map/index.html is not build.map_source() with its placeholders filled in (run python build.py): {_join_bad}")
+
+
+def _map_join_cases():
+    """DX41: build.map_source() on a copy of src/map/ with one thing wrong each time, and map_join_problem() on a source
+    that lost a file or has two swapped: every one must be refused, for its own reason."""
+    parts, top, said = build.MAP_PARTS, Path(tempfile.mkdtemp()), {}
+    cases = {"as it is": (None, "joined"),
+             "file missing": (lambda d: (d / "map" / "land.js").unlink(), "src/map/land.js is missing"),
+             "file not listed": (lambda d: (d / "map" / "wind.js").write_text("let W=1;\n", encoding="utf-8"), "src/map/wind.js is not in MAP_PARTS"),
+             "old one-file source": (lambda d: (d / "map.html").write_text("x\n", encoding="utf-8"), "src/map.html is back"),
+             "empty file": (lambda d: (d / "map" / "names.js").write_text("", encoding="utf-8"), "src/map/names.js doesn't end with a newline"),
+             "no last newline": (lambda d: (d / "map" / "topo.js").write_text("// a comment", encoding="utf-8"), "src/map/topo.js doesn't end with a newline"),
+             "byte order mark": (lambda d: (d / "map" / "live.js").write_text("\ufefflet L=1;\n", encoding="utf-8"), "src/map/live.js starts with a byte order mark")}
+    for i, (name, (change, want)) in enumerate(cases.items()):
+        d = top / str(i)
+        (d / "map" / "vendor").mkdir(parents=True)
+        for n in parts:
+            shutil.copyfile(ROOT / "src" / "map" / n, d / "map" / n)
+        if change:
+            change(d)
+        try:
+            said[name] = "joined" if build.map_source(d) == mp_src else "joined something else"
+        except SystemExit as e:
+            said[name] = str(e.code)
+        check(want in said[name] and ";" not in said[name], f"DX41 map_source, {name}: expected {want!r} alone, got {said[name][:200]!r}")
+    text = {n: (ROOT / "src" / "map" / n).read_text(encoding="utf-8") for n in parts}
+    for n in parts:
+        check(map_join_problem("".join(text[k] for k in parts if k != n), mp) != "", f"DX41: a source without {n} must not pass as the built page")
+    swap = ["sheets.js" if n == "photos.js" else "photos.js" if n == "sheets.js" else n for n in parts]
+    check(map_join_problem("".join(text[n] for n in swap), mp) != "" and map_join_problem("", mp) != "",
+          "DX41: two files swapped, or an empty source, must not pass as the built page")
+
+
+_map_join_cases()
 check(not re.search(r"__[A-Z_]+__", mp), "dist/map/index.html still has a __PLACEHOLDER__")
 for pat in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)", r"const PLACES=(\[.*?\]);", r"const AREALINE=(\[.*?\]);", r"const WIMAP=(\[.*?\]);"):
     a, b = re.search(pat, html), re.search(pat, mp)
@@ -2592,7 +2645,7 @@ check(shared in html and shared in mp and "__SHARED__" in mp_src and "__SHARED__
       "src/shared.js (inNorth, zoneFor, hoursAt, ...) must be pasted into both the home page and the map page")
 # One copy of each shared function: a page that redefines one would be a parse error (duplicate const) or drift.
 _shared_names = re.findall(r"^(?:const|let|function)\s+([A-Za-z_$][\w$]*)", shared, re.M)
-for _name, _src in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")), ("src/map.html", mp_src)):
+for _name, _src in (("src/template.html", (ROOT / "src" / "template.html").read_text(encoding="utf-8")), ("src/map/", mp_src)):
     _dup = [n for n in _shared_names if re.search(rf"(?:\bconst|\blet|\bfunction)\s+{re.escape(n)}\b", _src)]
     check(not _dup, f"{_name} redefines functions that live in src/shared.js: {_dup}")
 # App privacy: the same wiApp check as the home page, before any stylesheet or script file; no third-party requests at all
@@ -2725,7 +2778,7 @@ def check_an2():
           and "function countEv(" not in _tp_src + mp_src,
           "AN2: countEv (shared.js) is the only GoatCounter event call; it returns in the apps (wiApp) and on unknown paths")
     _used, _calls = set(), []
-    for _nm, _s in (("src/template.html", _tp_src), ("src/map.html", mp_src)):
+    for _nm, _s in (("src/template.html", _tp_src), ("src/map/", mp_src)):
         for m in re.finditer(r"countEv\(([^,()]*(?:\([^()]*\))?[^,()]*),([^()]*?)\)", _s):
             _calls.append((_nm, m.group(1), m.group(2)))
         check(len(re.findall(r"countEv\(", _s)) == sum(1 for c in _calls if c[0] == _nm),
@@ -4670,7 +4723,7 @@ _lblg = lambda zh: max(0, min(map_data.PUB_GRID_LEVELS, math.floor(14.5 - zh)))
 # OL1b review: and the text width the page needs (lblW / lblWw / lblPx, mirrored here from the page's LBLEM / LBLSZ / LBLWR;
 # a Node test below checks the mirror against the page's own functions) for each public label text (publicOwner: State
 # of Wisconsin, United States, <County> County Forest, <County> County for every county in data/map-counties.json).
-_mp_cov = (ROOT / 'src' / 'map.html').read_text(encoding='utf-8')
+_mp_cov = mp_src
 _lnum = lambda k: float(re.search(r"\b" + k + r"=(\d+(?:\.\d+)?|\.\d+)(?=[,;])", _mp_cov).group(1))
 _lfit = {k: _lnum(k) for k in ('LBLFIT', 'LBLFIT13', 'LBLFIT16', 'LBLEM')}
 _lsz = json.loads(re.search(r"const LBLSZ=(\[\[.*?\]\]);", _mp_cov).group(1))
@@ -10084,7 +10137,7 @@ def check_e48_map_paths():
         c0 = commit("src/template.html", "tools/map_data.py", "data/wi-counties.json", "build.py")
         c1 = commit("src/template.html", "dist/index.html")                       # hours-only
         c2 = commit("tools/map_data.py")                                           # map input
-        c3 = commit("src/map.html", "data/season-dates.json")                      # hours-only again
+        c3 = commit("src/map/names.js", "data/season-dates.json")                  # hours-only again
         c4 = commit(rm=("data/wi-counties.json",))                                 # a map input deleted
         c5 = commit("build.py")
         c6 = commit("tools/check.py", "requirements.txt")                         # NA12: site check only
@@ -10748,7 +10801,8 @@ def check_h8_support():
     support@ and removals@; the map page keeps removals@ as its only address."""
     mt = "mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback"
     pages = {p: (ROOT / "src" / p).read_text(encoding="utf-8")
-             for p in ("template.html", "privacy.html", "404.html", "map.html", "seo.json", "sw.js", "manifest.webmanifest")}
+             for p in ("template.html", "privacy.html", "404.html", "seo.json", "sw.js", "manifest.webmanifest")}
+    pages["map/"] = mp_src
     for p, t in pages.items():
         check("github.com" not in t.lower() and "github.io" not in t.lower(), f"src/{p}: no GitHub links on public pages (H8)")
     # Static pages: the only mailto is the support link (subject only, no body). The map's JS-built removal
@@ -10765,7 +10819,7 @@ def check_h8_support():
           "home footer: Privacy + support mailto on their own line, 44 px tap targets (H8)")
     check(f'<a href="{mt}">support@wishootinghours.com</a>' in pv and "removals@wishootinghours.com" in pv,
           "privacy.html: support questions go to support@, name removals to removals@ (H8)")
-    check("support@" not in pages["map.html"], "map page: removals@ stays its only email address (H8)")
+    check("support@" not in pages["map/"], "map page: removals@ stays its only email address (H8)")
 
 
 timed(check_h8_support)
@@ -11952,10 +12006,9 @@ def check_names6():
         check(not map_data.PLACEHOLDER.fullmatch(pid), f"map_data.PLACEHOLDER: {pid!r} is a parcel ID")
     check(map_data.merge_block("125O'BRIEN LAKE", "", {"125O'BRIEN LAKE": ["A B"]}, set()) == "placeholder",
           "map_data.merge_block: an apostrophe placeholder never merges into an ownership shape")
-    mp_src = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
     pk = re.search(r"function pidKind\(pid\)\{.*?\n.*?\n", mp_src)
     check(pk and "'\\u2019" in pk.group(0) and all(w in pk.group(0) for w in ("CREEK", "SPRING", "FLOWAGE", "POND", "CHANNEL", "BOG", "PVT")),
-          "map.html pidKind: the apostrophe, the Vilas water words (CREEK, SPRING, FLOWAGE, POND, CHANNEL), Sawyer's BOG, private roads")
+          "src/map/ pidKind: the apostrophe, the Vilas water words (CREEK, SPRING, FLOWAGE, POND, CHANNEL), Sawyer's BOG, private roads")
     # Northern batch 1: the build's open_pid (PL2v label grid) follows the page: BOG is water, a private road is land.
     check(map_data.open_pid("113BOG") and map_data.open_pid("113CEDAR BOGS") and not map_data.open_pid("113BOGUS")
           and not map_data.open_pid("067ROW PVT") and not map_data.open_pid("067PRIVATE ROAD") and map_data.open_pid("067ROW"),
@@ -11970,7 +12023,7 @@ const T=[['999','nocode'],['998000123','nocode'],['000123','nocode'],['142000','
  ['113BOG','water'],['113CEDAR BOGS','water'],['113BOGUS',''],['067ROW PVT',''],['067PRIVATE ROAD',''],['067PVT RD',''],['067RROW',''],['067ROW','row']];
 console.log(JSON.stringify(T.filter(([p,k])=>pidKind(p)!==k)));"""
         r = subprocess.run(["node", "-e", js], capture_output=True, text=True)
-        check(r.returncode == 0 and r.stdout.strip() == "[]", f"map.html pidKind (node): wrong kinds {r.stdout.strip()[:200]} {r.stderr[:200]}")
+        check(r.returncode == 0 and r.stdout.strip() == "[]", f"src/map/ pidKind (node): wrong kinds {r.stdout.strip()[:200]} {r.stderr[:200]}")
     else:
         print("  (node not available: skipped the pidKind run)")
     # 4. Names dry run for candidate counties: every built county is dry-run, in NAMES_COUNTIES or not, with one pass /
@@ -18497,7 +18550,7 @@ def check_na5():
           and mp_src.count("fetch(napiRoot()+") == 1 and "...(tap?{headers:{'X-Wi-Tap':tap}}:{})" in mp_src
           and "const tap=x+'/'+y+'/'+encodeURIComponent(pid);" in mp_src,
           "S88b: a tap sends its tile and parcel only in the X-Wi-Tap header on the bare path p (no path-form tap left in "
-          "src/map.html, so no parcel ID in a lookup URL)")
+          "src/map/, so no parcel ID in a lookup URL)")
     sw = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
     cv = re.search(r"const CACHE = 'wi-v(\d+)'", sw)
     check("if (url.origin === location.origin && url.pathname.startsWith('/api/')) return;" in sw and bool(cv) and int(cv.group(1)) >= 6
@@ -21726,9 +21779,8 @@ def check_ly5():
 
     # the page as it is: a real photo entry next to dem changes nothing for Topo
     node = _sh.which("node")
-    mps = (ROOT / "src" / "map.html").read_text(encoding="utf-8")
-    fn = re.search(r"^const demRef=.*?^  return \{set:d\.set[^\n]*\n", mps, re.M | re.S)
-    check(bool(fn), "LY5: found the page's index reader (demRef, demOf) in src/map.html")
+    fn = re.search(r"^const demRef=.*?^  return \{set:d\.set[^\n]*\n", mp_src, re.M | re.S)
+    check(bool(fn), "LY5: found the page's index reader (demRef, demOf) in src/map/")
     if node and fn:
         ds = "dem-" + "1" * 12
         dem = {"set": ds, "credit": "Elevation: USGS 3DEP", "encoding": "terrarium", "tile": 512, "min": 5, "max": 12,
@@ -22356,7 +22408,7 @@ def check_w1w2():
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
           and "function picked(){locate.tok=(locate.tok||0)+1;" in tp and "if(o){hereNote('');locate.tok=(locate.tok||0)+1}" in tp
           and "if(!stale())got(fix)" in tp and "if(stale())return;" in tp,
-          "IN6: map.html reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
+          "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
           "counted; W2: a late fix is dropped after a hand pick or opening the panel")
     _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
     check(bool(_lh), "W1: landHref() not found")
@@ -22751,11 +22803,11 @@ def check_ft1():
     ls = re.findall(r"countEv\('([\w-]+)'", mp_src + tpl_src)
     check(not [k for k in ls if re.search(r"mark|my-spot|walk|measure|send|go-to", k)], "FT1: no tap count for any field tool (owner, Dec 21)")
     # The spots' own database: opened in one place, and nothing deletes it, clears it or lists it.
-    names = [f.name for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js") and "wiMarks" in f.read_text(encoding="utf-8")]
-    check(names == ["map.html"] and "'wiMarks'" not in outside and ft.count("indexedDB.open('wiMarks'") == 2 and ft.count("indexedDB") == 2
+    pages = {**{f.name: f.read_text(encoding="utf-8") for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js")}, "map/": mp_src}
+    names = [n for n, t in pages.items() if "wiMarks" in t]
+    check(names == ["map/"] and "'wiMarks'" not in outside and ft.count("indexedDB.open('wiMarks'") == 2 and ft.count("indexedDB") == 2
           and not re.search(r"deleteDatabase|deleteObjectStore|localStorage\.clear|\.clear\(\)", ft)
-          and not any("deleteDatabase" in f.read_text(encoding="utf-8") or "localStorage.clear" in f.read_text(encoding="utf-8")
-                      for f in (ROOT / "src").glob("*.*") if f.suffix in (".html", ".js"))
+          and not any("deleteDatabase" in t or "localStorage.clear" in t for t in pages.values())
           and "MKDB" not in outside and "marksTx" not in outside,
           f"FT1: wiMarks is opened only by marksDb and never deleted or cleared (Save's sweep, Remove saved map and the names kill switch can't reach it): {names}")
     check(re.search(r"return ok\?\{id:o\.id,kind:o\.kind,label:markName\(o\.label\)\|\|MKK\[o\.kind\],lat:n5\(o\.lat\),lon:n5\(o\.lon\),t:[^{}]*?,gps:o\.gps!==false,acc:[^{}]*?\}:null\}", ft) is not None
@@ -23456,7 +23508,7 @@ def check_ft1b():
                   "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f"}
     check(not [k for k, h in kept_names.items() if VENDOR.get(k, h) != h] and {k for k in VENDOR if k.endswith((".js", ".css"))} <= set(kept_names),
           "FT1b: a vendor script or stylesheet never changes under its name (phones keep it by name): give a new version a new "
-          "file name, use it in src/map.html's tag, and add a row here (rows are never edited)")
+          "file name, use it in src/map/head.html's or body.html's tag, and add a row here (rows are never edited)")
     rx = re.search(r"html\.matchAll\(/(.*?)/g\)", sw)
     files = re.findall(rx.group(1).replace("\\/", "/"), mp) if rx else []
     tags = re.findall(r'<script [^>]*src="([^"]+)"', mp) + re.findall(r'<link [^>]*rel="stylesheet"[^>]*href="([^"]+)"', mp)
@@ -24831,10 +24883,10 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
     check('"number"==typeof this._maxTileCacheSize?Math.min(this._maxTileCacheSize,a):a;this._outOfViewCache.setMaxSize(r)' in _mlv
           and "this._maxTileCacheSize=e?e._maxTileCacheSize:null" in _mlv and "this.tileManagers[e]=new " in _mlv and "MAX_TILE_CACHE_ZOOM_LEVELS:5" in _mlv,
           "LY7m: the vendored maplibre-gl.js no longer limits a source's kept tiles through tileManagers[id]._maxTileCacheSize "
-          "(updateCacheSize); demCap in src/map.html needs the new name or MapLibre's own option")
+          "(updateCacheSize); demCap in src/map/ needs the new name or MapLibre's own option")
     check(blk.count("demCap()") == 3 and "const demIdle=()=>{demCap();" in blk and "const demMove=()=>{VE++;VPEND=VGOOD=VBAD=VN=0;VK='';demCap()};" in blk
           and "map.on('movestart',demMove)" in blk and "_maxTileCacheSize" not in rest and "maxTileCacheSize" not in rest and "maxTileCacheZoomLevels" not in mp_src,
-          "LY7m: demCap runs from demMove (movestart) and demIdle only, and nothing else in map.html changes MapLibre's tile cache limits")
+          "LY7m: demCap runs from demMove (movestart) and demIdle only, and nothing else in src/map/ changes MapLibre's tile cache limits")
     _cm = [("contour reads not shared", "await demKeep(k,demTile(+m[1],+m[2],+m[3],sig))", "await demTile(+m[1],+m[2],+m[3],sig)", ""),
            ("contour reads counted", r"if(/\?c=1$/.test(p.url))return demCont(p,ac);", "", "dem-server"),
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
@@ -26602,7 +26654,7 @@ def check_pl4g():
     t = map_data.trim_parcel
     check(map_data.TRIM == ("dnr", "cfl") and set(map_data.TRIM) <= set(map_data.CLIP),
           "PL4g: DNR land and county forest are the trimmed layers (both clipped first)")
-    # The page's rules, read from map.html: PUBLIC_LBL and DNR_NOTOWN are the build's lists.
+    # The page's rules, read from src/map/: PUBLIC_LBL and DNR_NOTOWN are the build's lists.
     pl = re.search(r"const PUBLIC_LBL=\[([^\]]*)\]", mp_src)
     no = re.search(r"const DNR_NOTOWN=\[([^\]]*)\]", mp_src)
     check(pl and tuple(re.findall(r"'([^']*)'", pl.group(1))) == map_data.TRIM_PUBLIC,
@@ -26643,7 +26695,7 @@ def check_pl4g():
     clss = [None, "", " ", "state", "county", "fed", "cfl", "exempt", "mfl-open", "mfl-closed", "private", "tribal"]
     py = [[map_data.ph_kind(p), [t(p, c, "dnr") for c in clss], [t(p, c, "cfl") for c in clss]] for p in pids]
 
-    def js_fn(name):   # a whole function declaration from map.html, by brace matching
+    def js_fn(name):   # a whole function declaration from src/map/, by brace matching
         a = mp_src.index(f"function {name}(")
         k, depth = mp_src.index("{", a), 0
         for k in range(k, len(mp_src)):

@@ -14,7 +14,7 @@ A diff is **sensitive** when it touches any of:
 - `.github/workflows/`, or any IAM, OIDC, CloudFormation or bucket-policy text;
 - `tools/map_data.py`, `tools/mapdata_s3.py`, `tools/names_publish.py`, `tools/site_deploy.py`, `tools/layers_s3.py`;
 - the `names` list in `data/map-counties.json`, `NAMES_LIVE` / `OWN_MERGE` handling, or the removal list;
-- owner-name code in `src/map.html` (`napi*`, owner labels, the "Private" path, the removal link);
+- owner-name code in `src/map/`, most of it in `names.js` (`napi*`, owner labels, the "Private" path, the removal link);
 - `src/privacy.html`, `countEv` in `src/shared.js`, CSP or other security headers, or any new outside request;
 - anything in `wi-hours-removals` (a push to its main deploys with no approval).
 

@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#13201b">
+<title>Land map · WI Shooting Hours</title>
+<meta name="description" content="Free Wisconsin hunting land map, county by county: DNR land, county forest, federal land, VPA, likely-open MFL land and deer units, plus legal shooting hours for any spot.">
+<link rel="canonical" href="https://wishootinghours.com/map/">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/icon-180.png">
+<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
+// App check, decided here before anything third-party is requested (same as the home page; see src/template.html).
+// This page loads no fonts or map files from anyone else: MapLibre, pmtiles and the glyphs are in /map/vendor/,
+// the county map files in /map/data/. GoatCounter (visit counts) is web only, from the if(!wiApp) block at the end.
+var wiApp=location.protocol==='capacitor:';
+try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
+try{localStorage.removeItem('wiTwa')}catch(e){}
+try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
+try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
+try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
+if(wiApp)document.documentElement.classList.add('inapp');
+</script>
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<style>

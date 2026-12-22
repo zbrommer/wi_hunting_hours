@@ -1,0 +1,419 @@
+// Hours data and Step A geometry, filled in by build.py (same as the home page).
+const D=__DATA__,EST=new Set(__EST__);
+const PLACES=__PLACES__;
+const AREALINE=__AREALINE__;
+const WIMAP=__OUTLINE__;
+const COUNTIES=__COUNTIES__;
+const TRIBAL=__TRIBAL__;
+let kind='big';try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')kind=k}catch(e){}
+// The hunt type saved now: the hours page may have changed it in another tab since this page opened. Every link to the hours page
+// uses it; kind itself changes only in show(), which draws the rows again (liveTick writes them by place in that order).
+const kindNow=()=>{try{const k=localStorage.getItem('wiKind');if(k==='big'||k==='bird')return k}catch(e){}return kind};
+__SHARED__
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
+const KINDS={big:'Deer, bear, small game & fall turkey',bird:'Waterfowl & spring turkey'};
+
+// ---- Map data (card mbC1) ----
+// manifest.json (v1 or v2) is read fresh (no-store) on each open, the stored copy offline; it lists the counties with land
+// data and their files. Tiles are read straight from the county files on our own domain with HTTP range requests
+// (pmtiles FetchSource), so the first screen needs a small part of a county instead of all of it. "Save this county"
+// downloads a county's files whole (size + sha256 checked against the manifest) into IndexedDB (db wiMap, store files:
+// {file, version = sha256, blob, fetched}) for offline use; saved files are read first. If range requests don't work
+// (the iOS app when CORS or the host refuses them), the page falls back to whole files: the county in view is
+// downloaded like before. The iOS app and local previews read the live site.
+const LIVE='https://wishootinghours.com/map/data/';
+const DATA=location.protocol==='capacitor:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?LIVE:new URL('data/',location.href).href;
+// Version 2 adds the store sections (NA5b: owner names saved for a map area, {sec, run, built, refreshed, names, tok}).
+const idb=()=>new Promise((ok,no)=>{const r=indexedDB.open('wiMap',2);r.onupgradeneeded=()=>{const d=r.result;
+    if(!d.objectStoreNames.contains('files'))d.createObjectStore('files',{keyPath:'file'});if(!d.objectStoreNames.contains('sections'))d.createObjectStore('sections',{keyPath:'sec'})};
+  r.onblocked=()=>no(new Error('blocked'));r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>no(r.error)});
+// A request's error (e.g. a QuotaExceededError on put in WebKit / Firefox) bubbles to onerror while t.error is still null:
+// reject with the request's error, never with null (SV1).
+const tx=(db,mode,fn,st='files')=>new Promise((ok,no)=>{const t=db.transaction(st,mode),r=fn(t.objectStore(st));
+  t.oncomplete=()=>ok(r?r.result:undefined);t.onerror=e=>no((e&&e.target&&e.target.error)||t.error||new Error('idb'));t.onabort=()=>no(t.error||new Error('idb abort'))});
+const stx=(db,mode,fn)=>tx(db,mode,fn,'sections');
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+const MB=n=>(n/1e6).toFixed(1)+' MB';
+async function manifest(db){
+  try{const r=await fetch(DATA+'manifest.json',{cache:'no-store'});if(!r.ok)throw new Error('manifest '+r.status);
+    const text=await r.text(),m=JSON.parse(text);
+    if(db)await tx(db,'readwrite',s=>s.put({file:'manifest.json',version:'',blob:new Blob([text]),fetched:Date.now()})).catch(()=>{});
+    m.fresh=true;return m}
+  catch(e){const have=db&&await tx(db,'readonly',s=>s.get('manifest.json')).catch(()=>null);if(have)return JSON.parse(await have.blob.text());throw e}
+}
+// stall (LY4c, Save only: SAVE_STALL): the download stops ("stall") after that many ms with no progress (no answer, no
+// chunk); its timer restarts on every chunk, and the fetch is aborted, so a hung Save ends in its "Check your signal" line.
+// The abort carries the stall error as its reason (SV2), so the fetch and the body read reject with it, not an AbortError.
+// keep (SV1, Save only): an object; the write is not swallowed and the record is read back (version + size). If the device
+// didn't keep the file, keep.err is set (the first such error: a QuotaExceededError, 'nodb' with no IndexedDB, 'readback')
+// and the downloaded file is still returned, for this open only. Without keep the write is best-effort, as before.
+// keep.db: the files returned from the device's own record. keep.stale (the start-up refresh of saved counties only): when
+// a newer version can't be downloaded and checked, the device's older record is returned (keep.old, keep.oldf), so an
+// offline open still shows the saved county; never for a record of the same version (a wrong size is broken, not older)
+// or one that doesn't start like a PMTiles archive.
+// An older record is used only if it still starts like a PMTiles v3 archive (cheap: its first 7 bytes).
+const pmMagic=async b=>{try{return new TextDecoder().decode(await b.slice(0,7).arrayBuffer())==='PMTiles'}catch(e){return false}};
+async function getFile(db,name,info,onp,url,stall,keep){
+  const have=db&&await tx(db,'readonly',s=>s.get(name)).catch(()=>null);
+  const own=()=>{(keep.db||(keep.db=new Set())).add(name);return have.blob};
+  // OFF1 keep.redo (Save / Update only): a file whose saved copy couldn't be read this open is downloaded again, even
+  // though its record has the right version and size.
+  if(have&&have.version===info.sha256&&(!keep||have.blob&&have.blob.size===info.bytes)&&!(keep&&keep.redo&&keep.redo.has(name)))return keep?own():have.blob;
+  const ac=stall?new AbortController():null;let tm=0,rd=null;
+  const stop=ac?new Promise((_,no)=>ac.signal.addEventListener('abort',()=>no(ac.signal.reason||new Error(name+' stall')))):null;if(stop)stop.catch(()=>{});
+  const arm=()=>{if(ac){clearTimeout(tm);tm=setTimeout(()=>ac.abort(new Error(name+' stall')),stall)}},w=p=>stop?Promise.race([p,stop]):p;
+  const parts=[];let got=0,blob;
+  try{arm();const r=await w(fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'}));if(!r.ok)throw new Error(name+' '+r.status);
+    if(r.body&&r.body.getReader){rd=r.body.getReader();for(;;){arm();const {done,value}=await w(rd.read());if(done)break;parts.push(value);got+=value.length;onp(got)}}
+    else parts.push(await w(r.arrayBuffer()));
+    blob=new Blob(parts);
+    if(blob.size!==info.bytes)throw new Error(name+' size');
+    if(window.crypto&&crypto.subtle&&hex(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer()))!==info.sha256)throw new Error(name+' checksum')}
+  catch(e){if(rd&&ac&&ac.signal.aborted)try{rd.cancel().catch(()=>{})}catch(x){}
+    if(keep&&keep.stale&&have&&have.blob&&have.version!==info.sha256&&await pmMagic(have.blob)){keep.old=true;(keep.oldf||(keep.oldf=new Set())).add(name);
+      console.warn('Saved map: an older copy kept:',e&&e.name);return own()}
+    throw e}
+  finally{clearTimeout(tm)}
+  const rec={file:name,version:info.sha256,blob,fetched:Date.now()};
+  if(!keep){if(db)await tx(db,'readwrite',s=>s.put(rec)).catch(()=>{});return blob}
+  try{if(!db)throw new Error('nodb');await tx(db,'readwrite',s=>s.put(rec));const back=await tx(db,'readonly',s=>s.get(name));
+    if(!back||back.version!==info.sha256||!back.blob||back.blob.size!==info.bytes)throw new Error('readback')}
+  catch(e){if(!keep.err)keep.err=e||new Error('write')}
+  return blob;
+}
+let MAN=null,DB=null,RANGE=false,GEN=0;
+const PACKS=new Map(),REMOTE=new Map();
+// SV1: saved counties whose saved copy isn't current on this device (a refresh not kept, or an older copy in use);
+// OLDF: file -> county for the older copies in use (wiTile logs once per county when one can't be read: OLDW);
+// NEEDSAID: the not-up-to-date line start() said, kept in front of a later Topo removal message (withNeed).
+const NEEDUP=new Set(),OLDF=new Map(),OLDW=new Set();let NEEDSAID='';
+const withNeed=t=>{const m=$('mstat').textContent;return NEEDSAID&&m.endsWith(NEEDSAID)?m+' '+t:t};
+// A county has land data when the manifest lists its base and overlays files (v1 manifests have no status).
+const hasData=c=>!!(c&&c.base&&c.overlays&&c.status!=='none');
+// NA7bc: a county's owner names come only from the names API, and only while its manifest entry has api: 1 (the field the
+// kill switch, the S3 scrub and every restore clear). Its ownership file (lines + label points) is used only with it.
+const apiOn=c=>!!c&&c.api===1;
+const filesOf=c=>[c.base,c.overlays,...(apiOn(c)&&c.own?[c.own]:[])].filter(f=>f&&MAN.files[f]);
+// No names file is ever downloaded or saved (NA7bc): names come from lookups and saved map areas.
+const namesOf=c=>'';
+const sizeOf=c=>filesOf(c).reduce((a,f)=>a+MAN.files[f].bytes,0)+(namesOf(c)?MAN.files[c.names].bytes:0);
+// Saved counties (FIPS codes; localStorage wiMapSaved). Never set before = the old whole-file map: keep what's saved.
+const savedSet=()=>{try{return new Set(JSON.parse(localStorage.getItem('wiMapSaved')||'[]'))}catch(e){return new Set()}};
+// Returns the write's error (null when written); Remove and the first-run migration ignore it. Save also reads the list
+// back (savedSet) before it says "saved", and names the error's cause (SV1).
+const setSaved=s=>{try{localStorage.setItem('wiMapSaved',JSON.stringify([...s]));return null}catch(e){return e||new Error('ls')}};
+// QC2: a county's names file stays in IndexedDB only while that county is saved; streamed counties keep names in memory.
+const keepNames=c=>savedSet().has(c.fips);
+// QC1: the status line when the map opens from saved counties without range streaming (offline, or a host without ranges).
+const savedMsg=(names,fresh)=>(fresh?'Showing':'Offline: showing')+' your '+(names.length===1?`saved ${names[0]} County map.`:
+  names.length===2?`saved ${names[0]} and ${names[1]} County maps.`:`${names.length} saved county maps.`);
+// OFF1: without range reads only saved counties show land. When the middle of the map is in a county with land data that
+// isn't on this device, the status line says so instead of "showing your saved … map" (which read as covering the view).
+const offMsg=(n,names,fresh)=>(fresh?`${n} County isn’t downloaded on this device, so its land isn’t shown. ${RANGEBACK&&onLine()?'Reload the map to see it, or download':'Download'} it from Save offline in Tools.`
+  :`Offline: ${n} County isn’t saved on this device, so its land isn’t shown.`+(names.length===1?` Your saved ${names[0]} County map still works.`
+    :names.length===2?` Your saved ${names[0]} and ${names[1]} County maps still work.`:names.length?` Your ${names.length} saved county maps still work.`:''));
+// Only from PZ in (closer out, several counties are in view and the saved one may be among them).
+// OFFLEAD: the saved / not-saved line this page last put at the start of #mstat ('' = none, or another message replaced
+// it). While the status starts with it, offNote swaps it and keeps the text after it (NEEDSAID, a Topo note). Any other
+// message (a Save or Remove line, the first open's download) is replaced by the not-saved line only when the map's center
+// has just moved into such a county (OFFCN: the last center county + zoom side), never during a Save (SAVING), and is never
+// replaced by the saved line. start() sets OFFLEAD from the status text.
+let OFFLEAD='',OFFCN=null;
+function offNote(){if(RANGE||!map||!MAN)return;const m=$('mstat').textContent,mine=!!OFFLEAD&&m.startsWith(OFFLEAD);if(!mine)OFFLEAD='';
+  const ce=map.getCenter(),n=countyAt(ce.lat,ce.lng),near=map.getZoom()>=PZ,key=n+'|'+near,moved=key!==OFFCN;OFFCN=key;
+  const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n),names=MAN.counties.filter(x=>hasData(x)&&PACKS.has(x.overlays)).map(x=>x.name),un=!!c&&!PACKS.has(c.overlays);
+  if(mine){const lead=un?offMsg(n,names,MAN.fresh):names.length?savedMsg(names,MAN.fresh):OFFLEAD;if(lead!==OFFLEAD){say(lead+m.slice(OFFLEAD.length));OFFLEAD=lead}}
+  else if(un&&moved&&!SAVING){OFFLEAD=offMsg(n,names,MAN.fresh);say(OFFLEAD)}}
+const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date on this device. Update it from Save offline in Tools.`
+  :`${n.length} of your saved county maps aren’t up to date on this device. Update them from Save offline in Tools.`;
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
+// Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
+// PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
+let PROBEWHY='';
+async function probeRange(){PROBEWHY='';const c=MAN.counties.find(hasData);if(!c||!MAN.fresh)return false;
+  try{await Promise.race([remote(c.overlays).getHeader(),new Promise((_,no)=>setTimeout(()=>no(Object.assign(new Error('timeout'),{name:'TimeoutError'})),8000))]);return true}
+  catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}}   // !RANGE: a late re-probe never drops the files a streaming map has open
+// OFF1c: the pmtiles library keeps a failed header (or directory) read for the life of its PMTiles object, so every later
+// read of that file failed at once with no request (QA Dec 10: "Try again" could never recover a county whose first read
+// failed). After a read that failed for any reason but an abort (the map moved on: nothing is kept for those), the
+// file's streamed object goes and the next read opens a new one; a saved copy gets a new object over the same blob. Only
+// the object that failed (pm): a newer one that another tile already opened stays.
+function reopen(f,pm,e){if(e&&e.name==='AbortError')return;if(REMOTE.get(f)===pm)REMOTE.delete(f);else if(PACKS.get(f)===pm&&pm.source)PACKS.set(f,new pmtiles.PMTiles(pm.source))}
+// OFF1c: the map opened with a fresh manifest but without range reads (RANGE false: the probe failed in a signal gap, or
+// the host has none), so only downloaded counties show. When the browser says the connection is back, the probe runs
+// again (reprobe, one at a time: PROBING); if it answers, RANGEBACK: the "isn't downloaded" lines also offer "Reload the map"
+// (a reload streams every county). RANGE itself is only set by start(): the Save paths, the status lines and Topo's
+// source were all built for the answer it got. start() clears RANGEBACK; a probe that outlives its manifest sets nothing.
+// On the device's own manifest (opened offline) probeRange asks nothing: "Reload the map" is already offered there.
+// The first request after a reconnect often fails, and no second online event comes: the probe also runs after a map
+// move, at most once per PROBE_MS (PROBET = the last try; the online event isn't held back by it). When it answers, an
+// open "isn't downloaded" land block is drawn again (landRedraw: that block only, never the whole panel), so its Reload
+// button is there without another tap.
+// It stops: never in the iOS app's shell (inShell; the review brief: range reads fail from capacitor://localhost, so
+// every try is a wasted request. docs/layers.md records a 206 there on Dec 9: to confirm on a device, and if they answer
+// drop inShell() here), and elsewhere after PROBE_MAX tries that asked and got no answer (PROBEN; a host without range
+// reads never answers) until start() runs again (Retry or a reload). No try is made, or counted, while the browser says
+// it is offline (navigator.onLine false), so a walk with no signal doesn't use the tries up. Each distinct cause
+// is logged once (PROBEW, the error's name only), and the stop once. The status line and the land block each have their
+// own try: a throw there is logged as what it is, and the probe's answer stands.
+const inShell=()=>typeof location!=='undefined'&&location.protocol==='capacitor:';
+let PROBET=0,PROBE_MS=6e4,PROBEN=0,PROBE_MAX=5;const PROBEW=new Set();
+async function reprobe(now){if(inShell()||RANGE||RANGEBACK||PROBING||PROBEN>=PROBE_MAX||!MAN||!onLine()||now!==true&&Date.now()-PROBET<PROBE_MS)return;PROBING=true;PROBET=Date.now();const m=MAN;let ok=false,why='';
+  try{ok=await probeRange();why=PROBEWHY}catch(e){why=e&&e.name||'Error'}finally{PROBING=false}
+  if(m!==MAN||RANGE)return;
+  if(!ok){if(why){PROBEN++;if(!PROBEW.has(why)){PROBEW.add(why);console.warn('Land map: range reads still not answering:',why)}
+    if(PROBEN===PROBE_MAX)console.warn('Land map: range reads not checked again until the map is reloaded ('+PROBEN+' tries)')}return}
+  RANGEBACK=true;
+  try{offNote()}catch(e){console.warn('Land map: status line not updated after range reads came back:',e&&e.name)}
+  try{landRedraw()}catch(e){console.warn('Land map: open land block not redrawn after range reads came back:',e&&e.name)}}
+// keep (SV1, Save only): see getFile; with keep.stop the first file the device didn't keep ends it (throws keep.err), and
+// with no IndexedDB nothing is downloaded. keep.stale applies only to the base and overlays files (allow-list: never an
+// older ownership file or any other file).
+async function openPacks(c,onp,stall,keep){const fs=filesOf(c),done={};if(keep&&keep.stop&&!DB)throw keep.err=new Error('nodb');
+  if(keep&&!keep.stale)keep.redo=OVF;   // OFF1: a Save or Update replaces a copy that couldn't be read (never the start-up refresh)
+  for(const f of fs){const k=keep&&keep.stale&&f!==c.base&&f!==c.overlays?Object.assign({},keep,{stale:false}):keep;
+    const blob=await getFile(DB,f,MAN.files[f],n=>{done[f]=n;if(onp)onp(Object.values(done).reduce((a,b)=>a+b,0))},undefined,stall,k);
+    if(k!==keep){if(k.err&&!keep.err)keep.err=k.err;if(k.db)keep.db=k.db}
+    PACKS.set(f,new pmtiles.PMTiles(new pmtiles.FileSource(new File([blob],f))));if(keep&&keep.err&&keep.stop)throw keep.err}}
+// OFF1: which land (overlay) tiles were really read, per county: OVOK / OVBAD = county FIPS -> Set of 'z/x/y'. wiTile marks
+// each county file it asked for a land tile: read (a tile, or the file's answer that it has none there) or failed. A county
+// that was skipped (not saved and no range reads) is never marked, and an aborted read marks nothing. landState() reads
+// these, so an empty tile from a county whose file wasn't read never counts as "nothing here". Cleared by start().
+// The marks belong to one tile generation (OVG = the ?g= of the tile URLs they came from): a read for a newer generation
+// starts them over, a late read for an older one is dropped, and landState counts them only while OVG is the current GEN,
+// so nothing read before a retile() (a county saved, removed or updated; Try again) answers for the tiles asked after it.
+// MapLibre asks again only for the tiles in view that aren't mid-load at a retile: a tile whose old-URL load is still
+// running keeps that read and is never asked for at the new ?g=, so it is on the map with no current mark ('wait' with
+// the source loaded). landAt heals that itself: one ovRetile() per tap, then the spot is done again on idle.
+// ovForget(c): a removed county's marks go with its land file, whatever the generation. A Save that wasn't kept
+// (dropUnkept) forgets nothing: it takes back only the packs that Save added. With range reads, a tile panned in during
+// the download that read from such a pack holds what the county's file on our domain holds, so its mark stays true;
+// without them (the download-failure path also runs then) landState says 'unsaved' before it reads any mark.
+// OVF: files whose saved copy couldn't be read this open (the range fallback below); a Save / Update downloads them
+// again (getFile keep.redo), and a kept Save or a Remove takes them off.
+// A read that fails is logged once per file (OVW), by error name only. ovBadTile: a land tile that was read but couldn't
+// be used (the merge threw, or MapLibre reported an error for it) is no answer for any county in it.
+const OVOK=new Map(),OVBAD=new Map(),OVW=new Set(),OVF=new Set(),TILEZ=15;let OVG=-1;
+// OFF1c: BASEW: saved base files whose low-zoom read failure was logged; BADSAID: saved counties whose unreadable copy
+// was said in the status line (both cleared by start(); BADSAID also by a kept Save or a Remove of that county).
+const BASEW=new Set(),BADSAID=new Set();
+// Not during a Save (its progress line would replace it at the next step: the menu's "not up to date" and the console
+// line still say it, and that county's next unreadable read after the Save says it), and only for a county in the saved list (a Save's
+// own half-downloaded copy is not "your saved map").
+// The line joins the status line's kept parts: it is (or extends) NEEDSAID, which a later Topo removal message keeps in
+// front of itself (withNeed), and while a Topo fallback note is the status (DEMSAID) that note's own bookkeeping follows
+// the new text, so it still leaves when Topo loads again and this line stays (DEMSB).
+// OFF1d (slow): a saved copy whose read was given up (it stalled) gets its own sentence, once per county the same way;
+// nothing is marked or offered for Update, since the copy may be fine.
+function badSay(c,slow){if(SAVING||BADSAID.has(c.fips)||!savedSet().has(c.fips))return;BADSAID.add(c.fips);const m=$('mstat').textContent,dem=!!DEMSAID&&m===DEMSAID,
+    t=slow?`Your saved ${c.name} County map is slow to open on this device, so the map is reading that county over your connection.`:`Your saved ${c.name} County map couldn’t be read on this device, so the map is reading that county over your connection. Update it from Save offline in Tools.`;
+  NEEDSAID=NEEDSAID&&m.endsWith(NEEDSAID)?NEEDSAID+' '+t:t;say((m?m+' ':'')+t);if(dem){DEMSAID=$('mstat').textContent;DEMSB=(DEMSB?DEMSB+' ':'')+t}}
+const ovMark=(g,fips,key,ok)=>{if(g<OVG)return;if(g>OVG){OVOK.clear();OVBAD.clear();OVG=g}const a=ok?OVOK:OVBAD,b=ok?OVBAD:OVOK;if(!a.has(fips))a.set(fips,new Set());a.get(fips).add(key);if(b.has(fips))b.get(fips).delete(key)};
+const ovForget=c=>{OVOK.delete(c.fips);OVBAD.delete(c.fips)};
+function ovBadTile(g,z,x,y){if(!MAN)return;const bb=tileBox(z,x,y);for(const c of MAN.counties)if(hasData(c)&&c.bbox&&meets(c.bbox,bb))ovMark(g,c.fips,z+'/'+x+'/'+y,false)}
+// MapLibre's error event for a land tile (a tile the worker couldn't parse): marked for the current generation.
+// Only while the marks are the current generation's (an error that arrives after a retile belongs to a tile that's gone).
+function ovErr(e){const id=e&&e.sourceId==='ov'&&e.tile&&e.tile.tileID&&e.tile.tileID.canonical;if(id&&Number.isInteger(id.z)&&OVG===GEN)ovBadTile(GEN,id.z,id.x,id.y)}
+// One tile for MapLibre (protocol wi://base|ov|own/z/x/y): from every county with data whose box meets the tile, a saved
+// file first, else a range read (when streaming works). Base tiles are the same in every county file (one planet build):
+// the first one wins. Overlay / ownership tiles across a county line are merged (mergeMVT).
+// SW-Z: while streaming, base and land tiles up to the manifest's low.max (z9) come from the two statewide low-zoom
+// archives (built from every county file in the assemble job) instead of one range read per county in view; county files
+// from z10 up, without streaming, and for a minute after a low read fails or takes over LOW_MS (LOWBAD = when). A saved
+// county's base tile is read from the device first (base tiles are whole; a saved county's land is only its own part).
+let LOWBAD=0,LOW_MS=6000;
+const lowOf=m=>{const l=m&&m.low;return l&&typeof l==='object'&&Number.isInteger(l.max)&&l.max>=7&&l.max<PZ&&m.files&&m.files[l.base]&&m.files[l.overlays]?l:null};
+const tileUrl=k=>`wi://${k}/{z}/{x}/{y}?g=${GEN}`;
+const tileBox=(z,x,y)=>{const n=2**z,lon=v=>v/n*360-180,lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;return [lon(x),lat(y+1),lon(x+1),lat(y)]};
+const meets=(a,b)=>a[0]<=b[2]&&b[0]<=a[2]&&a[1]<=b[3]&&b[1]<=a[3];
+async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac);if(/^wi:\/\/photo/.test(p.url))return satFetch(p,ac);
+  const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d+)/.exec(p.url);if(!m||!MAN)return {data:new Uint8Array(0)};
+  const gm=/[?&]g=(\d+)/.exec(p.url),g=gm?+gm[1]:-1,rd=[];let gave=null;
+  const k=m[1],z=+m[2],x=+m[3],y=+m[4],bb=tileBox(z,x,y),got=[],lo=k!=='own'&&RANGE&&Date.now()-LOWBAD>6e4?lowOf(MAN):null;
+  const sb=k==='base'&&lo&&z<=lo.max&&MAN.counties.find(c=>hasData(c)&&c.bbox&&meets(c.bbox,bb)&&PACKS.has(c.base));
+  // OFF1c: a saved base copy that can't be read at a low zoom is logged once per file (BASEW, error name only); the tile
+  // then comes from the statewide file below.
+  if(sb){const pm=PACKS.get(sb.base);try{await inTime(pm);const r=await pm.getZxy(z,x,y,ac&&ac.signal);if(r&&r.data)return {data:new Uint8Array(r.data)}}catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;reopen(sb.base,pm,e);
+    if(!BASEW.has(sb.base)){BASEW.add(sb.base);console.warn('Saved map: a saved base map copy can’t be read at a low zoom; reading the statewide file instead:',e&&e.name)}}}
+  // OFF1c: the read's own failure reopens the file (also one that ends after the LOW_MS race gave up on it).
+  if(lo&&z<=lo.max)try{let to;const lf=k==='base'?lo.base:lo.overlays,lp=remote(lf),rp=lp.getZxy(z,x,y,ac&&ac.signal);rp.catch(e=>reopen(lf,lp,e));
+    const r=await Promise.race([rp,new Promise((_,no)=>{to=setTimeout(()=>no(new Error('slow')),LOW_MS)})]).finally(()=>clearTimeout(to));
+    return {data:r&&r.data?new Uint8Array(r.data):new Uint8Array(0)}}
+    catch(e){if(ac&&ac.signal&&ac.signal.aborted)throw e;LOWBAD=Date.now()}
+  for(const c of MAN.counties){if(!hasData(c)||!c.bbox||!meets(c.bbox,bb))continue;
+    const f=k==='base'?c.base:k==='ov'?c.overlays:(apiOn(c)&&c.own);if(!f||!MAN.files[f])continue;
+    const pm=PACKS.get(f)||(RANGE?remote(f):null);if(!pm)continue;let r,err=null;
+    try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}
+    catch(e){reopen(f,pm,e);if(ac&&ac.signal&&ac.signal.aborted)throw e;err=e||new Error('read');const o=PACKS.has(f)&&OLDF.get(f);
+      if(o&&!OLDW.has(o)){OLDW.add(o);console.warn('Saved map: an older saved copy can’t be read:',e&&e.name)}
+      // OFF1: a saved copy that can't be read: the county's file on our own domain instead, while range reads work. The
+      // first time per file (until a kept Save or a Remove) it is logged (error name only) and the county is marked not
+      // up to date (NEEDUP: the menu offers Update, which downloads that file again), so the broken copy isn't hidden
+      // until the next time there is no signal. OFF1c: and said once per county in the status line (badSay). OFF1d:
+      // badSay is asked at every such read, not once per file (it says a county once itself, BADSAID): a copy first
+      // found unreadable during a Save (when nothing is said) is said by that county's next unreadable read.
+      const slow=e&&e.name==='TimeoutError';
+      if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
+        NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
+      if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}if(slow)badSay(c,true)}}
+    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(err.name==='TimeoutError')gave=err;continue}
+    if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
+    if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
+  // OFF1d: a base or ownership tile a given-up file was part of is an error, never an empty or partial tile MapLibre
+  // would keep as loaded: it asks again later. (A land tile's given-up county is marked failed above: Try again.)
+  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;
+  if(got.length<2)return {data:got[0]||new Uint8Array(0)};
+  // OFF1: a merge that throws leaves MapLibre without the tile: the counties just marked read are marked failed.
+  try{return {data:mergeMVT(got)}}catch(e){if(k==='ov')for(const f of rd)ovMark(g,f,z+'/'+x+'/'+y,false);throw e}}
+// OFF1d: a county file (streamed or saved) whose header read stalls with no failure is given up after READ_MS and fails
+// like any other read (TimeoutError), so its open object is dropped (reopen) and Try again, the next tile or the range
+// fallback asks afresh. Only the header read is limited: the library makes it without the caller's signal and keeps it
+// for the life of its object, so one that never ends holds up every later read of that file. It is one small read
+// (16 KB), so READ_MS passing means a stall; the tile read after it is never limited (a weak signal reads a tile
+// slowly, and a read that is still moving is never given up; MapLibre aborts it when the view moves on). The given-up
+// header read ends on its own; its late failure has nothing left to report (the empty catch). A saved copy that
+// timed out is never marked unreadable and nothing is deleted (wiTile): the tile comes from the county's file, the
+// copy is opened again, and the county is said once in the status line (badSay's slow sentence).
+let READ_MS=60e3;
+function inTime(pm){let to;const hp=pm.getHeader();hp.catch(()=>{});
+  return Promise.race([hp,new Promise((_,no)=>{to=setTimeout(()=>no(Object.assign(new Error('slow'),{name:'TimeoutError'})),READ_MS)})]).finally(()=>clearTimeout(to))}
+// Vector tiles are protobuf (Tile.layers = 3; Layer: name 1, features 2, keys 3, values 4; Feature: tags 2, packed
+// key / value index pairs). Merging two counties' tiles: layers with the same name become one, features appended and
+// their tags renumbered into the merged key / value tables; a layer only one tile has is copied byte for byte.
+// A feature byte-identical to one already kept (after renumbering) is kept once (CF-DUP, like merge_mvt in map_data.py):
+// a shape in two counties' tiles would otherwise draw twice and double a translucent fill.
+function pbFields(b){const out=[];let i=0;const v=()=>{let r=0,s=1,c;do{c=b[i++];r+=(c&127)*s;s*=128}while(c&128);return r};
+  while(i<b.length){const t=v(),f=Math.floor(t/8),w=t%8;
+    if(w===0)out.push([f,w,v()]);else if(w===2){const n=v();out.push([f,w,b.subarray(i,i+n)]);i+=n}
+    else if(w===1){out.push([f,w,b.subarray(i,i+8)]);i+=8}else if(w===5){out.push([f,w,b.subarray(i,i+4)]);i+=4}else throw new Error('mvt')}
+  return out}
+function pbOut(){const a=[],v=n=>{while(n>127){a.push(n%128+128);n=Math.floor(n/128)}a.push(n)};
+  return {a,v,f(f,w,x){v(f*8+w);if(w===0){v(x);return}if(w===2)v(x.length);for(const y of x)a.push(y)}}}
+const vlist=b=>{const o=[];let i=0;while(i<b.length){let r=0,s=1,c;do{c=b[i++];r+=(c&127)*s;s*=128}while(c&128);o.push(r)}return o};
+const utf=new TextEncoder(),ftu=new TextDecoder();
+// Seen features by FNV-1a hash + length, bytes compared on a hit (no big strings on the main thread for dense tiles).
+function dupFeat(seen,a){let h=2166136261;for(let i=0;i<a.length;i++)h=Math.imul(h^a[i],16777619);const k=(h>>>0)+':'+a.length,l=seen.get(k);
+  if(!l){seen.set(k,[a]);return false}if(l.some(b=>b.every((x,i)=>x===a[i])))return true;l.push(a);return false}
+function mergeLayer(name,ls){const keys=[],ki=new Map(),vals=[],vi=new Map(),feats=[],seen=new Map();let rest=null;
+  for(const x of ls){const fs=pbFields(x),km=[],vm=[];
+    for(const [f,w,y] of fs){if(f===3){const k=ftu.decode(y);if(!ki.has(k)){ki.set(k,keys.length);keys.push(y)}km.push(ki.get(k))}
+      else if(f===4){const s=Array.from(y).join(',');if(!vi.has(s)){vi.set(s,vals.length);vals.push(y)}vm.push(vi.get(s))}}
+    if(!rest)rest=fs.filter(q=>q[0]>4);
+    for(const [f,,y] of fs)if(f===2){const o=pbOut();for(const [g,w,z] of pbFields(y)){if(g===2&&w===2){const p=pbOut();vlist(z).forEach((n,i)=>p.v((i%2?vm[n]:km[n])||0));o.f(2,2,p.a)}else o.f(g,w,z)}if(!dupFeat(seen,o.a))feats.push(o.a)}}
+  const l=pbOut();l.f(1,2,utf.encode(name));for(const ft of feats)l.f(2,2,ft);for(const k of keys)l.f(3,2,k);for(const v of vals)l.f(4,2,v);
+  for(const [f,w,y] of rest||[])l.f(f,w,y);return l.a}
+function mergeMVT(tiles){const by=new Map();
+  for(const t of tiles)for(const [f,w,x] of pbFields(t))if(f===3&&w===2){const nf=pbFields(x).find(q=>q[0]===1),n=nf?ftu.decode(nf[2]):'';
+    if(!by.has(n))by.set(n,[]);by.get(n).push(x)}
+  const out=pbOut();for(const [n,ls] of by)out.f(3,2,ls.length===1?ls[0]:mergeLayer(n,ls));return new Uint8Array(out.a)}
+// LY7: map.style is null while the WebGL context is lost: nothing to retile then (glBack restyles with the new GEN).
+function retile(){GEN++;if(map&&map.style)for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}
+const say=t=>{if($('mstat').textContent!==t)$('mstat').textContent=t};
+// Save a county for offline use: its files whole into IndexedDB. Checks the free space first (warns under 100 MB left)
+// and asks the browser to keep the site's storage (persist). auto = the whole-file fallback (no range requests).
+// LY4: a save the hunter asked for adds the county's Topo DEM pack (demSave); if only that fails,
+// the county map is still saved and the message says Topo didn't download (Save shows again for it, drawSave). For a
+// county already saved (that button) only the pack counts: base = 0 (its map files are read back from the device).
+// LY4c: from the first progress line on, every end (saved, failed, or an unexpected error: said, never a stuck
+// "Downloading") runs demLate() after the final line, so a Topo fallback that waited during the Save is shown. Once the
+// county is recorded (setSaved, read back), a later error only logs (and says the saved line if it wasn't said yet).
+// Downloads stop after SAVE_STALL with no progress.
+// SAVING: a Save the hunter started is running (the Save button; demNote holds a Topo fallback note until it ends).
+// SV1: "saved" only when every county file was written and read back (getFile keep) and wiMapSaved reads back with the
+// county (recorded before its Topo pack is fetched); else the line names why (keepWhy), the county isn't recorded and
+// the files this Save wrote go (dropUnkept, also after a download failure). With range reads a Save stops at the first
+// file the device didn't keep and stops reading this Save's copies; without them (the automatic fallback and the
+// "Download <County> County to see its land" button) every file is downloaded and the county shows for this open only.
+// Every file is read back again just before the county is recorded (another tab's start-up sweep may have deleted it).
+// A county already saved (a Topo-only Save, or "Update" for one not up to date: NEEDUP) keeps its record and files when
+// its map files can't be brought up to date: "Couldn't update the saved copy …", and it is marked NEEDUP.
+const SAVE_STALL=30e3;let SAVING=false;
+// mb false: the room line without a number (a full localStorage: the storage estimate says nothing about it).
+const keepWhy=async(e,mb=true)=>{if(!(e&&/quota/i.test(e.name||'')))return 'this browser won’t keep it offline';if(!mb)return 'there isn’t enough room on this device';let f=-1;
+  try{const q=await navigator.storage.estimate();if(q&&q.quota)f=Math.max(0,q.quota-(q.usage||0))}catch(x){}
+  return 'there isn’t enough room on this device'+(f>=0?` (${MB(f)} free)`:'')};
+// A county that isn't saved loses the files this Save wrote (the start-up sweep would remove them at the next open);
+// unless it is shown for this open (show), the copies this Save added to PACKS (not ones there before: had) go too.
+// While it is shown, a file read from the device's own record (kp.db) isn't deleted: WebKit can't read a deleted record's blob.
+async function dropUnkept(c,show,had,kp){if(savedSet().has(c.fips))return;
+  for(const f of filesOf(c)){if(show&&kp&&kp.db&&kp.db.has(f))continue;if(!show&&!had.has(f))PACKS.delete(f);if(DB)await tx(DB,'readwrite',s=>s.delete(f)).catch(e=>console.warn('Save: a partial file not removed (the next open removes it):',e&&e.name))}}
+async function saveCounty(c,auto){const dp=auto?null:demNeed(c),sp=auto?null:satNeed(c),only=!!(dp||sp)&&savedSet().has(c.fips)&&!NEEDUP.has(c.fips),base=only?0:sizeOf(c),tot=base+(dp?dp.size:0)+(sp?sp.size:0);
+  if(!auto&&navigator.storage&&navigator.storage.estimate)try{const e=await navigator.storage.estimate();
+    if(e.quota&&e.quota-(e.usage||0)-tot<100e6){say(`Not enough free space on this device to save ${c.name} County (${MB(tot)}).`);return false}}catch(e){}
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+  say(`Downloading the ${c.name} County map (${MB(tot)}): 0%`);let kept=false,said=false;
+  try{
+  // Progress in 10% steps, so the status line (role=status) isn't re-announced for every chunk.
+  const pct=n=>say(`Downloading the ${c.name} County map (${MB(tot)}): ${Math.min(100,Math.floor(n/tot*10)*10)}%`);
+  const was=savedSet().has(c.fips),show=auto||!RANGE,kp={stop:!show},had=new Set(filesOf(c).filter(f=>PACKS.has(f)));
+  try{await openPacks(c,pct,SAVE_STALL,kp)}
+  catch(e){if(!kp.err||e!==kp.err){console.warn('Save download failed:',e&&e.name,e&&e.message);await dropUnkept(c,false,had,kp);
+    say(/ (size|checksum|404|410)$/.test(e&&e.message||'')?`Couldn’t download the ${c.name} County map: its file is being updated; try Save again later.`
+      :`Couldn’t download the ${c.name} County map. Check your signal and try again.`);return false}}
+  let nk=kp.err,lsErr=null;
+  // Its names file too (sha256 checked by getFile); a failure only means names are loaded online later, as before.
+  const nf=namesOf(c),packs=base-(nf?MAN.files[nf].bytes:0);
+  if(!nk&&nf&&DB)try{await getFile(DB,nf,MAN.files[nf],n=>pct(packs+n),undefined,SAVE_STALL)}catch(e){}
+  if(!nk)for(const f of filesOf(c)){const i=MAN.files[f],r=await tx(DB,'readonly',s=>s.get(f)).catch(()=>null);
+    if(!r||r.version!==i.sha256||!r.blob||r.blob.size!==i.bytes){nk=new Error('readback');break}}
+  if(!nk){const s=savedSet();s.add(c.fips);lsErr=setSaved(s);if(savedSet().has(c.fips))kept=true;else nk=lsErr||new Error('notlisted')}
+  if(nk){console.warn('Save: not kept on this device:',nk&&nk.name,nk&&nk.message);const why=await keepWhy(nk,nk!==lsErr);await dropUnkept(c,show,had,kp);if(was)NEEDUP.add(c.fips);
+    say(was?`Couldn’t update the saved copy of ${c.name} County: ${why}.`:show?`Showing the ${c.name} County map, but it isn’t saved for offline use: ${why}.`:`Couldn’t save the ${c.name} County map: ${why}.`);
+    try{retile();drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return show}
+  NEEDUP.delete(c.fips);for(const f of filesOf(c))OLDF.delete(f);for(const f of filesOf(c))OVF.delete(f);BADSAID.delete(c.fips);
+  let dr='',cw=true;if(dp)try{cw=await demSave(c,dp,n=>pct(base+n))}catch(e){dr=demWhy(e,dp);console.warn('Topo pack not saved:',e&&e.name,e&&e.message)}
+  // LY6: then its aerial photo pack, the same way (satSave); a failure of either is named after what was saved.
+  let sr='';if(sp)try{await satSave(c,sp,n=>pct(base+(dp?dp.size:0)+n))}catch(e){sr=demWhy(e,sp);console.warn('Photo pack not saved:',e&&e.name,e&&e.message)}
+  said=true;say(saveLine(c,only,tot,[['Topo',dp,dr],['aerial photos',sp,sr]],ctrSaid(cw)));retile();drawSave();return true}
+  catch(e){if(kept){console.warn('Save finished with an error:',e);if(!said)say(`${c.name} County map saved on this device (${MB(base)}).`);
+      try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}
+    console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`);return false}
+  finally{demLate()}}
+// The Save's last line. xs: [name, pack or null, why it didn't save ('' = it did)] for Topo and the aerial photos; only: the
+// county itself was saved before, so the line is about the packs alone.
+function saveLine(c,only,tot,xs,tail){const x=xs.filter(q=>q[1]),ok=x.filter(q=>!q[2]),bad=x.filter(q=>q[2]),nm=l=>l.map(q=>q[0]).join(' and '),
+    up=t=>t[0].toUpperCase()+t.slice(1),why=[...new Set(bad.map(q=>q[2]))].join('; '),miss=`its ${nm(bad)} didn’t save: ${why}.`;
+  if(!bad.length)return `${only?`${up(nm(ok))} for ${c.name} County`:`${c.name} County map`} saved on this device (${MB(tot)})${tail}.`;
+  return !only?`${c.name} County map saved on this device, but ${miss}`:ok.length?`${up(nm(ok))} for ${c.name} County saved on this device, but ${miss}`:`${up(nm(bad))} for ${c.name} County didn’t save: ${why}.`}
+async function removeCounty(c){const s=savedSet();s.delete(c.fips);setSaved(s);await secDropCounty(c);
+  // OFF1c: nothing of it is left to update (NEEDUP), to warn about (OLDF) or to report again (BADSAID).
+  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);
+  for(const f of [c.base,c.overlays,c.own,c.names].filter(Boolean)){PACKS.delete(f);OVF.delete(f);ovForget(c);OLDF.delete(f);if(DB)await tx(DB,'readwrite',st=>st.delete(f)).catch(()=>{})}
+  await demDrop(c.fips);
+  await satDrop(c.fips);
+  say(`${c.name} County map removed from this device.`);retile();drawSave()}
+// The county the Save button is for: the one at the map's center if it has land data, else the first one that does.
+function focusCounty(){if(!MAN)return null;const ce=map?map.getCenter():null,n=ce?countyAt(ce.lat,ce.lng):'';
+  return MAN.counties.find(x=>hasData(x)&&x.name===n)||MAN.counties.find(hasData)||null}
+function drawSave(){const c=focusCounty(),b=$('save'),sv=savedSet(),dm=c&&sv.has(c.fips)?demNeed(c):null,sm=c&&sv.has(c.fips)?satNeed(c):null,up=!!c&&sv.has(c.fips)&&NEEDUP.has(c.fips);
+  $('satsave').hidden=!(c&&(satNeed(c)||satHave(c)));b.hidden=!c||sv.has(c.fips)&&!dm&&!sm&&!up;if(c&&!b.hidden){b.dataset.f=c.fips;const n=sizeOf(c)+((demNeed(c)||{}).size||0)+((satNeed(c)||{}).size||0);
+    b.textContent=up?`Update ${c.name} County offline (${MB(n)})`:dm||sm?`${(!dm||DEMP.has(c.fips))&&(!sm||SATP.has(c.fips))?'Update':'Save'} ${[dm&&'Topo',sm&&'aerial photos'].filter(Boolean).join(' and ')} for ${c.name} County offline (${MB((dm?dm.size:0)+(sm?sm.size:0))})`:RANGE?`Save ${c.name} County offline (${MB(n)})`:`Download ${c.name} County to see its land (${MB(n)})`}
+  const list=MAN?MAN.counties.filter(x=>hasData(x)&&sv.has(x.fips)):[];
+  // Owner names for a map area (NA5b): only on the names API path, online, with names on for the county at the center.
+  const ce=map&&map.getCenter(),sc=ce&&focusCounty(),[tx13,ty13]=ce?tileXY(ce.lng,ce.lat,13):[0,0],sb=$('savesec');
+  sb.hidden=!(NAPI.on&&!NAPI.off&&NAPI.fresh&&sc&&sc.name===countyAt(ce.lat,ce.lng)&&NAPI.fips.has(sc.fips))||SECS.some(q=>secHas(q,tx13,ty13));
+  if(!sb.hidden)sb.textContent=`Save owner names for this area offline (about ${secKm(SECN,ce.lat)} km square)`;
+  const rows=list.map(x=>`<p class="svrow"><span>${esc(x.name)} County · ${MB(sizeOf(x)+demHave(x)+satHave(x))}${NEEDUP.has(x.fips)?' · not up to date':''}</span><button type="button" class="btn" data-rm="${esc(x.fips)}">Remove</button></p>`)
+    .concat(SECS.map(q=>{const la=(tLat(q.y,13)+tLat(q.y+q.n,13))/2,lo=(tLon(q.x,13)+tLon(q.x+q.n,13))/2;
+      return `<p class="svrow"><span>Owner names near ${esc(secTown(la,lo))} · about ${secKm(q.n,la)} km square</span><button type="button" class="btn" data-rmsec="${esc(q.sec)}">Remove</button></p>`}));
+  $('saved').innerHTML=rows.length?'<h2>Saved on this device</h2>'+rows.join(''):''}
+// Saving owner names for a map area: n = 4 z13 tiles a side, then 3 / 2 when the area has too many properties (SECN).
+let SECN=4;const secKm=(n,lat)=>Math.round(n*40075*Math.cos(lat*Math.PI/180)/8192);
+$('savesec').addEventListener('click',async()=>{if(!map)return;const c=map.getCenter(),n=SECN;countEv('map-save-area','Map area names saved');
+  try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{})}catch(e){}
+  say('Saving owner names for this area…');const r=await secSave(n,c.lat,c.lng);
+  if(r==='big'&&n>2){SECN=n-1;say('Too many properties in this area to save its owner names. Try the smaller area.')}
+  else{SECN=4;say(({ok:`Owner names for this area are saved on this device. They update when you’re online and are deleted if not updated for ${SECTION_DAYS} days.`,
+    have:'Owner names for this area are already saved.',big:'Too many properties here to save owner names offline.',
+    busy:'Can’t save owner names right now. Try again later.',net:'Couldn’t save owner names. Check your signal and try again.',
+    off:'Owner names are off right now.',nodb:'Couldn’t save owner names on this device. Close other tabs with the land map open, then try again.'})[r])}
+  drawSave()});
+// LY4c: one Save at a time (a second tap while one runs is told so; it would race the first's status lines).
+$('save').addEventListener('click',()=>{const c=MAN&&MAN.counties.find(x=>x.fips===$('save').dataset.f);if(c&&SAVING){say('A save is already running.');return}
+  if(c){SAVING=true;countEv('map-save','Map county saved');
+  saveCounty(c,false).catch(e=>{console.warn('Save failed:',e);say(`Couldn’t save the ${c.name} County map. Try again.`)}).finally(()=>{SAVING=false})}});
+$('saved').addEventListener('click',e=>{const b=e.target.closest('[data-rm]'),c=b&&MAN&&MAN.counties.find(x=>x.fips===b.dataset.rm);if(c){countEv('map-unsave','Map saved copy removed');removeCounty(c)}
+  const q=e.target.closest('[data-rmsec]'),s=q&&SECS.find(x=>x.sec===q.dataset.rmsec);if(s)countEv('map-unsave','Map saved copy removed');if(s)secDrop(s).then(ok=>say(ok?'Saved owner names for that area removed from this device.':
+    'Couldn’t remove the saved owner names for that area from this device. They won’t be shown, and the map tries again when it next opens.'))});
+
