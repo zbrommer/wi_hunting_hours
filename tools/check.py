@@ -661,6 +661,10 @@ def season_rows(rows):
             bad.append(f"{name}: hours_url (a DNR page) goes with hours none, and only there")
         if bool(re.match(r"Bobcat|Spring turkey", s)) != (r.get("permit") is True):
             bad.append(f"{name}: permit is for bobcat and spring turkey")
+        if bool(re.match(r"Archery and crossbow deer|Bear|Elk", s)) != (r.get("bow_hours") is True):
+            bad.append(f"{name}: bow_hours is for the archery deer, bear and elk seasons: while one is open, a bow or crossbow has the deer hours for the animals with no set hours")
+        if none and r.get("only") != "open":
+            bad.append(f"{name}: hours none needs only: \"open\", so it never stands beside deer hours on the hours page")
         if (r.get("closed_counties") == ["Clark", "Marathon", "Taylor"]) != (s == "Hungarian partridge"):
             bad.append(f"{name}: closed_counties is for partridge: Clark, Marathon and Taylor")
         if ("all_year" in r) != bool(re.match(r"Coyote|Opossum", s)):
@@ -679,11 +683,11 @@ for _m in season_rows(ALL_SEASONS):
 # Good rows of its own, so next year's table can't break these tests.
 _dnr = "https://dnr.wisconsin.gov/x"
 _ok = [{"id": i, "season": n, "kind": k, "status": "published", "source_url": _dnr, **m} for i, n, k, m in (
-    ("crow", "Crow", "big", {"only": "open"}), ("goose", "Canada goose", "bird", {}), ("bobcat", "Bobcat", "big", {"permit": True}), ("fox", "Red and gray fox", "big", {"hours": "none", "hours_url": _dnr}),
-    ("coyote", "Coyote", "big", {"hours": "none", "hours_url": _dnr, "all_year": True}), ("partridge", "Hungarian partridge", "big", {"closed_counties": ["Clark", "Marathon", "Taylor"]}))]
+    ("crow", "Crow", "big", {"only": "open"}), ("goose", "Canada goose", "bird", {}), ("bobcat", "Bobcat", "big", {"permit": True}), ("bow", "Archery and crossbow deer", "big", {"bow_hours": True}), ("fox", "Red and gray fox", "big", {"only": "open", "hours": "none", "hours_url": _dnr}),
+    ("coyote", "Coyote", "big", {"only": "open", "hours": "none", "hours_url": _dnr, "all_year": True}), ("partridge", "Hungarian partridge", "big", {"closed_counties": ["Clark", "Marathon", "Taylor"]}))]
 check(not season_rows(_ok) and len(season_rows([_ok[0], _ok[0]])) == 1 and len(season_rows([{**_ok[0], "id": None}])) == 1, f"OPEN1: season_rows() on good rows, a repeated id and a missing one: {season_rows(_ok)}")
 _one = {r["id"]: r for r in _ok}
-for _id, _chg, _want in (("crow", {"kind": "bird"}, "hours should be 'big'"), ("coyote", {"hours": None, "hours_url": None}, "hours should be 'none'"), ("bobcat", {"hours": "none", "hours_url": _dnr}, "hours should be 'big'"),
+for _id, _chg, _want in (("crow", {"kind": "bird"}, "hours should be 'big'"), ("coyote", {"hours": None, "hours_url": None}, "hours should be 'none'"), ("fox", {"only": None}, "needs only"), ("bow", {"bow_hours": None}, "bow_hours is for"), ("crow", {"bow_hours": True}, "bow_hours is for"), ("bobcat", {"only": "open", "hours": "none", "hours_url": _dnr}, "hours should be 'big'"),
                          ("goose", {"kind": "big"}, "hours should be 'bird'"), ("fox", {"hours_url": None}, "hours_url"), ("bobcat", {"permit": None}, "permit is for"), ("crow", {"season": "Snowshoe hare"}, "not in HOURS_OF"),
                          ("partridge", {"closed_counties": ["Clark"]}, "closed_counties"), ("crow", {"all_year": True}, "all_year"), ("crow", {"status": "expected"}, "published"), ("crow", {"source_url": "https://example.com/"}, "its source"),
                          ("fox", {"label": "Trapping too"}, "no trapping")):
@@ -1417,7 +1421,7 @@ def check_in5():
         # The extended and holiday counties are picked each year: the shapes in the file are for one season only.
         check(z not in ("deer:x", "deer:h") or now, f"{name}: the deer units in the zone file are for {data['deer_season']}; make them again (tools/make_season_zones.py), or leave its zone out")
     # One operator an older phone doesn't know stops the whole script, the hours with it (iOS 13.4 has ?. and ??, not these).
-    new = [f.name for f in (ROOT / "src" / "template.html", ROOT / "src" / "shared.js", *sorted((ROOT / "src" / "site").glob("*.js"))) if re.search(r"(?:\?\?|\|\||&&)=(?!=)", f.read_text(encoding="utf-8"))]
+    new = [f.name for f in (ROOT / "src" / "template.html", ROOT / "src" / "shared.js", ROOT / "src" / "seasons.js", *sorted((ROOT / "src" / "site").glob("*.js"))) if re.search(r"(?:\?\?|\|\||&&)=(?!=)", f.read_text(encoding="utf-8"))]
     check(not new, f"IN5: ??=, ||= or &&= in {new}: write x=x??y, older phones can't read it")
     page_sets = json.loads(re.search(r"const ZL=(\{.*?\}),ZWORD=", html).group(1))
     check(page_sets == data["sets"], "IN5: the page's zone lines aren't data/season-zones.json's; rebuild")
@@ -2311,6 +2315,182 @@ def check_zones_deer():
 
 
 timed(check_zones_deer)
+
+
+OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
+p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent:''},was=[...p.store.keys()].length;
+for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();
+ out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'p'),d.map(x=>[text(x,'span'),text(x,'i')])]})]),p.$('spot').textContent,p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length])}
+console.log(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]));process.exit(0)"""
+LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the Open Water duck zone is off their shore
+
+
+def open1_problems(node, page, sets, want):
+    """What the page says at each [[instant, saved spot], name] of sets that isn't in want."""
+    r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [s[0] for s in sets]}), capture_output=True, text=True, encoding="utf-8", timeout=600)
+    if r.returncode:
+        return [f"crashed: {r.stderr.strip()[-300:]}"]
+    got, stored, opened, hidden = json.loads(r.stdout)
+    out = [] if not stored and opened is False and hidden is False else ["the page stored something, its list isn't shown, or the dates aren't folded away"]
+    late, ahead = "Expected today, not yet published", "Opens next"
+    for (_, name), (line, groups, _spot, notes, dates), w in zip(sets, got, want):
+        tail = {k: next((x for g, x in groups if g == k), []) for k in (late, ahead)}
+        said = {g: {x[0]: [x[1], x[2], sorted(d[1] for d in x[3] if d[1]), " ".join(d[0] for d in x[3])] for x in L} for g, L in groups if g not in tail}
+        for part, a, b in (("line", line, w["line"]), ("groups", list(said), list(w["groups"])), ("next", [x[:2] for x in tail[ahead]], w["next"]), ("expected", sorted(x[0] for x in tail[late]), w["expected"]),
+                           ("dates", dates, w["dates"]), ("estimated", "Hours are estimated" in notes, w["est"])):
+            if a != b:
+                out.append(f"{name}: {part}: {a!r}, want {b!r}")
+        for g, L in w["groups"].items():
+            for s, (*facts, words) in L.items():
+                x = said.get(g, {}).get(s)
+                if not x or x[:3] != facts or any(q not in x[3] for q in words):
+                    out.append(f"{name}: {s}: {x}, want {facts} {words}")
+            if extra := set(said.get(g, {})) - set(L):
+                out.append(f"{name}: not open: {extra}")
+    return out
+
+
+def check_open1():
+    """OPEN1, /seasons/: the real page in Node at noon on every day from Sep 1, 2026 to the last chart's end, and by the minute at both ends of every season, at midnight and when the clocks change; without a
+    spot and at spots of data/season-zones.json, whose zones the DNR's shapes give. Against the season table as read here: what is open, last days, hours from the charts, none for the animals
+    that have none, their bow line (bow_hours, to those rows' own close), what opens next. Broken copies are told."""
+    import math
+    from datetime import date, datetime, timedelta, timezone
+    import make_season_zones as mz
+    import site_pages as sp
+    t = (ROOT / "dist" / "seasons" / "index.html").read_text(encoding="utf-8")
+    on = date.fromisoformat
+    say = lambda iso, y=True: f"{(d := on(iso)):%b} {d.day}" + f", {d.year}" * y
+    # As built: every season with its dates, readable without the script, and no word on what is open today.
+    dates = re.findall(r'<li class="r" data-to="(\S+)"><span>([^<]*)(.*?)</span><i>(.*?)</i></li>', t)
+    goose = lambda s: s.replace("Canada goose", "Goose")
+    full = sorted((goose(r["season"]), "All year" if r.get("all_year") else f"{say(r['open'], r['open'][:4] != r['close'][:4])} to {say(r['close'])}", r["status"] != "published") for r in ALL_SEASONS)
+    check(sorted((htmllib.unescape(n), w, "Expected, not yet published" in x) for _, n, x, w in dates) == full and all(k in t for k in ('<details id="dates" open>', '<div id="today" hidden>', '<div id="list"></div>')),
+          "/seasons/: the built page doesn't have every season's dates, or it says what is open without the script")
+    title = re.search(r"<title>(.*?)</title>", t)[1].lower()
+    check("hours" not in title and "https://dnr.wisconsin.gov/topic/hunt/dates.html" in t and "Some state parks, wildlife areas and federal land set their own hours or close earlier." in t
+          and all(r["hours_url"] in t for r in ALL_SEASONS if r.get("hours") == "none"), "/seasons/: its title, the places with their own hours, the DNR's dates or the DNR's page on night hunting")
+    check(len(t) < 160_000, f"/seasons/ is {len(t)} characters (160,000 at most: it has to open on a weak signal)")
+    if not (node := shutil.which("node")):
+        return check(os.environ.get("GITHUB_ACTIONS") != "true", "OPEN1: Node is missing on the runner")
+    # The spots: county and zones worked out here, one of each kind, some of them near one line (both sides count).
+    co, zf = (json.loads((ROOT / "data" / f).read_text(encoding="utf-8")) for f in ("wi-counties.json", "season-zones.json"))
+    arcs = []
+    for a in co["arcs"]:
+        x, y, p = 0, 0, []
+        for i in range(0, len(a), 2):
+            x, y = x + a[i], y + a[i + 1]
+            p.append((x / 1e3, y / 1e3))
+        arcs.append(p)
+    rings = {n: [[q for i in r for q in (arcs[i] if i >= 0 else arcs[~i][::-1])] for r in R] for n, R, _ in co["counties"]}
+    inside = lambda R, x, y: sum((a[1] > y) != (b[1] > y) and x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] for P in R for a, b in zip(P, P[1:] + P[:1])) % 2
+    L, spots, seen = {k: mz.unpack(v) for k, v in zf["sets"].items()}, [None], set()
+    for x, y, *z in zf["spots"]:
+        c, zones, clear = next((n for n, R in rings.items() if inside(R, x, y)), None), {}, True
+        for s, own in zip(("goose", "duck", "grouse", "rabbit", "deer"), z):
+            km = {}
+            for l, r, pts, *side in L["goose" if s == "duck" else s]:
+                k = 9 if side else math.sqrt(min(mz.seg((x, y), a, b)[0] for a, b in zip(pts, pts[1:]))) * 111.2
+                km |= {q: min(k, km.get(q, 9)) for q in (l, r)}
+            clear &= not any(.29 < k < .31 for k in km.values())
+            zones[s] = {"S" if s == "duck" and q == "M" else q for q in {own, *(q for q, k in km.items() if k < .3)}}
+        near = [s for s in zones if len(zones[s]) > 1]
+        # What a spot adds: a zone it is surely in, a line it is near, a county with a rule of its own.
+        new = {("near", near[0])} if len(near) == 1 else {*((s, *v) for s, v in zones.items()), ("county", c if c in ("Clark", "Marathon", "Taylor") else c in LAKE_SIDE)} if not near else set()
+        if c and clear and new - seen:
+            seen |= new
+            spots.append({"at": f"{y:.4f}, {x:.4f}", "zone": "ABCDEF"[max(0, min(5, int(-x) - 87))], "area": "N" if c in NORTH else "S", "county": c, "zones": zones})
+    sides = {k: {frozenset(s["zones"][k]) for s in spots[1:]} for k in ("goose", "grouse", "rabbit", "deer")}
+    check({"Clark", "Marathon", "Taylor"} <= {s["county"] for s in spots[1:]} and 10 < len(spots) < 30 and all(len(v) > 1 for v in sides.values()) and any(len(q) > 1 for v in sides.values() for q in v), f"OPEN1: the {len(spots)} spots don't cover the zones and both sides of a line")
+    clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
+    add, base, no = {z: n for z, n, _ in sp.zones()}, lambda s: re.sub(r" \((extended|metro)\)$", "", s), lambda r: r.get("hours") == "none"
+
+    def hours(iso, kind, s):
+        o, c = D[iso[:4]][kind][s["area"] if s else "N"][int(iso[5:7]) - 1][int(iso[8:]) - 1]
+        n = add[s["zone"] if s else "E"]
+        return o + n, c + n
+
+    def rows_at(s):
+        """The table's rows for a spot: [row, all of the spot is surely in it]. A longer deer season that surely holds here stands for the statewide one."""
+        out = []
+        for r in ALL_SEASONS:
+            r = r | {"season": goose(r["season"])} | ({"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else {})
+            if s and s["county"] in r.get("closed_counties", ()):
+                continue
+            k, _, c = r.get("zone", "").partition(":")
+            hit = [True] if not s or not k else [s["county"] in LAKE_SIDE] if c == "O" else [c in (q.split(":")[0] if k == "deer" else q) for q in s["zones"][k]]
+            if any(hit):
+                out.append((r, all(hit) and bool(s or not k)))
+        long = [r for r, a in out if a and r["season"] != base(r["season"])] if s else []
+        return [(r, a) for r, a in out if not any(base(q["season"]) == r["season"] and q["open"] == r["open"] and q["close"] >= r["close"] for q in long)]
+
+    def want(iso, mn, s, rows):
+        start = lambda r: 540 if r.get("opens_9am") else 0 if no(r) else hours(r["open"], r["kind"], s)[0]
+        begun = lambda r: r["open"] < iso or r["open"] == iso and mn >= start(r)
+        live = [r for r, _ in rows if r["status"] == "published" and begun(r) and (iso < r["close"] or iso == r["close"] and (no(r) or mn < hours(iso, r["kind"], s)[1]))]
+        by, groups = {}, {}
+        for r in live:
+            by.setdefault(base(r["season"]), []).append(r)
+        bow = [a for r, a in rows if r.get("bow_hours") and r["open"] <= iso <= r["close"]]
+        for g, rx in sp.SEASON_GROUPS:
+            for name, R in by.items():
+                if not re.search(rx, name, re.I):
+                    continue
+                o, c = (0, 1440) if no(R[0]) else hours(iso, R[0]["kind"], s)
+                tills = []
+                for _s, end, _l in {(r["season"], r["close"], None if r["label"].endswith(" only") or name == "Raccoon" else r["label"]) for r in R}:
+                    d = (on(end) - on(iso)).days
+                    to = f"to {say(end, end[:4] != iso[:4] and d > 60)}"
+                    tills.append("All year" if end > "9" else to if d > 6 else "Last day today" if d == 0 else "Last day tomorrow" if d == 1 else f"{d + (mn < c)} days left, {to}")
+                h = "No set hours" if no(R[0]) else f"{clock(540 if all(r['open'] == iso and r.get('opens_9am') for r in R) else o)} to {clock(c)}" if s else ""
+                words = ["ermit needed" for r in R if r.get("permit")] + ([] if s or name in ("Cottontail rabbit", "Raccoon") and len(R) > 1 else [re.sub(r"^DNR’s | only$", "", r["label"]) for r in R])
+                line = f"With a bow or crossbow{'' if any(bow) else ' where archery deer is open'}: {' to '.join(map(clock, hours(iso, 'big', s))) if s else 'deer hours'}" if no(R[0]) and bow else ""
+                groups.setdefault(g, {})[name] = (tills[0], line, [], words) if not h and len(tills) == 1 else (h, line, sorted(tills), words)
+        up = sorted(((r, a) for r, a in rows if r["open"] >= iso and not (r["status"] == "published" and begun(r))), key=lambda x: (x[0]["open"], x[0]["season"]))
+        if live:
+            up = [x for x in up if x[0]["open"] <= str(on(iso) + timedelta(30)) or x[0]["open"] == up[0][0]["open"]]
+        name = lambda r, a: base(r["season"]) if s and a else r["season"]
+        when = lambda r: "today" + f", {clock(start(r))}" * bool(start(r) and (s or r.get("opens_9am"))) if r["open"] == iso else "tomorrow" if (d := (on(r["open"]) - on(iso)).days) == 1 else say(r["open"], r["open"][:4] != iso[:4] and d > 60)
+        n = len(by)
+        return {"line": f"{on(iso):%A, %B} {int(iso[8:])}. {n or 'No'} season{'s' * (n != 1)} open {'at your spot' if s else 'in Wisconsin'}.", "groups": groups, "next": [[name(*x), when(x[0])] for i, x in enumerate(up) if i < 3 or x[0]["open"] == iso],
+                "expected": sorted(name(r, a) for r, a in rows if r["status"] != "published" and r["open"] < iso <= r["close"]), "dates": sum(r.get("close", "9") >= iso for r in ALL_SEASONS), "est": bool(s) and iso[:4] in EST}
+
+    def utc(iso, mn, again):
+        """The instant of a clock time in Wisconsin; again = the second 1:30 AM on the day the clocks go back."""
+        sun = lambda m, n: next(str(date(int(iso[:4]), m, k)) for k in range(n, n + 7) if date(int(iso[:4]), m, k).weekday() == 6)
+        a, b = sun(3, 8), sun(11, 1)
+        summer = a < iso < b or iso == a and mn >= 180 or iso == b and mn < 120 and not again
+        return int((datetime.fromisoformat(iso).replace(tzinfo=timezone.utc) + timedelta(minutes=mn, hours=5 if summer else 6)).timestamp() * 1000)
+
+    last, dated = date(int(max(y for y in years if y not in EST)), 12, 31), [r for r in ALL_SEASONS if "close" in r]
+    when = {(str(date(2026, 9, 1) + timedelta(i)), 720, 0) for i in range((last - date(2026, 9, 1)).days + 1)} | {(f"{EST[0] if isinstance(EST, list) else min(EST)}-01-05", 720, 0), ("2026-11-01", 90, 1), ("2027-11-07", 90, 1)}
+    when |= {(r[k], m, 0) for r in dated for k in ("open", "close") for m in (0, 1439)} | {(str(on(r[k]) + timedelta(n)), m, 0) for r in dated for k in ("open", "close") for n, m in ((-1, 1439), (1, 0))}
+    nine = {(r["open"], m, 0) for r in dated if r.get("opens_9am") for m in (539, 540)}
+    when |= {(d, m, 0) for d, M in (("2026-11-01", (0, 90, 120)), ("2027-03-14", (0, 119, 180)), ("2027-11-07", (0, 90, 120))) for m in M}
+    sets, wants = [], []
+    for i, s in enumerate(spots):
+        edge, rows = {(r[k], hours(r[k], r["kind"], s)[j] + n, 0) for r in dated if not no(r) for k, j in (("open", 0), ("close", 1)) for n in (-1, 0)}, rows_at(s)
+        for iso, m, f in sorted((when if i < 4 else {w for w in when if w[1] == 720 and w[0][8:] in ("02", "20")}) | nine | edge):   # every day at the first spots
+            sets.append([[utc(iso, m, f), s and {"wiZone": s["zone"], "wiRegion": s["area"], "wiPlace": s["at"]}], f"{iso} {m // 60}:{m % 60:02d}{' again' * f}, {s['county'] + ' ' + s['at'] if s else 'no spot'}"])
+            wants.append(want(iso, m, s, rows))
+    size = -(-len(sets) // 6)
+    got = [x for part in par_map(lambda k: open1_problems(node, t, sets[k:k + size], wants[k:k + size]), range(0, len(sets), size)) for x in part]
+    check(not got, f"OPEN1, /seasons/: {len(got)} problem(s) in {len(sets)}: {got[:3]}")
+    # Broken copies, each on the days it is about.
+    muts = (("open after its last day's hours", "&&(c==null||now.min<c)", "", " 23:59"), ("open before its first hours", "if(!begun(r,now))continue;", "", " 8:59"), ("an expected season called open", "if(r.status==='published'&&", "if(", "2027-10-"),
+            ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("no bow line", "rows[0].hours==='none'&&bow?", "false?", "2026-12-20"), ("a bow line all year", "&&r.open<=now.iso&&now.iso<=r.close),h=", "),h=", "2027-06-02"),
+            ("a bow line for every unit after Jan 3", "' where archery deer is open'", "''", "2027-01-20"), ("the bow line only for a sure unit", "r=>every(r)&&r.bow_hours&&", "r=>every(r)&&r.bow_hours&&!r.zone&&", "2027-01-20"), ("birds with deer hours", "[o,c-20]", "[o,c]", "2026-10-20"),
+            ("partridge in a closed county", "if(r.closed_counties&&", "if(false&&", "Clark"), ("a zone that isn't here", "if(!hit.length)continue;", "", "2026-12-20"), ("a 9 AM opener from first light", "r.nine.length===r.label.length?540:h[0]", "h[0]", "2026-10-17"),
+            ("a day off", "/864e5),end=", "/864e5)+1,end=", "2027-01-02"), ("the phone's own day", "timeZone:'America/Chicago'", "timeZone:'UTC'", " 23:59"), ("the other area's hours", "if(r==='S')region='S';", "", "2026-12-20"), ("one line for both ends of a deer season", "/ \\((extended|metro)\\)$/", "/$/", "2026-12-20"))
+    def broken(m):
+        on_ = [k for k, s in enumerate(sets) if m[3] in s[1]]
+        return open1_problems(node, t.replace(m[1], m[2]), [sets[k] for k in on_], [wants[k] for k in on_]) if m[1] in t else ["crashed: not in the page"]
+    res = par_map(broken, muts)
+    check(not (bad := [(m[0], g[:1]) for m, g in zip(muts, res) if not g or "crashed" in g[0]]), f"OPEN1: a broken copy wasn't told (or no longer applies): {bad}")
+    print(f"/seasons/: {len(sets)} moments at {len(spots)} spots match the season table and the charts")
+
+
+timed(check_open1)
 
 
 check(all(y in text for y in EST), f"the FAQ should name the estimated years {EST} ({{next}}/{{next2}} in seo.json)")
@@ -11189,7 +11369,7 @@ def check_site_deploy():
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
     grantors = "const GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in json.loads(
         (ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]], separators=(",", ":")) + ";"
-    for page in ("index.html", "questions/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions/index.html", "chart/index.html", "zones/index.html", "deer/index.html", "seasons/index.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
@@ -26326,7 +26506,7 @@ def check_ft1b():
           and all((ROOT / "dist" / "map" / f).exists() for f in files + [f"vendor/glyphs/{g}/0-255.pbf" for g in ("noto-regular", "noto-medium")]),
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
-          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
+          and len(re.findall(r"\bfetch\(", code)) == 6 and code.count("fetch(req)") == 1 and "const EXTRA = ['questions/', 'chart/', 'zones/', 'zones/towns.json', 'deer/', 'seasons/'];" in code and "fetch(p, { cache: 'no-cache', signal: ac.signal })" in code and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
           "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files, and the plain pages (EXTRA)")
     mark = re.search(r"mark = '([^']+)';\s+if \(!t\.includes\(mark\)\) return false;", code)
     check(bool(mark) and (ROOT / "dist" / "index.html").read_text(encoding="utf-8").count(mark.group(1)) == 1, "FT1b: the words the worker knows the hours page by are not in the built page: phones would never store it again")
@@ -26406,8 +26586,8 @@ await msg('keep-map');t('and asks for nothing again',ASK.length===0);
  await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
 const HM='<div id="card">home';
 // The plain pages and the town list (EXTRA): one that never answers holds up neither the install nor the hours page; it is given up, then asked for again.
-await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
-t('a page that never answers does not hold up the install',done&&has('/','/chart/','/zones/','/zones/towns.json','/deer/')&&!has('/questions/'));
+await fresh('');NET.set('/',HM);NET.set('/questions/','stall');for(const k of ['chart/','zones/','zones/towns.json','deer/','seasons/'])NET.set('/'+k,k.replace('/',''));{const w=[];let done=false;H.install({waitUntil:p=>w.push(p)});Promise.all(w).then(()=>{done=true});await tick();
+t('a page that never answers does not hold up the install',done&&has('/','/chart/','/zones/','/zones/towns.json','/deer/','/seasons/')&&!has('/questions/'));
 const a=await Promise.race([get('/'),tick().then(()=>null)]);t('nor the hours page',!!a&&bare(await a.text())===HM);await settle();
 const open=TO.size;await expire();t('and is given up',open>0&&TO.size===0);await settle();NET.set('/questions/','questions');await get('/');await settle();t('then asked for again on the next visit',has('/questions/'));
 ASK.length=0;await get('/');await settle();t('and not once it is kept',ASK.length===1);

@@ -20,10 +20,11 @@ SITE = "https://wishootinghours.com/"
 
 
 def home_src() -> str:
-    """src/template.html with the parts it shares with the plain pages (src/site/): head script, style, header and the notice at the bottom."""
+    """src/template.html with the parts it shares with the plain pages: head script, style, header and the notice at the bottom (src/site/), and which seasons are open (src/seasons.js)."""
     t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     for k, v in (("__SITE_HEAD__", site_pages.src("head.html").replace("__ROOT__", "")), ("__SITE_CSS__", site_pages.src("site.css")),
-                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice())):
+                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice()),
+                 ("__SEASONS_JS__", (ROOT / "src" / "seasons.js").read_text(encoding="utf-8").rstrip())):
         if t.count(k) != 1:
             sys.exit(f"src/template.html: {k} must be there once")
         t = t.replace(k, v)
