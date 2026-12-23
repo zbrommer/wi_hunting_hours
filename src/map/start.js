@@ -71,7 +71,7 @@ async function start(){plainEnd();
   // OFF1: the saved line is this page's to replace (offNote) only when it is what the status line says now.
   {const m=savedMsg(have.filter(c=>PACKS.has(c.base)).map(c=>c.name),MAN.fresh);OFFLEAD=!RANGE&&PACKS.size&&$('mstat').textContent===m?m:''}
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
-  maplibregl.addProtocol('wi',wiTile);
+  maplibregl.addProtocol('wi',lostTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}
@@ -87,7 +87,7 @@ async function start(){plainEnd();
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
   map.on('moveend',e=>{if(!folMove(e))SECN=4;viewSave(e);drawSave();if(!e.lm1&&!e.town&&!VGPS)countCounty()});
-  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});liveHooks();credMap();
+  map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});lostHooks();liveHooks();credMap();
   // OFF1: a land tile MapLibre couldn't use is no answer (ovErr). With a listener MapLibre no longer logs errors itself:
   // logged here until the contour hook (ctrErr, which logs them too) is on.
   map.on('error',e=>{ovErr(e);demBadTile(e);if(!ctrHook.on)console.error(e&&e.error||e)});

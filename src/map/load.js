@@ -264,10 +264,10 @@ async function wiTile(p,ac){if(/^wi:\/\/dem\//.test(p.url))return demFetch(p,ac)
       if(PACKS.has(f)&&RANGE&&!slow&&!OVF.has(f)){OVF.add(f);console.warn('Saved map: a saved copy can’t be read; reading the county’s file instead:',e&&e.name);
         NEEDUP.add(c.fips);try{drawSave()}catch(x){console.warn('Saved map: the Save offline list wasn’t redrawn:',x&&x.name)}}
       if(PACKS.has(f)&&RANGE){if(!slow)badSay(c);const rm=remote(f);try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}catch(e2){reopen(f,rm,e2);if(ac&&ac.signal&&ac.signal.aborted)throw e2;err=e2||new Error('read')}if(slow)badSay(c,true)}}
-    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(err.name==='TimeoutError')gave=err;continue}
+    if(err){if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,false);if(!OVW.has(f)){OVW.add(f);console.warn('Land map: a county land file couldn’t be read:',err.name)}}if(!gave)gave=err;continue}
     if(k==='ov'){ovMark(g,c.fips,z+'/'+x+'/'+y,true);rd.push(c.fips)}
     if(r&&r.data){got.push(new Uint8Array(r.data));if(k==='base')break}}
-  // OFF1d: a base or ownership tile a given-up file was part of is an error, never an empty or partial tile MapLibre
+  // OFF1d, MP2: a base or ownership tile that a file couldn't be read for is an error, never an empty or partial tile MapLibre
   // would keep as loaded: it asks again later. (A land tile's given-up county is marked failed above: Try again.)
   if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;
   if(got.length<2)return {data:got[0]||new Uint8Array(0)};

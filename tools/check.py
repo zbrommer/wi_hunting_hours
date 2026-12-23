@@ -2795,7 +2795,7 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
 check(not re.search(r'<(script|link|img|iframe|source)\b[^>]*\b(src|href)="(https?:)?//(?!wishootinghours\.com/)', mp_src)
       and "@import" not in mp_src and "url(http" not in mp_src, "map page: no script/style/image from another site")
 check("new pmtiles.PMTiles(DATA+f+'?v='" in mp_src and "new pmtiles.FileSource(new File([" in mp_src and "indexedDB.open('wiMap'" in mp_src
-      and "fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',wiTile)" in mp_src
+      and "fetch(url||DATA+name,ac?{cache:'no-store',signal:ac.signal}:{cache:'no-store'})" in mp_src and "maplibregl.addProtocol('wi',lostTile)" in mp_src
       and "const pm=PACKS.get(f)||(RANGE?remote(f):null)" in mp_src,
       "map page: tiles from our own county files: saved whole files (IndexedDB, FileSource) first, else range reads (FetchSource) (mbC1)")
 check("function countEv(path,title){if(wiApp)return;" in mp and "countEv('map-open'" in mp_src and "countEv('map-layer-'+l.key," in mp_src
@@ -29285,6 +29285,11 @@ OFF1C_MUTANTS = {
     "OFF1d: the whole read is limited, so a slow but moving read is given up": ("try{await inTime(pm);r=await pm.getZxy(z,x,y,ac&&ac.signal)}", "try{r=await inTime({getHeader:()=>pm.getZxy(z,x,y,ac&&ac.signal)})}"),
     "OFF1d: a saved copy that stalls is never said": ("if(slow)badSay(c,true)}}", "}}"),
     "OFF1d: a saved copy that stalls is said as unreadable, after the fallback": ("if(slow)badSay(c,true)}}", "if(slow)badSay(c)}}"),
+    "MP2: only a stalled read is an error": ("if(!gave)gave=err;continue}", "if(err.name==='TimeoutError')gave=err;continue}"),
+    "MP2: what is missing isn't tried again": ("LOSTT=setTimeout(", "LOSTT=0&&setTimeout("),
+    "MP2: said at once, before a try": ("LOSTS=false;", "LOSTS=true;"),
+    "MP2: asked without a signal": ("if(document.hidden||!onLine()){", "if(document.hidden){"),
+    "MP2: it never stops": ("LOSTN>=LOST_MAX", "false"),
     "OFF1d: a given-up base tile is answered empty": ("  if(gave&&k!=='ov'&&!(k==='base'&&got.length))throw gave;\n", ""),
     "OFF1d: a stalled read keeps the file's open object": ("new Error('slow'),{name:'TimeoutError'}", "new Error('slow'),{name:'AbortError'}"),
     "OFF1d: a stalled range fallback is waited for": ("try{await inTime(rm);r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}", "try{r=await rm.getZxy(z,x,y,ac&&ac.signal);err=null}"),
@@ -29303,7 +29308,7 @@ OFF1C_MUTANTS = {
     "the re-probe turns streaming on mid-session": ("  RANGEBACK=true;\n  try{offNote()}", "  RANGE=RANGEBACK=true;\n  try{offNote()}"),
     "the status line isn't re-checked after the re-probe": ("try{offNote()}catch(e){console.warn('Land map: status line", "try{}catch(e){console.warn('Land map: status line"),
 }
-OFF1C_MIN_CASES = 76
+OFF1C_MIN_CASES = 91
 
 
 def _off1c_js(src):
@@ -29312,7 +29317,12 @@ def _off1c_js(src):
     arch = base64.b64encode(layers_s3.pmtiles_one(bytes([26, 0]), 1, {"name": "t"})).decode()
     lib = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8")
     a, b = src.index("let MAN=null,DB=null"), src.index("function retile(")
-    return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + r"""
+    lost = src[src.index("const LOST=new Map()"):src.index("\n// ---- the end of what didn't load")]
+    # The real code with its page around it: ONL, GEN and RANGE are read through functions, since they change.
+    lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
+            + "\nreturn {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,SLOW,hooks:lostHooks}")
+    lim = "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
+    return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
 let map=null,SAVING=false,RANGEBACK=false,PROBING=false,DRAWN=0,NOTED=0,DEMSAID='',DEMSB='',lastShow=null,REDRAWN=0,RTHROW=false,NTHROW=false,FERR='',ONL=true;const landRedraw=()=>{REDRAWN++;if(RTHROW)throw new RangeError('redraw')};const PZ=10,DATA='https://x.test/map/data/';
 const MST={textContent:''},LAND={textContent:''},SHOWN=[],show=(...a)=>{SHOWN.push(a.join())},$=id=>id==='land'?LAND:MST,say=t=>{MST.textContent=t},drawSave=()=>{DRAWN++},onLine=()=>ONL,countyAt=()=>'',demFetch=()=>{throw new Error('dem')};
@@ -29452,6 +29462,22 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
   // No signal (navigator.onLine false): nothing is asked and nothing counted, so the tries are still there when it returns.
   reset();RANGE=false;ONL=false;FAIL.add('*');PROBE_MS=0;for(let i=0;i<7;i++){await reprobe();await reprobe(true)}T('offline: no try is made or counted',Object.keys(REQ).length===0&&PROBEN===0&&WARN.length===0);
   ONL=true;FAIL.clear();await reprobe(true);T('online again after a long walk offline: the probe runs and answers',REQ.oD===1&&RANGEBACK===true);
+  // 6. MP2: a file that can't be read is never an empty tile: MapLibre keeps the coarser picture. What is missing in sight is said and asked for again, those tiles alone.
+  {const FR=[],EL={},btn=()=>({hidden:true,textContent:'',L:{},addEventListener(k,f){this.L[k]=f}}),$1=id=>id in EL?EL[id]:EL[id]=btn();let Z=0.4,HID=false,BASEIN=true;const WL={},DL={};
+   const env=new Function('wiTile','OVBAD','ONL','$','map0','GENOF','meets','tileBox','limit','within','document','addEventListener','MAPL','RANGEOF',LOSTSRC);
+   const doc={get hidden(){return HID},addEventListener:(k,f)=>{DL[k]=f}},M={style:{},getBounds:()=>({getWest:()=>-90,getSouth:()=>43,getEast:()=>-89,getNorth:()=>44}),getZoom:()=>Z,getSource:k=>({maxzoom:15}),isSourceLoaded:()=>BASEIN,on(k,f){WL['m'+k]=f},refreshTiles:(k,t)=>{FR.push(k+':'+t.map(q=>q.z+'/'+q.x+'/'+q.y).join());for(const q of t)L.lostTile({url:`wi://${k}/${q.z}/${q.x}/${q.y}?g=${GEN}`}).catch(()=>{})}};
+   const L=env(wiTile,OVBAD,()=>ONL,$1,M,()=>GEN,meets,tileBox,limit,within,doc,(k,f)=>{WL[k]=f},null,()=>RANGE);L.MS.splice(0,9,15,30,40);const rs=()=>{reset();L.hooks()};const B=()=>EL.lostbtn,one=k=>L.lostTile({url:`wi://${k}/0/0/0?g=${GEN}`}).catch(e=>e);
+   rs();FAIL.add('bD');FAIL.add('bW');let e=await one('base');T('MP2 a base tile whose files fail: an error, not an empty tile',e instanceof Error&&B().hidden===true);
+   await sleep(25);T('... tried again by itself first, and only then said',!B().hidden&&/^Part of the map didn’t load\. Tap to try again\.$/.test(B().textContent)&&FR.length===0);
+   FAIL.clear();await sleep(60);T('... the signal is back: that tile alone is asked for, and the words go',FR.join()==='base:0/0/0'&&B().hidden);
+   rs();FAIL.add('oD');FR.length=0;await one('ov');await sleep(25);T('MP2 a land file that fails: the same, the tile that is there stays',FR[0]==='ov:0/0/0'&&!B().hidden);FAIL.clear();await L.lostTry(true);await sleep(10);T('... a tap asks at once',B().hidden&&FR.length>=2);
+   rs();FAIL.add('bD');FAIL.add('bW');ONL=false;await one('base');await sleep(25);const n=REQ.bD;await sleep(60);T('MP2 no signal: said, nothing asked over and over',/no signal/.test(B().textContent)&&!B().hidden&&REQ.bD===n);ONL=true;FAIL.clear();FR.length=0;WL.online();await sleep(25);T('... the signal is back: asked at once',FR.length===1&&B().hidden);
+   rs();FAIL.add('bD');FAIL.add('bW');HID=true;await one('base');await sleep(25);const n2=REQ.bD;await sleep(60);T('MP2 the page in the background asks nothing',REQ.bD===n2);HID=false;FAIL.clear();DL.visibilitychange();await sleep(30);T('... back in front: asked',B().hidden);
+   rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);Z=3;WL.mmoveend({});T('MP2 what is out of sight isn’t said',B().hidden);Z=.4;
+   rs();FAIL.add('bD');FAIL.add('bW');await one('base');await sleep(25);GEN++;WL.mmoveend({});T('MP2 tiles of an older map (a Save, Try again) are forgotten',B().hidden);
+   rs();FAIL.add('bD');FAIL.add('bW');L.MS.splice(0,9,1);FR.length=0;await one('base');await sleep(150);const n3=REQ.bD;await sleep(40);T('MP2 it stops asking: '+n3,REQ.bD===n3&&n3<=2*(L.MAX+1)+2&&!B().hidden);L.MS.splice(0,9,15,30,40);
+   rs();{const ac=new AbortController();ac.abort();FAIL.add('bD');FAIL.add('bW');await L.lostTile({url:`wi://base/0/0/0?g=${GEN}`},ac).catch(()=>{});await sleep(25);T('MP2 a tile the map gave up on isn’t missing',B().hidden)}
+   rs();BASEIN=false;L.SLOW.ms=20;WL.mmoveend({});await sleep(35);T('MP2 a map that takes long says so',/^The map is still loading\. Your signal may be weak\.$/.test(EL.slownote.textContent));BASEIN=true;WL.midle({});T('... and stops saying so',EL.slownote.textContent==='')}
   // Tries that ask nothing (the device's own manifest) or belong to an older manifest don't count and log nothing.
   reset();RANGE=false;FAIL.add('*');await reprobe(true);MAN.fresh=false;PROBE_MS=0;for(let i=0;i<6;i++)await reprobe();T('tries that ask nothing don’t count toward the stop',PROBEN===1&&REQ.oD===1&&WARN.length===1);
   reset();RANGE=false;FAIL.add('*');HOLD=20;{const p=reprobe(true);MAN=mk();await p;T('a failed try for an older manifest: not counted, not logged',PROBEN===0&&WARN.length===0&&PROBING===false)}
