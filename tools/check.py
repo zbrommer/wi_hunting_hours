@@ -18848,7 +18848,9 @@ def _na5_js(src, contract, oldurls=None):
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
             + "\nconst CONTRACT=" + json.dumps(contract) + ";\nconst TAPC=" + json.dumps(_na5_tapc()) + ";\n"
             + "const PTC=" + json.dumps(_na5_ptc()) + ";\nconst OLDURLS=" + json.dumps(oldurls) + ";\n" + LBL_VIEWS_JS
-            + src[a:src.index("\n", b)] + "\n" + r"""
+            + src[a:src.index("\n", b)] + "\n"
+            # MP2: the page's own openDb with a storage (idb, tx) that can be late.
+            + "const openWith=(idb,tx,WAIT)=>{" + "\n".join(re.search(p, src).group(0) for p in (r"const limit=[^\n]*", r"const within=[^\n]*", r"let DBSLOW=[^\n]*", r"async function openDb\(\)\{[\s\S]*?return null\}\}")) + "\nreturn openDb()};\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
 const keepNames=()=>false;const STORE=new Map(),SECST=new Map();
 const mk=st=>(db,mode,fn)=>{const s={get:k=>({result:st.get(k)}),getAll:()=>({result:[...st.values()].map(v=>JSON.parse(JSON.stringify(v)))}),
@@ -19227,6 +19229,15 @@ t('S126A2 only tiles that meet the view feed a label build',napiPts([BX[0],BX[1]
   await secSave(2,T0.la,T0.lo);DELFAIL=true;await napiSetup(man({counties:man().counties.map(c=>({...c,api:undefined}))}),'db');DELFAIL=false;
   t('sweep delete failed: marked',JSON.parse(LS.get('wiSecDead')||'[]').includes('s/2028/2968/2'));
   await napiSetup(man(),'db');t('marked area never loaded, deleted',SECS.length===0&&SECST.size===0&&!LS.has('wiSecDead'));
+  // MP2: the phone's storage came too late for this open (given up by openDb), which learned that names are off or changed:
+  // the next open, without a signal and with the old kept manifest, must not show the name saved before.
+  {const never=()=>new Promise(()=>{}),dbx={close(){}},LATE={'opens late':()=>openWith(never,never,{open:15}),'answers late':()=>openWith(async()=>dbx,never,{open:15})},
+    saved=async()=>{LS.clear();SECST.clear();await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo)},offline=async()=>{await napiSetup(man({fresh:false}),'db');return napiName(THREE)};
+   await saved();t('saved area shown offline (the case below means something)',!!await offline());
+   for(const [how,late] of Object.entries(LATE))for(const [what,m] of [['names off',{names_api:undefined}],['a new names run',{names_api:{v:1,run:'9000000009-1'}}],['a county switched off',{counties:man().counties.map(c=>({...c,api:undefined}))}]]){
+    await saved();const d=await late();await napiSetup(man(m),d);const now=napiName(THREE);
+    t('storage '+how+', '+what+': no old name now or at the next open offline',d===null&&!now&&!await offline()&&SECS.length===0&&SECST.size===0&&!LS.has('wiSecDead'))}
+   LS.clear();SECST.clear()}
   // A refresh whose new copy can't be written (storage full): the old copy is dropped, never served again.
   LS.clear();SECST.clear();await napiSetup(man(),'db');await secSave(2,T0.la,T0.lo);
   await napiSetup(man({names_api:{v:1,run:'9000000005-1'}}),'db');OVR['s/2028/2968/2?tok='+SECS[0].tok]={status:200,body:{...TABLE['s/2028/2968/2'].body,run:'9000000005-1',names:{[ONE]:['TEST OWNER ONE']}}};
@@ -19534,6 +19545,7 @@ NA5_MUTANTS = [
     ("dead areas never loaded", "||(dead!==true&&dead.includes(r.sec))||", "||"),
     ("write across off deleted", "if(NAPI.off||!NAPI.on||Object.keys(s.names).some(p=>!napiAsk(p))){", "if(false){"),
     ("unreadable storage marks all dead", "catch(e){napiLog('sections-unreadable');secDead(true);return}", "catch(e){}"),
+    ("MP2: storage that came too late marks all dead", "if(!db){if(NAPI.fresh)secDead(true);return}", "if(!db)return;"),
     ("sweep delete failure marked", "if(r&&typeof r.sec==='string')still.push(r.sec)}continue}", "}continue}"),
     ("refresh confirmed only after its write", "if(!await secPut(rec)){await secDrop(s);return NAPI.off?'off':'fail'}\n  NAPI.ok.add(s.sec);return 'ok'}", "NAPI.ok.add(s.sec);await secPut(rec);return 'ok'}"),
     ("gps tile never asked", "if(NAPI.gh.has(fine?", "if(false&&NAPI.gh.has(fine?"),
@@ -27274,6 +27286,11 @@ const slowK=q=>k=>{if(k.includes(q))throw new Error('idb stuck')};
  fill();IXR=on;await demSetup(new Set(),false);t('MP2: the saved list couldn’t be made: no Topo pack is deleted',has());
  await demSetup(new Set(['053']),true);t('MP2: a list that could: the other county’s pack goes, as before',!has()&&STORE.has('layers/'+P53.file));
  fill();GETMOD=slowK('/pack-053-');await demSetup(new Set(sv2),true);t('MP2: one slow pack: kept, the other one drawn, not offered again',has()&&!!DEM&&!DEMP.has('053')&&DEMP.has('081')&&demNeed({fips:'053'})===null);
+ // Its only pack slow, offline or on a connection that can't stream: the words name the phone, never "no Topo is saved".
+ for(const off of [true,false]){fill();await demSetup(new Set(['053']),true);RANGE=false;TOPO='topo';if(off){navigator.onLine=false;IXR=net}GETMOD=slowK('/pack-053-');await demSetup(new Set(['053']),true);const n=pickNote();
+  t('MP2: the only pack slow'+(off?', offline':', no streaming')+': the phone is named ('+n+')',!demAvail()&&DEMLOST.has('053')&&/^This device was too slow to open what is saved for Topo/.test(n));navigator.onLine=true;IXR=on;RANGE=true}
+ await demDrop('053');t('MP2: ... and once that county is removed it is no longer named',!DEMLOST.has('053'));
+ fill();GETMOD=slowK('/pack-053-');await demSetup(new Set(sv2),true);
  {const [z,x,y]=[12,...xy(12,44.3,-90.8)],e=await (RANGE=false,demTile(z,x,y)).catch(e=>e);RANGE=true;t('MP2: ... and its tile says the saved copy couldn’t be read ('+(e&&e.k)+')',e&&e.k==='pack')}
  fill();await demSetup(new Set(sv2),true);navigator.onLine=false;IXR=net;GETMOD=slowK('index.json');await demSetup(new Set(sv2),true);TOPO='topo';t('MP2: a slow read of the list: its own reason, nothing deleted ('+pickNote()+')',has()&&DEMWHY==='slow'&&/^This device was too slow to open what is saved for Topo/.test(pickNote()));
  navigator.onLine=true;GETMOD=null;STORE.clear();for(const [k,v] of K)STORE.set(k,v);await run(on)}
@@ -27355,6 +27372,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("contour reads off Topo", "if(!m||!topoOn())throw", "if(!m)throw", ""),
            ("no copy of a shared read", "return {data:new Uint8Array(b).slice()}}catch(e){if(sig&&sig.aborted)throw e;if(", "return {data:new Uint8Array(b)}}catch(e){if(sig&&sig.aborted)throw e;if(", ""),
            ("no cap on shared reads", "while(M.size>n)M.delete(", "while(false)M.delete(", ""),
+           ("MP2: a slow pack is called not saved", "GONEWHY[DEMLOST.size?'slow':", "GONEWHY[", ""),
            ("unavailable Topo said only in the sheet", "else if(TOPO!=='map'&&!styleOn()&&pickNote()){const b=$('mstat').textContent;demNote(pickNote(),'fail');", "else if(0){", ""),
            ("unavailable Topo replaces start's line", "\n    if(b&&DEMSAID&&DEMSAID===DEMNOTE){", "\n    if(0){", ""),
            ("a failed shared read is downloaded again", "else if(e&&e.k)throw e}", "}", ""),
@@ -27422,7 +27440,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
            ("LY7n: an aborted range read drops the open file", "function demReopen(o,e){if(e&&e.name==='AbortError')return;", "function demReopen(o,e){", ""),
            ("LY7n: the range read's failure never reaches demReopen", "catch(e){demReopen(pm,e);if(sig&&sig.aborted)throw e;throw demErr(", "catch(e){if(sig&&sig.aborted)throw e;throw demErr(", ""),
            ("LY7n: a saved pack's failed read keeps its object", "catch(e){demReopen(o,e);if(sig&&sig.aborted)throw e;lost=true;console.warn('Topo: saved pack", "catch(e){if(sig&&sig.aborted)throw e;lost=true;console.warn('Topo: saved pack", ""),
-           ("LY7n: Remove keeps the read tiles", "{const on=topoOn();DEMP.delete(f);demForget();", "{const on=topoOn();DEMP.delete(f);", ""),
+           ("LY7n: Remove keeps the read tiles", "DEMP.delete(f);demForget();", "DEMP.delete(f);", ""),
            ("LY7n: Remove leaves Topo on the map with nothing to read", "if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:'", "if(false)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:'", ""),
            ("LY7n: Remove always goes back to Map", "{const off=on&&!topoOn();if(off){", "{const off=on;if(off){", ""),
            ("LY7n: Remove leaves the picker", "'pick')}drawStyles();\n    if(off)try{", "'pick')}drawNote();\n    if(off)try{", ""),
@@ -27605,6 +27623,8 @@ IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that ca
  putP(N53.file,SHA);IXR=on;await demSetup(new Set(),false);t('MP2: the saved list couldn’t be made: no photo pack is deleted',has());
  GETMOD=slowK(N53.file);await demSetup(new Set(['053']),true);t('MP2: a slow photo pack: kept, not offered again',has()&&!SATP.has('053')&&satNeed(MAN.counties[0])===null);
  {SATC.clear();RANGE=false;const [x,y]=xy(12,44.3,-90.8),e=await satTile(12,x,y).catch(e=>e);RANGE=true;t('MP2: ... and its photos say the saved copy couldn’t be read ('+(e&&e.k)+')',e&&e.k==='pack')}
+ for(const off of [true,false]){RANGE=false;if(off){navigator.onLine=false;IXR=()=>{throw new TypeError('net')}}await demSetup(new Set(['053']),true);const n=satNote();
+  t('MP2: the only photo pack slow'+(off?', offline':', no streaming')+': the phone is named ('+n+')',!satAvail()&&SATLOST.has('053')&&/^This device was too slow to open what is saved for aerial photos/.test(n));navigator.onLine=true;IXR=on;RANGE=true}
  GETMOD=slowK('index.json');navigator.onLine=false;IXR=()=>{throw new TypeError('net')};await demSetup(new Set(['053']),true);t('MP2: a slow read of the list: its own reason ('+satNote()+')',has()&&/^This device was too slow to open what is saved for aerial photos/.test(satNote()));
  navigator.onLine=true;GETMOD=null;IXR=on;await demSetup(new Set(['053']),true);t('MP2: read again: there',SATP.has('053'))}
 // Not there: absent, bad, partial, off, revoked, 404. None offered; the stored choice falls back with a message.
@@ -27662,6 +27682,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
          ("streams offline", "const satStream=()=>RANGE&&SATFRESH;", "const satStream=()=>true;", "no range reads: only"),
          ("old pack kept", "if(old&&old.file!==p.file)", "if(false)", "saved, read back"),
          ("MP2: swept without the saved list", "if(fresh&&listed){", "if(fresh){", "MP2: the saved list"),
+         ("MP2: a slow photo pack is called not saved", "PH_GONE[SATLOST.size?'slow':", "PH_GONE[", "MP2: the only photo pack slow, offline"),
          ("MP2: a slow pack swept", "&&!SATLOST.has(NPACKK.exec(k)[1])", "", "MP2: a slow photo pack"),
          ("Remove leaves photos", "if(m&&m[1]===f)await tx(", "if(false)await tx(", "Remove deletes")]
     M4 = [("Topo off removes the photos", "if(keep&&(p||k===LIXK))continue;", "", "only Topo switched off"),
@@ -28114,6 +28135,13 @@ for(const s of ['b1','o1','w1']){all(C2,s);DP={size:4};ok=await quick(saveCounty
 all(C,'b1');RANGE=false;await noPacks([C],['Jackson']);t('nothing readable, no range reads: no download, said, Try again and the plain map',FETCH.length===0&&last()===SLM('Jackson')&&EL.retry.hidden===false&&PLAINS===1);
 reset();RANGE=false;SLOWALL=true;await noPacks([C],[]);t('... nor when the phone can’t say what is saved ('+last()+')',FETCH.length===0&&last()==='Any map saved on this device couldn’t be opened. Reload the page to try again.'&&PLAINS===1);
 reset();RANGE=false;MAN.fresh=true;await noPacks([C],[]);delete MAN.fresh;t('... with nothing saved the county in view is downloaded, as before',FETCH.length===2&&PACKS.size===2&&PLAINS===0);
+// The first list couldn't be made at open: a Save makes it before it adds its county, or saves nothing. A list of only that county would let the next open delete the others.
+{const slowOnce=()=>{let n=0;const K=STORE.keys;STORE.keys=function(){if(!n++)SLOW();return K.call(this)}},CC=MAN.counties,FF=MAN.files;MAN.counties=[C,{...C2,base:'b2.pmtiles',overlays:'o2.pmtiles',own:undefined}];MAN.files={...FF,'b2.pmtiles':FF['b1.pmtiles'],'o2.pmtiles':FF['o1.pmtiles']};
+ const older=()=>{reset();rec('b2.pmtiles',SHA);rec('o2.pmtiles',SHA);SLOWALL=true},kept=()=>STORE.has('b2.pmtiles')&&STORE.has('o2.pmtiles');
+ older();ok=await quick(saveCounty(C,false));t('first list missing, then a Save: the counties saved before are listed too ('+LS.get('wiMapSaved')+')',ok===true&&LS.get('wiMapSaved')==='["081","053"]'&&!SLOWALL&&SLOWC.has('081')&&!SLOWC.has('053'));
+ await firstOpen(MAN.counties);t('... and the next open deletes none of them',kept()&&both());
+ older();slowOnce();ok=await quick(saveCounty(C,false));delete STORE.keys;t('... still not to be made: nothing downloaded or listed, and said ('+last()+')',ok===false&&!FETCH.length&&!LS.has('wiMapSaved')&&kept()&&SLOWALL&&last()==='Any map saved on this device couldn’t be opened. Reload the page to try again.');
+ MAN.counties=CC;MAN.files=FF;reset()}
 // Opening the storage has a limit, and so has its first answer; one that opens late is closed.
 {const q=(o,c)=>{reset();WAIT.open=20;IDB=o;if(c)COUNT=c},D=()=>({n:0,close(){this.n++}});let d=D(),go=null,x;
  q(async()=>d);x=await quick(openDb());t('storage that opens is used',x===d&&!DBSLOW&&d.n===0);
@@ -28122,7 +28150,7 @@ reset();RANGE=false;MAN.fresh=true;await noPacks([C],[]);delete MAN.fresh;t('...
  q(async()=>{throw new Error('no idb')});x=await quick(openDb());t('a browser without it is not slow',x===null&&DBSLOW===false);
  reset();DB=null;DBSLOW=true;LS.set('wiMapSaved','["053"]');x=await refresh([C],new Set(['053']));t('... then a saved county is named, not downloaded',x.join()==='Jackson'&&SLOWC.has('053')&&FETCH.length===0);
  reset();DB=null;DBSLOW=true;ok=await quick(saveCounty(C,false));t('... and a Save says why ('+last()+')',ok===false&&last()===CS+'this device’s storage didn’t open; reload the page and try again.')}
-reset();rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);await firstOpen([C]);t('the first list of saved counties: made from the files, all kept',both()&&LS.get('wiMapSaved')==='["053"]');
+reset();rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);{const CC=MAN.counties;MAN.counties=[C];await firstOpen([C]);MAN.counties=CC}t('the first list of saved counties: made from the files, all kept',both()&&LS.get('wiMapSaved')==='["053"]');
 reset();rec('b1.pmtiles',SHA);rec('o1.pmtiles',SHA);{let n=0;const K=STORE.keys;STORE.keys=function(){if(!n++)SLOW();return K.call(this)};await firstOpen([C]);delete STORE.keys;t('that list can’t be made at this open: no saved file is deleted',both()&&!LS.has('wiMapSaved'))}
 // The phone slept: its timers all fire late, at once. That is no stall: the wait starts again; a real one still ends it.
 {let n=0;const N0=Date.now;let J=0;Date.now=()=>N0()+J;limit(()=>{n++},60);J=6e5;await new Promise(f=>setTimeout(f,90));const a=n;await new Promise(f=>setTimeout(f,90));t('a phone that slept gets its whole wait again, once ('+a+','+n+')',a===0&&n===1);
@@ -28190,6 +28218,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
         "sweep stops at a failed delete": (".catch(e=>console.warn('Start-up sweep: a file not removed:',e&&e.name))", ""),
         "abort without reason": ("ac.abort(new Error(name+' stall'))", "ac.abort()"),
         "no redraw after kept": ("try{drawSave()}catch(x){console.warn('Save: saved list not redrawn:',x)}return true}", "return true}"),
+        "a Save lists only its own county": ("if(SLOWALL&&DB&&!await lateList())", "if(0)"),
         "a write waits for good": ("off=limit(()=>{STUCK=true;", "if(0)off=limit(()=>{STUCK=true;"),
         "a write given up lands later": ("try{t.abort()}catch(x){}", ""),
         "a slept phone is a stall": ("if(Date.now()-at>5e3)go();else f()", "f()"),

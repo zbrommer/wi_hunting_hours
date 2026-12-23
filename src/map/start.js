@@ -30,7 +30,7 @@ async function start(){plainEnd();
   if(!have.length){say('No land map data right now. Try again later.');$('retry').hidden=false;plainMap();return}
   // Saved counties. Never set before: the old map saved every county it opened, so keep the ones still on this device.
   let sv=savedSet(),first=false,listed=true;try{first=localStorage.getItem('wiMapSaved')===null}catch(e){}
-  if(DB&&first)try{const keys=new Set(await tx(DB,'readonly',s=>s.getAllKeys()));sv=new Set(have.filter(c=>keys.has(c.base)).map(c=>c.fips));setSaved(sv)}catch(e){listed=false}
+  if(DB&&first)try{sv=await firstList()}catch(e){listed=false}
   SLOWALL=first&&(!listed||!DB&&DBSLOW);
   // Drop saved files the manifest no longer lists, and map files of counties that aren't saved (not when that first list couldn't be made: nothing says which are saved).
   // Names files too: one stays only while its county is saved (QC2).

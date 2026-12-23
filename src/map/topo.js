@@ -314,7 +314,7 @@ const STALE={offline:'You’re offline: Topo shows only for counties saved on th
 const GONEWHY={gone:'Topo isn’t on the site right now; showing Map. Try again later.',old:'Topo needs a signal: this device last checked it over 30 days ago.',
   offline:'You’re offline and no Topo is saved on this device; showing Map.',server:'Topo couldn’t be checked right now; showing Map. Try again later.',
   slow:'This device was too slow to open what is saved for Topo; showing Map. Reload the page to try again.'};
-function pickNote(){if(!STYLES)return '';if(isPh(TOPO))return satNote();if(!demAvail())return TOPO==='topo'&&GONEWHY[DEMWHY==='offline'&&!demOff()?'server':DEMWHY]||'';
+function pickNote(){if(!STYLES)return '';if(isPh(TOPO))return satNote();if(!demAvail())return TOPO==='topo'&&GONEWHY[DEMLOST.size?'slow':DEMWHY==='offline'&&!demOff()?'server':DEMWHY]||'';
   const old=DEM?[...DEMP].filter(([,o])=>!o.file.startsWith(DEM.set+'/')).map(([f])=>(MAN&&MAN.counties.find(q=>q.fips===f)||{}).name).filter(Boolean):[];
   return [!DEMFRESH&&STALE[DEMWHY==='offline'&&!demOff()?'server':DEMWHY]||'',old.length===1?`Topo for ${old[0]} County is from an older update; update it from Save offline in Tools.`
     :old.length?`Topo for ${old.length} saved counties is from an older update; update them from Save offline in Tools.`:''].filter(Boolean).join(' ')}
@@ -428,7 +428,7 @@ const demWhy=(e,p)=>e&&e.name==='QuotaExceededError'?`there isn’t enough room 
 // it says why: pickNote's reason when it has one (offline, index not read), else NOPACK; an older view note goes. The
 // stored choice stays Topo, and demSave brings Topo back when a pack is saved again.
 const NOPACK='No Topo is saved on this device now, and this connection can’t stream it; showing Map.';
-async function demDrop(f){const on=topoOn();DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
+async function demDrop(f){const on=topoOn();DEMLOST.delete(f);DEMP.delete(f);demForget();if(STYLES){const off=on&&!topoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote(pickNote()?'':NOPACK,'pick')}drawStyles();
     if(off)try{if(map)map.setStyle(style())}catch(x){console.warn('Map style not changed after Remove:',x);demNote('Topo was removed from this device. '+BACK_FAIL,'fail')}}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Topo: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=PACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Topo: pack not removed:',e&&e.name))}}
 // The style button on the map shows the style on it now (a small drawing, stypic) and opens the choice; with nothing to choose it is hidden.

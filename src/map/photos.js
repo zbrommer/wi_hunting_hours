@@ -67,7 +67,7 @@ const PH_GONE={gone:'Aerial photos aren’t on the site right now; showing Map. 
   norange:'This connection can’t stream aerial photos; showing Map. Save the county offline to use them here.'};
 const PH_WHY={offline:'you’re offline and they aren’t saved on this device',norange:'this connection can’t stream them; save the county offline to keep them',pack:'the photos saved on this device couldn’t be read; reload the page to try again',server:'the photos couldn’t be read right now; try again later'};
 const satLive=()=>SATWHY==='offline'&&!demOff()?'server':SATWHY;
-const satNote=()=>!satAvail()?PH_GONE[SAT&&SATFRESH?'norange':satLive()]||PH_GONE.server:SATFRESH?'':satLive()==='offline'?'You’re offline: aerial photos show only for counties saved on this device.'
+const satNote=()=>!satAvail()?PH_GONE[SATLOST.size?'slow':SAT&&SATFRESH?'norange':satLive()]||PH_GONE.server:SATFRESH?'':satLive()==='offline'?'You’re offline: aerial photos show only for counties saved on this device.'
   :'The list of aerial photos couldn’t be read right now: they show only for counties saved on this device.';
 const satFail=(k,was)=>`${STN[was]} didn’t load${k==='offline'?': you’re offline and this area’s photos aren’t saved on this device. Showing Map.':k==='pack'?': the copy saved on this device couldn’t be read. Showing Map. Reload the page to try again.':k==='norange'?' on this connection. Showing Map. Save the county offline to use its photos here.':', so you’re seeing Map. Try again later.'}`;
 const satCov=()=>(SAT.area==='all'?'Wisconsin only.':(demAvail()?'Topo covers Wisconsin only. ':'')+'Aerial photos cover only part of Wisconsin so far.')
@@ -164,6 +164,6 @@ async function satSave(c,p,onp){if(!DB)throw new Error('nodb');const key='layers
   if(old&&old.file!==p.file)await tx(DB,'readwrite',s=>s.delete('layers/'+old.file)).catch(e=>console.warn('Photos: old pack not removed:',e&&e.name));
   if(STYLES&&map&&!on&&photoOn()){DEMGEN++;AGOOD=ABAD=APEND=0;AK='';demMove();demNote('');topoMark(true);drawStyles();demRestyle()}else drawStyles()}
 // The last pack gone and no streaming: back to Map, and satNote says why under the picker (the choice stays, as Topo's does).
-async function satDrop(f){const on=photoOn();SATP.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB)return;
+async function satDrop(f){const on=photoOn();SATP.delete(f);SATLOST.delete(f);SATC.clear();if(STYLES){const off=on&&!photoOn();if(off){DEMGEN++;APEND=0;topoMark(false);demNote('')}drawStyles();if(off)demRestyle()}if(!DB)return;
   for(const k of await tx(DB,'readonly',s=>s.getAllKeys()).catch(e=>{console.warn('Photos: packs not listed for removal (the next fresh open removes them):',e&&e.name);return []})){const m=NPACKK.exec(k);if(m&&m[1]===f)await tx(DB,'readwrite',s=>s.delete(k)).catch(e=>console.warn('Photos: pack not removed:',e&&e.name))}}
 
