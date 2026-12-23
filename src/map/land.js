@@ -330,7 +330,7 @@ function parcelEvidence(p,lat,lng,hit){const ok=ovLoaded();if(hit)return {near:[
 //   'failed'  its land file or data box isn't listed, or the read of the tile at the spot failed (OVBAD)
 //   'slow'    saved (or maybe: SLOWALL), but the phone didn't hand it over in time at this open, and no range reads
 //   'badsave' failed, and the file is this device's copy (saved, or downloaded for this open) with no range reads to fall back on
-//   'wait'    the tile at the spot hasn't been read (yet)
+//   'wait'    the tile at the spot hasn't been read (yet), or was read again after a failure and isn't on the map yet (OVOLD)
 //   'ok'      the tile at the spot (the map's current tile zoom, as MapLibre picks it: floor(zoom), at most TILEZ) was read,
 //             or lies outside the county's data box
 // landHtml asks only when no parcel is under the tap (a parcel there is the data itself). With the tile read, "No parcel
@@ -344,6 +344,7 @@ function landState(c,lat,lng){if(!c||!hasData(c))return 'none';
   // wiTile asks a county only for tiles its data box meets: no box = never read; a tile outside the box = its file has
   // nothing there (the spot is the neighbour's by a hair of the simplified border: edgeNoData judges that county).
   if(!c.bbox)return 'failed';if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';
+  const o=c.fips+'/'+k;if(OVOLD.has(o)&&has(OVOK,c.fips)){if(!ovLoaded())return 'wait';OVOLD.delete(o)}
   return has(OVOK,c.fips)?'ok':has(OVBAD,c.fips)?bad:'wait'}
 // landWait (LY6 review): after a zoom in, the tile of the zoom before stays on the map until the spot's own tile is in, and
 // its simplified shapes can put another parcel under the tap. Any land shape at the spot from a tile of a lower zoom (_z, the
@@ -360,12 +361,19 @@ function landHits(lat,lng){const got=map.queryRenderedFeatures(map.project([lng,
 // Is the edge of the spot's own tile within r pixels of the spot (p, on the screen)? What lies past it is in another tile.
 function landEdge(lat,lng,p,r){const z=landZ(),[x,y]=tileXY(lng,lat,z),[w,s,e,n]=tileBox(z,x,y),a=map.project([w,n]),b=map.project([e,s]);return p.x-r<a.x||p.y-r<a.y||p.x+r>b.x||p.y+r>b.y}
 // LY6e: all that the answer at the spot is read from is in, though a neighbour tile is still on its way: a parcel there from the
-// spot's own tile with nothing coarser over it (landWait), and the same-owner shape from its own tile, or that source loaded.
+// spot's own tile with nothing coarser over it (landWait). SPD3: not the property lines' tile (hit-own): nothing in the words comes from it, and the
+// outline goes from the tax parcel to the same-owner shape when it is in (OWNW). Nor where a county's land isn't in (landGap).
 // Nor after a zoom out, from a finer tile kept until the spot's own is in: landEdge knows only the own tile's edge.
-// Without a parcel it is never so: "no parcel" and "no public land" need the whole land source. What a neighbour tile adds
-// comes later without a new lookup (LANDC).
-const landOwn=(lat,lng)=>{try{const own=f=>f._z===landZ()&&landHere(f,lat,lng);return !map.isMoving()&&!landWait(lat,lng)&&landHits(lat,lng).some(f=>f.layer.id==='hit-parcel'&&own(f))
-  &&(ownLoaded()||map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}).some(own))}catch(e){return false}};
+// Without a parcel it is so only for a bare spot (bareIn, SPD3): "no parcel" and "no public land" need the whole land source or proof that the spot's
+// own tile is on the map. What a neighbour tile adds comes later without a new lookup (LANDC).
+// bareIn: a street or a gap between lots: nothing there but the deer unit, no county in or near it whose land isn't in (landGap: the one rule), and a lot of the spot's own county from the
+// spot's own tile is drawn close by, so that tile is on the map (all of a tile comes at once). It waited for every land tile in view, or 4 s (LAND_FOL). Never off the screen, while the map
+// moves, below LOTZ (lots are left out there) or within NEAR_M of the tile's edge (an open MFL point just past it counts for the spot, mflHere).
+const BARE_PX=90,bareIn=(lat,lng)=>{try{const cn=countyAt(lat,lng),c=MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),p=map.project([lng,lat]),b=map.getContainer();
+  return !!c&&p.x>=0&&p.y>=0&&p.x<=b.clientWidth&&p.y<=b.clientHeight&&!map.isMoving()&&map.getZoom()>=LOTZ&&landHits(lat,lng).every(f=>f.layer.id==='hit-dmu'&&!landFar(f))&&!landGap(lat,lng,cn)&&!landEdge(lat,lng,p,nearPx(lat))
+    &&map.queryRenderedFeatures([[p.x-BARE_PX,p.y-BARE_PX],[p.x+BARE_PX,p.y+BARE_PX]],{layers:['hit-parcel']}).some(f=>f._z===landZ()&&landHere(f,lat,lng)&&fipsOf((f.properties||{}).pid)===c.fips)}catch(e){return false}};
+const landOwn=(lat,lng)=>{try{if(bareIn(lat,lng))return true;const own=f=>f._z===landZ()&&landHere(f,lat,lng);if(map.isMoving()||landWait(lat,lng))return false;
+  const l=landHits(lat,lng).filter(f=>f.layer.id==='hit-parcel'&&own(f));return l.length>0&&!landGap(lat,lng,countyAt(lat,lng))}catch(e){return false}};
 function landWait(lat,lng){if(!map||map.getZoom()<PZ)return '';const got=landHits(lat,lng),far=got.some(landFar);
   if(!far&&got.every(f=>Number.isInteger(f._z)))return '';
   const q=got.find(f=>f.layer.id==='hit-parcel'),pf=q?fipsOf((q.properties||{}).pid):'',cn=countyAt(lat,lng),C=MAN?MAN.counties.filter(hasData):[],
@@ -470,7 +478,9 @@ function landHtml(lat,lng){
     parcel=by('parcel')[0]||null,L=[],h={};
   // OFF1: no parcel under the tap: nothing below but a closed area is said unless the land tile for the spot was read, for this county and any at its line (landGap),
   // and is on the map (nothing there from the spot's own tile, and tiles on their way: an open-lands point near by can be in the next tile, already in).
-  let gap=landGap(lat,lng,cn)||(!parcel&&!ovLoaded()&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
+  // tin: the spot's own tile is in, a late neighbour's or not (bareIn, SPD3).
+  const tin=ovLoaded()||!parcel&&bareIn(lat,lng);
+  let gap=landGap(lat,lng,cn)||(!parcel&&!tin&&got.every(f=>Number.isInteger(f._z)&&!landHere(f,lat,lng))?[cn,'wait',false]:null);
   if(!parcel){if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),lat,lng)==='none'){highlight({});return outsideHtml(cn)}
     if(gap)return closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap);
     // Below LOTZ the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
@@ -535,8 +545,8 @@ function landHtml(lat,lng){
     // LY6d: a coarser shape still drawn with the source loaded is the same wait (no frame since its tiles came in).
     const oq=()=>!trl&&map.getLayer('hit-own')?map.queryRenderedFeatures(map.project([lng,lat]),{layers:['hit-own']}):[],os=()=>oq().filter(f=>!landFar(f)),oin=()=>{const q=oq();return q.some(f=>!landFar(f))||ownLoaded()&&!q.length},o0=os();tapHL(h,pid,o0);
     if(!trl&&!oin())OWNW=[()=>{const o=os();if(o.length){delete h.parcel;tapHL(h,pid,o);highlight(h)}},oin]}
-  // OFF1: "No parcel here" only from a loaded overlay source (a tile still on its way to the map answers nothing).
-  else own=ovLoaded()?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
+  // OFF1: "No parcel here" only from a loaded overlay source, or with the spot's own tile on the map (tin): a tile still on its way to the map answers nothing.
+  else own=tin?`<h3>Owner</h3><p class="sub">No parcel here in the ${esc(COUNTY)} County parcel map.</p>`
     :(LANDW=true,'<h3>Owner</h3><p class="sub">The parcel map for this spot is still loading.</p>');
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
@@ -549,7 +559,7 @@ function landHtml(lat,lng){
       :priv&&!grantHere(by('grant'),under)?res?resCard(ta.n,cls==='exempt'?'exempt':true):L[L.length-1]:'';
     return landOut(shutL+pc+noDataHtml(...gap,pc?'priv':true))}
   // OFF1: nothing at all here while the overlay source is loading: no answer yet.
-  if(!L.length&&!parcel&&!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}
+  if(!L.length&&!parcel&&!tin){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
   // The kind of land, for the map-check-<kind> count (AN2): one of LAND_KINDS only, never the parcel or its owner.
   LANDK=trl?'tribal':by('dnr').length||bc.length||cls==='state'?'public-dnr':by('cfl').length||cls==='cfl'?'county-forest'

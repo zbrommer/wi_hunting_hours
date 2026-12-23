@@ -17,8 +17,8 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
 // Try again (start) replaces it with the real map.
 function plainEnd(){if(SPOTIN&&lastShow&&lastShow[3]===SENT_ID)SPOTIN.shown=false;if(!PLAIN)return;clearSpot();barHide();meGone();folQuiet();FOLE=false;if(map)map.remove();map=null;PLAIN=false;padNow=null}
 
-async function start(){plainEnd();
-  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();
+async function start(){if(NOPIECE&&map&&!PLAIN)return wholeCounty();plainEnd();
+  $('retry').hidden=true;say('Opening the land map…');NEEDUP.clear();SLOWC.clear();OLDF.clear();OLDW.clear();NEEDSAID='';OVOK.clear();OVBAD.clear();OVW.clear();OVF.clear();OVG=-1;OFFLEAD='';OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();OVOLD.clear();
   DBSLOW=false;if(!DB)DB=await openDb();
   try{MAN=await manifest(DB)}catch(e){SLOWALL=DBSLOW;say('Couldn’t load the land map. '+(SLOWALL?slowMsg([]):'Check your signal and try again.'));$('retry').hidden=false;plainMap();return}
   // Names API path (NA5): set up from this manifest and sweep saved map areas (expired / names off) before anything is drawn.
@@ -58,7 +58,7 @@ async function start(){plainEnd();
   for(const c of have)if(sv.has(c.fips)){if(!DB&&DBSLOW){late.push(c.name);SLOWC.add(c.fips);continue}const kp={stale:true,open:true,until};try{await openPacks(c,upd,OPEN.file,kp)}catch(e){if(e&&e.message==='idb unread'){if(PACKS.has(c.base)&&PACKS.has(c.overlays))part.push(c.name);else{late.push(c.name);SLOWC.add(c.fips)}console.warn('Saved county map not opened: this device was slow to answer');continue}if(!kp.err)kp.err=e||new Error('open')}
     if(kp.oldf)for(const f of kp.oldf)OLDF.set(f,c.fips);
     if(kp.err||kp.old){NEEDUP.add(c.fips);console.warn('Saved county map not up to date on this device:',kp.err?kp.err.name:'an older copy')}}
-  RANGE=await probeRange();
+  RANGE=!!MAN.fresh;   // SPD2: not waited for; pieceCheck (below) turns it off when this connection gives no parts of files
   const shown=()=>{const n=have.filter(c=>PACKS.has(c.base)&&!SLOWC.has(c.fips)).map(c=>c.name);return n.length?savedMsg(n,MAN.fresh):''};
   let view=null;try{const v=JSON.parse(localStorage.getItem('wiMapView')||'null');if(Array.isArray(v)&&v.length===3&&v.every(Number.isFinite))view=v}catch(e){}
   // IN6 / W1: a link from the hours page (map/#lat,lon[,zoom]) opens there instead of the last view (hashView); the
@@ -70,17 +70,16 @@ async function start(){plainEnd();
   // QA AN2 (2026-12-06): with no saved view the map opens on the first county's outline; that county (and the county at
   // its outline's center) is never counted either, so zooming in place on a first visit sends nothing.
   else{const b=have[0].bbox,n=b&&countyAt((b[1]+b[3])/2,(b[0]+b[2])/2),c=n&&MAN.counties.find(x=>x.name===n);CSEEN.add(have[0].fips);if(c)CSEEN.add(c.fips)}
-  // No range requests here (or offline): whole files, like the first land map. The county in view is downloaded if none is saved.
+  // Offline (this phone's own list): the saved counties, or the words.
   if(!RANGE&&!PACKS.size){if(late.length||SLOWALL){say(slowMsg(late));$('retry').hidden=false;plainMap();return}
-    if(!MAN.fresh){say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
-    const c0=(view&&have.find(c=>c.name===countyAt(view[1],view[0])))||have[0];
-    if(!await saveCounty(c0,true)){$('retry').hidden=false;plainMap();return}}
+    say('You’re offline and no county map is saved on this device. Connect and try again.');$('retry').hidden=false;plainMap();return}
   else if(RANGE)say('');
   else say(shown());
   // OFF1: the saved line is this page's to replace (offNote) only when it is what the status line says now.
   {const m=shown();OFFLEAD=!RANGE&&PACKS.size&&m&&$('mstat').textContent===m?m:''}
   for(const t of [late.length||SLOWALL?slowMsg(late):'',part.length?slowMsg(part,true):''])if(t)say(($('mstat').textContent?$('mstat').textContent+' ':'')+t);
   if(NEEDUP.size){NEEDSAID=needMsg(have.filter(c=>NEEDUP.has(c.fips)).map(c=>c.name));say(($('mstat').textContent?$('mstat').textContent+' ':'')+NEEDSAID)}
+  if(RANGE)pieceCheck(view).catch(e=>console.error('Land map: the check for parts of files stopped:',e));
   maplibregl.addProtocol('wi',lostTile);
   try{map=new maplibregl.Map({container:'map',style:style(),...(view?{center:[view[0],view[1]],zoom:view[2]}:{bounds:have[0].bbox,fitBoundsOptions:{padding:10}}),
     maxBounds:[w-.25,s-.2,e+.25,n+.2],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
