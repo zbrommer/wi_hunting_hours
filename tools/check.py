@@ -32037,7 +32037,7 @@ def _off1c_js(src):
     lost = src[src.index("const LOST=new Map()"):src.index("\n// ---- the end of what didn't load")]
     # The real code with its page around it: ONL, GEN and RANGE are read through functions, since they change.
     lost = ("let map=map0;" + re.sub(r"\bGEN\b", "GENOF()", lost).replace("onLine()", "ONL()").replace("RANGE&&", "RANGEOF()&&")
-            + "\nreturn {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
+            + "\nfunction lowOf(){return null}function turn(){return ()=>{}}const MAN=null;return {lostTile,lostTry,MS:LOST_MS,MAX:LOST_MAX,HUNG:LOST_HUNG,QUIET:LOST_QUIET,SLOW,hooks:lostHooks}")
     lim = "const HEALSRC=" + json.dumps("const " + re.search(r"\bNEAR_M=\d+", src).group(0) + ",\n" + re.search(r"\baround=\(lat,lng\)=>[^\n]*", src).group(0) + "\n" + re.search(r"function landHeal\(q\)\{[^\n]*\n[^\n]*", src).group(0)) + ";\n" + "\n".join(re.search(rf"const {k}=[^\n]*", src).group(0) for k in ("limit", "within")) + "\nconst LOSTSRC=" + json.dumps(lost) + ";\n"
     return ("0;   // (no directive prologue: the page is not strict)\n" + lib + "\n" + lim + r"""
 globalThis.window=globalThis;const ARCH=Uint8Array.from(atob('""" + arch + r"""'),c=>c.charCodeAt(0));
