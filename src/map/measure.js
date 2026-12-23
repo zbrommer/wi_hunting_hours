@@ -49,7 +49,7 @@ function meaAdd(c){const p=MEA.pts,l=p[p.length-1];if(l){const a=map.project([l.
 function meaTap(e){folEnd(true);const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
 function meaGo(){if(!MEA.ring){meaAdd(meaMid());return}const m=meaSpot();if(m){meaKeep(m,MEA.yd);return}MEA.at=meaMid();meaDraw();mkSay(`${MEA.yd} yard ring set.`)}
 function meaClick(e){const b=e.target.closest('button');if(!b||!MEA)return;const k=b.dataset.tb;
-  if(k==='done'){barHide();$('menubtn').focus()}else if(k==='line'||k==='ring'){MEA.ring=k==='ring';meaShow()}else if(k==='undo'){MEA.pts.pop();meaDraw()}else if(k==='add')meaGo();
+  if(k==='done'){folEnd(true);barHide();$('menubtn').focus()}else if(k==='line'||k==='ring'){MEA.ring=k==='ring';meaShow()}else if(k==='undo'){MEA.pts.pop();meaDraw()}else if(k==='add')meaGo();
   else{MEA.yd=b.dataset.size?+b.dataset.size:Math.min(1000,Math.max(25,MEA.yd+ +b.dataset.yd));meaShow();mkSay(`${MEA.yd} yards`)}}
 $('mapwrap').addEventListener('keydown',e=>{if(BAR==='measure'&&e.key==='Enter'&&map&&e.target===map.getCanvas()){e.preventDefault();meaGo()}});
 $('measure').addEventListener('click',meaOpen);

@@ -18592,7 +18592,7 @@ def check_na5():
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
-    check("nothing you tap leaves your device." not in mp_src and "Nothing you tap leaves your device, except a spot you choose to send. To look up owner names, a tapped parcel’s number and the part of the map on screen may be sent to this site." in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
           and "gps=why==='your location'||why==='saved GPS spot'," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
@@ -23663,7 +23663,8 @@ await reset();await here(la0,lo0);closeSpot();await tick();$('tbar').h=80;meaOpe
 {const b=map.getBounds().getSouth(),[x,y]=tileXY(lo0,b,16),s=tileBox(16,x,y)[1];map.drag(0,854-map.project([lo0,s]).y);await idle();const k='l/16/'+x+'/'+(y+1),c=map.c.slice(),n=big();clear();
  await fix(la0,lo0);$('tbar').h=200;fitSheet();await idle();t('the bar grows with no tap: the same place under the cross-hair, the same number',near(map.c[1],c[1],1e-9)&&near(map.c[0],c[0],1e-9)&&padNow.bottom>=200&&big()===n);
  t('and its move asks for no owner labels',map.getBounds().getSouth()<s&&L().length===0);await fix(la0,lo0);await idle();t('nor does the next fix',L().length===0);
- const q=map.mid();await tapPx(q[0]+30,q[1]+30);await idle();t('the hunter’s next tap does',L().includes(k));$('tbar').h=80}
+ const q=map.mid();await tapPx(q[0]+30,q[1]+30);await idle();t('the hunter’s next tap does',L().includes(k));
+ for(const [w,f] of [['Done',()=>bar({tb:'done'})],['Escape',()=>esc0('Escape')]]){$('tbar').h=$('tbar').h===80?130:80;fitSheet();await idle();NAPI.l.clear();NOW+=LBL_VIEW;clear();await idle();const h=L().length;f();await idle();t('and '+w+' does: names that need asking again are asked',BAR===''&&h===0&&L().length>0);meaOpen();await tick()}$('tbar').h=80}
 // a finger still down (the map is moving), the bar grows, the finger lifts: kept then, and nothing moved before
 {fitSheet();await idle();const o={lng:lo0,lat:la0+75/YD/111195},e={originalEvent:{type:'touchmove'}};MEA.pts=[{lat:la0,lon:lo0,acc:40,was:true}];map.G={o:{center:o},e};map.c=[o.lng,o.lat];map.fire('move',e);const n=big(),J=MOVES.length,pb=padNow.bottom;$('tbar').h=130;fitSheet();fitSheet();
  t('a finger still down: the map isn’t moved under it',MOVES.length===J&&padNow.bottom===pb&&map.isMoving());map.end();await idle();
