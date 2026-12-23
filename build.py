@@ -307,7 +307,7 @@ def main():
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
     t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
     copy = site_pages.seo_copy(last)
-    ctx = {"copy": copy, "data": data, "charts": chart_years, "estimated": est_years}
+    ctx = {"copy": copy, "data": data, "charts": chart_years, "estimated": est_years, "places": build_places()}
     live = site_pages.pages(ctx)
     t = fill_seo(t, copy).replace("__PAGE_LINKS__", site_pages.home_links(live))
     t = t.replace("__YEAR__", years)
@@ -320,7 +320,7 @@ def main():
     keep = ("season", "area", "label", "region", "kind", "mode", "open", "close", "status", "opens_9am")
     t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
                                             ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
-    t = t.replace("__PLACES__", json.dumps(build_places(), separators=(",", ":")))
+    t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
     # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
     t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
     # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.

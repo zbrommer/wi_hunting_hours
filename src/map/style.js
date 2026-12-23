@@ -91,8 +91,8 @@ function cwdHtml(lat,lng){cwdHit=false;cwdCheck();if(!CWD||off.has('cwd'))return
     if(b<0)return '';const q=S[b],mi=bd*.621371,n=mi<10?mi.toFixed(1):Math.round(mi),
       ty=k==='s'?'Nearest CWD sampling':'Nearest deer disposal',nm=esc(cwdLabel(q)),
       far=mi<.1?'less than 0.1 miles away':`about ${n} miles ${cwdDir(lat,lng,q.y,q.x)}`,sh=mi<.1?'here':`${n} mi ${cwdDir(lat,lng,q.y,q.x,true)}`;
-    return `<li><button type="button" data-cwd="${b}" aria-label="${ty}: ${nm}, ${far}. Show it on the map"><span><span class="ty">${ty}</span><span class="nm">${nm}</span></span>`+
-      `<span class="ds">${sh}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span></button></li>`}).join('')+'</ul>';
+    return `<li><button type="button" data-cwd="${b}"><span><span class="ty">${ty}<span class="vh">: </span></span><span class="nm">${nm}</span></span>`+
+      `<span class="ds"><span aria-hidden="true">${sh}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></span><span class="vh">, ${far}. Show it on the map</span></button></li>`}).join('')+'</ul>';
   return `<h3>CWD stations</h3>${body}<p class="sub fine">DNR list, ${cwdAsof()}. Sites change, so check before you go. `+
     `<a href="https://apps.dnr.wi.gov/cwd/RegStation/Search" target="_blank" rel="noopener">DNR station list</a> · `+
     `<a href="https://dnr.wisconsin.gov/topic/WildlifeHabitat/registersample.html" target="_blank" rel="noopener">CWD sampling info</a></p>`}

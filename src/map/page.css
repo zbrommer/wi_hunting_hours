@@ -16,7 +16,7 @@ html.night{--head:#000;--onhead:#e8553f;--edge:#a33525;--sel:#240602;--go:#d8402
    --topb: the bottom of the row with the search box. Set by fitSheet() in the script: --hdh, --barh, --base (what the lower controls and the credits stand on: the bar, or
    an open card or tool bar), --peekh (the tap card's height on a phone), --lcolh (the status line), --padb / --padl (the map's padding, so the
    cross-hair sits in the clear part). */
-:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--hd0:calc(56px + var(--st));--bar0:calc(64px + var(--sb));--hdh:var(--hd0);--barh:var(--bar0);--topb:calc(var(--hdh) + 60px);--base:var(--barh);--peekh:60vh;--lcolh:0px;--padb:0px;--padl:0px}
+:root{--st:env(safe-area-inset-top,0px);--sr:env(safe-area-inset-right,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--hd0:calc(56px + var(--st));--bar0:calc(64px + var(--sb));--hdh:var(--hd0);--barh:var(--bar0);--topb:calc(var(--hdh) + 60px);--base:var(--barh);--peekh:60vh;--cutw:0px;--lcolh:0px;--padb:0px;--padl:0px}
 html,body{height:100%;overflow:hidden}
 body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);overscroll-behavior:none}
 button{color:inherit;font-family:inherit}
@@ -138,7 +138,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
    may have, in the hunter's own text size; with no room for it beside the number they go under it. The words themselves don't
    widen it. The same for the filled button, which goes to the next row; a long spot name there ends after two lines. */
 .mea{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px;margin-top:10px}.mea b{flex:none;max-width:100%;font:700 32px/1 var(--cond);font-variant-numeric:tabular-nums}.mea span{flex:1 1 auto;font-size:15px;line-height:1.3;color:var(--mute)}.mea i{font-style:normal}
-.rul{display:block}.rul::before{content:'where you started';display:block;height:0;overflow:hidden;visibility:hidden;white-space:nowrap}.rul>*{display:block;width:0;min-width:100%;overflow-wrap:break-word}.meab .rul::before{content:'point.'}#meaadd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.15}
+.rul{display:block}.rul::before{content:'where you started';display:block;height:0;overflow:hidden;visibility:hidden;white-space:nowrap}.rul>*{display:block;width:0;min-width:100%;overflow-wrap:break-word}.meab .rul::before{content:'point.'}.meab .rul{width:100%}#meaadd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;line-height:1.15}
 .seg.mer{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}.mer .btn,.meab .btn{min-height:52px;padding:0 4px}.meab .btn{flex:none;padding:0 14px}.meab .btn.go{flex:1 1 0;min-width:min-content}#mearule{margin-top:8px;color:var(--ink);font-size:15px}
 /* The ring at 100 yd with its rule: about 308 of the 340 px a bar may have at 320 x 568; on a small phone in landscape Line / Ring
    shares a row with the number, and the ring's sizes with Set ring here and Done; the rule comes under them, so the buttons are on screen first,
@@ -180,10 +180,10 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .go1{position:sticky;z-index:1;bottom:0;display:flex;flex-wrap:wrap;gap:8px 6px;margin:0 calc(-16px - var(--sr)) 0 calc(-16px - var(--sl));padding:10px calc(var(--sr) + 16px) calc(var(--sb) + 12px) calc(var(--sl) + 16px);border-top:1px solid var(--line);background:var(--card);max-height:calc(var(--peekh)*.66);overflow:auto}
 .go1 .btn{flex:none;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 8px;text-align:center;text-decoration:none;white-space:nowrap}.go1 .btn svg{flex:none;width:18px;height:18px}.go1 :is(.btn.go,#savespot){flex:1 1 auto}#savespot.on svg{fill:currentColor}
 #svbox{flex:1 0 100%}.svt{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.svt p{flex:1;margin:0;outline:none}.svt small{display:block;font-size:15px;color:var(--mute)}#svbox .kinds{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(50px,3.9em)),1fr));gap:6px;margin:4px 0 2px;font-size:15px}#svbox .kinds button{padding:0;font-size:inherit}#svbox .mkacc{margin:6px 0}
-/* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: the buttons are the end of the card instead of
-   a bar over it, or they would leave one line of it. */
+/* By the card's own width, so the narrow card of a phone on its side keeps its three buttons in one row too (measured in Arial, which is as wide as the iPhone app's own font; Barlow is narrower). Large text on a small phone: where the
+   buttons would cover the land's first line they are the end of the card instead of a bar over it (.golow: peekFit measures it). */
 @container (max-width:354px){.go1 [data-hrs] svg{display:none}}@container (max-width:337.98px){.go1 .btn{padding:0 6px}}@container (max-width:318px){.go1 .btn{gap:4px}.go1 [data-snd=send] svg{display:none}.sheet .go1 .btn.go{font-size:15px}}
-@container (max-width:10em){.go1{position:static;max-height:none}}
+#spot.golow .go1{position:static;max-height:none}#spot.golow .ll{display:none}
 #lead{position:relative;min-height:44px;font-size:15px;line-height:1.4}#lead:is(.open,.stop,.info){padding-left:34px}#lead>svg{position:absolute;left:0;top:0;width:24px;height:24px;color:var(--mute)}#lead.open>svg{color:var(--ok)}#lead.stop>svg{color:var(--no)}
 #lead .lc b{font-size:17px}#lead h3{display:none}#lead .sub a{font-size:15px;font-weight:400}#lead .lc{margin:0 0 8px}#lead .lc:first-of-type>.vh+p.sub{font-size:17px;font-weight:600;color:var(--ink)}#lead .lc.stop:first-of-type>.vh+p.sub{color:var(--no)}#lead .lc>p:first-child+p.sub{color:var(--ink)}#lead .lc.stop>p:first-child+p.sub{color:var(--no)}
 #lead .rl{display:block;font-size:15px;font-weight:400;line-height:1.4}#lead .rl::first-letter{text-transform:uppercase}
@@ -284,7 +284,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
   .bar button{display:flex;flex-direction:row;justify-content:center;align-items:center;gap:8px}.bar svg{width:20px;height:20px}
   .toprow{top:calc(var(--hdh) + 8px);max-width:380px}.toprow,.lcol{transition:none}.lcol{top:calc(var(--hdh) + 64px)}.spot-open :is(.toprow,.lcol,.lbot){left:calc(var(--sl) + 360px)}:root{--topb:calc(var(--hdh) + 56px)}
   .bar-place{--barh:0px;--topb:var(--hdh)}.bar-place .toprow{display:none}.bar-place .lcol{top:calc(var(--hdh) + 8px)}
-  #spot,#spot.full{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--hdh) + 8px);bottom:auto;width:340px;margin:0;max-height:calc(100vh - var(--hdh) - var(--barh) - 16px);max-height:calc(100dvh - var(--hdh) - var(--barh) - 16px);border-radius:16px}#spot :is(.panel,.shead,.go1){--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
+  #spot,#spot.full{left:calc(var(--sl) + 8px);right:auto;top:calc(var(--hdh) + 8px);bottom:auto;width:340px;margin:0;max-height:calc(100vh - var(--hdh) - var(--barh) - 16px - var(--cutw));max-height:calc(100dvh - var(--hdh) - var(--barh) - 16px - var(--cutw));border-radius:16px}#spot :is(.panel,.shead,.go1){--sl:0px;--sr:0px;--sb:0px}.go1{border-radius:0 0 16px 16px}
   .grab{display:none}#spot .shead{padding-top:12px}.spot-full :is(.col.low,.lbot){display:flex}
   .dlg{left:auto;right:calc(var(--sr) + 8px);width:380px;margin:0;max-height:calc(100vh - var(--hdh) - 8px);max-height:calc(100dvh - var(--hdh) - 8px)}
   .fab.sty{height:56px;min-width:56px}.maplibregl-ctrl-top-right{top:auto;bottom:calc(var(--base) + 12px);right:calc(var(--sr) + 84px)}
@@ -294,7 +294,7 @@ button.wl{cursor:pointer}.wl:focus-visible{outline-offset:-3px}.nb{white-space:n
 @media (min-width:900px) and (min-height:620px){
   .dlg-open :is(#spot,#gobar){display:flex}
   :root{--hd0:calc(64px + var(--st));--barh:0px;--topb:calc(var(--hdh) + 64px)}
-  .hd>div{padding:0 max(24px,var(--sr)) 0 max(24px,var(--sl))}.logo{font-size:22px}.hd nav a{padding:0 16px;font-size:17px}
+  .hd>div{padding:0 max(24px,var(--sr),calc(50% - 596px)) 0 max(24px,var(--sl),calc(50% - 596px))}.logo{font-size:22px}.hd nav a{padding:0 16px;font-size:17px}
   .toprow{top:calc(var(--hdh) + 16px);left:calc(var(--sl) + 24px);right:auto;width:400px}
   .bar{z-index:21;left:auto;right:calc(var(--sr) + 24px);top:calc(var(--hdh) + 16px);bottom:auto;width:88px;min-height:0;padding:0;grid-template-columns:1fr;border-radius:10px;overflow:hidden}.bar button{min-height:68px;border-top:1px solid var(--line)}.bar button:first-child{border-top:0}
   .bar-place .bar{display:grid}
