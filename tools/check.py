@@ -22156,17 +22156,27 @@ def check_s77():
         g3, _ = quiet(L.publish, td / "p7", "naip", B, D, fc, area="all")
         c3 = json.loads(fc.objs[IX][0])["naip"]
         before, n0 = fc.objs[IX], len(fc.puts())
-        photos(td / "p8", list(c3["chunks"]), [], area="all", set_name=sn2)
+        photos(td / "p8", list(c3["chunks"])[1:], [], area="all", set_name=sn2)
         nearby(td / "n3", ["9/1/1"], set_name=sn2)
         g4, _ = quiet(L.publish, td / "p8", "naip", B, D, fc)
         g5, _ = quiet(L.publish, td / "n3", "naip", B, D, fc)
         fe = Fake()
         g6, _ = quiet(L.publish, td / "n2", "naip", B, D, fe)
-        check(g3 == "published" and c3["close"] == c2["naip"]["close"] and len(c3["chunks"]) == 5 and "close-up" in str(g4)
+        check(g3 == "published" and c3["close"] == c2["naip"]["close"] and len(c3["chunks"]) == 5 and "1 photo chunk(s)" in str(g4)
               and "same set" in str(g5) and "same set" in str(g6) and all(isinstance(g, L.Fail) for g in (g4, g5, g6))
               and fc.objs[IX] == before and len(fc.puts()) == n0 and fe.puts() == [],
-              f"LY5c: a later photo build of the set keeps the close-up files; a new set never drops them quietly, and they never go "
-              f"onto another set or an empty index: {[str(g)[:90] for g in (g3, g4, g5, g6)]}")
+              f"LY5c: a later photo build of the set keeps the close-up files; a new set with a failed chunk is still refused, and "
+              f"close-up files never go onto another set or an empty index: {[str(g)[:90] for g in (g3, g4, g5, g6)]}")
+        fw = Fake(fc.objs)
+        photos(td / "p10", list(c3["chunks"]), [], area="all", set_name=sn2)
+        g8, l8 = quiet(L.publish, td / "p10", "naip", B, D, fw)
+        fo_ = Fake(fc.objs)
+        quiet(L.off_one, "naip", B, D, fo_)
+        photos(td / "p11", list(c3["chunks"]), [], area="all")
+        g9, l9 = quiet(L.publish, td / "p11", "naip", B, D, fo_, switch_on=True)
+        check(g8 == g9 == "published" and "the replaced ones had 3" in l8 and "before the switch-off" in l9 and "area=all-z17" in l8
+              and "close" not in json.loads(fw.objs[IX][0])["naip"] and "close" not in json.loads(fo_.objs[IX][0])["naip"],
+              f"LY5c: a new set, or photos switched back on, start without close-up files, and the log says so: {g8}, {g9}")
         fx = Fake({k: v for k, v in fc.objs.items() if "/z17-9-1-1-" not in k})
         photos(td / "p9", ["9/4/4"], [], low=False, area="all")
         g7, _ = quiet(L.publish, td / "p9", "naip", B, D, fx)
@@ -23199,9 +23209,9 @@ def check_ly5():
           and "publish nothing" in stops("all", fullc, close=True, revoke=[oldset])
           and "switch_on" in stops("all", {"v": 1, "off": ["naip"]}, close=True)
           and pn("all", fullc)["chunks"] == [] and pn("all", near_of({"v": 1, "naip": entry(allk[1:], "all")}, allk[1:]))["chunks"] == allk[:1]
-          and "close-up" in stops("all", {"v": 1, "naip": json.loads(json.dumps(fullc["naip"]).replace(sn, oldset))}),
+          and stops("all", {"v": 1, "naip": json.loads(json.dumps(fullc["naip"]).replace(sn, oldset))}) == "",
           "LY5c: a close-up plan lists only the files the live set lacks, needs that set published for the area first, and a "
-          "plain run neither builds them nor may drop them")
+          "plain run never builds them")
     bx9 = (LD.x2lon(kx, 9), LD.y2lat(ky + 1, 9), LD.x2lon(kx + 1, 9), LD.y2lat(ky, 9))
     nph = LN.photos_for(pin["photos"], bx9, LN.CLOSE_PAD)
     d17 = LN.covered(cells, 17, (9, kx, ky))

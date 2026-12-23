@@ -657,9 +657,8 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, 
     try:
         L.check_index(live or {"v": 1})
         cur = (live or {}).get("naip")
-        same = cur is not None and not cur["stub"] and cur["set"] == set_name
         if cur is not None and not (dry or close):   # a close-up publish leaves the live entry's area as it is
-            L.may_replace("naip", cur, {"area": area, "stub": False, "close": cur.get("close") if same else None}, override)
+            L.may_replace("naip", cur, {"area": area, "stub": False}, override)
         if L.is_off(live or {}, "naip") and not (switch_on or dry):
             raise L.off_refusal("naip", live, None)
         if any(not L.valid_set(x) for x in revoke):
@@ -670,6 +669,7 @@ def plan(area, live, counties, pin, override=False, dry=False, switch_on=False, 
             L.merge_revoked(live or {}, "naip", {"set": set_name}, override, revoke, False)
     except L.Fail as e:
         raise Fail(str(e)) from None
+    same = cur is not None and not cur["stub"] and cur["set"] == set_name
     if close:
         if not dry and not (same and cur["area"] in (area, "all")):
             raise Fail(f"close-up photos go onto published photos of the same set ({set_name}), and the live index has none "

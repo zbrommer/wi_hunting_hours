@@ -669,8 +669,7 @@ def may_replace(kind, live, new, override=False):
     area over a statewide one (e.g. area=test over area=all leaves Topo on Pepin only), or a stub over a real build. The
     override (layers.yml input replace_statewide) lets it through on purpose, with a ::warning:: line. The advice
     follows each reason (LY3d): a narrower area -> run area=all; a stub -> its set pin is empty, restore it. LY5: nor may
-    a naip build drop chunks the live entry has (a new set with failed chunks over a complete one). LY5c: nor its close-up
-    files (a new set has none until its own area=...-z17 run)."""
+    a naip build drop chunks the live entry has (a new set with failed chunks over a complete one)."""
     if live is None:
         return "new"
     why, fix = [], []
@@ -685,11 +684,6 @@ def may_replace(kind, live, new, override=False):
     if lost and not why:
         why.append(f"{len(lost)} photo chunk(s) the live entry has would be gone")
         fix.append("re-run this run's failed jobs (gh run rerun <id> --failed), which publishes again")
-    near = set(close_chunks(live)) - set(close_chunks(new))
-    if near and not why:
-        why.append(f"{len(near)} close-up (z17) photo file(s) the live entry has would be gone")
-        fix.append(f"new photos get theirs from a run after this one (what=naip area={STATEWIDE}-z17); until then the map "
-                   f"shows the z16 photos up close")
     if not why:
         return "ok"
     if override:
@@ -853,6 +847,13 @@ def publish(d, kind, bucket, dist_id, run=_run, dry=False, now=None, area=None, 
             print(f"::warning::map layers: {len(entry['missing'])} photo chunk(s) of area {entry['area']} aren't published "
                   f"(listed as missing in {URL}index.json; the map keeps the coarser z{entry['low']['max']} photos there): "
                   f"{', '.join(entry['missing'][:20])}. Run what=naip area={entry['area']} again: it builds only those")
+        # A new set starts without close-up files, and an index that went off no longer knows them. Said, not refused: the
+        # one override (replace_statewide) would let failed chunks through too.
+        was = len(close_chunks(live.get(kind)))
+        if not close_chunks(entry) and (was or first_off):
+            print(f"::warning::map layers: these photos have no close-up (z17) files"
+                  f"{f'; the replaced ones had {was}' if was else ' (any from before the switch-off are not listed)'}. The map "
+                  f"shows the z16 photos up close until what=naip area={entry['area']}-z17 has run")
         far = sorted(set(entry["chunks"]) - set(close_chunks(entry)))
         if close_chunks(entry):
             print(f"close-up photos (z17): {len(close_chunks(entry))} square(s) listed, {len(far)} without")
