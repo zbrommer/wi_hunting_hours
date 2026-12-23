@@ -389,12 +389,23 @@ def season_list() -> list:
     return sorted(out, key=lambda r: (r["close"] > "9", r["open"], r["season"]))
 
 
+def bow_gap(rows: list, year: int) -> str:
+    """The first day of a chart year, from the bear opener (the first Wednesday after Labor Day, NR 10.01(3)(g)) to Dec 31, that no statewide row with
+    bow_hours covers, or "". On such a day /seasons/ would say "No set hours" without the deer hours a bow or crossbow has."""
+    labor = next(d for d in (dt.date(year, 9, n) for n in range(1, 8)) if d.weekday() == 0)
+    on = [(r["open"], r["close"]) for r in rows if r.get("bow_hours") and not r.get("zone")]
+    days = (str(labor + dt.timedelta(n)) for n in range(2, (dt.date(year, 12, 31) - labor).days + 1))
+    return next((d for d in days if not any(a <= d <= b for a, b in on)), "")
+
+
 def seasons_page(ctx: dict) -> Page:
     """/seasons/: every season open today, with its last day and today's hours at the saved spot. Which are open is worked out on the phone (src/seasons.js,
     the hours page's code); the HTML has every season's dates, which the script folds away."""
     c, D, rows = ctx["copy"]["seasons"], ctx["data"], season_list()
     if [d for y in D for a, _ in AREAS for big, bird in zip(D[y]["big"][a], D[y]["bird"][a]) for d in zip(big, bird) if [d[0][0], d[0][1] - 20] != list(d[1])]:
         sys.exit("/seasons/: waterfowl hours no longer end 20 minutes before deer hours on every day, and src/site/seasons.js counts on it")
+    if gap := bow_gap(geo("season-dates.json"), max(ctx["charts"])):
+        sys.exit(f"/seasons/: no bear or statewide archery deer row with bow_hours in data/season-dates.json covers {gap}; add that year's rows (expected, by the state's rule, until the DNR publishes them)")
     night = {r["hours_url"] for r in geo("season-dates.json") if r.get("hours") == "none"}
     if len(night) != 1:
         sys.exit(f"/seasons/: the seasons with no set hours need one DNR source, they have {len(night)}")
