@@ -175,7 +175,7 @@ function credMap(){credSet(true);let on=true;const f=credOnce=()=>{if(on){on=fal
 $('credbtn').addEventListener('click',()=>credSet(!$('cbar').classList.contains('open')));
 $('panel').addEventListener('click',e=>{if(!e.target.closest('#credgo'))return;spotFull(false);credSet(true);$('credbtn').focus()});
 // Land details, opened or closed; on a phone the card is made tall and the row goes to its top, as for the wind's hours.
-$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
+$('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(!b)return;FOLD=!FOLD;foldSet();if(!FOLD)$('ownsay').textContent='';if(FOLD&&!WIDE.matches){spotFull(true);b.scrollIntoView({block:'start'})}else fitSheet()});
 
 // ---- the card, read aloud once ----
 // The card is written several times while its answer comes in, and again by Save, so it is no live region itself. #landsay says it once for every spot shown (the place, the hours, that they are
@@ -183,13 +183,18 @@ $('panel').addEventListener('click',e=>{const b=e.target.closest('#landbtn');if(
 // answer is in (the last write). One that takes long is said as it stands. After that only what changed is said: the land's words, or the hours' own sentence (#hsr: legal time
 // starts or ends). A card without a land block (a message) is said when its words or its place change.
 // SAYG: the card said last, by its first element (new for every spot; a note or a button put in the card later leaves it). SAYX, SAYH: its words; SAYP: a message's place.
-let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^(?:Reading the land data|Looking up the owner)/;
+let SAYT=0,SAYG=null,SAYX='',SAYH='',SAYP=null,SAYL=null;const SAY_IN=200,SAY_LATE=6e3,SAY_WAIT=/^Reading the land data/;
 // The words of a piece of the card, without its buttons.
 function cardWords(e){if(!e)return '';const d=document.createElement('div');d.innerHTML=e.innerHTML.replace(/<(button|svg)[\s\S]*?<\/\1>/g,'').replace(/<\/(?:p|div|h\d|li|b|small|summary)>/g,'$& ');return d.textContent.replace(/\s+/g,' ').trim()}
 // SAYL: the spot whose land is still being read has its timer running; other writes don't put it off.
-function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG)$('landsay').textContent='';
+function cardSay(){const p=$('panel'),l=$('land'),g=p.firstChild,w=!!l&&(LANDW||SAY_WAIT.test(l.textContent||''));if(g&&w&&SAYL===g)return;clearTimeout(SAYT);SAYL=w?g:null;if(g!==SAYG){$('landsay').textContent='';$('ownsay').textContent=OWSX=''}
   if(!g){SAYG=null;SAYX='';return}if(!l&&cardWords(p)!==SAYX)SAYX='';
   SAYT=setTimeout(()=>{SAYL=null;if(g!==p.firstChild)return;const t=cardWords($('land')?$('lead'):p),h=cardWords($('hsr')),again=SAYG===g;let s=t;
     if($('land'))s=again?[t!==SAYX&&t,h!==SAYH&&h].filter(Boolean).join(' '):[p.querySelector('.vh'),...p.querySelectorAll('.hours .est,.hours .warn')].map(cardWords).concat(t).filter(Boolean).join(' ');else if(t===CHECK_MSG||t===SAYX&&samePlace(SAYP,lastShow))s='';
-    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+    SAYG=g;SAYX=t;SAYH=h;SAYP=lastShow;ownSay();if(!s)return;const n=$('landsay');n.textContent='';setTimeout(()=>{if(g===p.firstChild)n.textContent=s},60)},w?SAY_LATE:SAY_IN)}
+// LF1: the owner has a line of its own (#ownsay), so it never cuts the land off: once the land was said and the lookup has ended, once a card, and only while Land details,
+// where the owner stands, is open (closed: nothing, also not when it is opened later: then it is read there). Never for the phone's own place or a saved spot. OWSX: the words of this card.
+let OWSX='';
+function ownSay(){const g=$('panel').firstChild,b=OWNB,n=$('ownsay');if(!g||SAYG!==g)return;const k=!!b&&napiKnown(b.pid),s=b&&ownEl()&&!NAPI.mine&&(k||!NAPI.w.has(b.pid))?(k?'Owner: ':'')+ownerOf(b.pid)+'.':'';
+  if(s===OWSX)return;OWSX=s;n.textContent='';if(s)setTimeout(()=>{if(g===$('panel').firstChild&&OWSX===s&&FOLD)n.textContent=s},150)}
 new MutationObserver(cardSay).observe($('panel'),{childList:true,subtree:true,characterData:true});
