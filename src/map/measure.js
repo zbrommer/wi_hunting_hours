@@ -32,11 +32,10 @@ function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
   MEA={ring:false,pts:l?[meaMe(l)]:[],yd:200,at:null};
   const f=barEnd;barEnd=()=>{f();MEA=null;meaDraw()};$('tbar').onclick=meaClick;meaShow();
   mkSay(`Measuring a line${l?' from where you are':''}. ${l&&meaWeak()?meaWeak()+'. ':''}Move the map; Enter adds a point at the cross-hair. Escape ends it.`)}
-// The bar's parts for a line or a ring, then its words and the drawing. A taller or shorter bar moves the cross-hair on the
-// screen, so the map moves with it: the place under it stays.
-function meaShow(){const r=MEA.ring,c=aimAt();for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
+// The bar's parts for a line or a ring, then its words and the drawing (the place under the cross-hair stays: fitSheet).
+function meaShow(){const r=MEA.ring;for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
   for(const b of $('tbar').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(+b.dataset.size===MEA.yd));
-  $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();const n=map.getCenter();if(!map.isMoving()&&(n.lat!==c.lat||n.lng!==c.lng))map.jumpTo({center:[c.lng,c.lat]},{lm1:true});meaDraw()}
+  $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();meaDraw()}
 // In the words beside the big number, a number never parts from its unit where they wrap.
 function meaWords(){const p=MEA.pts,set=(id,s)=>{const t=id==='measub'||id==='meaalso'?s.replace(/(GPS|\d) (?=±|yd|ft|mi)/g,'$1\u00a0'):s;if($(id).textContent!==t)$(id).textContent=t};
   if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('meaalso','');set('measub',MEA.at?'every way from where you set it':m?'every way from this spot':'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
@@ -47,7 +46,7 @@ function meaWords(){const p=MEA.pts,set=(id,s)=>{const t=id==='measub'||id==='me
 // A point at the cross-hair, or where the map was tapped (the map then glides there, so the line ends in it); the second tap of a double tap adds none.
 function meaAdd(c){const p=MEA.pts,l=p[p.length-1];if(l){const a=map.project([l.lon,l.lat]),b=map.project([c.lon,c.lat]);if(Math.hypot(a.x-b.x,a.y-b.y)<MEA_TAP)return}
   meaStay();p.push(c);meaDraw();mkSay(p.length>1?`Point added. ${meaTxt(meaSum(p))}.`:'The line starts here.')}
-function meaTap(e){const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
+function meaTap(e){folEnd(true);const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
 function meaGo(){if(!MEA.ring){meaAdd(meaMid());return}const m=meaSpot();if(m){meaKeep(m,MEA.yd);return}MEA.at=meaMid();meaDraw();mkSay(`${MEA.yd} yard ring set.`)}
 function meaClick(e){const b=e.target.closest('button');if(!b||!MEA)return;const k=b.dataset.tb;
   if(k==='done'){barHide();$('menubtn').focus()}else if(k==='line'||k==='ring'){MEA.ring=k==='ring';meaShow()}else if(k==='undo'){MEA.pts.pop();meaDraw()}else if(k==='add')meaGo();

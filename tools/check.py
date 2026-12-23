@@ -23487,8 +23487,9 @@ def check_ft2():
     check(mp_src.count("VGPS=false") == 3 and mp_src.count("VGPS=!!gps") == 1 and mp_src.count("viewAway();") == 3,
           "FT2: VGPS (the view is the phone's: never stored) ends only in handPan and viewCame, and in markGo after the glide is stopped; "
           "another place the hunter chooses goes through viewAway(), never VGPS=false")
-    check(mp_src.count("lblFreeze()") == 3 and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
-          "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked; a held square is never let go")
+    check(mp_src.count("lblFreeze()") == 4 and mp_src.count("const lblHold=()=>{if(!NAPI.fol){lblGate(true);lblFreeze()}};") == 1 and mp_src.count("lblHold()") == 1
+          and "mea=BAR==='measure'&&MEA," in mp_src and "if(mea)lblHold();" in mp_src and mp_src.count("folOn(") == 3 and "NAPI.gh.clear" not in mp_src and "NAPI.gh.delete" not in mp_src and "NAPI.gh=" not in mp_src,
+          "FT2: only Here (first and again) and a zoom by hand set the view whose owner names may be asked (FT4: the bar's own move while measuring keeps it to the hunter's view before it, never a new one); a held square is never let go")
     # FT2b: which way the walking pointer points must be plain at a glance: a point under the dot (no base in sight, drawn
     # before it), its visible part longer than wide.
     def points(s):
@@ -23655,6 +23656,18 @@ map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label s
  await go();liveOff(true);t('the dot turned off: the same',sub()==='N from where you started'&&near(yd(),300,3));
  await go();await walk(0,{acc:95});const w=also();bar({tb:'add'});const w2=also();t('a number and its unit never part where the words wrap',/GPS\u00a0±104\u00a0yd$/.test($('meaalso').textContent));await go();t('a weak fix is said, for as long as the line starts there',w==='GPS ±104 yd'&&/GPS ±104 yd$/.test(w2)&&also()==='')}
 barHide();
+// ---- the bar grows by itself (its words wrap, maybe after a fix)
+await reset();await here(la0,lo0);closeSpot();await tick();$('tbar').h=80;meaOpen();await tick();map.set({zoom:16,center:[lo0,la0+.02]});
+{const b=map.getBounds().getSouth(),[x,y]=tileXY(lo0,b,16),s=tileBox(16,x,y)[1];map.drag(0,854-map.project([lo0,s]).y);await idle();const k='l/16/'+x+'/'+(y+1),c=map.c.slice(),n=big();clear();
+ await fix(la0,lo0);$('tbar').h=200;fitSheet();await idle();t('the bar grows with no tap: the same place under the cross-hair, the same number',near(map.c[1],c[1],1e-9)&&near(map.c[0],c[0],1e-9)&&padNow.bottom>=200&&big()===n);
+ t('and its move asks for no owner labels',map.getBounds().getSouth()<s&&L().length===0);await fix(la0,lo0);await idle();t('nor does the next fix',L().length===0);
+ const q=map.mid();await tapPx(q[0]+30,q[1]+30);await idle();t('the hunter’s next tap does',L().includes(k));$('tbar').h=80}
+// a finger still down (the map is moving), the bar grows, the finger lifts: kept then, and nothing moved before
+{fitSheet();await idle();const o={lng:lo0,lat:la0+75/YD/111195},e={originalEvent:{type:'touchmove'}};MEA.pts=[{lat:la0,lon:lo0,acc:40,was:true}];map.G={o:{center:o},e};map.c=[o.lng,o.lat];map.fire('move',e);const n=big(),J=MOVES.length,pb=padNow.bottom;$('tbar').h=130;fitSheet();fitSheet();
+ t('a finger still down: the map isn’t moved under it',MOVES.length===J&&padNow.bottom===pb&&map.isMoving());map.end();await idle();
+ t('the bar grew during a drag: the same place and number when the finger lifts',near(map.c[1],o.lat,1e-9)&&near(map.c[0],o.lng,1e-9)&&padNow.bottom>pb&&big()===n&&MOVES.length===J+1);
+ aimTo({lng:lo0,lat:la0+.001});$('tbar').h=80;fitSheet();map.end();await idle();t('and at the end of a glide',near(map.c[1],la0+.001,1e-9)&&padNow.bottom===pb)}
+barHide();
 // ---- the ring
 await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
 {const r=+/class="g"[^>]* r="([\d.]+)"/.exec(CLK2())[1],p=map.project([lo0,la0]),q=map.unproject([p.x+r,p.y]);t('drawn to scale',near(cwdKm(la0,lo0,q.lat,q.lng)*1000*YD,200,.5))}
@@ -23678,6 +23691,8 @@ FT4_MUTS = [
     ("the start walks on after a point", "  meaStay();p.push(c);", "  p.push(c);", "once a point was added the start stays put, and the words say so"),
     ("an old fix still from you", "&&goodFix(FIX)&&fixAge()<LV_OLD)MEA", "&&goodFix(FIX))MEA", "a fix that goes old while the bar is open: the start stays put, and says so"),
     ("a weak fix not said", "[meaAlso(all),meaWeak()]", "[meaAlso(all)]", "a weak fix is said, for as long as the line starts there"),
+    ("the cross-hair slips when the bar grows", "at=mea?aimAt():map.unproject(", "at=map.unproject(", "the bar grows with no tap: the same place under the cross-hair, the same number"),
+    ("the bar's own move asks for labels", "if(mea)lblHold();", "", "and its move asks for no owner labels"),
     ("a failed ring shown as kept", "const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}", "m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
 ]
 
@@ -23705,7 +23720,7 @@ def check_ft4():
     for (k, _, _, w), (rc, so, se) in zip(FT4_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT4 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT4_MUTS) + 1 == 9, f"FT4: {len(res)} of 9 runs")
+    check(len(res) == len(FT4_MUTS) + 1 == 11, f"FT4: {len(res)} of 11 runs")
 
 
 timed(check_ft4)
