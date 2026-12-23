@@ -207,6 +207,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .hrs{list-style:none;margin:0;padding:0}.hrs .t{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6.5em),1fr));gap:4px 16px}.hrs .t>span{font-size:13px;line-height:1.3;color:var(--mute)}
 .panel .hrs .t b{display:block;font:700 32px/1.1 var(--cond);color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}.hrs .t b i{font:700 17px/1 var(--cond);margin-left:3px;color:var(--mute)}
 .panel .hrs li.done .t b,.hrs li.done .t b i{color:var(--mute)}.hrs :is(.rs,.est){margin-top:4px;display:block;font-size:15px;line-height:1.3;color:var(--mute)}
+.hrs .alt{display:block;margin-top:6px;font-size:15px;line-height:1.3}.alt:empty{display:none}
 .lt{display:block;height:8px;margin-top:12px;background:linear-gradient(90deg,transparent var(--a),var(--go) var(--a),var(--go) var(--b),transparent var(--b)) var(--line)}
 @media (forced-colors: active){.lt{forced-color-adjust:none}}
 .panel .hours .warn{margin:8px 0 0;font-size:15px;line-height:1.35;color:var(--ink)}

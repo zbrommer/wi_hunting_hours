@@ -24826,6 +24826,7 @@ for(const y of Object.keys(D)){v=V(y+'-07-01T12:00:00-05:00');t('estimated years
   t('zone line at '+lon+': '+s,o[1]===zoneFor(L-e)&&o[1]!==zoneFor(lon)&&o[2]===(e>0?'east':'west')&&Z[o[1]]-Z[zoneFor(lon)]===(o[3]==='later'?4:-4))}
  t('zone line: miles past half a mile, never 0 yd',zoneLine(90.02,1.58).includes('about 1.0 mi east')&&zoneLine(90,0).includes('about 10 yd east'))}
 v=V(`${YMAX}-12-31T20:00:00-06:00`);
+t('last data day after close: both closes said as past',/^Ducks, geese and spring turkey closed at \d+:\d\d.[AP]M$/.test(altLine(v)));
 t('last data day after close: no tomorrow',!v.tom&&v.chip==='Closed now'&&/^Shooting hours ended at \d+:\d\d [AP]M$/.test(v.line)&&v.iso===`${YMAX}-12-31`);
 if(Y26){
 v=V('2026-12-08T06:40:00-06:00');
@@ -24874,6 +24875,22 @@ const span=m=>(m>=60?Math.floor(m/60)+' hr ':'')+(m%60||m<60?m%60+' min':''),ope
   v=V(`2026-09-03T${hh(o+10)}:00-05:00`);t('teal, deer first',v.chip==='Legal now'&&v.st[1]==='geese legal · teal in 20 min');
   v=V(`2026-09-03T${hh(o+40)}:00-05:00`,'bird');t('teal: after sunrise, legal',v.chip==='Legal now'&&v.st[0]==='legal');
   v=V(`2026-09-12T${hh(o+10)}:00-05:00`,'bird');t('no teal after Sept 9',v.chip==='Legal now'&&v.st[0]==='legal')}
+// The other hunt's close, outside the fold, in every state (altLine).
+{const A=(s,k)=>altLine(V(s,k)).replace(/\u00a0/g,' '),W='Ducks, geese and spring turkey',G='Deer and small game';
+  t('other close: deer picked, before open',A('2026-12-08T06:40:00-06:00')===W+' close 4:26 PM');
+  t('other close: deer picked, legal',A('2026-12-08T10:00:00-06:00')===W+' close 4:26 PM'&&A('2026-12-08T16:25:59-06:00')===W+' close 4:26 PM');
+  t('other close: deer still legal, ducks closed',A('2026-12-08T16:26:00-06:00')===W+' closed at 4:26 PM'&&A('2026-12-08T16:45:59-06:00')===W+' closed at 4:26 PM');
+  t('other close: both closed, tomorrow',A('2026-12-08T16:46:00-06:00')==='Tomorrow ducks, geese, spring turkey close 4:26 PM'&&A('2026-12-08T16:46:00-06:00','bird')==='Tomorrow deer and small game close 4:46 PM');
+  t('other close: waterfowl picked, legal and after its close',A('2026-12-08T10:00:00-06:00','bird')===G+' close 4:46 PM'&&A('2026-12-08T16:34:00-06:00','bird')===G+' close 4:46 PM');
+  const [o,c]=hoursFor('bird','2026-09-03','S','D'),x=`Teal and geese close ${plain(c)}`,z=m=>`2026-09-03T${hh(m)}:00-05:00`;
+  t('other close: teal, before the open and while only geese are legal',[z(o-10),z(o),z(o+29)].every(s=>A(s)===`Teal opens ${plain(o+30)}. `+x));
+  t('other close: teal, legal, then closed',A(z(o+30))===x&&A(z(c-1))===x&&A(z(c))===`Teal and geese closed at ${plain(c)}`);
+  const [p,q]=hoursFor('bird','2026-09-04','S','D');t('other close: teal tomorrow',A(z(c+25))===`Tomorrow teal ${plain(p+30)} to ${plain(q)}, geese to ${plain(q)}`);
+  const n=hoursFor('bird','2026-09-10','S','D');t('other close: the last teal evening says ducks again',A('2026-09-09T21:00:00-05:00')===`Tomorrow ducks, geese, spring turkey close ${plain(n[1])}`);
+  t('other close: teal says nothing on the deer line',A(z(o+10),'bird')===G+' close '+plain(hoursFor('big','2026-09-03','S','D')[1]));
+  const v=V('2026-12-08T10:00:00-06:00');t('other close: under the big times, not in the fold',rowsHtml(v).includes('<span class="alt" id="halt" aria-live="off">'+altLine(v)+'</span>')&&!moreRows(v).includes('halt')&&moreRows(v).includes('to 4:26 PM'));
+  t('other close: a hunt with no hours that day says nothing',altLine({...v,t:[v.t[0],null],st:[v.st[0],'']})==='');
+  render('2026-12-08T16:25:00-06:00');mkEl('halt',{text:altLine(V('2026-12-08T16:25:00-06:00'))});tick('2026-12-08T16:26:10-06:00');t('other close: the tick says it has closed',EL.halt.textContent.startsWith(W+' closed at')&&EL.hrs1.textContent===''&&EL.hli1.classList.contains('done'))}
 // The minute tick.
 render('2026-12-08T16:45:00-06:00');tick('2026-12-08T16:45:40-06:00');
 t('tick: nothing written in the same minute',WR===0);
@@ -24936,14 +24953,17 @@ t('try again: a new fix shows the spot',SHOWN&&SHOWN[0]===45&&SHOWN[2]==='your l
 console.log(JSON.stringify({fail:r,n}));""")
     muts = {
         "no roll to tomorrow": ("if(th.length){", "if(0){", ["at the later close: tomorrow", "after the later close", "after the later close, waterfowl first",
-                                                          "near midnight: still tomorrow", "tick: the roll rewrites heading and rows once"]),
-        "roll at the first close": ("endT=have.length?Math.max(", "endT=have.length?Math.min(", ["at the first close: that row closed", "gap: deer & small game legal, waterfowl closed", "gap, deer saved", "last second", "tick: the roll rewrites heading and rows once", "tick: a row closing only touches its status"]),
-        "a row closes a minute late": ("s<x[1]*60?(s>=", "s<=x[1]*60?(s>=", ["at the first close: that row closed"]),
+                                                          "near midnight: still tomorrow", "other close: both closed, tomorrow", "other close: teal tomorrow",
+                                                          "other close: the last teal evening says ducks again", "tick: the roll rewrites heading and rows once"]),
+        "roll at the first close": ("endT=have.length?Math.max(", "endT=have.length?Math.min(", ["at the first close: that row closed", "gap: deer & small game legal, waterfowl closed", "gap, deer saved", "last second", "other close: deer still legal, ducks closed",
+                                                                                                "other close: waterfowl picked, legal and after its close", "other close: teal, legal, then closed", "other close: the tick says it has closed",
+                                                                                                "tick: the roll rewrites heading and rows once", "tick: a row closing only touches its status"]),
+        "a row closes a minute late": ("s<x[1]*60?(s>=", "s<=x[1]*60?(s>=", ["at the first close: that row closed", "other close: deer still legal, ducks closed", "other close: teal, legal, then closed"]),
         "no DST correction": ("realLeft(m*60-s)", "(m*60-s)", ["DST end, 1:30 CDT", "DST start, 1:30 CST"]),
         "gap chip says Legal now": ("L?upf(KSH[ks[L]])+' legal':", "L?'Legal now':", ["at the first close: that row closed", "gap: deer & small game legal, waterfowl closed", "tick: a row closing only touches its status"]),
         "no last light": ("s>=(c-30)*60?'Last light':'Legal now'", "'Legal now'", ["at close - 30: last light", "last light", "gap, deer saved", "last second"]),
         "no teal": ("if(L===0&&geese[0]){", "if(0){", ["teal: geese legal, teal in 20 min"]),
-        "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first"]),
+        "teal row status dropped": (":geese[i]?`geese legal", ":0?`geese legal", ["teal: geese legal, teal in 20 min", "teal, deer first", "other close: teal, before the open and while only geese are legal"]),
         "countdown in the spoken state": ("v.sr=`${v.chip}. Ends at ${plain(c)}.`", "v.sr=`${v.chip}. Ends at ${plain(c)}, in ${left(c)}.`", ["tick: a countdown minute leaves the spoken state alone"]),
         "tick never re-rolls": ("if(v.iso!==lv.iso||v.tom!==lv.tom){", "if(0){", ["tick: the roll rewrites heading and rows once", "tick: midnight back to today"]),
         "tick never refits the peek": ("try{fitSheet()}catch", "try{0}catch", ["tick: refits the peek"]),
@@ -25009,8 +25029,8 @@ const [DIST,CHROME,RUNS]=[__DIST__,__CHROME__,__RUNS__];
 const CASES=[['legal','10:00',0,'big'],['bird-after-close','16:30',0,'bird'],['closed-tomorrow','16:50',1,'big'],['notyet','06:40',1,'bird'],
   ['lastlight','16:20',0,'big'],['zone-warn','16:30',1,'bird',-90.004],['gps','16:30',0,'bird',-90.02,'your location'],['est-year','16:30',1,'bird',-90.02,'cross-hair',__ESTYEAR__]];
 // What each case must show, so a broken fake clock or hunt type can't collapse the states into one.
-const WANT={legal:{chip:'Legal now',cls:'chip legal'},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
-  'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Deer & small game, tomorrow, "},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
+const WANT={legal:{chip:'Legal now',cls:'chip legal',alt:/^Ducks, geese and spring turkey close 4:/},'bird-after-close':{chip:'Deer & small game legal',cls:'chip legal'},
+  'closed-tomorrow':{chip:'Closed now',cls:'chip closed',day:"Deer & small game, tomorrow, ",alt:/^Tomorrow ducks, geese, spring turkey close 4:/},notyet:{chip:'Not yet',cls:'chip wait'},lastlight:{chip:'Last light',cls:'chip legal'},
   'zone-warn':{chip:'Deer & small game legal',cls:'chip legal',warn:1},gps:{chip:'Deer & small game legal',cls:'chip legal',gps:1},'est-year':{cls:'chip legal',est:1}};
 const FAKE=`<script>(()=>{const D=Date;let off=0;class F extends D{constructor(...a){if(a.length)super(...a);else super(D.now()+off)}static now(){return D.now()+off}}
 window.Date=F;window.__at=(y,h,m)=>{off=D.UTC(y,11,8,h+6,m,0)-D.now()}})();</script>`;
@@ -25046,7 +25066,8 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     wide:[document.scrollingElement,pn,$('hd'),$('lowbar')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>(e.id||e.tagName)+' '+e.scrollWidth+' > '+e.clientWidth+': '+[...e.querySelectorAll('*')].filter(x=>vis(x)&&!x.children.length&&x.getBoundingClientRect().right>e.getBoundingClientRect().right+1).slice(0,3).map(name)),
     loc:$('loc').getClientRects().length?[Math.round(loc.top),Math.round(loc.bottom),Math.round($('toprow').getBoundingClientRect().bottom),Math.round(r.top),Math.round(r.right),Math.round(loc.left)]:null,
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
-    est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn')}}`;
+    est:(($('hrows')||{}).textContent||'').includes('(estimated'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn'),
+    alt:($('halt')||{}).textContent||'',altn:(()=>{const e=$('halt');if(!e)return 0;const g=document.createRange();g.selectNodeContents(e);return new Set([...g.getClientRects()].map(q=>Math.round(q.top))).size})(),altin:!!($('halt')&&$('halt').closest('#landmore'))}}`;
 (async()=>{let ch=null;const out=[];let dport=0;
 try{
 await new Promise(r=>srv.listen(0,'127.0.0.1',r));const port=srv.address().port;
@@ -25097,6 +25118,7 @@ for(const run of RUNS){const [w,h]=run.vp,vp=`${w}x${h}`;await cdp('Emulation.se
       if((W.chip&&d.chip!==W.chip)||d.cls!==W.cls||!d.live)why_.push(`state: chip '${d.chip}' (${d.cls}, live ${d.live})`);
       if(W.day&&!d.day.startsWith(W.day))why_.push(`state: heading '${d.day}'`);
       if(!!W.est!==d.est)why_.push(`state: estimated ${d.est}`);if(!!W.gps!==d.gps)why_.push(`state: Update ${d.gps}`);if(!!W.warn!==d.warn)why_.push(`state: warning ${d.warn}`);
+      if(!(W.alt||/ close \d/).test(d.alt)||d.altin||d.altn!==1&&w===390&&!big)why_.push(`other close: '${d.alt}' on ${d.altn} lines`);
       if(d.ntimes!==2)why_.push(`${d.ntimes} times`);
       if(d.title)why_.push('title: '+d.title);if(why!=='your location'&&d.h2!=='Private land')why_.push('title says '+d.h2);
       if(!big){if(d.lead)why_.push('the land: '+d.lead);if(h>=800&&!chk&&lab!=='zone-warn')d.times.forEach((x,i)=>{if(x)why_.push(`time ${i}: ${x}`)})}
