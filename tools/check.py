@@ -22654,7 +22654,7 @@ const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
 const at=w=>lastShow&&lastShow[0]===w[0]&&lastShow[1]===w[1];
 const key=(k,o={})=>{const e={key:k,defaultPrevented:false,shiftKey:false,preventDefault(){this.defaultPrevented=true},...o};docH.keydown(e);return e};
-const TYPED='typed numbers',ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12;
+const TYPED='typed numbers',samePlace=()=>false,svDraw=()=>{},ro=()=>{fitSheet();panPin()},pinGps=()=>false,viewAway=()=>{},FOL=false,windDn=()=>12;
 const pclick=(sel,ds={})=>EL.panel._h.click({target:{closest:s=>s===sel?{dataset:ds}:null}});
 """ + _sw.group(0) + _ph.group(0) + _lc + _sc.group(0) + "/*LM1-BLK*/" + _on + r"""
 // A tap: the card opens (after the observer runs), padding under it keeps the view still, the pin under
@@ -22795,7 +22795,7 @@ console.log(JSON.stringify(r));
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
                 "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
-                "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},windBox='',windAt=()=>{},sendBtn=()=>{},meHead=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
+                "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},sendBtn=()=>{},meHead=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
                 + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _plain + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
                 + show_src + r"""
 show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
@@ -23056,7 +23056,7 @@ const TYPED='typed numbers';let SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
-const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
+const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},svDraw=()=>{},samePlace=()=>false,windBox='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
@@ -24210,8 +24210,9 @@ t('one tap keeps the spot on the phone, and the card stays',DISK.size===1&&MARKS
 await box({kind:'stand'});t('then the kind, kept too',[...DISK.values()][0].kind==='stand'&&MARKS[0].kind==='stand'&&MARKS[0].label==='Stand');
 t('saving and its kind ask, send and count nothing',SENT.length===0&&ASK.length===0&&CNT.length===0&&WRN.every(w=>!/44\.3|90\.8/.test(w)));
 await save();const n1=MARKS.length;await save();t('tapped again: nothing is removed, and no second spot',n1===1&&DISK.size===1&&MARKS.length===1&&!$('svbox').hidden);
-await box({sv:'undo'});t('Undo takes it off the phone, and the button saves again',DISK.size===0&&MARKS.length===0&&EL.savespot.textContent==='Save spot'&&$('svbox').hidden&&!$('spot').hidden);
-await save();const id=MARKS[0].id;await tapPx(250,320);EL.savespot=new El('savespot');await save();t('the next place is its own spot; the first one stays',MARKS.length===2&&DISK.has(id));
+{const e=()=>({target:{closest:q=>q==='#svbox button'?{dataset:{sv:'undo'}}:null}});$('panel').fire('click',e());$('panel').fire('click',e());for(let i=0;i<9;i++)await tick()}t('Undo takes it off the phone, and the button saves again',DISK.size===0&&MARKS.length===0&&EL.savespot.textContent==='Save spot'&&$('svbox').hidden&&!$('spot').hidden&&lastShow===at);
+await save();show(...at);await tick();await save();t('the same card drawn again keeps its saved spot: no second one',MARKS.length===1&&MKSEL===MARKS[0].id&&EL.savespot.textContent==='Saved'&&!$('svbox').hidden);const id=(MARKS[0]||{}).id;await tapPx(250,320);EL.savespot=new El('savespot');await save();t('the next place is its own spot; the first one stays',MARKS.length===2&&DISK.has(id));
+$('panel').fire('click',{target:{closest:q=>q==='#svbox button'?{dataset:{sv:'undo'}}:null}});show(la0+.01,lo0,'');for(let i=0;i<9;i++)await tick();t('another place opened during Undo: its card stays open',MARKS.length===1&&!$('spot').hidden&&!!lastShow&&lastShow[0]===la0+.01);
 await fresh();await here(la0,lo0);show(la0,lo0,'your location',9);await tick();EL.savespot=new El('savespot');await save();t('a place from the phone’s location is saved as one',MARKS.length===1&&MARKS[0].gps===true&&MARKS[0].acc===9);
 await fresh();show(la0,lo0,TYPED);await tick();EL.savespot=new El('savespot');await save();t('typed numbers can be where someone is: saved as such',MARKS.length===1&&MARKS[0].gps===true);
 await fresh();await tapPx(195,300);F={open:"UnknownError"};MKDB=null;await save();t('a phone that keeps nothing: said, never "Saved"',DISK.size===0&&MARKS[0].kept===false&&/isn’t saved/.test(said())&&EL.savespot.textContent!=='Saved');F={};
@@ -24219,8 +24220,10 @@ await fresh();await tapPx(195,300);F={open:"UnknownError"};MKDB=null;await save(
 MP1_MUTS = [
     ("a second tap removes it", "if(SVID&&markBy(SVID)){svDraw(true);return}", "if(SVID&&markBy(SVID)){markRemove(markBy(SVID),true,true);return}", "tapped again: nothing is removed, and no second spot"),
     ("a second tap saves again", "if(SVID&&markBy(SVID)){svDraw(true);return}", "", "tapped again: nothing is removed, and no second spot"),
-    ("Undo only looks undone", "if(b.dataset.sv==='undo'){markRemove(m,true,true);return}", "if(b.dataset.sv==='undo'){SVID='';svDraw();return}", "Undo takes it off the phone, and the button saves again"),
-    ("the last card's spot is this one's", "function markOpen(why,acc){SVID='';", "function markOpen(why,acc){", "the next place is its own spot; the first one stays"),
+    ("Undo only looks undone", "await markRemove(m,true,true)", "SVID='';svDraw()", "Undo takes it off the phone, and the button saves again"),
+    ("Undo closes another place's card", "if(card&&(SVID===m.id||MKSEL!==m.id))", "if(card&&SVID===m.id)", "another place opened during Undo: its card stays open"),
+    ("the card drawn again forgets it", "const kp=same&&!/^saved/.test(why)?markBy(SVID):null;", "const kp=null;", "the same card drawn again keeps its saved spot: no second one"),
+    ("the last card's spot is this one's", "const kp=same&&!", "const kp=!", "the next place is its own spot; the first one stays"),
     ("a save is counted", "await markSave('other',{lat,lon:lng,", "countEv('map-save');await markSave('other',{lat,lon:lng,", "saving and its kind ask, send and count nothing"),
     ("a place from the location saved as a tap", "gps:me||why===TYPED,", "gps:why===TYPED,", "a place from the phone’s location is saved as one"),
     ("typed numbers saved as a tap", "gps:me||why===TYPED,", "gps:me,", "typed numbers can be where someone is: saved as such"),
@@ -24283,7 +24286,7 @@ def check_mp1():
             check(red == [], f"MP1: {k}: {so[:900]} {se[:300]}")
         else:
             check(any(x.startswith(w) for x in red) and not any(x.startswith(("threw", "anchor")) for x in red), f"MP1 mutant '{k}' must fail '{w}': {so[:300]} {se[:200]}")
-    check(len(res) == len(want) == 13, f"MP1: {len(res)} of 13 runs")
+    check(len(res) == len(want) == 15, f"MP1: {len(res)} of 15 runs")
 
 
 timed(check_mp1)
@@ -24705,7 +24708,7 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 // and on screen, and is what's under its own centre (nothing covers it).
 const LAND='<div class="land"><h3>Land</h3><div class="lc stop"><p><b>Private land</b></p><p class="sub">Ask the owner&#39;s permission before you hunt here.</p></div></div><h3>Owner</h3><p class="sub">Private</p><p class="fine">Parcel 000000000</p>';
 // Every text twice as big, as a phone's own text setting does it.
-const BIG=`window.__big=()=>{const a=[...document.querySelectorAll('body *')].filter(e=>!e.closest('svg')).map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,f] of a)e.style.setProperty('font-size',2*f+'px','important')}`;
+const BIG=`window.__big=()=>{const q=[...document.querySelectorAll('body *')].filter(e=>!e.closest('svg'));for(const e of q)e.style.removeProperty('font-size');const a=q.map(e=>[e,parseFloat(getComputedStyle(e).fontSize)]);for(const [e,f] of a)e.style.setProperty('font-size',2*f+'px','important')}`;
 const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=$('spot'),pn=$('panel'),r=sp.getBoundingClientRect(),pr=pn.getBoundingClientRect(),go=pn.querySelector('.go1'),gr=go?go.getBoundingClientRect():pr;
   const box=(e,b0,b1)=>{if(!e)return 'missing';const q=e.getBoundingClientRect(),cs=getComputedStyle(e),p=[];if(!(q.height>0&&q.width>0))p.push('zero box');if(cs.visibility!=='visible')p.push('visibility '+cs.visibility);
     if(!p.length){if(q.top<b0-.5)p.push('top '+Math.round(q.top)+' above '+Math.round(b0));if(q.bottom>b1+.5)p.push('ends '+Math.round(q.bottom)+' > '+Math.round(b1));if(q.right>r.right+.5||q.left<r.left-.5)p.push('out of the card sideways');if(q.bottom>innerHeight+.5)p.push('off screen');
@@ -24719,7 +24722,7 @@ const PROBE=`window.__probe=(land)=>{const $=id=>document.getElementById(id),sp=
     T=[...document.querySelectorAll('#panel .hrs .t b')],ld=$('lead'),lb=ld&&ld.querySelector('.lc .sub'),loc=$('loc').getBoundingClientRect(),ch=$('hchip'),hl=$('hlive');
   return {vw:innerWidth,vh:innerHeight,sh:r.height,full:sp.classList.contains('full'),hidden:sp.hidden,ntimes:T.length,title:box(document.querySelector('#sph h2'),r.top,pr.top+1),lead:box(lb,pr.top,gr.top),
     btns:go?[...go.querySelectorAll('.btn')].map(e=>box(e,pr.top,r.bottom)):[],times:T.slice(0,2).map(e=>box(e,pr.top,gr.top)),out,over:over('#panel .hrs .t b,#panel .hrs .k,#panel .hrs .rs').concat(over('.hd a,.hd button'),over('#lowbar button')),
-    wide:[document.scrollingElement,pn,$('hd'),$('lowbar')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>(e.id||e.tagName)+' '+e.scrollWidth+' > '+e.clientWidth),
+    wide:[document.scrollingElement,pn,$('hd'),$('lowbar')].filter(e=>e.scrollWidth>e.clientWidth+1).map(e=>(e.id||e.tagName)+' '+e.scrollWidth+' > '+e.clientWidth+': '+[...e.querySelectorAll('*')].filter(x=>vis(x)&&!x.children.length&&x.getBoundingClientRect().right>e.getBoundingClientRect().right+1).slice(0,3).map(name)),
     loc:$('loc').getClientRects().length?[Math.round(loc.top),Math.round(loc.bottom),Math.round($('toprow').getBoundingClientRect().bottom),Math.round(r.top),Math.round(r.right),Math.round(loc.left)]:null,
     chip:ch?ch.textContent:'',cls:ch?ch.getAttribute('class'):'',live:!!hl&&!hl.hidden,day:($('hday')||{}).textContent||'',h2:document.querySelector('#sph h2').textContent,
     est:(($('hrows')||{}).textContent||'').includes('(estimated)'),gps:!!$('gpsup'),warn:!!document.querySelector('#panel .hours .warn')}}`;
@@ -24857,7 +24860,7 @@ console.log(JSON.stringify(r));""")
           + ", ".join(f"{x['vp']} {x['lab']} {x['pct']}%" for x in main if x["lab"] in ("legal", "bird-after-close")))
     harness = [x["why"] for x in rows if x["run"] == "harness"]
     check(rc == 0 and len(main) >= 64 and not bad and not harness and blocked > 0,
-          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 64), {blocked} outside requests blocked (must be > 0): {bad[:12]} {harness} {se[:300]}")
+          f"IN3-1, MP1: the card's layout: {len(bad)} failing of {len(main)} (floor 64), {blocked} outside requests blocked (must be > 0): {bad[:20]} {harness} {se[:300]}")
     for name, (vp, _, _, only, hit) in MUTS.items():
         mr = [x for x in rows if x["run"] == name]
         red = {x["lab"] for x in mr if not x["ok"] and hit in " ".join(x["why"])}
@@ -26317,6 +26320,7 @@ timed(check_sv1)
 # WX1: wind at the spot (src/map/wind.js), the real code in Node with the real hours tables, on a real NOAA file
 # (tools/fixtures/wind/sample.bin) held to real airport reports of the same hours, and on made-up files.
 def check_wx1():
+    css_of = lambda s: s[:s.index("</style>")]
     w = (ROOT / "src" / "map" / "wind.js").read_text(encoding="utf-8")
     rest = mp_src.replace(w, "")
     code = "\n".join(re.sub(r"//.*$", "", ln) if ln.lstrip().startswith("//") else ln for ln in w.splitlines())
@@ -26338,8 +26342,8 @@ def check_wx1():
           "WX1: privacy.html has the wind paragraph sent to the owner, word for word")
     check(".bar-open .maphelp{display:none}" in mp_src, "WX1c: the first-visit tip 'Tap any spot' is hidden while a bar (Mark, Measure) is open: a tap does something else there")
     # MP1: no arrow on the map; the tag beside the pin is a button on the page's own card colour, 44 px to touch, and an old forecast says so in words.
-    check(not re.search(r"windArrow|windLine|\.wmk\b|setRotation\(L", mp_src) and re.search(r"\.wd\{[^}]*background:var\(--card\)[^}]*color:var\(--ink\)", mp_src) is not None
-          and ".wd::after{content:'';position:absolute;inset:-6px}" in mp_src, "WX1, MP1: the wind arrow is gone from the map; the tag's look and touch area")
+    check(not re.search(r"windArrow|windLine|\.wmk\b|setRotation\(L", mp_src) and re.search(r"\.wtag\{[^}]*background:var\(--card\)[^}]*color:var\(--ink\)", mp_src) is not None
+          and '<td class="wtag' not in mp_src and not re.search(r"\.wd\b", css_of(mp_src)) and ".wtag::after{content:'';position:absolute;inset:-6px}" in mp_src, "WX1, MP1: the wind arrow is gone from the map; the tag's look and touch area")
     check(not re.search(r"scent ?cone", mp_src, re.I), "WX1: no 'scent cone' on the page (a registered trademark)")
     if not node:
         return

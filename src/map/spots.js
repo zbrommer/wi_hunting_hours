@@ -115,7 +115,8 @@ function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR===
 // ---- a saved spot in the tap sheet ----
 // show() asks with every spot it draws: the saved spot it is (selected on the map), or null (and nothing is selected). Opening
 // any place but "You are here" ends following (FT2); a spot a link brought (SENT_ID, FT3) has its panel, not a marker or a selection; clearSpot() asks with null, which ends nothing.
-function markOpen(why,acc){SVID='';if(why!==null&&why!=='your location')folEnd(true);meMark();const s=why==='saved spot'||why==='saved GPS spot',l=s&&acc===SENT_ID?sentMark():null,m=l||(s?markBy(acc):null),id=m&&!l?m.id:'';pinAt=id?{lng:m.lon,lat:m.lat}:null;
+// same: the open card drawn again ("Zoom in here", "Try again"): the spot just saved from it stays saved there, with its Undo.
+function markOpen(why,acc,same){const kp=same&&!/^saved/.test(why)?markBy(SVID):null;SVID=kp?kp.id:'';if(why!==null&&why!=='your location')folEnd(true);meMark();const s=why==='saved spot'||why==='saved GPS spot',l=s&&acc===SENT_ID?sentMark():null,m=l||(s?markBy(acc):null),o=kp||(l?null:m),id=o?o.id:'';pinAt=o?{lng:o.lon,lat:o.lat}:null;
   document.documentElement.classList.toggle('mk-open',!!id);if(id!==MKSEL){MKSEL=id;marksDraw()}return m}
 // A camera move of ours to a spot is never counted, nor is its county later on (as for "your location").
 function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
@@ -146,7 +147,7 @@ async function markCopy(b){let ok=false;try{await navigator.clipboard.writeText(
   b.textContent=ok?'Copied':'Press and hold the numbers to copy';mkSay(b.textContent)}
 // ---- MP1: Save spot in the tap card: one tap keeps the place on this phone, as Mark does (markSave: the same storage, limit and words when it fails), and the card
 // stays. Then its box over the buttons has the kinds, Name it and Undo. The button says Saved; a tap on it goes to the box and never takes the spot away.
-// SVID: the spot saved from the open card; markOpen (every new card, and none) forgets it.
+// SVID: the spot saved from the open card; markOpen (every new place, and none) forgets it.
 let SVID='';
 async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastShow)return;const [lat,lng,why,acc]=lastShow,me=why==='your location';
   await markSave('other',{lat,lon:lng,gps:me||why===TYPED,acc:me?acc:null,card:lastShow})}
@@ -158,7 +159,7 @@ function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(
     (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
   x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(focus)$('svnm').focus({preventScroll:true})}
 $('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
-  if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){markRemove(m,true,true);return}if(!k||k===m.kind)return;
+  if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
   MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}
   if(SVID!==m.id)return;svDraw(false,err);const q=$('svbox').querySelector(`[data-kind="${k}"]`);if(q)q.focus({preventScroll:true});if(!err)mkSay(`Changed to ${MKK[k]}`)});
 const mkSay=t=>{$('mksay').textContent='';setTimeout(()=>{$('mksay').textContent=t},60)};
@@ -191,6 +192,7 @@ const markSelect=m=>{if(BAR)barHide();MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};pin
 // The kind, or "Stand 2" when there is one already (one past the highest number in use).
 const autoName=(k,skip)=>{const b=MKK[k],re=new RegExp('^'+b+'(?: (\\d{1,4}))?$'),n=MARKS.filter(m=>m.id!==skip).map(m=>re.exec(m.label)).filter(Boolean).map(x=>+(x[1]||1));return n.length?`${b} ${Math.max(...n)+1}`:b};
 // Save a new spot (the answer: true once it is on the map, kept or not), then show what happened: marked, or on the map but not kept (never "marked" before it was read back).
+const samePlace=(a,b)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];
 async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
   try{const m=markRec({id:markId(),kind:k,label:autoName(k),lat:p.lat,lon:p.lon,t:Date.now(),gps:p.gps,acc:p.acc});
     if(!m){markNote('That spot couldn’t be read. Try again.',true);return}
@@ -198,8 +200,8 @@ async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
     if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
     // Saved from the tap card, and that is still open: it stays, with the spot selected on the map. No new land read, so what was looked up is still there.
-    if(!err&&p.card&&p.card===lastShow&&!$('spot').hidden){MKV++;markIn(m);SVID=MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};document.documentElement.classList.add('mk-open');marksDraw();marksList();svDraw(true);mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
-    if(!err&&p.card&&lastShow&&p.card!==lastShow){MKV++;markIn(m);marksDraw();marksList();mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
+    if(!err&&samePlace(p.card,lastShow)&&!$('spot').hidden){MKV++;markIn(m);SVID=MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};document.documentElement.classList.add('mk-open');marksDraw();marksList();svDraw(true);mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
+    if(!err&&p.card&&lastShow&&!samePlace(p.card,lastShow)){MKV++;markIn(m);marksDraw();marksList();mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
     if(err){unsaved(m,err);return true}
     const y=m.acc==null?0:Math.round(m.acc*YD);
@@ -214,9 +216,9 @@ async function markEdit(m,ch){const n={...markRec({...m,...ch})};if(m.kept===fal
 const notChanged=(m,e)=>{console.warn('My spots: not changed:',e&&e.name);if(e&&e.name==='gone')marksLoad();
   return e&&e.name==='gone'?`${m.label} was removed in another tab.`:`The change isn’t saved: ${markWhy(e)}. ${m.label} is as it was.`};
 // A spot shown as not kept is deleted too: a write that timed out may still have landed.
-// card: Undo in the tap card, which stays open.
+// card: Undo in the tap card, which stays open, and so does another place's card opened since.
 async function markRemove(m,undo,card){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
-  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);if(card&&SVID===m.id){SVID=MKSEL='';pinAt=null;document.documentElement.classList.remove('mk-open');marksDraw();marksList();svDraw();mkSay(`${savedAs(m)} removed`);$('savespot').focus({preventScroll:true});return}
+  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);if(card&&(SVID===m.id||MKSEL!==m.id)){const on=SVID===m.id;if(on){SVID=MKSEL='';pinAt=null;document.documentElement.classList.remove('mk-open')}marksDraw();marksList();mkSay(`${savedAs(m)} removed`);if(on){svDraw();$('savespot').focus({preventScroll:true})}return}
   clearSpot();MKSEL='';marksDraw();marksList();
   if(undo){mkSay(`${m.label} removed`);if($('mark').getClientRects().length)$('mark').focus({preventScroll:true});return}
   saidBar({k:m.kind,h:`${m.label} removed`,s:g?'The way back to it stopped.':'',undo:async()=>{let err=null;try{if(m.kept!==false)await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not put back:',err.name)}
