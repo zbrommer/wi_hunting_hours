@@ -6203,7 +6203,7 @@ console.log(JSON.stringify(r));""")
     _oi = mp_src.find("{id:'own-label-axis',")
     _oa = mp_src[_oi:mp_src.index("{id:'own-label',")] if _oi >= 0 else ""
     _c7 = {k: re.search(r"\b%s=(\d+(?:\.\d+)?|\.\d+)(?=[,;])" % k, mp_src) for k in ("LBLAXW", "LBLAXL")}
-    _bufm = re.search(r"ownlbl:\{type:'geojson',data:LBL,buffer:(\d+)\}", mp_src)
+    _bufm = re.search(r"ownlbl:\{type:'geojson',data:lblTurned\(\),buffer:(\d+)\}", mp_src)
     _szm = re.search(r"const LBLSZ=(\[\[.*?\]\]);", mp_src)
     check(mp_src.count("{id:'own-label-axis',") == 1 and 0 <= _oi < mp_src.index("{id:'own-label',") and _oa.rstrip().endswith("}},") and _oa.count("{id:") == 1
           and "type:'symbol',source:'ownlbl',minzoom:OWNZ,filter:['==',['geometry-type'],'LineString'],layout:{...vis('parcel'),'symbol-placement':'line-center'," in _oa
@@ -23145,6 +23145,7 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
 """ + re.search(r"^const PZ=[^\n]*\n", src, re.M).group(0) + ln("const tileBox=(z,x,y)") + ln("const meets=(a,b)")
             + ln("const ownLoaded=") + ln("let map=null,pin=null,") + ln("let VGPS=false,") + ln("const kindNow=") + ln("const cwdKm=") + cut("const cwdDir=", "// Display only:") + cut("function show(lat,lng,why,acc){", "// ---- Land at a tapped spot")
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
+            + ln("const lblWorld=") + cut("let LBL={type", "// World pixel cell").replace(",LBLG=0,LBLN=0,LBLR=null", "")
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
             + cut("const WIDE=matchMedia(", "// County picker: every county") + cut("$('county').addEventListener('change'", "// ---- FT1: My spots")
             + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "$('retry')") + r"""
@@ -23764,6 +23765,16 @@ STY=true;clear();{const f0=namesInView;let n=0;namesInView=()=>{n++};for(let i=0
 await up();await settle(pose(90+DE));map.zoom(1);t('a zoom button keeps it',AHEAD&&FOL);await pass(6e3);await fix(la0,lo0);t('no sensor: said',$('livenote').textContent===AH_NOTE&&near(map.b,90,4));await fix(la0,lo0);await pass(6e3);map.end();t('and after 10 seconds north up, not an old direction',map.b===0&&AHEAD);
 await fix(la0,lo0,{s:1.4,h:180});NOW+=2500;liveBeat();map.end();t('walking south without a sensor: south is up',near(map.b,180,1)&&$('livenote').textContent==='');
 await up();REDUCE=true;clear();await face(pose(90+DE),30);t('Reduce Motion: jumps',near(map.b,90,15)&&MOVES.length>0&&MOVES.every(m=>m.k==='jump'));REDUCE=false;
+// ---- owner names, one level, one a quarter turn, two along their lots: read off the turned map itself
+{const N=(t,g,p)=>({type:'Feature',properties:{t,...p},geometry:g}),P=c=>({type:'Point',coordinates:c}),Ln=(...c)=>({type:'LineString',coordinates:c});
+ LBL={type:'FeatureCollection',features:[N('A',P([lo0,la0])),N('B',P([lo0,la0+.001]),{ro:-90}),N('C',Ln([lo0,la0],[lo0+.001,la0+.0004])),N('D',Ln([lo0,la0],[lo0+.001,la0-.0004]))]};const J=JSON.stringify(LBL);
+ await up();let SET=null,sets=0;map.getSource=k=>k==='ownlbl'?{setData:d=>{SET=d;sets++}}:null;t('north up: the names as they are',lblTurned()===LBL);
+ const deg=f=>{if(f.geometry.type==='Point')return (f.properties.ro||0)-map.b;const [a,b]=f.geometry.coordinates.map(c=>map.project(c));return Math.atan2(b.y-a.y,b.x-a.x)/R},over=()=>(SET||LBL).features.filter(f=>{const d=((deg(f)+116)%360+360)%360;return d>212}).map(f=>f.properties.t);
+ await pass(LBL_VIEW);NAPI.l.clear();clear();const bad=new Set();for(let h=0;h<=720;h+=3){await face(pose(h+DE),3);map.end();over().forEach(x=>bad.add(x+h));await idle()}
+ t('turning right round, twice: no owner name on its head: '+[...bad].slice(0,4),!bad.size);t('names are written again only when one turns over ('+sets+')',sets>=8&&sets<=20);t('and nothing is looked up for it',ASK.length===0&&SENT.length===0);
+ await settle(pose(102+DE));const n0=sets;for(let i=0;i<40;i++){await face(pose(102+DE+(i%2?6:-6)),8);map.end()}t('a shaking hand at the switch: no flicker',sets===n0);
+ await settle(pose(180+DE));t('facing south: turned, the same names in the same places',SET!==LBL&&SET.features[0].properties.ro===180&&SET.features.every((f,i)=>f.properties.t===LBL.features[i].properties.t&&JSON.stringify([f.geometry.coordinates].flat(3).sort())===JSON.stringify([LBL.features[i].geometry.coordinates].flat(3).sort())));
+ $('loc').click();await idle();t('north again: exactly as before',SET===LBL&&JSON.stringify(LBL)===J&&map.b===0&&lblTurned()===LBL);LBL={type:'FeatureCollection',features:[]}}
 await up();await settle(pose(90+DE));for(const f of LI.pagehide)f();t('left: it stops',ears()===0);
 """
 FT5_MUTS = [
@@ -23790,6 +23801,9 @@ def check_ft5():
     cs = (ROOT / "src" / "map" / "compass.js").read_text(encoding="utf-8")
     check(cs in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|lblFreeze|lblGate|localStorage|setItem|indexedDB|location\.|navigator\.", cs),
           "FT5: the compass makes no request, count, log line, stored value or act of its own")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check(pv.count("as it does when you move the map yourself. While you use Go, or turn the map so ahead is up, your phone’s compass is read too, only to turn the arrow and the map. Its readings stay on your device and are never saved or sent. A turned map loads the map pieces around you the same way.</li>") == 1,
+          "FT5: privacy.html says the compass is read while Go or 'ahead is up' is on, and is never saved or sent (exact wording, at the end of Your location)")
     check(mp_src.count("requestPermission()") == 1 and mp_src.count("cmpAsk()") == 3 and "requestPermission" not in mp_src.replace(cs, ""),
           "FT5: leave for the sensor is asked in one place (cmpAsk), from the tap on Go and the second tap on Here only")
     check(re.search(r"\{id:'own-label',type.*?'text-rotation-alignment':'map'", mp_src, re.S), "FT5: an owner's name turns with its lot, so on a turned map it never lies over the lot next door")

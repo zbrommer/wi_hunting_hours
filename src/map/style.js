@@ -190,7 +190,7 @@ function style(){
     vec=(k,min)=>({type:'vector',tiles:[tileUrl(k)],minzoom:min,maxzoom:TILEZ,...(BOUNDS?{bounds:BOUNDS}:{})});
   return zoomed(satStyle({version:8,glyphs:GLYPHS,
     sources:{base:vec('base',0),ov:vec('ov',7),lines:{type:'geojson',data:LINES},...demSrc(),...ctrSrc(),...(CWD?{cwd:{type:'geojson',data:cwdGeo()}}:{}),...markSrc(),
-      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:LBL,buffer:256}}:{})},
+      ...(OWN?{own:vec('own',PZ),ownlbl:{type:'geojson',data:lblTurned(),buffer:256}}:{})},
     layers:[
       {id:'bg',type:'background',paint:{'background-color':C.bg}},
       {id:'earth',type:'fill',source:'base','source-layer':'earth',paint:{'fill-color':C.earth}},

@@ -748,6 +748,13 @@ function lblShapes(fs,z,box){const W=512*2**z,cells=new Map(),byo=new Map(),px=(
     T.sl=w=>B().len()>A.len()+1?{sh:B().sl(w),an}:{sh:A.sl(w)};
     return T}}
 let LBL={type:'FeatureCollection',features:[]},LBLG=0,LBLN=0,LBLR=null,LBLS=true;const LBLORD=new Set();
+// FT5: names turn with their lots on a map turned with the compass, so the ones that would then stand on their head are turned
+// half round about their own point (the same box, so they still fit). LBLB: the bearing they are laid out for (compass.js,
+// lblSpin); 0, north up: LBL as it is. A name's angle on the screen is kept from 100 degrees left to 80 right of level (LBLAXUP).
+let LBLB=0;
+const lblOver=a=>{const d=((a-LBLB+100)%360+360)%360;return d>180.01&&d<359.99};
+const lblTurned=()=>LBLB?{type:LBL.type,features:LBL.features.map(f=>{const g=f.geometry,p=f.properties;if(g.type==='Point')return lblOver(p.ro||0)?{...f,properties:{...p,ro:(p.ro||0)+180}}:f;
+  const [a,b]=g.coordinates,u=lblWorld(a[0],a[1],0),v=lblWorld(b[0],b[1],0);return lblOver(Math.atan2(v[1]-u[1],v[0]-u[0])*180/Math.PI)?{...f,geometry:{...g,coordinates:[b,a]}}:f})}:LBL;
 // World pixel cell [column, row] of a point at zoom z (512 px tiles, like MapLibre's).
 function lblCell(x,y,z){const W=512*2**z,C=z>=16?LBLC16:LBLC,sy=Math.sin(Math.max(-85.05,Math.min(85.05,y))*Math.PI/180);
   return [Math.floor((x+180)/360*W/C[0]),Math.floor((.5-Math.log((1+sy)/(1-sy))/(4*Math.PI))*W/C[1])]}
@@ -828,7 +835,7 @@ function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.ge
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
     zh>=16?lblShp(box,zh):null,LBLORD)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
-  LBLR={k};LBLS=true;s.setData(LBL)}
+  LBLR={k};LBLS=true;s.setData(lblTurned())}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
 // Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.

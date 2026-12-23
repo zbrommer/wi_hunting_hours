@@ -5,13 +5,15 @@
 // CMOK: may listen. CMON: the event listened to. CMX, CMY: the smoothed heading as a vector. CMT: when the last good reading
 // came (0: none). CMD: the last drawing. CMTM: goes off when the sensor falls silent. AHEAD: ahead is up. AHT: when the map
 // last had a direction to turn to. AHL: its last turn. NUP: the glide back to north has begun. HANDS: fingers on the map.
-const CM_OLD=2e3,CM_ACC=35,CM_FLAT=.2,CM_TAU=150,CM_DRAW=100,CM_STEP=2,AH_WAIT=1e4,AH_SAY=2e3;
+const CM_OLD=2e3,CM_ACC=35,CM_FLAT=.2,CM_TAU=150,CM_DRAW=100,CM_STEP=2,AH_WAIT=1e4,AH_SAY=2e3,LBL_SPIN=15;
 const AH_NOTE='No compass right now. Walk a few steps and the map turns the way you walk.';
 let CMOK=false,CMON='',CMX=0,CMY=0,CMT=0,CMD=0,CMTM=0,AHEAD=false,AHT=0,AHL=0,NUP=false,HANDS=new Set();
 const calm=()=>matchMedia('(prefers-reduced-motion: reduce)').matches,turnOf=(a,b)=>((a-b)%360+540)%360-180;
 // Magnetic north is west of true north all over Wisconsin: true = magnetic + this (degrees, east positive, so always minus
 // here: about -1.2 in Superior, -4.1 in Milwaukee). A plane fitted to NOAA's World Magnetic Model 2025 for 2028, within 0.2
 // degrees of it from 2025 to 2030; held at the state's edges for a place outside. Fit it again when WMM2030 is out.
+// Source: ncei.noaa.gov/products/world-magnetic-model. The model as worked out for the fit gives the declination of all 12 rows of
+// NOAA's published test values (sites/default/files/2025-02/WMM2025_TEST_VALUES.txt there) to their 0.01 degree.
 const declAt=(lat,lng)=>{const c=(v,a,b)=>Math.min(b,Math.max(a,v));return -2.69-.097*(c(lat,42.4,47.2)-44.5)-.773*(c(lng,-93,-86.7)+90)};
 // Which way the top of the screen points, in degrees from magnetic north, or null. iPhone: webkitCompassHeading is for the
 // phone's top edge, so the screen's turn is added (90: turned left, its top edge points left); accuracy below 0 is "unknown"
@@ -62,6 +64,11 @@ function aheadStep(){const f=FIX,now=Date.now();if(!AHEAD||!FOL||!map||GOJ||!f||
   const k=cmpNow(),h=k!==null?k:course(f),c=calm();if(h!==null)AHT=now;else if(now-AHT<AH_WAIT)return;
   if(Math.abs(turnOf(h||0,map.getBearing()))<(c?15:4)&&(h!==null||Math.abs(map.getBearing())<.01)||now-AHL<(c?1e3:250))return;AHL=now;VGPS=true;
   const o={bearing:h||0,...goodFix(f)&&fixAge()<LV_OLD?{center:[f.lng,f.lat]}:{}},tag={lm1:true,fol:true};if(c)map.jumpTo(o,tag);else{FOLE=true;map.easeTo({...o,duration:300,easing:t=>t},tag)}}
+// The owner's names half round, where the turn has put them on their head (lblTurned): looked at again only LBL_SPIN degrees on
+// from the last time, so a hand that shakes at the switch doesn't flip them, and north up at once. Only the map's own copy of
+// the names already on it is written again, and only if one flips: nothing is looked up.
+function lblSpin(){if(!map)return;const b=map.getBearing(),n=Math.abs(b)<.01;if(n?!LBLB:Math.abs(turnOf(b,LBLB))<LBL_SPIN)return;
+  const set=()=>lblTurned().features.map((f,i)=>f===LBL.features[i]?0:1).join(''),was=set();LBLB=n?0:b;const s=map.getSource('ownlbl');if(s&&set()!==was)s.setData(lblTurned())}
 const aheadNote=()=>AHEAD&&cmpNow()===null&&course(FIX)===null&&Date.now()-AHT>=AH_SAY?AH_NOTE:'';
 // A turn must not take the map out of a finger that has just come down to move it.
 $('mapwrap').addEventListener('pointerdown',e=>HANDS.add(e.pointerId));for(const k of ['pointerup','pointercancel'])addEventListener(k,e=>HANDS.delete(e.pointerId));
