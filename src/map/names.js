@@ -826,18 +826,37 @@ const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,
 // fits its lot; some show later or smaller) and warns with the error's type only, no name or ID.
 function lblShp(box,z){try{return lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),z,box)}
   catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}
+// MP1, a quieter map: below z16 an owner's words stand once per LBLREP px on screen (from z16, where people read lot by lot, all stay). Public land, whose
+// name repeats across the whole block, has them at every zoom once per LBLPUB of the clear map's longer side within one block (over(x, y): the ownership shape
+// drawn there, asked only for places in sight); between two blocks the owner's rule holds, so neither takes the other's name. A forest is many blocks under one name
+// ("Eau Claire County Forest"): once for all of them in sight (LBLFOR), and where that one found no room among the other names the next block's (LBLNO, forestLook). First the labels already up
+// (LBLUP, so they don't hop when the map moves), then those nearest the middle of what is in sight. Every shape is still drawn and answers a tap.
+const LBLREP=200,LBLPUB=.7;let LBLUP=new Set(),LBLNO=new Set(),LBLFOR=[],LBLNK='',LBLNT=0;
+function lblThin(c,z,v,over){const k=512*2**z/360,near=z>=16?0:LBLREP,at=new Map(),keep=new Set(),yk=y=>k/Math.cos(y*Math.PI/180),P=f=>f.geometry.type==='Point'?f.geometry.coordinates:f.geometry.coordinates[0],id=f=>f.properties.t+P(f),pub=f=>f.properties.r>0,
+  far=v?Math.max(LBLREP,LBLPUB*Math.max((v[2]-v[0])*k,(v[3]-v[1])*yk(v[1]))):LBLREP,inn=f=>{const [x,y]=P(f);return !!v&&x>=v[0]&&x<=v[2]&&y>=v[1]&&y<=v[3]},mid=f=>{const [x,y]=P(f);return v?Math.hypot((x-(v[0]+v[2])/2)*k,(y-(v[1]+v[3])/2)*yk(y)):0},rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2,
+  take=(f,d,o)=>{const [x,y]=P(f),t=f.properties.t,s=at.get(t)||[],ky=yk(y);if(s.some(q=>d===Infinity||Math.hypot((q[0]-x)*k,(q[1]-y)*ky)<(o!=null&&q[2]!=null&&q[2]!==o?near:d)))return;s.push([x,y,o]);at.set(t,s);keep.add(f)};
+  for(const f of c.features)if(!pub(f)){if(near)take(f,near,null);else keep.add(f)}
+  LBLFOR=[];const ps=c.features.filter(pub).map(f=>[f,rank(f),mid(f)]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]),wood=(f,r)=>r<2&&/ FOREST$/i.test(f.properties.t.replace(/\s+/g,' '))&&!LBLNO.has(id(f)),left={};for(const [f,r] of ps)if(wood(f,r))left[f.properties.t]=(left[f.properties.t]||0)+1;
+  for(const [f,r] of ps){const all=wood(f,r);if(r<2&&LBLNO.has(id(f)))continue;take(f,all?Infinity:far,r<2&&!all&&over?over(...P(f)):null);if(all&&keep.has(f))LBLFOR.push({id:id(f),t:f.properties.t,at:P(f),more:f.geometry.type==='Point'&&left[f.properties.t]>1})}
+  LBLUP=new Set(ps.filter(q=>keep.has(q[0])).map(q=>id(q[0])));return {...c,features:c.features.filter(f=>keep.has(f))}}
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
-  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN;
-  if(r&&r.k===k)return;const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
+  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),sight=lblSight(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN+'|'+(sight||[]).map(v=>v.toFixed(4));
+  if(r&&r.k===k)return;if(k!==LBLNK){LBLNK=k;LBLNO=new Set();LBLNT=0}const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
   // OL1b review: a build that throws clears the labels (once: no stale names stay drawn) and records its key, so it is
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
-    zh>=16?lblShp(box,zh):null,LBLORD)}
+    zh>=16?lblShp(box,zh):null,LBLORD);LBL=lblThin(LBL,z,sight,blockAt)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(lblTurned())}
+// Once the labels are drawn (idle): a forest whose one name isn't up at its place (a copy under the card or past the edge doesn't count) tries its next block in sight, three times at most for one screen;
+// the last block keeps the name, so it shows as soon as there is room.
+function forestLook(){if(!map||!LBLS||!LBLR||LBLR.err||!LBLFOR.length||LBLNT>2||!map.isSourceLoaded('ownlbl')||!lblOn('own-label',map.getZoom()))return;
+  const px=c=>map.project(c),on=map.queryRenderedFeatures({layers:['own-label','own-label-axis']}).filter(f=>f.geometry.type==='Point').map(f=>[f.properties.t,px(f.geometry.coordinates)]),
+    no=LBLFOR.filter(q=>{const p=px(q.at);return q.more&&!on.some(([t,o])=>t===q.t&&Math.hypot(o.x-p.x,o.y-p.y)<20)});if(!no.length)return;
+  LBLNT++;for(const q of no)LBLNO.add(q.id);LBLR=null;refreshLabels()}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is
 // simply absent from the names file, so all four read "Private" here, identically (and all get the same removal link).
 // Names API path: a parcel without an answer (the lookup failed or timed out) reads napiDown(), the same for every parcel.

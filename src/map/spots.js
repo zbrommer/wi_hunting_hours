@@ -14,7 +14,7 @@ const MKP={stand:'M5 8h14M8 8V4.5h8V8M9 8v13M15 8v13M9 12h6M9 16.5h6',
   camp:'M12 4.5 3 19.5h18zM12 11.5l-4 8M12 11.5l4 8',other:'M6 21V3.5M6 4.5h12l-3 4 3 4H6'};
 const mkSvg=d=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const plate=k=>`<span class="plate" aria-hidden="true">${mkSvg(MKP[k])}</span>`;
-const kindsHtml=on=>Object.keys(MKK).map(k=>`<button type="button" data-kind="${k}"${on===undefined?'':` aria-pressed="${k===on}"`}>${mkSvg(MKP[k])}${MKK[k]}</button>`).join('');
+const kindsHtml=on=>Object.keys(MKK).map(k=>`<button type="button" data-kind="${k}"${on===undefined?'':` aria-pressed="${k===on}"`}>${MKK[k]}</button>`).join('');
 // MARKS: the spots on this phone (kept: false = the phone didn't store it, so it lasts only while the page is open).
 // MKREAD: '' not read yet, 'ok', or 'err' (the list then says so, never "No spots yet"). MKBAD: stored rows this page can't read.
 // MKV: bumped by every change made here, so a read that overlapped one is done again. MKSEL: the id of the selected spot.
@@ -87,12 +87,12 @@ const markLayers=()=>[{id:'spot-name',type:'symbol',source:'spots',minzoom:12,la
 function marksDraw(){const s=map&&map.style&&map.getSource&&map.getSource('spots');if(s&&s.setData)s.setData(marksGeo());meaDraw()}
 const mkCanvas=(w,h)=>{const r=Math.max(2,Math.min(4,Math.ceil(window.devicePixelRatio||1))),c=document.createElement('canvas');c.width=Math.ceil(w*r);c.height=Math.ceil(h*r);const x=c.getContext('2d');x.scale(r,r);return [x,()=>[x.getImageData(0,0,c.width,c.height),{pixelRatio:r}]]};
 // Day: white on dark green. Night: pale red on black, so no green or blue light. Selected: a 4 px blaze edge.
-function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#ff8466':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
+function plateImg(k,n,sel){const [x,out]=mkCanvas(46,52),e=sel?4:1.5,b=5,w=36,ink=n?'#e8553f':'#ffffff',edge=sel?(n?'#d8402f':'#ff5f00'):ink;x.lineJoin='round';x.lineCap='round';
   const shape=()=>{const R=8,l=b,t=b,r=b+w,o=b+w;x.beginPath();x.moveTo(l+R,t);x.arcTo(r,t,r,o,R);x.arcTo(r,o,l,o,R);x.lineTo(29,o);x.lineTo(23,51);x.lineTo(17,o);x.arcTo(l,o,l,t,R);x.arcTo(l,t,r,t,R);x.closePath()};
   shape();x.strokeStyle=edge;x.lineWidth=e*2;x.save();x.beginPath();x.rect(0,0,46,52);x.clip();shape();x.stroke();x.restore();shape();x.fillStyle=n?'#000000':'#13201b';x.fill();
   x.translate(b+5,b+5);x.scale(26/24,26/24);x.strokeStyle=ink;x.lineWidth=2;x.stroke(new Path2D(MKP[k]));return out()}
 function nameImg(t,n){const f='700 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif',[m]=mkCanvas(1,1);m.font=f;const w=Math.min(260,Math.ceil(m.measureText(t).width)+8),[x,out]=mkCanvas(w,22);
-  x.font=f;x.textBaseline='middle';x.textAlign='center';x.lineJoin='round';x.strokeStyle=n?'#000000':'#f4f2ec';x.lineWidth=4;x.strokeText(t,w/2,11);x.fillStyle=n?'#ff8466':'#18211d';x.fillText(t,w/2,11);return out()}
+  x.font=f;x.textBaseline='middle';x.textAlign='center';x.lineJoin='round';x.strokeStyle=n?'#000000':'#f4f2ec';x.lineWidth=4;x.strokeText(t,w/2,11);x.fillStyle=n?'#e8553f':'#18211d';x.fillText(t,w/2,11);return out()}
 function markImage(e){let m=/^mk-([a-z]+)-(d|n)(-s)?$/.exec(e.id),im=null;
   if(m&&MKP[m[1]])im=plateImg(m[1],m[2]==='n',!!m[3]);else if((m=/^mkn-(\d+)-(d|n)$/.exec(e.id))){const t=[...MKN].find(x=>x[1]===+m[1]);if(t)im=nameImg(t[0],m[2]==='n')}
   if(im&&map&&!map.hasImage(e.id))map.addImage(e.id,im[0],im[1])}
@@ -115,13 +115,14 @@ function mapTap(e){if(BAR==='measure'){meaTap(e);return}if(BAR==='cross'||BAR===
 // ---- a saved spot in the tap sheet ----
 // show() asks with every spot it draws: the saved spot it is (selected on the map), or null (and nothing is selected). Opening
 // any place but "You are here" ends following (FT2); a spot a link brought (SENT_ID, FT3) has its panel, not a marker or a selection; clearSpot() asks with null, which ends nothing.
-function markOpen(why,acc){if(why!==null&&why!=='your location')folEnd(true);meMark();const s=why==='saved spot'||why==='saved GPS spot',l=s&&acc===SENT_ID?sentMark():null,m=l||(s?markBy(acc):null),id=m&&!l?m.id:'';pinAt=id?{lng:m.lon,lat:m.lat}:null;
+// same: the open card drawn again ("Zoom in here", "Try again"): the spot just saved from it stays saved there, with its Undo.
+function markOpen(why,acc,same){const kp=same&&!/^saved/.test(why)?markBy(SVID):null;SVID=kp?kp.id:'';if(why!==null&&why!=='your location')folEnd(true);meMark();const s=why==='saved spot'||why==='saved GPS spot',l=s&&acc===SENT_ID?sentMark():null,m=l||(s?markBy(acc):null),o=kp||(l?null:m),id=o?o.id:'';pinAt=o?{lng:o.lon,lat:o.lat}:null;
   document.documentElement.classList.toggle('mk-open',!!id);if(id!==MKSEL){MKSEL=id;marksDraw()}return m}
 // A camera move of ours to a spot is never counted, nor is its county later on (as for "your location").
 function markGo(lat,lon,far,gps){const n=countyAt(lat,lon),c=n&&MAN&&MAN.counties.find(x=>x.name===n);if(c)CSEEN.add(c.fips);
   if(!map)return;const q=map.project([lon,lat]),b=map.getContainer();if(far||q.x<0||q.y<0||q.x>b.clientWidth||q.y>b.clientHeight){if(map.isMoving())map.stop();VGPS=!!gps;map.jumpTo({center:[lon,lat],zoom:Math.max(map.getZoom(),far===2?14:13)},{lm1:true})}}
 // The place panPin eases into view is the phone's: "You are here", or a spot marked from GPS (its sheet, or just marked).
-const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot');
+const pinGps=()=>$('spot').hidden?!!(markBy(MKSEL)||{}).gps:!!lastShow&&(lastShow[2]==='your location'||lastShow[2]==='saved GPS spot'||lastShow[2]===TYPED);
 // Opened from its marker or the list. Marked from the phone's location: held (gpsHold) before the map moves, so the label
 // tile it is in is not asked for by that move either.
 function markShow(m,go){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);if(m.gps)gpsHold(m.lon,m.lat,m.acc);markGo(m.lat,m.lon,go?2:0,m.gps);show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}
@@ -132,18 +133,37 @@ const distTxt=yd=>yd<5?'under 5 yd':yd<880?`${Math.round(yd/5)*5} yd`:`${(yd/176
 const markDist=(m,long)=>{if(!fixOk())return '';const yd=ydOf(m);return distTxt(yd)+(yd<5?'':' '+cwdDir(FIX.lat,FIX.lng,m.lat,m.lon,!long))};
 function markPanel(m,town,ll,zn){const d=markDist(m);spotHead('',`${d||town}${zn?` · Zone ${zn}`:''}<span class="ll"><br>${ll}</span>`);
   $('sph').querySelector('h2').textContent=m.label;$('sph').insertAdjacentHTML('afterbegin',plate(m.kind));const s=$('mksr');if(s)s.textContent=m.label;
-  {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn sv" data-snd="save">'+mkSvg(SAVEP)+'Save</button>':'<button type="button" class="btn sv" data-mk="go">'+mkSvg(GOP)+'Go</button>',u=g&&g.querySelector('a.btn.go');if(u)u.insertAdjacentHTML('afterend',b);else $('mkbox').insertAdjacentHTML('beforebegin','<div class="go1">'+b+'</div>')}
+  {const g=$('panel').querySelector('.go1'),b=m.sent?'<button type="button" class="btn go" data-snd="save">'+mkSvg(ICN.spot)+'Save spot</button>':'<button type="button" class="btn go" data-mk="go">'+mkSvg(GOP)+'Go</button>';if(g)g.insertAdjacentHTML('afterbegin',b);else $('mkbox').insertAdjacentHTML('afterend','<div class="go1">'+b+'</div>')}
   $('mkbox').innerHTML=(m.sent?'':(m.kept===false?'<p class="mkbad"><b>Not saved.</b> '+mkStay(m)+' <button type="button" class="qbtn" data-mk="again">Try again</button></p>':'')+
     '<div class="mkacts"><button type="button" class="btn" data-mk="name">Rename</button><button type="button" class="btn" data-mk="move">Move</button><button type="button" class="btn" data-mk="kind">Change kind</button><button type="button" class="btn" data-mk="del">Remove</button></div>'+ringHtml)+
     `<p class="mkll" id="mkll">${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}</p><button type="button" class="btn" data-mk="copy">Copy numbers</button>`;if(!m.sent)ringSync(m)}
-$('panel').addEventListener('click',e=>{const go=e.target.closest('a.btn.go'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
+$('panel').addEventListener('click',e=>{const go=e.target.closest('a[data-hrs]'),b=e.target.closest('[data-mk]'),m=markBy(MKSEL);
   if(go){go.href=go.getAttribute('href').replace(/([?&]type=)\w+/,(x,q)=>q+kindNow());hoursName(m);return}
-  if(e.target.closest('#savespot')&&lastShow){const [lat,lng,why,acc]=lastShow,gps=why==='your location';markSheet('place',e.target.closest('#savespot'),{lat,lon:lng,gps,acc:gps?acc:null});return}
+  if(e.target.closest('#savespot')){spotSave();return}
   if(b&&b.dataset.mk==='copy'){markCopy(b);return}if(!b||!m)return;const k=b.dataset.mk;
   if(k==='go')goStart(m);else if(k==='name')nameSheet(m,b);else if(k==='kind')markSheet('kind',b,m);else if(k==='move')markMove(m);else if(k==='del')markRemove(m);else if(k==='again')markAgain(m)});
 async function markCopy(b){let ok=false;try{await navigator.clipboard.writeText($('mkll').textContent);ok=true}catch(e){
     try{const r=document.createRange();r.selectNodeContents($('mkll'));const s=getSelection();s.removeAllRanges();s.addRange(r);ok=document.execCommand('copy')}catch(x){}}
   b.textContent=ok?'Copied':'Press and hold the numbers to copy';mkSay(b.textContent)}
+// ---- MP1: Save spot in the tap card: one tap keeps the place on this phone, as Mark does (markSave: the same storage, limit and words when it fails), and the card
+// stays. Then its box over the buttons has the kinds, Name it and Undo. The button says Saved; a tap on it goes to the box and never takes the spot away.
+// SVID: the spot saved from the open card; markOpen (every new place, and none) forgets it.
+let SVID='';
+async function spotSave(){if(SVID&&markBy(SVID)){svDraw(true);return}if(!lastShow)return;const [lat,lng,why,acc]=lastShow,me=why==='your location';
+  await markSave('other',{lat,lon:lng,gps:me||why===TYPED,acc:me?acc:null,card:lastShow})}
+// focus: the keyboard goes to the box (a tap on Saved).
+// A spot saved in one tap has no name of its own yet: "Spot saved", not "Other saved".
+const savedAs=m=>/^Other( \d+)?$/.test(m.label)?'Spot':m.label;
+function svDraw(focus,err){const x=$('svbox'),b=$('savespot'),m=markBy(SVID);if(!x||!b)return;const on=!x.hidden;if(!on)b.style.minWidth=m?Math.floor(b.getBoundingClientRect().width)+'px':'';else if(!m)b.style.minWidth='';x.hidden=!m;b.querySelector('span').textContent=m?'Saved':'Save spot';b.classList.toggle('on',!!m);if(!m){x.innerHTML='';return}
+  const y=m.acc==null?0:Math.round(m.acc*YD);x.innerHTML=`<div class="svt"><p id="svnm" tabindex="-1"><b></b><small>Kept on this phone</small></p><button type="button" class="qbtn" data-sv="name">Name it</button><button type="button" class="qbtn" data-sv="undo">Undo</button></div>`+
+    (y>MK_WEAK?`<p class="mkacc weak">GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.</p>`:'')+`<div class="kinds" role="group" aria-label="What it is">${kindsHtml(m.kind)}</div><p class="mkacc weak" id="sverr" role="alert"></p>`;
+  x.querySelector('b').textContent=`${savedAs(m)} saved`;if(err)$('sverr').textContent=err;if(!on){SVW=y>MK_WEAK&&!($('lead')||{}).className;svPlace(true)}if(!focus)return;$('svnm').focus({preventScroll:true});
+  // Up with it when Saved is tapped or a keyboard is used; a weak place's warning always.
+  svShow(on||VIRT)}
+$('panel').addEventListener('click',async e=>{const b=e.target.closest('#svbox button'),m=b&&markBy(SVID),k=b&&b.dataset.kind;if(!m||MKBUSY)return;
+  if(b.dataset.sv==='name'){nameSheet(m,b);return}if(b.dataset.sv==='undo'){MKBUSY=true;try{await markRemove(m,true,true)}finally{MKBUSY=false}return}if(!k||k===m.kind)return;
+  MKBUSY=true;let err='';try{await markEdit(m,kindEdit(m,k))}catch(x){err=notChanged(m,x)}finally{MKBUSY=false}
+  if(SVID!==m.id)return;svDraw(false,err);const q=$('svbox').querySelector(`[data-kind="${k}"]`);if(q)q.focus({preventScroll:true});if(!err)mkSay(`Changed to ${MKK[k]}`)});
 const mkSay=t=>{$('mksay').textContent='';setTimeout(()=>{$('mksay').textContent=t},60)};
 // "Use for hours": the link carries what it always did (area, zone, hunt, "Near <town>"); the spot's name goes to the hours
 // page through this phone's localStorage only (wiSpotName, with the link's own words, so an older name is ignored there).
@@ -159,49 +179,58 @@ function hoursKeep(id,m){try{const v=JSON.parse(localStorage.getItem('wiSpotName
 let barTm=0,VIRT=false,PTR=0;
 addEventListener('pointerdown',e=>{PTR=e.pointerType&&!(e.width===0&&e.height===0)?Date.now():0},true);
 addEventListener('click',e=>{VIRT=e.detail===0||Date.now()-PTR>3000},true);
-function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Send</button>':'';
+function saidBar(o){if(BAR)barHide();clearTimeout(barTm);const el=$('tbar'),row=o.send?'</div><div class="acts"><button type="button" class="btn" data-tb="send">Share</button>':'';
   el.innerHTML=`<div class="tbr">${plate(o.k)}<div class="tbt" id="tbt" tabindex="-1"><b></b><small></small></div>${row}${o.undo?'<button type="button" class="btn" data-tb="undo">Undo</button>':''}${o.name?'<button type="button" class="btn" data-tb="name">Name it</button>':''}${o.again?'<button type="button" class="btn" data-tb="again">Try again</button>':''}${VIRT||o.bad?'<button type="button" class="btn" data-tb="x">Close</button>':''}</div>`;
   el.querySelector('b').textContent=o.h;el.querySelector('small').textContent=o.s||'';
-  barShow('said',()=>{clearTimeout(barTm);el.onclick=null;if(MKSEL&&$('spot').hidden){MKSEL='';marksDraw()}pinAt=null});
+  barShow('said',()=>{clearTimeout(barTm);el.onclick=null;if(!$('spot').hidden)return;if(MKSEL){MKSEL='';marksDraw()}pinAt=null});
   el.onclick=e=>{const b=e.target.closest('[data-tb]');if(!b)return;const k=b.dataset.tb;if(k==='x'){barHide();$('mark').focus()}else if(k==='name')o.name(b);else{barHide();o[k]()}};
   $('tbt').focus({preventScroll:true});
   if(!o.bad&&!VIRT){const tick=()=>{const a=document.activeElement;if(dlg||a!==$('tbt')&&el.contains(a)){barTm=setTimeout(tick,1000);return}const had=el.contains(a);barHide();if(had&&$('mark').getClientRects().length)$('mark').focus({preventScroll:true})};barTm=setTimeout(tick,10000)}}
 // Said of a spot the phone didn't keep. Send only where a link opens (Wisconsin).
-const mkStay=m=>'It stays on the map until you close it.'+(linkIn(m.lat,m.lon)?' Send it to yourself to keep it.':'');
+const mkStay=m=>'It stays on the map until you close it.'+(linkIn(m.lat,m.lon)?' Share it with yourself to keep it.':'');
 const unsaved=(m,e)=>saidBar({k:m.kind,h:`${m.label} isn’t saved`,s:`${markWhy(e).replace(/^./,c=>c.toUpperCase())}. ${mkStay(m)}`,again:()=>markAgain(m),...(linkIn(m.lat,m.lon)?{send:()=>sendSpot(m,$('mark'))}:{}),bad:true});
 // A bar still open is closed first (its end drops its own spot's selection).
 const markSelect=m=>{if(BAR)barHide();MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};pinDue=Date.now();marksDraw()};
 // The kind, or "Stand 2" when there is one already (one past the highest number in use).
 const autoName=(k,skip)=>{const b=MKK[k],re=new RegExp('^'+b+'(?: (\\d{1,4}))?$'),n=MARKS.filter(m=>m.id!==skip).map(m=>re.exec(m.label)).filter(Boolean).map(x=>+(x[1]||1));return n.length?`${b} ${Math.max(...n)+1}`:b};
 // Save a new spot (the answer: true once it is on the map, kept or not), then show what happened: marked, or on the map but not kept (never "marked" before it was read back).
+const samePlace=(a,b)=>!!a&&!!b&&a[0]===b[0]&&a[1]===b[1];
 async function markSave(k,p){if(MKBUSY)return;MKBUSY=true;
   try{const m=markRec({id:markId(),kind:k,label:autoName(k),lat:p.lat,lon:p.lon,t:Date.now(),gps:p.gps,acc:p.acc});
     if(!m){markNote('That spot couldn’t be read. Try again.',true);return}
     markPersist();
     let err=null;try{await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
-    if(err&&err.name==='limit'){mkClose();clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
+    // Another place was opened since: its card stays, whatever became of the save.
+    const other=!!p.card&&!!lastShow&&!$('spot').hidden&&!samePlace(p.card,lastShow);
+    if(err&&err.name==='limit'){mkClose();if(!other)clearSpot();saidBar({k,h:`${MKK[k]} isn’t saved`,s:`You have ${MK_MAX} spots, the most this phone keeps. Remove one first.`,bad:true});return}
+    // Saved from the tap card, and that is still open: it stays, with the spot selected on the map. No new land read, so what was looked up is still there.
+    if(!err&&samePlace(p.card,lastShow)&&!$('spot').hidden){MKV++;markIn(m);SVID=MKSEL=m.id;pinAt={lng:m.lon,lat:m.lat};document.documentElement.classList.add('mk-open');marksDraw();marksList();svDraw(true);mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
+    if(other){MKV++;markIn(err?{...m,kept:false}:m);marksDraw();marksList();if(err)unsaved(m,err);else mkSay(`${savedAs(m)} saved. Kept on this phone.`);return true}
     MKV++;markIn(err?{...m,kept:false}:m);mkClose();clearSpot();markGo(m.lat,m.lon,0,m.gps);markSelect(m);marksList();
     if(err){unsaved(m,err);return true}
     const y=m.acc==null?0:Math.round(m.acc*YD);
     saidBar({k,h:`${m.label} marked`,s:y>MK_WEAK?`GPS was only good to ±${y.toLocaleString('en-US')} yd. You can move it.`:'Kept on this phone',undo:()=>{if(p.back)p.back();return markRemove(m,true)},name:b=>nameSheet(m,b)});return true}
   finally{MKBUSY=false}}
 async function markAgain(m){const x=markBy(m.id);if(!x)return;let err=null;try{await markPut(x)}catch(e){err=e||mkErr('idb');console.warn('My spots: not saved:',err.name)}
-  if(err){clearSpot();markSelect(x);unsaved(x,err);return}
-  MKV++;delete x.kept;clearSpot();markSelect(x);marksList();saidBar({k:x.kind,h:`${x.label} marked`,s:'Kept on this phone'})}
+  // With another place's card open it stays: only the message changes.
+  const card=!$('spot').hidden&&MKSEL!==m.id,on=()=>{if(card)marksDraw();else{clearSpot();markSelect(x)}};if(err){on();unsaved(x,err);return}
+  MKV++;delete x.kept;on();marksList();saidBar({k:x.kind,h:`${x.label} marked`,s:'Kept on this phone'})}
 // A change to a spot (name, kind, place): on the phone first, then here. A spot that was never kept changes here only.
 async function markEdit(m,ch){const n={...markRec({...m,...ch})};if(m.kept===false)n.kept=false;else await markPut(n,true);
   MKV++;markIn(n);hoursKeep(m.id,ch.lat===undefined?n:null);marksDraw();marksList();return n}
 const notChanged=(m,e)=>{console.warn('My spots: not changed:',e&&e.name);if(e&&e.name==='gone')marksLoad();
   return e&&e.name==='gone'?`${m.label} was removed in another tab.`:`The change isn’t saved: ${markWhy(e)}. ${m.label} is as it was.`};
 // A spot shown as not kept is deleted too: a write that timed out may still have landed.
-async function markRemove(m,undo){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
-  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);clearSpot();MKSEL='';marksDraw();marksList();
+// card: Undo in the tap card, which stays open, and so does another place's card opened since.
+async function markRemove(m,undo,card){try{await markDel(m.id)}catch(e){console.warn('My spots: not removed:',e&&e.name);if(m.kept!==false){if(!card||SVID===m.id)clearSpot();saidBar({k:m.kind,h:`${m.label} isn’t removed`,s:'This phone didn’t take the change. Try again.',again:()=>markRemove(m,undo),bad:true});return}}
+  MKV++;MARKS=MARKS.filter(x=>x.id!==m.id);const g=GOID===m.id;if(g)goStop(true);hoursKeep(m.id,null);if(card&&(SVID===m.id||MKSEL!==m.id)){const on=SVID===m.id;if(on){SVID=MKSEL='';pinAt=null;document.documentElement.classList.remove('mk-open')}marksDraw();marksList();mkSay(`${savedAs(m)} removed`);if(on){svDraw();$('savespot').focus({preventScroll:true})}return}
+  clearSpot();MKSEL='';marksDraw();marksList();
   if(undo){mkSay(`${m.label} removed`);if($('mark').getClientRects().length)$('mark').focus({preventScroll:true});return}
   saidBar({k:m.kind,h:`${m.label} removed`,s:g?'The way back to it stopped.':'',undo:async()=>{let err=null;try{if(m.kept!==false)await markPut(m)}catch(e){err=e||mkErr('idb');console.warn('My spots: not put back:',err.name)}
     MKV++;const b=err?{...m,kept:false}:m;markIn(b);markSelect(b);marksList();if(err)unsaved(b,err);else saidBar({k:m.kind,h:`${m.label} is back`,s:m.kept===false?'':'Kept on this phone'})}})}
 
 // ---- the Mark sheet: where (the phone's location, or the cross-hair), then what ----
-// MKM: 'here' (one location fix), 'place' (Save in the tap sheet: that point), 'kind' (Change kind). MKG drops an answer that
+// MKM: 'here' (one location fix), 'kind' (Change kind). MKG drops an answer that
 // comes after the sheet closed. MKW: the tile tapped before the fix came; it is marked when it comes. A fix over MK_FRESH old
 // is asked again before it is used (the hunter may have walked on); one worse than 110 yd is never used without its warning
 // showing first (MKR). MKA: a request is running. One request per mark, unless the live dot is on (FT2): then its fix is used,
@@ -211,7 +240,7 @@ const mkClose=()=>{if(dlg&&dlg.id==='marksheet')closeDlg(false);if(BAR)barHide()
 const markNote=(t,weak,acts)=>{const a=$('markacc');a.textContent=t;a.classList.toggle('weak',!!weak);$('markacts').innerHTML=(acts||[]).map(([k,l,go])=>`<button type="button" class="btn${go?' go':''}" data-ma="${k}">${l}</button>`).join('');$('markacts').hidden=!acts};
 const markTiles=w=>{for(const b of $('markkinds').querySelectorAll('[data-kind]'))b.setAttribute('aria-pressed',String(b.dataset.kind===w))};
 function markSheet(mode,btn,at){MKM=mode;MKT=at||null;MKW='';MKF=null;MKR=false;const kind=mode==='kind';
-  $('markh').textContent=kind?'Change kind':'Mark a spot';$('marksub').textContent=kind?at.label:mode==='place'?'Tap what it is. It saves right away, at the spot you tapped.':'Tap what it is. It saves right away.';
+  $('markh').textContent=kind?'Change kind':'Mark a spot';$('marksub').textContent=kind?at.label:'Tap what it is. It saves right away.';
   $('markseg').hidden=mode!=='here';$('markkinds').hidden=false;$('markkinds').innerHTML=kindsHtml(kind?at.kind:'');markNote('');
   dlgEnd=null;openDlg('marksheet',btn);dlgEnd=()=>{MKG++;MKA=false;MKW='';clearTimeout(mkSlow)};if(mode==='here')markAsk()}
 const ACT_X=['cross','Use the cross-hair',1],ACT_R=['again','Try again'];
@@ -222,7 +251,7 @@ const mkWeak=y=>`GPS is only good to ±${y} yd here. Wait in the open for a bett
 let MKL='',MKY=0;
 function markAcc(acc,live){const y=Math.round(acc*YD),k=y>MK_ROUGH?'rough':y>MK_WEAK?'weak':'good';if(live&&k===MKL&&(k==='good'||Math.abs(y-MKY)<10))return;
   const keep=live&&k===MKL;MKL=k;MKY=y;if(keep&&k==='weak'){$('markacc').textContent=mkWeak(y);return}
-  if(y>MK_ROUGH)markNote(`Your phone is only sharing a rough location, good to ±${y.toLocaleString('en-US')} yd. Turn on Precise Location, wait in the open, or use the cross-hair. You can also mark it now and move it later.`,true,[ACT_X,ACT_R]);
+  if(y>MK_ROUGH)markNote(`Your location is rough (±${y.toLocaleString('en-US')} yd). Turn on Precise Location or use the cross-hair.`,true,[ACT_X,ACT_R]);
   else if(y>MK_WEAK)markNote(mkWeak(y),true,[ACT_R]);
   else markNote(`GPS ±${y} yd`)}
 const mkWait=()=>MKW?`Finding you. ${MKK[MKW]} will be marked as soon as GPS is ready.`:'Finding you.';
@@ -245,16 +274,17 @@ $('markbody').addEventListener('click',e=>{const k=e.target.closest('[data-kind]
   if(s&&s.dataset.at==='cross'||a&&a.dataset.ma==='cross'){closeDlg(false);markCross();return}
   if(a){if(a.dataset.ma==='stop'){MKG++;MKA=false;clearTimeout(mkSlow);MKW='';markTiles('');markNote('Not marked.',false,[ACT_R]);return}$('markkinds').hidden=false;markAsk();return}
   if(!k||MKBUSY)return;const kd=k.dataset.kind;
-  if(MKM==='place'){markSave(kd,MKT);return}
   if(MKM==='kind'){const m=markBy(MKT.id)||MKT;markKind(m,kd);return}
   {const l=liveNow();if(l){markSave(kd,{lat:l.lat,lon:l.lng,gps:true,acc:l.acc});return}}
   if(MKF&&Date.now()-MKF.t<=MK_FRESH){markSave(kd,{lat:MKF.lat,lon:MKF.lng,gps:true,acc:MKF.acc});return}
   MKW=kd;markTiles(kd);if(MKA)markNote(mkWait(),false,[['stop','Cancel']]);else markAsk()});
-async function markKind(m,k){if(k===m.kind){closeDlg();return}const auto=new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label);
-  try{const n=await markEdit(m,{kind:k,...(auto?{label:autoName(k,m.id)}:{})});closeDlg(false);markRefresh(n);mkSay(`Changed to ${MKK[k]}`)}
+// A new kind, and its name with it where the hunter hasn't given one.
+const kindEdit=(m,k)=>({kind:k,...(new RegExp(`^${MKK[m.kind]}( \\d+)?$`).test(m.label)?{label:autoName(k,m.id)}:{})});
+async function markKind(m,k){if(k===m.kind){closeDlg();return}
+  try{const n=await markEdit(m,kindEdit(m,k));closeDlg(false);markRefresh(n);mkSay(`Changed to ${MKK[k]}`)}
   catch(e){markNote(notChanged(m,e),true)}}
 // The open sheet of a spot whose name or kind changed: its title only (no new land read, so no new owner lookup).
-function markRefresh(m){if(MKSEL!==m.id||$('spot').hidden)return;const h=$('sph').querySelector('h2'),p=$('sph').querySelector('.plate'),s=$('mksr');if(h)h.textContent=m.label;if(p)p.outerHTML=plate(m.kind);if(s)s.textContent=m.label;$('spotx').focus({preventScroll:true})}
+function markRefresh(m){if(MKSEL!==m.id||$('spot').hidden)return;if(SVID===m.id){svDraw(true);return}const h=$('sph').querySelector('h2'),p=$('sph').querySelector('.plate'),s=$('mksr');if(h)h.textContent=m.label;if(p)p.outerHTML=plate(m.kind);if(s)s.textContent=m.label;$('spotx').focus({preventScroll:true})}
 // Cross-hair and Move: the bar under the check cross-hair; the map moves under it (drag, arrow keys, a tap), then a tile or
 // "Put it here". Esc or Cancel ends it with nothing changed.
 function markPlace(k,html,name){folEnd(true);if(BAR)barHide();if(checking)setChecking(false);clearSpot();if(!map){mkSay('The map isn’t open, so the cross-hair can’t be used.');return false}
@@ -284,8 +314,8 @@ async function nameSave(){const m=NAMING&&markBy(NAMING.id);if(!m||MKBUSY)return
   catch(e){$('nameerr').textContent=notChanged(m,e)}finally{MKBUSY=false}}
 $('namesave').addEventListener('click',nameSave);$('namein').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();nameSave()}});
 
-// ---- My spots, in the Tools sheet: nearest first with a position, else the newest first ----
-const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you send one or share a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
+// ---- the My spots panel: nearest first with a position, else the newest first ----
+const mkKeep=()=>'Kept only on this phone. Nobody else can see them unless you share one or a backup. '+(location.protocol==='capacitor:'?'Deleting the app deletes them.':wiApp?'Clearing the app’s data deletes them.':'Clearing this browser’s data deletes them. A private window forgets them when it closes.');
 const iosWeb=()=>/iPhone|iPad/.test(navigator.userAgent)&&!wiApp&&!navigator.standalone;
 function marksList(){goCheck();bkList();const box=$('mklist');box.textContent='';const p=t=>{const e=document.createElement('p');e.className='fine';e.style.margin='8px 0 0';e.textContent=t;box.append(e);return e};sentRow(box);
   if(MKREAD==='err'){const e=p('Your spots couldn’t be read right now. They aren’t deleted. ');e.insertAdjacentHTML('beforeend','<button type="button" class="qbtn" data-mkread>Try again</button>')}
@@ -294,12 +324,12 @@ function marksList(){goCheck();bkList();const box=$('mklist');box.textContent=''
   const fx=fixOk(),l=[...MARKS].sort(fx?(a,b)=>ydOf(a)-ydOf(b):(a,b)=>b.t-a.t),ul=document.createElement('ul');ul.className='mklist';
   if(fx&&Date.now()-FIX.t>12e4)p(`Distances are from where you were ${Math.round((Date.now()-FIX.t)/6e4)} min ago.`);
   for(const m of l){const li=document.createElement('li');li.innerHTML=`<button type="button" data-id="${esc(m.id)}">${plate(m.kind)}<span><b></b><small></small></span></button>`;
-    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.innerHTML=mkSvg(GOP)+'Go';li.append(g)}
+    {const g=document.createElement('button');g.type='button';g.className='mg';g.dataset.go=m.id;g.setAttribute('aria-label','Go to '+m.label);g.textContent='Go';li.append(g)}
     li.querySelector('b').textContent=m.label;li.querySelector('small').textContent=m.kept===false?'Not saved on this phone':markDist(m)||'Near '+PLACES[nearest(m.lat,-m.lon)][0];
-    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.innerHTML=mkSvg('M12 3.5a8.5 8.5 0 1 0 0 17a8.5 8.5 0 1 0 0-17M12 7.5V12l3 2')+'Hours';li.append(a)}ul.append(li)}
+    if(inLand(m.lat,-m.lon)||countyAt(m.lat,m.lon)){const a=document.createElement('a');a.href=hoursTo(m.lat,m.lon).href;a.dataset.id=m.id;a.setAttribute('aria-label','Hours for '+m.label);a.textContent='Hours';li.append(a)}ul.append(li)}
   box.append(ul);p(mkKeep());if(iosWeb())p('Safari can delete these if you don’t open this page for 7 days. Add WI Shooting Hours to your Home Screen to keep them.')}
 $('mklist').addEventListener('click',e=>{const a=e.target.closest('a[data-id]'),b=e.target.closest('button[data-id]');if(a){const m=markBy(a.dataset.id);if(m)a.href=hoursTo(m.lat,m.lon).href;hoursName(m);return}
   if(e.target.closest('[data-mkread]')){marksLoad();return}const g=e.target.closest('button[data-go]'),t=g&&markBy(g.dataset.go);if(t){goStart(t);return}const m=b&&markBy(b.dataset.id);if(m){closeDlg(false);markShow(m,true);$('panel').focus({preventScroll:true})}});
-$('menubtn').addEventListener('click',()=>{marksList();liveBox()});
+$('spotsbtn').addEventListener('click',marksList);$('menubtn').addEventListener('click',liveBox);
 marksLoad();document.addEventListener('visibilitychange',()=>{if(!document.hidden)marksLoad()});
 
