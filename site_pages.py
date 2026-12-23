@@ -344,7 +344,7 @@ def privacy(ctx: dict) -> Page:
     upd = re.search(r"· Updated (\w+ \d+, \d{4})</p>", main)
     if not upd:
         sys.exit("src/privacy.html: no “· Updated <month day, year>” line")
-    return Page("privacy.html", "Privacy · WI Shooting Hours", "Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you enter is sent to us.",
+    return Page("privacy.html", "Privacy · WI Shooting Hours", "Privacy policy for WI Shooting Hours: no accounts, no ads, no cookies, and nothing you type is sent to us.",
                 "Privacy", dt.datetime.strptime(upd.group(1), "%B %d, %Y").date().isoformat(), main.replace("</summary>", src("arrow-down.svg").strip() + "</summary>"),
                 days=False, css=src("privacy.css"), script=src("privacy.js").strip())
 

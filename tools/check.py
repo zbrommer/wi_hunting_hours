@@ -1730,6 +1730,9 @@ process.stdout.write(JSON.stringify(say));
 PRIVACY_TOP = ("No accounts, ads or cookies.", "Your location and saved spots stay on your device, unless you choose to share a spot or a backup.",
                "The website counts visits and taps as totals. The iPhone and Android apps send no analytics.",
                "Owner names are looked up as you use the map. Our server gets the parcel you tap and the map area on screen or saved, and keeps no record of which were looked up.")
+# The names server's token record (wi-hours-removals, internal/names: tokenRecord, TokenMaxAge 17 days, a daily sweep), made only when a
+# saved area from an older map build is refreshed: change the sentence with that code.
+PRIVACY_TOKEN = "When a saved area gets its update, our server keeps a scrambled code for about 17 days so the same old copy can’t be used for a later update; the code doesn’t say which area, parcel or phone it was for."
 
 
 def check_privacy_page():
@@ -1744,6 +1747,9 @@ def check_privacy_page():
           "privacy.html: the four lines at the top, word for word (each was held against the code: change them only with it)")
     check("<details>" not in main and "[hidden]" not in main and " hidden" not in re.sub(r">[^<]*<", "><", main) and "details::details-content{content-visibility:visible" in t,
           "privacy.html: a part is closed or hidden in the HTML, or paper would lose one")
+    check(src_.count("<p>Nothing you type is sent to us.</p>") == 1 and "nothing you type is sent to us." in t[:t.index("</head>")] and "you enter" not in t,
+          "privacy.html: nothing typed is sent (town search, dates, the map's search box, spot names; MP1, FT1 and check_zones_deer hold the pages to it)")
+    check(PRIVACY_TOKEN in src_ and src_.index("within about a week.") < src_.index(PRIVACY_TOKEN), "privacy.html: the code kept when a saved area is updated, word for word")
     node = shutil.which("node")
     if not node:
         return check(not os.environ.get("CI"), "privacy.html: Node is needed in CI")
