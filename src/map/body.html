@@ -56,7 +56,7 @@
     <div id="saved"></div>
     <p class="fine" id="covm"></p>
     <p class="fine" id="asof"><span id="asofd"></span>Not a survey: lines are approximate and can be off by many feet. MFL “likely open” comes from the DNR's open-lands list and the tax roll, and can change. Signs and postings on the ground override this map. Private land needs the owner's permission.</p>
-    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. Nothing you tap leaves your device, except that a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
+    <p class="fine"><b>Not an official Wisconsin DNR tool.</b> The map files and owner names come from this site. What you tap stays on your device, with two exceptions: a spot you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names. Without a saved county, the map needs a signal.<span class="webonly"> On this website, taps on the map’s buttons, layers and cards are counted as plain totals with GoatCounter, along with the county on screen and the kind of land at a tapped spot (no cookies; location only to country and US state; never the parcel, your location or where you tapped).</span> <a href="../privacy.html">Privacy</a> · <a href="../">Shooting hours</a></p>
   </div>
 </section>
 <section class="sheet dlg" id="marksheet" role="dialog" aria-modal="true" aria-labelledby="markh" hidden>
@@ -72,10 +72,18 @@
 <section class="sheet dlg" id="namesheet" role="dialog" aria-modal="true" aria-labelledby="nameh" hidden>
   <div class="shead"><h2 id="nameh" tabindex="-1">Name this spot</h2><button type="button" class="fab round x" data-close aria-label="Close without renaming"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <div class="body">
-    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone.</label>
+    <label class="mksub" for="namein">Up to 24 letters. It stays on this phone unless you send the spot.</label>
     <input class="namein" id="namein" type="text" maxlength="24" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <p class="mkacc weak" id="nameerr" role="alert"></p>
     <div class="acts"><button type="button" class="btn go" id="namesave">Save name</button></div>
+  </div>
+</section>
+<section class="sheet dlg" id="sendsheet" role="dialog" aria-modal="true" aria-labelledby="sendh" hidden>
+  <div class="shead"><h2 id="sendh" tabindex="-1">Send this spot</h2><button type="button" class="fab round x" data-close aria-label="Close without sending"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+  <div class="body">
+    <p class="mkacc" id="sendnote"></p>
+    <p class="sendtxt" id="sendtxt"></p>
+    <div class="acts"><button type="button" class="btn go" id="sendgo">Send</button></div>
   </div>
 </section>
 </main>

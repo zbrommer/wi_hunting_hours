@@ -2904,15 +2904,19 @@ def _spot_name_leaks(src):
     # The spots code calls nothing of the owner-name, parcel or names API code (gpsHold only stops a request).
     if re.search(r"\b(?:napi\w*|NAPI|nameOf|ownerOf|namesOf|ensureNames|NAMES|pidAt|parcelAt|fipsOf|fipsAt|landAt|landHtml|SECS|sec[A-Z]\w*|queryRenderedFeatures|querySourceFeatures|setFilter)\b", spots):
         out.append("the spots code calls the owner-name or parcel code")
-    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request|navigator\.share", spots):
+    if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request", spots):
         out.append("a request")
+    # FT3: the name leaves the page only when the hunter taps Send, in the text the phone's share sheet (or the clipboard) gets.
+    if re.findall(r"navigator\.share\([^)]*\)", spots) != ["navigator.share({text:t})"] or spots.count("const t=sendText(p);") != 1 or spots.count("sendText(") != 2 \
+            or "navigator.share" in rest or re.findall(r"clipboard\.writeText\([^\n;]*\)", spots) != ["clipboard.writeText($('mkll').textContent)", "clipboard.writeText(t)"]:
+        out.append("sent in another way")
     if re.search(r"countEv|goatcounter", spots):
         out.append("a count")
     # Addresses: the one link (hoursTo: area, zone, hunt type, nearest town) and clearing the fragment.
     if re.findall(r"encodeURIComponent\([^)]*\)", spots) != ["encodeURIComponent(p)"] or "p='Near '+PLACES[nearest(lat,lon)][0];return" not in spots \
             or spots.count(".href") != 5 or len(re.findall(r"a\.href=hoursTo\(m\.lat,m\.lon\)\.href", spots)) != 2 \
             or "go.href=go.getAttribute('href').replace(/([?&]type=)\\w+/,(x,q)=>q+kindNow());" not in spots \
-            or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] \
+            or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] * 2 \
             or re.search(r"location\s*=|location\.(?:assign|replace|href|hash\s*=|search\s*=)|URLSearchParams|new URL|window\.open|setAttribute\('href'", spots):
         out.append("an address")
     return out
@@ -2933,6 +2937,7 @@ for _k, (_x, _y, _w) in {
         "the name in a request": (_ns, _ns + "fetch('x?'+v);", "a request"),
         "the name in the hours link": ("&place=${encodeURIComponent(p)}`", "&place=${encodeURIComponent(p)}&n=${encodeURIComponent(m.label)}`", "an address"),
         "the name in the page's address": (_ns, _ns + "location.hash=v;", "an address"),
+        "the name shared by itself": (_ns, _ns + "navigator.share({text:v});", "sent in another way"),
         "the name counted": (_ns, _ns + "countEv('spot-'+v,'Spot');", "a count")}.items():
     _got = _spot_name_leaks(mp_src.replace(_x, _y, 1)) if mp_src.count(_x) == 1 else ["didn't apply"]
     check(_w in _got, f"FT1: the mutant '{_k}' must be reported as '{_w}': {_got}")
@@ -18586,7 +18591,7 @@ def check_na5():
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
-    check("nothing you tap leaves your device." not in mp_src and "a tapped parcel’s number and the part of the map on screen may be sent to this site to look up owner names" in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
           and "gps=why==='your location'||why==='saved GPS spot'," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
@@ -22419,6 +22424,7 @@ def check_w1w2():
           "W1: privacy.html must say the iPhone app's land map loads map files (Topo's elevation files included, PRV11) and owner-name lookups from wishootinghours.com and counts "
           "nothing, that the land map is on the website and in the iPhone app, and that CloudFront serves the app's land map (privacy-compliance 2026-12-07, PR 139)")
     _wh = re.search(r"\nfunction hashView\(\)\{.*?\n  return \[lng,lat,z\]\}\n", mp_src, re.S)
+    _li = "\n".join(re.findall(r"(?m)^const (?:linkIn|ownKind)=.*$", mp_src))
     _st = mp_src[mp_src.index("async function start(){"):mp_src.index("const CSEEN=new Set();")]
     check(bool(_wh) and "{if(HASHV===undefined)HASHV=hashView();if(HASHV){view=HASHV;VGPS=true}" in _st and "\nlet HASHV;\n" in mp_src
           and _st.index("HASHV=hashView()") < _st.index("if(view){const n=countyAt(view[1],view[0])")
@@ -22437,7 +22443,8 @@ def check_w1w2():
     if not node or not _wh or not _lh or not _dl:
         return
     js = (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let location={hash:'',protocol:'https:'};
-const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'',HOLD_M=101,GH=[],gpsHold=(...a)=>GH.push(a);""" + _wh.group(0) + r"""
+const inLand=(lat,lon)=>lat>42.5&&lat<47&&lon>87&&lon<92.8,countyAt=()=>'',HOLD_M=101,GH=[],gpsHold=(...a)=>GH.push(a),MKK={truck:1};let SPOTIN=null;
+""" + _li + _wh.group(0) + r"""
 const H=h=>{location.hash=h;return JSON.stringify(hashView())};
 t('lat,lon,zoom',H('#44.5,-89.5,14')==='[-89.5,44.5,14]');t('default zoom 13',H('#44.5,-89.5')==='[-89.5,44.5,13]');
 t('outside WI',H('#41.9,-89.5')==='null'&&H('#44.5,-95,14')==='null'&&H('#44.5,-86.9,14')==='null');
@@ -22605,7 +22612,7 @@ const maplibregl={Marker:class{constructor(){this.p=null}setLngLat([lng,lat]){th
 let pin=null,lastShow=null,checking=false,landTok=0,spotGen=0,SPOTLV=null;const highlight=h=>HL.push(h);
 // show() as written; every test spot is "outside Wisconsin" so it stops after the pin and lastShow.
 const inState=()=>false,countEv=()=>{},CWD={s:[{x:150,y:450}]},countyAt=()=>'',MAN=null,CSEEN=new Set(),NAPI={};
-let FIX=null;const markOpen=()=>null,gpsHold=()=>{};document.querySelectorAll=()=>[];mk('tbar',{hidden:true});
+let FIX=null;const markOpen=()=>null,gpsHold=()=>{},sendBtn=()=>{};document.querySelectorAll=()=>[];mk('tbar',{hidden:true});
 const navigator={geolocation:{getCurrentPosition:(ok,no)=>GEO.push([ok,no])}};
 // A tap at screen pixel (x, y): show() gets that point's map coordinates; returns them as [lat, lng].
 const tap=(x,y)=>{show(y+DY,x+DX,'');return [y+DY,x+DX]};
@@ -22752,7 +22759,7 @@ console.log(JSON.stringify(r));
                 "const EL={};const $=id=>EL[id]||(EL[id]={id,innerHTML:'',childNodes:[]});\n"
                 "const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>.2,nearest=()=>0,PLACES=[['Eleva']],"
                 "chi=()=>({iso:'2026-11-20',min:600,sec:36000}),EST=new Set(),hoursFor=k=>HRS?[k==='big'?400:401,1000]:null,cwdHtml=()=>'',"
-                "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},windLine=()=>'',windMore='',windAt=()=>{},meHead=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
+                "kindNow=()=>KN||kind,countEv=()=>{},landAt=(a,b,mine,quiet)=>{LAND=[mine,quiet]},markOpen=(w,id)=>/^saved/.test(w)?{id,label:'X'}:null,markPanel=()=>{},windLine=()=>'',windMore='',windAt=()=>{},sendBtn=()=>{},meHead=()=>{},highlight=()=>{},teal=()=>null,realLeft=l=>l,hm=m=>m+' min',addDays=()=>'2026-11-21',sname=()=>'Sat, Nov 21';\n"
                 + _lines("const esc=") + "\n" + _lines("const KINDS=") + "\n" + _fmt + "\n" + _plain + "\n" + _nh.group(0) + "\n" + _sh2.group(0) + "\n"
                 + show_src + r"""
 show(44.5,-90.005,'');const h=EL.panel.innerHTML,a=h.indexOf('<div class="hours">'),blk=a<0?'':h.slice(a,h.indexOf('</div>',a));
@@ -22806,7 +22813,7 @@ def check_ft1():
     ft = mp_src[a:b]
     outside = mp_src[:a] + mp_src[b:]
     # Nothing is sent, counted or written in clear: static, over the whole FT1 section.
-    sends = re.findall(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|WebSocket|EventSource|new Image|\.src=|importScripts|napiGet|navigator\.share", ft)
+    sends = re.findall(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|WebSocket|EventSource|new Image|\.src=|importScripts|napiGet", ft)
     check(not sends, f"FT1: the spots code sends and counts nothing: {sends}")
     logs = re.findall(r"console\.\w+\([^;\n]*?\)(?=[;,}])", ft)
     check(len(logs) >= 6 and not [x for x in logs if re.search(r"label|\.lat|\.lon|\bm\b|rec\b|JSON|\bv\b(?!\.style)", re.sub(r"'[^']*'", "", x))],
@@ -22814,7 +22821,7 @@ def check_ft1():
     check(not re.search(r"\$\{[^}]*\.label\b[^}]*\}", "".join(re.findall(r"(?:innerHTML\s*\+?=|insertAdjacentHTML\([^,]*,)\s*(?:`[^`]*`|'[^'\n]*')", ft))),
           "FT1: a typed name is never put in HTML (textContent or a canvas only)")
     check("a.href=hoursTo(" in ft and not re.search(r"href[^\n;]*label|encodeURIComponent\([^)]*label", ft)
-          and re.findall(r"localStorage\.setItem\('(\w+)'", ft) == ["wiSpotName", "wiSpotName", "wiMapView"] and "sessionStorage" not in ft,
+          and re.findall(r"localStorage\.setItem\('(\w+)'", ft) == ["wiSpotName", "wiSpotName", "wiMapView", "wiSendOk"] and "sessionStorage" not in ft,
           "FT1: the Use for hours link has no name in it; the name goes to the hours page in localStorage wiSpotName only")
     ls = re.findall(r"countEv\('([\w-]+)'", mp_src + tpl_src)
     check(not [k for k in ls if re.search(r"mark|my-spot|walk|measure|send|go-to", k)], "FT1: no tap count for any field tool (owner, Dec 21)")
@@ -22846,7 +22853,7 @@ def check_ft1():
     def code(src):
         return (cut(src, "const MK_MAX=500", "// ---- the markers").replace("MK_WAIT=6e3", "MK_WAIT=900")
                 + cut(src, "function markGo(", "// \"0.63 mi N\"") + cut(src, "const hoursTo=", "// ---- the bar after a change")
-                + cut(src, "const unsaved=", "function markSheet(") + cut(src, "const ACT_X=", "// The open sheet of a spot whose")
+                + cut(src, "const mkStay=", "function markSheet(") + cut(src, "const ACT_X=", "// The open sheet of a spot whose")
                 + cut(src, "let MKAIM=null;", "// ---- a saved spot in the tap sheet") + cut(src, "function markMove(", "$('mark').addEventListener") + cut(src, "const HOLD_M=", "// FT2, one view per act") + cut(src, "const goodFix=", "// ---- the watch ----") + "const tileXY=(lo,la,z)=>[Math.floor((lo+180)/360*2**z),Math.floor((1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2*2**z)];let HERE=false,GOID='',LVW=null,VGPS=false;const goStop=()=>{},folEnd=()=>{};\n"
                 + re.search(r"const kindNow=[^\n]*", src).group(0) + "\n" + cut(src, "$('panel').addEventListener('click',e=>{const go=", "async function markCopy("))
     pre = r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<80;i++)await new Promise(f=>setImmediate(f))};
@@ -22871,7 +22878,7 @@ const IDB={result:null};globalThis.indexedDB={open:()=>{const q={};setImmediate(
 const cl=()=>({add(){},remove(){},toggle(){}}),EL={},$=id=>EL[id]||(EL[id]={id,hidden:false,innerHTML:'',textContent:'',classList:cl(),_h:{},addEventListener(k,f){this._h[k]=f},querySelectorAll:()=>[],querySelector:()=>null,focus(){},getClientRects:()=>[1]});
 let BAR='',dlg=null,dlgEnd=null,pinAt=null,pinDue=0,checking=false,FIX=null,kind='big',C={lat:44.7,lng:-90.7};
 const NAPI={gh:new Set()},CSEEN=new Set(),MAN={counties:[{name:'Jackson',fips:'053'}]},countyAt=()=>'Jackson';
-let lastShow=null;const markSheet=()=>{};
+let lastShow=null;const markSheet=()=>{},linkIn=()=>true,sendSpot=()=>{};
 let MOVING=false;const ENDS=[],CANVAS={},tapNext=()=>'',meShow=()=>{};
 let map={project:()=>({x:9e3,y:0}),getContainer:()=>({clientWidth:390,clientHeight:800}),getZoom:()=>12,getCenter:()=>C,
   isMoving:()=>MOVING,once:(k,f)=>{ENDS.push(f)},easeTo:()=>{MOVING=true},getCanvas:()=>CANVAS,
@@ -22996,9 +23003,9 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     check(len(res) == len(muts) + 2 == 32, f"FT1: {len(res)} of 32 runs")
     # No lookup by itself, end to end: the real markShow, markOpen, show, landAt and napiTap, with every names request counted
     # (napiGet). A tap and the cross-hair ask once; a saved spot of any kind never does, however it is opened.
-    # The spots code draws a spot in two places only: a tap on the map, and markShow.
-    check(len(re.findall(r"(?<![\w.])show\(", re.sub(r"//[^\n]*", "", ft))) == 2 and "else show(e.lngLat.lat,e.lngLat.lng,'')}" in ft and "show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}" in ft,
-          "FT1: the spots code calls show() for a tap on the map and in markShow only, so saving, renaming, moving or changing a spot draws no land and asks nothing")
+    # The spots code draws a spot in three places only: a tap on the map, markShow, and sentShow (FT3).
+    check(len(re.findall(r"(?<![\w.])show\(", re.sub(r"//[^\n]*", "", ft))) == 3 and "else show(e.lngLat.lat,e.lngLat.lng,'')}" in ft and "show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}" in ft and "show(m.lat,m.lon,m.gps?'saved GPS spot':'saved spot',m.id)}" in ft,
+          "FT1: the spots code calls show() for a tap on the map, in markShow and in sentShow only, so saving, renaming, moving or changing a spot draws no land and asks nothing")
     def chain(src):
         ln = lambda p: src[src.index(p):src.index("\n", src.index(p))]
         return (r"""const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};const tick=async()=>{for(let i=0;i<20;i++)await new Promise(f=>setImmediate(f))};
@@ -23009,7 +23016,7 @@ let SPOTLV,spotGen=0,lastShow=null,pin={setLngLat(){}},kind='big',cwdHit=false,h
 const M={id:'tap-000001',kind:'stand',label:'A',lat:44.1,lon:-90.1,gps:false},G={...M,id:'gps-000001',gps:true,lat:44.2};let MARKS=[M,G];
 const map={getZoom:()=>14,loaded:()=>true,areTilesLoaded:()=>true,once(){},on(){},off(){}},LAND_KINDS=['private'],LOAD_WAIT=9,NAPI_TTL=1e9;
 const NAPI={on:true,off:false,t:new Map(),tp:0,mine:false},SECS=[],secUsable=()=>false,secHas=()=>false,napiAsk=()=>true,publicOwner=()=>false,okNames=x=>x,tileXY=()=>[1,2],napiBusy=()=>{},lblPump=()=>{},napiBump=()=>{};
-const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},windLine=()=>'',windMore='',windAt=()=>{},gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
+const markBy=id=>MARKS.find(m=>m.id===id)||null,marksDraw=()=>{},markGo=()=>{},barHide=()=>{},setChecking=()=>{},markPanel=()=>{},windLine=()=>'',windMore='',windAt=()=>{},SENT_ID='sent',sentMark=()=>null,gpsHold=(x,y)=>HELD.push(y),folEnd=()=>{},meMark=()=>{},meHead=()=>{},FOL=false;
 const parcelAt=(la,lo)=>({pid:'P'+la,cls:''}),pidAt=(la,lo)=>'P'+la,fipsAt=()=>'053',ovLoaded=()=>true,ownLoaded=()=>true,landWait=()=>'',relandRe=()=>false,ovRetile=()=>{},landHtml=()=>{LANDK='private';return NAPI.mine?'TAPLINE':'LAND'},NAMES=new Map([['053',1]]),ensureNames=async()=>{},countEv=k=>CNT.push(k);
 const YD=1.0936133,tolKm=()=>.5,inState=()=>true,inNorth=()=>true,zoneFor=()=>'D',lineKm=()=>9,nearest=()=>0,PLACES=[['Eleva']],spotView=()=>({iso:'',st:[],sr:'',cls:'',chip:'',line:''}),dayHead=()=>'',rowsHtml=()=>'',cwdHtml=()=>'',spotHead=()=>{},esc=x=>x,highlight=()=>{},kindNow=()=>'big';
 """
@@ -23063,11 +23070,15 @@ timed(check_ft1)
 # FT2 (Dec 22): the live dot, following and the way back to a saved spot, run as written (the names API code, Here, the LM1
 # sheet code, the spots section with the live-location block, show() and landAt()) on a fake page, map and phone. The rule
 # that matters most: a fix from the phone never causes an owner-name request; only an act of the hunter does, one view each.
-def _ft2_js(src, tests):
+# wind: with the real wind.js (WX1) in it, else wind is left out. Its file is asked for with fetch; wxDecode is the test's own.
+def _ft2_js(src, tests, wind=False):
     cut = lambda x, y: src[src.index(x):src.index(y, src.index(x))]
     ln = lambda x: cut(x, "\n") + "\n"
     shared = (ROOT / "src" / "shared.js").read_text(encoding="utf-8")
     hooks = cut("  map.on('moveend',e=>{if(!folMove(e))SECN=4;", "map.on('moveend',offNote)") + "\n" + ln("  map.on('moveend',offNote)").replace("offNote();", "")
+    wx = "const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{};" if not wind else ""
+    wj = "" if not wind else ("location.href='https://wishootinghours.com/map/?styles=1#44.30210,-90.84930,15,truck';const hoursFor=()=>[300,1200],addDays=(d,n)=>new Date(Date.parse(d+'T12:00:00Z')+n*864e5).toISOString().slice(0,10),sname=()=>'Sat';\n"
+                              + cut("// ---- WX1: wind at the spot ----", "\nwindSweep();") + "\nwindSweep();\n")
     return (r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};let NOW=1.8e12;Date.now=()=>NOW;const TICK=[],TMO=[];
 const st0=globalThis.setTimeout,imm=()=>new Promise(f=>setImmediate(f)),tick=async()=>{for(let i=0;i<12;i++)await imm()};
@@ -23075,7 +23086,7 @@ globalThis.setInterval=(f,ms)=>{const o={f,ms,on:true};TICK.push(o);return o};gl
 globalThis.setTimeout=(f,ms)=>{const o={f,at:NOW+(ms||0),on:true};TMO.push(o);return o};globalThis.clearTimeout=o=>{if(o)o.on=false};
 // Time passes: timers due run, the live beat every 2 s.
 const pass=async(ms,step=2000)=>{for(let g=0;g<ms;g+=step){NOW+=Math.min(step,ms-g);for(const o of TMO.slice())if(o.on&&o.at<=NOW){o.on=false;o.f()}for(const o of TICK.slice())if(o.on&&o.ms===2000)o.f();await tick()}};
-const windLine=()=>'',windMore='',windAt=()=>{},windTick=()=>{};globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
+""" + wx + r"""globalThis.window=globalThis;globalThis.location={protocol:'https:',origin:'https://wishootinghours.com',hash:'',search:'',pathname:'/map/'};globalThis.history={replaceState(){}};globalThis.sessionStorage={getItem:()=>null,setItem(){},removeItem(){}};
 const WR=[],LS=new Map();globalThis.localStorage={getItem:k=>LS.get(k)??null,setItem:(k,v)=>{LS.set(k,String(v));if(k==='wiMapView')WR.push(v)},removeItem:k=>LS.delete(k)};
 const wiApp=false,WRN=[],CNT=[],ASK=[],SENT=[];const countEv=k=>CNT.push(k);console.warn=(...a)=>WRN.push(a.map(String).join(' '));
 globalThis.fetch=async(u,o)=>{SENT.push(u);const p=u.split('/api/names/v1/')[1];if(p)ASK.push(p);const z=p&&+p.split('/')[1],n={};if(p&&p[0]==='l'&&z===16&&FULL)for(let i=0;i<64;i++)n['0539999'+(1000000+i)]=['TEST OWNER'];
@@ -23086,22 +23097,22 @@ Object.defineProperty(globalThis,'navigator',{configurable:true,value:{onLine:tr
 const fix=async(la,lo,o)=>{const p=pos(la,lo,o);for(const [ok] of [...GEO.w.values()])ok(p);for(const [ok] of GEO.once.splice(0))ok(p);await tick()},gerr=async c=>{for(const [,no] of [...GEO.w.values()])no({code:c});for(const [,no] of GEO.once.splice(0))no({code:c});await tick()};
 // The page: every element is made when asked for. #panel tells the sheet code when it changes, like the observer.
 const LI={};const cls=()=>{const s=new Set();return {add:(...k)=>k.forEach(x=>s.add(x)),remove:(...k)=>k.forEach(x=>s.delete(x)),contains:k=>s.has(k),toggle:(k,f)=>{const on=f===undefined?!s.has(k):!!f;on?s.add(k):s.delete(k);return on}}};
-let MO=null;globalThis.MutationObserver=class{constructor(f){MO=f}observe(){}};globalThis.innerHeight=844;globalThis.getComputedStyle=()=>({paddingBottom:'0px'});let REDUCE=false;globalThis.matchMedia=q=>({get matches(){return /reduced/.test(q)&&REDUCE},addEventListener(){}});
+let MO=null;globalThis.MutationObserver=class{constructor(f){const p=MO;MO=p?()=>{p();f()}:f}observe(){}};globalThis.innerHeight=844;globalThis.getComputedStyle=()=>({paddingBottom:'0px'});let REDUCE=false;globalThis.matchMedia=q=>({get matches(){return /reduced/.test(q)&&REDUCE},addEventListener(){}});
 globalThis.addEventListener=(k,f)=>{(LI[k]=LI[k]||[]).push(f)};
 class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',_l:{},_a:{},style:{setProperty(){}},dataset:{},classList:cls(),childNodes:[],scrollTop:0,offsetHeight:0,clientWidth:390,clientHeight:844,kids:{},className:''})}
   get textContent(){return this._t}set textContent(v){this._t=String(v);this._h=''}
   get innerHTML(){return this._h}set innerHTML(v){this._h=String(v);this._t=this._h.replace(/<[^>]+>/g,'');this.childNodes=v?[{}]:[];if(this.id==='panel')queueMicrotask(()=>MO&&MO());
     if(this.id==='sph'){delete EL.gpsup;delete EL.gpsoff;this.h2=null;const m=/<h2>(.*?)<\/h2>/.exec(this._h);if(m){this.h2=new El('h2');this.h2.textContent=m[1]}if(/id="gpsup"/.test(this._h)){const b=new El('gpsup');b.textContent='Update';this.b=b}else this.b=null}
-    if(this.id==='panel'&&/id="land"/.test(this._h))EL.land=new El('land')}
+    if(this.id==='panel'&&/id="land"/.test(this._h))EL.land=new El('land');if(this.id==='panel')for(const i of ['wind','windmore']){delete EL[i];if(this._h.includes('id="'+i+'"')){EL[i]=new El(i);EL[i].hidden=true}}}
   get firstElementChild(){return this.f=this.f||new El()}get children(){return this._c=this._c||[new El(),new El(),new El(),new El()]}
   querySelector(q){return q==='h2'&&this.id==='sph'?this.h2||null:q==='.qbtn'?this.b||null:q==='.go1'||q==='a.btn.go'?null:this.id==='sph'?null:(this.kids[q]=this.kids[q]||new El())}querySelectorAll(){return []}
   setAttribute(k,v){this._a[k]=String(v)}getAttribute(k){return this._a[k]??null}toggleAttribute(k,f){if(f)this._a[k]='';else delete this._a[k]}hasAttribute(k){return k in this._a}
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
   append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
-const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr')return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
+const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr'||/^wind/.test(id))return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
 globalThis.document={hidden:false,activeElement:null,documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
-for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
+for(const i of ['spot','gobar','gopill','tbar','cross','checkgo','laysheet','menusheet','marksheet','namesheet','sendsheet','backdrop','livebox'])$(i).hidden=true;$('spot').h=380;$('gobar').h=150;$('tbar').h=80;
 const esc0=k=>{const e={key:k,defaultPrevented:false,preventDefault(){this.defaultPrevented=true},target:{}};for(const f of LI.keydown||[])f(e)};
 const show0=h=>{document.hidden=h;for(const f of LI.visibilitychange||[])f()};
 // The map: Web Mercator at 512 px a tile, with padding; a glide (easeTo) ends when end() is called; idle when idle() is.
@@ -23124,12 +23135,12 @@ class FMap{constructor(o){MAPS++;this.L={};this.c=o.center||[-90.85,44.3];this.z
   drag(dx,dy){this.stop();const e={originalEvent:{type:'touchmove'}},m=this.mid();this.fire('movestart',e);const c=this.unproject([m[0]-dx,m[1]-dy]);this.c=[c.lng,c.lat];this.fire('move',e);this.fire('moveend',e)}
   zoom(d,o={type:'click'}){this.stop();const e={originalEvent:o};this.fire('movestart',e);this.z+=d;this.fire('move',e);this.fire('moveend',e)}
   remove(){this.dead=true}}
-globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{constructor(o){this.el=o&&o.element}setLngLat(p){this.p=p;return this}addTo(m){this.m=m;return this}getLngLat(){return {lng:this.p[0],lat:this.p[1]}}remove(){this.gone=true}}};
+globalThis.maplibregl={NavigationControl:class{},Map:FMap,Marker:class{constructor(o){this.el=o&&o.element}setLngLat(p){this.p=p;return this}addTo(m){this.m=m;return this}getLngLat(){return {lng:this.p[0],lat:this.p[1]}}setRotation(a){this.rot=a;return this}remove(){this.gone=true}}};
 globalThis.indexedDB={open:()=>{const q={};setImmediate(()=>{q.error={name:'x'};if(q.onerror)q.onerror()});return q}};
 const idle=async()=>{if(map){map.end();map.fire('idle')}await tick()};
 const CO=[['Jackson',0,[-91.2,-90.3,44,44.6]],['Clark',0,[-91,-90,44.6,45]]],COUNTIES={c:[]},countyAt=(la,lo)=>la<44?'':la<44.6?'Jackson':'Clark',CSEEN=new Set(),YMAX=2027;
-let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null;
-const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>'053'+Math.round(la*1e4),fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
+let MAN={counties:[{name:'Jackson',fips:'053'},{name:'Clark',fips:'019'}]},SECN=0,PROBES=0,PLAIN=false,landTok=0,NOHEAL=false,LANDK=null,LANDC=false,LANDW=false,OWNW=null,SPOTLV,DB=null,OWN='',LBLN=0,cwdHit=false,OUT=null,PIDF=null;
+const hasData=()=>true,reprobe=()=>{PROBES++},offNote=()=>{},drawSave=()=>{},off=new Set(),refreshLabels=()=>{},highlight=()=>{},night=()=>false,LAND_KINDS=['private'],LOAD_WAIT=9e3,ovRetile=()=>{},relandRe=()=>false,ovLoaded=()=>!map.slow,landWait=()=>'',landOwn=()=>false,NAMES=new Map(),ensureNames=async()=>{},parcelAt=()=>({cls:''}),pidAt=(la,lo)=>PIDF===null?'053'+Math.round(la*1e4):PIDF,landHits=(la,lo)=>[{layer:{id:'hit-parcel'},properties:{pid:pidAt(la,lo)}}],landHere=()=>true,fipsAt=()=>'053',landHtml=()=>{if(map.slow){LANDW=true;return 'still loading'}LANDK='private';return '<p>LAND</p>'},publicOwner=()=>false,CWD={s:[]},countyKept=()=>false,HASHV0=0;
 const secUsable=()=>false,secHas=()=>false,secDrop=()=>{},secRefreshAll=()=>{},NAMES_FILES=false,WI_FIPS=new Set(['053','019']),fipsOf=p=>String(p).slice(0,3),noFips=()=>false,DATA='https://wishootinghours.com/map/data/';
 const esc=x=>String(x),PLACES=[['Eleva']],nearest=()=>0,inNorth=la=>la>44.6,zoneFor=lon=>lon<90.5?'C':'D',inState=la=>la<46,tolKm=()=>.5,lineKm=()=>9,plain=m=>'at'+m,hm=m=>m+'min',realLeft=s=>s,dayHead=()=>'',rowsHtml=()=>'',chi=()=>({sec:12*3600}),inLand=()=>true;
 const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()=>STY;let SV=[],SVK=[],kind='big';const spotView=(rg,zn)=>{SV.push(rg+zn);SVK.push(kind);return OUT||{iso:'',tom:false,st:['legal'],t:[[400,1000]],sr:'',cls:'',chip:'',line:'',ended:''}};
@@ -23138,10 +23149,11 @@ const cwdHtml=()=>'';const style=()=>({}),MAPZ={};let STY=false;const styleOn=()
             + cut("const NAPI_TTL=", "// ---- Saved map areas (NA5b) ----") + cut("function namesInView(){", "\n// ") + "\n"
             + cut("const LAND_FOL=", "// OFF1c: after Try again") + cut("$('panel').addEventListener('click',e=>{\n", "function zoomHint(){") + cut("function setChecking(on){", "function toggleNight(")
             + cut("const WIDE=matchMedia(", "// County picker: every county") + cut("$('county').addEventListener('change'", "// ---- FT1: My spots")
-            + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("function hashView(){", "$('retry')") + r"""
+            + cut("const MK_MAX=500", "async function start(){") + ln("let HASHV;") + cut("const linkIn=", "$('retry')") + r"""
 const realMap=()=>{map=new maplibregl.Map({center:[-90.85,44.3],zoom:14});padNow=null;fitSheet();
 """ + hooks + r"""
   map.on('idle',namesInView);map.on('render',landLabels);map.on('moveend',()=>{LBLDUE=true});liveDraw()};
+""" + wj + r"""
 const GPS={id:'gps-000001',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1,gps:true,acc:8},TAP={id:'tap-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1,gps:false,acc:null};
 const reset=async()=>{document.hidden=false;if(LVW)liveOff(true);if(dlg)closeDlg(false);checking=false;BAR='';clearSpot();await tick();for(const o of TMO)o.on=false;NAPI.on=true;NAPI.off=false;NAPI.fips=new Set(['053','019']);NAPI.box=[[-93,42,-86,47]];
   for(const k of ['l','t','pt','fu'])NAPI[k].clear();NAPI.gh.clear();NAPI.lq=[];NAPI.busyAt=0;NAPI.lw=NAPI.fw=false;NAPI.fb=0;NAPI.lf=NAPI.tp=0;NAPI.lp=false;FULL=REDUCE=false;OUT=null;FIX=null;WANT=null;LVMSG='';VGPS=false;CLK=0;CLKR=null;NOW+=1e7;GEO.w.clear();GEO.once=[];GEO.made=0;PLAIN=false;MARKS=[{...GPS},{...TAP}];MKREAD='ok';CSEEN.clear();LS.clear();
@@ -23450,17 +23462,17 @@ FT2_MUTS = [
     ("4 said again and again", "if(!FOL||FOLSAID||", "if(!FOL||", "once each time following starts"),
     ("4 over the paused line", "if(!NAPI.fol||NAPI.lp||", "if(!NAPI.fol||", "the paused line wins"),
     ("8 3 seconds are enough", "LV_STEADY=1e4,", "LV_STEADY=3e3,", "saved-up fixes 5 minutes old, handed over at twice the speed, stay old"),
-    ("5 a view brought back to the phone stored", "if(FIX&&cwdKm(FIX.lat,FIX.lng,c.lat,c.lng)*1e3*YD<=LV_FAR)return;", "", "panned away and back to the phone: that view is not stored"),
-    ("2 the link's place not held", "if(z>12)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
+    ("5 a view brought back to the phone stored", "[FIX,HASHV&&", "[HASHV&&", "panned away and back to the phone: that view is not stored"),
+    ("2 the link's place not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "the hours page’s “Land map here”: its squares are held before there is a map"),
     ("30 the cross-hair behind the top row", "if(up()<tb){HC.add('place-tight');again()}", "", "placing a spot with large text: the cross-hair is clear of the top row"),
     ("30 the help chip over the cross-hair", "HC.add('place-low');", "{}", "nor is it under a tall help chip or note"),
     ("30 the map's middle apart from the cross-hair", "map.jumpTo({center:at,padding:p},{lm1:true})}", "map.jumpTo({center:at},{lm1:true})}", "the spot saved is the one under the cross-hair"),
-    ("2 a town held", "if(z>12)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
+    ("2 a town held", "if(z>12||k)gpsHold(", "gpsHold(", "a town’s center from the hours page holds nothing"),
 ]
 
 
 def check_ft2():
-    a, b = mp_src.index("// ---- FT2: live location"), mp_src.index("// ---- the map with no map data")
+    a, b = mp_src.index("// ---- FT2: live location"), mp_src.index("// ---- FT3: send a spot")
     lv = mp_src[a:b]
     code = re.sub(r"//[^\n]*", "", lv)
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
@@ -23509,6 +23521,143 @@ def check_ft2():
 
 
 timed(check_ft2)
+
+
+# FT3: send a spot, and open one that was sent. The real send code, hashView, show(), landAt(), the names API label code and
+# the spots code, on check_ft2's fake page, map and phone, with every request, count, stored key and database use recorded.
+FT3_TESTS = r"""
+const la0=44.3021,lo0=-90.8493,IDB=[];{const o=indexedDB.open;indexedDB.open=(...a)=>{IDB.push(a);return o(...a)}}
+const pub=h=>'https://wishootinghours.com/map/#'+h,P=(o={})=>({kind:'truck',label:'Truck',lat:la0,lon:lo0,...o});let CLEARED=0;history.replaceState=(a,b,u)=>{if(!u.includes('#')){CLEARED++;location.hash=''}};
+const read=h=>{SPOTIN=null;NAPI.gh.clear();location.hash=h;const v=hashView();location.hash='';return v},HELD=(la=la0,lo=lo0)=>[14,15,16].every(z=>NAPI.gh.has(z+'/'+tilesAt(la,lo,z)));
+const click=(id,d)=>$(id).fire('click',{target:d}),snd=k=>{const b=new El();b.dataset.snd=k;b.isConnected=true;b.closest=q=>q==='[data-snd]'?b:null;return b},go={closest:q=>q==='#sendgo'?go:null};
+const owner=()=>ASK.filter(p=>p[0]==='p').length,title=()=>$('sph').h2&&$('sph').h2.textContent;let SH=[],CB=[];const phone=(s,c)=>{SH=[];CB=[];navigator.share=s&&(async o=>{SH.push(o);if(s!==1)throw Object.assign(new Error('x'),{name:s})});navigator.clipboard={writeText:async x=>{if(!c)throw new Error('x');CB.push(x)}}};
+// ---- the link and the text
+for(const k of ['stand','truck','camera','camp','other'])t('the link: our address, the place, zoom and kind',sendLink(P({kind:k}))===pub('44.30210,-90.84930,15,'+k));
+location.protocol='capacitor:';location.origin='capacitor://localhost';t('the iPhone app sends the website’s address',sendLink(P())===pub('44.30210,-90.84930,15,truck'));location.protocol='https:';location.origin='https://wishootinghours.com';
+{const x=sendText(P({label:'Oak ridge'})).split('\n');t('the name is in the text, never in the link',x.length===2&&x[0]==='Oak ridge: 44.30210, -90.84930'&&x[1]===pub('44.30210,-90.84930,15,truck'))}
+t('a kind that isn’t in the list is never put in a link',sendLink(P({kind:'Oak'})).endsWith(',15,other')&&sendLink(P({kind:'toString'})).endsWith(',15,other'));
+await reset();for(const k of Object.keys(MKK)){const v=read(new URL(sendLink(P({kind:k}))).hash);t('a sent link opens where it was made',!!v&&v.join()===lo0+','+la0+',15'&&SPOTIN&&SPOTIN.kind===k&&SPOTIN.lat===la0&&SPOTIN.lon===lo0&&HELD())}
+for(const h of ['44.3021,-90.8493,15,Truck','44.3021,-90.8493,15,oak','44.3021,-90.8493,15,constructor','44.3021,-90.8493,15,truck,1','44.3021,-90.8493,15,truck,Oak','44.3021,-90.8493,truck','44.3021,-90.8493,15,','44.3021,-90.8493,18,truck','44.3021,-90.8493,7,truck','41.9,-90.8493,15,truck','47.5,-90.8493,15,truck','44.3021,-93.1,15,truck','44.3021,-86.6,15,truck','44.3021,-90.8493,15,truck ','44.3021,-90.8493,15,%74ruck','NaN,-90.8493,15,truck'])
+  t('a bad link opens the plain map: '+h,read('#'+h)===null&&SPOTIN===null&&NAPI.gh.size===0);
+read('#44.3021,-90.8493,10,truck');t('a sent spot’s squares are held at any zoom',HELD());
+read('#44.3021,-90.8493,14');t('the hours page’s link is a view, not a spot',SPOTIN===null&&HELD());
+// ---- opening: nothing stored, asked, counted; on the plain map and on the real one
+const quiet=n=>{t(n+': nothing stored',LS.size===0&&IDB.length===0&&MARKS.length===2);t(n+': no owner asked, nothing counted, no view kept',owner()===0&&CNT.length===0&&WR.length===0&&CSEEN.has('053'));t(n+': its label squares are never asked for',L().every(p=>!NAPI.gh.has(p.slice(2)))&&HELD());t(n+': nothing logged',WRN.length===0)};
+const open=async(h,real,slow)=>{await reset();WRN.length=0;IDB.length=0;SPOTIN=null;HASHV=undefined;location.hash=h;if(real){HASHV=hashView();location.hash='';VGPS=true;realMap();map.slow=!!slow;map.c=[HASHV[0],HASHV[1]];map.z=HASHV[2];map.once('style.load',sentAuto)}else{map=null;padNow=null;const M0=maplibregl.Map;let n=0;maplibregl.Map=class extends M0{constructor(o){super(o);n=NAPI.gh.size}};plainMap();maplibregl.Map=M0;t('its squares are held before there is a map',n>2)}clear();LS.clear();map.fire('style.load');await tick();await idle();await idle()};
+await open('#44.30210,-90.84930,15,truck');t('the plain map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&PLAIN&&!location.hash);quiet('the plain map');
+await open('#44.30210,-90.84930,15,truck',1);t('the map: the sheet, titled',title()==='Truck, sent to you'&&!$('spot').hidden&&MKSEL==='');quiet('the map');
+clear();map.zoom(1);await idle();t('a zoom by hand asks around it, never for its own square',L().length>0&&L().every(p=>!NAPI.gh.has(p.slice(2)))&&owner()===0);
+{const q=map.project([lo0,la0]);map.end();clear();await tapPx(q.x,q.y);await idle();t('a tap on that parcel is the hunter’s: it is looked up',lastShow[2]===''&&owner()===1)}
+await open('#44.30210,-90.84930,15,other',1);t('a spot with no kind of its own is a Spot',title()==='Spot, sent to you');
+// ---- Save
+await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();{const m=MARKS[2]||{};t('Save puts it with the spots, as one marked from a phone',IDB.length>0&&MARKS.length===3&&m.kind==='camp'&&m.label==='Camp'&&m.lat===la0&&m.lon===lo0&&m.gps===true&&m.acc===null&&SPOTIN===null);t('and still asks no owner and counts nothing',owner()===0&&CNT.length===0)}
+// ---- the land source comes late, with no parcel or another one drawn at first (LY6f looks a tapped parcel up again then)
+{const H='#44.30210,-90.84930,15,truck',first=p=>{PIDF=p;map.slow=true},come=async()=>{const w=$('land').innerHTML!=='<p>LAND</p>';PIDF=null;map.slow=false;map.fire('sourcedata');await tick();await idle();return w&&$('land').innerHTML==='<p>LAND</p>'};
+ for(const [p,n] of [['','no parcel'],['0531','another parcel']]){
+  PIDF=p;await open(H,1,true);let d=await come();t('a sent spot, the land late, '+n+' at first: no owner asked',d&&owner()===0);
+  clearSpot();await tick();first(p);clear();NAPI.t.clear();click('mklist',{closest:q=>q==='[data-sent]'?{}:null});await idle();d=await come();t('the same from Tools, '+n+' at first',d&&title()==='Truck, sent to you'&&owner()===0);
+  const q=map.project([lo0,la0]);clearSpot();await tick();first(p);clear();NAPI.t.clear();await tapPx(q.x,q.y);await come();t('a tap there is looked up, '+n+' at first',owner()===(p?2:1));
+  PIDF=p;await open(H,1,true);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();const m=MARKS[2];if(m)markShow(m);await idle();d=await come();t('the same, saved while late and opened from My spots, '+n+' at first',d&&!!m&&lastShow[3]===m.id&&owner()===0)}}
+// ---- not lost, and not in the way
+{const a=[],x={insertAdjacentHTML:(p,h)=>a.push(h)};await open('#44.30210,-90.84930,15,camp',1);click('panel',snd('save'));for(let i=0;i<9;i++)await tick();sentRow(x);const n0=a.length;const o=SPOTIN;
+ await open('#44.30210,-90.84930,15,camp',1);clearSpot();await tick();sentRow(x);t('until it is saved it is in Tools, then not',n0===0&&o===null&&a.length===1&&a[0].includes('Camp, sent to you'))}
+{await open('#44.30210,-90.84930,15,truck');clearSpot();await tick();plainEnd();realMap();sentAuto();await tick();const c=!lastShow;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();PLAIN=true;plainEnd();realMap();sentAuto();await tick();t('Try again opens it only if it was still open',c&&title()==='Truck, sent to you')}
+{await open('#44.30210,-90.84930,15,truck');clearSpot();map=null;if(SPOTIN)SPOTIN.shown=false;sentAuto();await tick();t('no map: the sheet all the same',title()==='Truck, sent to you'&&!$('spot').hidden)}
+await open('#44.30210,-90.84930,15,truck');clearSpot();map=null;sentShow();{const h=async x=>{location.hash=x;for(const f of LI.hashchange||[])f();await tick()};await h('#44.40000,-90.70000,15,camp');t('no map: a second link shows its own place',title()==='Camp, sent to you'&&lastShow[0]===44.4&&SPOTIN.lat===44.4)}
+{await open('#44.30210,-90.84930,15,truck',1);const n=MARKS.length,g=indexedDB.open,mk=MARKS;for(let i=0;i<3;i++)MARKS=[...MARKS,{...TAP,id:'x'+i}];const o=markPut;markPut=async()=>{MARKS=[...MARKS,{...TAP,id:'late-00001'}];throw mkErr('limit')};click('panel',snd('save'));for(let i=0;i<6;i++)await tick();markPut=o;t('refused at the limit while the spots load: still in Tools',!!SPOTIN&&SPOTIN.kind==='truck')}
+{await open('#44.30210,-90.84930,15,truck',1);clear();map.drag(300,300);const w=WR.length,a=map.project([lo0,la0]),m=map.mid();map.drag(m[0]-a.x,m[1]-a.y);map.zoom(1);t('panned away and back to a sent spot: that view is not stored',w===1&&WR.length===1)}
+// ---- Send
+await reset();SPOTIN=null;phone(1,1);LS.clear();clear();WRN.length=0;{const b=snd('send');markShow(MARKS[1]);await tick();clear();LS.clear();click('panel',b);await tick();
+ t('the first Send says who can see it, and sends nothing yet',dlg===$('sendsheet')&&$('sendnote').textContent==='Anyone with this link can see this spot.'&&!$('sendgo').hidden&&SH.length===0&&CB.length===0&&LS.size===0);
+ click('sendsheet',go);await tick();t('then the phone’s share sheet gets the text',!dlg&&SH.length===1&&JSON.stringify(Object.keys(SH[0]))==='["text"]'&&SH[0].text==='Oak ridge: 44.32000, -90.86000\n'+pub('44.32000,-90.86000,15,stand')&&CB.length===0);
+ t('Send stores only that the line was read',JSON.stringify([...LS])==='[["wiSendOk","1"]]');click('panel',b);await tick();t('the next Send goes straight on',!dlg&&SH.length===2);
+ phone('AbortError',1);click('panel',b);await tick();t('a share sheet closed without sending copies nothing',SH.length===1&&CB.length===0&&!dlg);
+ phone('NotAllowedError',1);click('panel',b);await tick();t('a share that fails: copied',CB.length===1);phone(0,1);click('panel',b);await tick();t('no share sheet: copied, and said',CB.length===1&&CB[0].startsWith('Oak ridge: ')&&b.kids.span.textContent==='Link copied');
+ phone(0,0);click('panel',b);await tick();t('nothing works: the text to copy by hand',dlg===$('sendsheet')&&$('sendgo').hidden&&$('sendtxt').textContent.includes(pub('44.32000,-90.86000,15,stand')));closeDlg(false);
+ t('sending makes no request, count or log line',SENT.length===0&&CNT.length===0&&WRN.length===0);
+ phone(1,1);await tapPx(300,500);click('panel',b);await tick();t('a tapped place is a Spot',SH.length===1&&/^Spot: [^]*,15,other$/.test(SH[0].text))}
+{const add=[],g={querySelector:()=>null,insertAdjacentHTML:(a,h)=>add.push(h)},q0=$('panel').querySelector;$('panel').querySelector=q=>q==='.go1'?g:null;lastShow=[la0,lo0,'',undefined];sendBtn();lastShow=[48,lo0,'',undefined];sendBtn();t('Send is in the sheet’s row, not outside Wisconsin',add.length===1&&/data-snd="send"/.test(add[0]));
+ add.length=0;phone(1,1);await here(la0,lo0);clearSpot();meShow();await tick();click('panel',snd('send'));await tick();t('no Send on “You are here”, however it opens',lastShow[2]==='your location'&&add.length===0&&SH.length===0);$('panel').querySelector=q0}
+// ---- a link opened in the same page
+const hc=async h=>{location.hash=h;CLEARED=0;for(const f of LI.hashchange||[])f();await tick();await idle()};
+await reset();LS.clear();clear();WRN.length=IDB.length=0;SPOTIN=null;HASHV=undefined;await hc('#44.3021,-90.8493,14');t('before the page has read its address a new one is left for it',CLEARED===0&&location.hash==='#44.3021,-90.8493,14'&&hashView().join()===lo0+','+la0+',14');HASHV=null;clear();await hc('#44.30210,-90.84930,15,truck');t('a link opened in the same page: held, then shown',title()==='Truck, sent to you'&&HELD()&&MOVES.length>0&&MOVES.every(m=>m.held)&&CLEARED===1&&!location.hash);quiet('the same page');
+{const v=HASHV;clear();await hc('#44.3021,-90.8493,15,oak');t('a bad one there changes nothing, and is cleared too',CLEARED===1&&!location.hash&&SPOTIN&&SPOTIN.kind==='truck'&&HASHV===v&&MOVES.length===0)}
+"""
+# A sent spot with the real wind code (WX1): the file comes late, into an open sheet.
+FT3_WIND = r"""
+const la0=44.3021,lo0=-90.8493,REQ=[],f0=fetch,own=()=>ASK.filter(p=>p[0]==='p').length;let come=null;
+globalThis.fetch=(u,o)=>{if(!String(u).includes('/wx/'))return f0(u,o);REQ.push([u,o||{}]);return new Promise(f=>{come=async()=>{f({ok:true,arrayBuffer:async()=>new ArrayBuffer(8)});for(let i=0;i<6;i++)await tick()}})};
+wxDecode=()=>({off:false,run:NOW-36e5,end:NOW+72*36e5,at:()=>[...Array(40).keys()].map(i=>({time:NOW-36e5+i*36e5,from:315,mph:9,gust:16,temp:28,rain:30}))});
+const wreset=async()=>{if(come)await come();WX=null;WXTRY=0;WXREAD=true;REQ.length=0;come=null},arrow=()=>!!WXMK&&!WXMK.mk.gone;
+await reset();await wreset();WRN.length=0;SPOTIN=null;location.hash='#44.30210,-90.84930,15,truck';HASHV=hashView();location.hash='';VGPS=true;realMap();map.c=[lo0,la0];map.z=15;map.once('style.load',sentAuto);clear();$('spot').h=300;map.fire('style.load');for(let i=0;i<6;i++)await tick();await idle();
+t('a sent spot asks for the one wind file, with nothing about the spot',lastShow[2]==='saved GPS spot'&&REQ.length===1&&REQ[0][0]==='https://wishootinghours.com/map/wx/wi.bin'&&Object.keys(REQ[0][1]).sort().join()==='cache,credentials,signal');
+t('no wind yet: no line, no arrow',$('wind').hidden&&!arrow()&&padNow.bottom===300);
+$('spot').h=350;await come();await idle();await idle();t('it comes late: the line, the arrow at the spot, the sheet measured again',!$('wind').hidden&&/from the NW, 9 mph/.test($('wind').innerHTML)&&arrow()&&WXMK.mk.p.join()===lo0+','+la0&&WXMK.mk.rot===135&&padNow.bottom===350);
+t('still no owner asked, nothing counted, no view kept, its own label squares held',own()===0&&CNT.length===0&&WR.length===0&&L().every(p=>!NAPI.gh.has(p.slice(2)))&&[14,15,16].every(z=>NAPI.gh.has(z+'/'+tilesAt(la0,lo0,z))));
+t('stored: only when the forecast ends; logged: no place',[...LS.keys()].join()==='wiWindEnd'&&MARKS.length===2&&!WRN.some(w=>/44\.3|90\.8/.test(w)));
+{const b=new El();b.dataset.snd='save';b.isConnected=true;b.closest=q=>q==='[data-snd]'?b:null;$('panel').fire('click',{target:b});for(let i=0;i<9;i++)await tick();t('Save: the sheet closes and the arrow goes',MARKS.length===3&&BAR==='said'&&!arrow()&&WXAT===null)}
+for(const [n,f] of [['Mark',()=>markCross()],['Check a spot',()=>setChecking(true)],['the sheet’s ×',()=>closeSpot()]]){await reset();show(la0,lo0,'');await tick();const a=arrow();f();await tick();t('no arrow left on the map: '+n,a&&!arrow()&&WXAT===null);if(checking)setChecking(false)}
+await reset();await wreset();show(la0,lo0,'');for(let i=0;i<6;i++)await tick();closeSpot();await tick();const pb=padNow.bottom,c=map.c.join();$('spot').h=500;await come();t('a file that comes after the sheet closed draws nothing and moves nothing',REQ.length===1&&!arrow()&&padNow.bottom===pb&&map.c.join()===c);
+"""
+FT3_WIND_MUTS = [
+    ("the spot in the wind request", "fetch(WXURL,", "fetch(WXURL+'?'+WXAT.lat,", "a sent spot asks for the one wind file, with nothing about the spot"),
+    ("the arrow stays", "if(!$('wind')){WXAT=null;windArrow(null)}", "", "no arrow left on the map: Mark"),
+]
+FT3_MUTS = [
+    ("the name in the link", "${ownKind(p.kind)?p.kind:'other'}`;", "${ownKind(p.kind)?p.kind:'other'}${p.label===MKK[p.kind]?'':','+encodeURIComponent(p.label)}`;", "the name is in the text, never in the link"),
+    ("the page's own address", "`${SEND_URL}${p.lat", "`${location.origin}/map/#${p.lat", "the iPhone app sends the website’s address"),
+    ("any kind in a link", "${ownKind(p.kind)?p.kind:'other'}", "${p.kind}", "a kind that isn’t in the list is never put in a link"),
+    ("any kind opened", "||k!==undefined&&!ownKind(k))return null;", ")return null;", "a bad link opens the plain map: 44.3021,-90.8493,15,oak"),
+    ("a kind from the prototype", "const ownKind=k=>Object.prototype.hasOwnProperty.call(MKK,k);", "const ownKind=k=>!!MKK[k];", "a bad link opens the plain map: 44.3021,-90.8493,15,constructor"),
+    ("bounds not checked", "||!linkIn(lat,lng)||k", "||k", "a bad link opens the plain map: 47.5,-90.8493,15,truck"),
+    ("squares held by zoom alone", "if(z>12||k)gpsHold", "if(z>12)gpsHold", "a sent spot’s squares are held at any zoom"),
+    ("squares not held", "if(z>12||k)gpsHold(lng,lat,HOLD_M);", "", "a sent link opens where it was made"),
+    ("opened like a tap", "show(SPOTIN.lat,SPOTIN.lon,'saved GPS spot',SENT_ID)}", "show(SPOTIN.lat,SPOTIN.lon,'',SENT_ID)}", "the map: no owner asked, nothing counted, no view kept"),
+    ("own-place guard removed", "||!left||mine||quiet||tok!==landTok", "||!left||tok!==landTok", "a sent spot, the land late, no parcel at first: no owner asked"),
+    ("saved by opening", "'saved GPS spot',SENT_ID)}", "'saved GPS spot',SENT_ID);sentSave()}", "the map: nothing stored"),
+    ("the link kept on the phone", "function sentShow(far){if(!SPOTIN)return;", "function sentShow(far){if(!SPOTIN)return;localStorage.setItem('wiSent',JSON.stringify(SPOTIN));", "the map: nothing stored"),
+    ("saved as a tapped spot", "{lat:s.lat,lon:s.lon,gps:true,acc:null,", "{lat:s.lat,lon:s.lon,gps:false,acc:null,", "Save puts it with the spots, as one marked from a phone"),
+    ("Send on You are here", "lastShow[2]!=='your location'&&linkIn(", "linkIn(", "no Send on “You are here”, however it opens"),
+    ("the phone's place sent by a leftover button", "||lastShow[2]==='your location')return null;", ")return null;", "no Send on “You are here”, however it opens"),
+    ("the view at a sent spot kept", "[FIX,HASHV&&{lat:HASHV[1],lng:HASHV[0]}].some", "[FIX].some", "panned away and back to a sent spot: that view is not stored"),
+    ("the first Send skips its line", "if(ok)sendGo(p,b);else", "if(true)sendGo(p,b);else", "the first Send says who can see it, and sends nothing yet"),
+    ("the text stored", "localStorage.setItem('wiSendOk','1')", "localStorage.setItem('wiSendOk',sendText(p))", "Send stores only that the line was read"),
+    ("a cancelled share copies", "if(e&&e.name==='AbortError')return}", "}", "a share sheet closed without sending copies nothing"),
+    ("Send counted", "const t=sendText(p);", "const t=sendText(p);countEv('map-send');", "sending makes no request, count or log line"),
+    ("the place logged", "const t=sendText(p);", "const t=sendText(p);console.warn('Send:',t);", "sending makes no request, count or log line"),
+    ("a second link stays in the address", "const v=hashView();try{history.replaceState(null,'',location.pathname+location.search)}catch(e){}\n", "const v=hashView();\n", "a link opened in the same page: held, then shown"),
+]
+
+
+def check_ft3():
+    sd = (ROOT / "src" / "map" / "send.js").read_text(encoding="utf-8")
+    code = re.sub(r"(?m)^//.*$", "", sd)
+    check(sd in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|sessionStorage|indexedDB|\.src=|location\.(?:href|assign|replace|origin)|window\.open", code)
+          and re.findall(r"localStorage\.setItem\(([^)]*)\)", code) == ["'wiSendOk','1'"] and mp_src.count("navigator.share(") == 1 == code.count("navigator.share("),
+          "FT3: Send and an opened link make no request, count, log line or address, and store only that the first-use line was read")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check(pv.count("uninstalling deletes them. If you tap Send, your phone makes a link with that spot in it, and anyone who has the link can see the spot.</li>") == 1,
+          "FT3: privacy.html has the approved Send sentence, word for word, at the end of the saved-spots paragraph")
+    check(mp_src.count("map.once('style.load',sentAuto);") == 2 and mp_src.count("sentAuto();return}") == 2 and mp_src.count("SPOTIN={") == 1,
+          "FT3: a sent spot is read in hashView only, and shown by the first map once its style is there, or without one when none can be drawn")
+    if not node:
+        return
+    runs = [_ft2_js(mp_src, FT3_TESTS)]
+    for _, x, y, _ in FT3_MUTS:
+        runs.append(_ft2_js(mp_src.replace(x, y), FT3_TESTS) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))")
+    res = node_many(node, runs)
+    check(res[0][0] == 0 and res[0][1].strip() == "[]", f"FT3: send a spot and open one: {res[0][1][:900]} {res[0][2][:400]}")
+    for (k, _, _, w), (rc, so, se) in zip(FT3_MUTS, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT3 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
+    check(len(res) == len(FT3_MUTS) + 1 == 23, f"FT3: {len(res)} of 23 runs")
+    wr = node_many(node, [_ft2_js(mp_src.replace(x, y), FT3_WIND, True) for x, y in [("WXTRY=now;", "WXTRY=now;")] + [m[1:3] for m in FT3_WIND_MUTS]])
+    check(wr[0][0] == 0 and wr[0][1].strip() == "[]", f"FT3: a sent spot with the wind line: {wr[0][1][:900]} {wr[0][2][:400]}")
+    for (k, x, _, w), (rc, so, se) in zip(FT3_WIND_MUTS, wr[1:]):
+        check(mp_src.count(x) == 1 and rc == 0 and so.startswith("[") and w in json.loads(so), f"FT3 wind mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
+
+
+timed(check_ft3)
 
 
 # FT1b (Dec 22): the land map opens with no signal after one visit straight to /map/. That visit's page and MapLibre load

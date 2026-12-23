@@ -119,10 +119,12 @@ a{color:var(--blazeInk)}
 #namesheet{top:calc(var(--st) + 64px);bottom:auto;border-radius:16px;border-bottom:1px solid var(--line)}
 .namein{width:100%;height:52px;margin-top:8px;outline-offset:-2px!important;padding:0 12px;border:2px solid var(--ink);border-radius:10px;background:var(--bg);color:var(--ink);font:18px var(--sans)}
 /* The tap sheet's action row (Use for hours, Save) and a saved spot's own controls. */
-.go1{display:flex;gap:8px;margin-top:12px}.panel .go1 a.btn.go{flex:1;margin-top:0!important}.go1 .sv{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:60px;min-height:0;padding:2px 6px;font-size:13px;line-height:1.1}.go1 .sv svg{width:22px;height:22px}
+/* Large text: a button with no room for its words whole goes to the next line, never cut. */
+.go1{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.panel .go1 a.btn.go{flex:1;min-width:min-content;margin-top:0!important}.go1 .sv{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-width:60px;min-height:0;padding:2px 6px;font-size:13px;line-height:1.1}.go1 .sv svg{width:22px;height:22px}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
+.sendtxt{margin:10px 0 0;padding:10px 12px;border:2px solid var(--line);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
 .god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbr{flex-wrap:wrap}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}
@@ -203,6 +205,8 @@ a{color:var(--blazeInk)}
 @media (max-width:767px) and (max-height:740px){#spot:not(.full) .hrs li{padding:4px 0}#spot:not(.full) .hrs .t>span{display:flex;align-items:baseline;gap:6px}#spot:not(.full) .panel .hrs .t b{font-size:24px}}
 /* Narrow short screens (under 360 wide and 740 high, e.g. 320x568): a little tighter still at the peek (44 px title buttons and "Use this
    spot", smaller row labels, less padding), so the peek fits with Check a spot's two-row button bar. */
+/* Large text on a small phone: the title scrolls instead of filling the whole sheet; More and Close stay at its top. */
+@media (max-width:359px) and (max-height:620px){#spot .shead{max-height:26vh;max-height:26dvh;overflow-y:auto;margin:0 -8px;padding-left:8px!important;padding-right:8px!important}#spot .shead .fab{position:sticky;top:0}}
 @media (max-width:359px) and (max-height:740px){#spot:not(.full) .shead{padding:6px 0}#spot:not(.full) .shead .fab.round{width:44px;height:44px;min-width:44px;min-height:44px}
   #spot:not(.full) .hours{margin-top:6px;padding:4px 8px 2px}#spot:not(.full) .panel .hours .live{gap:2px 8px}#spot:not(.full) .live .ln{line-height:1.1}
   #spot:not(.full) .hrs li{padding:2px 0}#spot:not(.full) .hrs .k{font-size:14px;line-height:1.25}#spot:not(.full) .hrs .kr{gap:6px}#spot:not(.full) .hrs .rs{font-size:12px}#spot:not(.full) .panel a.btn.go{min-height:44px;margin-top:6px;padding:0 8px;font-size:18px}}
