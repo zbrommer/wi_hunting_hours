@@ -792,7 +792,7 @@ function openers(now){
 // The worker's copy of this page (sw.js putHome writes the day into it), over 30 days old: these dates may be out of date. The hours are not.
 function oldNote(){
   const kept=+$('card').dataset.kept||0,old=kept>0&&Date.now()-kept>30*864e5,kd=new Date(kept),ky=d=>d.toLocaleDateString('en-US',{timeZone:'America/Chicago',year:'numeric'});
-  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this phone ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');}
+  $('oldnote').hidden=!old;put('oldnote',old?`Saved on this device ${kd.toLocaleDateString('en-US',{timeZone:'America/Chicago',month:'short',day:'numeric',...(ky(kd)===ky(new Date())?{}:{year:'numeric'})})}. Season dates may have changed since.`:'');}
 // IN5: which seasons apply at the hunter's own spot. ZL (data/season-zones.json, tools/make_season_zones.py) holds the lines between the
 // DNR's zones, per set [zone on the left, zone on the right, points, 1 = only tells sides: the state's border, the same zone on both]; the goose set does for ducks too. Points
 // are steps of 0.0001 degree. A spot's zone is the side it is on of the nearest line. All of it on the phone: nothing is sent or stored.
@@ -1166,8 +1166,8 @@ function showAnswer(){setOpen(false);$('spotbtn').focus({preventScroll:true});
   $('spotbox').scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})}
 // What the search says when it lists no town. It is announced, so it is written only when it changes.
 function qSay(s){if($('qsay').textContent!==s)$('qsay').innerHTML=s&&`<p class="found">${s}</p>`}
-// How many towns are listed, for a screen reader: said once the typing has paused for a second, and only when it changed.
-function qCount(n){clearTimeout(qCount.t);qCount.t=setTimeout(()=>put('qn',!n||!$('sugg').querySelector('[data-i]')?'':n===1?'1 town found.':n>6?`${n} towns found. The first 6 are listed.`:`${n} towns found.`),1000)}
+// How many towns are listed, or the place for typed coordinates, for a screen reader: said once the typing has paused for a second, and only when it changed.
+function qCount(n,w='town'){clearTimeout(qCount.t);qCount.t=setTimeout(()=>put('qn',!n||!$('sugg').querySelector('button')?'':n===1?`1 ${w} found.`:n>6?`${n} towns found. The first 6 are listed.`:`${n} towns found.`),1000)}
 function suggest(){
   qCount(0);
   const raw=$('q').value.trim();
@@ -1176,7 +1176,7 @@ function suggest(){
     if(!inWI(lat,lon)){$('sugg').innerHTML=$('found').innerHTML='';qSay('Those coordinates are outside Wisconsin. Type a town or adjust the area and zone below.');$('adjust').open=true;return}
     qSay('');
     const best=nearest(lat,lon);
-    $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;return}
+    $('sugg').innerHTML=`<button type="button" class="r" data-coord="${lat},${lon},${best}">${lat.toFixed(4)}° N, ${lon.toFixed(4)}° W<span>near ${PLACES[best][0]}</span></button>`;qCount(1,'place');return}
   // A ZIP or anything else without letters: say what to type (the town list has no ZIPs).
   const q=norm(typed(raw));if(q.length<2){$('sugg').innerHTML='';qSay(/[^a-z.'’\s-]/i.test(raw)?'Type a town name, or a latitude and longitude.':'');return}
   const hits=[];NP.forEach((n,i)=>{if(n.some(x=>x.startsWith(q)))hits.push([0,i]);else if(n.some(x=>x.includes(q)))hits.push([1,i])});
