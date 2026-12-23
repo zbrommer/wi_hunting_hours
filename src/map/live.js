@@ -184,7 +184,7 @@ function goDraw(){const m=markBy(GOID);if(!m)return;const f=FIX&&goodFix(FIX)?FI
   set('gonm',goName(m));set('god',d);$('god').classList.toggle('txt',!f||near);set('goh',goHours(m).replace(/ (AM|PM)/g,'\u00a0$1'));set('gopilt',(f?d:'Finding you')+' · '+m.label);
   $('gopill').setAttribute('aria-label',`${goName(m)}: ${d}. Show the way back`);
   set('goi',!f?(LVROUGH?LV_ROUGH:'GPS can take a few minutes with no signal.'):old?`Last known ${fixAge()<6e4?'less than a minute ago':ago(f.t)}`+(LVROUGH?'. '+LV_ROUGH:''):Date.now()-GOT<GO_WARN?'Straight line. Watch for water, cliffs and private land.'
-    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null&&k===null?(CMBAD?GO_OFF:'Arrow assumes you’re facing the way you walk.'):(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:k!==null&&Date.now()<Math.max(GOT+GO_WARN,GOSAY)+GO_WARN?GO_MAG:'')+(k!==null?'':(CMBAD?'Your compass looks off. ':'')+'Walk a few steps and the arrow shows the way.'));
+    :FOL&&GOSAY>Date.now()?FOL_NOTE:near?(sum>GO_SUM?'GPS can’t say closer.':''):c!==null&&k===null?(CMBAD?GO_OFF:'Arrow assumes you’re facing the way you walk.'):(f.acc*YD>MK_WEAK?`GPS is only good to ±${Math.round(f.acc*YD)} yd here. `:'')+(k!==null&&Date.now()<Math.max(GOT+GO_WARN,GOSAY)+GO_WARN?GO_MAG:'')+(k!==null?'':(CMBAD?CM_SAY:'')+'Walk a few steps and the arrow shows the way.'));
   $('goarr').toggleAttribute('hidden',c===null);set('godir',near?'✓':c===null?dir:'');if(c!==null)goAim(f,m,c,0);
   if(near&&!GONEAR)mkSay(d+'. '+m.label);GONEAR=near}
 // The line from the dot's edge to the spot's marker, clipped to the screen (a spot can be far outside it).
