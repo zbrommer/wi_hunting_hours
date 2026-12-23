@@ -2665,6 +2665,8 @@ for m in re.finditer(r"https?://[^\s\"'`<>)]+", mp_src):
     host, before = urlparse(m.group(0)).hostname, mp_src[:m.start()]
     if host == "wishootinghours.com":
         continue
+    if m.group(0) == "http://www.topografix.com/GPX/1/1":   # FT7: the backup file's XML namespace, a name that is never fetched (check_ft7)
+        continue
     if host in ("gc.zgo.at", "wishootinghours.goatcounter.com"):
         st = before.rfind("<script>")
         check(st > before.rfind("</script>") and "if(!wiApp){" in before[st:], "map page: GoatCounter only inside an if(!wiApp) script block")
@@ -2884,6 +2886,10 @@ check("countEv('name-removal-click','Name removal link')" in mp_src and not re.s
 def _spot_name_leaks(src):
     out = []
     fields = re.findall(r"<(?:input|textarea)\b[^>]*>", src, re.I)
+    # FT7: the one file picker (Open a backup) takes no text; backup.js reads the file on the phone (check_ft7).
+    if [f for f in fields if 'type="file"' in f] != [f for f in fields if f.startswith('<input type="file" id="bkfile" accept=')] or src.count('type="file"') != 1:
+        out.append("another file picker")
+    fields = [f for f in fields if 'type="file"' not in f]
     if len(fields) != 1 or 'id="namein"' not in fields[0] or 'type="text"' not in fields[0]:
         out.append("another text field")
     if re.search(r"<datalist|type=\\?[\"']search|contenteditable|createElement\(['\"](?:input|textarea)|\bprompt\(|role=\\?[\"'](?:searchbox|textbox|combobox)", src, re.I):
@@ -2907,14 +2913,14 @@ def _spot_name_leaks(src):
     if re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|WebSocket|EventSource|new Image|\.src\s*=|importScripts|new Request", spots):
         out.append("a request")
     # FT3: the name leaves the page only when the hunter taps Send, in the text the phone's share sheet (or the clipboard) gets.
-    if re.findall(r"navigator\.share\([^)]*\)", spots) != ["navigator.share({text:t})"] or spots.count("const t=sendText(p);") != 1 or spots.count("sendText(") != 2 \
+    if re.findall(r"navigator\.share\([^)]*\)", spots) != ["navigator.share({text:t})", "navigator.share({files:[f]})"] or spots.count("const t=sendText(p);") != 1 or spots.count("sendText(") != 2 \
             or "navigator.share" in rest or re.findall(r"clipboard\.writeText\([^\n;]*\)", spots) != ["clipboard.writeText($('mkll').textContent)", "clipboard.writeText(t)"]:
         out.append("sent in another way")
     if re.search(r"countEv|goatcounter", spots):
         out.append("a count")
     # Addresses: the one link (hoursTo: area, zone, hunt type, nearest town) and clearing the fragment.
     if re.findall(r"encodeURIComponent\([^)]*\)", spots) != ["encodeURIComponent(p)"] or "p='Near '+PLACES[nearest(lat,lon)][0];return" not in spots \
-            or spots.count(".href") != 5 or len(re.findall(r"a\.href=hoursTo\(m\.lat,m\.lon\)\.href", spots)) != 2 \
+            or spots.count(".href") != 7 or spots.count("a.href=URL.createObjectURL(f);") != 1 or spots.count("URL.revokeObjectURL(a.href)") != 1 or len(re.findall(r"a\.href=hoursTo\(m\.lat,m\.lon\)\.href", spots)) != 2 \
             or "go.href=go.getAttribute('href').replace(/([?&]type=)\\w+/,(x,q)=>q+kindNow());" not in spots \
             or re.findall(r"history\.\w+\([^)]*\)", spots) != ["history.replaceState(null,'',location.pathname+location.search)"] * 2 \
             or re.search(r"location\s*=|location\.(?:assign|replace|href|hash\s*=|search\s*=)|URLSearchParams|new URL|window\.open|setAttribute\('href'", spots):
@@ -2926,6 +2932,7 @@ _ns = "const v=markName($('namein').value)||autoName(m.kind,m.id);"
 _hs = "const hoursTo=(lat,lng)=>{"
 for _k, (_x, _y, _w) in {
         "a second text input": ('<p class="fine" id="iosnote"', '<input id="q" type="text"><p class="fine" id="iosnote"', "another text field"),
+        "a second file picker": ('<p class="fine" id="iosnote"', '<input type="file" id="q"><p class="fine" id="iosnote"', "another file picker"),
         "a textarea": ('<p class="fine" id="iosnote"', '<textarea id="q"></textarea><p class="fine" id="iosnote"', "another text field"),
         "a text input made by the script": (_hs, "document.createElement('input');" + _hs, "another way to type text"),
         "an editable element": ('<p class="fine" id="iosnote"', '<p contenteditable class="fine" id="iosnote"', "another way to type text"),
@@ -23110,7 +23117,7 @@ class El{constructor(id){Object.assign(this,{id:id||'',hidden:false,_t:'',_h:'',
   querySelector(q){return q==='h2'&&this.id==='sph'?this.h2||null:q==='.qbtn'?this.b||null:q==='.go1'||q==='a.btn.go'?null:this.id==='sph'?null:(this.kids[q]=this.kids[q]||new El())}querySelectorAll(){return []}
   setAttribute(k,v){this._a[k]=String(v)}getAttribute(k){return this._a[k]??null}toggleAttribute(k,f){if(f)this._a[k]='';else delete this._a[k]}hasAttribute(k){return k in this._a}
   addEventListener(k,f){(this._l[k]=this._l[k]||[]).push(f)}fire(k,e={}){for(const f of this._l[k]||[])f({target:this,currentTarget:this,preventDefault(){},...e})}click(){this.fire('click')}dispatchEvent(e){this.fire(e.type,e)}
-  append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
+  append(){}after(){}remove(){this.gone=true}replaceChildren(){}insertAdjacentHTML(){}scrollIntoView(){}focus(){document.activeElement=this}contains(x){return x===this}closest(){return null}getClientRects(){return this.hidden?[]:[1]}getBoundingClientRect(){return {left:0,top:0,right:390,bottom:56,width:390,height:this.h||0}}}
 const EL={};const $=id=>{const s=EL.sph;if(id==='gpsup'||id==='gpsoff')return s&&s.b&&s.b.id===id?s.b:null;if(id==='land'||id==='gpsnote'||id==='savespot'||id==='hrows'||id==='mksr'||/^wind/.test(id))return EL[id]||null;if(id==='hlive')return EL.panel&&/<p>/.test(EL.panel.innerHTML)&&!/class="hours"/.test(EL.panel.innerHTML)?null:EL[id]||(EL[id]=new El(id));return EL[id]||(EL[id]=new El(id))};
 globalThis.document={hidden:false,activeElement:null,documentElement:new El('html'),body:new El('body'),createElement:()=>new El(),querySelector:()=>null,querySelectorAll:()=>[],addEventListener:(k,f)=>{(LI[k]=LI[k]||[]).push(f)}};
 globalThis.MouseEvent=class{constructor(k){this.type=k}};
@@ -23636,11 +23643,11 @@ def check_ft3():
     sd = (ROOT / "src" / "map" / "send.js").read_text(encoding="utf-8")
     code = re.sub(r"(?m)^//.*$", "", sd)
     check(sd in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|sessionStorage|indexedDB|\.src=|location\.(?:href|assign|replace|origin)|window\.open", code)
-          and re.findall(r"localStorage\.setItem\(([^)]*)\)", code) == ["'wiSendOk','1'"] and mp_src.count("navigator.share(") == 1 == code.count("navigator.share("),
+          and re.findall(r"localStorage\.setItem\(([^)]*)\)", code) == ["'wiSendOk','1'"] and mp_src.count("navigator.share(") == 2 and code.count("navigator.share(") == 1,
           "FT3: Send and an opened link make no request, count, log line or address, and store only that the first-use line was read")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check(pv.count("uninstalling deletes them. If you tap Send, your phone makes a link with that spot in it, and anyone who has the link can see the spot.</li>") == 1,
-          "FT3: privacy.html has the approved Send sentence, word for word, at the end of the saved-spots paragraph")
+    check(pv.count("uninstalling deletes them. If you tap Send, your phone makes a link with that spot in it, and anyone who has the link can see the spot. If you tap “Save a backup,” ") == 1,
+          "FT3: privacy.html has the approved Send sentence, word for word, in the saved-spots paragraph")
     check(mp_src.count("map.once('style.load',sentAuto);") == 2 and mp_src.count("sentAuto();return}") == 2 and mp_src.count("SPOTIN={") == 1,
           "FT3: a sent spot is read in hashView only, and shown by the first map once its style is there, or without one when none can be drawn")
     if not node:
@@ -23766,6 +23773,145 @@ def check_ft4():
 
 
 timed(check_ft4)
+
+
+# FT7: a backup file of the saved spots. The real backup code and the spots code on check_ft2's fake page, map and phone, with
+# a fake IndexedDB that can fail. Three things are protected with mutants: what an untrusted file can do, that no spot is
+# lost, written over or doubled, and that nothing of it leaves the phone. Python's own XML parser reads the file we write.
+FT7_TESTS = r"""
+const DISK=new Map();let F={};const E=n=>Object.assign(new Error(n),{name:n});let OPENS=[];
+globalThis.indexedDB={open:n=>{OPENS.push(n);const q={};setImmediate(()=>{if(F.open){q.error=E(F.open);q.onerror();return}
+  q.result={close(){},objectStoreNames:{contains:()=>true},transaction:(st,mode)=>{const T={n:0,dead:false,w:[]},x={error:null,abort(){kill(null)}};
+    const kill=e=>{if(T.dead)return;T.dead=true;x.error=e;setImmediate(()=>x.onabort&&x.onabort())};
+    const fin=()=>{if(T.dead||T.n)return;if(T.w.length&&F.hang){const w=T.w;T.dead=true;LATE.push(()=>w.forEach(f=>f()));return}if(T.w.length&&F.commit){kill(E(F.commit));return}T.dead=true;for(const f of T.w)f();x.oncomplete()};
+    const req=run=>{const q={};T.n++;setImmediate(()=>{if(T.dead)return;let e=null;try{q.result=run()}catch(z){e=z}
+      if(e){let held=false;q.error=e;const ev={target:q,preventDefault(){held=true},stopPropagation(){}};if(q.onerror)q.onerror(ev);if(!held)x.onerror(ev);T.n--;if(held)setImmediate(fin);else kill(e);return}
+      if(q.onsuccess)q.onsuccess();T.n--;setImmediate(fin)});return q};
+    x.objectStore=()=>({get:k=>req(()=>DISK.has(k)?{...DISK.get(k)}:undefined),getAllKeys:()=>req(()=>[...DISK.keys()]),getKey:k=>req(()=>DISK.has(k)?k:undefined),count:()=>req(()=>DISK.size),
+      getAll:()=>req(()=>{if(F.rows)throw E('DataError');return [...DISK.values()].map(v=>({...v}))}),
+      put:v=>req(()=>{T.w.push(()=>DISK.set(v.id,{...v}))}),
+      add:v=>req(()=>{if(F.add&&(F.n=(F.n||0)+1)%F.add===0)throw E('UnknownError');if(DISK.has(v.id))throw E('ConstraintError');if(!F.drop)T.w.push(()=>DISK.set(v.id,{...v,...(F.alter||{})}))}),
+      delete:k=>req(()=>{T.w.push(()=>DISK.delete(k))})});return x}};q.onsuccess()});return q}};let LATE=[];
+// The phone: the share sheet and the download.
+let SH=[],DL=[],UA='iPhone';globalThis.navigator.canShare=undefined;Object.defineProperty(navigator,'userAgent',{configurable:true,get:()=>UA});
+URL.createObjectURL=f=>{DL.push(f);return 'blob:x'};URL.revokeObjectURL=()=>{};const phone=(s,ua)=>{SH=[];DL=[];UA=ua||'iPhone';navigator.canShare=s?o=>!!o.files:undefined;navigator.share=s&&(async o=>{SH.push(o);if(s!==1)throw E(s)})};
+const note=()=>$('bknote').textContent,settle=async()=>{for(let i=0;i<40;i++)await tick()},file=(x,o={})=>({size:x.length,arrayBuffer:async()=>typeof x==='string'?new TextEncoder().encode(x).buffer:x,...o});
+const open=async(x,o)=>{$('bkfile').files=[file(x,o)];$('bkfile').fire('change');await settle()},shot=()=>JSON.stringify([...DISK]);
+const go=async(rows=[])=>{await reset();for(const q of LATE.splice(0));F={};DISK.clear();for(const m of rows)DISK.set(m.id,{ring:null,...m});MKDB=null;await marksLoad();BKNEW=null;WRN.length=0;clear();LS.clear();OPENS=[]};
+const G=(b,h='')=>`<?xml version="1.0"?><gpx version="1.1" creator="t" xmlns="http://www.topografix.com/GPX/1/1" ${h}>${b}</gpx>`,W=(n,la,lo,x='')=>`<wpt lat="${la}" lon="${lo}"><name>${n}</name>${x}</wpt>`,names=()=>MARKS.map(m=>m.label).join('|');
+const A={id:'aaa-000001',kind:'stand',label:'Oak ridge',lat:44.32,lon:-90.86,t:1766000000123,gps:false,acc:null,ring:200},B={id:'bbb-000002',kind:'truck',label:'Truck',lat:44.33,lon:-90.85,t:1766000001000,gps:true,acc:8,ring:null},
+  C={id:'ccc-000003',kind:'camera',label:'A&B <i>"x"</i> \'é😀',lat:44.4,lon:-90.1,t:0,gps:true,acc:null,ring:null};const bare=m=>{const {id,...x}=m;return JSON.stringify(x)};
+// ---- there and back: every field, on a new phone
+await go([A,B,C]);const TXT=bkGpx(MARKS);await go();await open(TXT);
+t('there and back: every field of every spot',DISK.size===3&&[A,B,C].every((m,i)=>bare([...DISK.values()][i])===bare(m))&&MARKS.length===3&&note()==='3 spots added.'&&!$('bkundo').hidden&&!$('bksave').hidden);
+{const h=shot();await open(TXT);t('the same file again: nothing doubled',shot()===h&&MARKS.length===3&&note()==='No spots added. 3 were already here.'&&$('bkundo').hidden)}
+// ---- never lost, written over or doubled
+{await go([A,{...B,label:'Old truck'}]);const h=[...DISK].map(x=>JSON.stringify(x));await open(TXT);t('opening adds: the spots there stay as they were',h.every((x,i)=>JSON.stringify([...DISK][i])===x)&&DISK.size===4&&names()==='Oak ridge|Old truck|Truck|'+C.label&&note()==='2 spots added. 1 was already here.');
+ $('bkundo').click();await settle();t('Undo takes out what was added, and only that',[...DISK].map(x=>JSON.stringify(x)).join()===h.join()&&MARKS.length===2&&note()==='2 spots removed again.'&&$('bkundo').hidden)}
+{await go([A]);DISK.set(B.id,{...B});await open(TXT);t('a spot another tab saved is not doubled',DISK.size===3&&/2 were already here/.test(note()))}
+{await go([A]);MARKS.push({...B,kept:false});await open(TXT);t('nor one on the map this phone didn’t keep',MARKS.length===3&&MARKS.filter(m=>m.label==='Truck').length===1&&DISK.size===2)}
+{await go();await open(TXT);if(MARKS[0])await markEdit(MARKS[0],{label:'New name'});$('bkundo').click();await settle();t('Undo leaves a spot changed since',DISK.size===1&&names()==='New name'&&note()==='2 spots removed again. 1 that you changed since is still here.')}
+{await go();await open(TXT);F={commit:'UnknownError'};$('bkundo').click();await settle();t('a failed Undo is said, and can be tried again',DISK.size===3&&MARKS.length===3&&/aren’t removed/.test(note())&&!$('bkundo').hidden)}
+for(const [k,f,why] of [['a request that fails halfway',{add:2},'won’t keep it'],['a full phone',{commit:'QuotaExceededError'},'isn’t enough room'],['a write that is dropped',{drop:1},'won’t keep it'],['a write that is changed',{alter:{lat:1}},'won’t keep it'],['a database that doesn’t open',{open:'InvalidStateError'},'won’t keep it']]){
+  await go([A]);const h=shot();MKDB=null;F=f;await open(TXT);t('a failed write is said and changes nothing: '+k,note().startsWith('The backup wasn’t added: ')&&note().includes(why)&&!/ added\./.test(note())&&shot()===h&&names()==='Oak ridge'&&$('bkundo').hidden)}
+{await go([A]);F={hang:1};await open(TXT);const w=note();for(let i=0;i<5;i++){await pass(7e3);await settle()}t('a write that never answers is said',w==='Opening the backup…'&&/Open it again later: no spot is added twice\.$/.test(note())&&names()==='Oak ridge');F={};LATE.splice(0,2).forEach(f=>f());MKDB=null;await marksLoad();const n=DISK.size;await open(TXT);t('and when it lands late, opening again doubles nothing',n>=3&&DISK.size===n)}
+{const many=[];for(let i=0;i<498;i++)many.push({...B,id:'many-'+String(i).padStart(4,'0'),label:'M'+i});await go(many);await open(TXT);t('at 500 spots it stops, says so, and drops no old one',DISK.size===500&&many.every(m=>DISK.has(m.id))&&note()==='2 spots added. 1 didn’t fit: this phone keeps 500 spots at most.')}
+{await go([A]);DISK.set('bad-000001',{id:'bad-000001',kind:'zz'});F={rows:1};await open(TXT);t('a damaged row stops nothing and stays',DISK.has('bad-000001')&&DISK.size===4&&note()==='2 spots added. 1 was already here.')}
+// ---- an untrusted file
+{await go();const X='<img src=x onerror=alert(1)>';await open(G(W('&lt;img src=x onerror=alert(1)&gt;',44.3,-90.8)+W('<![CDATA[<script>alert(1)</script>]]>',44.31,-90.8)+W('a\u202eb&#0;&#8238;\nc',44.32,-90.8)));t('markup in a name is only letters, cut like a typed one',names()===X.slice(0,24).trim()+'|<script>alert(1)</script|a b c')}
+for(const [k,x] of [['a DOCTYPE with an outside entity','<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY x SYSTEM "file:///etc/passwd">]><gpx>'+W('&x;',44.3,-90.8)+'</gpx>'],['entities in entities','<!DOCTYPE g [<!ENTITY a "aa"><!ENTITY b "&a;&a;">]><gpx>'+W('&b;',44.3,-90.8)+'</gpx>'],['a web page','<html><script>1</script></html>'],['another map format','<kml><Placemark><name>x</name></Placemark></kml>'],['no markup','PK\u0003\u0004 zip'],['nothing',''],['a thousand levels','<gpx>'+'<a>'.repeat(1000)+W('x',44.3,-90.8)]]){await go([A]);const h=shot();await open(x);t('not opened: '+k,note()==='That file isn’t a backup or a GPX file. Nothing was added.'&&shot()===h)}
+{await go();let read=0;await open('',{size:10000001,arrayBuffer:async()=>{read++;return new ArrayBuffer(0)}});t('a file over 10 MB is not read',read===0&&/too big/.test(note()));await open('',{arrayBuffer:async()=>{throw E('NotReadableError')}});t('a file the phone can’t read is said',/couldn’t be read\. Nothing/.test(note()))}
+{await go();await open(G(W('x',44.3,-90.8,'&y;')+W('no lon',44.3,'')+'<wpt lat="44.3"><name>q</name></wpt>'+W('far',95,-90)+W('t','44.3abc',-90.8)+W('n','NaN',-90.8)));t('bad places are skipped and counted',names()==='x'&&note()==='1 spot added. 5 couldn’t be read and were skipped.')}
+{await go();const N='xmlns:wi="https://wishootinghours.com/gpx/1"',S=a=>`<extensions><wi:spot ${a}/></extensions>`;await open(G(W('a',44.3,-90.8,S('kind="constructor" acc="1e9" ring="37" gps="x" owner="Q" id="aaa-000001"'))+W('b',44.31,-90.8,S('kind="__proto__" __proto__="1" ring="99999"'))+W('c',44.32,-90.8,S('kind="camp" ring="150" acc="12" gps="false"')),N));const d=[...DISK.values()];
+ t('our own fields are checked too',d.length===3&&d.every(m=>Object.keys(m).join()==='id,kind,label,lat,lon,t,gps,acc,ring')&&d[0].kind==='other'&&d[0].ring===null&&d[0].acc===null&&d[0].gps===true&&d[0].id!=='aaa-000001'&&d[1].kind==='other'&&d[1].ring===null&&d[2].kind==='camp'&&d[2].ring===150&&d[2].acc===12&&d[2].gps===false)}
+{await go();await open(G(Array.from({length:5200},(_,i)=>W('P'+i,44+i/1e4,-90.8)).join('')));t('thousands of places: 500 kept, the rest said',DISK.size===500&&/4,700 didn’t fit/.test(note()))}
+{const p0=performance.now();for(const x of ['<gpx>'+'<'.repeat(3e6),'<gpx>'+'<a '+'b '.repeat(1.5e6),'<gpx>'+('<wpt '+'a'.repeat(7900)+'>').repeat(300),'<gpx>'+('<a "'+'\''.repeat(7000)).repeat(300),'<gpx>'+'<!--'.repeat(7e5),'<gpx><wpt lat="1" lon="1"><name>'+'&#'.repeat(1.5e6)])bkRead(x);t('a file made to be slow is not slow',performance.now()-p0<9000)}
+await go();await open(TXT.slice(0,TXT.indexOf('<name>A&')));t('a file cut short: what is whole is added, and it says so',DISK.size===2&&note()==='2 spots added. The file is cut short, so some spots may be missing.');
+// ---- other maps' files
+await go();await open(G('<metadata><name>My export</name></metadata><wpt lat="44.301" lon="-90.801"><name>North one</name><extensions><onx:color>rgba(255,0,0,1)</onx:color><onx:icon>Trail-Camera</onx:icon></extensions></wpt><wpt lat="44.302" lon="-90.802"><ele>300</ele><time>2025-11-22T12:00:00Z</time><name>001</name><link href="https://example.com/x"><text>L</text></link><sym>Tree Stand</sym><type>user</type></wpt><wpt lat="44.303" lon="-90.803"><name>Parking by the gate, County Highway K</name></wpt><wpt lat="44.304" lon="-90.804"/><wpt lat="44.305" lon="-90.805"><sym>Campground</sym></wpt><trk><name>T</name><trkseg><trkpt lat="44" lon="-90"><name>no</name></trkpt></trkseg></trk>','xmlns:onx="https://onxmaps.com/"'));
+t('another map’s file: kinds and names',MARKS.map(m=>m.kind+':'+m.label).join('|')==='camera:North one|stand:001|truck:Parking by the gate, Cou|other:Other|camp:Camp'&&MARKS[1].t===Date.parse('2025-11-22T12:00:00Z')&&MARKS[0].t===0&&MARKS.every(m=>m.gps));
+t('and what was left out is said',note()==='5 spots added. 1 long name was cut to 24 letters. Lines and tracks in the file weren’t added.');
+{const x='<gpx><wpt lat="44.3" lon="-90.8"/><wpt lat="44.4" lon="-90.8"/></gpx>';await go();await open(x);const a=names();await open(x);t('spots with no name are numbered, and not doubled either',a==='Other|Other 2'&&DISK.size===2)}
+{await go();const u=new Uint16Array(('\ufeff'+G(W('Zoë',44.3,-90.8))).split('').map(c=>c.charCodeAt(0)));await open(u.buffer);const a=names();await go();await open(Uint8Array.from([...'<?xml version="1.0" encoding="windows-1252"?><gpx>'+W('Zo\u00eb',44.3,-90.8)+'</gpx>'].map(c=>c.charCodeAt(0))).buffer);t('other text encodings',a==='Zoë'&&names()==='Zoë')}
+{await go();await open(G(W('Out west',48.5,-90.8)));t('outside Wisconsin: kept, and said',DISK.size===1&&note()==='1 spot added. 1 is outside Wisconsin, where this page has no hours.');await open(G('<trk/>'));t('a file with no spots',note()==='There are no spots in that file. Lines and tracks in the file weren’t added.')}
+// ---- saving
+await go([A,B,C]);phone(1);$('bksave').click();await settle();{const f=SH[0]&&SH[0].files[0];t('the share sheet gets the one file and nothing else',SH.length===1&&Object.keys(SH[0]).join()==='files'&&SH[0].files.length===1&&DL.length===0&&note()==='Backup file made: 3 spots.'&&(await f.text()).replace(/<metadata>.*/,'')===TXT.replace(/<metadata>.*/,''));t('its name is a date only',!!f&&/^wi-shooting-hours-spots-\d{4}-\d\d-\d\d\.gpx$/.test(f.name)&&f.type==='application/gpx+xml')}
+phone('AbortError');$('bksave').click();await settle();t('closed without saving: said, nothing downloaded',note()==='No backup was saved.'&&DL.length===0);
+phone('NotAllowedError','Android');$('bksave').click();await settle();t('a share sheet that refuses the file: a download',DL.length===1&&/^Backup file made: 3 spots\. Look for wi-shooting-hours-spots-[\d-]+\.gpx in your downloads\.$/.test(note()));
+phone(1,'Windows');$('bksave').click();await settle();t('a computer downloads',SH.length===0&&DL.length===1);
+location.protocol='capacitor:';phone('NotAllowedError');$('bksave').click();await settle();t('the iPhone app never says a file is in the downloads',DL.length===0&&note()==='The backup couldn’t be made. Try again.');location.protocol='https:';
+phone(1);MARKS.push({...B,id:'unk-000001',label:'Not kept',kept:false});MKBAD=1;$('bksave').click();await settle();t('a spot the phone didn’t keep is in it; an unreadable one is said',SH[0]&&(await SH[0].files[0].text()).includes('<name>Not kept</name>')&&note()==='Backup file made: 4 spots. 1 spot on this phone couldn’t be read and isn’t in it.');MKBAD=0;
+MKREAD='err';phone(1);$('bksave').click();await settle();t('a list that couldn’t be read makes no backup',SH.length===0&&/no backup was made/.test(note()));
+{await go([{...A,t:1e20}]);t('a damaged time doesn’t stop the backup',!bkGpx(MARKS).includes('<wpt lat="44.32000" lon="-90.86000"><time>'))}
+// ---- nothing leaves the phone
+await go([A]);await idle();await idle();clear();phone(1);$('bksave').click();await settle();await open(TXT);F={add:1};await open(G(W('Secret place',44.35,-90.7)));F={};await idle();
+t('no request, count, stored key or map move',SENT.length===0&&CNT.length===0&&ASK.length===0&&LS.size===0&&MOVES.length===0&&OPENS.every(n=>n==='wiMarks'));t('a log line has no spot in it',WRN.length===1&&!/Secret|44\.|90\./.test(WRN.join()));
+{const m=MARKS[1]||A;markShow(m);await idle();await idle();t('an opened spot asks no owner when it is shown',MARKS.length===3&&lastShow[3]===m.id&&ASK.filter(p=>p[0]==='p').length===0)}
+"""
+FT7_MUTS = [
+    ("written over", "s.add(r);v.add.push(r)}", "s.put({...r,id:ids[0]||r.id});v.add.push(r)}", "opening adds: the spots there stay as they were"),
+    ("doubled", "if(key.has(bkKey(r))||", "if(", "the same file again: nothing doubled"),
+    ("doubled against the page's list only", "rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false))", "MARKS", "a spot another tab saved is not doubled"),
+    ("no limit", "if(room<=0){v.full++;continue}", "", "at 500 spots it stops, says so, and drops no old one"),
+    ("not read back", "if(v.add.some((r,i)=>JSON.stringify(markRec(back[i]))!==JSON.stringify(r)))throw mkErr('readback');", "", "a failed write is said and changes nothing: a write that is dropped"),
+    ("a changed write left there", "for(const i of mine)s.delete(i)", "s.count()", "a failed write is said and changes nothing: a write that is changed"),
+    ("a failed write called added", "marksLoad();bkSay(`The backup wasn’t added", "marksLoad();bkSay(`3 spots added", "a failed write is said and changes nothing: a full phone"),
+    ("Undo deletes a changed spot", "if(JSON.stringify(markSafe(g.result))===JSON.stringify(r))s.delete", "if(true)s.delete", "Undo leaves a spot changed since"),
+    ("Undo deletes by place", "for(const r of a){const g=s.get(r.id);", "for(const r of [...a,...MARKS]){const g=s.get(r.id);", "Undo takes out what was added, and only that"),
+    ("a damaged row stops it", "e.preventDefault();e.stopPropagation();go(", "return;go(", "a damaged row stops nothing and stays"),
+    ("a DOCTYPE read", "if(s[a+1]==='!')return null;", "if(s[a+1]==='!'){skip('>',2);continue}", "not opened: entities in entities"),
+    ("any root", "if(!st.length&&l!=='gpx'||", "if(", "not opened: another map format"),
+    ("any depth", "||st.length>=BK_DEEP)return null;", ")return null;", "not opened: a thousand levels"),
+    ("any size", "if(f.size>BK_BYTES)", "if(false)", "a file over 10 MB is not read"),
+    ("any kind", "k=ownKind(o.kind)?o.kind:", "k=o.kind?o.kind:", "our own fields are checked too"),
+    ("stored as it came", "return r&&{r,", "return r&&{r:{...r,...(w.our||{}),id:r.id},", "our own fields are checked too"),
+    ("the name in the file as markup", "<name>${bkXml(m.label)}</name>", "<name>${m.label}</name>", "there and back: every field of every spot"),
+    ("bad ones not counted", "bad=all.length-l.length", "bad=0", "bad places are skipped and counted"),
+    ("a cut file not said", "g.cut&&'The file is cut short, so some spots may be missing.'", "''", "a file cut short: what is whole is added, and it says so"),
+    ("a spot in the file's name", "nm=`wi-shooting-hours-spots-${", "nm=`wi-shooting-hours-spots-${MARKS[0].label}-${", "its name is a date only"),
+    ("text beside the file", "navigator.share({files:[f]})", "navigator.share({files:[f],text:MARKS[0].label})", "the share sheet gets the one file and nothing else"),
+    ("a spot logged", "console.warn('My spots: backup not added:',e.name)", "console.warn('My spots: backup not added:',e.name,l[0].r.label)", "a log line has no spot in it"),
+    ("counted", "if(n){MKV++;", "if(n){countEv('map-backup');MKV++;", "no request, count, stored key or map move"),
+    ("the map moved to an opened spot", "BKNEW=v.add;", "BKNEW=v.add;markGo(v.add[0].lat,v.add[0].lon,2);", "no request, count, stored key or map move"),
+]
+
+
+def check_ft7():
+    import xml.etree.ElementTree as ET
+    bk = (ROOT / "src" / "map" / "backup.js").read_text(encoding="utf-8")
+    code = re.sub(r"(?m)^\s*//.*$", "", bk)
+    check(bk in mp_src and not re.search(r"\bfetch\b|XMLHttpRequest|sendBeacon|countEv|napi|NAPI|localStorage|sessionStorage|indexedDB|innerHTML|insertAdjacentHTML|outerHTML|DOMParser|parseFromString|\beval\b|new Function|\.src\s*=|location\.(?:href|assign|replace|hash)|window\.open|clipboard|\bs\.put\(", code)
+          and code.count(".href") == 2 and code.count("s.add(") == 1 and re.findall(r"console\.\w+\([^)]*\)", code) == re.findall(r"console\.warn\('My spots: [a-z ]+:',e(?:&&e)?\.name\)", code),
+          "FT7: the backup code makes no request, count, stored key or address, puts nothing in HTML, uses no browser parser, writes a spot with s.add only and logs an error's name only")
+    check(set(re.findall(r"https?://[^\"'`<\s]+", code)) == {"https://wishootinghours.com/gpx/1", "http://www.topografix.com/GPX/1/1"}, "FT7: the only addresses in it are the file's two namespace names")
+    pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
+    check(pv.count("If you tap “Save a backup,” your device makes a file with all your spots in it. You choose where it goes, we never receive it, and anyone who has the file can see the spots. A backup you open is read only on your device.</li>") == 1,
+          "FT7: privacy.html says what a backup file holds and who can see it")
+    if not node:
+        return
+    js = lambda src, tests=FT7_TESTS: _ft2_js(src, tests).replace("inLand=()=>true", "inLand=la=>la<47.4").replace("la<44.6?'Jackson':'Clark',CSEEN", "la<44.6?'Jackson':la<47.4?'Clark':'',CSEEN")
+    # The file as another program reads it.
+    out = node_many(node, [js(mp_src, r"""console.log(JSON.stringify(bkGpx([{id:'x',kind:'stand',label:'A&B <i>"x"</i> \u0001 \ufffe',lat:44.1,lon:-90.123456,t:1766000000123,gps:false,acc:null,ring:200},{id:'y',kind:'truck',label:'Truck',lat:44.2,lon:-90,t:0,gps:true,acc:8,ring:null}])));process.exit(0);""")])[0]
+    try:
+        g = ET.fromstring(json.loads(out[1].splitlines()[0]).encode())
+        n, wi = "{http://www.topografix.com/GPX/1/1}", "{https://wishootinghours.com/gpx/1}"
+        w = g.findall(n + "wpt")
+        ok = (g.tag == n + "gpx" and g.attrib == {"version": "1.1", "creator": "WI Shooting Hours"} and [c.tag for c in g] == [n + "metadata", n + "wpt", n + "wpt"]
+              and [[c.tag.replace(n, "") for c in x] for x in w] == [["time", "name", "sym", "type", "extensions"], ["name", "sym", "type", "extensions"]]
+              and w[0].attrib == {"lat": "44.10000", "lon": "-90.12346"} and w[0].findtext(n + "name") == 'A&B <i>"x"</i> \ufffd \ufffd' and w[0].findtext(n + "time") == "2025-12-17T19:33:20.123Z"
+              and [x.find(n + "extensions")[0].tag for x in w] == [wi + "spot"] * 2 and [x.find(n + "extensions")[0].attrib for x in w] == [{"kind": "stand", "gps": "false", "ring": "200"}, {"kind": "truck", "gps": "true", "acc": "8"}])
+    except Exception as e:
+        ok, w = False, repr(e)
+    check(ok, f"FT7: the file is GPX 1.1 with its elements in the schema's order, our own fields only under extensions in our namespace: {out[1][:900]} {out[2][:300]}")
+    res = node_many(node, [js(mp_src)] + [js(mp_src.replace(x, y)) if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, x, y, _ in FT7_MUTS])
+    check(res[0][0] == 0 and res[0][1].strip() == "[]", f"FT7: save a backup and open one: {res[0][1][:900]} {res[0][2][:400]}")
+    for (k, _, _, w), (rc, so, se) in zip(FT7_MUTS, res[1:]):
+        red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
+        check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT7 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
+    check(len(res) == len(FT7_MUTS) + 1 == 25, f"FT7: {len(res)} of 25 runs")
+
+
+timed(check_ft7)
 
 
 # FT1b (Dec 22): the land map opens with no signal after one visit straight to /map/. That visit's page and MapLibre load

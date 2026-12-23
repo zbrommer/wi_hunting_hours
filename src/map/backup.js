@@ -19,7 +19,7 @@ const bkDec=t=>t.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(lt|gt|amp|quot|apos)
 const bkAttrs=t=>{const o=Object.create(null);for(const m of t.matchAll(/([^\s=\/"']{1,60})\s*=\s*(?:"([^"]*)"|'([^']*)')/g))o[m[1]]=bkDec(m[2]===undefined?m[3]:m[2]);return o};
 function bkText(buf){const b=new Uint8Array(buf),d=(e,x)=>new TextDecoder(e).decode(x);if(b[0]===255&&b[1]===254)return d('utf-16le',b);if(b[0]===254&&b[1]===255)return d('utf-16be',b);
   const m=/^[^>]{0,200}?encoding\s*=\s*["']([\w.:-]{1,40})["']/.exec(d('utf-8',b.subarray(0,300)));try{return d(m&&!/^utf-?16/i.test(m[1])?m[1]:'utf-8',b)}catch(e){return d('utf-8',b)}}
-function bkRead(s){const out={w:[],over:0,more:false,cut:false},st=[],tag=/<(\/?)([^\s\/>"'<=]{1,80})((?:[^"'<>]|"[^"<]*"|'[^'<]*'){0,8000}?)(\/?)>/y;let i=0,w=null,at=0,f='',ours='';
+function bkRead(s){const out={w:[],over:0,more:false,cut:false},st=[],tag=/<(\/?)([^\s\/>"'<=]{1,80})((?:[^"'<>]|"[^"<]*"|'[^'<]*'){0,8000})>/y;let i=0,w=null,at=0,f='',ours='';
   const add=t=>{if(w&&f&&w[f].length<BK_TEXT)w[f]+=t.slice(0,BK_TEXT)},end=()=>{if(out.w.length<BK_WPT)out.w.push(w);else out.over++;w=null;f=''};
   for(;;){const a=s.indexOf('<',i);if(a<0)break;if(a>i)add(bkDec(s.slice(i,Math.min(a,i+BK_TEXT))));
     const skip=(x,n)=>{const e=s.indexOf(x,a+n);i=e<0?s.length:e+x.length;return e};
@@ -29,7 +29,7 @@ function bkRead(s){const out={w:[],over:0,more:false,cut:false},st=[],tag=/<(\/?
     // A DOCTYPE or an entity of its own: no hunting map writes one, so the file isn't opened.
     if(s[a+1]==='!')return null;
     tag.lastIndex=a;const m=tag.exec(s);if(!m){add('<');i=a+1;continue}i=tag.lastIndex;
-    const q=m[2],c=q.indexOf(':'),l=q.slice(c+1),shut=m[1],lone=m[4];
+    const q=m[2],c=q.indexOf(':'),l=q.slice(c+1),shut=m[1],lone=m[3].endsWith('/');
     if(shut){const n=st.lastIndexOf(q);f='';if(n<0)continue;st.length=n;if(w&&n<=at)end();if(!n)return out;continue}
     if(!st.length&&l!=='gpx'||st.length>=BK_DEEP)return null;
     const A=l==='wpt'||l==='spot'||m[3].includes('xmlns:')?bkAttrs(m[3]):{};for(const k in A)if(A[k]===BK_NS&&k.startsWith('xmlns:'))ours=k.slice(6);
@@ -56,13 +56,13 @@ const bkSpotAt=m=>m.lat.toFixed(5)+','+m.lon.toFixed(5),bkKey=m=>bkSpotAt(m)+','
 // Read back before it is called added. A second try of marksTx finds the first one's spots by their ids.
 async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
   try{const v=await marksTx('readwrite',(s,out,t)=>{const go=(rows,ids)=>{try{const key=new Set(),auto=new Set(),has=m=>{key.add(bkKey(m));if(BK_AUTO.test(m.label))auto.add(bkSpotAt(m))};
-        rows.map(markSafe).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false)).forEach(has);
+        rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false)).forEach(has);
         const v={add:[],dup:0,full:0};let room=MK_MAX-ids.filter(i=>!mine.has(i)).length;
         for(const {r,blank} of list){if(key.has(bkKey(r))||blank&&auto.has(bkSpotAt(r))){v.dup++;continue}if(room<=0){v.full++;continue}room--;has(r);if(!ids.includes(r.id))s.add(r);v.add.push(r)}out.v=v}catch(e){out.e=e;t.abort()}};
       const k=s.getAllKeys(),g=s.getAll();g.onsuccess=()=>go(g.result,k.result);
       // A damaged row the phone can't hand over: the spots already read stand in for them.
       g.onerror=e=>{if(!k.result)return;e.preventDefault();e.stopPropagation();go(MARKS.filter(m=>m.kept!==false),k.result)}});
-    const back=await marksTx('readonly',(s,out)=>{out.v=[];v.add.forEach((r,i)=>{const g=s.get(r.id);g.onsuccess=()=>{out.v[i]=g.result}})});
+    const back=!v.add.length?[]:await marksTx('readonly',(s,out)=>{out.v=[];v.add.forEach((r,i)=>{const g=s.get(r.id);g.onsuccess=()=>{out.v[i]=g.result}})});
     if(v.add.some((r,i)=>JSON.stringify(markRec(back[i]))!==JSON.stringify(r)))throw mkErr('readback');return v}
   // A write that timed out may still land: what this opening made is deleted after it (e.clean: that worked).
   catch(x){const e=x||mkErr('idb');let clean=false;try{await marksTx('readwrite',s=>{for(const i of mine)s.delete(i)});clean=true}catch(y){}throw Object.assign(mkErr(e.name),{clean})}}
@@ -71,7 +71,8 @@ async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
 // BKNEW: the spots the last opening added, for Undo. One of them changed since stays.
 let BKNEW=null,BKBUSY=false;
 const bkN=(n,a,b)=>n===1?'1 '+a:n.toLocaleString('en-US')+' '+b,bkSpots=n=>bkN(n,'spot','spots');
-function bkSay(t,undo){$('bknote').textContent=t;$('bkundo').hidden=!undo}
+// The list above grows with what was added, so the words are brought back into view.
+function bkSay(t,undo){$('bknote').textContent=t;$('bkundo').hidden=!undo;if(t)$('bknote').scrollIntoView({block:'nearest'})}
 // marksList calls it with every list it draws.
 function bkList(){$('bksave').hidden=!MARKS.length}
 // The phone's share sheet for files (Save to Files is in it) on a phone or tablet, else a download. Chrome on Android refuses
