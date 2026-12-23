@@ -29172,12 +29172,12 @@ console.log(JSON.stringify([r,[
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
  // A closed or restricted area on somebody's land: its card first, then the land's own. Never "restricted" alone on private land, never "likely open" without the closed line.
  ...[['closed',CL('N'),'No hunting here.','No hunting here: closed area (see above).'],['restricted',hit('closed',{name:'Marsh',entry:'Y',rest:'No motor vehicles. Archery hunting only.'}),'Hunting restricted here','Hunting restricted here: see the rules above.']].flatMap(([n,z,w,over])=>[
-  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
+  O(n+' area on private land',[z,PA(null)],'stop','Marsh',w,'Private land',"Ask the owner's permission before you hunt here."),O(n+' area on state grant land',[z,PA('exempt'),hit('grant',{})],'stop','Marsh',w,'Bought with state grant money: check the rules first'),O(n+' area on closed MFL',[z,PA('mfl-closed')],'stop','Marsh',w,'MFL land closed to the public',"you need the owner's permission"),
   O(n+' area on open MFL',[z,PA('mfl-open')],'stop','Marsh',w,'Likely open MFL land',over),O(n+' area on private land with an open MFL point',[z,PA(null),MF('O',10,0)],'stop','Marsh',w,'Likely open MFL land',over),
   O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
     rc, so, se = node_many(node, [states])[0]
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 30, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 32, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -29943,12 +29943,12 @@ def check_la3a():
     # 3. The raw-roll counts: our short codes and numbers, statewide; the same with and without a removal list (rows, not names).
     ow = json.loads((ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]
     day = lambda s: __import__("datetime").date.fromisoformat(s)
-    check(len(ow) == 12 == len({o["id"] for o in ow}) and all(
+    check(len(ow) == 11 == len({o["id"] for o in ow}) and all(
               set(o) == {"id", "names", "url", "checked", "until"} and re.fullmatch("[a-z]+", o["id"]) and o["names"]
               and all(re.fullmatch(r"[A-Z]+( [A-Z]+)+", n) and not {"THE", "AND"} & set(n.split()) for n in o["names"])
               and re.fullmatch(r"https://[a-z.]+/[\w/?=.-]+", o["url"]) and 0 < (day(o["until"]) - day(o["checked"])).days <= m.TRUST_DAYS + 1 for o in ow)
           and not re.search(r"bdmcc|swibirds|mmsd|jotform", json.dumps(ow)),
-          "LA3a: twelve land trusts, each with its own page over https, read in the 13 months before the link stops; the four left out stay out")
+          "LA3a: eleven land trusts, each with its own page over https, read in the 13 months before the link stops; the four left out stay out")
     check('tr[g] += 1' in bc and "for _, own in rows:" in bc and bc.index("tr[g] += 1") < bc.index("    del rows, names")
           and m.line_ok({"k": "trusts", "tnc": 3}) and not m.line_ok({"k": "trusts", "tnc": "THE NATURE CONSERVANCY"}), "LA3a: the count reads the raw roll and carries numbers only")
     for tot in (True, False):
@@ -29956,7 +29956,12 @@ def check_la3a():
             m.print_lines([{"lines": [{"k": "trusts", "tnc": 2, "mvc": 0}]}, {"lines": [{"k": "trusts", "tnc": 3, "mvc": 0}]}], totals=tot)
         check(o.getvalue() == "land trusts found on the tax roll (parcels, totals): tnc 5, mvc 0\n", f"LA3a: one line of totals: {o.getvalue()}")
     # 4. The closed places: whole, sound shapes with a source and a date; the tiles get a name and a text the page knows, no address.
-    pl = json.loads((ROOT / "data" / "closed-trust.json").read_text(encoding="utf-8"))["places"]
+    raw, day0 = (ROOT / "data" / "closed-trust.json").read_bytes().replace(b"\r\n", b"\n"), __import__("datetime").date(2026, 12, 23)   # a fixed day: the list's age never fails this check
+    pl = json.loads(raw)["places"]
+    check(hashlib.sha256(raw).hexdigest() == m.TRUST_SHA, "LA3a: data/closed-trust.json changed: set TRUST_SHA in tools/map_data.py to "
+          f"{hashlib.sha256(raw).hexdigest()} in the same commit (it starts the map build)")
+    if hashlib.sha256(raw).hexdigest() != m.TRUST_SHA:
+        return   # the build refuses the list too, so nothing below can run
     cos = {c["fips"]: c["name"] for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8"))["counties"]}
     cross = lambda a, b, c: (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     for h in pl:
@@ -29974,17 +29979,23 @@ def check_la3a():
     check(len(pl) == len(got) == 35 and abs(got[("Winnebago", "Terrell's Island")] - 1229) < 5 and abs(sum(got.values()) - 2971) < 5
           and not re.search(r"Plum Creek|Marimor|Muir|Mammoth|Rice Lake|Moraine-Outwash|Rusch|Valley View|South Oak|Kellner", " ".join(n for _, n in got)),
           f"LA3a: the 35 closed places, none of them a place that is only partly closed: {len(pl)} {sum(got.values()):.0f}")
-    tmp, today = Path(tempfile.mkdtemp()), m.TRUST_DAYS
+    tmp, sha0 = Path(tempfile.mkdtemp()), m.TRUST_SHA
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            f = [json.loads(x) for x in m.with_hand_closed({}, "139", tmp)["closed"].read_text(encoding="utf-8").splitlines()]
+            f = [json.loads(x) for x in m.with_hand_closed({}, "139", tmp, day0)["closed"].read_text(encoding="utf-8").splitlines()]
         check(len(f) == 1 and set(f[0]["properties"]) == {"name", "rest"} and f[0]["geometry"]["type"] == "MultiPolygon", f"LA3a: a closed trust place carries no page address: {f[0]['properties']}")
-        m.TRUST_DAYS = -1
         with contextlib.redirect_stdout(io.StringIO()) as o:
-            none = m.with_hand_closed({}, "139", tmp)
+            none = m.with_hand_closed({}, "139", tmp, day0.replace(year=2028, month=2))
         check(none == {} and o.getvalue().startswith("::warning::") and "Terrell" not in o.getvalue(), "LA3a: a place not read for 13 months is left out, with a warning")
+        m.TRUST_SHA = "0" * 64
+        try:
+            m.trust_closed("139", day0)
+            said = ""
+        except m.Fail as e:
+            said = str(e)
+        check("set TRUST_SHA to " + sha0 in said and "Terrell" not in said, f"LA3a: a changed list without its new hash stops the build and says what to do: {said}")
     finally:
-        m.TRUST_DAYS = today
+        m.TRUST_SHA = sha0
         shutil.rmtree(tmp, ignore_errors=True)
     # 5. The card, by the page's own landHtml and names code.
     check("const GRANTORS=__GRANT_OWNERS__;" in mp_src and "__GRANT_OWNERS__" not in (ROOT / "dist" / "map" / "index.html").read_text(encoding="utf-8"),
@@ -30001,7 +30012,7 @@ def check_la3a():
         "Ice Age Park & Trail Foundation, Inc", "NATURE CONSERVANCY, THE", "SMITH NATURE CONSERVANCY", "CONSERVANCY", "", "WAUKESHA COUNTY LAND CONSERVANCY",
         "BUTTE DES MORTS CONSERVATION CLUB", "CONSERVATION FUND", "MADISON AUDUBON SOCIETY", "DOOR COUNTY", "LAND TRUST", "THE", "__proto__"]
     js = re.sub(r"\nconst GRANT_ON=(true|false);", "\nlet GRANT_ON=true;", _pl4_pre(mp_src)) + "\nconst GRANTORS=" + json.dumps([[o["names"], o["url"], o["until"]] for o in ow]) + ",NM=" + json.dumps(names) + r""";
-let ASKED=0;globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};
+let ASKED=0;globalThis.chi=()=>({iso:'2026-12-23'});globalThis.fetch=async()=>{ASKED++;return {ok:false,status:500}};   // a fixed day
 const GR=hit('grant',{}),ID='035000000001',T='Bought with state grant money: check the rules first',LK=/<a [^>]*>The owner's hunting rules<\/a>/,
   WORDS="DNR records say a state grant helped buy land here. That doesn't make it open: hunting can be closed, limited or by permit. Treat it as private until the owner, or the owner's own page, says you can hunt this place.";
 const say=(n,id=ID)=>NAPI.t.set(id,{n,at:Date.now()}),fresh=()=>{NAPI.on=true;NAPI.off=NAPI.mine=false;NAPI.fresh=true;NAPI.down='';NAPI.t.clear();NAPI.fips.clear();NAPI.fips.add('035')};
@@ -30036,7 +30047,7 @@ console.log(JSON.stringify([r,FOUND]));"""
     check(not r, f"LA3a: the grant card: {r[:6]}")
     ids = [o["id"] for o in ow]
     mine = [ids.index(x) if x else -1 for x in (m.grant_owner([n], ow) for n in names)]
-    check(found == mine and mine[:3] == [0, 0, 0] and mine[-13:] == [7, 0] + [-1] * 11 and set(mine) == set(range(-1, 12)),
+    check(found == mine and mine[:3] == [0, 0, 0] and mine[-13:] == [7, 0] + [-1] * 11 and set(mine) == set(range(-1, 11)),
           f"LA3a: the page and the build find the same land trusts by name: {found} {mine}")
 
 

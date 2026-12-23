@@ -10,6 +10,5 @@
   {"id": "iata", "names": ["ICE AGE TRAIL ALLIANCE", "ICE AGE PARK TRAIL FOUND"], "url": "https://iceagetrail.org/hunting-season-iata", "checked": "2026-12-23", "until": "2028-01-23"},
   {"id": "cedars", "names": ["STANDING CEDARS"], "url": "https://standingcedars.org/volunteer-hunting/", "checked": "2026-12-23", "until": "2028-01-23"},
   {"id": "newlt", "names": ["NORTHEAST WISCONSIN LAND TR", "NORTHEAST WI LAND TR"], "url": "https://newlt.org/hunting-rules/", "checked": "2026-12-23", "until": "2028-01-23"},
-  {"id": "dalc", "names": ["DRIFTLESS AREA LAND CONSERV"], "url": "https://driftlessconservancy.org/preserves/", "checked": "2026-12-23", "until": "2028-01-23"},
   {"id": "tallpines", "names": ["TALL PINES CONSERV"], "url": "https://tallpinesconservancy.org/hunting-guidelines", "checked": "2026-12-23", "until": "2028-01-23"}
  ]}

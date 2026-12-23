@@ -4324,7 +4324,7 @@ def _rings_of(c, arcs):
 
 # Closed areas listed by hand (LA4), by county FIPS: places the owner closes to hunting on its own map that no state layer
 # has. Added to the layer `closed` on every build (with_hand_closed). In this file on purpose: a change here starts a map
-# build (pages.yml). `source` / `map_date` / `page` / `checked`: where the line comes from; open `page` each summer with
+# build (pages.yml); the land trusts' list in data/ starts one through its hash here (TRUST_SHA). `source` / `map_date` / `page` / `checked`: where the line comes from; open `page` each summer with
 # the season dates, and when the county's map changes, redraw the line or take the entry out.
 # Wazee Lake: the county's georeferenced PDF holds the area as one vector shape ("No Hunt/No Trap area", 77 points), read
 # from the file, not traced by eye. Its roads are 1.8 m (median) from the Census roads; the line has a 5 m margin outward
@@ -4840,26 +4840,38 @@ HAND_CLOSED = {"053": [{
 
 
 TRUST_DAYS = 396   # 13 months: the owners' pages are read again every August
+# The SHA-256 of data/closed-trust.json (line endings as LF: Windows checks it out with CRLF). pages.yml starts a map build for a change to this
+# file, not to that one, so an edit of the list must change this line too: trust_places() refuses the list otherwise, and check.py fails.
+TRUST_SHA = "88169ae057a0b424e9ca41cfc3fda57b70aa25086d1661a5f67d257df6b5af86"
 
 
-def trust_closed(fips):
+def trust_places():
+    """data/closed-trust.json's places, only while the file is the one TRUST_SHA names."""
+    b = (ROOT / "data" / "closed-trust.json").read_bytes().replace(b"\r\n", b"\n")
+    got = hashlib.sha256(b).hexdigest()
+    if got != TRUST_SHA:
+        raise Fail(f"data/closed-trust.json was changed but TRUST_SHA in tools/map_data.py wasn't: set TRUST_SHA to {got} in the same "
+                   "commit (that also starts the map build that shows the change)")
+    return json.loads(b.decode("utf-8"))["places"]
+
+
+def trust_closed(fips, today=None):
     """LA3a: data/closed-trust.json's places in this county: land trust land its owner closes to hunting (whole places only).
     page, source and dates are for the yearly recheck; only the name, the text and the shape go into the tiles (no link: the
     owner's page is never offered from a closed place)."""
-    d = json.loads((ROOT / "data" / "closed-trust.json").read_text(encoding="utf-8"))
-    mine = [h for h in d["places"] if h["fips"] == fips]
-    good = [h for h in mine if (dt.date.today() - dt.date.fromisoformat(h["checked"])).days <= TRUST_DAYS]
+    mine = [h for h in trust_places() if h["fips"] == fips]
+    good = [h for h in mine if ((today or dt.date.today()) - dt.date.fromisoformat(h["checked"])).days <= TRUST_DAYS]
     if len(good) < len(mine):
         print(f"::warning::map data: {len(mine) - len(good)} land trust place(s) in closed-trust.json not read for {TRUST_DAYS} days, left "
               "out (that land reads as private): read the owners' pages again")
     return good
 
 
-def with_hand_closed(layers, fips, work):
+def with_hand_closed(layers, fips, work, today=None):
     """`layers` with the county's HAND_CLOSED areas and land trust places (trust_closed) added to `closed`, in a new file: the
     cached DNR copy stays as read."""
     mine = [({"name": h["name"], "rest": h["rest"], "url": h["page"]}, [[[list(p) for p in h["ring"]]]]) for h in HAND_CLOSED.get(fips, ())]
-    mine += [({"name": h["name"], "rest": h["rest"]}, h["polys"]) for h in trust_closed(fips)]
+    mine += [({"name": h["name"], "rest": h["rest"]}, h["polys"]) for h in trust_closed(fips, today)]
     if not mine:
         return layers
     old = layers["closed"].read_text(encoding="utf-8") if "closed" in layers else ""
