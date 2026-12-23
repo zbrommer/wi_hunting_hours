@@ -4095,7 +4095,9 @@ JACKSON_PARK = {
 # county's map is a PDF). Perch Lake is a picture, placed on the parcel corner, road and shore it shows.
 # Dexter's PDF has no coordinates: placed by its roads (median 3.4 m); its lake lies inside the county's park shape. The land
 # north of the bend in Park Rd is the part the ordinance leaves open. Two are closed in part and the county doesn't draw which
-# part (Big Falls, Wilderness), so their text says so and the page reads "restricted". Camp Bird: permit only, no weapons.
+# part (Big Falls, Wilderness), so their text says so and the page reads "restricted". Camp Bird: permit only, no weapons; the
+# county's shape leaves part of it out, so its line is the code's own description (16.02(4)(d)) on the tax parcel corners.
+# Beaver Creek Reserve: a county facility run with the Friends of the reserve, whose rules allow no hunting or trapping.
 # Those three have no margin outward: a neighbour's land must not read "restricted" when it is private
 # (Big Falls' north edge is moved about 20 m south to the tax parcel line for the same reason).
 # `map_date`: Eau Claire the code's date, Juneau the day its live layer was read, a map dated by month or year the first day.
@@ -4239,6 +4241,35 @@ HAND_CLOSED = {"053": [{
             (-91.46699, 44.75293), (-91.46683, 44.75288), (-91.45502, 44.75254), (-91.45461, 44.75268),
             (-91.45567, 44.75499), (-91.45644, 44.75483), (-91.45841, 44.75517), (-91.45843, 44.75564),
             (-91.45890, 44.75635), (-91.45890, 44.76003), (-91.46871, 44.76022), (-91.46868, 44.76111),
+    ],
+}, {
+    "name": "Lake Eau Claire County Beach", **EAU_CLAIRE_PARK,
+    "ring": [
+            (-91.11593, 44.76639), (-91.11706, 44.76606), (-91.11661, 44.76530), (-91.11650, 44.76528),
+            (-91.11634, 44.76543), (-91.11618, 44.76550), (-91.11611, 44.76552), (-91.11589, 44.76554),
+            (-91.11583, 44.76553), (-91.11571, 44.76555), (-91.11593, 44.76639),
+    ],
+}, {
+    "name": "Beaver Creek Reserve", **EAU_CLAIRE_PARK,
+    "rest": "No hunting or trapping (Beaver Creek Reserve rules)",
+    "page": "https://beavercreekreserve.org/about/hours-fees-and-rules/", "map_date": "2026-12-23",
+    "ring": [
+            (-91.27732, 44.81421), (-91.27733, 44.81407), (-91.27821, 44.81393), (-91.27896, 44.81373),
+            (-91.27981, 44.81337), (-91.28040, 44.81298), (-91.28110, 44.81229), (-91.28134, 44.81194),
+            (-91.28158, 44.81140), (-91.28169, 44.81074), (-91.27729, 44.81064), (-91.27724, 44.80644),
+            (-91.27680, 44.80642), (-91.27561, 44.80672), (-91.27537, 44.80683), (-91.27521, 44.80698),
+            (-91.27509, 44.80715), (-91.27489, 44.80777), (-91.27483, 44.80861), (-91.27485, 44.80880),
+            (-91.27502, 44.80891), (-91.27515, 44.80935), (-91.27481, 44.81006), (-91.27463, 44.81019),
+            (-91.27450, 44.81023), (-91.27404, 44.81025), (-91.27292, 44.80987), (-91.27229, 44.80954),
+            (-91.27059, 44.80819), (-91.27015, 44.80758), (-91.26969, 44.80716), (-91.26869, 44.80668),
+            (-91.26716, 44.80572), (-91.26705, 44.80576), (-91.26703, 44.81062), (-91.26196, 44.81062),
+            (-91.26188, 44.81424), (-91.26701, 44.81428), (-91.26710, 44.81602), (-91.26722, 44.81603),
+            (-91.26751, 44.81544), (-91.26797, 44.81496), (-91.26858, 44.81458), (-91.26932, 44.81429),
+            (-91.26944, 44.81654), (-91.27055, 44.81654), (-91.27062, 44.81790), (-91.27219, 44.81791),
+            (-91.27227, 44.82157), (-91.28593, 44.82173), (-91.28596, 44.82034), (-91.28527, 44.82011),
+            (-91.28404, 44.81925), (-91.28349, 44.81851), (-91.28329, 44.81775), (-91.28318, 44.81702),
+            (-91.28323, 44.81657), (-91.28333, 44.81626), (-91.28323, 44.81594), (-91.28291, 44.81546),
+            (-91.28274, 44.81466), (-91.28277, 44.81433), (-91.27779, 44.81414), (-91.27732, 44.81421),
     ],
 }, {
     "name": "Big Falls County Park", **EAU_CLAIRE_PARK,
@@ -4397,9 +4428,12 @@ HAND_CLOSED = {"053": [{
 }, {
     "name": "Camp Bird Youth Center", **MARINETTE_PARK,
     "rest": "Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)",
+    "source": "https://www.marinettecountywi.gov/i_marinette/d/chapter_16.pdf", "map_date": "2018-04-17",
     "ring": [
-            (-88.26732, 45.27363), (-88.25723, 45.27339), (-88.25726, 45.27223), (-88.25718, 45.27149),
-            (-88.25712, 45.27134), (-88.25719, 45.26243), (-88.26758, 45.26264), (-88.26732, 45.27363),
+            (-88.27249, 45.27372), (-88.26732, 45.27364), (-88.25724, 45.27340), (-88.25726, 45.27223),
+            (-88.25719, 45.27150), (-88.25709, 45.27123), (-88.25694, 45.27098), (-88.25671, 45.27074),
+            (-88.25530, 45.26971), (-88.25714, 45.26976), (-88.25720, 45.26244), (-88.26759, 45.26264),
+            (-88.26749, 45.26631), (-88.27266, 45.26639), (-88.27249, 45.27372),
     ],
 }], "085": [{
     "name": "Almon County Park", **ONEIDA_PARK,
