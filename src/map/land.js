@@ -116,11 +116,11 @@ const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't
   ['Beaver/otter closed area'+ALLY]:['','Trapping limits: beaver and otter','Closed to beaver and otter trapping all year (NR 11.15). '+NOTHUNT],
   ['Quiet area zone'+ALLY]:['','Quiet area','No radios, music or other noise-making devices here, unless through a headset (NR 45.04). '+NOTHUNT],
   ['Horicon Marsh Fur Farm'+ALLY]:['restricted','','No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). '+NOTOTHER],
-  ['Early waterfowl closed area'+ANNU]:['restricted','','No waterfowl hunting here until the duck season starts, except where the DNR rule allows it (NR 11.12). '+NOTOTHER],
+  ['Early waterfowl closed area'+ANNU]:['restricted','','No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). '+NOTOTHER],
   ['No hunting of migratory birds (Clark County Code 28-81)|']:['restricted','','No hunting of migratory birds here at any time (Clark County Code 28-81). '+NOTOTHER],
   ['Closed to jump shooting dove hunting'+ALLY]:['restricted','','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
   // The DNR's name for these says less than its rule: every animal, not only waterfowl.
-  ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, except deer in the gun and muzzleloader deer seasons (NR 11.14).']};
+  ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']};
 const closedRule=q=>/^Y?$/i.test(String(q.entry||'').trim())?CZ_RULE[`${val(q.rest)?q.rest:''}|${val(q.closed)?q.closed:''}`]:undefined;
 // The map's hatch (style()) leaves out the areas that close no hunting: any other entry code, dates or text is still hatched.
 const hatched=()=>['any',['!',['in',['upcase',['coalesce',['get','entry'],'']],['literal',['Y','']]]],

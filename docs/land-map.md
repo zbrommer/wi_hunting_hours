@@ -310,7 +310,7 @@ then "Closed or restricted area: <name>" (`closedCard`; `closedState(q)` / `clos
 | Early waterfowl closed area (1) | NR 11.12: no waterfowl hunting before the duck season | restricted |
 | No hunting of migratory birds (Winx Flowage, ours) | Clark County Code 28-81 (b) | restricted |
 | Closed to jump shooting dove hunting (1) | NR 10.24 (10): doves only from assigned spots; the card says nothing about other hunting (NR 10.24 has more rules) | restricted |
-| Waterfowl closed area with yearly dates (3) | NR 11.14: every animal, not only waterfowl, during the waterfowl seasons, except gun and muzzleloader deer | restricted |
+| Waterfowl closed area with yearly dates (3) | NR 11.14: every animal, not only waterfowl, during the waterfowl seasons (statewide from Sept 1: teal and Canada geese, NR 10.01 (1)), except gun and muzzleloader deer (NR 10.01 (3)(e) and (es); the October youth and disabled hunt is (ev), so not excepted) | restricted |
 
 State none (`''`): hunting isn't closed there, so its card is no warning, comes after the land's own cards, changes none of them (DNR land there reads open as anywhere) and isn't outlined; below zoom 12 it isn't shown. Any other entry code, dates or text (also one the DNR changes) reads through `closedInfo` as above. A new row needs its rule read first and never says less than the rule.
 
