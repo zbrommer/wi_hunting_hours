@@ -39,7 +39,7 @@ function bowLine(now){
 function note(rows){
   const s=spotFor(),k=[...new Set(rows.map(r=>r.near).filter(Boolean))].map(x=>x==='deer'?'deer unit':x+' zone');
   return [first||s?'':/^Around /.test(place)?'Your saved spot is a rough one, so every zone is listed.':place?`${esc(place)} isn’t in your saved area and zone, so every zone is listed. Pick your spot again.`:'No town or spot is set, so every zone is listed.',
-    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${k.join(' and ')} line, so both sides are listed.`,spent.length&&`No more ${spent.length>2?spent.slice(0,-1).join(', ')+' or '+spent[spent.length-1]:spent.join(' or ')} dates in our list for your zone${spent.length>1?'s':''}.`].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
+    k.length&&`${s.town?`${esc(s.town)} is`:'Your spot is'} near a ${k.join(' and ')} line, so both sides are listed.`,spent.length&&`No more dates in our list for ${spent.length>2?spent.slice(0,-1).join(', ')+' or '+spent[spent.length-1]:spent.join(' or ')}.`].filter(Boolean).map(x=>`<p class="nt">${x}</p>`).join('')}
 const plainRow=(name,small,at)=>`<li class="s"><div><b>${esc(name)}</b><i>${at}</i></div>${small.filter(Boolean).map(x=>`<div><span>${esc(x)}</span></div>`).join('')}</li>`;
 let was='';
 function show(){

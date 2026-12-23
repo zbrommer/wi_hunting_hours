@@ -2496,13 +2496,16 @@ def check_open1():
     def beside(page, *runs):
         r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [(re.findall(r"<small>(.*?)</small>", x[6])[bool(x[2]):], x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
+    lon_ = lambda n: next(p[3] for p in json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1]) if p[0] == n)
     est, gone, mad, by_ = min(EST), int(max(EST)) + 1, ("Madison", "C", "S"), lambda n, l: f"{n} is by a zone line ({l}° W). On its other side, times are 4 minutes different."
-    runs = [("2026-12-20", *mad), (f"{est}-01-05", *mad), (f"{gone}-01-05", *mad), (f"{gone}-01-05",), ("2026-12-20", "Cedarburg", "B", "S"), ("2026-12-20", "Rock Falls", "E", "N"), ("2026-12-20", "Cedarburg", "A", "S")]
+    runs = [("2026-12-20", *mad), (f"{est}-01-05", *mad), (f"{gone}-01-05", *mad), (f"{gone}-01-05",), ("2026-12-20", "Cedarburg", "B", "S"), ("2026-12-20", "Rock Falls", "E", "N"), ("2026-12-20", "Cedarburg", "A", "S"), ("2026-11-28", "Crivitz", "A" if abs(lon_("Crivitz")) < 88 else "B", "N")]
     fit = lambda n: f"{n} isn’t in your saved area and zone, so every zone is listed. Pick your spot again."
     none_ = f"No hours for {gone} yet. The DNR hasn’t published its chart."
     said = beside(t, *runs)
-    check([x[0] for x in said] == [[], [f"Hours are estimated. The DNR hasn’t published its {est} chart yet."], [none_], [none_], [by_("Cedarburg", 88)], [], []] and [x[2] for x in said][:3] == [True, False, False]
-          and [fit(n) in x[1] for n, x in zip(("Rock Falls", "Cedarburg"), said[5:])] == [True, True] and "every zone is listed" not in said[0][1], f"/seasons/: what stands beside the hours: {said}")
+    check([x[0] for x in said] == [[], [f"Hours are estimated. The DNR hasn’t published its {est} chart yet."], [none_], [none_], [by_("Cedarburg", 88)], [], [], said[-1][0]] and [x[2] for x in said][:3] == [True, False, False]
+          and [fit(n) in x[1] for n, x in zip(("Rock Falls", "Cedarburg"), said[5:])] == [True, True] and "every zone is listed" not in said[0][1]
+          # Zones without dates left are named: off Crivitz the Open Water duck zone is still open.
+          and "No more dates in our list for the South duck zone or grouse zone B." in said[0][1] and "No more dates in our list for the North duck zone." in said[-1][1], f"/seasons/: what stands beside the hours: {said}")
     far = max(abs(a[i] - b[i]) for y in D for k in ('big', 'bird') for M, N in zip(D[y][k]['N'], D[y][k]['S']) for a, b in zip(M, N) for i in (0, 1))
     check(f"times are up to {far} minutes different" in t, f"/seasons/: the two areas' times differ by up to {far} minutes; the line for a town by the area line says another number")
     old, new_ = (beside(kept_(n), ("2026-12-20", *mad))[0][0] for n in (31, 29))
@@ -26761,7 +26764,7 @@ const cache=n=>{const m=STORE.get(n);return {match:async k=>{const v=m.get(abs(k
   addAll:async l=>{const V=await Promise.all(l.map(k=>fetch(k)));if(!V.every(v=>v.ok))throw new TypeError('bad');for(const [i,v] of V.entries())m.set(abs(l[i]),new Response(await v.arrayBuffer(),{headers:v.headers}))}}};
 globalThis.caches={open:async n=>{if(!STORE.has(n))STORE.set(n,new Map());return cache(n)},keys:async()=>[...STORE.keys()],delete:async n=>STORE.delete(n),
   match:async k=>{for(const m of STORE.values())if(m.has(abs(k)))return m.get(abs(k)).clone()}};
-const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async k=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k);return v?bare(await v.clone().text()):''},bare=s=>s.replace(/ data-kept="\d+"/,'');
+const kept=()=>[...(STORE.get('wi-v6')||new Map()).keys()].map(k=>k.slice(O.length)).sort(),text=async(k,raw)=>{const m=STORE.get('wi-v6'),v=m&&m.get(O+k),s=v?await v.clone().text():'';return raw?s:bare(s)},bare=s=>s.replace(/ data-kept="\d+"/,'');
 // The network: what each path answers now; every request and its cache mode.
 const NET=new Map(),ASK=[];let UP=true,HOLD='',DROP=()=>{},LATE=()=>{};
 const real=(body,o={})=>{const s=new Response(body,{status:o.status||200,headers:{'content-type':'text/html','x-csp':'1'}});return s};
@@ -26843,7 +26846,7 @@ for(const [k,v,u] of [['cut halfway','cut','/'],['stuck halfway','stuck','/'],['
 {await fresh('');NET.set('/',HM);await get('/');await settle();NET.set('/','late');const g=get('/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]),was=a?await Promise.race([a.text(),tick().then(()=>'')]):'';LATE();await settle();NET.set('/','lost');t('a page that came late is the next visit’s',bare(was)===HM&&bare(await (await get('/')).text())===HM+' of the new year')}
 {const raw=async()=>{const v=STORE.get('wi-v6').get(O+'/');return v?v.clone().text():''},day=s=>(/^<div id="card" data-kept="(\d+)">home$/.exec(s)||[])[1],now=Date.now;Date.now=()=>17e11;await fresh('');NET.set('/',HM);const w=[];H.install({waitUntil:p=>w.push(p)});await Promise.all(w);await settle();const first=day(await raw());
 Date.now=()=>18e11;const a=await (await get('/')).text();await settle();UP=false;const b=await (await get('/')).text();Date.now=now;t('the copy has its day, the page from the network none',first==='1700000000000'&&a===HM&&day(b)==='1800000000000')}
-{const S='<div id="today" hidden>',now=Date.now,at=async()=>/^<div id="today" data-kept="(\d+)" hidden>$/.exec(await STORE.get('wi-v6').get(O+'/seasons/').clone().text())?.[1];await fresh('');NET.set('/',HM);NET.set('/seasons/',S);Date.now=()=>17e11;await get('/');await settle();const first=await at();
+{const S='<div id="today" hidden>',now=Date.now,at=async()=>/^<div id="today" data-kept="(\d+)" hidden>$/.exec((await text('/seasons/',1)))?.[1];await fresh('');NET.set('/',HM);NET.set('/seasons/',S);Date.now=()=>17e11;await get('/');await settle();const first=await at();
 Date.now=()=>18e11;const a=await (await get('/seasons/')).text();await settle();const b=await at();Date.now=now;t('the copy of the season page has its day too',first==='1700000000000'&&a===S&&b==='1800000000000')}
 {await fresh('');NET.set('/','<title>sign in</title>');NET.set('/icons/icon-192.png','icon');const w=[];H.install({waitUntil:p=>w.push(p)});await Promise.all(w);await settle();t('nor kept by a new worker',!has('/')&&has('/icons/icon-192.png'))}
 {await fresh();NET.set('/map/','stuck');const g=get('/map/');await tick();for(const e of [...REAL4])e();const a=await Promise.race([g,tick().then(()=>null)]);await settle();site('2');await get('/map/');await settle();t('a map page that stalls does not keep the next one from being stored',!!a&&(await Promise.race([a.text(),tick().then(()=>'')])).includes('<title>1')&&await whole('2'))}
@@ -26903,7 +26906,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
     for k, (rc, so, se) in zip(muts, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
-    check(len(res) == 39, f"FT1b: {len(res)} of 39 worker runs")
+    check(len(res) == 40, f"FT1b: {len(res)} of 40 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
     side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
