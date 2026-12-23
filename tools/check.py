@@ -4068,7 +4068,7 @@ _dl = {L[0]: L for L in map_data.LAYERS}
 check("closed" in _dl and _dl["dnr"][3].get("tt") == "TRANS_TYPE_CODE" and "FUNCTION_MGT_CODE" not in _dl["dnr"][3].values()
       and _dl["closed"][1].endswith("WM_CLOSED_RESTRICTED_AREAS_WTM_Ext/MapServer/0") and map_data.DNR_CACHE_VERSION >= 3,
       "map_data.py: dnr layer requests TRANS_TYPE_CODE (not FUNCTION_MGT_CODE), closed/restricted areas layer, DNR cache version bumped")
-check("for(const q of by('closed'))" in mp_src and mp_src.index("for(const q of by('closed'))") < mp_src.index("for(const q of by('dnr'))")
+check("for(const q of czOrder(by('closed')))" in mp_src and mp_src.index("for(const q of czOrder(by('closed')))") < mp_src.index("for(const q of by('dnr'))")
       and "'Restrictions: '+esc(q.rest)" in mp_src and "'Closed: '+esc(q.closed)" in mp_src and "esc(val(q.name)?q.name:'DNR closed area')" in mp_src
       and "const LINK_HOSTS=['dnr.wisconsin.gov','dnr.wi.gov','widnr.widen.net','docs.legis.wisconsin.gov','www.fws.gov'];" in mp_src
       and "const u=dnrHref(q.url)||dnrHref(q.auth)" in mp_src and "N:'No public entry.'" in mp_src and "L:'Limited entry." in mp_src
@@ -4459,7 +4459,7 @@ for(const [q,k,lead] of [
   [{rest:'Part of this area is closed: no hunting in Big Falls Park, hunting allowed in its special use area (Eau Claire County Code 16.30.210)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park (Price County Code 398-27)'},'restricted',GEN],
   [{rest:'Part of this area is closed: no hunting or trapping within the park and campground (Clark County Code 28-81)'},'restricted',GEN],
-  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',GEN],
+  [{rest:'No hunting of migratory birds (Clark County Code 28-81)'},'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
   [{rest:'Firearm discharge prohibited; hunting limited to turkey and deer on set dates (Chippewa County)'},'restricted',GEN],
   [{rest:'Part of this park is closed: no hunting in the developed area only (Juneau County Forestry)'},'restricted',GEN],
   [{rest:'Firearms and bows prohibited; entry by written permit only (Marinette County Code 16.08)'},'restricted',GEN],
@@ -4506,12 +4506,12 @@ const REAL=[
   [{entry:'N',rest:'No public access',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'L',rest:'No entry wildlife refuge, rookeries, special areas when posted with department signs',closed:'Apr 1 - Aug 24'},'restricted',1],
   [{entry:'Y',rest:'Hunting/Firearm Restrictions',closed:'See property maps at link provided'},'restricted',0],
-  [{entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'},'',1],
   [{entry:'Y',rest:'Waterfowl closed area',closed:'OPEN AND CLOSED DATES ESTABLISHED ANNUALLY'},'restricted',1],
   [{entry:'L',rest:'Year-round no entry',closed:'Jan 1 - Dec 31'},'no',1],
   [{entry:'N',rest:'Closed to Public Access',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'Y',rest:'Archery only; firearms prohibited; trapping permitted by special permit',closed:'Jan 1 - Dec 31'},'restricted',0],
-  [{entry:'Y',rest:'Beaver/otter closed area',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Beaver/otter closed area',closed:'Jan 1 - Dec 31'},'',1],
   [{entry:'N',rest:'Closed no Entry',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'Y',rest:'Closed to hunting and trapping',closed:'See property map link provided'},'no',0],
   [{entry:'Y',rest:'Closed to hunting; trapping permitted by special permit',closed:'Jan 1 - Dec 31'},'no',1],
@@ -4524,14 +4524,28 @@ const REAL=[
   [{entry:'L',rest:'No entry wildlife refuge',closed:'Dec 1 - Mar 31'},'no',1],
   [{entry:'L',rest:'No entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1],
   [{entry:'Y',rest:'No firearm hunting during all gun/muzzleloader deer seasons',closed:'Jan 1 - Dec 31'},'restricted',0],
-  [{entry:'Y',rest:'Quiet area zone',closed:'Jan 1 - Dec 31'},'other',1],
+  [{entry:'Y',rest:'Quiet area zone',closed:'Jan 1 - Dec 31'},'',1],
   [{entry:'Y',rest:'Sandhill Wildlife Area public access, hunting, and trapping seasons are administered through Administrative Code NR10.22 and are managed separately from statewide regulations',closed:'Jan 1 - Dec 31'},'restricted',0],
   [{entry:'N',rest:'Temporary no entry year round',closed:'Jan 1 - Dec 31'},'no',0],
   [{entry:'Y',rest:'Waterfowl closed area',closed:'No hunting from first day of waterfowl season to first Sat. in December'},'restricted',1],
   [{entry:'L',rest:'Year-round no entry wildlife refuge',closed:'Jan 1 - Dec 31'},'no',1]];
 FAKE='2026-12-03';
 for(const [q,k,h] of REAL){t('real '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);
-  t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))))}
+  t('real never open '+JSON.stringify(q),!/open/i.test(closedLead(q))&&/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q)))===!k)}
+// CZ1: what an area closes, in the words of its rule (closedRule), on the exact text and entry only. k '' = no hunting closed: no warning, the land's own answer stays.
+const RULED=[['Marten protection area','Jan 1 - Dec 31','',"Closed to some trapping all year: only the traps listed in the DNR rule (NR 11.16) may be used. Hunting isn't closed by this area."],
+  ['Beaver/otter closed area','Jan 1 - Dec 31','',"Closed to beaver and otter trapping all year (NR 11.15). Hunting isn't closed by this area."],
+  ['Quiet area zone','Jan 1 - Dec 31','',"No radios, music or other noise-making devices here, unless through a headset (NR 45.04). Hunting isn't closed by this area."],
+  ['Horicon Marsh Fur Farm','Jan 1 - Dec 31','restricted',"No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). Other hunting isn't closed by this area."],
+  ['Early waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted',"No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). Other hunting isn't closed by this area."],
+  ['No hunting of migratory birds (Clark County Code 28-81)',undefined,'restricted',"No hunting of migratory birds here at any time (Clark County Code 28-81). Other hunting isn't closed by this area."],
+  ['Closed to jump shooting dove hunting','Jan 1 - Dec 31','restricted','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.'],
+  ['Waterfowl closed area','OPEN AND CLOSED DATES ESTABLISHED ANNUALLY','restricted','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']];
+t('ruled count',Object.keys(CZ_RULE).length===RULED.length);
+for(const [rest,closed,k,w] of RULED){const q={name:'X',entry:closed?'Y':undefined,rest,closed,auth:'https://docs.legis.wisconsin.gov/x'},c=closedCard(q);
+  t('ruled '+rest+' '+c,closedState(q)===k&&c.includes(esc(w))&&c.includes('<b>Closed or restricted area: X</b>')===!!k&&c.includes('lc stop')===!!k&&c.includes('class="no"')===!!k&&!/Closed: |Restrictions: /.test(c)&&c.includes('href="https://docs.legis.wisconsin.gov/x"'));
+  // Any other entry code, dates or text is read as before: never '', never these words.
+  for(const d of [{entry:'N'},{entry:'L'},{entry:'?'},{closed:'Sep 1 - Nov 30'},{rest:rest+'; no hunting'},{rest:rest+' (north part)'}]){const x={...q,...d};t('changed '+JSON.stringify(x),closedState(x)!==''&&!closedCard(x).includes(esc(w)))}}
 t('real count',REAL.length===37&&REAL.filter(x=>x[2]).length===16);
 // LA2: the text map_data.py writes itself (fws_props) reads as closed to hunting, all year.
 for(const rest of ['No hunting (U.S. Fish and Wildlife Service hunt units)'])
@@ -4571,6 +4585,18 @@ for(const [q,d,k,lead] of [
   FAKE=d;t('window '+d+' '+JSON.stringify(q)+' '+closedState(q),closedState(q)===k);if(lead)t('window lead '+d+' '+closedLead(q),closedLead(q)===lead);
   t('window never open '+d,!/open/i.test(closedLead(q))&&!/open to hunting/i.test(dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},closedState(q))));
   t('window explicit today '+d,closedState(q,d)===k)}
+// CZ2: the refuges whose rule allows gun and muzzleloader deer hunting, by the DNR's own links as the tiles carry them (30 of NR 11.05 to 11.07, Dec 23 2026):
+// said for 28; Horicon Marsh (the DNR's dates aren't the rule's) and Meadow Valley (its link names no paragraph) read as before. Never open, never softer than 'no' outside the rule's own words.
+const LG='https://docs.legis.wisconsin.gov/',RD=[['document/administrativecode/NR%2011.05(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.05(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.05(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(1)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(2m)(a)','Jan 1 - Dec 31'],['document/administrativecode/NR%2011.06(3)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(4)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(5)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(6)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR%2011.06(7)(a)','Sep 1 - Dec 31'],['document/administrativecode/NR 11.07(1)(a)'],['document/administrativecode/NR 11.07(10)(a)'],['document/administrativecode/NR%2011.07(11)(a)'],['document/administrativecode/NR%2011.07(12)(a)'],['document/administrativecode/NR%2011.07(13)(a)'],['document/administrativecode/NR 11.07(14)(b)'],['document/administrativecode/NR%2011.07(15)(a)'],['document/administrativecode/NR%2011.07(1m)'],['document/administrativecode/NR%2011.07(2)(a)'],['document/administrativecode/NR%2011.07(3)(a)'],['document/administrativecode/NR 11.07(4)'],['document/administrativecode/NR 11.07(5)(a)'],['document/administrativecode/NR 11.07(6)(a)'],['document/administrativecode/NR%2011.07'],['document/administrativecode/NR 11.07(8)(a)'],['code/admin_code/nr/001/11/ii/07/9/a'],['document/administrativecode/NR 11.07(9)(b)'],['code/admin_code/nr/001/11/ii/07/9/c'],['document/administrativecode/NR%2011.07(9)(d)']].map(([a,c])=>({name:'X',entry:'L',rest:RF,closed:c||'Sep 1 - Nov 30',auth:LG+a})),
+  ALLOW=n=>`The refuge rule (NR 11.${n}) allows ${n==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. Not the October youth hunt, ${n==='07'?'':'the late-December holiday hunt, '}archery or crossbow.`;
+t('cz2 count',RD.length===30&&RD.filter(refugeDeer).length===28&&REF_DEER.size===28);
+for(const q of RD){const n=refugeDeer(q),a=q.auth,x=n&&(/11(?:\.|\/ii\/)(0[567])/.exec(a)||[])[1];t('cz2 section '+a,n===x||!n&&/11\.07$|2m/.test(a));
+  FAKE='2026-10-15';t('cz2 in the refuge dates '+a,closedState(q)===(n?'except':'no')&&closedLead(q)===(n?`No entry or hunting here now, until ${n==='07'?'Nov 30':'Dec 31'}. (Refuge Sep 1–${n==='07'?'Nov 30':'Dec 31'}.) `+ALLOW(n):/2m/.test(a)?'No hunting here. No public entry.':'No entry or hunting here now, until Nov 30. (Refuge Sep 1–Nov 30.)'));
+  FAKE='2026-07-15';if(!/2m/.test(a))t('cz2 outside them '+a,closedState(q)==='restricted'&&closedLead(q)===`Refuge Sep 1–${/11\.07|\/07\//.test(a)?'Nov 30':'Dec 31'}: no entry or hunting then.${n?' '+ALLOW(n):''} Check the rules below. Limited entry.`);
+  t('cz2 never open '+a,!/open/i.test(closedLead(q)));
+  for(const d of [{entry:'N'},{entry:'Y'},{closed:'Jan 1 - Dec 31'},{closed:'Sep 1 - Oct 31'},{rest:RF+', rookeries'},{auth:a.replace('docs.legis','docs.example')},{auth:a.replace(/0[567]/,'04')},{auth:LG+'document/administrativecode/NR%2011.07(20)(a)'},{auth:undefined,url:a}])t('cz2 changed '+a+JSON.stringify(d),refugeDeer({...q,...d})===''&&!closedLead({...q,...d}).includes('allows'))}
+FAKE='2026-10-15';{const d=dnrCard({name:'X',ease:'1111',adm:'WM',tt:1},'except');t('cz2 the DNR card under it',d.includes('No entry or hunting here now, except as the refuge rule above says.')&&d.includes('lc stop')&&!/open to hunting/i.test(d))}
+t('cz2 a full closure over it wins',CZ_RANK.no>CZ_RANK.except&&CZ_RANK.except>CZ_RANK.restricted&&Object.keys(CZ_RANK).every(k=>!k||CZ_LINE[k]));
 FAKE='2026-07-15';
 t('mbc2b no firearms lead not on timed bans',!closedLead({entry:'Y',rest:'Discharge of firearms prohibited Sept 1 - Nov 30'}).includes('no firearms'));
 t('havenwoods not restricted',!/Restricted area/.test(closedCard({entry:'Y',rest:HW})));
@@ -28681,6 +28707,100 @@ const PRIV=l=>l.includes(HEDGE)&&strip(l).includes(strip(LEAD))&&!OPEN.test(l);
 """)
 
 
+def check_cz2():
+    """CZ2: the "Closed / restricted" hatch leaves out the areas that close no hunting (hatched(), src/map/land.js), and only
+    those, judged by the vendored MapLibre's own filter compiler (a filter it refuses would leave the page without its map)."""
+    m = mp_src
+    a, b = m.index("const NOTHUNT="), m.index("const REF_DEER=")
+    check("{id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',filter:hatched()," in m, "CZ2: the closed-area hatch uses hatched()")
+    if not node:
+        return
+    js = r"""const ml=require('fs').readFileSync(process.env.ML,'utf8'),K=';class to extends bt{constructor(',w=globalThis,r=[];
+if(ml.split(K).length!==2)throw new Error('MapLibre changed: find its featureFilter again');
+w.window=w.self=w;w.document={createElement:()=>({getContext:()=>null,style:{}}),documentElement:{style:{}},addEventListener(){}};w.matchMedia=()=>({matches:false});URL.createObjectURL=()=>'blob:x';
+const M=new (require('module'))('ml');M._compile(ml.replace(K,';globalThis.FF=yi'+K),'ml.js');
+const val=v=>v!=null&&String(v).trim()!=='';
+/*CODE*/
+const f=FF(hatched()),A='Jan 1 - Dec 31',N=['Marten protection area','Beaver/otter closed area','Quiet area zone'];
+const on=p=>f.filter({zoom:12},{type:3,properties:p,geometry:[]});
+for(const rest of N)for(const entry of ['Y','y',undefined])if(on({entry,rest,closed:A}))r.push('hatched: '+rest+' '+entry);
+for(const p of [{},{entry:'N'},{rest:'No hunting'},...N.flatMap(rest=>[{entry:'L',rest,closed:A},{entry:'N',rest,closed:A},{entry:'?',rest,closed:A},{entry:'Y',rest},{entry:'Y',rest,closed:'Sep 1 - Nov 30'},{entry:'Y',rest:rest+'; no hunting',closed:A}]),
+  ...Object.keys(CZ_RULE).filter(k=>CZ_RULE[k][0]).map(k=>({entry:'Y',rest:k.split('|')[0],closed:k.split('|')[1]}))])if(!on(p))r.push('not hatched: '+JSON.stringify(p));
+let bad=0;try{FF(['any',['nope',1]])}catch(e){bad=1}if(!bad)r.push('MapLibre took a broken filter');
+console.log(JSON.stringify(r));""".replace("/*CODE*/", m[a:b])
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "cz2.js"
+        f.write_text(js, encoding="utf-8")
+        rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "ML": str(ROOT / "src" / "map" / "vendor" / "maplibre-gl.js")})
+    check(rr.returncode == 0 and rr.stdout.strip() == "[]", f"CZ2: hatch filter tests failed: {rr.stdout.strip()[:600]} {rr.stderr.strip()[:400]}")
+
+
+timed(check_cz2)
+
+
+# CZ3: how strict each closed text is, judged from its own words and not by the page: 4 no hunting or no entry, all year; 2 hunting limited, or
+# closed in seasons or parts the page can't place; 0 one kind of hunting only; a (from, to) window: 4 on its days, 1 on the others.
+CZ3_TEXTS = [(e, r, c, k) for k, rows in {
+    4: [("Y", "Closed to hunting and trapping", "A"), ("Y", "State Fish Hatchery Closed Area; No hunting or trapping", "A"),
+        ("Y", "Year round closed area: No person may discharge any firearm, airgun, bow, or crossbow or trap upon", "A"), ("N", "Closed to Public", "A"),
+        ("Y", "Year-round game refuge", "A"), ("Y", "Closed to Hunting", "A"), ("N", "Closed to Public Access/Entry", "A"), ("N", "No public access", "A"),
+        ("L", "Year-round no entry", "A"), ("N", "Closed to Public Access", "A"), ("N", "Closed no Entry", "A"),
+        ("Y", "Closed to hunting and trapping", "See property map link provided"), ("Y", "Closed to hunting; trapping permitted by special permit", "A"),
+        ("Y", "No Hunting or Trapping", "A"), ("L", "No entry wildlife refuge", "A"), ("N", "Temporary no entry year round", "A"),
+        ("L", "Year-round no entry wildlife refuge", "A")],
+    2: [("Y", "Hunting/trapping Restrictions", "See property map link provided"), ("Y", "Hunting/trapping Restrictions", "See property maps at link provided"),
+        ("Y", "Hunting/Firearm Restrictions", "See property maps at link provided"), ("Y", "Hunting/Firearm Restrictions", "See property map link provided"),
+        ("Y", "Hunting/trapping Restrictions", "A"), ("Y", "Archery only; firearms prohibited; trapping permitted by special permit", "A"),
+        ("Y", "No firearm hunting during all gun/muzzleloader deer seasons", "A"), ("Y", "Waterfowl closed area", "OPEN AND CLOSED DATES ESTABLISHED ANNUALLY"),
+        ("Y", "Waterfowl closed area", "No hunting from first day of waterfowl season to first Sat. in December"),
+        ("Y", "Sandhill Wildlife Area public access, hunting, and trapping seasons are administered through Administrative Code NR10.22 and are managed "
+              "separately from statewide regulations", "A")],
+    0: [("Y", "Closed to jump shooting dove hunting", "A"), ("Y", "Early waterfowl closed area", "OPEN AND CLOSED DATES ESTABLISHED ANNUALLY"),
+        ("Y", "Horicon Marsh Fur Farm", "A")],
+    ("09-01", "11-30"): [("L", "No entry wildlife refuge", "Sep 1 - Nov 30")],
+    ("09-01", "12-31"): [("L", "No entry wildlife refuge", "Sep 1 - Dec 31")],
+    ("12-01", "03-31"): [("L", "No entry wildlife refuge", "Dec 1 - Mar 31")],
+    ("04-01", "08-24"): [("L", "No entry wildlife refuge, rookeries, special areas when posted with department signs", "Apr 1 - Aug 24")],
+}.items() for e, r, c in rows]
+# The texts map_data.py writes itself, by how they start: every one must be here (a new text needs its own judgement).
+CZ3_HAND = (("No hunting of migratory birds", 0), ("No hunting", 4), ("Part of this ", 2), ("Firearms and bows prohibited; entry by written permit only", 2),
+            ("Firearm discharge prohibited; hunting limited to turkey and deer", 2))
+
+
+def check_cz3():
+    """CZ3: closed-area cards stand by strictness for today, whatever order the data has: every pair of the real closed texts in both orders, on days in and
+    out of each season, through the page's own landHtml. One kind of hunting closed ("Other hunting isn't closed") never stands above more."""
+    if not node:
+        return
+    hand = sorted({h["rest"] for v in map_data.HAND_CLOSED.values() for h in v}) + ["No hunting (U.S. Fish and Wildlife Service hunt units)"]
+    lost = [h for h in hand if not any(h.startswith(a) for a, _ in CZ3_HAND)]
+    check(not lost, f"CZ3: a hand-listed closed text without a strictness in CZ3_HAND: {lost}")
+    tx = [{"q": {"entry": e, "rest": r, "closed": "Jan 1 - Dec 31" if c == "A" else c}, "k": k} for e, r, c, k in CZ3_TEXTS]
+    tx += [{"q": {"rest": h}, "k": next((k for a, k in CZ3_HAND if h.startswith(a)), -1)} for h in hand]
+    tx += [{"q": {"entry": "L", "rest": "No entry wildlife refuge", "closed": c, "auth": "https://docs.legis.wisconsin.gov/document/administrativecode/NR%2011." + a},
+            "k": w, "ex": 1} for c, a, w in (("Sep 1 - Nov 30", "07(9)(d)", ["09-01", "11-30"]), ("Sep 1 - Dec 31", "05(1)(a)", ["09-01", "12-31"]))]
+    soft = [{"entry": "Y", "rest": r, "closed": "Jan 1 - Dec 31"} for r in ("Marten protection area", "Beaver/otter closed area", "Quiet area zone")]
+    js = _pl4_pre(mp_src) + "\nconst TX=" + json.dumps(tx) + ",SOFTS=" + json.dumps(soft) + r""";
+let ISO='';globalThis.chi=()=>({iso:ISO});const bad=[];let n=0;
+const lev=x=>{if(!Array.isArray(x.k))return x.k;const d=ISO.slice(5),[a,b]=x.k,on=a<=b?d>=a&&d<=b:d>=a||d<=b;return on?(x.ex?3:4):1};
+const C=(x,name)=>hit('closed',{...x.q,name}),names=h=>[...h.matchAll(/restricted area: (N\d)</g)].map(m=>m[1]).join('');
+for(ISO of ['2026-01-15','2026-04-20','2026-09-01','2026-12-24'])for(const a of TX)for(const b of TX){n++;
+  const [l]=tap([C(a,'N1'),C(b,'N2'),PA(null)]),want=lev(b)>lev(a)?'N2N1':'N1N2',got=names(l);
+  if(got!==want)bad.push(ISO+' '+a.q.rest+' + '+b.q.rest+': '+got);
+  if(/Other hunting isn't closed/.test((l.split('restricted area: N')[1]||''))&&Math.max(lev(a),lev(b))>0)bad.push('soft first: '+a.q.rest+' + '+b.q.rest)}
+// Below zoom 12 with no parcel in the tile, the same order; and an area that closes no hunting stands under every one that does.
+ISO='2026-12-24';Z=11;for(const a of TX)for(const b of TX){HITS=[C(a,'N1'),C(b,'N2')];const h=landHtml(LAT0,LNG0),g=names(h);n++;if(g!==(lev(b)>lev(a)?'N2N1':'N1N2'))bad.push('z11 '+a.q.rest+' + '+b.q.rest+': '+g)}
+Z=16.5;for(const q of SOFTS)for(const a of TX)for(const o of [0,1]){const hs=[hit('closed',{...q,name:'S'}),C(a,'N1')],[l]=tap([...(o?hs.reverse():hs),PA(null)]),i=l.indexOf("Hunting isn't closed by this area"),j=l.indexOf('restricted area: N1');n++;
+  if(i<0||j<0||i<j)bad.push('no-hunting-closed first: '+q.rest+' + '+a.q.rest)}
+console.log(JSON.stringify([n,bad.length,bad.slice(0,6)]));"""
+    ((rc, so, se),) = node_many(node, [js])
+    got = json.loads(so.splitlines()[-1]) if rc == 0 and so else [0, 1, [se[-500:]]]
+    want = 4 * len(tx) ** 2 + 6 * len(tx)
+    check(got[1] == 0 and got[0] >= want + len(tx) ** 2, f"CZ3: closed areas in order of strictness: {got}")
+
+
+timed(check_cz3)
+
 def _pl4a_js(src):
     return _pl4_pre(src) + r"""
 // 1. DNR + state / county forest: unchanged. County / federal: the DNR card without its open line.
@@ -29025,7 +29145,7 @@ console.log(JSON.stringify(r));"""
     check(rc == 0 and so == "[]", f"LA1: open-MFL and hatchery tests failed: {so[:900]} {se[:300]}")
     # MP1: the card's first lines and its picture (landLead) from the real cards, one case per state: the tick only on DNR land that reads as open.
     states = _pl4_pre(mp_src) + r"""
-const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=>D({...HQ,name:n}),FE=hit('fed',{name:'TEST REFUGE',agency:'USFWS'}),CL=e=>hit('closed',{name:'Marsh',entry:e}),CF=hit('cfl',{name:'TEST FOREST'});
+const MF=(b,...at)=>hit('mfl',{tax:'MFL',access:b,exp:'2040',acres:40},at),HN=n=>D({...HQ,name:n}),FE=hit('fed',{name:'TEST REFUGE',agency:'USFWS'}),CL=e=>hit('closed',{name:'Marsh',entry:e}),CF=hit('cfl',{name:'TEST FOREST'}),MA=hit('closed',{name:'Test Fishery Area',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'});
 const O=(n,hs,k,title,...must)=>{HITS=hs;const h=landHtml(LAT0,LNG0);return [n,h.slice(h.indexOf('<div class="land">'),h.indexOf('<h3>Owner</h3>')),k,title,must]},ACT="Treat it as closed: get the owner's permission, or ask the DNR first.";
 const u=x=>(/<a href="([^"]*)"[^>]*>([^<]*)</.exec(closedCard({name:'x',entry:'N',url:x}))||[]).slice(1).join(' ');
 t('the hunting page of a refuge unit has its own name',u('https://www.fws.gov/refuge/x')==='https://www.fws.gov/refuge/x FWS hunting page'&&u('https://dnr.wisconsin.gov/x').endsWith(' DNR map / rule')&&u('https://www.fws.gov.example.com/x')===''&&u('https://evil.fws.gov/x')==='');
@@ -29034,6 +29154,10 @@ console.log(JSON.stringify([r,[
  O('a hatchery',[HN('Nevin Hatchery'),PA('state')],'stop','Nevin Hatchery','No hunting here.'),O('a rearing station',[HN('Langlade Rearing Station'),PA('state')],'stop','Langlade Rearing Station','check with the DNR before you hunt here'),
  O('the lists disagree',[PA('mfl-closed'),MF('O',10,0)],'stop','MFL land: the two official lists disagree',ACT),O('they may disagree',[PA('mfl-closed'),MF('B',10,0)],'stop','MFL land: the two official lists may disagree',ACT),
  O('DNR land where the lists disagree',[D(),PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),O('county forest where the lists disagree',[CF,PA('mfl-closed'),MF('O',5,0)],'stop','Maps disagree: treat as private',ACT),
+ // CZ1: an area that closes only some trapping: the land's own answer first and unchanged, then its card; a real closed area with it still leads.
+ ...[MA].flatMap(z=>[O('trapping area on federal land',[z,FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.','Trapping limits: marten protection area',"Hunting isn't closed by this area."),
+  O('trapping area on open DNR land',[z,D(),PA('state')],'open','Test HQ','open to hunting','Trapping limits: marten protection area'),O('trapping area on private land',[z,PA(null)],'stop','Private land',"Ask the owner's permission",'Trapping limits: marten protection area'),
+  O('trapping area in a refuge',[z,CL('N'),D(),PA('state')],'stop','Marsh','No hunting here.','No hunting here: closed area (see above).','Trapping limits: marten protection area'),O('trapping area, nothing else',[z],'stop','No public land here','Treat it as private','Trapping limits: marten protection area')]),
  O('likely open MFL by a point here',[PA(null),MF('O',10,0)],'info','Likely open MFL land','On foot only'),O('a point too far off',[PA(null),MF('O',60,0)],'stop','Private land',"Ask the owner's permission"),
  O('closed MFL',[PA('mfl-closed')],'stop','MFL land closed to the public',"you need the owner's permission"),O('federal land',[FE,PA('fed')],'info','Test Refuge','Federal rules for this unit apply.'),
  O('federal land in a closed area',[CL('N'),FE,PA('fed')],'stop','Marsh','No hunting here: closed area (see above).','Federal rules for this unit apply.'),
@@ -29044,7 +29168,7 @@ console.log(JSON.stringify([r,[
   O(n+' area where the MFL lists disagree',[z,PA('mfl-closed'),MF('O',10,0)],'stop','Marsh',w,'MFL land: the two official lists disagree',ACT),O(n+' area on a railroad',[z,PA(null,'035RAILROAD')],'stop','Marsh',w,'Railroad (private)',"ask the railroad's permission")])]]));"""
     rc, so, se = node_many(node, [states])[0]
     got = json.loads(so) if rc == 0 and so.startswith("[") else [[so[:300] + se[:300]], []]
-    check(got[0] == [] and len(got[1]) == 25, f"LA1 / MP1: the cards of each state: {got[0]}")
+    check(got[0] == [] and len(got[1]) == 30, f"LA1 / MP1: the cards of each state: {got[0]}")
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     lead = MP1_LEAD[:MP1_LEAD.index("for(const [n,h,k,title] of")].replace("/*CODE*/", ll) + "const S=" + json.dumps(got[1]) + r""";
 for(const [n,h,k,title,must] of S){const g=go(h),w=strip(EL.lead.innerHTML),at=must.map(m=>w.indexOf(m));t(n+': the picture ('+g[0]+')',g[0]===k);t(n+': the title ('+g[1]+')',g[1].startsWith(title));
@@ -29893,8 +30017,8 @@ timed(check_pl4g_mutants2)
 # its assertion (a mutant that crashes or prints nothing counts as not tested).
 OFF1_MUTANTS = {
     "gate off": ("if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}", "if(false){}"),
-    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];", "if(false){const z=[];"),
-    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?by('closed'):[];", "const z=[];"),
+    "a tile that may leave parcels out reads as empty": ("if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "if(false){const z=[];"),
+    "a closed area with no parcel in the tile isn't said": ("const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];", "const z=[];"),
     "a county that isn't on the device reads loaded": ("if(!PACKS.has(c.overlays)&&!RANGE)return MAN.fresh?'unsaved':'offline';", ""),
     "offline reads as not downloaded": ("return MAN.fresh?'unsaved':'offline';", "return 'unsaved';"),
     "a tile never read reads loaded": ("has(OVBAD,c.fips)?bad:'wait'}", "has(OVBAD,c.fips)?bad:'ok'}"),
@@ -30146,6 +30270,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   const CLOSER=h=>h.includes('Zoom in closer to see the land, deer unit and owner for this spot.')&&!/No parcel|No public|Treat it|permission|Open to|Federal|DNR land/i.test(h);
   for(const [z,tz] of [[10,10],[10.9,10],[11.99,11]])for(const hs of [[],[hit('fed',{name:'TEST REFUGE'})],[hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})]]){reset();Z=z;await read(tz);HITS=hs;T('z'+z+', no parcel, '+(hs.length?'a land card':'nothing')+': zoom in closer',CLOSER(txt()));SRC=false;T('z'+z+', the same still loading: says so',NOD(txt(),'still loading'))}
   reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST REFUGE AREA',entry:'N'}),hit('dnr',{name:'TEST FOREST',code:'1',tt:'1'})];T('z11, no parcel, a closed area: said, with zoom in closer and nothing open',/^ ?Land Closed or restricted area: TEST REFUGE AREA .*No hunting here\..*Zoom in closer to see/.test(txt())&&!/No parcel|No public land|Open to|DNR land/i.test(txt()));
+  reset();Z=11;await read(11);HITS=[hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'})];T('z11, no parcel, an area that closes only some trapping: zoom in closer',CLOSER(txt())&&!/Closed|Trapping/.test(txt()));
   reset();Z=12;await read(12);T('z12, no parcel: the full answer',EMPTY(txt()));
   reset();Z=11;await read(11);HITS=[hit('parcel',{pid:'123000000001',cls:'private',_z:11})];T('z11, a parcel there: answered as before',/Private land/.test(txt())&&txt().includes('Zoom in to check exact boundaries.'));
   // 7. A parcel from the spot's own tile (_z) is the data itself: answered whatever the marks say.
@@ -30453,7 +30578,7 @@ def check_off1():
     check(gate > 0 and mp_src.count("No public land here") - mp_src.count('"No public land here') == 1 and mp_src.count("No parcel here in the") == 1
           and lh.find("card('No public land here'") > gate and lh.find("No parcel here in the") > gate,
           "OFF1: 'No public land here' and 'No parcel here' are each said in one place, after the land-data gate in landHtml")
-    fz = "if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];"
+    fz = "if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];"
     check(0 < lh.find(fz) < lh.find("L.push(dnrCard("), "map page: below z12 a spot with no parcel under it says 'Zoom in closer' before any land card is judged")
     # LY6 review: landWait tells a coarser tile's shape by MapLibre's private _z (the tile a queried feature came from).
     check(len(re.findall(r'this\.type="Feature",this\._vectorTileFeature=(\w+),this\._x=\w+,this\._y=\w+,this\._z=\w+,this\.properties=\1\.properties',
