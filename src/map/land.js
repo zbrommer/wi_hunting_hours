@@ -225,7 +225,8 @@ const disclaimer=()=>{const a=ASOF||{},yr=String(a.dnr||'').slice(0,4),
 // no shape there), the tax parcel as before.
 function tapHL(h,pid,os){const o=(os||[]).map(f=>(f.properties||{}).o).find(v=>v!=null);if(OWN&&o!=null&&(!pid||OWNF.has(fipsOf(pid))))h.own=o;else if(pid)h.parcel=pid;return h}
 // LY7: no map.style while the WebGL context is lost: HL keeps the filter, style() applies it on restore.
-function highlight(h){for(const k in HL){HL[k][2]=h[k]==null?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
+// MP1: one outline, the block that was tapped: the units it lies in (a DNR property, a county forest, a closed area) are outlined only where there is no parcel.
+function highlight(h){const one=h.own!=null||h.parcel!=null;for(const k in HL){HL[k][2]=h[k]==null||one&&k!=='own'&&k!=='parcel'?null:h[k];if(map&&map.style&&map.getLayer('hl-'+k))map.setFilter('hl-'+k,hlFilter(HL[k]));
     if(map&&map.style&&map.getLayer('hl-'+k+'-case'))map.setFilter('hl-'+k+'-case',hlFilter(HL[k]))}}
 // MFL2 (QA MFL1-D1): the tap's 28 px box holds one DNR open-lands point per 40 of an order, shown and hidden (h) alike,
 // and their raw acres differ slightly, so listing each point repeated the order. One line per order (tax type + access +
@@ -527,7 +528,21 @@ function landAt(lat,lng,mine,quiet){const tok=++landTok;if(!map||!$('land'))retu
   if(map.loaded()&&map.areTilesLoaded())run();else{$('land').innerHTML='<p class="sub">Reading the land data for this spot…</p>';landIdle(run,false,()=>landOwn(lat,lng))}}
 // OFF1c: after Try again the focus stays in the land block (#land, which landAt fills in) instead of falling to <body>,
 // unless it has gone to another control meanwhile.
-function landFocus(){const l=$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+function landFocus(){const l=$('lead')||$('land'),a=document.activeElement;if(!l||a&&a!==document.body&&a!==l)return;l.tabIndex=-1;l.focus({preventScroll:true})}
+// MP1: the card's first lines (#lead): the land cards, or the one answer there is ("Zoom in closer…", "isn't downloaded", "Looking up the owner…"), as landHtml
+// wrote them in #land, word for word; there they are then not shown a second time (.led), and Deer unit, Owner and the notices stay. A picture says what kind of
+// answer it is: the tick only where today's card itself reads as open (DNR land, county forest) and no card here is a warning; the warning
+// one also where a card without the warning colors asks for permission. For a place with no name of its own the
+// card's title is the land's ("Coon Fork County Forest", "Private land"). Runs after every write in the panel (the observer), so no caller can forget it.
+const LEADI={open:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M8 12.3l2.8 2.7L16 9.5',stop:'M12 3 2.5 20h19zM12 10v4.5M12 17.3v.1',info:'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 11v6M12 7.5v.1'};
+function landLead(){const l=$('land'),d=$('lead');if(!l||!d)return;const box=l.querySelector('.land'),h=box?box.innerHTML:l.innerHTML;l.classList.toggle('led',!!box);l.classList.toggle('all',!box);
+  if(d.src===h)return;d.src=h;const a=document.activeElement,f=a&&d.contains(a)?a.textContent:null;d.innerHTML=h;
+  const cs=[...d.querySelectorAll('.lc')],stop=cs.some(c=>c.classList.contains('stop')),b=cs.length&&cs[0].querySelector('b'),t=b?b.textContent:'',open=!!box&&!stop&&/^(DNR land: |County forest$)/.test(t);
+  d.className=box?open?'open':stop||/permission/.test(d.textContent)?'stop':'info':'';if(box)d.insertAdjacentHTML('afterbegin',mkSvg(LEADI[d.className]));
+  if(b&&box&&lastShow&&!MKSEL&&['','cross-hair','CWD station',TYPED].includes(lastShow[2])){const m=/^(DNR land|Federal land|Tribal land|Closed or restricted area): (.+)$/.exec(t),n=t==='County forest'&&!stop&&cs[0].children[2],cf=n&&!n.children.length?n.textContent:'',nr=PLACES[nearest(lastShow[0],-lastShow[1])][0],q=$('sph').querySelector('h2'),p=$('sph').querySelector('p');
+    if(q)q.textContent=cf||(m?m[2]:t);if(p)p.textContent=`${m?m[1]+' near':cf?'County forest near':'Near'} ${nr}, Zone ${zoneFor(-lastShow[1])}`;if(!m||!stop)b.parentNode.className='vh';if(cf)n.className='vh'}
+  if(f!==null){const e=[...d.querySelectorAll('a,button')].find(x=>x.textContent===f);if(e)e.focus({preventScroll:true});else landFocus()}}
+new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true});
 // OFF1c: range reads came back (reprobe) while an "isn't downloaded" land block is open: that block alone is drawn again,
 // now with its Reload button. Nobody tapped, so this is not show(): the panel, the pin, the hours and the CWD card stay
 // as they are and nothing is counted (AN2: only taps are). It is not landHtml either (that sets the tap's county and

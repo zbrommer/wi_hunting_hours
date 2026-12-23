@@ -3,7 +3,6 @@
 // The spot's name is only in the message text. Nothing here is fetched, counted or logged, and the only thing stored is
 // that the first-use line was read (wiSendOk). check.py check_ft3.
 const SEND_URL='https://wishootinghours.com/map/#',SEND_Z=15,SENT_ID='sent';
-const SENDP='M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5V20h14v-7.5',SAVEP='M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4';
 const ownKind=k=>Object.prototype.hasOwnProperty.call(MKK,k);
 // "Spot" for a place with no kind of its own (a tapped one goes as other).
 const kindName=k=>k==='other'?'Spot':MKK[k];
@@ -13,7 +12,7 @@ const sendText=p=>`${p.label}: ${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}\n${sendL
 const sendFrom=()=>{const m=markBy(MKSEL);if(m)return m;if(!lastShow||lastShow[2]==='your location')return null;const [lat,lon,,id]=lastShow,k=id===SENT_ID&&SPOTIN?SPOTIN.kind:'other';return {kind:k,label:kindName(k),lat,lon}};
 // Every sheet's action row gets Send (spotHead calls it), but not "You are here" (privacy.html: the phone's own position is
 // never sent; the hunter can mark it, then send that), nor a place a link can't open (outside Wisconsin).
-function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&lastShow[2]!=='your location'&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn sv" data-snd="send">${mkSvg(SENDP)}<span>Send</span></button>`)}
+function sendBtn(){const g=$('panel').querySelector('.go1');if(g&&lastShow&&lastShow[2]!=='your location'&&linkIn(lastShow[0],lastShow[1])&&!g.querySelector('[data-snd="send"]'))g.insertAdjacentHTML('beforeend',`<button type="button" class="btn" data-snd="send"><span>Send</span></button>`)}
 // The first Send says who can see the link before anything is made to leave the page; after that Send goes straight on.
 let SENDING=null;
 function sendSpot(p,b){let ok=false;try{ok=localStorage.getItem('wiSendOk')==='1'}catch(e){}if(ok)sendGo(p,b);else sendSheet(p,b,'Anyone with this link can see this spot.',true)}

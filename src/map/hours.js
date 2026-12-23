@@ -63,8 +63,8 @@ function liveTick(){const lv=SPOTLV;if(!lv||!$('hlive'))return;const v=spotView(
   if(v.iso!==lv.iso||v.tom!==lv.tom){lv.iso=v.iso;lv.tom=v.tom;lvSet('hday',dayHead(v));const hr=$('hrows');if(hr)hr.innerHTML=rowsHtml(v);lvSet('hend',v.ended);const he=$('hend');if(he)he.hidden=!v.ended}
   $('hlive').hidden=!v.chip;lvSet('hchip','chip '+v.cls,'class');lvSet('hchip',v.chip);lvSet('hline',v.line);lvSet('hsr',v.sr);
   v.st.forEach((x,i)=>{lvSet('hrs'+i,x);const li=$('hli'+i);if(li)li.classList.toggle('done',x.startsWith('closed'))});
-  // A longer chip or status can wrap and push "Use this spot" down: refit the peek (IN3-1); a layout error never hides the hours.
-  try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e);RS.setProperty('--peekh','0px')}
+  // A longer chip or status can wrap: the map's clear part is measured again; a layout error never hides the hours.
+  try{fitSheet()}catch(e){console.error('IN3-1 fitSheet',e)}
   windTick()}
 function liveFail(e){console.error('IN3 liveTick',e);const h=$('hlive');if(h)h.hidden=true}
 function liveArm(){clearTimeout(liveArm.t);liveArm.t=setTimeout(()=>{try{liveTick()}catch(e){liveFail(e)}finally{liveArm()}},60200-Date.now()%60000)}
@@ -81,15 +81,16 @@ function show(lat,lng,why,acc){spotGen++;SPOTLV=null;
     area=`${rg==='N'?'Northern':'Southern'} Area`,me=why==='your location',
     use=`../?area=${rg}&zone=${zn}&type=${kind}&place=${encodeURIComponent('Near '+p[0])}`;
   // UX-TP2: the spot ("Near X", area · zone, coordinates) is the sheet's title (#sph, outside the live panel), so the panel
-  // starts with the same facts as one visually hidden sentence for screen readers (ending with the IN3 state in #hsr), then
-  // the hours block.
+  // starts with the same facts as one visually hidden sentence for screen readers (ending with the IN3 state in #hsr). MP1: then what the land is and
+  // whether you can hunt there (#lead, landLead), the hours, the wind, the details; the buttons stay at the bottom of the card.
   SPOTLV={rg,zn,iso:v.iso,tom:v.tom};
-  box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p>`+
+  box.innerHTML=`<p class="vh">${mk?'<span id="mksr"></span>. ':''}Near ${esc(p[0])}: ${area}, Zone ${zn}. ${ll}. <span id="hsr">${v.sr}</span></p><div id="lead"></div>`+
     `<div class="hours"><p class="live" id="hlive" aria-hidden="true"${v.chip?'':' hidden'}><span class="chip ${v.cls}" id="hchip">${v.chip}</span><span class="ln" id="hline">${v.line}</span></p>`+
     `<h3 id="hday">${dayHead(v)}</h3><ul class="hrs" id="hrows">${rowsHtml(v)}</ul><p class="hend" id="hend"${v.ended?'':' hidden'}>${v.ended}</p>`+
     (zkm<tol&&lon>87.5&&lon<92.5?`<p class="warn">About ${zkm<1?Math.round(zkm*1000)+' m':zkm.toFixed(1)+' km'} from the zone line at ${Math.round(lon)}° W. If you hunt on the other side, use that zone.</p>`:'')+
     (akm<tol?`<p class="warn">About ${akm<1?Math.round(akm*1000)+' m':akm.toFixed(1)+' km'} from the Northern/Southern Area line (a county line). Check which county you're in.</p>`:'')+
-    `</div>${windLine(true)}<div class="go1"><a class="btn go" href="${esc(use)}">Use for hours</a>${mk?'':'<button type="button" class="btn sv" id="savespot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 3.5h16v13h-5l-3 4-3-4H4zM12 6.8v6.4M8.8 10h6.4"/></svg>Save</button>'}</div>${windLine(false)}${windMore}${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div>';
+    `</div>${windBox}${mk?'<div id="mkbox"></div>':''}<div id="land"></div><div class="facts"><h3>Hours area</h3><p>${area}, Zone ${zn}</p><h3>Coordinates</h3><p>${ll}</p></div><div id="cwdbox">`+cwdHtml(lat,lng)+'</div><button type="button" class="qbtn" id="credgo">Map credits</button>'+
+    `<div class="go1">${mk?'':'<div id="svbox" hidden></div><button type="button" class="btn go" id="savespot">Save spot</button>'}<a class="btn" data-hrs href="${esc(use)}">Use for hours</a></div>`;
   // A My location spot (UX IN3): "You are here", its GPS accuracy and Update (runs My location again) in the title row.
   spotHead((me?'You are here · near ':'Near ')+esc(p[0]),`${area} · Zone ${zn}${me?`${acc>0?` · GPS ±${Math.round(acc*YD).toLocaleString('en-US')} yd`:''} <button type="button" class="qbtn" id="gpsup">Update</button>`:''}<span class="ll"><br>${ll}</span>`);if(me)meHead();
   if(mk)markPanel(mk,`Near ${p[0]}`,ll,zn);

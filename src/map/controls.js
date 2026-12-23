@@ -11,7 +11,7 @@ function checkCenter(){if(!map)return;const c=map.getCenter();show(c.lat,c.lng,'
 // In Tools: on closes the panel and puts the keyboard on the map; × on the card, Esc or this row again ends it.
 $('check').addEventListener('click',()=>{const on=!checking;if(on)countEv('map-crosshair','Map check a spot');if(dlg)closeDlg(!on);setChecking(on)});
 $('checkgo').addEventListener('click',checkCenter);
-$('mapwrap').addEventListener('keydown',e=>{if(!checking)return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
+$('mapwrap').addEventListener('keydown',e=>{if(!checking||e.target.closest&&e.target.closest('.wd'))return;if(e.key==='Enter'){e.preventDefault();checkCenter()}else if(e.key==='Escape'){e.preventDefault();setChecking(false);$('menubtn').focus()}});
 // IN3 Update (e.fresh, from a My location spot's title row): the spot stays while it looks (a note under the hidden sentence)
 // and on a failure, with the reason and Try again; a fresh fix (maximumAge 0). The reason follows the error code.
 // FT2: Here also turns the live dot and following on (HERE, FOL; "Live location" below); once the dot is on, a tap uses its

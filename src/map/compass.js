@@ -96,7 +96,7 @@ function lblSpin(){if(!map)return;const b=map.getBearing(),n=Math.abs(b)<.01;if(
   const set=()=>lblTurned().features.map((f,i)=>f===LBL.features[i]?0:1).join(''),was=set();LBLB=n?0:b;const s=map.getSource('ownlbl');if(s&&set()!==was)s.setData(lblTurned())}
 const aheadNote=()=>AHEAD&&CMBAD?course(FIX)!==null||Date.now()-AHT<AH_SAY?AH_OFF:CM_SAY+AH_WALK:AHEAD&&cmpNow()===null&&course(FIX)===null&&Date.now()-AHT>=AH_SAY?AH_NOTE:'';
 // The wind arrows in an open sheet (WX1, "You are here") turn with the map beside them, so both show the same way on the ground;
-// the letters stay. The arrow on the map is turned by MapLibre (rotationAlignment: map).
+// the letters stay, and so does the tag beside the pin, which has letters only.
 let WAT=0;
 function windTurn(){const b=map.getBearing();if(b===WAT)return;WAT=b;$('panel').style.setProperty('--turn',-b+'deg')}
 // A turn must not take the map out of a finger that has just come down to move it.
