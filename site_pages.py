@@ -264,9 +264,14 @@ def zone_map(places: list) -> str:
             f'<path class="al" d="{line(area)}"/></g><path class="ol" d="{land}"/>{lines}{letters}<text class="in a" x="300" y="205">Northern area</text><text class="in a" x="300" y="604">Southern area</text>{towns}</svg>')
 
 
+def zone_of(lon: float) -> str:   # zoneFor() in src/shared.js
+    return "ABCDEF"[max(0, min(5, int(lon) - 87))]
+
+
 def towns(places: list) -> list:
     """The town list for /zones/' search, answered here by the hours page's rules for a town (choose() in src/template.html): [name, county,
-    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]."""
+    area, zone, the zone line it is close to or 0, 1 = within 5 km of the area line, other spellings]. A town that is really across a line from
+    the middle of its ZIP area counts as close to it."""
     north = set(re.findall(r"'([^']+)'", re.search(r"const NORTH=new Set\(\[(.*?)\]\)", (ROOT / "src" / "template.html").read_text(encoding="utf-8")).group(1)))
     area, k = geo("area-line.json")["line"], 0.71
 
@@ -279,9 +284,12 @@ def towns(places: list) -> list:
             best = min(best, ((px - ax - t * dx) ** 2 + (lat - y0 - t * dy) ** 2) ** .5)
         return best * 111
     out = []
-    for name, county, lat, lon, _, *alias in places:
-        zone, near = "ABCDEF"[max(0, min(5, int(lon) - 87))], int(lon + .5)
-        out.append([name, county, "N" if county in north else "S", zone, near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0, int(km(lat, lon) < 5), *alias])
+    for name, county, lat, lon, _, *more in places:
+        alias = [a for a in more[:1] if a]
+        zone, near = zone_of(lon), int(lon + .5)
+        there, real = (county, lon) if len(more) < 3 or more[4:] == [1] else ((more[3:4] or [county])[0], round(lon + more[2] / 1000, 3))   # townAt() in src/shared.js
+        line = int(max(lon, real)) if zone_of(real) != zone else near if abs(lon - near) < 0.06 and 87.5 < lon < 92.5 else 0
+        out.append([name, county, "N" if county in north else "S", zone, line, int(km(lat, lon) < 5 or (there in north) != (county in north)), *alias])
     return out
 
 
@@ -297,7 +305,7 @@ def zones_page(ctx: dict) -> Page:
         "The dashed lines run north to south, one degree apart, and split the state into Zone F in the west to Zone A in the east. The number under each letter is the minutes to add.</figcaption></figure>",
         f'<section><h2>Minutes to add</h2><div class="sc">{zone_table()}</div><p class="nt">The DNR’s charts are for Zone A. The minutes go on opening and closing times alike.</p></section>',
         f'<section><h2>Your times</h2>{row("../chart/", "See the chart for your zone").replace("<a ", chart_id, 1)}</section>',
-        '<p class="nt">A town’s zone comes from the center of its ZIP code, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
+        f'<p class="nt">A town’s zone comes from the center of {"the town" if ctx["at_centres"] else "its ZIP code"}, so check the map if you hunt far from town. This isn’t a DNR page. The <a href="https://dnr.wisconsin.gov/node/119956" target="_blank" rel="noopener">DNR’s regulations</a> have the official zone map.</p>'])
     return Page("zones/", c["title"], c["description"], c["link"], "2026-12-23", main, css=src("zones.css"), script=src("zones.js").replace("__ADD__", add).strip(),
                 files={"towns.json": json.dumps(towns(ctx["places"]), ensure_ascii=False, separators=(",", ":"))})
 
