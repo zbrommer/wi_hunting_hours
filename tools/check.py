@@ -1013,8 +1013,9 @@ faq_all = list({q["name"]: q for o in map(json.loads, re.findall(r'<script type=
                 if o["@type"] == "FAQPage" for q in faq + o["mainEntity"]}.values())
 check(len(faq) >= 2, "FAQPage JSON-LD missing or has fewer than 2 questions")
 text = htmllib.unescape(html)
+unlink = lambda t: re.sub(r"</?a\b[^>]*>", "", t)   # an answer's words without its links (site_pages.answer)
 for q in faq:  # Google requires FAQ structured data to match text visible on the page
-    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in text, f"FAQ question not shown on the page: {q['name']!r}")
+    check(f"<h3>{q['name']}</h3></summary><p>{q['acceptedAnswer']['text']}</p>" in htmllib.unescape(unlink(html)), f"FAQ question not shown on the page: {q['name']!r}")
 about = re.search(r'<section class="about".*?</section>', html, re.S)
 check(bool(about) and all(c in about.group(0) for c in NORTH), "rules text must list every Northern county (NORTH)")
 
@@ -1025,6 +1026,7 @@ def faq9_problems(section, want):
     of the FAQ sits outside the rows; the summary says "Questions (N)". Returns the problems (the mutants run it too)."""
     bad = []
     row_re = r'<details class="q"><summary><h3>(.*?)</h3></summary><p>(.*?)</p></details>'
+    section = unlink(section)
     rows = [(htmllib.unescape(a), htmllib.unescape(b)) for a, b in re.findall(row_re, section, re.S)]
     if rows != want:
         bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
@@ -1298,7 +1300,7 @@ def check_pages():
                       "estimated": [int(y) for y in EST]}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
-    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', t, re.S)]
+    rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
     data = lambda t: [json.loads(x) for x in re.findall(r'<script type="application/ld\+json">(.*?)</script>', t, re.S)]
     asked = lambda t: [(q["name"], q["acceptedAnswer"]["text"]) for o in data(t) if o["@type"] == "FAQPage" for q in o["mainEntity"]]
     sm = {e.find("{*}loc").text: e.findtext("{*}lastmod") for e in ET.parse(ROOT / "dist" / "sitemap.xml").getroot()}
@@ -1331,6 +1333,11 @@ def check_pages():
         gone = [i for i in re.findall(r'<a\b[^>]* href="#([^"]*)"', t) if f'id="{i}"' not in t]
         check(not gone, f"{w}: links inside the page go to nothing: {gone}")
         check(rows(t) == asked(t) and t.count('class="q"') == len(rows(t)), f"{w}: its question data isn't word for word the closed rows it shows")
+    # Links in the answers (src/seo.json "faq_links"): every phrase is in an answer, and the ones that name a page of ours or the DNR's are links.
+    qp, fl = H["questions/"], build.site_pages.seo_copy(int(max(y for y in years if y not in EST)))["faq_links"]
+    check(all(any(k in f["a"] for f in sp.seo_copy(int(max(y for y in years if y not in EST)))["faq"]) for k in fl)
+          and all(f'<a href="{x}"' in qp for x in ["../", "../chart/", *(v for v in fl.values() if v[0] != "/")]) and '<a href="chart/">' in html and '<a href="./">hours page' not in html,
+          "the answers' links: a faq_links phrase no answer has, or a place that isn't linked")
     # The questions: the "both" entries leave the home page with one switch, and no page's data ever holds a question it doesn't show.
     copy, tp = sp.seo_copy(2027), (ROOT / "src" / "template.html").read_text(encoding="utf-8")
     by = lambda *k: [(f["q"], f["a"]) for f in copy["faq"] if f["show"] in k]
@@ -1511,7 +1518,7 @@ def check_faq7_late_season():
           "FAQ7: the late-hunts entry names muzzleloader, the December antlerless hunt and the holiday hunt, the deer hours, "
           "the 'Deer & small game' button and the DNR's deer season structure map")
     n, a = one("sunrise app")
-    check(all(s in a for s in ("The times here are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
+    check(all(s in a for s in ("The times on the hours page are from the DNR charts", "both set for Zone A", "4 minutes added for each zone to the west",
           "a few minutes off the chart", "30 minutes before sunrise to 20 minutes after sunset", "waterfowl hours end at sunset",
           "For the official charts, see the DNR's hunting regulations.")),
           "FAQ7: the sunrise-app entry says the times are from the DNR charts (Zone A + 4 minutes a zone), why a spot's sunrise "
@@ -1587,7 +1594,7 @@ def faq8_paragraphs(page, words):
 
 FAQ8_QUESTIONS = ("Are the property lines on the land map exact?", "Does public land on the land map mean I can hunt there?",
                   "Does the land map work without a signal?", "Why does the land map show my name, and how do I remove it?")
-# privacy.html's sentences on what a saved map keeps (its exact characters); the no-signal answer carries all three.
+# privacy.html's sentences on what a saved map keeps (its exact characters); the no-signal answer (FAQ8_SIGNAL) says all three.
 FAQ8_SAVED = ("Saved county maps don’t keep owner names.",
               "If you save an area of the land map for offline use, the owner names inside it are kept on your device only.",
               "Map areas saved with owner names get the update the next time they’re online, and are deleted if they haven’t been updated for 14 days.")
@@ -1599,6 +1606,14 @@ FAQ8_PUBLIC = ("Not by itself. Tap a spot to see what kind of land it is, but po
                "decide (the DNR, a county or a federal agency): closed areas, refuges and property rules can apply on public land. "
                "Private land needs the owner's permission. On tribal land, tribal rules apply and non-members need the tribe's "
                "permission. Check the DNR's public access lands maps and the hunting regulations.")
+# The no-signal answer, whole (Dec 23): FAQ8_SAVED's three promises in plainer words, because "don't keep owner names" next to "the owner
+# names inside it are kept" read as a contradiction. src/map/names.js: a refresh online brings the current names (removals gone),
+# and an area not refreshed for SECTION_DAYS is dropped.
+FAQ8_SIGNAL = ('For counties you saved ahead of time, yes. While you have a signal, tap Tools on the land map, go to "Save offline and map info" and save your county. '
+               "A saved county shows its land and property lines, but not owner names. A saved area keeps the owner names inside it, on your device only. "
+               "The next time it’s online, a saved area with names picks up any name removals, and it is deleted if it hasn’t been updated for 14 days. "
+               "Some browsers clear saved maps after about a week without a visit, so open the land map once before you go. "
+               "The shooting hours work without a signal once the hours page has been opened.")
 FAQ8_TOPIC = re.compile(r"remov|“Private”|\bPrivate\b(?! land)|owner names?\b[^.]{0,40}\b(?:keep|kept|saved?)\b|\bkeep owner names"
                         r"|\bhid(?:e|es|den)\b|\bdelet|\bopt(?:s|ed)?[ -]out|\btaken? (?:off|down)\b", re.I)
 
@@ -1612,7 +1627,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         return [f"the FAQ is missing the land map question(s) {missing}"]
     lines_q, public_q, signal_q, removal_q = FAQ8_QUESTIONS
     pv_sent = faq8_privacy_sentences(privacy_page)
-    ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC))
+    ours = set(faq8_sentences(FAQ8_LINES) + faq8_sentences(FAQ8_PUBLIC) + faq8_sentences(FAQ8_SIGNAL))
     if len(pv_sent) < 40:
         bad.append(f"read only {len(pv_sent)} sentences from src/privacy.html (expected 40 or more)")
     if any(x.endswith(("“Private”", "“Private,”")) for x in pv_sent):
@@ -1624,7 +1639,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         if hits:
             bad.append(f"{n!r} has {hits}: no store app or device names (say 'land map')")
         # privacy.html's own sentences are exempt here: they are copied whole, and "only" there is no claim about rivals.
-        hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent)), re.I)
+        hits = re.findall(r"\b(?:only|first)\b", n + " " + " ".join(faq8_unpinned(by_q[n], pv_sent | ours)), re.I)
         if hits:
             bad.append(f"{n!r} has {hits}: no 'only' / 'first' claims (other free parcel maps exist; reword plain uses too)")
         # In these four answers every sentence about names or owners is privacy.html's own, or part of the two pinned answers.
@@ -1637,7 +1652,7 @@ def faq8_problems(by_q, privacy_page, map_page):
         for x in faq8_sentences(a):
             if FAQ8_TOPIC.search(x):
                 seen += 1
-                if x not in pv_sent:
+                if x not in pv_sent and not (n == signal_q and x in ours):
                     bad.append(f"{n!r} talks about removal or kept owner names in its own words: {x!r} (use a whole src/privacy.html sentence)")
     if seen < 5:
         bad.append(f"found only {seen} FAQ sentences about removal or kept owner names (expected 5 or more)")
@@ -1661,13 +1676,13 @@ def faq8_problems(by_q, privacy_page, map_page):
     gone = [x for x in disclosure if x not in rem]
     if gone:
         bad.append(f"the removal answer lacks sentence(s) of privacy.html's county-records paragraph: {gone}")
-    # No-signal answer: the three saved-map sentences, and the menu named as the map titles it.
-    sig = faq8_sentences(by_q[signal_q])
+    # No-signal answer: the pinned text, with privacy.html's three saved-map promises, and the menu named as the map titles it.
     for x in FAQ8_SAVED:
         if x not in pv_sent:
-            bad.append(f"src/privacy.html no longer has the sentence {x!r}: update FAQ8_SAVED and the no-signal answer together")
-        if x not in sig:
-            bad.append(f"the no-signal answer lacks privacy.html's sentence {x!r}")
+            bad.append(f"src/privacy.html no longer has the sentence {x!r}: update FAQ8_SAVED, FAQ8_SIGNAL and the no-signal answer together")
+    if by_q[signal_q] != FAQ8_SIGNAL:
+        bad.append("the no-signal answer changed (FAQ8_SIGNAL: what a saved county and a saved area keep, name removals, 14 days); "
+                   "hold it against privacy.html and src/map/names.js, then change both")
     menu = "Save offline and map info"
     if f'"{menu}"' not in by_q[signal_q] or f">{menu}</h2>" not in map_page:
         bad.append(f"the no-signal answer names the land map's menu as \"{menu}\", the title src/map/ gives that sheet")
@@ -1715,10 +1730,10 @@ def check_faq8_land_map():
             return faq8_problems({**by_q, q: out} if page == "faq" else by_q, out if page == "privacy" else pv, out if page == "map" else mp_src)
         return run
     mutants = (
-        ("saved counties said to include names", swap(signal_q, "Saved county maps don’t keep owner names.", "Saved county maps include owner names."), "talks about names or owners in its own words"),
-        ("saved-area names said to stay on the phone", swap(signal_q, "are kept on your device only.", "stay on your phone."), "talks about names or owners in its own words"),
-        ("saved-county sentence deleted", swap(signal_q, " Saved county maps don’t keep owner names.", ""), "the no-signal answer lacks"),
-        ("14-day sentence deleted from the no-signal answer", swap(signal_q, " " + FAQ8_SAVED[2], ""), "the no-signal answer lacks"),
+        ("saved counties said to include names", swap(signal_q, "but not owner names", "and owner names"), "the no-signal answer changed"),
+        ("saved-area names said to stay on the phone", swap(signal_q, ", on your device only.", "."), "the no-signal answer changed"),
+        ("saved-county sentence deleted", swap(signal_q, ", but not owner names", ""), "the no-signal answer changed"),
+        ("14-day sentence deleted from the no-signal answer", swap(signal_q, ", and it is deleted if it hasn’t been updated for 14 days", ""), "the no-signal answer changed"),
         ("browser line deleted", swap(signal_q, "Some browsers clear saved maps", "Saved maps stay"), "a browser can clear saved maps"),
         ("removal number changed", swap(removal_q, "within 10 business days", "within 5 business days"), "aren't whole src/privacy.html sentences"),
         ("removal sentence loses its start", swap(removal_q, "We honor every request and don’t ask", "We don’t ask"), "aren't whole src/privacy.html sentences"),
@@ -1730,7 +1745,7 @@ def check_faq8_land_map():
         ("a kept phrase in a reversed sentence", swap(lines_q, "and can be off by many feet", "so it is rare that they can be off by many feet"), "the lines answer changed"),
         ("public land called open", swap(public_q, "Not by itself.", "Yes, public land is open to hunting."), "the public-land answer changed"),
         ("tribal clause reworded", swap(public_q, "non-members need the tribe's permission", "ask the tribe"), "the public-land answer changed"),
-        ("an owner claim in our own words", swap(signal_q, "its land and property lines.", "its land and property lines. It also shows who owns each parcel."), "talks about names or owners in its own words"),
+        ("an owner claim in our own words", swap(signal_q, "Some browsers clear", "It also shows who owns each parcel. Some browsers clear"), "talks about names or owners in its own words"),
         ("a removal sentence cut at a quoted word", swap(removal_q, ",” the same as a parcel whose name the county left blank, and its label is removed too.", "”."), "aren't whole src/privacy.html sentences"),
         ("privacy.html drops a saved-map sentence", swap(signal_q, "Saved county maps don’t keep owner names.", "", "privacy"), "src/privacy.html no longer has the sentence"),
         ("privacy.html says county records twice", swap(removal_q, "from the public county tax roll, as published", "from public county records, as published", "privacy"), "2 paragraph(s) matched"),

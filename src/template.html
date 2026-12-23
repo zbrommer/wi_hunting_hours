@@ -1221,7 +1221,7 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
-if(location.protocol==='capacitor:')for(const i of ['qlink','chartlink'])$(i).setAttribute('href',$(i).getAttribute('href')+'index.html');  // the app serves this page for a path without a file name
+if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href="questions/"],a[href="chart/"]'))a.setAttribute('href',a.getAttribute('href')+'index.html');  // the app serves this page for a path without a file name
 // The row is two short lines, like Here beside it: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
 function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));

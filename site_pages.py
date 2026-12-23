@@ -38,7 +38,7 @@ def root(path: str) -> str:
 def seo_copy(year: int) -> dict:
     """src/seo.json with its years filled in."""
     yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
-    fill = lambda v: yrs(v) if isinstance(v, str) else [fill(x) for x in v] if isinstance(v, list) else {k: fill(x) for k, x in v.items()} if isinstance(v, dict) else v
+    fill = lambda v: yrs(v) if isinstance(v, str) else [fill(x) for x in v] if isinstance(v, list) else {yrs(k): fill(x) for k, x in v.items()} if isinstance(v, dict) else v
     return fill(json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8")))
 
 
@@ -54,10 +54,24 @@ def faq_ld(faq: list) -> dict:
             "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]}
 
 
-def faq_rows(faq: list) -> str:
+def answer(text: str, links: dict, path: str = "") -> str:
+    """An answer as HTML for the page at `path`, its first mention of each place in src/seo.json's "faq_links" a link (not to the page
+    itself). The words stay the same, so the question data still matches what is shown."""
+    done = {"/" + path}
+
+    def link(m):
+        to = links[html.unescape(m.group(0))]
+        if to in done:
+            return m.group(0)
+        done.add(to)
+        return (f'<a href="{root(path) + to[1:] or "./"}">' if to[0] == "/" else f'<a href="{esc(to)}" target="_blank" rel="noopener">') + m.group(0) + "</a>"
+    return re.sub("|".join(re.escape(esc(k)) for k in sorted(links, key=len, reverse=True)), link, esc(text))
+
+
+def faq_rows(faq: list, links: dict, path: str) -> str:
     """One closed row per question, in the shared style."""
     down = src("arrow-down.svg").strip()
-    return "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{down}</summary><p>{esc(f["a"])}</p></details>' for f in faq)
+    return "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{down}</summary><p>{answer(f["a"], links, path)}</p></details>' for f in faq)
 
 
 def row(href: str, text: str) -> str:
@@ -92,7 +106,7 @@ def questions(ctx: dict) -> Page:
     c = ctx["copy"]
     q, faq = c["questions"], faq_on(c, "questions")
     main = (f'<div><h1>{esc(q["h1"])}</h1><p class="lead">{esc(q["lead"])} Today’s times for your zone are on the <a href="../">hours page</a>.</p></div>\n'
-            + "\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g])}\n</section>" for g in FAQ_GROUPS))
+            + "\n".join(f"<section><h2>{g}</h2>\n{faq_rows([f for f in faq if f['group'] == g], c['faq_links'], 'questions/')}\n</section>" for g in FAQ_GROUPS))
     return Page("questions/", q["title"], q["description"], "Questions about shooting hours", "2026-12-23", main, [faq_ld(faq)])
 
 
