@@ -27077,11 +27077,11 @@ def check_ly4(env=None):
           "the LY4 block; it has no other send path and counts only the Map / Topo pick (AN-topo); wiTile hands wi://dem tiles to it")
     _sweep = re.search(r"if\(DB&&listed\)try\{for\(const k of await tx\(DB,'readonly',s=>s\.getAllKeys\(\)\)\)if\(k!=='manifest\.json'[^\n]*", mp_src)
     # The removal message (demPurge -> DEMMSG) is shown by demShow, which start() calls after its own last status line
-    # (say('') / savedMsg / the auto-save / WebGL), so start can't wipe it; the Node runs then model that write.
+    # (say('') / savedMsg / WebGL; the whole-county download is pieces.js's, SPD2), so start can't wipe it; the Node runs then model that write.
     _stt = mp_src[mp_src.index("async function start(){"):mp_src.index("// AN2: which county the map is showing")]
     _drs = "demReady.then(demShow).catch(e=>console.warn('Topo: not shown:',e&&(e.message||e.name)));"
     check(_drs in _stt and _stt.rindex("say(") < _stt.index(_drs)
-          and _stt.index("saveCounty(c0,true)") < _stt.index(_drs) and "demPurge" not in _stt
+          and "saveCounty(" not in _stt and "demPurge" not in _stt
           and "map.on('webglcontextlost',glLost);map.on('webglcontextrestored',glBack);" in _stt,
           "LY4: start() shows demShow (and so a Topo removal message) only after its own last status line, its promise has a "
           "catch (LY7), and the map's WebGL loss / restore go to glLost / glBack")
