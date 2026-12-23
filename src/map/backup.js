@@ -39,7 +39,7 @@ function bkRead(s){const out={w:[],over:0,more:false,cut:false},st=[],tag=/<(\/?
     if(lone)f='';else st.push(q)}
   if(!st.length)return null;out.cut=true;return out}
 
-// ---- a waypoint -> {r: the spot as stored, blank: it has no name, long: its name was cut}, or null (skipped) ----
+// ---- a waypoint -> {r: the spot as stored, own: from a backup of ours, blank: it has no name, long: its name was cut}, or null (skipped) ----
 // The kind: ours, else what its icon or symbol, then its name, says. gps: a spot of ours that was not marked from the phone says so; any other may have been.
 const BK_WORDS=[['camera',/\b(trail ?cams?|cams?|cameras?)\b/i],['stand',/\b((tree ?)?stands?|blinds?)\b/i],['camp',/\b(camps?|camp ?(ground|site)s?|camping|tent|cabin)\b/i],['truck',/\b(truck|parking|parked|vehicle|car)\b/i]];
 const bkKind=t=>(BK_WORDS.find(x=>x[1].test(t.replace(/[_-]/g,' ')))||[''])[0];
@@ -47,18 +47,20 @@ const bkNum=v=>/^\s*[+-]?(\d{1,3}(\.\d{0,20})?|\.\d{1,20})\s*$/.test(v||'')?+v:N
 const bkWhen=v=>{const t=/^\s*\d{4}-\d\d-\d\dT[\d:.]{5,16}(Z|[+-]\d\d:?\d\d)?\s*$/.test(v)?Date.parse(v.trim()):0;return t>0&&t<Date.now()+864e5?t:0};
 function bkSpot(w){const o=w.our||{},k=ownKind(o.kind)?o.kind:bkKind([w.icon,w.sym,w.type].join(' '))||bkKind(w.name)||'other';
   const r=markRec({id:markId(),kind:k,label:w.name,lat:bkNum(w.lat),lon:bkNum(w.lon),t:bkWhen(w.time),gps:o.gps!=='false',acc:bkInt(o.acc),ring:bkInt(o.ring)});
-  return r&&{r,blank:!markName(w.name),long:[...w.name.replace(/\s+/g,' ').trim()].length>MK_NAME}}
+  return r&&{r,own:!!w.our,blank:!markName(w.name),long:[...w.name.replace(/\s+/g,' ').trim()].length>MK_NAME}}
 const bkSpotAt=m=>m.lat.toFixed(5)+','+m.lon.toFixed(5),bkKey=m=>bkSpotAt(m)+','+bkClean(m.label),BK_AUTO=new RegExp(`^(?:${Object.values(MKK).join('|')})(?: \\d+)?$`);
 
 // ---- adding: all of it in one transaction, or none ----
-// A spot is there already when one has the same place and name (none in the file: the same place and a name the page gave).
+// A spot is there already when one has the same place, name and kind. From another map's file, where the kind is our guess and
+// the hunter may have changed it since: the same place and name, or with no name the same place and a name the page gave.
+// Two of the file's own spots are the same only when their kinds are too, so a stand and a camera with one name both come back.
 // It is compared with what the phone holds now, another tab's spots included, and with spots on the map it didn't keep.
 // Read back before it is called added. A second try of marksTx finds the first one's spots by their ids.
 async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
-  try{const v=await marksTx('readwrite',(s,out,t)=>{const go=(rows,ids)=>{try{const key=new Set(),auto=new Set(),has=m=>{key.add(bkKey(m));if(BK_AUTO.test(m.label))auto.add(bkSpotAt(m))};
+  try{const v=await marksTx('readwrite',(s,out,t)=>{const go=(rows,ids)=>{try{const key=new Set(),loose=new Set(),has=m=>{key.add(bkKey(m)+m.kind);loose.add(bkKey(m));if(BK_AUTO.test(m.label))loose.add(bkSpotAt(m))};
         rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false)).forEach(has);
         const v={add:[],dup:0,full:0};let room=MK_MAX-ids.filter(i=>!mine.has(i)).length;
-        for(const {r,blank} of list){if(key.has(bkKey(r))||blank&&auto.has(bkSpotAt(r))){v.dup++;continue}if(room<=0){v.full++;continue}room--;has(r);if(!ids.includes(r.id))s.add(r);v.add.push(r)}out.v=v}catch(e){out.e=e;t.abort()}};
+        for(const {r,own,blank} of list){const k=bkKey(r)+r.kind,u=bkSpotAt(r)+r.kind;if(key.has(k)||!own&&loose.has(blank?bkSpotAt(r):bkKey(r))||blank&&key.has(u)){v.dup++;continue}if(room<=0){v.full++;continue}room--;key.add(k);if(blank)key.add(u);if(!ids.includes(r.id))s.add(r);v.add.push(r)}out.v=v}catch(e){out.e=e;t.abort()}};
       const k=s.getAllKeys(),g=s.getAll();g.onsuccess=()=>go(g.result,k.result);
       // A damaged row the phone can't hand over: the spots already read stand in for them.
       g.onerror=e=>{if(!k.result)return;e.preventDefault();e.stopPropagation();go(MARKS.filter(m=>m.kept!==false),k.result)}});
@@ -68,11 +70,11 @@ async function bkAdd(list){const mine=new Set(list.map(x=>x.r.id));
   catch(x){const e=x||mkErr('idb');let clean=false;try{await marksTx('readwrite',s=>{for(const i of mine)s.delete(i)});clean=true}catch(y){}throw Object.assign(mkErr(e.name),{clean})}}
 
 // ---- on screen, under My spots in Tools ----
-// BKNEW: the spots the last opening added, for Undo. One of them changed since stays.
+// BKNEW: the spots the last opening added, for Undo (the Remove button, there until the next opening). One of them changed since stays.
 let BKNEW=null,BKBUSY=false;
 const bkN=(n,a,b)=>n===1?'1 '+a:n.toLocaleString('en-US')+' '+b,bkSpots=n=>bkN(n,'spot','spots');
 // The list above grows with what was added, so the words are brought back into view.
-function bkSay(t,undo){$('bknote').textContent=t;$('bkundo').hidden=!undo;if(t)$('bknote').scrollIntoView({block:'nearest'})}
+function bkSay(t){const n=BKNEW?BKNEW.length:0;$('bknote').textContent=t;$('bkundo').hidden=!n;$('bkundo').textContent=n===1?'Remove the added spot':`Remove the ${n} added spots`;if(t)$('bknote').scrollIntoView({block:'nearest'})}
 // marksList calls it with every list it draws.
 function bkList(){$('bksave').hidden=!MARKS.length}
 // The phone's share sheet for files (Save to Files is in it) on a phone or tablet, else a download. Chrome on Android refuses
@@ -96,13 +98,13 @@ async function bkOpen(f){if(!f||BKBUSY)return;BKBUSY=true;BKNEW=null;bkSay('Open
     if(n){MKV++;v.add.forEach(markIn);BKNEW=v.add;marksDraw();marksList()}
     bkSay([n?bkSpots(n)+' added.':l.length||bad||g.over?'No spots added.':'There are no spots in that file.',v.dup&&bkN(v.dup,'was already here.','were already here.'),bad&&bkN(bad,'couldn’t be read and was skipped.','couldn’t be read and were skipped.'),
       full&&bkN(full,'didn’t fit','didn’t fit')+`: this phone keeps ${MK_MAX} spots at most.`,cut&&bkN(cut,'long name was','long names were')+` cut to ${MK_NAME} letters.`,far&&bkN(far,'is','are')+' outside Wisconsin, where this page has no hours.',
-      g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '),n>0)}
+      g.more&&'Lines and tracks in the file weren’t added.',g.cut&&'The file is cut short, so some spots may be missing.'].filter(Boolean).join(' '))}
   finally{BKBUSY=false}}
 async function bkUndo(){const a=BKNEW;if(!a||BKBUSY)return;BKBUSY=true;
   try{const kept=new Set(await marksTx('readwrite',(s,out)=>{out.v=[];for(const r of a){const g=s.get(r.id);g.onsuccess=()=>{if(g.result===undefined)return;if(JSON.stringify(markSafe(g.result))===JSON.stringify(r))s.delete(r.id);else out.v.push(r.id)}}})),ids=a.map(r=>r.id).filter(i=>!kept.has(i));
     if((await marksTx('readonly',(s,out)=>{const g=s.getAllKeys();g.onsuccess=()=>{out.v=g.result}})).some(i=>ids.includes(i)))throw mkErr('readback');
     MKV++;BKNEW=null;MARKS=MARKS.filter(m=>!ids.includes(m.id));for(const i of ids)hoursKeep(i,null);if(ids.includes(MKSEL)){clearSpot();MKSEL=''}marksDraw();marksList();
     bkSay(`${bkSpots(ids.length)} removed again.`+(kept.size?` ${bkN(kept.size,'that you changed since is still here.','that you changed since are still here.')}`:''));$('bkopen').focus()}
-  catch(e){console.warn('My spots: backup not undone:',e&&e.name);bkSay('The spots aren’t removed. Try again.',true)}finally{BKBUSY=false}}
+  catch(e){console.warn('My spots: backup not undone:',e&&e.name);bkSay('The spots aren’t removed. Try again.')}finally{BKBUSY=false}}
 $('bksave').addEventListener('click',bkSave);$('bkundo').addEventListener('click',bkUndo);$('bkopen').addEventListener('click',()=>$('bkfile').click());
 $('bkfile').addEventListener('change',e=>{const i=e.currentTarget,f=i.files&&i.files[0];bkOpen(f);i.value=''});

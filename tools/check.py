@@ -9893,6 +9893,7 @@ def check_site_deploy():
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
         t = re.sub(r"href=\\?\"https://[^\"]*\"", "", t)  # links built in script strings
         t = t.replace("const APPSTORE='https://apps.apple.com/", "")  # a link target (navigation isn't limited by the CSP)
+        t = t.replace(' xmlns="http://www.topografix.com/GPX/1/1"', "")  # FT7: the backup file's XML namespace, a name that is never fetched
         used = set(re.findall(r"https?://([\w.-]+)", t)) - {"www.w3.org"}
         check(used <= hosts, f"CSP: dist/{page} loads from hosts the CSP doesn't allow: {sorted(used - hosts)}")
     # 404 page: served for every missing path, so absolute links; brand; no outside requests; not in the sitemap.
@@ -18598,7 +18599,7 @@ def check_na5():
           "NA5 / NA7bc: privacy.html describes owner names as lookups only (no whole county names file), the per-network "
           "counts, saved map areas (14 days, their map square sent), saved county maps without names, the lookup host and "
           "the WAF (per-IP counts, no firewall logs)")
-    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
+    check("nothing you tap leaves your device." not in mp_src and "What you tap stays on your device, with two exceptions: a spot or a backup you choose to send, and a tapped parcel’s number and the part of the map on screen, which may be sent to this site to look up owner names." in mp_src
           and "gps=why==='your location'||why==='saved GPS spot'," in mp_src and "saved=why==='saved spot'||why==='saved GPS spot';" in mp_src and "landAt(lat,lng,gps,saved);" in mp_src and "if(NAPI.on){if(left&&await napiTap(pidAt(lat,lng),lat,lng,own,parcelAt(lat,lng).cls,()=>tok===landTok))left--}" in mp_src and "const own=mine||quiet;NAPI.mine=!!own;if(mine)gpsHold(lng,lat);" in mp_src
           and "if(!start.w){start.w=1;napiWatch(document,recheckNames);setInterval(napiAge,6e4);setInterval(()=>{if(!document.hidden)recheckNames()},NAPI_RECHECK);}" in mp_src
           and mp_src.index("napiWatch(document,recheckNames)") > mp_src.index("async function start(")
@@ -23817,6 +23818,9 @@ for(const [k,f,why] of [['a request that fails halfway',{add:2},'won’t keep it
 {await go([A]);F={hang:1};await open(TXT);const w=note();for(let i=0;i<5;i++){await pass(7e3);await settle()}t('a write that never answers is said',w==='Opening the backup…'&&/Open it again later: no spot is added twice\.$/.test(note())&&names()==='Oak ridge');F={};LATE.splice(0,2).forEach(f=>f());MKDB=null;await marksLoad();const n=DISK.size;await open(TXT);t('and when it lands late, opening again doubles nothing',n>=3&&DISK.size===n)}
 {const many=[];for(let i=0;i<498;i++)many.push({...B,id:'many-'+String(i).padStart(4,'0'),label:'M'+i});await go(many);await open(TXT);t('at 500 spots it stops, says so, and drops no old one',DISK.size===500&&many.every(m=>DISK.has(m.id))&&note()==='2 spots added. 1 didn’t fit: this phone keeps 500 spots at most.')}
 {await go([A]);DISK.set('bad-000001',{id:'bad-000001',kind:'zz'});F={rows:1};await open(TXT);t('a damaged row stops nothing and stays',DISK.has('bad-000001')&&DISK.size===4&&note()==='2 spots added. 1 was already here.')}
+{await go([A,{...A,id:'aaa-000009',kind:'camera'}]);const x=bkGpx(MARKS);await go();await open(x);const n=DISK.size;await open(x);t('a stand and a camera with one name and place both come back',n===2&&DISK.size===2)}
+{await go();await open(G(W('Creek',44.3,-90.8)));await markEdit(MARKS[0],{kind:'stand'});await open(G(W('Creek',44.3,-90.8)));t('another map’s spot whose kind was changed is not doubled',DISK.size===1&&MARKS[0].kind==='stand')}
+{await go();await open(TXT);const b0=$('bkundo').textContent;phone('AbortError');$('bksave').click();await settle();t('Save a backup leaves the way to take out what was added',b0==='Remove the 3 added spots'&&!$('bkundo').hidden&&note()==='No backup was saved.');$('bkundo').click();await settle();t('and it still works',DISK.size===0&&$('bkundo').hidden)}
 // ---- an untrusted file
 {await go();const X='<img src=x onerror=alert(1)>';await open(G(W('&lt;img src=x onerror=alert(1)&gt;',44.3,-90.8)+W('<![CDATA[<script>alert(1)</script>]]>',44.31,-90.8)+W('a\u202eb&#0;&#8238;\nc',44.32,-90.8)));t('markup in a name is only letters, cut like a typed one',names()===X.slice(0,24).trim()+'|<script>alert(1)</script|a b c')}
 for(const [k,x] of [['a DOCTYPE with an outside entity','<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY x SYSTEM "file:///etc/passwd">]><gpx>'+W('&x;',44.3,-90.8)+'</gpx>'],['entities in entities','<!DOCTYPE g [<!ENTITY a "aa"><!ENTITY b "&a;&a;">]><gpx>'+W('&b;',44.3,-90.8)+'</gpx>'],['a web page','<html><script>1</script></html>'],['another map format','<kml><Placemark><name>x</name></Placemark></kml>'],['no markup','PK\u0003\u0004 zip'],['nothing',''],['a thousand levels','<gpx>'+'<a>'.repeat(1000)+W('x',44.3,-90.8)]]){await go([A]);const h=shot();await open(x);t('not opened: '+k,note()==='That file isn’t a backup or a GPX file. Nothing was added.'&&shot()===h)}
@@ -23850,8 +23854,10 @@ t('no request, count, stored key or map move',SENT.length===0&&CNT.length===0&&A
 """
 FT7_MUTS = [
     ("written over", "s.add(r);v.add.push(r)}", "s.put({...r,id:ids[0]||r.id});v.add.push(r)}", "opening adds: the spots there stay as they were"),
-    ("doubled", "if(key.has(bkKey(r))||", "if(", "the same file again: nothing doubled"),
+    ("doubled", "if(key.has(k)||", "if(", "the same file again: nothing doubled"),
     ("doubled against the page's list only", "rows.map(r=>markSafe(r)).filter(m=>m&&!mine.has(m.id)).concat(MARKS.filter(m=>m.kept===false))", "MARKS", "a spot another tab saved is not doubled"),
+    ("two kinds with one name taken for one", "key.has(k)||!own&&loose", "key.has(k)||[...v.add].some(m=>bkKey(m)===bkKey(r))||!own&&loose", "a stand and a camera with one name and place both come back"),
+    ("Undo gone after a save", "$('bkundo').hidden=!n;", "$('bkundo').hidden=!n||!/added/.test(t);", "Save a backup leaves the way to take out what was added"),
     ("no limit", "if(room<=0){v.full++;continue}", "", "at 500 spots it stops, says so, and drops no old one"),
     ("not read back", "if(v.add.some((r,i)=>JSON.stringify(markRec(back[i]))!==JSON.stringify(r)))throw mkErr('readback');", "", "a failed write is said and changes nothing: a write that is dropped"),
     ("a changed write left there", "for(const i of mine)s.delete(i)", "s.count()", "a failed write is said and changes nothing: a write that is changed"),
@@ -23908,7 +23914,7 @@ def check_ft7():
     for (k, _, _, w), (rc, so, se) in zip(FT7_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT7 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT7_MUTS) + 1 == 25, f"FT7: {len(res)} of 25 runs")
+    check(len(res) == len(FT7_MUTS) + 1 == 27, f"FT7: {len(res)} of 27 runs")
 
 
 timed(check_ft7)
