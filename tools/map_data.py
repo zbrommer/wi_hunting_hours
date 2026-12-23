@@ -3960,6 +3960,55 @@ def _rings_of(c, arcs):
     return out
 
 
+# Closed areas listed by hand (LA4), by county FIPS: places the owner closes to hunting on its own map that no state layer
+# has. Added to the layer `closed` on every build (with_hand_closed). In this file on purpose: a change here starts a map
+# build (pages.yml). `source` / `map_date` / `page` / `checked`: where the line comes from; open `page` each summer with
+# the season dates, and when the county's map changes, redraw the line or take the entry out.
+# Wazee Lake: the county's georeferenced PDF holds the area as one vector shape ("No Hunt/No Trap area", 77 points), read
+# from the file, not traced by eye. Its roads are 1.8 m (median) from the Census roads; the line has a 5 m margin outward
+# for that error and the rounding here. All of it is county forest, no private land. 616 ha, 624 ha with the margin. The
+# county printed the same map again in its hunting handout of Nov 17 2026.
+HAND_CLOSED = {"053": [{
+    "name": "Wazee Lake Recreation Area",
+    "rest": "No hunting or trapping (Jackson County Forestry & Parks map)",
+    "page": "https://www.co.jackson.wi.us/index.asp?SEC=4F95A743-1460-4D2C-BD2E-763CEB1C4625",
+    "source": "https://www.co.jackson.wi.us/vertical/sites/%7B4C09F8F2-A8A2-4929-9E2A-A836851B00CC%7D/uploads/"
+              "WazeeNoHuntNoTrapMap11-17-22(1).pdf",
+    "map_date": "2022-11-17", "checked": "2026-12-23",
+    "ring": [
+            (-90.73156, 44.27642), (-90.73510, 44.27650), (-90.73758, 44.27656), (-90.74174, 44.27666), (-90.74184, 44.27820),
+            (-90.74200, 44.28187), (-90.74221, 44.28635), (-90.74228, 44.28768), (-90.74241, 44.29055), (-90.74239, 44.29190),
+            (-90.74239, 44.29212), (-90.74198, 44.29282), (-90.74156, 44.29317), (-90.74118, 44.30144), (-90.73376, 44.30137),
+            (-90.73215, 44.30117), (-90.73049, 44.29955), (-90.72529, 44.29895), (-90.72443, 44.29956), (-90.72279, 44.30014),
+            (-90.72330, 44.30116), (-90.72420, 44.30379), (-90.72371, 44.30624), (-90.72242, 44.30781), (-90.72035, 44.30897),
+            (-90.71719, 44.30974), (-90.71507, 44.30953), (-90.71183, 44.30858), (-90.70994, 44.30746), (-90.70839, 44.30596),
+            (-90.70791, 44.30433), (-90.70847, 44.30195), (-90.70986, 44.30030), (-90.71231, 44.29894), (-90.71441, 44.29847),
+            (-90.71703, 44.29849), (-90.72184, 44.29982), (-90.72229, 44.29906), (-90.72122, 44.29849), (-90.72010, 44.29738),
+            (-90.72080, 44.29618), (-90.72089, 44.29561), (-90.71937, 44.29545), (-90.71867, 44.29427), (-90.71777, 44.29433),
+            (-90.71577, 44.29318), (-90.71535, 44.29155), (-90.71404, 44.28989), (-90.71315, 44.28813), (-90.71202, 44.28595),
+            (-90.71233, 44.28467), (-90.71344, 44.28412), (-90.71531, 44.28387), (-90.71535, 44.28267), (-90.71612, 44.28206),
+            (-90.71881, 44.28279), (-90.71905, 44.28389), (-90.71869, 44.28476), (-90.71834, 44.28493), (-90.71890, 44.28513),
+            (-90.72131, 44.28546), (-90.72202, 44.28583), (-90.72233, 44.28551), (-90.72205, 44.28535), (-90.72274, 44.28464),
+            (-90.72391, 44.28500), (-90.72541, 44.28373), (-90.72314, 44.28234), (-90.72095, 44.28057), (-90.72076, 44.27928),
+            (-90.72164, 44.27787), (-90.72328, 44.27716), (-90.72378, 44.27720), (-90.72362, 44.27631), (-90.72649, 44.27645),
+            (-90.73156, 44.27642)],
+}]}
+
+
+def with_hand_closed(layers, fips, work):
+    """`layers` with the county's HAND_CLOSED areas added to `closed`, in a new file: the cached DNR copy stays as read."""
+    mine = HAND_CLOSED.get(fips)
+    if not mine:
+        return layers
+    old = layers["closed"].read_text(encoding="utf-8") if "closed" in layers else ""
+    dst = work / "closed-hand.geojson"
+    dst.write_text(old + "".join(json.dumps(feature("closed", {"name": h["name"], "rest": h["rest"], "url": h["page"]},
+                                                    {"type": "Polygon", "coordinates": [[list(p) for p in h["ring"]]]}),
+                                            separators=(",", ":")) + "\n" for h in mine), encoding="utf-8")
+    print(f"closed areas listed by hand: {len(mine)}")
+    return {**layers, "closed": dst}
+
+
 def county_rings(name, path=None):
     """Pure (reads data/wi-counties.json): the county's outline rings as closed [(lon, lat), ...] lists (~100 m
     simplified). Raises Fail if the county is missing."""
@@ -5720,6 +5769,7 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
 
     del water
     dnr_asof, layers = dnr_layers(cfg, cache)
+    layers = with_hand_closed(layers, fips, work)
     r["base"], r["ov"], r["dnr"] = r_base, f"overlays-{fips}.pmtiles", dnr_asof
     if not have_base:
         basemap(cfg, cache, a.protomaps_build, out / r_base)
