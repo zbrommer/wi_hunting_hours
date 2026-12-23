@@ -570,8 +570,8 @@ function fitRows(force){const T=$('rows').parentNode,H=$('t14'),k=H.offsetWidth+
 addEventListener('resize',()=>{fitTimes();fitRows();strip()});addEventListener('resize',fitStand);
 // The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
 // refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
-const refit=()=>{fitRows(true);fitTimes(true)};try{document.fonts.addEventListener('loadingdone',fitStand)}catch(e){}
-try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
+const refit=()=>{fitRows(true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
+try{document.fonts.addEventListener('loadingdone',fitStand)}catch(e){}
 // The phone's text size changed while the page is open: the heading over the next days gets taller or shorter, and nothing refit does changes it.
 if(window.ResizeObserver){new ResizeObserver(refit).observe($('t14'));new ResizeObserver(fitStand).observe($('sthead'))}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
@@ -639,7 +639,7 @@ let dayNow=chi().iso;
 let rolled='',pinned='';
 const pin=()=>{pinned=chi().iso;rolled=''};
 function render(){
-  natSync();liveSync();fTimes();
+  natSync();liveSync();fTimes();if('wakeLock' in navigator)wake();
   // Past midnight (Chicago), move the card along if it was showing the old today.
   const td=chi().iso;if(td!==dayNow){if($('date').value===clampIso(dayNow))$('date').value=clampIso(td);dayNow=td}
   const now=chi();
@@ -1088,7 +1088,9 @@ function locate(src){
   },{enableHighAccuracy:false,timeout:15000,maximumAge:60000});
 }
 // What a location request has to say: in the window while it is open, else under the spot in the panel.
-function hereNote(h){const o=$('settings').open;for(const [n,v] of [[$('herenote'),o?'':h],[$('winnote'),o?h:'']])if(n.innerHTML!==v)n.innerHTML=v}
+function hereNote(h){const o=$('settings').open;for(const [n,v] of [[$('herenote'),o?'':h],[$('winnote'),o?h:'']])if(n.innerHTML!==v)n.innerHTML=v;
+  // The stand countdown covers the page: a request that failed or came back rough says so on it too.
+  const w=$('stand').open&&$('herenote').querySelector('.w');if(w)note(w.textContent)}
 $('loc').addEventListener('click',()=>locate('loc'));
 $('here').addEventListener('click',()=>locate('here'));
 for(const n of ['herenote','winnote'])$(n).addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
@@ -1183,14 +1185,17 @@ const themes=[...document.querySelectorAll('meta[name=theme-color]')],themeDay=t
 function setNight(on){night=on;document.documentElement.classList.toggle('night',on);themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i]);$('nightbtn').setAttribute('aria-pressed',on);$('moonbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}}
 // One lock for the Keep screen on switch and the stand countdown (IN11): held while either needs it. wakeNo = the phone refused it, or took it
 // away while the page was on screen; only the stand countdown says so.
-let asking=false;
+let asking=false,again=false,stAt=0;
 const needWake=()=>wantWake||$('stand').open;
-async function wake(){if(!needWake()||document.hidden||asking||lock&&!lock.released)return;asking=true;
+// Asked again every 30 seconds (render) while it is wanted and not held, and at once when the page came back during a request.
+async function wake(){if(asking){again=true;return}if(!needWake()||document.hidden||lock&&!lock.released)return;asking=true;
   try{const l=await navigator.wakeLock.request('screen');lock=l;wakeNo=false;l.addEventListener('release',()=>{if(lock!==l)return;lock=null;if(needWake()&&!document.hidden){wakeNo=true;tick()}})}catch(e){wakeNo=!document.hidden}
-  asking=false;letGo();if($('stand').open)tick()}
+  asking=false;letGo();if($('stand').open)tick();if(again){again=false;wake()}}
 function letGo(){if(!needWake()&&lock){const l=lock;lock=null;l.release().catch(()=>{})}}
 // Stand countdown: opened by its row, only for the hunter's own spot. Back leaves it too, so it has a place in the page's history while it is open.
-$('standbtn').addEventListener('click',()=>{if(first)return;moveOn();tick();winOpen('stand');fitStand();try{history.pushState({stand:1},'')}catch(e){}wake()});
+$('standbtn').addEventListener('click',()=>{if(first)return;stAt=Date.now();tick();winOpen('stand');fitStand();try{history.pushState({stand:1},'')}catch(e){}wake()});
+// The second tap of a double tap on the row isn't a tap to leave.
+$('stand').querySelector('.sx').addEventListener('click',e=>{if(Math.abs(Date.now()-stAt)<500)e.stopPropagation()});
 $('stand').addEventListener('close',()=>{letGo();if(history.state?.stand)history.back()});
 addEventListener('popstate',()=>{if($('stand').open)winClose('stand')});
 if(history.state?.stand)history.replaceState(null,'');// the page was loaded again with it open

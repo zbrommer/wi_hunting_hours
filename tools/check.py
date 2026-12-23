@@ -1118,7 +1118,7 @@ const mk=(now,ls,{wake='ok',...o}={})=>{const p=page(H,{now,ls,...o}),L=p.locks=
     const l={released:false,on:[],addEventListener(k,f){this.on.push(f)},async release(){if(this.released)return;this.released=true;L.held=L.held.filter(x=>x!==this);await 0;this.on.forEach(f=>f())}};L.held.push(l);return l}};
   const st=[null];p.w.history={get state(){return st.at(-1)},get length(){return st.length},replaceState(s){st[st.length-1]=s},pushState(s){st.push(s)},back(){setTimeout(()=>{if(st.length>1){st.pop();(p.doc.L.wpopstate||[]).forEach(f=>f({state:st.at(-1)}))}},0)}};
   p.back=()=>p.w.history.back();p.vis=h=>{p.doc.hidden=h;if(h)L.held.slice().forEach(l=>l.release());p.doc.L.visibilitychange.forEach(f=>f())};
-  p.run1=()=>p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());p.code.forEach(c=>p.run(c));return p};
+  p.leave=()=>{p.clock.t+=1000;p.$('stnum').click()};p.run30=()=>p.timers.filter(x=>x[1]===30000).forEach(x=>x[0]());p.run1=()=>p.timers.filter(x=>x[1]===1000).forEach(x=>x[0]());p.code.forEach(c=>p.run(c));return p};
 const tx=(p,i)=>{const e=p.$(i);for(let n=e;n&&n.attrs;n=n.parentNode)if(n.hidden)return '';return e.textContent.trim()};
 const N=Date.parse('2026-12-22T18:27:00Z');
 // Every state, each hunt: a plain day, both clock changes, the first and last teal day, a page left open over midnight, the last days of the data.
@@ -1148,14 +1148,19 @@ p.root.querySelector('#zones [data-z="C"]').click();t('offered once there is a s
 // Opening and leaving: a tap, Esc (the dialog's own close) and Back; the page's history is left as it was; nothing saved, counted or sent.
 for(const how of ['tap','esc','back']){const p=mk(N,HUNT.big),was=JSON.stringify([...p.store]),cn=p.counts.length;p.$('standbtn').click();await wait();
 t(`open (${how})`,p.$('stand').open&&p.doc.activeElement.id==='standt'&&p.w.history.length===2&&p.locks.held.length===1&&p.locks.asked===1);
-if(how==='tap')p.$('stnum').click();else if(how==='esc')p.$('stand').close();else p.back();await wait();await wait();
+if(how==='tap'){p.$('stnum').click();t('a double tap on the row leaves it open',p.$('stand').open);p.leave()}else if(how==='esc')p.$('stand').close();else p.back();await wait();await wait();
 t(`left (${how})`,!p.$('stand').open&&p.w.history.length===1&&!p.w.history.state&&p.locks.held.length===0,`${p.w.history.length} ${p.locks.held.length}`);t(`nothing saved or counted (${how})`,JSON.stringify([...p.store])===was&&p.counts.length===cn);
 p.$('standbtn').click();await wait();t(`opens again (${how})`,p.$('stand').open&&p.locks.held.length===1&&p.w.history.length===2)}
 // The screen lock: with "Keep screen on" already on there is one lock, and it stays after leaving. Taken again after the phone slept.
-{const p=mk(N,{...HUNT.big,wiWake:'1'});p.$('standbtn').click();await wait();t('one lock with Keep screen on',p.locks.asked===1&&p.locks.held.length===1);p.$('stnum').click();await wait();await wait();t('Keep screen on stays after leaving',p.locks.held.length===1&&p.store.get('wiWake')==='1')}
+{const p=mk(N,{...HUNT.big,wiWake:'1'});p.$('standbtn').click();await wait();p.run30();await wait();t('one lock with Keep screen on',p.locks.asked===1&&p.locks.held.length===1);p.leave();await wait();await wait();t('Keep screen on stays after leaving',p.locks.held.length===1&&p.store.get('wiWake')==='1')}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();p.vis(true);await wait();const none=p.locks.held.length===0;p.clock.t=N+9*36e5;p.vis(false);await wait();t('after sleep: lock and state again',none&&p.locks.held.length===1&&tx(p,'stwake')===''&&tx(p,'sthead')==='Over for today');
-p.locks.held[0].release();await wait();await wait();p.run1();t('says when the phone takes the lock away',/^Can’t keep the screen on/.test(tx(p,'stwake'))&&p.$('stsr').textContent.includes('Can’t keep the screen on'))}
-{const p=mk(N,HUNT.big);p.$('standbtn').click();p.$('stnum').click();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
+p.locks.held[0].release();await wait();await wait();p.run1();t('says when the phone takes the lock away',/^Can’t keep the screen on/.test(tx(p,'stwake'))&&p.$('stsr').textContent.includes('Can’t keep the screen on'));p.run30();await wait();t('asked for again while it is open',p.locks.held.length===1&&tx(p,'stwake')==='')}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.vis(true);p.vis(false);await wait();await wait();t('the page came back during a request',p.locks.held.length===1)}
+{const p=mk(N,HUNT.big);p.run30();await wait();t('no lock asked for by the page alone',p.locks.asked===0)}
+// A location request still running when it opens: the spot it finds is shown, and a failure says so on it.
+for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
+  t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
+{const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
 for(const w of ['no','none']){const p=mk(N,HUNT.big,{wake:w});p.$('standbtn').click();await wait();p.run1();t('says when the phone refuses',tx(p,'stwake')==='Can’t keep the screen on here. It may go dark.',w)}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();t('says nothing when it is kept on',tx(p,'stwake')==='')}
 // iPhone app: opening it starts no second banner and asks for no rating over it.
