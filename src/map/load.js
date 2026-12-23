@@ -162,7 +162,22 @@ const needMsg=n=>n.length===1?`Your saved ${n[0]} County map isn’t up to date 
 // The same in the status line. n: their names (none: which ones are saved couldn't be read); part: the land did open, not all of the rest (the property lines).
 const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'county maps'} couldn’t all be opened on this device: property lines may be missing. ${SLOWLOAD}`
   :!n.length?`Any map saved on this device couldn’t be opened. ${SLOWLOAD}`:n.length===1?`${slowLead(n[0])}. ${SLOWLOAD}`:`${n.length} of your saved county maps couldn’t be opened on this device. ${SLOWLOAD}`;
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
+// A piece of a file from our server: the library's own read, that also notes when data last came in (MOVED: for a request's signal; MOVEH: for a file's header and directories, read without
+// one). Anything but a plain piece of the same file (another ETag, a whole file, 416) is left to the library's read.
+const MOVED=new WeakMap();let MOVEH=0;
+async function rangeRead(s,own,at,n,sig,tag){const on=()=>{if(sig)MOVED.set(sig,Date.now());else MOVEH=Date.now()},
+    r=await fetch(s.url,{signal:sig,cache:s.mustReload?'reload':s.chromeWindowsNoCache?'no-store':'default',headers:{range:`bytes=${at}-${at+n-1}`}});on();
+  let e=r.headers.get('Etag');if(e&&e.startsWith('W/'))e=null;
+  if(r.status>=300&&r.status!==416)throw new Error('Bad response code: '+r.status);
+  if(r.status!==206||tag&&e&&e!==tag||!r.body){if(r.body)r.body.cancel().catch(()=>{});return own(at,n,sig,tag)}
+  const b=[],rd=r.body.getReader();let len=0,i=0;for(let c;!(c=await rd.read()).done;){b.push(c.value);len+=c.value.length;on()}
+  const all=new Uint8Array(len);for(const c of b){all.set(c,i);i+=c.length}
+  return {data:all.buffer,etag:e||undefined,cacheControl:r.headers.get('Cache-Control')||undefined,expires:r.headers.get('Expires')||undefined}}
+function noted(pm){const s=pm.source;if(s&&s.getBytes){const own=s.getBytes.bind(s);s.getBytes=(...a)=>rangeRead(s,own,...a)}return pm}
+// p, given up only when nothing has come in for ms: a slow line that moves is waited for.
+const quiet=(p,sig,ms)=>new Promise((ok,no)=>{const t=Date.now();let h=0;const go=()=>{const left=Math.max(t,MOVEH,MOVED.get(sig)||0)+ms-Date.now();if(left<=0)no(new Error('quiet'));else h=setTimeout(go,left+5)};go();
+  p.then(v=>{clearTimeout(h);ok(v)},e=>{clearTimeout(h);no(e)})});
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,noted(new pmtiles.PMTiles(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12))));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).
 let PROBEWHY='';
