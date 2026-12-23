@@ -1292,7 +1292,10 @@ _AR27, _GR = _AR + " | Expected: not yet published, check the DNR regulations | 
 IN5_CASES = [[d, {"wiZone": z, "wiRegion": a, "wiPlace": p, "wiKind": k}, on, nx, n] for d, z, a, p, k, on, nx, n in (
     ("2026-12-01T12:00", "E", "N", "Eau Claire", "bird", ["Canada goose | Your goose zone: North | to Dec 16"], [], "Your duck zone: North. No more duck dates for it in our list."),
     # Nothing left for the north: the section stays, with the reason.
-    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your goose zone: North. No more goose dates for it in our list."),
+    ("2026-12-23T12:00", "E", "N", "Eau Claire", "bird", [], [], "Your duck and goose zones: North. No more duck or goose dates for them in our list."),
+    ("2027-01-04T12:00", "C", "S", "Madison", "bird", [], [], "Your duck and goose zones: South. No more duck or goose dates for them in our list."),
+    # Goose is still open there, and listed: no line.
+    ("2026-12-23T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Jan 2"], [], ""),
     ("2026-12-01T12:00", "C", "S", "Madison", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
     ("2026-12-01T12:00", "A", "S", "Milwaukee", "bird", ["Canada goose | Your goose zone: South | to Dec 6", "Duck (and coot) | Your duck zone: South | to Dec 6",
      "Duck (and coot) | Open Water Duck Zone only: Lake Michigan and Green Bay, more than 500 feet from shore | to Dec 15"], ["Canada goose | Your goose zone: South | Opens again | Dec 19"], ""),
