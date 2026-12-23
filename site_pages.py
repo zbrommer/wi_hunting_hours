@@ -378,6 +378,12 @@ def season_table() -> list:
     return [r | {"open": "2000-01-01", "close": "9999-12-31"} if r.get("all_year") else r for r in geo("season-dates.json")]
 
 
+def group_names() -> list:
+    """The headings of /seasons/: "Bear and elk" names only the ones that have a row."""
+    has = [w for w in ("bear", "elk") if any(re.search(rf"\b{w}\b", r["season"], re.I) for r in geo("season-dates.json"))]
+    return [" and ".join(has).capitalize() or g if g == "Bear and elk" else g for g, _ in SEASON_GROUPS]
+
+
 def season_list() -> list:
     """season_table() for /seasons/: "g" = its group. Every goose row is for all wild geese (NR 10.01(1)), so the page says Goose."""
     keep, out = ("label", "zone", "region", "kind", "open", "close", "status", "opens_9am", "closed_counties", "hours", "permit", "bow_hours"), []
@@ -414,7 +420,7 @@ def seasons_page(ctx: dict) -> Page:
     line = lambda r: (f'<li class="r" data-to="{r["close"]}"><span>{esc(r["season"])}'
                       + "".join(f"<small>{esc(x)}</small>" for x in (r["label"], "Permit needed" if r.get("permit") and "permit" not in r["label"] else "", "Expected, not yet published" if r["status"] != "published" else "") if x)
                       + f"</span><i>{dates(r)}</i></li>")
-    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, (g, _) in enumerate(SEASON_GROUPS) if (G := [r for r in rows if r["g"] == i]))
+    every = "\n".join(f'<div><h3>{esc(g)}</h3>\n<ul class="rows">' + "\n".join(map(line, G)) + "</ul></div>" for i, g in enumerate(group_names()) if (G := [r for r in rows if r["g"] == i]))
     out = lambda href, text: f'<a href="{href}" target="_blank" rel="noopener">{text}</a>'
     main = "\n".join([
         f'<div><h1>{esc(c["h1"])}</h1><p class="lead" id="day">{esc(c["lead"])}</p></div>',
@@ -428,7 +434,7 @@ def seasons_page(ctx: dict) -> Page:
     fills = {"__SHARED__": part("shared.js").split("// Visit counts (AN2)")[0].rstrip(), "__SEASONS_JS__": part("seasons.js").rstrip().replace("__ZONES__", packed_json(geo("season-zones.json")["sets"])),
              "__NORTH__": re.search(r"(?m)^const NORTH=new Set\(\[.*?\]\);", part("template.html")).group(0), "__SEASONS__": packed_json(rows), "__EST__": packed_json([str(y) for y in ctx["estimated"]]),
              "__PLACES__": packed_json([p[:5] + [""] + p[6:] for p in ctx["places"]]), "__COUNTIES__": packed_json({"a": co["arcs"], "c": co["counties"]}),
-             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json([g for g, _ in SEASON_GROUPS])}
+             "__DATA__": packed_json({y: {a: packed(D[y]["big"][a]) for a, _ in AREAS} for y in D}), "__GROUPS__": packed_json(group_names())}
     js = strip_comments.js(re.sub("|".join(fills), lambda m: fills[m.group(0)], js))
     return Page("seasons/", c["title"], c["description"], c["link"], "2026-12-23", main, days=False, css=src("seasons.css"), script=js.strip())
 

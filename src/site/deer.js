@@ -30,6 +30,6 @@ function show(){
   $('rows').innerHTML=days.map(([w,d,[o,c]])=>`<tr><th scope="row">${w.replace('morrow','mor&shy;row')}<small>${name(d)}${over&&w==='Today'?'. Over for today':''}</small></th><td>${time(o)}</td><td>${time(c)}</td></tr>`).join('');
   const e=days.find(x=>EST.includes(x[1].slice(0,4)));$('est').hidden=!e;if(e)$('est').textContent=`Estimated. The DNR hasn’t published its ${e[1].slice(0,4)} chart yet.`;
   const [l,x]=EDGE[place+a+z]||[0,0];$('edge').hidden=!l&&!x;
-  $('edge').textContent=[l&&`${place} is by a zone line (${l}° W). On its other side, times are 4 minutes different.`,x&&`${place} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`].filter(Boolean).join(' ')}
+  $('edge').textContent=[l&&`${place} is by a zone line (${l}° W). On its other side, times are 4 minutes ${l===88+'ABCDEF'.indexOf(z)?'later':'earlier'}.`,x&&`${place} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`].filter(Boolean).join(' ')}
 show();setInterval(show,30000);document.addEventListener('visibilitychange',show);addEventListener('pageshow',show);
 }

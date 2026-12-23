@@ -10,7 +10,7 @@ __SEASONS_JS__
   D[y].big[a]=m;D[y].bird[a]=m.map(x=>x.map(([o,c])=>[o,c-20]))}}}
 const get=iso=>hoursAt(iso,region,zone),$=i=>document.getElementById(i),GROUPS=__GROUPS__;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
-const day=(iso,now)=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.slice(0,4)&&iso>addDays(now,60)?', '+iso.slice(0,4):''),span=(a,b)=>`${plain(a)} to ${plain(b)}`;
+const day=(iso,now)=>sname(iso).replace(/^\w+, /,'')+(iso.slice(0,4)!==now.slice(0,4)&&iso>addDays(now,60)?', '+iso.slice(0,4):''),span=(a,b)=>`${plain(a)} to ${plain(b)}`.replace(/ (?=[AP]M)/g,'\u00a0');   // a time and its AM or PM stay together
 // "to Jan 3"; in its last week, the days left to hunt (today counts until its hours are over).
 function till(r,now){if(r.close>'9')return 'All year';
   const d=Math.round((Date.parse(r.close)-Date.parse(now.iso))/864e5),end=hoursOf(r,now.iso),n=d+(end&&now.min>=end[1]?0:1);
@@ -23,7 +23,7 @@ function common(on,now){const h=!first&&hoursOf({kind:'big'},now.iso),t=h?span(.
 // Beside it: estimated hours, a year without a chart, a town that is really across a line from where its hours are for, an old copy of this page.
 function beside(now){const y=now.iso.slice(0,4),t=!first&&townOff();
   return [!hoursAt(now.iso,region,zone)?`No hours for ${y} yet. The DNR hasn’t published its chart.`:!first&&EST.includes(y)&&`Hours are estimated. The DNR hasn’t published its ${y} chart yet.`,
-    t&&t.line&&`${esc(place)} is by a zone line (${t.line}° W). On its other side, times are 4 minutes different.`,t&&t.area&&`${esc(place)} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`,
+    t&&t.line&&`${esc(place)} is by a zone line (${t.line}° W). On its other side, times are 4 minutes ${t.line===88+'ABCDEF'.indexOf(zone)?'later':'earlier'}.`,t&&t.area&&`${esc(place)} is by the Northern/Southern area line. On its other side, times are up to 9 minutes different.`,
     keptSay(+$('today').dataset.kept||0)].filter(Boolean)}
 function season({name,rows},now,bow,usual){
   const H=rows.map(r=>{if(r.hours==='none')return 'No set hours';const h=hours(r,now),t=h?span(...h):'';return t===usual?'':t}),one=H.every(x=>x===H[0]),many=rows.length>1,top=one&&H[0]||!many&&till(rows[0],now);   // without hours of its own, a season's one last day stands beside its name
@@ -34,7 +34,7 @@ function season({name,rows},now,bow,usual){
 // (archery deer; bear and elk too: NR 10.06(8)), to that row's own last day, all of it, and for a date that is only expected as well.
 function bowLine(now){
   const L=hereRows(now.iso,r=>every(r)&&r.bow_hours&&r.open<=now.iso&&now.iso<=r.close),h=!first&&hoursAt(now.iso,region,zone);
-  return L.length?`Bow or crossbow${L.every(r=>r.zone&&!r.yours)?' where archery deer is open':''}: ${h?span(...h):'deer hours'}`:''}
+  return L.length?`Bow or crossbow${L.every(r=>r.zone&&!r.yours)?' where archery deer is open':''}: ${h?`<span class="tt">${span(...h)}</span>`:'deer hours'}`:''}
 // Why more than the hunter's own zone is listed, and a zone with no dates left.
 function note(rows){
   const s=spotFor(),k=[...new Set(rows.map(r=>r.near).filter(Boolean))].map(x=>x==='deer'?'deer unit':x+' zone');

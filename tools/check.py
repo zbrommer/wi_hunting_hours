@@ -1370,8 +1370,8 @@ t('a rough fix shows both sides',list(a,'onlist').length===1&&/^Your spot is clo
 // Opened again, a rough fix is only "Around <town>": every zone's rows, none called the hunter's own. A good one is "Near <town>".
 const back=mk(H,at('2026-12-02T12:00'),Object.fromEntries(c.store)),old=mk(plain,at('2026-12-02T12:00'),Object.fromEntries(c.store));
 t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.test(c.store.get('wiPlace'))&&['onlist','oplist'].every(i=>back.$(i).innerHTML===old.$(i).innerHTML)&&note(back)==='Your saved spot is a rough one, so dates for every zone are listed. Pick a closer spot to see only yours.'&&!note(mk(H,at('2027-04-22T12:00'),{...Object.fromEntries(c.store),wiMode:'turkey'}))&&/^Set from a spot around /.test(back.$('adjfrom').textContent),`${a.store.get('wiPlace')}, ${c.store.get('wiPlace')}: ${JSON.stringify(list(back,'onlist'))} ${back.$('adjfrom').textContent}`);
-const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of a lake county',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
-// Open water for a spot in a lake county kept as its nearest town, which may be in the next county.
+const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of the shore',ow(run(H,15000,43.02,-88.1))&&!ow(run(H,20,43.02,-88.1)))}
+// Open water for a spot by the lake kept as its nearest town, which may be farther from the shore.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
 for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;n++;for(const [i] of kept(la,lo)){
   seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}}
@@ -2302,12 +2302,12 @@ def check_zones_deer():
         for (n, at_), x in zip(ask, play(page, [{"now": f"{day}T18:00Z", "saved": {"wiPlace": n, "wiZone": s[1], "wiRegion": s[0]}} for n, s in ask]) or [{}] * len(ask)):
             was, to = moved.get(n, ("", ""))
             line = 87 + max("ABCDEF".index(was[1]), "ABCDEF".index(to[1])) if was == at_ and was[1] != to[1] else 0
-            want_ = [f"{n} is by a zone line ({line}° W). On its other side, times are 4 minutes different."] * bool(line) + [f"{n} is by the Northern/Southern area line. On its other side, times are up to {far} minutes different."] * (was == at_ and was[0] != to[0])
+            want_ = [f"{n} is by a zone line ({line}° W). On its other side, times are 4 minutes {'later' if to[1:] > was[1:] else 'earlier'}."] * bool(line) + [f"{n} is by the Northern/Southern area line. On its other side, times are up to {far} minutes different."] * (was == at_ and was[0] != to[0])
             if x.get("edge") != " ".join(want_):
                 out.append((n, at_, x.get("edge")))
         return out
     check(all(abs("ABCDEF".index(a[1]) - "ABCDEF".index(b[1])) < 2 for a, b in moved.values()) and not (got_ := edge_problems(dt_)), f"/deer/: a town across a line: {got_[:3]}")
-    for a_, b_ in (("$('edge').hidden=!l&&!x", "$('edge').hidden=true"), ("EDGE[place+a+z]||[0,0]", "EDGE[place+a+z]||[88,0]"), ("EDGE[place+a+z]", "EDGE[place.replace('Near ','')+a+z]")):
+    for a_, b_ in (("$('edge').hidden=!l&&!x", "$('edge').hidden=true"), ("EDGE[place+a+z]||[0,0]", "EDGE[place+a+z]||[88,0]"), ("EDGE[place+a+z]", "EDGE[place.replace('Near ','')+a+z]"), ("?'later':'earlier'", "?'earlier':'later'")):
         check(not moved or dt_.count(a_) == 1 and bool(edge_problems(dt_.replace(a_, b_))), f"/deer/: a broken copy of the line warning wasn't told: {b_}")
     d0 = f"{day}"
     ex, blocked, junk, late, after, gone = play(dt_, [{"now": f"{d0}T18:00Z"}, {"now": f"{d0}T18:00Z", "blocked": True}, {"now": f"{d0}T18:00Z", "saved": {"wiZone": "x", "wiPlace": "Test town"}},
@@ -2339,11 +2339,24 @@ timed(check_zones_deer)
 
 
 OPEN1_JS = r"""const {page}=require(process.argv[1]),{html,runs}=JSON.parse(require('fs').readFileSync(0,'utf8')),p=page(html,{now:Date.parse('2026-12-23T18:00:00Z')}),out=[];
-p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent:''},was=[...p.store.keys()].length;
+p.code.forEach(c=>p.run(c));const show=p.timers.find(x=>x[1]===30000)[0],text=(e,s)=>{const x=e.querySelector(s);return x?x.textContent.replace(/\u00a0/g,' '):''},was=[...p.store.keys()].length;
 for(const [t,s] of runs){p.clock.t=t;for(const k of ['wiZone','wiRegion','wiPlace'])p.store.delete(k);if(s)for(const k in s)p.store.set(k,s[k]);show();
  out.push([p.$('day').textContent,p.$('list').querySelectorAll('section').map(g=>[text(g,'h2'),g.querySelectorAll('li').map(l=>{const [a,...d]=l.querySelectorAll('div');return [text(a,'b'),text(a,'i'),text(l,'.bow'),d.map(x=>[x.querySelector('.bow')?'':text(x,'span'),text(x,'i')])]})]),p.$('hrs').hidden?'':text(p.$('hrs'),'b'),p.$('notes').textContent,p.$('dates').querySelectorAll('li').filter(l=>!l.hidden).length,p.$('dates').querySelectorAll('div').filter(g=>g.hidden!==g.querySelectorAll('li').every(l=>l.hidden)).length,p.$('hrs').hidden?'':p.$('hrs').innerHTML])}
 process.stdout.write(JSON.stringify([out,was,p.$('dates').open,p.$('today').hidden]),()=>process.exit(0))"""
-LAKE_SIDE = {"Marinette", "Oconto", "Brown", "Door", "Kewaunee", "Manitowoc", "Sheboygan", "Ozaukee", "Milwaukee", "Racine", "Kenosha"}   # the Open Water duck zone is off their shore
+
+
+def shore_km(lat, lon):
+    """How far a spot (lon west, as a negative number) is from the shore of Lake Michigan or Green Bay, by the state's own outline (the page has the counties')."""
+    out = shore_km.of = getattr(shore_km, "of", None) or [(a, b) for r in json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"] for a, b in zip(r, r[1:])
+                                                       if all(y > 42.5 and (x > -88.1 and y < 45.1 or x > -87.5 and y < 46) for x, y in (a, b))]
+    best = 9
+    for (ax, ay), (bx, by) in out:
+        dx, dy, px, py = (bx - ax) * .71, by - ay, (lon - ax) * .71, lat - ay
+        u = max(0, min(1, (px * dx + py * dy) / (dx * dx + dy * dy or 1)))
+        best = min(best, ((px - u * dx) ** 2 + (py - u * dy) ** 2) ** .5)
+    return best * 111.2
+
+
 
 
 def open1_problems(node, page, sets, want):
@@ -2451,10 +2464,10 @@ def check_open1():
             zones[s] = {"S" if s == "duck" and q == "M" else q for q in {own, *(q for q, k in km.items() if k < .3)}}
         near = [s for s in zones if len(zones[s]) > 1]
         # What a spot adds: a zone it is surely in, a line it is near, a county with a rule of its own.
-        new = {("near", near[0])} if len(near) == 1 else {*((s, *v) for s, v in zones.items()), ("county", c if c in ("Clark", "Marathon", "Taylor") else c in LAKE_SIDE)} if not near else set()
-        if c and clear and new - seen:
+        new = {("near", near[0])} if len(near) == 1 else {*((s, *v) for s, v in zones.items()), ("county", c if c in ("Clark", "Marathon", "Taylor") else shore_km(y, x) < 8.3)} if not near else set()
+        if c and clear and not 7 < shore_km(y, x) < 10 and new - seen:
             seen |= new
-            spots.append({"at": f"{y:.4f}, {x:.4f}", "zone": "ABCDEF"[max(0, min(5, int(-x) - 87))], "area": "N" if c in NORTH else "S", "county": c, "zones": zones})
+            spots.append({"at": f"{y:.4f}, {x:.4f}", "zone": "ABCDEF"[max(0, min(5, int(-x) - 87))], "area": "N" if c in NORTH else "S", "county": c, "lake": shore_km(y, x) < 8.3, "zones": zones})
     sides = {k: {frozenset(s["zones"][k]) for s in spots[1:]} for k in ("goose", "grouse", "rabbit", "deer")}
     check({"Clark", "Marathon", "Taylor"} <= {s["county"] for s in spots[1:]} and 10 < len(spots) < 30 and all(len(v) > 1 for v in sides.values()) and any(len(q) > 1 for v in sides.values() for q in v), f"OPEN1: the {len(spots)} spots don't cover the zones and both sides of a line")
     clock = lambda m: f"{(m // 60 + 11) % 12 + 1}:{m % 60:02d} {'AM' if m < 720 else 'PM'}"
@@ -2473,7 +2486,7 @@ def check_open1():
             if s and s["county"] in r.get("closed_counties", ()):
                 continue
             k, _, c = r.get("zone", "").partition(":")
-            hit = [True] if not s or not k else [s["county"] in LAKE_SIDE] if c == "O" else [c in (q.split(":")[0] if k == "deer" else q) for q in s["zones"][k]]
+            hit = [True] if not s or not k else [s["lake"]] if c == "O" else [c in (q.split(":")[0] if k == "deer" else q) for q in s["zones"][k]]
             if any(hit):
                 out.append((r, all(hit) and bool(s or not k)))
         long = [r for r, a in out if a and r["season"] != base(r["season"])] if s else []
@@ -2491,7 +2504,7 @@ def check_open1():
         own = {n: (540 if all(r["open"] == iso and r.get("opens_9am") for r in R) else hours(iso, R[0]["kind"], s)[0], hours(iso, R[0]["kind"], s)[1]) for n, R in by.items() if s and not no(R[0])}
         usual = (h := hours(iso, "big", s)) if s and hours(iso, "big", s) in own.values() else None
         bow = [a for r, a in rows if r.get("bow_hours") and r["open"] <= iso <= r["close"]]
-        for g, rx in sp.SEASON_GROUPS:
+        for g, rx in zip(sp.group_names(), (x for _, x in sp.SEASON_GROUPS)):
             for name, R in by.items():
                 if not re.search(rx, name, re.I):
                     continue
@@ -2548,15 +2561,16 @@ def check_open1():
     def beside(page, *runs):
         r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc(d, 720, 0), s and dict(zip(("wiPlace", "wiZone", "wiRegion"), s))] for d, *s in runs]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
         return [(re.findall(r"<small>(.*?)</small>", x[6])[bool(x[2]):], x[3], x[2] != "") for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
-    lon_ = lambda n: next(p[3] for p in json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1]) if p[0] == n)
-    est, gone, mad, by_ = min(EST), int(max(EST)) + 1, ("Madison", "C", "S"), lambda n, l: f"{n} is by a zone line ({l}° W). On its other side, times are 4 minutes different."
-    runs = [("2026-12-20", *mad), (f"{est}-01-05", *mad), (f"{gone}-01-05", *mad), (f"{gone}-01-05",), ("2026-12-20", "Cedarburg", "B", "S"), ("2026-12-20", "Rock Falls", "E", "N"), ("2026-12-20", "Cedarburg", "A", "S"), ("2026-11-28", "Crivitz", "A" if abs(lon_("Crivitz")) < 88 else "B", "N")]
+    pl_ = json.loads(re.search(r"const PLACES=(\[.*?\]);", html)[1])
+    lon_ = lambda n: next(p[3] for p in pl_ if p[0] == n)
+    est, gone, mad, by_ = min(EST), int(max(EST)) + 1, ("Madison", "C", "S"), lambda n, l, w: f"{n} is by a zone line ({l}° W). On its other side, times are 4 minutes {w}."
+    runs = [("2026-12-20", *mad), (f"{est}-01-05", *mad), (f"{gone}-01-05", *mad), (f"{gone}-01-05",), ("2026-12-20", "Cedarburg", "B", "S"), ("2026-12-20", "Rock Falls", "E", "N"), ("2026-12-20", "Cedarburg", "A", "S"), ("2026-12-20", "Elkhart Lake", "A", "S"), ("2026-11-28", "Crivitz", "A" if abs(lon_("Crivitz")) < 88 else "B", "N")]
     fit = lambda n: f"{n} isn’t in your saved area and zone, so every zone is listed. Pick your spot again."
     none_ = f"No hours for {gone} yet. The DNR hasn’t published its chart."
     said = beside(t, *runs)
-    check([x[0] for x in said] == [[], [f"Hours are estimated. The DNR hasn’t published its {est} chart yet."], [none_], [none_], [by_("Cedarburg", 88)], [], [], said[-1][0]] and [x[2] for x in said][:3] == [True, False, False]
+    check([x[0] for x in said] == [[], [f"Hours are estimated. The DNR hasn’t published its {est} chart yet."], [none_], [none_], [by_("Cedarburg", 88, "earlier")], [], [], [by_("Elkhart Lake", 88, "later")], said[-1][0]] and [x[2] for x in said][:3] == [True, False, False]
           and [fit(n) in x[1] for n, x in zip(("Rock Falls", "Cedarburg"), said[5:])] == [True, True] and "every zone is listed" not in said[0][1]
-          # Zones without dates left are named: off Crivitz the Open Water duck zone is still open.
+          # Zones without dates left are named: the Open Water duck zone is still open off that county.
           and "No more dates in our list for the South duck zone or grouse zone B." in said[0][1] and "No more dates in our list for the North duck zone." in said[-1][1], f"/seasons/: what stands beside the hours: {said}")
     far = max(abs(a[i] - b[i]) for y in D for k in ('big', 'bird') for M, N in zip(D[y][k]['N'], D[y][k]['S']) for a, b in zip(M, N) for i in (0, 1))
     check(f"times are up to {far} minutes different" in t, f"/seasons/: the two areas' times differ by up to {far} minutes; the line for a town by the area line says another number")
@@ -2574,6 +2588,20 @@ def check_open1():
                                                                                                           ("n=openList(now).length", "n=openNow(now).length"), ("[region,zone,place,first,spotPt,hid]=was", "hid=was[5]"), ("n>3?`All", "n>0?`All"), ("$('opener').hidden=false;put('onh'", "$('opener').hidden=!list.length&&!on.length&&!zn;put('onh'")))])
     check(not said, f"the hours page's link to /seasons/: {said}")
     check(all(b and "crashed" not in b[0] for b in broken), f"OPEN1: a broken copy of the hours page's link wasn't told: {[b[:1] for b in broken]}")
+    # The Open Water duck zone is for spots by that water: not for Crivitz, in a county on the bay and far inland. Partridge: no county note where the closed ones are far.
+    def rows_of(page):
+        r = subprocess.run([node, "-e", OPEN1_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": page, "runs": [[utc("2026-12-10", 720, 0), {"wiPlace": p, "wiRegion": "N" if p_[1] in NORTH else "S", "wiZone": sp.zone_of(p_[3])}] for p in lake_ for p_ in [next(q for q in pl_ if q[0] == p.replace("Near ", ""))]]}), capture_output=True, text=True, encoding="utf-8", timeout=60)
+        return [("Open Water Duck Zone" in str(x[1]), "Not in Clark, Marathon or Taylor" in str(x[1])) for x in json.loads(r.stdout)[0]] if not r.returncode else r.stderr[-300:]
+    lake_ = {"Marinette": (True, False), "Peshtigo": (True, False), "Green Bay": (True, False), "Milwaukee": (True, False), "Near Sturgeon Bay": (True, False), "Crivitz": (False, False), "Suring": (False, False), "Madison": (False, False),
+             "Superior": (False, False), "Hamburg": (False, True), "Near Hamburg": (False, True), "Wausau": (False, False)}
+    shown_ = rows_of(t)
+    check(shown_ == list(lake_.values()), f"/seasons/: Open Water ducks and partridge's county note by town: {dict(zip(lake_, shown_))}")
+    for w, a_, b_ in (("ducks on the lake for a town far inland", "(s.town?16:8+s.km)/111.2", "99"), ("no ducks on the lake by the lake", "(s.town?16:8+s.km)/111.2", "0"), ("partridge's counties told everywhere", "?{...r,label:''}:r)", "?r:r)"), ("partridge's counties never told", "n=>r.closed_counties.includes(n))?{", "n=>false)?{")):
+        check(t.count(a_) == 1 and rows_of(t.replace(a_, b_)) != shown_, f"/seasons/: a broken copy wasn't told: {w}")
+    check((x_ := "?'later':'earlier'") in t and beside(t.replace(x_, "?'earlier':'later'"), ("2026-12-20", "Cedarburg", "B", "S"))[0][0] == [by_("Cedarburg", 88, "later")], "/seasons/: a line warning with the wrong direction wasn't told")
+    # A time and its AM or PM stay together, and both times of the bow line go to the next line as one.
+    check("replace(/ (?=[AP]M)/g,'\\u00a0')" in t and '<span class="tt">${span(...h)}</span>' in t and ".tt{display:inline-block}" in t, "/seasons/: a time can break before its AM or PM")
+    check(sp.group_names() == [g if g != "Bear and elk" else " and ".join(w for w in ("Bear", "elk") if any(re.search(w, r["season"], re.I) for r in ALL_SEASONS)).capitalize() or g for g, _ in sp.SEASON_GROUPS] and all(f"<h3>{g}</h3>" in t for g in sp.group_names() if g != "Bear and elk"), f"/seasons/: its headings: {sp.group_names()}")
     # Broken copies, each on the days it is about.
     muts = (("open after its last day's hours", "&&(c==null||now.min<c)", "", " 23:59"), ("open before its first hours", "if(!begun(r,now))continue;", "", " 8:59"), ("an expected season called open", "if(r.status==='published'&&", "if(", "2027-10-"),
             ("a time for an animal with none", "if(r.hours==='none')return 'No set hours';", "", "2026-12-20"), ("a season with other hours that doesn't say so", "return t===usual?'':t}", "return ''}", "2026-10-20"), ("a 9 AM opener that doesn't say so", "return t===usual?'':t}", "return t===usual||r.kind==='big'?'':t}", "2026-10-17 9:00"),
