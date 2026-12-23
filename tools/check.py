@@ -1180,6 +1180,11 @@ t('closed before Your spot opens over it',now&&p.$('settings').open&&p.w.history
 p.$('spotbtn').click();t('a key works at once after leaving',p.$('settings').open);p.$('settings').close();p.clock.t+=300;tap('spotbtn');t('a later tap works',p.$('settings').open)}
 for(const w of ['no','none']){const p=mk(N,HUNT.big,{wake:w});p.$('standbtn').click();await wait();p.run1();t('says when the phone refuses',tx(p,'stwake')==='Can’t keep the screen on here. It may go dark.',w)}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();t('says nothing when it is kept on',tx(p,'stwake')==='')}
+// How to leave is said near the number for the first seconds, each time it opens; then it goes and nothing else moves (its place stays).
+{const p=mk(N,HUNT.big),v=()=>tx(p,'sttip')==='Tap anywhere to leave'&&p.$('sttip').style.visibility!=='hidden',go=ms=>{p.clock.t+=ms;p.run1();return v()};p.$('standbtn').click();await wait();
+const a=[v(),go(4000),go(3000),go(6e4)];p.leave();await wait();await wait();p.$('standbtn').click();a.push(v());t('says how to leave, for the first seconds',a.join()==='true,true,false,false,true'&&!p.$('sttip').hidden,a.join())}
+// Large text on a small phone: a number below the edge is brought into sight; one already in sight stays where it is.
+for(const [top,want] of [[500,410],[100,0]]){const p=mk(N,HUNT.big),d=p.$('stand');d.clientHeight=300;d.scrollTop=0;p.$('stnum').getBoundingClientRect=()=>({top:top-d.scrollTop,bottom:top+120-d.scrollTop,width:200,height:120});p.$('standbtn').click();await wait();t('the number is in sight',d.scrollTop===want,top+': '+d.scrollTop)}
 // iPhone app: opening it starts no second banner and asks for no rating over it.
 {const calls=[],nat={isNativePlatform:()=>true,getPlatform:()=>'ios',PluginHeaders:[],Plugins:{LocalNotifications:{checkPermissions:async()=>({display:'granted'}),getPending:async()=>({notifications:[]}),schedule:async()=>{},cancel:async()=>{}}},nativePromise:async(a,b)=>{calls.push(a+'.'+b);return{ok:true}}};
 const p=mk(N,{...HUNT.big,wiDays:'{"n":2,"last":"2026-12-22"}'},{native:nat,protocol:'capacitor:'});await wait();const n0=calls.length;p.$('standbtn').click();await wait();p.run1();t('no second banner',calls.length===n0&&calls.filter(x=>x==='LiveHunt.start').length===1,calls.join());
@@ -1208,7 +1213,8 @@ def check_in11():
     muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
             "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
             "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
-            "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)")}
+            "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)"),
+            "says how to leave, for the first seconds": ("Math.abs(Date.now()-stAt)<6000", "true"), "the number is in sight": ("if(b.top<0||b.bottom>d.clientHeight)", "if(false)")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     r = subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([html, *(html.replace(o, n) for o, n in muts.values())]), capture_output=True, text=True, encoding="utf-8", timeout=240)
     if r.returncode:

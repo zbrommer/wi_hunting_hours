@@ -315,7 +315,7 @@ __QUESTIONS____SITE_NOTICE__
 <dialog class="sh" id="help" aria-labelledby="helpt"><div class="st"><h2 id="helpt" tabindex="-1" autofocus></h2><button type="button" class="ib" data-x aria-label="Close"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><ol class="ol" id="helpsteps"></ol><p class="nt" id="helpnote"></p></dialog>
 <!-- Stand countdown (IN11): what is on screen is hidden from screen readers by the button's name; they get the state (#stsr) and, when they read on, the time left. -->
 <dialog class="sd" id="stand" aria-labelledby="standt" aria-describedby="stsr"><h2 class="vh" id="standt" tabindex="-1" autofocus>Stand countdown</h2><p class="vh" id="stsr" role="status"></p><p class="vh" id="stleft"></p>
-  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
+  <button type="button" class="sx" data-x aria-label="Leave the stand countdown"><span class="q" id="stspot"></span><span><span class="m" id="sthead"></span><b id="stnum"></b><span class="m" id="stto"></span><span id="stalt"></span><span class="q" id="sttip">Tap anywhere to leave</span></span><span class="q"><span id="stnow"></span><span id="stwake"></span></span></button></dialog>
 <p id="tbnote" role="status" hidden></p>
 <script>
 {
@@ -590,11 +590,14 @@ const estd=iso=>EST.has(iso.slice(0,4))?' (estimated)':'',starts=(tl,m)=>`${tl?'
 function stand(now,hero,sr,head,to,alt){
   const no=wakeNo?'Can’t keep the screen on here. It may go dark.':'',a=alt.filter(Boolean).join('. ');
   tbSet($('sthead'),head);tbSet($('stnum'),hero,true);tbSet($('stto'),to);tbSet($('stalt'),a);tbSet($('stspot'),$('spotsum').textContent);tbSet($('stnow'),`Now ${plain(now.min)}`);tbSet($('stwake'),no);
+  $('sttip').style.visibility=Math.abs(Date.now()-stAt)<6000?'':'hidden';// for the first seconds; its place stays, so nothing moves when it goes
   tbSet($('stsr'),[head,to,a,no].filter(Boolean).map(x=>x.replace(/\.$/,'')+'.').join(' '));tbSet($('stleft'),sr);
   if($('stnum').textContent.length!==fitStand.n)fitStand()}
 // The number as wide as the screen, and never taller than two fifths of it; again when it gets shorter, the phone turns or the text size changes.
 function fitStand(){const n=$('stnum');if(!$('stand').open)return;fitStand.n=n.textContent.length;n.style.fontSize='100px';
-  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':''}
+  const r=n.getBoundingClientRect(),W=n.parentNode.clientWidth;n.style.fontSize=r.width&&W?Math.floor(Math.min(W/r.width,innerHeight*.4/r.height)*98)+'px':'';
+  // With large text on a small phone the number can be below the edge: bring it into sight.
+  const d=$('stand'),b=n.getBoundingClientRect();if(b.top<0||b.bottom>d.clientHeight)d.scrollTop+=b.top-Math.max(0,(d.clientHeight-b.height)/2)}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
   if(!t){tb.hidden=true;stand(now,'','','No times for today','Check the DNR’s shooting hours.',[]);return}
