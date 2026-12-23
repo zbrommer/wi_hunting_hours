@@ -116,7 +116,7 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .maptxt{margin:6px 0 0;font-size:15px}.maptxt:empty{display:none}.maptxt .warn{display:block;color:var(--mute);margin-top:2px}
 .mapuse,.mapzin{width:100%;margin-top:8px}
 /* W2 + W1: the action row under the spot line while Change is open, for returning visitors: Here (one-tap locate) and the land map link. */
-.spotacts{display:grid;grid-template-columns:auto minmax(0,1fr);margin-bottom:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow)}
+.spotacts{display:grid;grid-template-columns:minmax(min-content,auto) minmax(min-content,1fr);margin-bottom:12px;background:var(--card);border-radius:14px;box-shadow:var(--shadow)}
 .here{display:flex;align-items:center;gap:8px;min-height:56px;min-width:112px;padding:6px 14px;border:0;border-right:1px solid var(--line);background:none;font:600 17px/1.25 var(--sans);text-align:left;border-radius:14px 0 0 14px}
 .here svg{flex:none}.here small{display:block;font:400 13px/1.3 var(--sans);color:var(--mute)}.here[aria-busy=true]{color:var(--mute)}.here[aria-busy=true] .sfx{display:none}
 @media(prefers-reduced-motion:no-preference){.here[aria-busy=true] svg{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
@@ -186,8 +186,9 @@ label{display:block;font-weight:600;font-size:15px;margin-bottom:6px}
 .end{text-align:center;font-size:15px;color:var(--mute)}.end .lk{color:var(--ink)}
 .times{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-top:14px}
 .times div span{display:block;font-size:15px;font-weight:600;color:var(--mute)}
-.times b{font:700 clamp(50px,17vw,84px)/1 var(--cond);white-space:nowrap;letter-spacing:-.01em}
-.times b i{font-style:normal;font-size:22px;margin-left:4px;letter-spacing:0;color:var(--mute)}
+.times.stack{grid-template-columns:minmax(0,1fr)}
+.times b{font:700 calc(var(--fit,1)*clamp(50px,17vw,84px))/1 var(--cond);white-space:nowrap;letter-spacing:-.01em}
+.times b i{font-style:normal;font-size:calc(var(--fit,1)*22px);margin-left:4px;letter-spacing:0;color:var(--mute)}
 .times .rule,.times .alt{margin:0;font-size:15px;font-weight:500;line-height:1.35}
 .times .alt{margin-top:6px;font-weight:600}.times .alt b{font:700 22px/1 var(--cond);letter-spacing:0;color:inherit}
 .tkhint{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:start;margin:14px 0 0;padding:12px 14px;border-radius:10px;background:var(--sel);font-size:15px;line-height:1.4}.tkhint[hidden]{display:none}
@@ -212,6 +213,8 @@ table{width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:ta
 th{font-weight:500;font-size:13px;color:var(--mute);text-align:right;padding:4px 8px}
 td{padding:0 8px;height:44px;border-top:1px solid var(--line);text-align:right;white-space:nowrap}
 th:first-child,td:first-child{text-align:left}td small{font-size:13px;color:var(--mute)}td small.teal{display:block;line-height:1.2;padding-bottom:4px;color:var(--ink)}
+/* fitRows() adds these only while the table is wider than its card */
+.w1 th,.w1 td{padding:0 4px}.w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w2 td{white-space:normal}.w3 td:first-child{overflow-wrap:anywhere}.w3 td span{white-space:normal}
 td button{border:0;background:none;padding:0;width:100%;min-height:44px;text-align:left;line-height:1.3;font-weight:inherit}
 #rows tr{cursor:pointer}@media(hover:hover){#rows tr:hover td{background:var(--sel)}}
 tr.sel td{background:var(--sel);font-weight:600}tr.sel td:first-child{border-radius:8px 0 0 8px}tr.sel td:last-child{border-radius:0 8px 8px 0}
@@ -253,15 +256,16 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
 .tb-l{flex:1;display:flex;flex-direction:column}
 .tb-r{flex:none;display:flex;flex-direction:column;align-items:flex-end;text-align:right}
 /* Every piece stays one line in any font (the apps use wider system fonts): tbFit() picks the short label / caption when
-   the full one doesn't fit, then fitMain() shrinks the countdown (>= 22px). Keeps the bar (~68px) under the 100px scroll padding. */
+   the full one doesn't fit, then fitMain() shrinks the countdown or drops the target time. Keeps the bar (~68px) under the 100px scroll padding. */
 #tblbl{font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap;overflow:hidden}
-#tbmain{display:block;font:700 32px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#tbr.off{display:none}
+#tbmain{display:block;font:700 calc(var(--fit,1)*32px)/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #tbmain u,#tbtime u{text-decoration:none;font-size:.69em;margin:0 .1em 0 .03em}
 #tbtime{display:block;font:700 22px/1 var(--cond);font-variant-numeric:tabular-nums;white-space:nowrap}
 #tbtime u{margin:0 0 0 2px;font-size:.6em}
 #tbcap{display:block;font:500 13px/16px var(--sans);color:var(--ink2);white-space:nowrap}
 .topbar.last #tblbl,.topbar.last #tbmain,.topbar.ask #tblbl,.topbar.teal #tbcap{color:var(--flare)}
-.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:22px;line-height:1.25}
+.topbar.over #tbmain{color:var(--ink2)}.topbar.ask #tbmain{font-size:calc(var(--fit,1)*22px);line-height:1.25}
 .tbgo{display:none;flex:none;width:44px;height:44px;place-items:center;font:700 22px/1 var(--sans);color:var(--flare)}
 .topbar.ask .tbgo{display:grid}
 .tbrail{position:relative;height:4px;background:rgba(255,255,255,.14)}
@@ -279,6 +283,8 @@ html{scroll-padding-top:100px}
 .app .hd{padding-top:env(safe-area-inset-top)}.app .topbar{top:env(safe-area-inset-top)}
 .app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--head)}
 html.app{scroll-padding-top:calc(100px + env(safe-area-inset-top))}
+/* Large text on a small phone (fitMain): the strip scrolls away, and its notes show at the bottom of the screen instead */
+.topbar[data-tall]{position:relative;top:0}.topbar[data-tall] #tbnote{position:fixed;z-index:20;top:auto;bottom:0}
 @media(prefers-reduced-motion:no-preference){.bar .win,.bar .now{transition:left .25s,width .25s}#tbfill{transition:width .25s}.spotbox.open .controls,.setcard{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-6px)}}}
 /* Computer: two columns, so the times, the zone map and the 14-day table share the screen; the strip no longer needs to stick */
 @media(min-width:900px){
@@ -293,7 +299,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
 #kinds{grid-template-columns:repeat(3,minmax(0,1fr))}.pair{max-width:420px}
 .find,.first .find{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-rows:repeat(6,auto) 1fr;column-gap:32px;align-items:start}
 .find>*,.first .qrow>*{grid-column:1}.find>.mapbox{grid-column:2;grid-row:1/span 7;margin-top:0}
-.times b{font-size:120px}.bar{height:48px}
+.times b{font-size:calc(var(--fit,1)*120px)}.bar{height:48px}
 .zcard{display:grid}
 }
 @media(min-width:900px) and (pointer:fine){td{height:39px}td button{min-height:39px}}
@@ -670,31 +676,41 @@ function liveSync(force){
       :r?.why==='past'||r?.why==='busy'?'':'Lock Screen countdown couldn’t start: '+(r?.why||'unknown error'));
   },e=>{liveKey='';liveNote('Lock Screen countdown couldn’t start: '+(e?.message||e))});
 }
-// Top bar countdown: shrink the font until it fits on one line (refit when the text length, the width or the fonts change;
-// digits are tabular, so a ticking countdown keeps its width). >= 22px for a countdown, 16px for the first-visit question.
-function fitMain(force){const e=$('tbmain'),k=e.textContent.length+'|'+e.parentNode.clientWidth+'|'+$('tbr').offsetWidth+'|'+first;
-  if(!force&&k===fitMain.k)return;fitMain.k=k;e.style.fontSize='';
-  if(e.scrollWidth>e.clientWidth&&e.clientWidth)e.style.fontSize=Math.max(first?16:22,Math.floor(parseFloat(getComputedStyle(e).fontSize)*e.clientWidth/e.scrollWidth*.98))+'px'}
+// Sizes are set in the CSS times --fit, which only ever makes them smaller: a share of the size, not a px size, so it also holds
+// when the phone's text setting enlarges every px (HP1, 200% text).
+const over=e=>e.clientWidth&&e.scrollWidth>e.clientWidth;
+// Top bar countdown: always whole. Shrink it (to 70% at most: 22px, 15px for the first-visit line) until it fits on one line; if that
+// isn't enough, the target time beside it goes (the times card has it). Refit when the text length, the width or the fonts change;
+// digits are tabular, so a ticking countdown keeps its width. A bar over a quarter of the screen high (large text) doesn't stick.
+function fitMain(force){const e=$('tbmain'),R=$('tbr'),tb=$('topbar'),key=()=>[e.textContent.length,e.parentNode.clientWidth,R.offsetWidth,first].join('|');
+  if(!force&&key()===fitMain.k)return;
+  const shrink=()=>{e.style.removeProperty('--fit');if(over(e))e.style.setProperty('--fit',Math.max(.7,e.clientWidth/e.scrollWidth*.97).toFixed(3))};
+  R.classList.remove('off');shrink();if(over(e)){R.classList.add('off');shrink()}
+  tb.toggleAttribute('data-tall',tb.offsetHeight>innerHeight/4);fitMain.k=key()}
 // Label and caption (QA B19/B21 intent): the full wording, else the short one when it doesn't fit (the right column never
 // shrinks, so a long caption is swapped when the countdown or label would be squeezed). Only touches the DOM when the texts
 // or the width change.
 const tbSet=(e,v,html)=>{if(e._v===v)return;e._v=v;if(html)e.innerHTML=v;else e.textContent=v};
 function tbFit(lbl,cap,force){const L=$('tblbl'),T=$('tblt'),C=$('tbcap'),M=$('tbmain'),k=lbl.join('|')+'|'+cap.join('|')+'|'+$('topbar').clientWidth;
-  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];M.style.fontSize='';
+  if(!force&&k===tbFit.k)return;tbFit.k=k;tbFit.a=[lbl,cap];M.style.removeProperty('--fit');$('tbr').classList.remove('off');
   tbSet(T,lbl[0]);tbSet(C,cap[0]);
-  if(cap[1]!==cap[0]&&(M.scrollWidth>M.clientWidth||L.scrollWidth>L.clientWidth))tbSet(C,cap[1]);
-  if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);
-  fitMain(true)}
-// Times card (QA t5): the big Opens/Closes pair shrinks together (>= 32px) when either is wider than its column (the apps'
-// wider system fonts at 320px), so they never overlap. Refit when the texts or the column width change.
-function fitTimes(force){const bs=[$('open'),$('close')],k=bs.map(b=>b.textContent).join('|')+'|'+bs[0].parentNode.clientWidth;
-  if(!force&&k===fitTimes.k)return;fitTimes.k=k;bs.forEach(b=>b.style.fontSize='');
-  const r=Math.min(...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
-  if(r<1){const f=Math.max(32,Math.floor(parseFloat(getComputedStyle(bs[0]).fontSize)*r*.98))+'px';bs.forEach(b=>b.style.fontSize=f)}}
-addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain();fitTimes()});
+  if(cap[1]!==cap[0]&&(over(M)||over(L)))tbSet(C,cap[1]);
+  fitMain(true);if(over(L))tbSet(T,lbl[1])}
+// Times card (QA t5): the big Opens/Closes pair shrinks together when either is wider than its column (a wider stand-in or system
+// font at 320px), so they never overlap; when that would take more than a quarter off (large text), Closes goes under Opens instead.
+function fitTimes(force){const bs=[$('open'),$('close')],box=bs[0].parentNode.parentNode,k=bs.map(b=>b.textContent).join('|')+'|'+box.clientWidth;
+  if(!force&&k===fitTimes.k)return;fitTimes.k=k;box.classList.remove('stack');box.style.removeProperty('--fit');
+  const r=()=>Math.min(1,...bs.map(b=>{const w=b.getBoundingClientRect().width,c=b.parentNode.clientWidth;return w&&c?c/w:1}));
+  if(r()<.75)box.classList.add('stack');
+  const f=r();if(f<1)box.style.setProperty('--fit',(f*.97).toFixed(3))}
+// 14-day table (HP1): never wider than its card. When it is (320px with large text), first the dates take two lines, then the times
+// too, then anything may break.
+function fitRows(force){const T=$('rows').parentNode,H=$('t14'),k=H.offsetWidth+'|'+$('rows')._v;if(!force&&k===fitRows.k)return;fitRows.k=k;
+  for(const c of ['','w1','w1 w2','w1 w2 w3']){T.className=c;if(T.offsetWidth<=H.offsetWidth)break}}
+addEventListener('resize',()=>{if(tbFit.a)tbFit(...tbFit.a);fitMain(true);fitTimes();fitRows()});
 // The web fonts' stylesheet is added by script, so on a first load fonts.ready can settle before the font files are even asked for:
 // refit again each time some have loaded, or the sizes stay those of the wider stand-in font.
-const refit=()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
+const refit=()=>{if(tbFit.a)tbFit(...tbFit.a,true);fitRows(true);fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}catch(e){}
 function liveNote(s){const p=$('livest');if(p){p.textContent=s;p.hidden=!s}}
 function tick(){
   const now=chi(),t=get(now.iso),tb=$('topbar');
@@ -794,8 +810,8 @@ function render(){
   let rows='',prev=get(addDays(from,-1));
   for(let i=0;i<14;i++){const d=addDays(from,i),r=get(d);if(!r)break;
     const dst=prev&&Math.abs(r[0]-prev[0])>30;
-    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d)}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
-  put('rows',rows,1);
+    rows+=`<tr data-d="${d}" class="${d===iso?'sel':''} ${dst&&i?'dst':''}"><td><button type="button"${d===iso?' aria-current="true"':''}>${sname(d).replace(/\w+ \d+$/,'<span>$&</span>')}${dst&&i?' · clocks change':''}${EST.has(d.slice(0,4))?' <small>est.</small>':''}</button></td><td>${plain(r[0])}${teal(d)?`<small class="teal">teal ${plain(r[0]+30)}</small>`:''}</td><td>${plain(r[1])}</td></tr>`;prev=r}
+  put('rows',rows,1);fitRows();
   openers(now);
 }
 // Another hunt type's close for the picked spot, in minutes.
@@ -1222,10 +1238,11 @@ function drawZone(){const m=$('zmap'),A=region==='N'?'Northern':'Southern',Z=ZON
   put('ztxt',(Z.add?`Zone ${zone} adds ${Z.add} minutes to the DNR chart.`:'Zone A uses the DNR chart’s own times.')+(dot?` The dot is ${who}, and the shaded part is the Northern area.`:' The shaded part is the Northern area.'));
   m.setAttribute('aria-label',`Map of Wisconsin with the six zones. ${dot?who[0].toUpperCase()+who.slice(1):'Your spot'} is in Zone ${zone}, in the ${A} area.`)}
 $('q').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('sugg').querySelector('button')?.click()}});
-$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');
-  if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
-  else{const p=PLACES[+b.dataset.i];$('q').value=p[0];choose(p[0],p[1],p[2],p[3],false)}
-  $('q').blur()});
+$('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('town-search','Town search');let near;
+  if(b.dataset.coord){const [lat,lon,i]=b.dataset.coord.split(',').map(Number);near=choose(`${lat.toFixed(4)}, -${lon.toFixed(4)}`,PLACES[i][1],lat,lon,true)}
+  else{const p=PLACES[+b.dataset.i];$('q').value=p[0];near=choose(p[0],p[1],p[2],p[3],false)}
+  // The phone's keyboard closes and focus stays on the page: the result when it warns about a line, else Change (described by the spot line).
+  $(near?'found':'spotbtn').focus({preventScroll:true})});
 $('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked();renderZones();render()});
 function setHunt(k){
   if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}

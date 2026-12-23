@@ -933,13 +933,13 @@ man = json.loads((ROOT / "src" / "manifest.webmanifest").read_text(encoding="utf
 check(man.get("name") == "WI Shooting Hours" and man.get("short_name") == "WI Hours", "manifest: name 'WI Shooting Hours', short_name 'WI Hours' (icon label)")
 
 # Top bar (Option A; QA B19/B21 intent): label, countdown, time and caption never wrap (the apps' system fonts are wider), the
-# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (fitMain, >= 22px), so the ~68px bar
+# label and caption fall back to short wording (tbFit) and the countdown shrinks to fit (fitMain, 70% at most, then the target time goes), so the ~68px bar
 # stays under the 100px scroll padding (in the iOS app plus the safe-area inset).
 for sel in ("#tblbl", "#tbmain", "#tbtime", "#tbcap", ".ntf"):
     check(re.search(re.escape(sel) + r"\{[^}]*white-space:nowrap", html), f"top bar {sel} must be white-space:nowrap (QA B19)")
-check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(first?16:22," in html
-      and "if(L.scrollWidth>L.clientWidth)tbSet(T,lbl[1]);" in html and "tbSet(C,cap[1])" in html,
-      "top bar: short label/caption fallback (tbFit) and countdown shrink (fitMain, >= 22px) missing")
+check("tbSet($('tbmain'),hero,true);tbFit(lbl,cap);fitMain();" in html and "Math.max(.7,e.clientWidth/e.scrollWidth*.97)" in html
+      and "if(over(L))tbSet(T,lbl[1])" in html and "tbSet(C,cap[1])" in html,
+      "top bar: short label/caption fallback (tbFit) and countdown shrink (fitMain, 70% at most) missing")
 for full, short in (("Legal light in", "Legal in"), ("Legal now · ends in", "Legal · ends in"), ("Last light · ends in", "Last light"),
                     ("Geese legal · teal in", "Geese · teal in"), ("Shooting hours ended", "Ended"), ("end of shooting", "close")):
     check(f"['{full}','{short}']" in html, f"top bar copy pair [{full!r}, {short!r}] missing (UX spec)")
@@ -963,10 +963,10 @@ check('<div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" 
 check(re.search(r"#tbnote\{[^}]*pointer-events:none", html), "#tbnote must be pointer-events:none so it doesn't swallow taps (QA t4)")
 # t5: the big Opens/Closes times shrink together (>= 32px) when either is wider than its column, refit on render, resize and
 # font load, so the apps' system fonts at 320px never overlap them (teal days too: the same #open element).
-check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "Math.max(32,Math.floor(" in html
-      and "bs.forEach(b=>b.style.fontSize=f)" in html, "times card: fitTimes() pair shrink (>= 32px) missing (QA t5)")
+check("function fitTimes(force){const bs=[$('open'),$('close')]" in html and "if(r()<.75)box.classList.add('stack');" in html
+      and "box.style.setProperty('--fit'," in html, "times card: fitTimes() pair shrink, or stacking with large text, missing (QA t5, HP1)")
 check(re.search(r"put\('open',[^\n]*\n[^\n]*\n[^\n]*\n\s*fitTimes\(\);", html),"render() must call fitTimes() after setting #open/#close (QA t5)")
-check("fitMain();fitTimes()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
+check("fitMain(true);fitTimes();fitRows()});" in html and "fitTimes(true)};try{document.fonts.ready.then(refit);document.fonts.addEventListener('loadingdone',refit)}" in html,
       "fitTimes() must rerun on resize and each time fonts load, not only at fonts.ready, which can settle before they are asked for (QA t5, HP1)")
 check(re.search(r"\.times b\{[^}]*white-space:nowrap", html), ".times b must stay white-space:nowrap (QA t5)")
 # t1b, HP1: the screen-reader sentence and the number on screen say the same minutes, both rounded down (run in Node by check_hp1_page).
@@ -17305,7 +17305,7 @@ def check_ou1():
             ("open until midnight on the last day", "&&(c==null||now.min<c)", "", "2027-01-03T16:40"),
             ("expected rows called open", "&&r.status==='published'", "", "2027-10-20"),
             ("the other area's row", "&&(!r.region||r.region===region)", "", "2027-01-04T06:00 N"),
-            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')\n", "</li>`}).join('')\n", "2027-01-04T06:00"),
+            ("no qualifier", "${l?`<small>${esc(l)}</small>`:''}</li>`}).join('')", "</li>`}).join('')", "2027-01-04T06:00"),
             ("only the first zone named", "o.label.push(r.label)", "0", "2026-11-10"),
             ("every merged row loses its zones", "WHOLE[r.season]?.every(x=>r.label.includes(x))", "r.label.length>1", "2026-11-10"),
             ("one open rabbit zone loses its zone", "WHOLE[r.season]?.every(", "WHOLE[r.season]?.some(", "one rabbit zone open"),
@@ -22536,6 +22536,38 @@ console.log(JSON.stringify(r)+' 14 cases');"""
     check(res[0][0] == 0 and res[0][1].strip() == "[] 14 cases", f"HP1: the header's Land map link, the saved place's dot, and the countdown in figures and in words: {res[0][1][:300]} {res[0][2][:200]}")
     check("a GPS spot gives its town only" in res[1][1] and "saved coordinates give no place" in res[2][1],
           f"HP1: the header link's mutants weren't reported: {res[1][1][:200]} / {res[2][1][:200]}")
+
+    hp1_large_text(tp, node)
+
+
+def hp1_large_text(tp, node):
+    """HP1 (qa, Dec 22): the page's own fitMain / fitTimes / fitRows on a small layout model (text widths as the qa pictures show
+    them, a text setting that enlarges every size), at 390 and 320 px, 100 / 130 / 200% text. The countdown is always whole, Opens and
+    Closes never overlap, the table is never wider than its card. Real wrapping is QA's to look at. Two mutants."""
+    a = tp.find("\nconst over=e=>")
+    fns = [re.search(r"\nfunction %s\(.*?\n(?=function|//|addEventListener)" % f, tp, re.S) for f in ("fitMain", "fitTimes", "fitRows")]
+    check(a > 0 and all(fns), "HP1: over / fitMain / fitTimes / fitRows not found")
+    if not (a > 0 and all(fns)):
+        return
+    js = tp[a:tp.index("\n", a + 1)] + "".join(m.group(0) for m in fns) + r"""
+const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let W,X,first=false,innerHeight=700;const st=()=>{const v={};return {v,setProperty(k,x){v[k]=+x},removeProperty(k){delete v[k]}}},cl=()=>{const s=new Set();return {s,add:c=>s.add(c),remove:c=>s.delete(c)}};
+const fit=e=>e.style.v['--fit']??1,tb={offsetHeight:68,tall:0,toggleAttribute(k,v){this.tall=v}},R={classList:cl(),get offsetWidth(){return this.classList.s.has('off')?0:55*X}};
+const row=()=>{const free=W-32-14-(64*X+28);return free<170?W-32:free},M={textContent:'2h 31m',style:st(),parentNode:{get clientWidth(){return row()-(R.offsetWidth?R.offsetWidth+14:0)}},get clientWidth(){return this.parentNode.clientWidth},get scrollWidth(){return Math.max(this.clientWidth,Math.ceil(82*X*fit(this)))}};
+const box={classList:cl(),style:st(),get clientWidth(){return W-68}},big=s=>({textContent:s,parentNode:{parentNode:box,get clientWidth(){return box.classList.s.has('stack')?W-68:(W-80)/2}},getBoundingClientRect:()=>({width:Math.min(66,W*.17)/66*125*X*fit(box)})}),O=big('7:15AM'),C=big('4:46PM');
+// Date, opens, closes: whole, then two lines, then per word, with 16 or 8 px of padding a column.
+const T={className:'',get offsetWidth(){const c=this.className,p=/w1/.test(c)?24:48,d=/w3/.test(c)?27:/w1/.test(c)?45:78,h=/w2/.test(c)?37:59;return Math.max(W-68,p+X*(d+2*h))}},B={parentNode:T,_v:'x'};
+const $=i=>({tbmain:M,tbr:R,topbar:tb,open:O,close:C,rows:B,t14:{get offsetWidth(){return W-68}}})[i];
+for(W of [390,320])for(X of [1,1.3,2]){const n=W+' at '+X*100+'%';fitMain(true);fitTimes(true);fitRows(true);
+  t('countdown whole '+n,!over(M));t('times apart '+n,O.getBoundingClientRect().width<=O.parentNode.clientWidth);t('table in its card '+n,T.offsetWidth<=W-68);
+  if(X===1)t('nothing changes at normal text '+n,!R.classList.s.size&&!box.classList.s.size&&T.className===''&&fit(M)===1&&fit(box)===1)}
+W=390;X=2;fitMain(true);fitTimes(true);t('200%: the target time goes, Closes goes under Opens',R.classList.s.has('off')&&box.classList.s.has('stack')&&!tb.tall);
+tb.offsetHeight=200;fitMain(true);t('a tall strip does not stick',tb.tall===true);tb.offsetHeight=68;X=1;fitMain(true);fitTimes(true);t('back to normal',!tb.tall&&!R.classList.s.size&&!box.classList.s.size&&fit(M)===1);
+console.log(JSON.stringify(r)+' 24 cases');"""
+    muts = [("the target time never goes", "if(over(e)){R.classList.add('off');shrink()}", "", "countdown whole"), ("the times never stack", "if(r()<.75)", "if(false)", "Closes goes under Opens")]
+    res = node_many(node, [js] + [js.replace(o, n) for _, o, n, _ in muts])
+    check(res[0][0] == 0 and res[0][1].strip() == "[] 24 cases", f"HP1 large text: {res[0][1][:500]} {res[0][2][:300]}")
+    for (name, o, _, w), m in zip(muts, res[1:]):
+        check(o in js and w in m[1], f"HP1 large text: the mutant '{name}' wasn't reported: {m[1][:200]}")
 
 
 timed(check_hp1_page)
