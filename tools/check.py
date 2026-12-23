@@ -1456,10 +1456,10 @@ def check_in7():
     # Openers of this check's own: the day the clocks change, New Year's Eve, a teal day, an estimated year, every character that needs an escape.
     odd = [{"id": f"odd-{i}", "season": s, "area": "x", "label": "", "kind": "bird", "open": o, "close": c, "status": "published"} for i, (s, o, c) in enumerate((
         ("Clocks, change; here\\now", "2027-11-07", "2027-11-08"), ("Year’s end — a very long name with “curly” quotes that runs well past one line of the file", "2027-12-31", "2028-01-02"),
-        ("Early teal", "2027-09-03", "2027-09-09"), ("Next year", "2028-03-12", "2028-03-13")))]
+        ("Early teal", "2027-09-03", "2027-09-09"), ("Next year", "2028-03-12", "2028-03-13"), ("Early teal now", "2026-09-03", "2026-09-09")))]
     now, turkey = "2026-12-23T18:00Z", pl(*EC, "turkey")
     extra = {"one": {"now": now, "ls": turkey, "tap": ["spring-turkey-period-c-2027", "*"]}, "later": {"now": "2026-12-23T18:05Z", "ls": turkey, "rows": moved}, "first": {"now": now, "ls": {"wiKind": "bird", "wiMode": "turkey"}},
-             "app": {"now": now, "ls": turkey, "app": True}, "fail": {"now": now, "ls": turkey, "fail": True}, "odd": {"now": "2027-08-01T18:00Z", "ls": pl(*MAD, "bird"), "rows": odd},
+             "app": {"now": now, "ls": turkey, "app": True}, "fail": {"now": now, "ls": turkey, "fail": True}, "odd": {"now": "2026-08-01T17:00Z", "ls": pl(*MAD, "bird"), "rows": odd},
              "wausau": {"now": "2026-09-01T17:00Z", "ls": pl("C", "N", "Wausau", "big")}, "madison": {"now": "2026-09-01T17:00Z", "ls": pl(*MAD, "big")}}
     def run(tz):
         r = subprocess.run([node, "-e", IN7_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps({"html": html, "runs": runs + list(extra.values())}), capture_output=True, text=True, encoding="utf-8", timeout=300, env={**os.environ, "TZ": tz})
@@ -1501,7 +1501,7 @@ def check_in7():
     bad, o = read(x["odd"]["files"][0])
     o = {e["UID"][1][4]: e for e in o}
     check(not bad and [o[k]["DTSTART"][1] + o[k]["DTEND"][1] for k in "0123"] == ["2027110720271108", "2027123120280101", "2027090320270904", "2028031220280313"] and o["0"]["SUMMARY"][1] == "Clocks, change; here\\now opens"
-          and "Teal shooting starts at sunrise" in o["2"]["DESCRIPTION"][1] and "Teal" not in o["0"]["DESCRIPTION"][1] and "(estimated)" in o["3"]["DESCRIPTION"][1] and "(estimated)" not in o["0"]["DESCRIPTION"][1], f"IN7: odd openers: {bad} {o}")
+          and "\nIf early teal is open that day, teal shooting starts at sunrise, " in o["2"]["DESCRIPTION"][1] and "\nTeal shooting starts at sunrise, " in o["4"]["DESCRIPTION"][1] and "eal shooting" not in o["0"]["DESCRIPTION"][1] and "(estimated)" in o["3"]["DESCRIPTION"][1] and "(estimated)" not in o["0"]["DESCRIPTION"][1], f"IN7: odd openers: {bad} {o}")
     # Another spot later: the longer season in a metro unit takes the statewide event's place in the calendar, not one beside it.
     u = lambda k: {e["UID"][1] for e in read(x[k]["files"][0])[1] if e["SUMMARY"][1].startswith("Archery")}
     check(u("wausau") == u("madison") == {"archery-deer-2026@wishootinghours.com"}, f"IN7: archery's UID in two units: {u('wausau')} {u('madison')}")

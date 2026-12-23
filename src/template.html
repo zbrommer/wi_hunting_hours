@@ -858,12 +858,12 @@ function calFile(L){
   const T=s=>String(s).replace(/[\\;,]/g,'\\$&').replace(/\n/g,'\\n'),D=iso=>iso.replace(/-/g,''),t=new Date(),st=t.toISOString().replace(/[-:]|\.\d+/g,''),enc=new TextEncoder(),
     // 75 bytes a line at most, never cutting a letter; the next line starts with a space.
     fold=l=>{let o='',n=0;for(const c of l){const b=enc.encode(c).length;if(n+b>75){o+='\r\n ';n=1}o+=c;n+=b}return o};
-  const ev=r=>{const h=get(r.open),at=`${region==='N'?'Northern':'Southern'} area, Zone ${zone}${EST.has(r.open.slice(0,4))?' (estimated)':''}`;
+  const ev=r=>{const h=get(r.open),tl=teal(r.open),at=`${region==='N'?'Northern':'Southern'} area, Zone ${zone}${EST.has(r.open.slice(0,4))?' (estimated)':''}`;
     return ['BEGIN:VEVENT','UID:'+calId(r)+'@wishootinghours.com','DTSTAMP:'+st,'DTSTART;VALUE=DATE:'+D(r.open),'DTEND;VALUE=DATE:'+D(addDays(r.open,1)),'SEQUENCE:'+Math.max(0,Math.floor((t-Date.UTC(2026,0,1))/6e4)),
       'SUMMARY:'+T(`${r.season} opens${r.opens_9am?' at 9:00 AM':''}${r.label&&!r.yours?` (${r.label})`:''}`),
       'DESCRIPTION:'+T([r.label&&r.label+'.',`Last day: ${calDay(r.close)}.`,
         h&&(r.opens_9am?`Opening day starts at 9:00 AM, not at legal light. Shooting hours end at ${plain(h[1])} (${at}).`:`Shooting hours on opening day: ${plain(h[0])} to ${plain(h[1])} (${at}).`),
-        h&&teal(r.open)&&`Teal shooting starts at sunrise, ${plain(h[0]+30)}.`,
+        h&&tl&&`${tl==='yes'?'Teal shooting starts':'If early teal is open that day, teal shooting starts'} at sunrise, ${plain(h[0]+30)}.`,
         'The DNR can change these dates. Check before you go: https://dnr.wisconsin.gov/topic/hunt/dates.html',`Made ${calDay(chi().iso)} with wishootinghours.com.`].filter(Boolean).join('\n')),
       'URL:https://wishootinghours.com/','TRANSP:TRANSPARENT','END:VEVENT']};
   return ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//WI Shooting Hours//Season openers//EN','CALSCALE:GREGORIAN',...L.flatMap(ev),'END:VCALENDAR'].map(fold).join('\r\n')+'\r\n'}
