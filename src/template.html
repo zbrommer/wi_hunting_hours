@@ -244,7 +244,7 @@ tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:no
 .about p,.about li{margin:0 0 12px}.about ul{padding-left:20px;margin:0 0 12px}.about .q{margin-left:14px}
 #help{max-width:min(520px,calc(100vw - 32px));border:0;border-radius:16px;padding:20px;background:var(--card);color:var(--ink)}
 #help::backdrop{background:rgba(0,0,0,.6)}
-#help h2{margin:0 0 12px}
+#help h2{margin:0 0 12px}#helpt:focus{outline:none}
 #help ol{margin:0 0 12px;padding-left:24px;line-height:1.45}#help li{margin:0 0 10px}
 #help .helpnote{font-size:15px;color:var(--mute);margin:0 0 14px}#help .helpnote:empty{display:none}#helpok{width:100%}
 .ico{display:inline-block;vertical-align:-4px;margin:0 2px}
@@ -320,7 +320,7 @@ html{scroll-padding-top:16px}html.app{scroll-padding-top:calc(16px + env(safe-ar
   <div class="tbrail" aria-hidden="true"><i id="tbfill"></i><b id="tbtick" hidden></b></div>
   <p id="tbnote" role="status" hidden></p>
 </div>
-<dialog id="help" aria-labelledby="helpt"><h2 id="helpt"></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn" id="helpok">Got it</button></dialog>
+<dialog id="help" aria-labelledby="helpt"><h2 id="helpt" tabindex="-1" autofocus></h2><ol id="helpsteps"></ol><p class="helpnote" id="helpnote"></p><button type="button" class="btn" id="helpok">Got it</button></dialog>
 <main class="mn">
 <section class="spotbox first" id="spotbox" aria-label="Your spot settings">
 <div class="spot"><h1><span class="h1t">__SEO_H1__<span class="vh">: </span></span><span id="spotsum"></span></h1><button type="button" class="lk" id="spotbtn" aria-expanded="false" aria-controls="settings" aria-describedby="spotsum">Change</button></div>
@@ -601,7 +601,7 @@ const HELP={
    'Installed as an app? Long-press its icon → App info → Notifications.']};
 function help(k){const [title,steps,nt]=HELP[k],d=$('help');countEv('help-'+k,'Help: '+k);
   if(!d.showModal){note(title);return}
-  $('helpt').textContent=title;$('helpsteps').innerHTML=steps.map(s=>`<li>${s}</li>`).join('');$('helpnote').innerHTML=nt;d.showModal()}
+  $('helpt').textContent=title;$('helpsteps').innerHTML=steps.map(s=>`<li>${s}</li>`).join('');$('helpnote').innerHTML=nt;d.showModal();$('helpt').focus()}
 async function toggleAlert(){
   if(alertOn){setAlert(false);note('Alert off.');return}
   if(NATIVE){let p;try{p=(await natCall('checkPermissions')).display;if(p!=='granted'&&p!=='denied')p=(await natCall('requestPermissions')).display}catch(e){}
