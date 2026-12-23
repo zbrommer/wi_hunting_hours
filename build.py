@@ -15,29 +15,58 @@ STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-kn
 SITE = "https://wishootinghours.com/"
 
 
-def fill_seo(t: str, year: int) -> str:
-    """Title, meta description, share tags, JSON-LD and the visible FAQ, from src/seo.json (the one place to edit that copy)."""
+FAQ_GROUPS = ("Hours", "Zones", "Land map")  # the Questions page's headings; every FAQ entry in src/seo.json names one ("group")
+
+
+def seo_copy(year: int) -> dict:
+    """src/seo.json with its years filled in, the FAQ in the order the Questions page shows it (group by group)."""
     s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
     yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
     s = {k: yrs(v) if isinstance(v, str) else v for k, v in s.items()}
-    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"])} for f in s["faq"]]
-    esc = lambda x: html.escape(x, quote=True)
-    ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"]), "group": f["group"]} for f in sorted(s["faq"], key=lambda f: FAQ_GROUPS.index(f["group"]))]
+    return s
+
+
+esc = lambda x: html.escape(x, quote=True)
+ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
+
+
+def fill_seo(t: str, year: int) -> str:
+    """The home page's title, meta description, share tags, JSON-LD, h1 and intro, from src/seo.json (the one place to edit that copy)."""
+    s = seo_copy(year)
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
            "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": s["operating_system"],
            "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
            "image": SITE + "icons/icon-512.png", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}
-    faq = {"@context": "https://schema.org", "@type": "FAQPage",
-           "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
     for k, v in (("__SEO_TITLE__", s["title"]), ("__SEO_DESC__", s["description"]), ("__SEO_SHARE_TITLE__", s["share_title"]),
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
-    t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(faq))
-    # FAQ9: one closed <details> row per question (the text stays in the HTML for search and the FAQPage JSON-LD).
-    t = t.replace("__SEO_FAQ_N__", str(len(s["faq"])))
-    return t.replace("__SEO_FAQ__", "\n".join(
-        f"<details class=\"q\"><summary><h3>{esc(f['q'])}</h3></summary><p>{esc(f['a'])}</p></details>" for f in s["faq"]))
+    return t.replace("__SEO_JSONLD__", ld(app))
+
+
+def build_questions(home: str, year: int) -> str:
+    """dist/questions.html (HP3): every FAQ entry, one closed row per question in three groups, and the FAQPage JSON-LD with the same
+    text. The header, the colors and row styles and the head script (night, app check, fonts) come from src/template.html (home)."""
+    s = seo_copy(year)
+    cut = lambda a, b: home[home.index(a):home.index(b, home.index(a))]
+    header = cut('<header class="hd">', "\n<!-- /site:header -->").replace(' aria-current="page"', "", 1)
+    arrow = re.search(r'<h2 id="abouth">.*?</h2>(<svg.*?</svg>)', home).group(1)
+    rows = lambda g: "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{arrow}</summary><p>{esc(f["a"])}</p></details>'
+                               for f in s["faq"] if f["group"] == g)
+    faq = {"@context": "https://schema.org", "@type": "FAQPage",
+           "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in s["faq"]]}
+    q = (ROOT / "src" / "questions.html").read_text(encoding="utf-8")
+    for k, v in (("__Q_TITLE__", esc(s["questions_title"])), ("__Q_DESC__", esc(s["questions_description"])), ("__SEO_IMAGE_ALT__", esc(s["image_alt"])),
+                 ("__Q_JSONLD__", ld(faq)), ("__SITE_SCRIPT__", cut("<script>try{if(localStorage.getItem('wiNight')", "</script>") + "</script>"),
+                 ("__SITE_CSS__", cut("/* site:begin", "/* site:end */")), ("__SITE_HEADER__", header),
+                 ("__Q_GROUPS__", "\n".join(f"<section><h2>{g}</h2>\n{rows(g)}\n</section>" for g in FAQ_GROUPS))):
+        if k not in q:
+            sys.exit(f"src/questions.html: {k} is missing")
+        q = q.replace(k, v)
+    return q
+
+
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
 
 # Chart kinds: key in the page data -> PDF file name part. Both use the same zones/offsets.
@@ -319,11 +348,12 @@ def main():
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
+    (ROOT / "dist" / "questions.html").write_text(build_questions(t, last), encoding="utf-8")
     build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
-    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join(STATIC))
+    print(f"wrote dist/index.html (charts {years}, estimated {est}), dist/questions.html +", ", ".join(STATIC))
     # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.
     widget = {y: {k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in kinds.items()} for y, kinds in data.items()}
     (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")

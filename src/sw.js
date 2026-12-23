@@ -1,7 +1,8 @@
 // Service worker: offline use and Android notifications.
 // Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
 // or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
-// The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (privacy.html) under their own path.
+// The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (questions.html, privacy.html) under their own
+// path. questions.html is stored on install too: its answers were part of the home page before (HP3), so they stay readable offline.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
 // The apps (iOS, Android TWA) never request Google Fonts or GoatCounter (wiApp in the page), so nothing reaches them via this worker.
 // wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
@@ -20,7 +21,7 @@
 // bump would delete the cached map page and vendor files that let a hunter open saved counties offline. The wind file
 // (/map/wx/, WX1) is the same.
 const CACHE = 'wi-v6';
-const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const CORE = ['./', 'questions.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
