@@ -31,7 +31,11 @@ const teal=iso=>{if((typeof hunt==='undefined'?kind:hunt)!=='bird')return null;c
 // Hours for any area/zone (the map's tapped spot); get() = the chosen spot's.
 const hoursAt=(iso,rg,zn)=>{const [y,mo,d]=iso.split('-').map(Number);const r=D[y]?.[kind][rg][mo-1]?.[d-1];if(!r)return null;const add=ZONES.find(z=>z.z===zn).add;return [r[0]+add,r[1]+add]};
 const zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F';
-const dist2=(p,lat,lon)=>(p[2]-lat)**2+((p[3]-lon)*0.7)**2;
+// A town has two points: the middle of its ZIP area, which can be 18 miles off, and where it really is. The first fields of its PLACES row decide its
+// hours (the ZIP area's, until build.py's HOURS_AT_CENTRES is on: then p[9] is 1), and p[6], p[7] lead to the other: otherAt().
+// townAt(): where the town really is, [name, its county there, lat, lon]: for places on a map and "Near <town>", never for hours.
+const otherAt=p=>p.length>6?[p[0],p[8]||p[1],+(p[2]+p[6]/1e3).toFixed(3),+(p[3]+p[7]/1e3).toFixed(3)]:p,townAt=p=>p[9]?p:otherAt(p);
+const dist2=(p,lat,lon)=>{const k=p[6]===undefined||p[9]?0:1e-3;return (p[2]+(k&&p[6]*k)-lat)**2+((p[3]+(k&&p[7]*k)-lon)*0.7)**2};
 const nearest=(lat,lon)=>{let best=0,bd=1e9;PLACES.forEach((p,i)=>{const d=dist2(p,lat,lon);if(d<bd){bd=d;best=i}});return best};
 // lon is degrees west (positive) everywhere on this page.
 const inNorth=(lat,lon)=>{const L=AREALINE,P=[...L,[-86,L[L.length-1][1]],[-86,48],[-93.5,48],[-93.5,L[0][1]]],x=-lon;let c=false;

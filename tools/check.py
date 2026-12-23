@@ -470,11 +470,23 @@ sys.stdout = _ANNOT
 __import__("atexit").register(_ANNOT.flush)   # held text is written (after its check) at exit
 __import__("atexit").register(lambda: [kill_check(k) for k in KIDS if k["left"]])   # this process stopped early (DX40)
 
-html = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+# The hours page as it is sent, without its comments, and the same page with them (html), which the checks below read: check_strip proves
+# that nothing else differs.
+html_bare = (ROOT / "dist" / "index.html").read_text(encoding="utf-8")
+
+
+def _commented(bare):
+    d, e = (json.loads(re.search(p, bare).group(1)) for p in (r"const D=(\{.*?\}),EST=", r"EST=new Set\((\[.*?\])\)"))
+    charts = [int(y) for y in sorted(d) if y not in e]
+    ctx = {"copy": build.site_pages.seo_copy(charts[-1]), "data": d, "charts": charts, "estimated": [int(y) for y in e], "places": build.build_places(), "at_centres": build.HOURS_AT_CENTRES}
+    return build.home_page(ctx, build.site_pages.pages(ctx))
+
+
+html = _commented(html_bare)
 # The land map page's whole source: the files of src/map/, joined as build.py joins them (it stops on a missing or unlisted
 # one). Every check reads the page's source from here, never one of its files; map_join_problem() below ties it to dist/.
 mp_src = build.map_source()
-check(not re.search(r"__[A-Z_]+__", html), "dist/index.html still has a __PLACEHOLDER__")
+check(not re.search(r"__[A-Z_]+__", html_bare), "dist/index.html still has a __PLACEHOLDER__")
 D = json.loads(re.search(r"const D=(\{.*?\}),EST=", html).group(1))
 EST = json.loads(re.search(r"EST=new Set\((\[.*?\])\)", html).group(1))
 PLACES = json.loads(re.search(r"const PLACES=(\[.*?\]);", html).group(1))
@@ -803,7 +815,7 @@ check(".minimap text{fill:var(--mute);font-family:var(--sans)" in html and "syst
       "mini map styles must use the page font (--sans, system font in the apps) and color tokens (night mode)")
 check(not re.search(r"https?:|fetch\(|XMLHttpRequest|new Image", _mj), "the mini map makes no outside requests")
 check("function mapShow(o){$('mapbox').hidden=!o;$('pickbtn').setAttribute('aria-expanded',o);if(o)mapReq();else mapReset()}" in html
-      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotPt=[lat,lon];spotExact=!!exact;probe=null;mapReset();" in html
+      and "$('settings').addEventListener('close',()=>{mapShow(false);" in html and "spotExact=!!exact;spotPt=exact?[lat,lon]:placePt()||[lat,lon];probe=null;mapReset();" in html
       and html.count("spotPt=probe=null;mapReset();") == 2, "the mini map goes back to 1x when it or its window closes, a spot is used, or area/zone is picked")
 
 # m41 mini map counties: data/wi-counties.json inlined as COUNTIES (no fetch), 72 counties = the town list's, every ring
@@ -866,7 +878,7 @@ check("co=mz>=3.95" in _mj and "if(mz>=1.95){COUNTIES.c.forEach" in _mj and "!hi
       and ".minimap .cl{fill:none;stroke:var(--mute);stroke-width:.8;opacity:.45" in html and "vector-effect:non-scaling-stroke" in html.split(".minimap .cl{")[1].split("}")[0],
       "county lines from 4x (0.8 px --mute, 45%), county names from 2x through the label collision pass (m45)")
 _mres = _mj.split("function mapResult(){")[1][:1500]
-check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||PLACES[i][1]" in html,
+check("cy=countyAt(lat,lon)" in _mres and "County →" in _mres and "inNorth(lat,lon)" in _mres and "countyAt(lat,lon)||townAt(PLACES[i])[1]" in html,
       "a map tap names its county by point-in-polygon (countyAt), keeps the area from inNorth, and Use this spot passes it")
 
 # HP3: Notify me opens a window that holds everything about alerts and the screen, whether alerts are on or off; the switch in it turns
@@ -1260,6 +1272,8 @@ const fits=(z,l)=>{const [s,c]=z.split(':');return s==='duck'?(c==='N')===(l==='
 const KIND={duck:'duck zone',goose:'goose zone',grouse:'grouse zone',rabbit:'rabbit zone',deer:'deer unit'};
 const play=H=>{const bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+(x&&': '+x))},swap=rows=>H.replace(/const SEASONS=\[.*?\];/,()=>`const SEASONS=${JSON.stringify(rows)};`);
 const PL=JSON.parse(/const PLACES=(\[.*?\]);/.exec(H)[1]),sure={n:0,both:0};
+// The town a spot is kept as: the nearest one, and [.., 1] the one whose ZIP area is nearest, as phones kept it before Dec 2026.
+const kept=(la,lo)=>{const [now,was]=[0,1].map(was=>{let b=9,i=0;PL.forEach((q,j)=>{const k=!!q[9]===!!was?1e-3:0,d=(q[2]+(q[6]||0)*k-la)**2+((q[3]+(q[7]||0)*k-lo)*.7)**2;if(d<b){b=d;i=j}});return [i,was]});return now[0]===was[0]?[now]:[now,was]};
 for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,at(T+'T12:00'),{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind});
   spots.forEach(([lo,la,truth,near],k)=>{type(p,la,lo);const got=list(p,'onlist'),n=note(p),id=`${la},${lo}`,part=new Set();
     for(const r of rows){const s=r.zone.split(':')[0],own=truth[s],L=[...new Set([own,...near[s]])],hit=L.filter(l=>fits(r.zone,l)).length,g=got.find(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8)));
@@ -1269,8 +1283,8 @@ for(const [kind,rows] of [['big',BIG],['bird',BIRD]]){const Z=swap(rows),p=mk(Z,
         t('the zone in plain words',g&&(g[1]===w||s==='deer'&&L.length>1&&g[1].startsWith('Runs longer in your ')),`${id} ${r.zone} ${JSON.stringify(g)} not ${w}`)}}
     t('says so near a line',!!part.size===/^Your spot is close to an? .* line, so dates for either side may be listed\. Each row says which\.$/.test(n)&&[...part].every(x=>n.includes(x.split(' ')[0])),`${id} [${[...part]}] ${n}`);
     // The same spot remembered by its nearest town only: what is true there is still on the list.
-    if(k%6===0||k%6===1){let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]+lo)*.7)**2;if(d<b){b=d;i=j}});const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
-      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t('never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
+    if(k%6===0||k%6===1)for(const [i,was] of kept(la,-lo)){const w=-lo,z='ABCDEF'[Math.max(0,Math.min(5,Math.floor(w)-87))],p2=mk(Z,at(T+'T12:00'),{wiZone:z,wiRegion:'N',wiPlace:'Near '+PL[i][0],wiKind:kind}),g2=list(p2,'onlist');
+      for(const r of rows)if(fits(r.zone,truth[r.zone.split(':')[0]]))t(was?'never hidden for a spot kept by the older points':'never hidden for a spot kept as its nearest town',g2.some(x=>x[0]===r.season&&x.at(-1)==='to Nov '+(+r.close.slice(8))),`${id} Near ${PL[i][0]} ${r.zone}`)}})}
 t('spots on both sides and near a line were tried',sure.n>1500&&sure.both>150,JSON.stringify(sure));
 // Real days in the real table, word for word.
 for(const [when,ls,on,next,n] of cases){const p=mk(H,at(when),ls),g=[list(p,'onlist').map(x=>x.join(' | ')),p.$('oplist').innerHTML?list(p,'oplist').map(x=>x.join(' | ')):[],note(p)];t('real days, word for word',JSON.stringify(g)===JSON.stringify([on,next,n])&&p.$('opener').hidden===!(on.length+next.length+n.length)&&p.$('onh').textContent===(on.length?'In season':next.length?'Opens next':'Seasons'),`${when} ${ls.wiPlace} ${ls.wiKind}: ${JSON.stringify(g)}`)}
@@ -1291,8 +1305,8 @@ t('a rough fix opened again',/^Near /.test(a.store.get('wiPlace'))&&/^Around /.t
 const ow=p=>list(p,'onlist').some(x=>/^Open Water/.test(x[1]));t('open water within reach of a lake county',ow(run(H,15000,43.02,-88.2))&&!ow(run(H,20,43.02,-88.2)))}
 // Open water for a spot in a lake county kept as its nearest town, which may be in the next county.
 {const p=mk(H,at('2026-12-01T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'bird'}),ow=q=>list(q,'onlist').some(x=>/^Open Water/.test(x[1])),seen={};let n=0;
-for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;let b=9,i=0;PL.forEach((q,j)=>{const d=(q[2]-la)**2+((q[3]-lo)*.7)**2;if(d<b){b=d;i=j}});n++;
-  seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}
+for(let la=42.52;la<45.6;la+=.1)for(let lo=87.05;lo<88.95;lo+=.1){type(p,la.toFixed(4),-lo.toFixed(4));if(!ow(p))continue;n++;for(const [i] of kept(la,lo)){
+  seen[i]??=ow(mk(H,at('2026-12-01T12:00'),{wiZone:'ABCDEF'[Math.max(0,Math.min(5,Math.floor(lo)-87))],wiRegion:'S',wiPlace:'Near '+PL[i][0],wiKind:'bird'}));t('open water for a spot kept as its nearest town',seen[i],`${la.toFixed(2)}, -${lo.toFixed(2)} Near ${PL[i][0]}`)}}
 t('open water spots were tried',n>100,n)}
 // Cottontail in Milwaukee County is the South Zone's: Oct 17 at 9:00 AM to Feb 28 (NR 10.01 (2) (c) 2.; the DNR's 2026 regulations, pages 3 and 19).
 for(const ll of [[43.0389,-87.9065],[42.99,-87.96],[43.07,-89.4]]){const w=d=>{const p=mk(H,at(d+'T12:00'),{wiZone:'A',wiRegion:'S',wiPlace:'Milwaukee',wiKind:'big'});type(p,...ll);return p},r=(p,i)=>(list(p,i).find(x=>x[0]==='Cottontail rabbit')||[]).join(' | '),a=w('2026-10-15'),b=w('2027-02-01'),
@@ -1366,7 +1380,7 @@ def check_in5():
             spots.append([x, y, truth, near])
     check([tuple(q[:2]) for q in spots[:len(mz.SPOTS)]] == list(mz.SPOTS), "IN5: a spot past a line's end at the state's border (SPOTS) isn't tried")
     muts = {"near a line both sides are shown": ("if(d*111.2<=s.km)", "if(false)"), "the zone in plain words": ("ZWORD={N:'North',S:'South'", "ZWORD={N:'South',S:'North'"),
-            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N')):all", "all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
+            "without a place, the rows as they were": ("n===place?all.filter(p=>zoneFor(p[3])===zone&&NORTH.has(p[1])===(region==='N'))", "n===place?all"), "never hidden for a spot kept as its nearest town": ("s.town&&d<.6", "false"), "open water for a spot kept as its nearest town": ("[own(p),[...own(t),1]]", "p[9]?[own(p)]:[[...own(t),1]]"), "open water within reach of a lake county": ("if(!co||LAKECO.has(co))return true;","return !co||LAKECO.has(co);"), "a rough fix opened again": ("spotKm>1.5?'Around ':'Near '", "'Near '"),
             "a season that doesn’t apply is left out": ("function zonesAt(k,s){", "for(const k in ZL)ZL[k]=ZL[k].filter(l=>!l[3]);function zonesAt(k,s){"),
             "a copy over 30 days old says its day": ("kept>0&&Date.now()-kept>30*864e5", "false"), "a zone picked by hand shows every zone again": ("return first||!rows.some(r=>r.zone)", "return !/^Around /.test(place)||!rows.some(r=>r.zone)"),
             "a rough fix shows both sides": ("spotKm=Math.max(.3,tapKm||(acc||0)/1000)", "spotKm=.3")}
@@ -1386,6 +1400,86 @@ def check_in5():
 
 
 timed(check_in5)
+
+
+# TC1: where the towns really are. The towns whose hours would change with build.py's HOURS_AT_CENTRES on: [area, zone] now -> then.
+HOURS_MOVE = """Adell SB SA, Barronett NF NE, Bryant NB NC, Cedarburg SB SA, Eau Galle NE NF, Edgar ND NC, Eleva NE SE, Elkhart Lake SA SB, Green Bay SA SB, Greenfield SA SB, Hamburg ND NC,
+Kiel SA SB, Loretta NE ND, Markesan SC SB, Melrose SE SD, Middle Inlet NB NA, Moquah ND NE, Niagara NB NA, Ogdensburg SB SC, Pembine NB NA, Reedsburg SC SD, Rock Falls SE NE"""
+TC1_JS = r"""const {page}=require(process.argv[1]),{old,now,spots,towns,pick,kinds,warn}=JSON.parse(require('fs').readFileSync(0,'utf8')),bad=[],t=(n,ok,x='')=>{if(!ok&&!bad.some(b=>b.startsWith(n)))bad.push(n+': '+x)};
+const EX=`window.T={PLACES,nearest,choose,at:()=>spotPt,pt:()=>placePt(),href:()=>landHref()[0],zoneFor,inNorth,on:(a,o)=>!!(inLand(a,o)||countyAt(a,o)),see:()=>JSON.stringify([region,zone,get(chi().iso)]),keep(p,z,r){place=p;zone=z;region=r;spotPt=null;spotExact=false;render()}}`;
+const mk=(H,kind)=>{const p=page(H.replace("$('slow').remove();",m=>m+EX),{now:Date.parse('2026-11-25T12:00:00-06:00'),ls:{wiZone:'E',wiRegion:'N',wiPlace:'Eau Claire',wiKind:kind}});p.code.forEach(c=>p.run(c));return p};
+const rows=p=>['onlist','oplist'].map(i=>p.$(i).innerHTML),said=(p,f=p.$('found').innerHTML)=>p.w.T.see()+f+rows(p)+p.$('znote').textContent,
+ // [season, its row, its date]: near a line the row's small text says both sides, and its date may stand there.
+ items=p=>(rows(p).join('').match(/<li class="r">.*?<\/li>/g)||[]).map(x=>x.replace(/<[^>]+>/g,'|').split('|').filter(Boolean)).map(x=>[x[0],x.join(' '),x.at(-1)]);
+let more=0,named=0;const warned=[];for(const [k,kind] of ['big','bird'].entries()){const a=mk(old,kind),b=mk(now,kind),A=a.w.T,B=b.w.T;
+ A.PLACES.forEach((q,i)=>{if(!pick.includes(i)||kinds<2&&(i>>2)%2!==k)return;const id=q[0]+', '+q[1];for(const T of [A,B])T.choose(q[0],q[1],q[2],q[3],false);
+  // The only difference: a town whose hours would move has the page's own warning for that line, and most had it before.
+  const f=[a,b].map(p=>p.$('found').innerHTML.replace('<span class="ftimes">'+(p.$('found').querySelector('.ftimes')?.innerHTML||'')+'</span>','')),w=warn[q[0]];t('a picked town: hours, area, zone, warnings and seasons as before',said(a,w?'':undefined)===said(b,w?'':undefined),id);
+  if(w){t('a town whose hours would move: the warning',f[1].includes(w)&&b.$('adjust').open,id+f[1]);if(f[0]!==f[1])warned.push(q[0])}
+  // On the map a town is where it really is; the dot never sits in another area or zone than the hours are for.
+  const [la,lo]=towns[i],[z,r]=[B.zoneFor(q[3]),JSON.parse(B.see())[0]],fit=(a,o)=>B.zoneFor(o)===z&&(B.inNorth(a,o)?'N':'S')===r,ok=fit(la,lo)||!fit(q[2],q[3])&&B.zoneFor(lo)===z;t('a town in the water',B.on(la,lo),id);t('a town on the map',B.href().endsWith(`#${la.toFixed(4)},${(-lo).toFixed(4)},12`)&&String(B.at())===String(ok?[la,lo]:[q[2],q[3]])&&String(B.pt())===String(B.at()),id);
+  for(const T of [A,B])T.keep('Near '+q[0],z,r);t('a saved Near <town>: hours, area and zone as before',A.see()===B.see(),id);const g=items(b);t('a saved Near <town>: no season gone',items(a).every(x=>g.some(y=>y[0].startsWith(x[0])&&y[1].includes(x[2]))),id);more+=said(a,'')!==said(b,'')});
+ // A spot north of the area line kept as a town south of it: the dot is at the town, not at its ZIP area farther away.
+ B.keep('Near Mondovi','E','N');t('a saved Near <town>: its dot',String(B.pt())===String(towns[B.PLACES.findIndex(q=>q[0]==='Mondovi')]),B.pt());
+ for(const [la,lo] of spots.filter((s,i)=>kinds>1||i%2===k)){const n=[A,B].map(T=>T.nearest(la,lo)),id=`${la}, -${lo}`;let k=0,m=9;towns.forEach((q,j)=>{const d=(q[0]-la)**2+((q[1]-lo)*.7)**2;if(d<m-1e-12){m=d;k=j}});t('the nearest town',n[1]===k,id);named+=n[0]!==n[1];
+  [A,B].forEach((T,j)=>T.choose('Your location, near '+T.PLACES[n[j]][0],'',la,lo,true,20));const cut=(p,i)=>said(p).replace('near '+A.PLACES[n[i]][0]+'<','near <');t('an exact spot: hours, area, zone, warnings and seasons as before',cut(a,0)===said(b).replace('near '+B.PLACES[n[1]][0]+'<','near <'),id)}}
+console.log(JSON.stringify([bad,more,named/kinds,spots.length,warned]));process.exit(0)"""
+
+
+def check_tc1():
+    """TC1: data/town-centres.json moves the towns on the maps and in "Near <town>" and nobody's hours. The real hours page in Node with today's rows
+    and with the real places left out: every town picked, every "Near <town>" opened again and a grid of exact spots give the same hours, area, zone and
+    warnings; no season is gone. And HOURS_AT_CENTRES would change HOURS_MOVE and no other town."""
+    import make_town_centres as mt
+    raw = json.loads((ROOT / "data" / "town-centres.json").read_text(encoding="utf-8"))
+    zip_rows, both, on = (build.build_places(c) for c in (None, False, True))
+    real = {(n, c): r for n, c, *r in raw["towns"]}
+    check(raw["sha256"] == mt.SHA256 and raw["dated"] == mt.DATED, "TC1: data/town-centres.json isn't from the file pinned in tools/make_town_centres.py; run it again")
+    check(sorted([*real, *map(tuple, raw["none"])]) == sorted((p[0], p[1]) for p in zip_rows), "TC1: the town list changed: run tools/make_town_centres.py again (each town has a row, or is in \"none\")")
+    check([p[:6] if len(p) > 5 and p[5] else p[:5] for p in both] == zip_rows, "TC1: the real places changed what a town's hours come from (the first six fields of a row)")
+    there = [[p[0], *real.get((p[0], p[1]), p[2:4])] for p in zip_rows]
+    there = [[n, c[0] if c else p[1], la, lo] for (n, la, lo, *c), p in zip(there, zip_rows)]
+    back = {(p[0], p[1], p[2], p[3]): [p[0], p[8] or p[1], round(p[2] + p[6] / 1e3, 3), round(p[3] + p[7] / 1e3, 3)] if len(p) > 6 else p[:4] for p in on}
+    check(back == {tuple(t): p[:4] for t, p in zip(there, zip_rows)} and all(len(p) < 7 or p[9:] == [1] for p in on) and len({(p[0], p[1]) for p in on}) == len(on),
+          "TC1: with HOURS_AT_CENTRES on, a row isn't the town's real place with the way back to its ZIP area")
+    gone = [p[0] for p, t in zip(zip_rows, there) if mt.km(p[2], p[3], t[2], t[3]) > mt.FAR or not (42.4 <= t[2] <= 47.1 and 86.7 <= t[3] <= 92.95)]
+    check(not gone, f"TC1: too far from its ZIP area, or outside Wisconsin: {gone}")
+    say = lambda c, lo: ("N" if c in NORTH else "S") + "ABCDEF"[max(0, min(5, int(lo) - 87))]
+    move = [f"{p[0]} {say(p[1], p[3])} {say(t[1], t[3])}" for p, t in zip(zip_rows, there) if say(p[1], p[3]) != say(t[1], t[3])]
+    check(move == re.split(r",\s+", HOURS_MOVE), f"TC1: the towns whose hours HOURS_AT_CENTRES changes aren't HOURS_MOVE: {sorted(set(move) ^ set(re.split(r',\s+', HOURS_MOVE)))}")
+    check(PLACES == (on if build.HOURS_AT_CENTRES else both), "TC1: the page's town list isn't build_places()'s; rebuild")
+    # The warning each of them has while the switch is off: a zone line by its number, or the area line.
+    warn = {p[0]: f"This is close to a zone line ({int(max(p[3], t[3]))}° W)" if say(p[1], p[3])[0] == say(t[1], t[3])[0] else "This town is near the Northern/Southern Area line"
+            for p, t in zip(zip_rows, there) if say(p[1], p[3]) != say(t[1], t[3])}
+    # The land map's hours and its link to the hours page come from the spot, never from the town named.
+    check("rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p=PLACES[nearest(lat,lon)]" in (ROOT / "src/map/hours.js").read_text(encoding="utf-8")
+          and "rg=inNorth(lat,lon)?'N':'S',zn=zoneFor(lon),p='Near '+" in (ROOT / "src/map/spots.js").read_text(encoding="utf-8"), "TC1: the land map's area and zone must come from the spot itself")
+    if build.HOURS_AT_CENTRES or not (node := shutil.which("node")):
+        return check(build.HOURS_AT_CENTRES or os.environ.get("GITHUB_ACTIONS") != "true", "TC1: Node is missing on the runner")
+    rows = lambda h, r: re.sub(r"const PLACES=\[.*?\];", lambda m: f"const PLACES={json.dumps(r, separators=(',', ':'))};", h, count=1)
+    spots = [[round(la / 100, 4), round(lo / 100 + .003, 4)] for la in range(4255, 4700, 15) for lo in range(8705, 9280, 15)]
+    muts = {"a town whose hours would move: the warning": ("edge=over||(", "edge=("), "a picked town": ("(region==='N')).map(own):", "(region==='N')).map(p=>own(townAt(p))):"), "a town on the map": ("placePt()||[lat,lon]", "[lat,lon]"), "a saved Near <town>: no season gone": ("[own(p),[...own(t),1]]", "p[9]?[own(p)]:[[...own(t),1]]"),
+            "an exact spot": ("zone=zoneFor(lon);spotKm=", "zone=zoneFor(exact?townAt(PLACES[nearest(lat,lon)])[3]:lon);spotKm="), "the nearest town": ("(k&&p[7]*k)-lon", "0-lon")}
+    check(all(html.count(m[0]) == 1 for m in muts.values()), f"TC1: a broken copy no longer applies: {[k for k, m in muts.items() if html.count(m[0]) != 1]}")
+    # The page as it is: every town and spot, for one of the two hunt types each, in four parts. The broken copies: the towns whose hours would move, and some more.
+    some = [i for i, p in enumerate(zip_rows) if i % 40 in (0, 4) or p[0] + " " in HOURS_MOVE]
+    runs = [(html, range(k, len(zip_rows), 4), spots[k::4]) for k in range(4)] + [(html.replace(*m), some, spots[::19]) for m in muts.values()]
+    res = par_map(lambda x: subprocess.run([node, "-e", TC1_JS, str(ROOT / "tools" / "page_dom.js")], capture_output=True, text=True, encoding="utf-8", timeout=300,
+                  input=json.dumps({"old": rows(html, zip_rows), "now": x[0], "pick": [*x[1]], "spots": x[2], "kinds": 1, "warn": warn, "towns": [t[2:] for t in there]})), runs)
+    if any(r.returncode for r in res):
+        return check(False, f"TC1: the page failed in Node: {[r.stderr.strip()[:400] for r in res if r.returncode][0]}")
+    res = [json.loads(r.stdout) for r in res]
+    got, broken = sum((x[0] for x in res[:4]), []), res[4:]
+    more, named, n = (sum(x[k] for x in res[:4]) for k in (1, 2, 3))
+    check(not got, f"TC1: {got}")
+    new = sorted({n for x in res[:4] for n in x[4]})
+    check(new == ["Middle Inlet", "Moquah", "Rock Falls"], f"TC1: the towns that got a warning they didn't have: {new}")
+    check(all(any(b.startswith(k) for b in x[0]) for k, x in zip(muts, broken)), f"TC1: a broken copy wasn't reported: {[(k, x[0][:2]) for k, x in zip(muts, broken)]}")
+    print(f"town centres: {len(real)} towns at their real place, {len(raw['none'])} at their ZIP area's; {named:.0f} of {n} spots name another town than before; {more} saved Near <town> lists longer; {len(move)} towns' hours wait for HOURS_AT_CENTRES")
+
+
+
+timed(check_tc1)
 
 
 def ics_problems(raw):
@@ -1654,7 +1748,7 @@ def check_pages():
     import site_pages as sp
     H = {p.path: (ROOT / "dist" / (p.path + "index.html" * p.path.endswith("/"))).read_text(encoding="utf-8")
          for p in (f({"copy": build.site_pages.seo_copy(int(max(y for y in years if y not in EST))), "data": D, "charts": [int(y) for y in years if y not in EST],
-                      "estimated": [int(y) for y in EST], "places": build.build_places()}) for f in sp.PAGES)}
+                      "estimated": [int(y) for y in EST], "places": build.build_places(), "at_centres": build.HOURS_AT_CENTRES}) for f in sp.PAGES)}
     unesc, one = htmllib.unescape, lambda x, t: (re.findall(x, t, re.S) + [""])[0]
     home_title = one(r"<title>(.*?)</title>", html)
     rows = lambda t: [(unesc(a), unesc(b)) for a, b in re.findall(r'<details class="q"><summary><h3>(.*?)</h3>(?:<svg.*?</svg>)?</summary><p>(.*?)</p></details>', unlink(t), re.S)]
@@ -2059,9 +2153,9 @@ def check_zones_deer():
         return json.loads(r.stdout) if not r.returncode else check(False, f"/zones/, /deer/: a script failed in Node: {r.stderr.strip()[-300:]}")
     # The hours page's own answer for every town: its NORTH, area line, zoneFor and lineKm, and choose()'s two limits.
     grab = lambda rx: re.search(rx, html, re.M).group(0)
-    own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const inNorth=(?:.|\n)*?return c\};?$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
-    check("zd<0.06)&&lon>87.5&&lon<92.5" in html and ":km<5;" in html, "/zones/: the hours page's limits for its two line warnings changed; change towns() in site_pages.py too")
-    r = subprocess.run([node, "-"], input=own + ";const G=[];for(let o=86.8;o<92.95;o+=.04)for(let a=42.4;a<47.1;a+=.04)G.push([o,a,inNorth(a,o)?1:0,lineKm(a,o)]);console.log(JSON.stringify([G,PLACES.map(([n,c,a,o,t,...l])=>[n,c,NORTH.has(c)?'N':'S',zoneFor(o),Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5?1:0,...l])]))",
+    own = "\n".join(grab(rx) for rx in (r"^const NORTH=.*$", r"^const AREALINE=.*$", r"^const PLACES=.*$", r"^const zoneFor=.*$", r"^const otherAt=.*$", r"^const inNorth=(?:.|\n)*?return c\};?$", r"^const lineKm=(?:.|\n)*?return [^\n]*$"))
+    check("zd<0.06)&&lon>87.5&&lon<92.5" in html and ":km<5||NORTH.has(t[1])!==NORTH.has(county);" in html, "/zones/: the hours page's limits for its two line warnings changed; change towns() in site_pages.py too")
+    r = subprocess.run([node, "-"], input=own + ";const G=[];for(let o=86.8;o<92.95;o+=.04)for(let a=42.4;a<47.1;a+=.04)G.push([o,a,inNorth(a,o)?1:0,lineKm(a,o)]);console.log(JSON.stringify([G,PLACES.map(p=>{const [n,c,a,o,t,...l]=p,[,C,,O]=townAt(p);return [n,c,NORTH.has(c)?'N':'S',zoneFor(o),zoneFor(O)!==zoneFor(o)?Math.floor(Math.max(o,O)):Math.abs(o-Math.round(o))<0.06&&o>87.5&&o<92.5?Math.round(o):0,lineKm(a,o)<5||NORTH.has(C)!==NORTH.has(c)?1:0,...l.slice(0,1).filter(Boolean)]})]))",
                        capture_output=True, text=True, encoding="utf-8", timeout=60)
     if r.returncode:
         return check(False, f"/zones/: the hours page's own functions failed in Node: {r.stderr[-300:]}")
@@ -3739,14 +3833,17 @@ console.log(JSON.stringify(pairs.map(([x,y])=>{try{const [t,c]=read(x),[u,d]=rea
 
 
 def check_strip():
-    """The built /map/ page has no comments (strip_comments.py), and nothing else is gone: its scripts token by token (STRIP_JS), its style
-    and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
+    """The hours page and /map/ are sent without comments (strip_comments.py), and nothing else is gone: their scripts token by token (STRIP_JS),
+    their style and markup against a second reading. Traps that look like comments, and code the stripper must refuse. Then the head's early request
     for manifest.json: the page's own manifest() gets that answer, once, and never an old or a failed one."""
     import strip_comments as sc
     from html.parser import HTMLParser
-    parts = lambda t: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip()]
-    full, bare = parts(mp_full), parts(mp)
-    check(mp == sc.page(mp_full) and len(full) == len(bare) == 3 and len(mp.encode()) < .8 * len(mp_full.encode()), "strip: dist/map/index.html is not the page without its comments (run python build.py)")
+    parts = lambda t, data=False: [b for g, b in re.findall(r"<script\b([^>]*)>(.*?)</script>", t, re.S) if b.strip() and ("json" in g) == data]
+    sent = {"dist/map/index.html": (mp_full, mp, .8, 3), "dist/index.html": (html, html_bare, .95, 3)}   # with comments, without, at most this much of it, scripts
+    full, bare = ([p for x in sent.values() for p in parts(x[k])] for k in (0, 1))
+    for name, (a, b, most, n) in sent.items():
+        check(b == sc.page(a) and len(parts(a)) == len(parts(b)) == n and len(b.encode()) < most * len(a.encode()) and parts(a, True) == parts(b, True),
+              f"strip: {name} is not the page without its comments (run python build.py)")
 
     def events(t):
         out = []
@@ -3755,12 +3852,13 @@ def check_strip():
             def handle_endtag(self, tag): out.append(("/" + tag,))
             def handle_data(self, d): out.append(" ".join(d.split())) if self.cdata_elem is None and d.strip() else None
             def handle_comment(self, d): out.append("comment") if keep else None
-        keep = t is mp
+        keep = t is mp or t is html_bare
         P(convert_charrefs=False).feed(t)
         return out
     words = lambda e: [x if isinstance(x, tuple) else x for x in e if x]
     join = lambda e: re.sub(r"\s+", " ", " ".join(x if isinstance(x, str) else repr(x) for x in words(e)))
-    check(join(events(mp)) == join(events(mp_full)) and "comment" not in events(mp), "strip: the markup of the built map page is not the source's, or a comment is left in it")
+    for name, (a, b, *_) in sent.items():
+        check(join(events(b)) == join(events(a)) and "comment" not in events(b), f"strip: the markup of {name} is not the source's, or a comment is left in it")
 
     def css_bare(s):   # a second reading: character by character
         out, i, q = [], 0, ""
@@ -3779,18 +3877,19 @@ def check_strip():
                 i += 1
         return re.sub(r"\s*([{};,])\s*", r"\1", re.sub(r"\s+", " ", "".join(out))).strip()
     sheet = lambda t: re.search(r"<style>(.*?)</style>", t, re.S).group(1)
-    check(css_bare(sheet(mp_full)) == css_bare(sheet(mp)) and "/*" not in sheet(mp), "strip: the style of the built map page is not the source's, or a comment is left in it")
+    for name, (a, b, *_) in sent.items():
+        check(css_bare(sheet(a)) == css_bare(sheet(b)) and "/*" not in sheet(b), f"strip: the style of {name} is not the source's, or a comment is left in it")
     css = {"a{b:c}/* x */d{e:f}": "a{b:c}d{e:f}", "a{/*x*/b:url(//h/*.png)}": "a{b:url(//h/*.png)}", 'a::after{content:"/* no */"}/* yes */': 'a::after{content:"/* no */"}', "  /* a\n  line */\nb{}\n": "b{}\n", "a/**/b{}": "a/**/b{}"}
     check(all(sc.css(k) == v for k, v in css.items()), f"strip: css: { {k: sc.css(k) for k, v in css.items() if sc.css(k) != v} }")
     # What only looks like a comment, and comments in every place (the parser proves these too).
     cases = {"let a='//x',b=\"/*y*/\";// z\n": "let a='//x',b=\"/*y*/\";\n", "let u=`http://a/${b/*c*/+`//${1}/*n*/`}//d`;//e": "let u=`http://a/${b +`//${1}/*n*/`}//d`;",
              "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);//c\nr": "let r=/[/*]\\//g.test(s)||/https?:\\/\\//.test(s);\nr", "let q=a/b/c;// d / e\n": "let q=a/b/c;\n", "if(a)/x\\/\\/y/.test(a);//z\n": "if(a)/x\\/\\/y/.test(a);\n",
              "let v=(a+b)/2;//c\nlet w=(b)/3//c\n": "let v=(a+b)/2;\nlet w=(b)/3\n", "function f(){return/*a*/1}": "function f(){return 1}", "function f(){return/*a\n*/1}": "function f(){return\n1}",
-             "let a=1/* x\n */\nlet b=2": "let a=1\nlet b=2", "  // whole line\n  a();\n  /* and\n  two */\n  b()\n": "  a();\n  b()\n", "a.return/2//x\n": "a.return/2\n", "let s='it\\'s // in';// out\n": "let s='it\\'s // in';\n",
+             "let a=1/* x\n */\nlet b=2": "let a=1\nlet b=2", "  // whole line\n  a();\n  /* and\n  two */\n  b()\n": "  a();\n  b()\n", "a.return/2//x\n": "a.return/2\n", "a.of/2//x\n": "a.of/2\n", "let a=1.5/2//x\n": "let a=1.5/2\n", "let s='it\\'s // in';// out\n": "let s='it\\'s // in';\n",
              "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];//'\n": "const f=()=>/a/.test(b),g=[/'/,/\"/,/`/];\n", "let t=`${{a:`}`}.a}//k`//l": "let t=`${{a:`}`}.a}//k`", "x=a[0]/2/*c*/;y=/[\\]/]/;//": "x=a[0]/2 ;y=/[\\]/]/;"}
     got = {k: sc.js(k) for k in cases}
     check(got == cases, f"strip: js: { {k: v for k, v in got.items() if v != cases[k]} }")
-    for bad in ("let a={}/2;//x", "a++/2//x", "let a='x", "let a=`x", "f((1)", "f(1))", "let a=/x"):
+    for bad in ("let a={}/2;//x", "a++/2//x", "let a='x", "let a=`x", "f((1)", "f(1))", "let a=/x", "let a=1./2;//x", "let of=4,a=of/2;//x", "let await=4,a=await/2;//x", "let yield=4,a=yield/2;//x"):
         try:
             sc.js(bad)
             check(False, f"strip: {bad!r} must stop the build")
@@ -3806,7 +3905,7 @@ def check_strip():
         return check(False, f"strip: the parser did not run: {r.stderr.strip()[-300:]}")
     res = json.loads(r.stdout)
     n = len(full)
-    check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of the built map page is not the source's: {res[:n]}")
+    check(not any(x["bad"] for x in res[:n]) and sum(x["c"] for x in res[:n]) > 500 and sum(x["n"] for x in res[:n]) > 50000, f"strip: the code of a built page is not the source's: {res[:n]}")
     check(not any(x["bad"] for x in res[n:-3]), f"strip: a case reads differently: {[(k, x['bad']) for k, x in zip(cases, res[n:-3]) if x['bad']]}")
     check(all(x["bad"] for x in res[-3:]), f"strip: a broken copy wasn't reported: {res[-3:]}")
     # The early request, with the page's own DATA and manifest().
@@ -4165,7 +4264,8 @@ _short = sorted(p[0] for p in PLACES if set(p[0].split()) & set(build.USPS_WORDS
 check(not _short, f"town names still in USPS short form (QA Q2): {_short[:10]}")
 _pk = [(p[0], p[1]) for p in PLACES]
 check(len(_pk) == len(set(_pk)), "a town is listed twice in the same county (QA Q2)")
-check(all(len(p) == 5 or (len(p) == 6 and isinstance(p[5], str) and p[5]) for p in PLACES), "PLACES rows are [name, county, lat, lon, tier, aliases?]")
+check(all(len(p) == 5 or len(p) == 6 and isinstance(p[5], str) and p[5] or len(p) in ((10,) if build.HOURS_AT_CENTRES else (8, 9)) and isinstance(p[5], str) and all(isinstance(x, int) for x in p[6:8]) and all(not x or x in counties for x in p[8:9]) for p in PLACES),
+      "PLACES rows are [name, county, lat, lon, tier, aliases?, d_lat?, d_lon?, other_county?, 1?] (build_places)")
 for _full, _ab in (("Wisconsin Dells", "Wisc Dells"), ("Wisconsin Rapids", "Wisc Rapids"), ("Little Suamico", "Ltl Suamico"),
                    ("Lake Nebagamon", "Lk Nebagamon"), ("Richland Center", "Richland Ctr"), ("Mount Pleasant", "Mt Pleasant")):
     check(any(p[0] == _full and _ab in p[5:6][0].split("|") for p in PLACES if len(p) > 5), f"{_full} should carry the alias {_ab} (QA Q2)")
@@ -4904,6 +5004,8 @@ const $=id=>els[id],getComputedStyle=()=>({fontFamily:'x'}),requestAnimationFram
 const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/.test(c)?.25:.5)*px,0);
 const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
 const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
+// Every town where the page draws it (townAt), as its first fields.
+PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
 """ + _mp.group(0) + r"""
 const bad=[],cnt={1:[],2:[],4:[],8:[]},t1=[];
@@ -4986,6 +5088,8 @@ const $=id=>els[id],getComputedStyle=()=>({fontFamily:'x'}),requestAnimationFram
 const cw=(t,px)=>[...t].reduce((s,c)=>s+(c===' '?.25:/[A-Z]/.test(c)?.62:/[.,']/.test(c)?.25:.5)*px,0);
 const document={createElement:()=>({getContext:()=>({font:'',measureText(t){return{width:cw(t,+/(\d+)px/.exec(this.font)[1])}}})})};
 const esc=s=>String(s),inLand=()=>true,zoneFor=()=>'C',zone='C';
+// Every town where the page draws it (townAt), as its first fields.
+PLACES.forEach(p=>{if(p.length>6&&!p[9]){p[2]+=p[6]/1e3;p[3]+=p[7]/1e3;p.length=6}});const townAt=p=>p;
 const nearest=(lat,lon)=>{let b=0,d=1e9;PLACES.forEach((p,i)=>{const e=(p[2]-lat)**2+(p[3]-lon)**2;if(e<d){d=e;b=i}});return b};
 """ + _mp.group(0) + r"""
 // Independent decode + point-in-polygon (ring points are [-lon, lat]; pip takes lon in degrees W).
@@ -5589,7 +5693,7 @@ try:
     check(_tc[:4] == ["tippecanoe", "-o", "o.pmtiles", "--force"] and "--no-tile-stats" in _tc
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-y"] == ["o", "c", "f", "g", "d", "b"]
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-L"] == [f"own:{_osh}", f"ownpt:{_opt}"] and "-r1" in _tc
-          and _mdsrc.count("own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)") == 1 and '"-y", "p"' not in _mdsrc,
+          and _mdsrc.count("own_parts = own_tiles(own_mb, own_src, own_pt, keep, work, lambda polys: near(polys) or by_tax(polys))") == 1 and '"-y", "p"' not in _mdsrc,
           "map_data (S126A): the ownership tippecanoe run keeps o and the public points' c / f / g / d / b (-y), never a "
           f"parcel ID p, and writes no tilestats: {_tc}")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
@@ -15689,9 +15793,9 @@ S126A4_MUTANTS = (   # (what the mutant does, ((function, old, new), ...), group
      "tiles", "keep list: own_tile_cmd asks for no tilestats"),
     ("own_tiles: tile-join writes tilestats", (("own_tiles", '"--no-tile-stats", ', ""),),
      "tiles", "built file (unmerged): no tilestats in the metadata (C3)"),
-    ("label points in the z10 and z11 runs too", (("own_tile_cmd", "if z0 >= FULL_Z and pts", "if pts"),),
+    ("label points in the z10 and z11 runs too", (("own_tile_cmd", "if z0 >= PT_Z and pts", "if pts"),),
      "tiles", "built file (unmerged): label points only from z12, where the shallow check reads them (mbC2t)"),
-    ("verify_own_tiles: the shallow read back to the lowest zoom", (("verify_own_tiles", "max(head[100], FULL_Z)", "head[100]"),),
+    ("verify_own_tiles: the shallow read back to the lowest zoom", (("verify_own_tiles", "max(head[100], PT_Z)", "head[100]"),),
      "tiles", "verify_own_tiles (not deep) refuses p in a z12 tile, where the label points start (mbC2t)"),
     ("verify_own_tiles: a listed ownpt it never met passes", (("verify_own_tiles", 'if "ownpt" in listed and "ownpt" not in seen:', "if False:"),),
      "tiles", "verify_own_tiles refuses a listed ownpt layer that no tile it reads holds (mbC2t)"),
@@ -15880,7 +15984,7 @@ timed(check_s126a4)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# mbC2t: small parcels and ownership shapes are left out of the z10 and z11 tiles (docs/map-data.md, Tiling). The parts
+# mbC2t, MW1: small parcels and ownership shapes are left out of the z10, z11 and z12 tiles (docs/map-data.md, Tiling). The parts
 # that keep label points and tilestats right are in S126A4_MUTANTS.
 def _low_sq(lon, lat, ha, **props):
     """One GeoJSON line: a square of ha hectares true area."""
@@ -15893,22 +15997,24 @@ def _low_sq(lon, lat, ha, **props):
 
 def check_mbc2t():
     keep = map_data.low_keep
-    check(map_data.LOW_KEEP == ((10, 4.0), (11, 1.0)) and map_data.FULL_Z == 12 and map_data.PARCEL_ZOOMS == (10, 15)
+    check(map_data.LOW_KEEP == ((10, 4.0), (11, 1.0), (12, 0.25)) and map_data.FULL_Z == 13 and map_data.PT_Z == 12 and map_data.PARCEL_ZOOMS == (10, 15)
           and keep(40000, None, 4.0) and not keep(39999, None, 4.0) and keep(1, "mfl-open", 4.0)
           and not any(keep(9999, c, 1.0) for c in (None, "mfl-closed", "state", "private")),
-          "mbC2t: z10 keeps shapes from 4 ha, z11 from 1 ha, every zoom from z12 all; an open MFL parcel stays at any size")
+          "mbC2t: z10 keeps shapes from 4 ha, z11 from 1 ha, z12 from a quarter, every zoom from z13 all; an open MFL parcel stays at any size")
+    lotz = re.search(r"^const PZ=.*?,LOTZ=(\d+);", mp_src, re.M)
+    check(lotz and int(lotz[1]) >= map_data.FULL_Z, "MW1: the page says 'Zoom in closer' (LOTZ) at every zoom whose tiles may lack a lot (FULL_Z)")
     d = Path(_tf.mkdtemp())
     rows = [_low_sq(-90, la, ha, **p) for la in (42.6, 46.9) for ha, p in (
-        (4.1, {"n": 1}), (3.9, {"n": 2}), (1.05, {"n": 3}), (0.95, {"n": 4}), (0.05, {"n": 5, "cls": "mfl-open"}))]
+        (4.1, {"n": 1}), (3.9, {"n": 2}), (1.05, {"n": 3}), (0.95, {"n": 4}), (0.26, {"n": 6}), (0.24, {"n": 7}), (0.05, {"n": 5, "cls": "mfl-open"}))]
     src = d / "in.geojson"
     src.write_text("\x1e" + "\n\n".join(rows) + "\n", encoding="utf-8")
     before = src.read_bytes()
     runs = map_data.zoom_runs(src, d, "t")
     got = {z0: f.read_text(encoding="utf-8").splitlines() for z0, _, f in runs[:-1]}
     want = lambda ns: [r for r in rows if json.loads(r)["properties"]["n"] in ns]
-    check([(a, b) for a, b, _ in runs] == [(10, 10), (11, 11), (12, 15)] and runs[-1][2] == src and src.read_bytes() == before
-          and got == {10: want((1, 5)), 11: want((1, 2, 3, 5))},
-          f"mbC2t: zoom_runs filters by true area in the south and the north, copies lines as they are and gives z12-15 "
+    check([(a, b) for a, b, _ in runs] == [(10, 10), (11, 11), (12, 12), (13, 15)] and runs[-1][2] == src and src.read_bytes() == before
+          and got == {10: want((1, 5)), 11: want((1, 2, 3, 5)), 12: want((1, 2, 3, 4, 5, 6))},
+          f"mbC2t: zoom_runs filters by true area in the south and the north, copies lines as they are and gives z13-15 "
           f"the whole input: { {z: len(v) for z, v in got.items()} }")
     # Review of PR 226: every small lot in or by (NEAR_M, 45 m) land the page judges by its parcels stays at z10 and z11, so
     # iOS 1.1.5 reads a tap there as before; so does one past every county outline. Each broken version must lose a lot.
@@ -15935,15 +16041,16 @@ def check_mbc2t():
                 "exempt": (0, 12900, 30, "exempt"), "exempt in Menominee": (0, 13000, 30, "exempt", "078123"),
                 "in county forest": (400, 3400, 30, "private"), "around a DNR piece": (8940, -60, 160, "private"),
                 "round an MFL point": (-15, 5985, 30, "mfl-closed"), "by an MFL point": (3040, 6000, 30, None), "in a closed area only": (400, 9400, 30, None),
-                "far": (0, 12000, 30, None), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
+                "far": (0, 12000, 30, None), "a house lot on an open MFL parcel": (14100, 100, 30, "private"), "10 m off open MFL": (14310, 100, 30, None),
+                "40 m off open MFL": (14340, 100, 30, None), "big open MFL": (14000, 0, 300, "mfl-open"), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
         src.write_text("\n".join(sq(x, y, w, n=n, pid=(i or ["053123"])[0], **({"cls": c} if c else {})) for n, (x, y, w, c, *i) in lots.items()) + "\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()) as o:
-            runs = map_data.zoom_runs(src, d, "p", map_data.fill_near(files, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
+            runs = map_data.zoom_runs(src, d, "p", map_data.open_near(files, src, d, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
         return ({z: {json.loads(x)["properties"]["n"] for x in f.read_text(encoding="utf-8").splitlines()} for z, _, f in runs}, o.getvalue(), set(lots))
     kept, said, every = in_land()
-    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "exempt"}
-    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept[12] == every and "z10 20, z11 19" in said,
-          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10 and z11: {kept} {said}")
+    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "40 m off open MFL", "exempt"}
+    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept.get(12) == every - lose and kept[13] == every and "z10 22, z11 21, z12 21" in said,
+          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10, z11 and z12: {kept} {said}")
     m = map_data
     for what, attr, bad in (("near ignored", "low_keep", lambda a, c, ha, near=False: a >= ha * 10000 or c == "mfl-open"),
                             ("only inside, not near", "LOW_NEAR", dict.fromkeys(m.LOW_NEAR, 0)), ("no lots by class or ID", "low_own", lambda *a: False),
@@ -15957,14 +16064,63 @@ def check_mbc2t():
             setattr(m, attr, good)
         check((kept.get(10, set()) - broken) - {"at the state's edge", "past the outline"} if what == "no lot inside a unit"
               else kept.get(10, set()) - broken, f"mbC2t: a broken version ({what}) must drop a lot the page needs")
+    # PR 260's read: without the lot, the open MFL parcel under it answers the tap as open. At each of the three zooms.
+    good = m.LOW_NEAR
+    try:
+        m.LOW_NEAR = {k: v for k, v in good.items() if k != "mflopen"}
+        broken = in_land()[0]
+    finally:
+        m.LOW_NEAR = good
+    lot = {"a house lot on an open MFL parcel", "10 m off open MFL"}
+    check(all(lot <= kept[z] and not lot & broken[z] for z in (10, 11, 12)), f"MW1: a house lot on an open MFL parcel stays at z10, z11 and z12, by that rule alone: {broken}")
     old = re.search(r"NEAR_M=(\d+)", mp_src)
-    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15}
-          and 'zoom_runs(parcel, work, "parcel", fill_near(layers, outlines))' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15, "mflopen": 15}
+          and "near, by_tax = open_near(layers, parcel, work, outlines), tax_near(parcel, work)" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+          and 'zoom_runs(parcel, work, "parcel", near, by_tax)' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
           "mbC2t: the kept lots go by the page's own NEAR_M, and the county build uses them")
+    # MW1: at z12 the small lots on or within 15 m of a publicly owned tax parcel stay (never at z10 or z11), and the ownership
+    # file's small shapes near public land of either kind, without a word about how many (their number follows the removal list).
+    def by_tax():
+        kx, ky = 111320 * math.cos(math.radians(44.3)), 110574
+        at = lambda x, y: [round(-90.7 + x / kx, 7), round(44.3 + y / ky, 7)]
+        def sq(x, y, w, **p):
+            return json.dumps({"type": "Feature", "properties": p, "geometry": {"type": "Polygon", "coordinates": [[at(x, y), at(x + w, y), at(x + w, y + w), at(x, y + w), at(x, y)]]}})
+        big = {c: i * 3000 for i, c in enumerate(("state", "county", "fed", "cfl", "exempt", "private"))}
+        lots = {f"{w} {c}": (x + dx, dy, 30, None) for c, x in big.items() for w, dx, dy in (("on", 100, 100), ("10 m off", 310, 100), ("40 m off", 340, 100))}
+        lots |= {"a small county lot": (0, 5000, 30, "county"), "beside it": (30, 5000, 30, None), "far": (0, 8000, 30, None)}
+        f, o, land = d / "tax.geojson", d / "taxown.geojson", d / "taxdnr.geojson"
+        f.write_text("\n".join([sq(x, 0, 300, n="big " + c, pid="053123", cls=c) for c, x in big.items()]
+                               + [sq(x, y, w, n=n, pid="053123", **({"cls": c} if c else {})) for n, (x, y, w, c) in lots.items()]) + "\n", encoding="utf-8")
+        land.write_text(sq(-100, 7900, 90, tt="1") + "\n", encoding="utf-8")   # DNR land 10 m from the lot "far"
+        names = lambda p: {json.loads(x)["properties"]["n"] for x in p.read_text(encoding="utf-8").splitlines()}
+        m = map_data
+        tax, dnr = m.tax_near(f, d), m.fill_near({"dnr": land})
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            runs = {z: names(p) for z, _, p in m.zoom_runs(f, d, "p", lambda *a: False, tax)}
+        o.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as quiet:
+            own = {z: names(p) for z, _, p in m.zoom_runs(o, d, "own", near12=lambda q: dnr(q) or tax(q))}
+        return runs, own, said.getvalue(), quiet.getvalue()
+    bigs = {f"big {c}" for c in ("state", "county", "fed", "cfl", "exempt", "private")}
+    stay = {f"{w} {c}" for c in ("state", "county", "fed", "cfl") for w in ("on", "10 m off")} | {"a small county lot", "beside it"}
+    pr, ow, said, quiet = by_tax()
+    # (low_own keeps federal-class shapes everywhere, so "big fed" is at z10 whatever its size; 9 ha is over 4 ha anyway)
+    check(pr[10] == pr[11] == bigs and pr[12] == bigs | stay and len(pr[13]) == len(bigs) + 21 and ow[10] == ow[11] == bigs
+          and ow[12] == bigs | stay | {"far"} and "z12 10" in said and quiet == "",
+          f"MW1: z12 keeps the small lots on or by a publicly owned tax parcel, and the ownership shapes near public land, silently: {pr.get(12)} {ow.get(12)} {said} {quiet}")
+    for what, attr, bad in (("no publicly owned tax parcels", "PUBLIC_MERGE", ()), ("on one only, not by it", "LOW_TAX_M", {"tax": 0}),
+                            ("county land forgotten", "PUBLIC_MERGE", ("state", "fed", "cfl"))):
+        good = getattr(m, attr)
+        try:
+            setattr(m, attr, bad)
+            a, b, *_ = by_tax()
+        finally:
+            setattr(m, attr, good)
+        check(pr[12] - a[12] and ow[12] - b[12], f"MW1: a broken version ({what}) must drop a lot at z12 in both files")
     src.write_text(_low_sq(-90, 44, 0.5) + "\n", encoding="utf-8")
     none = map_data.zoom_runs(src, d, "t")
     src.write_text("", encoding="utf-8")
-    check(none == [(12, 15, src)] == map_data.zoom_runs(src, d, "t"),
+    check(none == [(12, 12, d / "t-z12.geojson"), (13, 15, src)] and map_data.zoom_runs(src, d, "t") == [(13, 15, src)],
           "mbC2t: a zoom no shape is big enough for has no run (tippecanoe fails on an empty input)")
     # Largest tiles over several files: a tile in two files is one tile for the phone.
     import sqlite3
@@ -15978,9 +16134,9 @@ def check_mbc2t():
         con.close()
     lim = map_data.LOW_TILE_MAX
     check(map_data.biggest_tiles(*fs) == {10: 11, 11: 3} and map_data.biggest_tiles(fs[0], d / "none") == {}
-          and lim == 350_000 and not map_data.low_over({10: lim, 11: lim, 12: 10 * lim}) and map_data.low_over({11: lim + 1}),
-          "mbC2t: biggest_tiles adds a tile's sizes over the files; low_over looks at z10 and z11 only")
-    # A county build, end to end on fake tools: three parcel runs and three ownership runs, all joined.
+          and lim == 350_000 and not map_data.low_over({10: lim, 11: lim, 12: lim, 13: 10 * lim}) and map_data.low_over({11: lim + 1}) and map_data.low_over({12: lim + 1}),
+          "mbC2t: biggest_tiles adds a tile's sizes over the files; low_over looks at z10 to z12 only")
+    # A county build, end to end on fake tools: four parcel runs and four ownership runs, all joined.
     cmds = []
     _MBC_HOOK.update(parcel=rows[0] + "\n" + rows[3] + "\n" + rows[2] + "\n", cmds=cmds)
     try:
@@ -15991,9 +16147,9 @@ def check_mbc2t():
     zs = [tuple(x for x in c if re.fullmatch(r"-[Zz]\d+", x)) for c in tip]
     outs = [c[c.index("-o") + 1] for c in tip]
     joins = [c for c in cmds if c[0] == "tile-join" and map_data.OWN_TILE_NAME[1] not in c]
-    check(not fr.get("failed") and zs == [("-Z10", "-z10"), ("-Z11", "-z11"), ("-Z12", "-z15")] and len(set(outs)) == 3
+    check(not fr.get("failed") and zs == [("-Z10", "-z10"), ("-Z11", "-z11"), ("-Z12", "-z12"), ("-Z13", "-z15")] and len(set(outs)) == 4
           and len(joins) == 1 and all(o in joins[0] for o in outs) and not any("as-needed" in x for c in cmds for x in c),
-          f"mbC2t: build_county tiles parcels in three runs and joins all of them into the overlays file: {zs} {len(joins)}")
+          f"mbC2t: build_county tiles parcels in four runs and joins all of them into the overlays file: {zs} {len(joins)}")
     check(all(map_data.line_ok(x) for x in fr.get("lines") or []) and any(
               isinstance(x, dict) and x.get("k") == "own-tiles" for x in fr.get("lines") or []) and "ownership tiles" not in lg,
           "mbC2t: a county job carries its ownership tile sizes in the fragment and prints none of them itself")
@@ -16008,7 +16164,7 @@ def check_mbc2t():
         said[t] = o.getvalue()
     check("ownership tiles (3 counties): largest z10 0.15 MB (Bbb), z11 0.09 MB (Bbb), z12 0.50 MB (Aaa); with the parcels: "
           "z10 0.36 MB (Bbb), z11 0.18 MB (Bbb), z12 1.04 MB (Aaa)" in said[True]
-          and "::warning::map tiles: over 0.35 MB under z12 (parcels + ownership in one tile) in Bbb:" in said[True]
+          and "::warning::map tiles: over 0.35 MB under z13 (parcels + ownership in one tile) in Aaa, Bbb:" in said[True]
           and "not measured in 1 county" in said[True] and said[False] == "",
           f"mbC2t: the assemble job logs the largest ownership tiles and warns over 0.35 MB, only while totals may print: {said}")
     docs = {n: (ROOT / "docs" / n).read_text(encoding="utf-8") for n in ("map-data.md", "ownership.md", "checks.md")}
@@ -21212,7 +21368,7 @@ def check_dx40():
     time; each guard has a mutant that makes its cases come out wrong."""
     import os
     src = THIS_FILE
-    head, tail = src[:src.index('\nhtml = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
+    head, tail = src[:src.index('\nhtml_bare = (ROOT / "dist"') + 1], src[src.index("\n_serial = time.perf_counter()") + 1:]
     limits = {"a check hangs": ("\nWORKER_SECS = 480 ", "\nWORKER_SECS = 1 "), "the run is out of time": ("\nRUN_SECS = 720 ", "\nRUN_SECS = 2 ")}
     for a, _ in limits.values():
         check(head.count(a) == 1, f"DX40: the runner has its limit {a.strip()} (one check, and the whole run, end inside the jobs' 15 minutes)")
@@ -24045,7 +24201,7 @@ def check_w1w2():
           and "if(stale())return;stop();hereNote('');got(fix)}" in tp and "err=>{if(stale())return;stop();" in tp,
           "IN6: src/map/ reads #lat,lon[,zoom] once (hashView, kept for Retry) before the opening view's county is marked as never "
           "counted; W2: a late fix is dropped after a hand pick, typing a town, a map tap or opening the panel")
-    _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S)
+    _lh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\nfunction savedTown\(\)\{.*?\n", tp, re.S)
     check(bool(_lh), "W1: landHref() not found")
     # Both land map links show in the apps too (owner, Dec 7): no .webonly/.apponly on either. HP1 dropped the third, under the mini map.
     _ml = [re.search(r'<a [^>]*\bid="%s"[^>]*>' % i, tp) for i in ("landrow", "navmap")]
@@ -24066,10 +24222,10 @@ t('east-positive lon',H('#44.5,89.5,14')==='null');
 // FT2b: only an exact spot's link holds its label squares; a refused link holds nothing.
 GH.length=0;H('#44.5,-89.5,12');H('#41.9,-89.5,14');H('#abc');t('a town or a refused link holds no squares',GH.length===0);H('#44.5,-89.5,14');t('an exact spot holds its squares',JSON.stringify(GH)==='[[-89.5,44.5,101]]');
 const ZONES=[{z:'A'},{z:'B'},{z:'C'},{z:'D'},{z:'E'},{z:'F'}],zoneFor=lon=>lon<88?'A':lon<89?'B':lon<90?'C':lon<91?'D':lon<92?'E':'F',
-  NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846],['Wausau','Marathon',44.9591,89.6301]];
-let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + _lh.group(0) + r"""
+  NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207],['Wausau','Marathon',44.9591,89.6301]];
+let spotPt=null,spotExact=false,place='',zone='E',region='N';""" + re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0) + _lh.group(0) + r"""
 t('none',JSON.stringify(landHref())==='["map/","Open land map"]');
-place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4846,12","Land map at Hayward"]');
+place='Hayward';t('town z12',JSON.stringify(landHref())==='["map/#46.0130,-91.4850,12","Land map at Hayward"]');
 place='Near Hayward';t('near town',landHref()[1]==='Land map at Hayward');
 spotPt=[46.1,91.5];t('town spot not exact',landHref()[1]==='Land map at Hayward');
 spotExact=true;t('session spot z14',JSON.stringify(landHref())==='["map/#46.1000,-91.5000,14","Land map here"]');
@@ -24080,7 +24236,7 @@ place='44.5000, -89.5000';t('saved coordinates',JSON.stringify(landHref())==='["
 const capServes=h=>{const u=new URL(h,'capacitor://localhost/index.html'),p=u.pathname;return /\.[^/.]+$/.test(p)?p:'/index.html'};
 location.protocol='capacitor:';spotPt=null;spotExact=false;
 for(const pl of ['','Hayward','44.5000, -89.5000']){place=pl;const h=landHref()[0];
-  t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4846,12':'44.5000,-89.5000,14'):undefined))}
+  t('app link opens the map: '+(pl||'none'),capServes(h)==='/map/index.html'&&h.split('#')[1]===(pl?(pl==='Hayward'?'46.0130,-91.4850,12':'44.5000,-89.5000,14'):undefined))}
 spotPt=[46.1,91.5];spotExact=true;t('app link opens the map: spot',landHref()[0]==='map/index.html#46.1000,-91.5000,14');
 {const E={},$=i=>E[i]||(E[i]={href:'',textContent:'',setAttribute(k,v){this[k]=v}});""" + _dl.group(0) + r"""drawLand();
  t('app landrow opens the map',capServes(E.landrow.href)==='/map/index.html'&&E.landrow.href.endsWith('#46.1000,-91.5000,14'));t('an exact spot reads Land map here, word for word',E.landt.textContent==='Land map here'&&E.landw.textContent==='');
@@ -24111,20 +24267,21 @@ def check_hp1_page():
           "HP1: in the iPhone app the header, the strip and the windows clear the notch")
     check("$('moonbtn').addEventListener('click',()=>{setNight(!night);liveSync()});" in tp and "$('navmap').addEventListener" not in tp
           and "$('navmap').setAttribute('href',navHref())" in tp, "HP1: the moon and the header's Land map link count nothing (privacy.html lists the taps)")
-    lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
-    more = [re.search(x, tp) for x in (r"\nfunction placePt\(\)\{[^\n]*", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
+    lh, nh = re.search(r"\nfunction landHref\(\)\{.*?\n  return p\?.*?\nfunction savedTown\(\)\{.*?\n", tp, re.S), re.search(r"\nfunction navHref\(\)\{[^\n]*\n", tp)
+    more = [re.search(x, tp) for x in (r"(?s:\nfunction placePt\(\)\{.*?\|\|null\})", r"\nconst pad2=[^\n]*", r"\nconst tbLeft=[^\n]*", r"\nconst spoken=[^\n]*\n[^\n]*\n")]
     check(all(more) and re.search(r"\nspotPt=placePt\(\);renderZones\(\);.*?render\(\);", tp), "HP1: placePt / tbLeft / spoken not found, or the small map starts without the saved place's dot")
     node = shutil.which("node")
     check(bool(lh and nh) and (bool(node) or os.environ.get("GITHUB_ACTIONS") != "true"), "HP1: landHref / navHref not found, or no Node on the runner")
     if not (lh and nh and all(more) and node):
         return
+    town_at = re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0)
     js = r"""const r=[],t=(c,ok)=>{if(!ok)r.push(c)};let location={protocol:'https:'},spotPt=null,spotExact=false,place='',zone='E',region='N';
-const zoneFor=()=>'E',NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',46.0130,91.4846]];""" + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
-t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4846,12');
-place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4846,12'&&spotExact===true);
+const zoneFor=()=>'E',inNorth=()=>true,NORTH=new Set(['Sawyer']),PLACES=[['Hayward','Sawyer',45.955,91.278,2,'',58,207]];""" + town_at + lh.group(0) + nh.group(0) + "".join(m.group(0) for m in more) + r"""
+t('no spot',navHref()==='map/');place='Hayward';t('a town',navHref()==='map/#46.0130,-91.4850,12');
+place='Near Hayward';spotPt=[46.1,91.5];spotExact=true;t('a GPS spot gives its town only',navHref()==='map/#46.0130,-91.4850,12'&&spotExact===true);
 place='46.1000, -91.5000';t('typed coordinates give no place',navHref()==='map/');spotPt=null;spotExact=false;t('saved coordinates give no place',navHref()==='map/');
 location.protocol='capacitor:';t('the app names the file',navHref()==='map/index.html');
-location.protocol='https:';place='Hayward';t('a saved town has its dot',JSON.stringify(placePt())==='[46.013,91.4846]');place='';t('no place, no dot',placePt()===null);
+location.protocol='https:';place='Hayward';t('a saved town has its dot',JSON.stringify(placePt())==='[46.013,91.485]');place='';t('no place, no dot',placePt()===null);
 for(const s of [9119,7260,7259,3600,3599,60]){const n=tbLeft(s).replace(/<[^>]+>/g,'').match(/\d+/g).map(Number),w=spoken(s).match(/\d+/g).map(Number),m=s>=3600?n[0]*60+n[1]:n[0];t('same minutes '+s,m===(/hour/.test(spoken(s))?w[0]*60+(w[1]||0):w[0]))}
 console.log(JSON.stringify(r)+' 14 cases');"""
     res = node_many(node, [js, js.replace("spotExact=false;try{", "try{"), js.replace("t==='Land map here'?h.split('#')[0]:h", "h")])
@@ -25868,7 +26025,7 @@ F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}}
  HLN=0;map.boom=true;await tapPx(250,320);t('land that can’t be worked out: the last outline goes too',HLN>0);map.boom=false;
  OUT=badView();await tapPx(250,320);t('no hours: the land is there',$('land').innerHTML==='<p>LAND</p>');OUT=null;console.error=E}
 // The search box's town and typed coordinates, through the real moveend hook: no county is counted, not for the flight, one cut short, or a nudge after it.
-PLACES.push(['Loyal','Clark',44.7,90.5]);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
+TOWNAT PLACES.push(['Loyal','Taylor',44.6,90.4,3,'',100,100,'Clark']);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
 await fresh();town();map.end();await tick();const c0=CNT.length,z0=map.getZoom(),a0=map.getCenter().lat;nudge();t('a town picked counts nothing',c0===0&&CNT.length===0&&z0===12&&a0===44.7);
 await fresh();town();map.stop();await tick();t('a flight cut short counts nothing',CNT.length===0&&map.getCenter().lat<44.6);nudge();t('then a move by hand counts its county',CNT.join()==='map-county-053');
 await fresh();findGo({k:'at',lat:44.7,lng:-90.5});await tick();map.end();VGPS=false;nudge();t('typed numbers count nothing: '+[CNT,map.getCenter().lat],CNT.length===0&&map.getCenter().lat>44.6);
@@ -26038,7 +26195,8 @@ def check_mp1():
     check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
-    run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
+    town_at = "{" + re.search(r"\nconst otherAt=[^\n]*\n", shared).group(0) + "globalThis.townAt=townAt}"
+    run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS.replace("TOWNAT", town_at))
     srcs = [js(ll)] + [js(ll.replace(a, b)) for _, a, b, _ in lm] + [run(mp_src)] + [run(mp_src.replace(a, b)) if mp_src.count(a) == 1 else "console.log(JSON.stringify(['anchor missing']))" for _, a, b, _ in MP1_MUTS]
     res = node_many(node, srcs)
     want = [("the card's first lines", None)] + [(k, w) for k, a, _, w in lm if check(ll.count(a) == 1, f"MP1: mutant '{k}' no longer applies") is None] + [("Save spot", None)] + [(k, w) for k, _, _, w in MP1_MUTS]
