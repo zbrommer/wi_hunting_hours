@@ -28190,6 +28190,17 @@ def check_la4():
     check(all(m._in_rings(x, y, [w]) for y, x in ((44.2885, -90.7220), (44.3050, -90.7145), (44.3010, -90.7405)))
           and not any(m._in_rings(x, y, [w]) for y, x in ((44.2900, -90.7440), (44.26725, -90.74458), (44.30735, -90.73840), (44.2850, -90.7060)))
           and 600 < m.area_m2([[[list(p) for p in w]]]) / 1e4 < 650, "LA4: the Wazee Lake area is the county's (624 ha, both lakes in)")
+    # LA5: the five county parks. Points in the campground or the woods beside it, points across the road, river or line, size.
+    for name, ha, yes, no in (
+            ("East Arbutus", (101, 110), ((44.4150, -90.7080), (44.4210, -90.7020), (44.4085, -90.7090)),
+             ((44.4120, -90.6990), (44.4070, -90.7050), (44.4110, -90.7120))),
+            ("West Arbutus", (4.5, 5.5), ((44.4160, -90.7260), (44.4164, -90.7250)), ((44.4160, -90.7300), (44.4140, -90.7280), (44.4175, -90.7260))),
+            ("Merlin Lambert", (5.8, 7.5), ((44.3038, -90.5042), (44.3050, -90.5015)), ((44.3055, -90.5050), (44.3020, -90.5030))),
+            ("Crawford Hills", (9.3, 11), ((44.3430, -90.5715), (44.3420, -90.5703)), ((44.3405, -90.5715), (44.3430, -90.5685))),
+            ("Spaulding Pond", (6, 7.5), ((44.3430, -90.4235), (44.3445, -90.4210)), ((44.3425, -90.4205), (44.3430, -90.4260)))):
+        a = [h["ring"] for h in m.HAND_CLOSED["053"] if h["name"] == name + " County Park"]
+        check(len(a) == 1 and all(m._in_rings(x, y, a) for y, x in yes) and not any(m._in_rings(x, y, a) for y, x in no)
+              and ha[0] < m.area_m2([[[list(p) for p in a[0]]]]) / 1e4 < ha[1], f"LA5: {name} County Park is the county's closed area")
     tmp = Path(tempfile.mkdtemp())
     try:
         old = tmp / "closed.geojson"
@@ -28198,9 +28209,9 @@ def check_la4():
             f = m.with_hand_closed({"closed": old, "dnr": old}, "053", tmp)
             ln = f["closed"].read_text(encoding="utf-8").splitlines()
             none = m.with_hand_closed({}, "053", tmp)["closed"].read_text(encoding="utf-8")
-        check(ln[0] == '{"a":1}' and len(ln) == 2 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
+        check(ln[0] == '{"a":1}' and len(ln) == 7 and json.loads(ln[1])["properties"] == {k: m.HAND_CLOSED["053"][0][v] for k, v in (
                   ("name", "name"), ("rest", "rest"), ("url", "page"))} and old.read_text(encoding="utf-8") == '{"a":1}\n'
-              and f["dnr"] == old and none.count("\n") == 1 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
+              and f["dnr"] == old and none.count("\n") == 6 and m.with_hand_closed({"closed": old}, "105", tmp) == {"closed": old}
               and "    layers = with_hand_closed(layers, fips, work)\n" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
               "LA4: the hand-listed area joins the county's closed layer, the cached copy stays as it was, other counties are unchanged")
     finally:
