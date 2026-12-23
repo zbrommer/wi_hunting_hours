@@ -1,8 +1,8 @@
 // Service worker: offline use and Android notifications.
 // Pages from this site are network-first (fresh hours whenever there's signal, the last copy when there isn't,
 // or when the network takes over 4 s). Google Fonts are cache-first since their files never change.
-// The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (questions.html, privacy.html) under their own
-// path. questions.html is stored on install too: its answers were part of the home page before (HP3), so they stay readable offline.
+// The home page (/, /index.html, any ?area=… link) is stored as './'; other pages (questions/, chart/, privacy.html) under their own
+// path.
 // Bump CACHE to drop old copies. Everything else (GoatCounter) passes straight through.
 // The apps (iOS, Android TWA) never request Google Fonts or GoatCounter (wiApp in the page), so nothing reaches them via this worker.
 // wi-v3 dropped pages cached before that change, which still linked the fonts unconditionally.
@@ -21,11 +21,26 @@
 // bump would delete the cached map page and vendor files that let a hunter open saved counties offline. The wind file
 // (/map/wx/, WX1) is the same.
 const CACHE = 'wi-v6';
-const CORE = ['./', 'questions.html', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
+
+// Pages kept for no signal besides the hours page: each by itself, given up after 10 seconds. A new worker asks for all of them;
+// after that a visit to the hours page asks again for one that is missing.
+const EXTRA = ['questions/', 'chart/'];
+const extras = all => Promise.all(EXTRA.map(async p => {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 1e4);
+  try {
+    const c = await caches.open(CACHE);
+    if (!all && await c.match(p)) return;
+    const r = await fetch(p, { cache: 'no-cache', signal: ac.signal });
+    if (r.ok) await c.put(p, r);
+  } catch (err) {} finally { clearTimeout(to); }
+}));
 
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}));
+  // Not waited for: a stalled answer must not keep this worker, and so the hours page, from working with no signal.
+  extras(true);
 });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
@@ -108,6 +123,7 @@ self.addEventListener('fetch', e => {
       return r;
     });
     e.waitUntil(net.catch(() => {}));
+    if (key === './') e.waitUntil(extras());
     e.respondWith(new Promise(resolve => {
       let done = false;
       const fromCache = () => caches.match(key);

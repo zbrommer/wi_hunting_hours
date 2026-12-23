@@ -1,0 +1,47 @@
+/* The style every page shares (docs/home-page.md, Plain pages).
+   HP3 "One style" (Dec 22): one dark panel, then plain rows with thin lines and no boxes; boxes only for windows. Six text sizes
+   (13, 15, 17, 22, 32 and the times), spacing in 8s, corners 10 on controls and 16 on windows. Orange marks legal light and
+   the one main button (Notify me; Use my location on a first visit, when Notify me is hidden), never a link, an outline or a warning. */
+:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#e6e2d6,#263a32);--north:light-dark(#dfe7df,#2b4238);--hero:#13201b;--on:#fff;--soft:#b7c4bc;--rail:#2f423a;--tint:#2b3732;--org:#ff5f00;--go:#ff5f00;--oi:#18211d;--focus:var(--ink);--gl:max(16px,env(safe-area-inset-left));--gr:max(16px,env(safe-area-inset-right))}
+/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
+:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--sel:#240602;--north:#240602;--hero:#000;--on:#e8553f;--soft:#d94c37;--rail:#180401;--tint:#240602;--org:#b4250f;--go:#d8402f;--oi:#000}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);overflow-x:clip}
+button,input{font:inherit;color:inherit}button{cursor:pointer}p,h1,h2,h3,ul,ol{margin:0}
+a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+h1,h2,h3{font:700 22px/1.2 var(--cond)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
+.nt{font-size:15px;line-height:1.45;color:var(--mute)}
+/* Header: 56 px on a phone, 64 on a computer, the name on one line. With a wide stand-in font the name gives way, never a link; with large text the header wraps. */
+.hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
+.logo{flex:1 1 80px;display:flex;align-items:center;gap:8px;min-height:44px;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
+.logo span{overflow:hidden;text-overflow:ellipsis;line-height:1.3}
+.hd nav{flex:none;display:flex}
+.hd nav a{display:flex;align-items:center;min-height:56px;padding:0 10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
+.hd nav a[aria-current]{color:var(--on);box-shadow:inset 0 -3px currentColor}
+.hd nav a:focus-visible{outline-offset:-3px}
+.ib{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none}
+#moonbtn[aria-pressed=true]{background:var(--tint)}
+@media(max-width:399.98px){.inapp .hd nav a{padding:0 6px}}
+@media(max-width:349.98px){.hd{padding-left:12px}.logo svg{display:none}}
+/* iOS app: the header clears the notch, and the clock keeps a cover of the header's color once the header has scrolled away */
+.app .hd{padding-top:env(safe-area-inset-top)}
+.app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
+/* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
+.r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
+.r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
+.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
+.rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
+details{border-top:1px solid var(--line)}
+summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
+summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
+details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left:20px}details li{margin-bottom:12px}
+.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
+@media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
+@media(min-width:900px){
+:root{--gl:max(24px,env(safe-area-inset-left),calc(50% - 596px));--gr:max(24px,env(safe-area-inset-right),calc(50% - 596px))}
+.hd{min-height:64px;padding-right:var(--gr)}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
+}

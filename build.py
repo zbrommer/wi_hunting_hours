@@ -9,50 +9,30 @@ computed from sunrise/sunset (marked "estimated" on the page) so the site keeps 
 import calendar, collections, datetime as dt, html, json, math, re, shutil, sys
 from pathlib import Path
 
+import site_pages
+from site_pages import esc, ld
+
 ROOT = Path(__file__).parent
 STATIC = ["sw.js", "manifest.webmanifest", "privacy.html", "404.html", ".well-known/assetlinks.json", "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png",
           "icons/og.png", "robots.txt", "sitemap.xml"]
 SITE = "https://wishootinghours.com/"
 
 
-FAQ_GROUPS = ("Hours", "Zones", "Land map")  # the Questions page's headings; every FAQ entry in src/seo.json names one ("group")
-
-
-def seo_copy(year: int) -> dict:
-    """src/seo.json with its years filled in, the FAQ in the order the Questions page shows it (group by group)."""
-    s = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8"))
-    yrs = lambda x: x.replace("{year}", str(year)).replace("{next2}", str(year + 2)).replace("{next}", str(year + 1))
-    s = {k: yrs(v) if isinstance(v, str) else v for k, v in s.items()}
-    s["faq"] = [{"q": yrs(f["q"]), "a": yrs(f["a"]), "group": f["group"], "home": f.get("home", False)} for f in sorted(s["faq"], key=lambda f: FAQ_GROUPS.index(f["group"]))]
-    return s
-
-
-esc = lambda x: html.escape(x, quote=True)
-ld = lambda o: '<script type="application/ld+json">' + json.dumps(o, ensure_ascii=False).replace("</", "<\\/") + "</script>"
-
-
-def faq_rows(faq: list, arrow: str) -> str:
-    """One closed row per question."""
-    return "\n".join(f'<details class="q"><summary><h3>{esc(f["q"])}</h3>{arrow}</summary><p>{esc(f["a"])}</p></details>' for f in faq)
-
-
-def faq_ld(faq: list) -> dict:
-    return {"@context": "https://schema.org", "@type": "FAQPage",
-            "mainEntity": [{"@type": "Question", "name": f["q"], "acceptedAnswer": {"@type": "Answer", "text": f["a"]}} for f in faq]}
+def home_src() -> str:
+    """src/template.html with the parts it shares with the plain pages (src/site/): head script, style, header and the notice at the bottom."""
+    t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    for k, v in (("__SITE_HEAD__", site_pages.src("head.html").replace("__ROOT__", "")), ("__SITE_CSS__", site_pages.src("site.css")),
+                 ("__SITE_HEADER__", site_pages.header(home=True)), ("__SITE_NOTICE__", site_pages.notice())):
+        if t.count(k) != 1:
+            sys.exit(f"src/template.html: {k} must be there once")
+        t = t.replace(k, v)
+    return t
 
 
 def fill_seo(t: str, s: dict) -> str:
-    """The home page's title, meta description, share tags, JSON-LD, h1 and intro, from src/seo.json (the one place to edit that copy;
-    s = seo_copy). A question with "home": true in that file is on this page and not on the Questions page, never on both (search wants an
-    answer in one place): its Questions row is then a closed block with those questions and a link to the rest. None has it (HP3)."""
-    mine, a, b = [f for f in s["faq"] if f["home"]], "<!-- questions -->\n", "<!-- /questions -->\n"
-    i, j = t.index(a), t.index(b)
-    link = t[i + len(a):j]
-    if mine:
-        arrow = site_arrow(t)
-        link = (f'  <details class="qs"><summary><h2>Questions</h2>{arrow}</summary>\n{faq_rows(mine, arrow)}\n'
-                + link.replace("<span>Questions</span>", "<span>More questions</span>") + "  </details>\n")
-    t = t[:i] + link + t[j + len(b):]
+    """Title, meta description, share tags, JSON-LD and the questions, from src/seo.json (the one place to edit that copy; s = site_pages.seo_copy).
+    The FAQ entries shown here: site_pages.faq_on."""
+    faq = site_pages.faq_on(s, "home")
     app = {"@context": "https://schema.org", "@type": "WebApplication", "name": "WI Shooting Hours", "url": SITE,
            "description": s["description"], "applicationCategory": "UtilitiesApplication", "operatingSystem": s["operating_system"],
            "browserRequirements": "Requires JavaScript", "isAccessibleForFree": True, "inLanguage": "en-US",
@@ -61,40 +41,8 @@ def fill_seo(t: str, s: dict) -> str:
                  ("__SEO_SHARE_DESC__", s["share_description"]), ("__SEO_IMAGE_ALT__", s["image_alt"]),
                  ("__SEO_H1__", s["h1"]), ("__SEO_INTRO__", s["intro"])):
         t = t.replace(k, esc(v))
-    return t.replace("__SEO_JSONLD__", "\n".join([ld(app)] + [ld(faq_ld(mine))] * bool(mine)))
-
-
-def site_page(home: str, path: str, title: str, desc: str, main: str, ldo: dict) -> str:
-    """A plain page in the hours page's style (HP3): src/page.html with this page's copy (title and desc as plain text, main as HTML)
-    and JSON-LD. Its header, colors, row styles and head script (night, app check, fonts) are cut from the built home page. path is the
-    file under dist/ ("questions.html", or "zones/index.html" for /zones/), so links go up as many folders as it is deep."""
-    s, root = json.loads((ROOT / "src" / "seo.json").read_text(encoding="utf-8")), "../" * path.count("/")
-    cut = lambda a, b: home[home.index(a):home.index(b, home.index(a))]
-    header = cut('<header class="hd">', "\n<!-- /site:header -->").replace(' aria-current="page"', "", 1)
-    header = header.replace('href="./"', f'href="{root or "./"}"').replace('href="map/"', f'href="{root}map/"')
-    q = (ROOT / "src" / "page.html").read_text(encoding="utf-8")
-    for k, v in (("__P_TITLE__", esc(title)), ("__P_DESC__", esc(desc)), ("__SEO_IMAGE_ALT__", esc(s["image_alt"])), ("__P_JSONLD__", ld(ldo)),
-                 ("__P_URL__", path.removesuffix("index.html")), ("__P_ROOT__", root), ("__SITE_HEADER__", header),
-                 ("__SITE_SCRIPT__", cut("<script>try{if(localStorage.getItem('wiNight')", "</script>") + "</script>"),
-                 ("__SITE_CSS__", cut("/* site:begin", "/* site:end */")), ("__P_MAIN__", main)):
-        if k not in q:
-            sys.exit(f"src/page.html: {k} is missing")
-        q = q.replace(k, v)
-    return q
-
-
-def site_arrow(home: str) -> str:
-    """The arrow of a closed row (<details>), the same drawing as on the hours page."""
-    return re.search(r'<h2 id="abouth">.*?</h2>(<svg.*?</svg>)', home).group(1)
-
-
-def build_questions(home: str, s: dict) -> str:
-    """dist/questions.html (HP3): every FAQ entry that isn't on the home page, one closed row per question in three groups, and the
-    FAQPage JSON-LD with the same text."""
-    rest, arrow = [f for f in s["faq"] if not f["home"]], site_arrow(home)
-    groups = [(g, [f for f in rest if f["group"] == g]) for g in FAQ_GROUPS]
-    main = "\n".join(['<div><h1>Questions</h1><p>Your times, the countdown and the spot picker are on the <a href="./">hours page</a>.</p></div>'] + [f"<section><h2>{g}</h2>\n{faq_rows(fs, arrow)}\n</section>" for g, fs in groups if fs])
-    return site_page(home, "questions.html", s["questions_title"], s["questions_description"], main, faq_ld(rest))
+    t = t.replace("__SEO_JSONLD__", ld(app) + "\n" + ld(site_pages.faq_ld(faq)))
+    return t.replace("__QUESTIONS__", site_pages.home_questions(s))
 
 
 MDAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]  # Feb is set per year in main()
@@ -355,10 +303,13 @@ def main():
         print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
     years = ", ".join(map(str, chart_years[:-1])) + " and " * (len(chart_years) > 1) + str(chart_years[-1])   # "2027" / "2026 and 2027"
     est = f"{est_years[0]}–{est_years[-1]}"
-    t = (ROOT / "src" / "template.html").read_text(encoding="utf-8")
+    t = home_src()
     # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
     t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
-    t = fill_seo(t, copy := seo_copy(last))
+    copy = site_pages.seo_copy(last)
+    ctx = {"copy": copy, "data": data, "charts": chart_years, "estimated": est_years}
+    live = site_pages.pages(ctx)
+    t = fill_seo(t, copy).replace("__PAGE_LINKS__", site_pages.home_links(live))
     t = t.replace("__YEAR__", years)
     t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
                                   f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
@@ -378,12 +329,12 @@ def main():
     t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
-    (ROOT / "dist" / "questions.html").write_text(build_questions(t, copy), encoding="utf-8")
     build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / "src" / f, ROOT / "dist" / f)
-    print(f"wrote dist/index.html (charts {years}, estimated {est}), dist/questions.html +", ", ".join(STATIC))
+    site_pages.build(ctx, live)
+    print(f"wrote dist/index.html (charts {years}, estimated {est}) +", ", ".join([p.path for p in live] + STATIC))
     # iOS Lock Screen widget (app/widget): same Zone A times per year, flattened to one [open, close] per day of the year.
     widget = {y: {k: {r: [d for mo in months for d in mo] for r, months in v.items()} for k, v in kinds.items()} for y, kinds in data.items()}
     (ROOT / "app" / "widget" / "hours.json").write_text(json.dumps(widget, separators=(",", ":")), encoding="utf-8")

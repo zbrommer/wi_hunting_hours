@@ -27,74 +27,8 @@
 <meta name="twitter:image" content="https://wishootinghours.com/icons/og.png">
 <meta name="twitter:image:alt" content="__SEO_IMAGE_ALT__">
 __SEO_JSONLD__
-<script>try{if(localStorage.getItem('wiNight')==='1')document.documentElement.classList.add('night')}catch(e){}
-// App check, decided here before anything third-party is requested. The iOS app (Capacitor) and the Android app (TWA of
-// this site) load no web fonts and no GoatCounter, so both can say "Data Not Collected"; they use system fonts (--sans/--cond).
-// A TWA's launch page has referrer android-app://com.wishootinghours.twa; wiTwa in sessionStorage remembers that for reloads and
-// later pages (privacy.html and back) in the same app session only. The TWA shares Chrome's storage, so localStorage would make
-// later normal Chrome visits act as the app (QA B20); the old localStorage copy is removed.
-// Android + standalone (TWA or a Home Screen install) also counts as the app. Only these if(!wiApp) blocks may load fonts/counter.
-var wiApp=location.protocol==='capacitor:';
-try{wiApp=wiApp||!!window.Capacitor.isNativePlatform()}catch(e){}
-try{localStorage.removeItem('wiTwa')}catch(e){}
-try{if(document.referrer.indexOf('android-app://com.wishootinghours.twa')===0){wiApp=true;sessionStorage.setItem('wiTwa','1')}}catch(e){}
-try{if(sessionStorage.getItem('wiTwa')==='1')wiApp=true}catch(e){}
-try{if(/Android/i.test(navigator.userAgent)&&matchMedia('(display-mode: standalone)').matches)wiApp=true}catch(e){}
-if(wiApp)document.documentElement.classList.add('inapp');
-// The website's lettering (HP3; MP1's files): Barlow, latin, from our own domain. The apps get no font rule and keep the phone's own.
-// swap: words show at once in the next font of --sans / --cond. A new version gets new file names (phones keep a file by its name).
-if(!wiApp){const s=document.createElement('style');s.textContent=[['Barlow',400,'barlow-v13-400'],['Barlow',500,'barlow-v13-500'],['Barlow',600,'barlow-v13-600'],['Barlow Condensed',700,'barlow-condensed-v13-700']]
-  .map(([f,w,u])=>`@font-face{font-family:"${f}";font-style:normal;font-weight:${w};font-display:swap;src:url(map/vendor/fonts/${u}.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}`).join('');document.head.append(s)}
-</script>
-<style>
-/* site:begin (build.py copies this block and the header into questions.html, so both pages have one style)
-   HP3 "One style" (Dec 22): one dark panel, then plain rows with thin lines and no boxes; boxes only for windows. Six text sizes
-   (13, 15, 17, 22, 32 and the times), spacing in 8s, corners 10 on controls and 16 on windows. Orange marks legal light and
-   the one main button (Notify me; Use my location on a first visit, when Notify me is hidden), never a link, an outline or a warning. */
-:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#101b16);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#dcd8cc,#2c3f37);--edge:light-dark(#7f8780,#6f8278);--sel:light-dark(#e6e2d6,#263a32);--north:light-dark(#dfe7df,#2b4238);--hero:#13201b;--on:#fff;--soft:#b7c4bc;--rail:#2f423a;--tint:#2b3732;--org:#ff5f00;--go:#ff5f00;--oi:#18211d;--focus:var(--ink);--gl:max(16px,env(safe-area-inset-left));--gr:max(16px,env(safe-area-inset-right))}
-/* Night mode: dim red on black so a pre-dawn screen doesn't wreck night vision (localStorage wiNight) */
-:root.night{color-scheme:dark;--bg:#000;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--edge:#a33525;--sel:#240602;--north:#240602;--hero:#000;--on:#e8553f;--soft:#d94c37;--rail:#180401;--tint:#240602;--org:#b4250f;--go:#d8402f;--oi:#000}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
-*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}.apponly,.inapp .webonly{display:none}.inapp .apponly{display:inline}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 var(--sans);overflow-x:clip}
-button,input{font:inherit;color:inherit}button{cursor:pointer}p,h1,h2,h3,ul,ol{margin:0}
-a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
-h1,h2,h3{font:700 22px/1.2 var(--cond)}
-:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.vh{position:absolute;width:1px;height:1px;margin:-1px;padding:0;border:0;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
-.nt{font-size:15px;line-height:1.45;color:var(--mute)}
-/* Header: 56 px on a phone, 64 on a computer, the name on one line. It wraps rather than run off the screen with large text. */
-.hd{background:var(--hero);color:var(--on);--focus:var(--on);display:flex;flex-wrap:wrap;align-items:center;min-height:56px;padding:0 max(4px,env(safe-area-inset-right)) 0 var(--gl)}
-.logo{display:flex;align-items:center;gap:8px;min-height:44px;margin-right:auto;font:700 17px/1 var(--cond);white-space:nowrap;text-decoration:none}.logo svg{flex:none}
-.hd nav{display:flex}
-.hd nav a{display:flex;align-items:center;min-height:56px;padding:0 10px;font:600 15px/1 var(--sans);color:var(--soft);white-space:nowrap;text-decoration:none}
-.hd nav a[aria-current]{color:var(--on);box-shadow:inset 0 -3px currentColor}
-.hd nav a:focus-visible{outline-offset:-3px}
-.ib{flex:none;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:10px;background:none}
-#moonbtn[aria-pressed=true]{background:var(--tint)}
-@media(max-width:399.98px){.inapp .hd nav a{padding:0 6px}}
-@media(max-width:349.98px){.hd{padding-left:12px}.logo svg{display:none}}
-/* iOS app: the header clears the notch, and the clock keeps a cover of the header's color once the header has scrolled away */
-.app .hd{padding-top:env(safe-area-inset-top)}
-.app body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);z-index:11;background:var(--hero)}
-/* Rows: a name, a small note under it, and a value or an arrow at the right, between thin lines */
-.r{display:flex;flex-wrap:wrap;align-items:center;gap:0 12px;width:100%;min-height:48px;padding:10px 0;border:0;border-top:1px solid var(--line);background:none;line-height:1.3;text-align:left;text-decoration:none}
-.r>span{flex:1 1 0;min-width:min-content;font-weight:600;overflow-wrap:break-word}.r small{display:block;font-weight:400;font-size:15px;color:var(--mute)}.r .in{font-weight:400}
-.r>svg{flex:none;color:var(--mute)}.r>i{flex:none;margin-left:auto;font-style:normal;font-variant-numeric:tabular-nums}
-.rows{list-style:none;padding:0}h2+.rows>.r:first-child,h2+.r,.top0>.r:first-child,.top0>details:first-child,h2+details{border-top:0}
-details{border-top:1px solid var(--line)}
-summary{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;font-weight:600;line-height:1.3;cursor:pointer;list-style:none}
-summary::-webkit-details-marker{display:none}summary>span,summary>h2,summary>h3{flex:1;font:600 17px/1.3 var(--sans)}
-summary>svg{flex:none;color:var(--mute)}details[open]>summary>svg{transform:rotate(180deg)}
-details>p,details>ul{padding-bottom:16px;line-height:1.5}details>ul{padding-left:20px}details li{margin-bottom:12px}
-.lgl{font-size:15px;line-height:1.45;color:var(--mute);overflow-wrap:anywhere}.lgl a{padding:12px 0;color:var(--ink)}.lgl svg{margin-left:4px;vertical-align:-1px}.lgl span{white-space:nowrap}
-@media(prefers-reduced-motion:no-preference){summary>svg{transition:transform .15s}}
-@media(min-width:900px){
-:root{--gl:max(24px,calc(50% - 596px));--gr:max(24px,calc(50% - 596px))}
-.hd{min-height:64px}.logo{font-size:22px}.hd nav a{min-height:64px;padding:0 16px;font-size:17px}
-}
-/* site:end */
-.lk{border:0;background:none;padding:0;min-height:44px;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+__SITE_HEAD__<style>
+__SITE_CSS__.lk{border:0;background:none;padding:0;min-height:44px;font-weight:600;font-size:15px;text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 /* Buttons: .go is the one main (orange) button, .btn every other one */
 .go,.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border:0;border-radius:10px;background:var(--go);color:var(--oi);font-weight:600;line-height:1.2}
 .btn{min-height:48px;padding:0 16px;background:var(--sel);color:var(--ink)}.go svg,.btn svg{flex:none}.w{width:100%}
@@ -159,7 +93,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--org);vertical-align:2px}
 #rows tr.dst td{border-top:2px dashed var(--edge)}tr.dst td:first-child{white-space:normal}#rows.example td{color:var(--mute);font-weight:400}#rows.example button::before{content:none}
 @media(max-width:899.98px){.days:not(.all) #rows tr:nth-child(n+6){display:none}}
-.days.all #all14{display:none}#all14{margin-top:8px}#est14{margin-top:8px}
+.lks{margin-top:16px}.days.all #all14{display:none}#all14{margin-top:8px}#est14{margin-top:8px}
 /* fitRows() adds these only while the table is wider than its column */
 .w1 td:first-child{white-space:normal}.w1 td span{white-space:nowrap}.w1 th{width:auto}.w2 td{white-space:normal}.w3 td{font-size:calc(var(--fit)*17px)}.w3 th,.w3 td small{font-size:calc(var(--fit)*13px)}
 /* Install offer: from the second visit, once a spot is saved; ✕ hides it for 30 days (localStorage wiPromo), then #addhome is the way back */
@@ -240,12 +174,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 .sh{inset:0;margin:auto;width:480px;height:fit-content;border-radius:16px;padding:0 24px 24px}.sh.tall{height:fit-content}.st{padding-top:24px}.zones{grid-template-columns:repeat(6,minmax(0,1fr))}
 }
 </style></head><body>
-<!-- site:header -->
-<header class="hd"><a class="logo" href="./"><svg width="28" height="22" viewBox="4 10 26 15" aria-hidden="true"><path d="M8 21a9 9 0 0 1 18 0z" fill="var(--org)"/><path d="M5 23h24" stroke="var(--org)" stroke-width="2" stroke-linecap="round"/></svg>WI Shooting Hours</a>
-  <nav aria-label="Site"><a href="./" aria-current="page">Hours</a><a id="navmap" href="map/">Land map</a></nav>
-  <button type="button" class="ib" id="moonbtn" aria-pressed="false" aria-label="Night mode"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/></svg></button></header>
-<!-- /site:header -->
-<main>
+__SITE_HEADER__<main>
 <section class="hero first" id="spotbox" aria-label="Shooting hours">
 <div class="hi">
   <h1>__SEO_H1__</h1>
@@ -262,8 +191,8 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
     </div>
     <p class="back"><button type="button" class="lk" id="today" hidden>Back to today</button></p>
     <div class="times">
-      <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule"></p><p class="alt" id="openalt" hidden></p></div>
-      <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule"></p><p class="alt" id="closealt" hidden>Same for teal</p></div>
+      <div><span id="openl">Opens</span><b id="open"></b><p class="rule" id="openrule">30 min before sunrise</p><p class="alt" id="openalt" hidden></p></div>
+      <div><span>Closes</span><b id="close"></b><p class="rule" id="closerule">20 min after sunset</p><p class="alt" id="closealt" hidden>Same for teal</p><p class="alt" id="closeother">Waterfowl: at sunset</p></div>
     </div>
     <p class="hn" id="est" hidden></p>
     <p class="hn" id="teal" hidden></p>
@@ -285,14 +214,15 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 <section class="days" id="days" aria-labelledby="t14"><h2 id="t14">Next days</h2><p class="exs" hidden></p>
   <table><thead><tr><th><span class="vh">Date</span></th><th>Opens</th><th>Closes</th></tr></thead><tbody id="rows"></tbody></table>
   <button type="button" class="btn w" id="all14">Show 14 days</button><p class="nt" id="est14" hidden></p>
+  <div class="lks">
+__PAGE_LINKS__
+  </div>
 </section>
 <div class="top0">
   <p class="nt" id="livest" hidden></p>
   <div class="r promo" id="promo" hidden><span class="promo-t"><b>Add to your Home Screen</b><small>See today’s hours in one tap</small></span><button type="button" class="btn" id="promogo">Add</button><button type="button" class="ib" id="promox" aria-label="Not now"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
   <button type="button" class="r" id="mathbtn" aria-haspopup="dialog"><span>How it’s worked out<small id="len"></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
-<!-- questions -->
-  <a class="r" href="questions.html"><span>Questions</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
-<!-- /questions -->
+  <a class="r" id="mapplain" href="map/"><span>Hunting land map</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
   <button type="button" class="r" id="addhome" hidden><span>Add to your Home Screen</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
   <a class="r" href="privacy.html"><span>Privacy<small><span class="webonly">No cookies; visits and taps counted only as totals</span><span class="apponly">No analytics in the app</span></small></span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></a>
   <!-- Plain-text rules: what search engines read (the times above are drawn by script). Keep the Northern county list = NORTH (tools/check.py). -->
@@ -309,7 +239,7 @@ tr.sel td{font-weight:600}tr.sel button::before{content:"";display:inline-block;
 <p>Source: the Wisconsin DNR's shooting-hours charts in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html">hunting regulations</a>. This page also lists some of the seasons open now and the next season openers for your hunt type, from the DNR's season dates, with a note where opening day starts at 9 a.m. instead of legal light. Other special opening-day hours aren't covered, so always check the regulations.</p>
   </details>
 </div>
-<p class="lgl">Not an official Wisconsin DNR tool. Confirm season dates and special opening-day hours in the <a href="https://dnr.wisconsin.gov/topic/hunt/regulations.html" target="_blank" rel="noopener">DNR <span>regulations<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M17 14v6H4V7h6"/></svg></span></a>. Suggest a feature or report a problem: <a href="mailto:support@wishootinghours.com?subject=WI%20Shooting%20Hours%20feedback">support@wishootinghours.com</a></p>
+__QUESTIONS____SITE_NOTICE__
 </div>
 </main>
 <!-- Windows -->
@@ -439,13 +369,13 @@ function renderZones(){
   if(spotName())$('spotsum').prepend(spotName()+' · ');
   $('adjnow').textContent=`${region==='N'?'Northern':'Southern'} Area, Zone ${zone}`;
   $('adjfrom').textContent=first?'An example until you set your spot':!place?'Picked by hand':/\d/.test(place)?'Set from your coordinates':place.startsWith('Near ')?`Set from a spot ${place.replace('Near','near')}`:`Set from the center of ${place}`;
-  showFirst();drawMap();drawLand();$('navmap').setAttribute('href',navHref());
+  showFirst();drawMap();drawLand();$('navmap').setAttribute('href',navHref());$('mapplain').setAttribute('href',navHref());
 }
 const exName=()=>`${region==='N'?'Northern':'Southern'} Zone ${zone} (${ZONES.find(z=>z.z===zone)[region].split(',')[0]} area)`;
 function showFirst(){
   $('spotbox').classList.toggle('first',first);for(const i of ['card','opener','rows'])$(i).classList.toggle('example',first);
   // The example is named in every section that shows it: in full on the times, in a short line under the heading of the seasons and the next days.
-  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:exName()+'. Set your spot above to see your hours.'}`}
+  for(const e of document.querySelectorAll('.exlbl,.exs')){e.hidden=!first;if(first)e.textContent=`Example: ${e.className==='exs'?exName().split(' (')[0]:`${exName()}, ${hunt==='big'?'deer':KINDS[hunt].short.toLowerCase()}. Set your spot above to see your hours.`}`}
   $('alertsw').hidden=first&&!alertOn;strip();
 }
 // A place, area or zone was picked: save the spot and leave the first-visit view (the panel stays open to show the result).
@@ -680,8 +610,8 @@ function render(){
   const [o,c]=t,tl=teal(iso);
   // Early teal days (waterfowl): the big opening is teal's (sunrise, +30 min); geese & other waterfowl open on the chart time.
   put('open',fmt(tl?o+30:o),1);put('close',fmt(c),1);put('openl',tl?'Teal opens':'Opens');
-  $('openalt').hidden=$('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
-  if(tl)put('openalt',`Geese &amp; other waterfowl: <b>${plain(o)}</b>`,1);
+  $('closealt').hidden=$('legend').hidden=$('goose').hidden=!tl;
+  otherHunt(o,iso);
   fitTimes();
   put('openrule',tl?'at sunrise':'30 min before sunrise');
   put('closerule',KINDS[hunt].close);
@@ -722,6 +652,13 @@ function render(){
 }
 // Another hunt type's close for the picked spot, in minutes.
 const closeAs=(k,iso)=>{const was=kind;kind=k;try{return get(iso)?.[1]}finally{kind=was}};
+// Early teal on that day, whatever hunt is picked.
+const tealAs=iso=>{const was=hunt;hunt='bird';try{return teal(iso)}finally{hunt=was}};
+// The other hunt's close (and teal's start) without a tap: a duck hunter who never picked waterfowl must not go by the deer
+// close. Spring turkey has its own notes.
+function otherHunt(o,iso){const tl=teal(iso),duck=hunt==='big'&&tealAs(iso);
+  $('openalt').hidden=!tl&&!duck;if(tl||duck)put('openalt',tl?`Geese &amp; other waterfowl: <b>${plain(o)}</b>`:`Teal: <b>${plain(o+30)}</b>`,1);
+  $('closeother').hidden=hunt==='turkey';if(hunt!=='turkey')put('closeother',hunt==='big'?`Waterfowl: <b>${plain(closeAs('bird',iso))}</b>`:`Deer: <b>${plain(closeAs('big',iso))}</b>`,1)}
 // The note under the times that keeps turkey hunters on the right close (S1b), for the day the card shows. Its dates come only
 // from the spring turkey rows of SEASONS. Deer: from 21 days before a spring turkey season opens until it closes, spring turkey's
 // earlier close (✕ hides it for that year, wiTkNote). Spring turkey, on a day no spring season is open: fall turkey has deer
@@ -1121,6 +1058,8 @@ function landHref(){const m=location.protocol==='capacitor:'?'map/index.html':'m
   const q=/^(\d{2}\.\d{4}), -(\d{2}\.\d{4})$/.exec(place);if(q)return [f(+q[1],+q[2],14),'Land map here'];  // saved typed coordinates
   const n=place.replace(/^Near /,''),c=PLACES.filter(x=>x[0]===n),p=c.find(x=>zoneFor(x[3])===zone&&NORTH.has(x[1])===(region==='N'))||c[0];
   return p?[f(p[2],p[3],12),`Land map at ${p[0]}`]:[m,'Open land map']}
+// The iPhone app serves this page for a path without a file name.
+if(location.protocol==='capacitor:')for(const a of document.querySelectorAll('a[href$="/"]')){const h=a.getAttribute('href');if(/^(?!map\/)[a-z][\w/-]*\/$/.test(h))a.setAttribute('href',h+'index.html')}
 // The row is two short lines: "Land map" over "at Eau Claire"; "Land map here" and "Open land map" are one.
 function drawLand(){const [h,t]=landHref(),[a,b]=t.split(/ (?=at )/);$('landrow').setAttribute('href',h);$('landt').textContent=a;$('landw').textContent=b?' '+b:''}
 $('landrow').addEventListener('click',()=>countEv('map-link-row','Land map link row'));
