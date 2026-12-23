@@ -23612,16 +23612,25 @@ timed(check_ft3)
 # FT4: Measure (a line, a ring) and the ring kept on a spot, on check_ft2's fake page, map and phone. Its storage is in
 # check_ft1 (the stored fields, a ring that isn't one of ours).
 FT4_TESTS = r"""
-const la0=44.3021,lo0=-90.8493,big=()=>$('meabig').textContent,sub=()=>$('measub').textContent,bar=d=>$('tbar').onclick({target:{closest:()=>({dataset:d})}}),near=(a,b,e)=>Math.abs(a-b)<=e,CLK2=()=>MSV?MSV.h:'';
+const la0=44.3021,lo0=-90.8493,big=()=>$('meabig').textContent,sub=()=>$('measub').textContent,also=()=>$('meaalso').textContent,bar=d=>$('tbar').onclick({target:{closest:()=>({dataset:d})}}),near=(a,b,e)=>Math.abs(a-b)<=e,CLK2=()=>MSV?MSV.h:'';
 t('the words for a distance',meaTxt(62.4)==='62 yd'&&meaAlso(62.4)==='187 ft'&&meaTxt(183)==='185 yd'&&meaAlso(183)===''&&meaTxt(1322)==='1,320 yd'&&meaAlso(1322)==='0.75 mi'&&meaTxt(3520)==='2.00 mi'&&meaAlso(3520)===''&&meaTxt(20000)==='11.4 mi');
 await reset();LS.clear();clear();meaOpen();await tick();t('no position: the line starts at the first point',BAR==='measure'&&MEA.pts.length===0&&big()==='0 yd'&&!$('cross').hidden);
-map.c=[lo0,la0];bar({tb:'add'});map.c=[lo0,la0+.01];map.fire('move');t('the number follows the cross-hair',big()==='1,215 yd'&&sub()==='0.69 mi · to the cross-hair, N');
+map.c=[lo0,la0];bar({tb:'add'});map.c=[lo0,la0+.01];map.fire('move');t('the number follows the cross-hair',big()==='1,215 yd'&&sub()==='to the cross-hair, N'&&also()==='0.69 mi');
 bar({tb:'add'});map.c=[lo0+.001,la0+.01];map.fire('move');t('with a bend: all of it, and the last leg',MEA.pts.length===2&&big()==='1,305 yd'&&/last leg 87 yd, E$/.test(sub()));
 {const n=MEA.pts.length;await tapPx(60,500);const a=MEA.pts.length,c=map.c.join();await tapPx(63,502);t('a tap adds a point there and opens nothing; a double tap adds one',a===n+1&&MEA.pts.length===a&&BAR==='measure'&&!lastShow&&map.isMoving());t('and the line ends in it, during the glide too',/last leg 0 yd$/.test(sub()));await idle();t('then as well',/last leg 0 yd$/.test(sub())&&map.c.join()!==c)}
 bar({tb:'undo'});t('Undo takes the last point',MEA.pts.length===2&&/class="g"/.test(CLK2()));bar({tb:'done'});t('Done clears it',BAR===''&&MEA===null&&CLK2()===''&&$('cross').hidden);
 t('measuring stores, sends and counts nothing',LS.size===0&&CNT.length===0&&ASK.filter(p=>p[0]!=='l').length===0);
 await reset();await here(la0,lo0);clear();LS.clear();meaOpen();await tick();await idle();t('with a fresh position the line starts there',MEA.pts.length===1&&MEA.pts[0].me&&MEA.pts[0].lat===la0&&/from you/.test(sub()));
 map.c=[lo0+.002,la0];map.fire('move');await idle();t('and that place’s label squares are never asked for',L().every(p=>!NAPI.gh.has(p.slice(2)))&&NAPI.gh.size>0&&!FOL&&CNT.length===0);barHide();
+// ---- the start walks with the hunter
+{const hs=la0+300/YD/111195,yd=()=>+big().replace(/\D/g,''),go=async()=>{await reset();await here(la0,lo0);meaOpen();await tick();map.c=[lo0,hs];map.fire('move')},walk=async(y,o)=>{NOW+=3e3;await fix(la0+y/YD/111195,lo0,o)};
+ await go();const y0=yd();for(let y=30;y<=219;y+=27)await walk(y);await walk(219);t('walking toward a house: the number is from the hunter, all the way',near(y0,300,3)&&near(yd(),81,2)&&sub()==='N from you'&&also()==='243 ft');
+ clear();await idle();t('the walk asks for no names and moves no map',MOVES.length===0&&ASK.filter(p=>p[0]==='p').length===0&&L().every(p=>!NAPI.gh.has(p.slice(2))));
+ bar({tb:'add'});bar({tb:'undo'});await walk(100);t('once a point was added the start stays put, and the words say so',near(yd(),81,2)&&sub()==='N from where you started');
+ await go();await walk(100);await pass(16e3);const s1=sub();await pass(6e3);const s2=sub();await walk(219);t('a fix that goes old while the bar is open: the start stays put, and says so',s1==='N from you'&&s2==='N from where you started'&&near(yd(),200,3)&&sub()===s2);
+ await go();liveOff(true);t('the dot turned off: the same',sub()==='N from where you started'&&near(yd(),300,3));
+ await go();await walk(0,{acc:95});const w=also();bar({tb:'add'});const w2=also();await go();t('a weak fix is said, for as long as the line starts there',w==='GPS ±104 yd'&&/GPS ±104 yd$/.test(w2)&&also()==='')}
+barHide();
 // ---- the ring
 await reset();LS.clear();clear();MARKS=[{...TAP,kept:false}];meaOpen();await tick();map.c=[lo0,la0];bar({tb:'ring'});t('the ring: 200 yd at the cross-hair, half of it dashed',big()==='200 yd'&&sub()==='every way from the cross-hair'&&$('mearule').hidden&&(CLK2().match(/<circle/g)||[]).length===3);
 {const r=+/class="g"[^>]* r="([\d.]+)"/.exec(CLK2())[1],p=map.project([lo0,la0]),q=map.unproject([p.x+r,p.y]);t('drawn to scale',near(cwdKm(la0,lo0,q.lat,q.lng)*1000*YD,200,.5))}
@@ -23641,6 +23650,10 @@ FT4_MUTS = [
     ("measuring counted", "MEA={ring:false,", "countEv('map-measure');MEA={ring:false,", "measuring stores, sends and counts nothing"),
     ("a measured line stored", "p.push(c);meaDraw();", "p.push(c);localStorage.setItem('wiLine',JSON.stringify(p));meaDraw();", "measuring stores, sends and counts nothing"),
     ("the ring in the text", "const sendText=p=>`${p.label}: ", "const sendText=p=>`${p.label} ${p.ring}: ", "a ring is never in a sent link or its text"),
+    ("the start left behind", "MEA.pts[0]=meaMe(FIX);else meaStay()", "{}else meaStay()", "walking toward a house: the number is from the hunter, all the way"),
+    ("the start walks on after a point", "  meaStay();p.push(c);", "  p.push(c);", "once a point was added the start stays put, and the words say so"),
+    ("an old fix still from you", "&&goodFix(FIX)&&fixAge()<LV_OLD)MEA", "&&goodFix(FIX))MEA", "a fix that goes old while the bar is open: the start stays put, and says so"),
+    ("a weak fix not said", "[meaAlso(all),meaWeak()]", "[meaAlso(all)]", "a weak fix is said, for as long as the line starts there"),
     ("a failed ring shown as kept", "const n=await markEdit(m,{ring:+b.dataset.ring||null});if(here())ringSync(n)}", "m.ring=+b.dataset.ring;ringSync(m);await markEdit(m,{ring:m.ring})}", "a ring the phone didn’t take is said"),
 ]
 
@@ -23649,7 +23662,7 @@ def check_ft4():
     ms = (ROOT / "src" / "map" / "measure.js").read_text(encoding="utf-8")
     check(ms in mp_src and not re.search(r"\bfetch\(|XMLHttpRequest|sendBeacon|countEv|console\.|napi|NAPI|setItem|indexedDB|location\.|navigator\.", ms),
           "FT4: Measure makes no request, count, log line or stored value of its own")
-    rule = "On land you don’t own, public land included, state rules bar firing a gun within 100 yards of a building people live or stay in, without permission from its owner or occupant. This ring is a guide; check the regulations."
+    rule = "On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations."
     check(f"const MEA_RULE='{rule}';" in ms and len(re.findall(r"100 yards", mp_src.replace("rule at 100 yards", ""))) == 1,
           "FT4: the 100-yard sentence is in one place (MEA_RULE) and calls the ring a guide")
     if not node:
@@ -23662,7 +23675,7 @@ def check_ft4():
     for (k, _, _, w), (rc, so, se) in zip(FT4_MUTS, res[1:]):
         red = json.loads(so) if rc == 0 and so.startswith("[") else [so]
         check(w in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT4 mutant '{k}' must fail '{w}': {so[:400]} {se[:300]}")
-    check(len(res) == len(FT4_MUTS) + 1 == 5, f"FT4: {len(res)} of 5 runs")
+    check(len(res) == len(FT4_MUTS) + 1 == 9, f"FT4: {len(res)} of 9 runs")
 
 
 timed(check_ft4)

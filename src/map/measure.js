@@ -3,9 +3,10 @@
 // number follows. Lines and rings are drawn as SVG over the map, not as map layers, and are gone with Done; only a ring kept
 // on a saved spot is stored (its ring field, by markEdit). Nothing here is sent, counted or logged. check.py check_ft4.
 // The rule at 100 yards, from the DNR's regulations (the PR quotes them). The ring is never called a legal check.
-const MEA_RULE='On land you don’t own, public land included, state rules bar firing a gun within 100 yards of a building people live or stay in, without permission from its owner or occupant. This ring is a guide; check the regulations.';
+const MEA_RULE='On land you don’t own, public land and water included, state rules bar firing a gun within 100 yards of a building meant for people to be in, without permission from its owner or occupant. This ring is a guide; check the regulations.';
 const MEA_NEAR=24,MEA_TAP=12,MEA_SIZES=[100,200,300];
-// MEA: null, or {ring: a ring and not a line, pts: the line's points, the first marked me when it is where the hunter was,
+// MEA: null, or {ring: a ring and not a line, pts: the line's points (the first can be the hunter's own fix, with its acc: me
+// while it moves with the live dot, was once it stays put),
 // yd: the ring's size, at: where a ring was set}. MSV: the drawing, one per map.
 let MEA=null,MSV=null;
 const meaYd=(a,b)=>cwdKm(a.lat,a.lon,b.lat,b.lon)*1000*YD;
@@ -16,29 +17,35 @@ const meaMid=()=>{const c=aimAt();return {lat:c.lat,lon:c.lng}};
 const meaSum=p=>p.reduce((s,x,i)=>i?s+meaYd(p[i-1],x):0,0);
 // The saved spot under the cross-hair, or null.
 const meaSpot=()=>{const q=map.project(aimAt());let b=null,d=MEA_NEAR;for(const m of MARKS){const p=map.project([m.lon,m.lat]),e=Math.hypot(p.x-q.x,p.y-q.y);if(e<=d){d=e;b=m}}return b};
+// The line's start is the hunter's own fix (me): it goes with the live dot, so "from you" stays true. With a point added, the
+// dot off or old (hollow, LV_OLD), it stays put for good, and the words say so. Called by liveDraw: each fix, and every 2 s.
+const meaMe=f=>({lat:f.lat,lon:f.lng,acc:f.acc,me:true}),meaWeak=()=>{const a=MEA.pts.length?MEA.pts[0].acc:0;return a*YD>MK_WEAK?`GPS ±${Math.round(a*YD)} yd`:''};
+function meaStay(){const a=MEA.pts[0];if(a&&a.me)MEA.pts[0]={lat:a.lat,lon:a.lon,acc:a.acc,was:true}}
+function meaLive(){if(!MEA||!MEA.pts.length||!MEA.pts[0].me)return;if(liveOn()&&FIX&&goodFix(FIX)&&fixAge()<LV_OLD)MEA.pts[0]=meaMe(FIX);else meaStay();meaDraw()}
 function meaOpen(){const l=liveNow();if(dlg)closeDlg(false);
   if(!markPlace('measure','<div class="seg two" role="group" aria-label="What to measure"><button type="button" class="btn" data-tb="line">Line</button><button type="button" class="btn" data-tb="ring">Ring</button></div>'+
-    '<div class="mea"><b id="meabig"></b><span id="measub"></span></div>'+
+    '<div class="mea"><b id="meabig"></b><span><i id="measub"></i><i id="meaalso"></i></span></div>'+
     `<div class="seg mer" id="mearow" role="group" aria-label="Ring size in yards"><button type="button" class="btn" data-yd="-25" aria-label="25 yards smaller">−</button>${MEA_SIZES.map(y=>`<button type="button" class="btn" data-size="${y}">${y}</button>`).join('')}<button type="button" class="btn" data-yd="25" aria-label="25 yards larger">+</button></div>`+
     `<p class="mksub" id="mearule">${MEA_RULE}</p>`+
     '<div class="acts meab"><button type="button" class="btn" id="meaundo" data-tb="undo">Undo</button><button type="button" class="btn go" data-tb="add"><span id="meaadd"></span></button><button type="button" class="btn" data-tb="done">Done</button></div>')){
     saidBar({k:'other',h:'The map isn’t open',s:'Measuring needs the map.',bad:true});return}
-  MEA={ring:false,pts:l?[{lat:l.lat,lon:l.lng,me:true}]:[],yd:200,at:null};
+  MEA={ring:false,pts:l?[meaMe(l)]:[],yd:200,at:null};
   const f=barEnd;barEnd=()=>{f();MEA=null;meaDraw()};$('tbar').onclick=meaClick;meaShow();
-  mkSay(`Measuring a line${l?' from where you are':''}. Move the map; Enter adds a point at the cross-hair. Escape ends it.`)}
+  mkSay(`Measuring a line${l?' from where you are':''}. ${l&&meaWeak()?meaWeak()+'. ':''}Move the map; Enter adds a point at the cross-hair. Escape ends it.`)}
 // The bar's parts for a line or a ring, then its words and the drawing. A taller or shorter bar moves the cross-hair on the
 // screen, so the map moves with it: the place under it stays.
 function meaShow(){const r=MEA.ring,c=aimAt();for(const b of $('tbar').querySelectorAll('[data-tb="line"],[data-tb="ring"]'))b.setAttribute('aria-pressed',String(b.dataset.tb==='ring'===r));
   for(const b of $('tbar').querySelectorAll('[data-size]'))b.setAttribute('aria-pressed',String(+b.dataset.size===MEA.yd));
   $('mearow').hidden=!r;$('mearule').hidden=!r||MEA.yd!==100;$('meaundo').hidden=r;fitSheet();const n=map.getCenter();if(!map.isMoving()&&(n.lat!==c.lat||n.lng!==c.lng))map.jumpTo({center:[c.lng,c.lat]},{lm1:true});meaDraw()}
 function meaWords(){const p=MEA.pts,set=(id,t)=>{if($(id).textContent!==t)$(id).textContent=t};
-  if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('measub',MEA.at?'every way from where you set it':m?`every way from ${m.label}`:'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
-  set('meaadd','Add point');if(!p.length){set('meabig','0 yd');set('measub','Put the cross-hair on the start');return}
-  const a=p[p.length-1],c=meaMid(),leg=meaYd(a,c),all=meaSum(p)+leg,dir=leg<1?'':', '+cwdDir(a.lat,a.lon,c.lat,c.lon,true),also=meaAlso(all);
-  set('meabig',meaTxt(all));set('measub',(also?also+' · ':'')+(p.length>1?`last leg ${meaTxt(leg)}`:a.me?'from you':'to the cross-hair')+dir)}
+  if(MEA.ring){const m=meaSpot();set('meabig',`${MEA.yd.toLocaleString('en-US')} yd`);set('meaalso','');set('measub',MEA.at?'every way from where you set it':m?`every way from ${m.label}`:'every way from the cross-hair');set('meaadd',m?`Keep on ${m.label}`:'Set ring here');return}
+  set('meaadd','Add point');if(!p.length){set('meabig','0 yd');set('meaalso','');set('measub','Put the cross-hair on the start');return}
+  const a=p[p.length-1],c=meaMid(),leg=meaYd(a,c),all=meaSum(p)+leg,dir=leg<1?'':cwdDir(a.lat,a.lon,c.lat,c.lon,true),w=a.me?'from you':'from where you started';
+  set('meabig',meaTxt(all));set('meaalso',[meaAlso(all),meaWeak()].filter(Boolean).join(' · '));
+  set('measub',p.length===1&&(a.me||a.was)?(dir?dir+' '+w:w):(p.length>1?`last leg ${meaTxt(leg)}`:'to the cross-hair')+(dir?', '+dir:''))}
 // A point at the cross-hair, or where the map was tapped (the map then glides there, so the line ends in it); the second tap of a double tap adds none.
 function meaAdd(c){const p=MEA.pts,l=p[p.length-1];if(l){const a=map.project([l.lon,l.lat]),b=map.project([c.lon,c.lat]);if(Math.hypot(a.x-b.x,a.y-b.y)<MEA_TAP)return}
-  p.push(c);meaDraw();mkSay(p.length>1?`Point added. ${meaTxt(meaSum(p))}.`:'The line starts here.')}
+  meaStay();p.push(c);meaDraw();mkSay(p.length>1?`Point added. ${meaTxt(meaSum(p))}.`:'The line starts here.')}
 function meaTap(e){const p=MEA.pts,n=p.length;if(!MEA.ring){meaAdd({lat:e.lngLat.lat,lon:e.lngLat.lng});if(p.length===n)return}aimTo(e.lngLat);meaDraw()}
 function meaGo(){if(!MEA.ring){meaAdd(meaMid());return}const m=meaSpot();if(m){meaKeep(m,MEA.yd);return}MEA.at=meaMid();meaDraw();mkSay(`${MEA.yd} yard ring set.`)}
 function meaClick(e){const b=e.target.closest('button');if(!b||!MEA)return;const k=b.dataset.tb;

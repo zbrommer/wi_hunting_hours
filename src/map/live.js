@@ -137,7 +137,7 @@ function meMake(){const el=document.createElement('div');el.className='me';el.se
 // to scale, the line, the bar, the sheet's title, the Here button and the one line of trouble.
 function liveDraw(){const f=liveOn()&&FIX&&goodFix(FIX)?FIX:null,age=f?fixAge():0;if(!f||!map||ME&&ME.map!==map)meGone();
   if(f&&map){if(!ME)ME=meMake();const h=course(f);ME.mk.setLngLat([f.lng,f.lat]);ME.el.classList.toggle('old',age>=LV_OLD);ME.h.hidden=h===null;if(h!==null)ME.h.style.transform=`rotate(${h}deg)`;ME.t.textContent=age>=6e4?ago(f.t):'';meSize()}
-  meHead();goDraw();goLine();hereBtn();liveBox();
+  meHead();goDraw();goLine();hereBtn();liveBox();meaLive();
   const t=LVMSG||(!liveOn()||GOID&&goUp()?'':f&&age<(LVROUGH?LV_OLD/4:LV_OLD)?(PLAIN?LV_PLAIN:''):LVROUGH?LV_ROUGH:LVERR||Date.now()-LVAT>LV_OLD?LV_LOOK:'');if($('livenote').textContent!==t)$('livenote').textContent=t;
   if(dlg&&dlg.id==='marksheet'&&MKM==='here'&&!MKA&&!MKW){const l=liveNow();if(l&&l!==MKF){MKF=l;markAcc(l.acc,true)}}}
 // A tap within 24 px of the dot.

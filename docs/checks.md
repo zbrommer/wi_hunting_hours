@@ -115,7 +115,7 @@ In the ownership fixture block: `build_own` runs twice on the synthetic fixture 
 
 ## Measure (FT4)
 
-`check_ft4()` runs the real measure code on `check_ft2`'s fake page, map and phone: the words for a distance (yards, feet under 100 yd, miles), a line from the hunter's fresh position or from the first point, a bend, a tap, a double tap, Undo, Done; the ring's size in pixels, 25 to 1,000 yd, the rule shown at 100 yd only; a set ring stays put; a ring kept on a spot from the bar and from its sheet, a failed one said; nothing stored, sent or counted by measuring, no label request for a square that held the position, no ring in a sent link. 4 mutants. Static: no request, count or storage call in `measure.js`, the 100-yard sentence in one place. How a ring is stored is in `check_ft1`.
+`check_ft4()` runs the real measure code on `check_ft2`'s fake page, map and phone: the words for a distance (yards, feet under 100 yd, miles), a line from the hunter's fresh position or from the first point, a start that walks with the live dot and stays put after a point, an old dot or Turn off, a weak fix said, a bend, a tap, a double tap, Undo, Done; the ring's size in pixels, 25 to 1,000 yd, the rule shown at 100 yd only; a set ring stays put; a ring kept on a spot from the bar and from its sheet, a failed one said; nothing stored, sent or counted by measuring, no label request for a square that held the position, no ring in a sent link. 8 mutants. Static: no request, count or storage call in `measure.js`, the 100-yard sentence in one place. How a ring is stored is in `check_ft1`.
 
 ## Land map live hours (IN3)
 
