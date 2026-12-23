@@ -5589,7 +5589,7 @@ try:
     check(_tc[:4] == ["tippecanoe", "-o", "o.pmtiles", "--force"] and "--no-tile-stats" in _tc
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-y"] == ["o", "c", "f", "g", "d", "b"]
           and [_tc[i + 1] for i, x in enumerate(_tc) if x == "-L"] == [f"own:{_osh}", f"ownpt:{_opt}"] and "-r1" in _tc
-          and _mdsrc.count("own_parts = own_tiles(own_mb, own_src, own_pt, keep, work)") == 1 and '"-y", "p"' not in _mdsrc,
+          and _mdsrc.count("own_parts = own_tiles(own_mb, own_src, own_pt, keep, work, lambda polys: near(polys) or by_tax(polys))") == 1 and '"-y", "p"' not in _mdsrc,
           "map_data (S126A): the ownership tippecanoe run keeps o and the public points' c / f / g / d / b (-y), never a "
           f"parcel ID p, and writes no tilestats: {_tc}")
     # The names dry run builds and checks the ownership layer too (counts only, nothing published); a failure fails it.
@@ -15689,9 +15689,9 @@ S126A4_MUTANTS = (   # (what the mutant does, ((function, old, new), ...), group
      "tiles", "keep list: own_tile_cmd asks for no tilestats"),
     ("own_tiles: tile-join writes tilestats", (("own_tiles", '"--no-tile-stats", ', ""),),
      "tiles", "built file (unmerged): no tilestats in the metadata (C3)"),
-    ("label points in the z10 and z11 runs too", (("own_tile_cmd", "if z0 >= FULL_Z and pts", "if pts"),),
+    ("label points in the z10 and z11 runs too", (("own_tile_cmd", "if z0 >= PT_Z and pts", "if pts"),),
      "tiles", "built file (unmerged): label points only from z12, where the shallow check reads them (mbC2t)"),
-    ("verify_own_tiles: the shallow read back to the lowest zoom", (("verify_own_tiles", "max(head[100], FULL_Z)", "head[100]"),),
+    ("verify_own_tiles: the shallow read back to the lowest zoom", (("verify_own_tiles", "max(head[100], PT_Z)", "head[100]"),),
      "tiles", "verify_own_tiles (not deep) refuses p in a z12 tile, where the label points start (mbC2t)"),
     ("verify_own_tiles: a listed ownpt it never met passes", (("verify_own_tiles", 'if "ownpt" in listed and "ownpt" not in seen:', "if False:"),),
      "tiles", "verify_own_tiles refuses a listed ownpt layer that no tile it reads holds (mbC2t)"),
@@ -15880,7 +15880,7 @@ timed(check_s126a4)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# mbC2t: small parcels and ownership shapes are left out of the z10 and z11 tiles (docs/map-data.md, Tiling). The parts
+# mbC2t, MW1: small parcels and ownership shapes are left out of the z10, z11 and z12 tiles (docs/map-data.md, Tiling). The parts
 # that keep label points and tilestats right are in S126A4_MUTANTS.
 def _low_sq(lon, lat, ha, **props):
     """One GeoJSON line: a square of ha hectares true area."""
@@ -15893,22 +15893,24 @@ def _low_sq(lon, lat, ha, **props):
 
 def check_mbc2t():
     keep = map_data.low_keep
-    check(map_data.LOW_KEEP == ((10, 4.0), (11, 1.0)) and map_data.FULL_Z == 12 and map_data.PARCEL_ZOOMS == (10, 15)
+    check(map_data.LOW_KEEP == ((10, 4.0), (11, 1.0), (12, 0.25)) and map_data.FULL_Z == 13 and map_data.PT_Z == 12 and map_data.PARCEL_ZOOMS == (10, 15)
           and keep(40000, None, 4.0) and not keep(39999, None, 4.0) and keep(1, "mfl-open", 4.0)
           and not any(keep(9999, c, 1.0) for c in (None, "mfl-closed", "state", "private")),
-          "mbC2t: z10 keeps shapes from 4 ha, z11 from 1 ha, every zoom from z12 all; an open MFL parcel stays at any size")
+          "mbC2t: z10 keeps shapes from 4 ha, z11 from 1 ha, z12 from a quarter, every zoom from z13 all; an open MFL parcel stays at any size")
+    lotz = re.search(r"^const PZ=.*?,LOTZ=(\d+);", mp_src, re.M)
+    check(lotz and int(lotz[1]) >= map_data.FULL_Z, "MW1: the page says 'Zoom in closer' (LOTZ) at every zoom whose tiles may lack a lot (FULL_Z)")
     d = Path(_tf.mkdtemp())
     rows = [_low_sq(-90, la, ha, **p) for la in (42.6, 46.9) for ha, p in (
-        (4.1, {"n": 1}), (3.9, {"n": 2}), (1.05, {"n": 3}), (0.95, {"n": 4}), (0.05, {"n": 5, "cls": "mfl-open"}))]
+        (4.1, {"n": 1}), (3.9, {"n": 2}), (1.05, {"n": 3}), (0.95, {"n": 4}), (0.26, {"n": 6}), (0.24, {"n": 7}), (0.05, {"n": 5, "cls": "mfl-open"}))]
     src = d / "in.geojson"
     src.write_text("\x1e" + "\n\n".join(rows) + "\n", encoding="utf-8")
     before = src.read_bytes()
     runs = map_data.zoom_runs(src, d, "t")
     got = {z0: f.read_text(encoding="utf-8").splitlines() for z0, _, f in runs[:-1]}
     want = lambda ns: [r for r in rows if json.loads(r)["properties"]["n"] in ns]
-    check([(a, b) for a, b, _ in runs] == [(10, 10), (11, 11), (12, 15)] and runs[-1][2] == src and src.read_bytes() == before
-          and got == {10: want((1, 5)), 11: want((1, 2, 3, 5))},
-          f"mbC2t: zoom_runs filters by true area in the south and the north, copies lines as they are and gives z12-15 "
+    check([(a, b) for a, b, _ in runs] == [(10, 10), (11, 11), (12, 12), (13, 15)] and runs[-1][2] == src and src.read_bytes() == before
+          and got == {10: want((1, 5)), 11: want((1, 2, 3, 5)), 12: want((1, 2, 3, 4, 5, 6))},
+          f"mbC2t: zoom_runs filters by true area in the south and the north, copies lines as they are and gives z13-15 "
           f"the whole input: { {z: len(v) for z, v in got.items()} }")
     # Review of PR 226: every small lot in or by (NEAR_M, 45 m) land the page judges by its parcels stays at z10 and z11, so
     # iOS 1.1.5 reads a tap there as before; so does one past every county outline. Each broken version must lose a lot.
@@ -15935,15 +15937,16 @@ def check_mbc2t():
                 "exempt": (0, 12900, 30, "exempt"), "exempt in Menominee": (0, 13000, 30, "exempt", "078123"),
                 "in county forest": (400, 3400, 30, "private"), "around a DNR piece": (8940, -60, 160, "private"),
                 "round an MFL point": (-15, 5985, 30, "mfl-closed"), "by an MFL point": (3040, 6000, 30, None), "in a closed area only": (400, 9400, 30, None),
-                "far": (0, 12000, 30, None), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
+                "far": (0, 12000, 30, None), "a house lot on an open MFL parcel": (14100, 100, 30, "private"), "10 m off open MFL": (14310, 100, 30, None),
+                "40 m off open MFL": (14340, 100, 30, None), "big open MFL": (14000, 0, 300, "mfl-open"), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
         src.write_text("\n".join(sq(x, y, w, n=n, pid=(i or ["053123"])[0], **({"cls": c} if c else {})) for n, (x, y, w, c, *i) in lots.items()) + "\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()) as o:
-            runs = map_data.zoom_runs(src, d, "p", map_data.fill_near(files, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
+            runs = map_data.zoom_runs(src, d, "p", map_data.open_near(files, src, d, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
         return ({z: {json.loads(x)["properties"]["n"] for x in f.read_text(encoding="utf-8").splitlines()} for z, _, f in runs}, o.getvalue(), set(lots))
     kept, said, every = in_land()
-    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "exempt"}
-    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept[12] == every and "z10 20, z11 19" in said,
-          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10 and z11: {kept} {said}")
+    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "40 m off open MFL", "exempt"}
+    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept.get(12) == every - lose and kept[13] == every and "z10 22, z11 21, z12 21" in said,
+          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10, z11 and z12: {kept} {said}")
     m = map_data
     for what, attr, bad in (("near ignored", "low_keep", lambda a, c, ha, near=False: a >= ha * 10000 or c == "mfl-open"),
                             ("only inside, not near", "LOW_NEAR", dict.fromkeys(m.LOW_NEAR, 0)), ("no lots by class or ID", "low_own", lambda *a: False),
@@ -15957,14 +15960,63 @@ def check_mbc2t():
             setattr(m, attr, good)
         check((kept.get(10, set()) - broken) - {"at the state's edge", "past the outline"} if what == "no lot inside a unit"
               else kept.get(10, set()) - broken, f"mbC2t: a broken version ({what}) must drop a lot the page needs")
+    # PR 260's read: without the lot, the open MFL parcel under it answers the tap as open. At each of the three zooms.
+    good = m.LOW_NEAR
+    try:
+        m.LOW_NEAR = {k: v for k, v in good.items() if k != "mflopen"}
+        broken = in_land()[0]
+    finally:
+        m.LOW_NEAR = good
+    lot = {"a house lot on an open MFL parcel", "10 m off open MFL"}
+    check(all(lot <= kept[z] and not lot & broken[z] for z in (10, 11, 12)), f"MW1: a house lot on an open MFL parcel stays at z10, z11 and z12, by that rule alone: {broken}")
     old = re.search(r"NEAR_M=(\d+)", mp_src)
-    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15}
-          and 'zoom_runs(parcel, work, "parcel", fill_near(layers, outlines))' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
+    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15, "mflopen": 15}
+          and "near, by_tax = open_near(layers, parcel, work, outlines), tax_near(parcel, work)" in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8")
+          and 'zoom_runs(parcel, work, "parcel", near, by_tax)' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
           "mbC2t: the kept lots go by the page's own NEAR_M, and the county build uses them")
+    # MW1: at z12 the small lots on or within 15 m of a publicly owned tax parcel stay (never at z10 or z11), and the ownership
+    # file's small shapes near public land of either kind, without a word about how many (their number follows the removal list).
+    def by_tax():
+        kx, ky = 111320 * math.cos(math.radians(44.3)), 110574
+        at = lambda x, y: [round(-90.7 + x / kx, 7), round(44.3 + y / ky, 7)]
+        def sq(x, y, w, **p):
+            return json.dumps({"type": "Feature", "properties": p, "geometry": {"type": "Polygon", "coordinates": [[at(x, y), at(x + w, y), at(x + w, y + w), at(x, y + w), at(x, y)]]}})
+        big = {c: i * 3000 for i, c in enumerate(("state", "county", "fed", "cfl", "exempt", "private"))}
+        lots = {f"{w} {c}": (x + dx, dy, 30, None) for c, x in big.items() for w, dx, dy in (("on", 100, 100), ("10 m off", 310, 100), ("40 m off", 340, 100))}
+        lots |= {"a small county lot": (0, 5000, 30, "county"), "beside it": (30, 5000, 30, None), "far": (0, 8000, 30, None)}
+        f, o, land = d / "tax.geojson", d / "taxown.geojson", d / "taxdnr.geojson"
+        f.write_text("\n".join([sq(x, 0, 300, n="big " + c, pid="053123", cls=c) for c, x in big.items()]
+                               + [sq(x, y, w, n=n, pid="053123", **({"cls": c} if c else {})) for n, (x, y, w, c) in lots.items()]) + "\n", encoding="utf-8")
+        land.write_text(sq(-100, 7900, 90, tt="1") + "\n", encoding="utf-8")   # DNR land 10 m from the lot "far"
+        names = lambda p: {json.loads(x)["properties"]["n"] for x in p.read_text(encoding="utf-8").splitlines()}
+        m = map_data
+        tax, dnr = m.tax_near(f, d), m.fill_near({"dnr": land})
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            runs = {z: names(p) for z, _, p in m.zoom_runs(f, d, "p", lambda *a: False, tax)}
+        o.write_text(f.read_text(encoding="utf-8"), encoding="utf-8")
+        with contextlib.redirect_stdout(io.StringIO()) as quiet:
+            own = {z: names(p) for z, _, p in m.zoom_runs(o, d, "own", near12=lambda q: dnr(q) or tax(q))}
+        return runs, own, said.getvalue(), quiet.getvalue()
+    bigs = {f"big {c}" for c in ("state", "county", "fed", "cfl", "exempt", "private")}
+    stay = {f"{w} {c}" for c in ("state", "county", "fed", "cfl") for w in ("on", "10 m off")} | {"a small county lot", "beside it"}
+    pr, ow, said, quiet = by_tax()
+    # (low_own keeps federal-class shapes everywhere, so "big fed" is at z10 whatever its size; 9 ha is over 4 ha anyway)
+    check(pr[10] == pr[11] == bigs and pr[12] == bigs | stay and len(pr[13]) == len(bigs) + 21 and ow[10] == ow[11] == bigs
+          and ow[12] == bigs | stay | {"far"} and "z12 10" in said and quiet == "",
+          f"MW1: z12 keeps the small lots on or by a publicly owned tax parcel, and the ownership shapes near public land, silently: {pr.get(12)} {ow.get(12)} {said} {quiet}")
+    for what, attr, bad in (("no publicly owned tax parcels", "PUBLIC_MERGE", ()), ("on one only, not by it", "LOW_TAX_M", {"tax": 0}),
+                            ("county land forgotten", "PUBLIC_MERGE", ("state", "fed", "cfl"))):
+        good = getattr(m, attr)
+        try:
+            setattr(m, attr, bad)
+            a, b, *_ = by_tax()
+        finally:
+            setattr(m, attr, good)
+        check(pr[12] - a[12] and ow[12] - b[12], f"MW1: a broken version ({what}) must drop a lot at z12 in both files")
     src.write_text(_low_sq(-90, 44, 0.5) + "\n", encoding="utf-8")
     none = map_data.zoom_runs(src, d, "t")
     src.write_text("", encoding="utf-8")
-    check(none == [(12, 15, src)] == map_data.zoom_runs(src, d, "t"),
+    check(none == [(12, 12, d / "t-z12.geojson"), (13, 15, src)] and map_data.zoom_runs(src, d, "t") == [(13, 15, src)],
           "mbC2t: a zoom no shape is big enough for has no run (tippecanoe fails on an empty input)")
     # Largest tiles over several files: a tile in two files is one tile for the phone.
     import sqlite3
@@ -15978,9 +16030,9 @@ def check_mbc2t():
         con.close()
     lim = map_data.LOW_TILE_MAX
     check(map_data.biggest_tiles(*fs) == {10: 11, 11: 3} and map_data.biggest_tiles(fs[0], d / "none") == {}
-          and lim == 350_000 and not map_data.low_over({10: lim, 11: lim, 12: 10 * lim}) and map_data.low_over({11: lim + 1}),
-          "mbC2t: biggest_tiles adds a tile's sizes over the files; low_over looks at z10 and z11 only")
-    # A county build, end to end on fake tools: three parcel runs and three ownership runs, all joined.
+          and lim == 350_000 and not map_data.low_over({10: lim, 11: lim, 12: lim, 13: 10 * lim}) and map_data.low_over({11: lim + 1}) and map_data.low_over({12: lim + 1}),
+          "mbC2t: biggest_tiles adds a tile's sizes over the files; low_over looks at z10 to z12 only")
+    # A county build, end to end on fake tools: four parcel runs and four ownership runs, all joined.
     cmds = []
     _MBC_HOOK.update(parcel=rows[0] + "\n" + rows[3] + "\n" + rows[2] + "\n", cmds=cmds)
     try:
@@ -15991,9 +16043,9 @@ def check_mbc2t():
     zs = [tuple(x for x in c if re.fullmatch(r"-[Zz]\d+", x)) for c in tip]
     outs = [c[c.index("-o") + 1] for c in tip]
     joins = [c for c in cmds if c[0] == "tile-join" and map_data.OWN_TILE_NAME[1] not in c]
-    check(not fr.get("failed") and zs == [("-Z10", "-z10"), ("-Z11", "-z11"), ("-Z12", "-z15")] and len(set(outs)) == 3
+    check(not fr.get("failed") and zs == [("-Z10", "-z10"), ("-Z11", "-z11"), ("-Z12", "-z12"), ("-Z13", "-z15")] and len(set(outs)) == 4
           and len(joins) == 1 and all(o in joins[0] for o in outs) and not any("as-needed" in x for c in cmds for x in c),
-          f"mbC2t: build_county tiles parcels in three runs and joins all of them into the overlays file: {zs} {len(joins)}")
+          f"mbC2t: build_county tiles parcels in four runs and joins all of them into the overlays file: {zs} {len(joins)}")
     check(all(map_data.line_ok(x) for x in fr.get("lines") or []) and any(
               isinstance(x, dict) and x.get("k") == "own-tiles" for x in fr.get("lines") or []) and "ownership tiles" not in lg,
           "mbC2t: a county job carries its ownership tile sizes in the fragment and prints none of them itself")
@@ -16008,7 +16060,7 @@ def check_mbc2t():
         said[t] = o.getvalue()
     check("ownership tiles (3 counties): largest z10 0.15 MB (Bbb), z11 0.09 MB (Bbb), z12 0.50 MB (Aaa); with the parcels: "
           "z10 0.36 MB (Bbb), z11 0.18 MB (Bbb), z12 1.04 MB (Aaa)" in said[True]
-          and "::warning::map tiles: over 0.35 MB under z12 (parcels + ownership in one tile) in Bbb:" in said[True]
+          and "::warning::map tiles: over 0.35 MB under z13 (parcels + ownership in one tile) in Aaa, Bbb:" in said[True]
           and "not measured in 1 county" in said[True] and said[False] == "",
           f"mbC2t: the assemble job logs the largest ownership tiles and warns over 0.35 MB, only while totals may print: {said}")
     docs = {n: (ROOT / "docs" / n).read_text(encoding="utf-8") for n in ("map-data.md", "ownership.md", "checks.md")}
