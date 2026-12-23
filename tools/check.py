@@ -10206,9 +10206,9 @@ def check_mbc1_client():
           and "$('covm').textContent=$('cov').textContent+'.';" in mp_src,
           "map page: title and region label; the page title (visually hidden h1) names Wisconsin and #cov the counties with data, "
           "and the menu sheet's #covm shows that same line to sighted users (LM1)")
-    check("if(!RANGE&&!PACKS.size){" in mp_src and "saveCounty(c0,true)" in mp_src and "RANGE=await probeRange();" in mp_src
+    check("if(!RANGE&&!PACKS.size){" in mp_src and "return noPieces()" in mp_src and "on.find(c=>c.name===n)||on[0],true)" in mp_src
           and "catch(e){PROBEWHY=e&&e.name||'Error';if(!RANGE)REMOTE.clear();return false}" in mp_src,
-          "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole")
+          "map page: range streaming is tried first; if the host or CORS refuses it (iOS app), the county is downloaded whole (check_spd2)")
     check("navigator.storage.estimate()" in mp_src and "e.quota-(e.usage||0)-tot<100e6" in mp_src and "navigator.storage.persist()" in mp_src
           and "id=\"save\"" in mp_src and "data-rm=" in mp_src and "Safari can delete saved maps after 7 days" in mp_src,
           "map page: Save this county checks free space (100 MB margin), asks to persist storage; saved counties can be removed")
@@ -28311,7 +28311,7 @@ def check_sv1():
                 + (swp.group(0) if swp else "") + "}\n"
                 + "async function refresh(have,sv){\n" + (rfr.group(0) if rfr else "") + "late.part=part;return late}\n"
                 # start()'s way with nothing readable and no range reads: a download, or the words for a slow phone.
-                + "async function noPacks(have,late){const view=null;\n" + re.search(r"  if\(!RANGE&&!PACKS\.size\)\{[\s\S]*?plainMap\(\);return\}\}\n", src).group(0) + "}\n"
+                + "async function noPacks(have,late){const view=null;\n" + re.search(r"  if\(!RANGE&&!PACKS\.size\)\{[^\n]*\n[^\n]*plainMap\(\);return\}\n", src).group(0) + "}\n"
                 + "async function firstOpen(have){const nm=new Set();\n" + re.search(r"  let sv=savedSet\(\),first=false[^\n]*\n[^\n]*\n", src).group(0) + "const keep=new Set(have.filter(c=>sv.has(c.fips)).flatMap(c=>[c.base,c.overlays]));\n" + (swp.group(0) if swp else "") + "}\n"
                 + re.search(r"async function wiTile\(p,ac\)\{.*?\n(?=// Vector tiles)", src, re.S).group(0) + "\n")
     sha = "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a"   # sha256 of bytes 1,2,3,4
@@ -28505,7 +28505,7 @@ for(const s of ['b1','o1','w1'])for(const rr of [true,false])for(const au of [tr
 for(const s of ['b1','o1','w1']){all(C2,s);DP={size:4};ok=await quick(saveCounty(C2,false));t('Save of only its Topo, '+s+' slow: the county is not downloaded again',ok===false&&FETCH.length===0&&DEMS===0&&last()===SLM('Monroe'))}
 all(C,'b1');RANGE=false;await noPacks([C],['Jackson']);t('nothing readable, no range reads: no download, said, Try again and the plain map',FETCH.length===0&&last()===SLM('Jackson')&&EL.retry.hidden===false&&PLAINS===1);
 reset();RANGE=false;SLOWALL=true;await noPacks([C],[]);t('... nor when the phone can’t say what is saved ('+last()+')',FETCH.length===0&&last()==='Any map saved on this device couldn’t be opened. Reload the page to try again.'&&PLAINS===1);
-reset();RANGE=false;MAN.fresh=true;await noPacks([C],[]);delete MAN.fresh;t('... with nothing saved the county in view is downloaded, as before',FETCH.length===2&&PACKS.size===2&&PLAINS===0);
+reset();RANGE=false;await noPacks([C],[]);t('... opened offline with nothing saved: said, nothing asked',FETCH.length===0&&/^You’re offline/.test(last())&&PLAINS===1);
 // The first list couldn't be made at open: a Save makes it before it adds its county, or saves nothing. A list of only that county would let the next open delete the others.
 {const slowOnce=()=>{let n=0;const K=STORE.keys;STORE.keys=function(){if(!n++)SLOW();return K.call(this)}},CC=MAN.counties,FF=MAN.files;MAN.counties=[C,{...C2,base:'b2.pmtiles',overlays:'o2.pmtiles',own:undefined}];MAN.files={...FF,'b2.pmtiles':FF['b1.pmtiles'],'o2.pmtiles':FF['o1.pmtiles']};
  const older=()=>{reset();rec('b2.pmtiles',SHA);rec('o2.pmtiles',SHA);SLOWALL=true},kept=()=>STORE.has('b2.pmtiles')&&STORE.has('o2.pmtiles');
@@ -31776,9 +31776,9 @@ const BADLINE='Your saved Dane County map couldn’t be read on this device, so 
 
 def check_off1c():
     start = mp_src[mp_src.index("async function start(){"):]
-    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();" in start and mp_src.count("RANGE=") - mp_src.count("RANGE==") == 2
-          and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "RANGE=await probeRange();" in start,
-          "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() sets RANGE")
+    check("OFFCN=null;BASEW.clear();BADSAID.clear();RANGEBACK=false;PROBEN=0;PROBET=0;PROBEW.clear();" in start and len(re.findall(r"\bRANGE=(?!=)", mp_src)) == 3
+          and "let MAN=null,DB=null,RANGE=false,GEN=0;" in mp_src and "  RANGE=!!MAN.fresh;" in start and "RANGE=false;NOPIECE=true;" in mp_src,
+          "OFF1c: start() (Retry too) forgets the logged base copies, the said counties and the re-probe's answer; only start() turns RANGE on, and only noPieces (SPD2) off")
     check(mp_src.count("window.addEventListener('online',()=>reprobe(true));") == 1 and "map.on('moveend',offNote);offNote();map.on('moveend',e=>{if(!folMove(e))reprobe()});" in start
           and mp_src.count("reprobe(") == 3,
           "OFF1c: range reads are probed again on the browser's online event and (held back) after a map move, and nowhere else")
