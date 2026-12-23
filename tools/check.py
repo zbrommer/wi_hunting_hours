@@ -27222,8 +27222,16 @@ PL4G_MUTANTS = (
     ("trim_land", "listed_units=st[\"trimmed\"], trimmed=0, m2=0, big=0)", "listed_units=st[\"trimmed\"])"),
     ("trim_land", "st[\"trails\"] = sum(", "st[\"trails\"] = 0 * sum("),
     ("trim_land", "for ft in feats if dnr_owned(ft.get(\"properties\")) and polygons(", "for ft in feats if polygons("),
-    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return dnr_owned(props)"),
-    ("trim_unit", "return dnr_owned(props) and not trim_trail(props)", "return not trim_trail(props)"),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props) and", "return dnr_owned(props) and"),
+    ("trim_unit", "return dnr_owned(props) and not trim_trail(props) and", "return not trim_trail(props) and"),
+    # PL4o: one property of one county left whole
+    ("trim_unit", " and not trim_named(props, fips)", ""),
+    ("trim_named", "if n in TRIM_NAMED[\"dnr\"].get(fips, ())", "if any(n in v for v in TRIM_NAMED[\"dnr\"].values())"),
+    ("trim_named", "if n in TRIM_NAMED[\"dnr\"].get(fips, ())", "if any(x in n for x in TRIM_NAMED[\"dnr\"].get(fips, ()))"),
+    ("trim_named", ".upper()", ""),
+    ("trim_land", "if st[\"namedmiss\"]:", "if False:"),
+    ("trim_warn", " or d.get(\"namedmiss\")):", "):"),
+    ("trim_line", "if d.get(\"named\") else \"\")", "if False else \"\")"),
     ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper() == \"PR\" and ", ""),
     ("trim_trail", "str(p.get(\"adm\") or \"\").strip().upper()", "str(p.get(\"adm\") or \"\")"),
     ("trim_parcel", "\n            and not (cls == \"exempt\" and exempt_state(pid, layer)))", ")"),
@@ -27236,7 +27244,7 @@ PL4G_MUTANTS = (
     ("trim_land", "if st[\"capped\"] > TRIM_GAP_CAPPED and st[\"capped\"] > TRIM_GAP_SHARE * answered:", "if False:"),
     ("trim_land", "        answered += 1   # PL4k", "        answered += 0   # PL4k"),
     ("trim_land", "if like and not st[\"trails\"]:", "if False:"),
-    ("trim_warn", "or d.get(\"trailmiss\"))", ")"),
+    ("trim_warn", " or d.get(\"trailmiss\") or", " or"),
     ("trim_line", "if d.get(\"listed\") else \"\")", "if False else \"\")"),
     ("trim_line", "if d.get(\"trails\") else \"\")", "if False else \"\")"),
     ("ph_kind", "if k in (\"row\", \"water\", \"pub\"):", "if k in (\"row\", \"pub\"):"),
@@ -27387,7 +27395,7 @@ def _pl4g_ns():
     import types
     ns = dict(vars(map_data))
     for g in ("trim_land", "trim_parcel", "trim_row", "ph_kind", "pid_kind", "trim_unit", "area_m2", "trim_sql", "trim_selftest",
-              "trim_trail", "dnr_owned", "trim_line", "trim_warn", "exempt_state"):
+              "trim_trail", "dnr_owned", "trim_line", "trim_warn", "exempt_state", "trim_named"):
         f0 = getattr(map_data, g)
         ns[g] = types.FunctionType(f0.__code__, ns, g, f0.__defaults__, f0.__closure__)
     return ns
@@ -27611,6 +27619,28 @@ def _pl4g_cases_run(ns, bad):
       x.get("trails") == 2 and x.get("units") == 6 and x.get("trimmed") == 6 and not x.get("held") and not x.get("trailmiss")
       and "trail-named" not in out2)
     t("the trails line", "; 2 state trail units left whole" in ns["trim_line"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), **x}))
+    # PL4o: Waukesha's (133) Ottawa SIATA is left whole over a blank-class parcel, by its whole name, in that county only;
+    # its neighbours, a longer name and an easement piece of it follow the usual rules. Counted, and warned when gone.
+    ou = [("O1", {"name": "Ottawa SIATA", "adm": "PR", "tt": 1}), ("O2", {"name": "Ottawa SIATA Annex", "adm": "PR", "tt": 1}),
+          ("O3", {"name": "Test SHA", "adm": "WM", "tt": 1}), ("O4", {"name": " ottawa  siata ", "adm": "PR", "tt": 2})]
+    of = lambda us: ({"dnr": [(k, pr, (20 * i, 0, 20 * i + 10, 10)) for i, (k, pr) in enumerate(us)]
+                      + [("Z", {"name": "Z", "tt": 1}, (200, 0, 240, 30))]},
+                     [p for i in range(len(us)) for p in ((f"1330000005{i}0", None, (20 * i, 0, 20 * i + 4, 10)),
+                                                         (f"1330000005{i}1", "state", (20 * i + 4, 0, 20 * i + 10, 10)))]
+                     + [("133000000600", "state", (200, 0, 240, 29)), ("133000000601", "state", (200, 29, 239, 30)),
+                        ("133000000602", None, (239, 29, 240, 30))])
+    for label, us, fp, whole, named, miss in (("Waukesha", ou, "133", {"O1", "O4"}, 1, 0), ("another county", ou, "035", {"O4"}, 0, 0),
+                                              ("no county", ou, None, {"O4"}, 0, 0), ("Waukesha, renamed", ou[1:], "133", {"O4"}, 0, 1)):
+        sh2, st2, out2, _, _ = _pl4g_run(ns, None, ("dnr",), of(us), fips=fp)
+        dd, x = sh2.get("dnr") or {}, {**dict.fromkeys(map_data.TRIM_STATS, 0), **(st2.get("dnr") or {})}
+        t(f"PL4o {label}: {sorted(whole)} left whole, the rest trimmed",
+          all(dd.get(k) == box(20 * i + (0 if k in whole else 4), 0, 20 * i + 10, 10) for i, (k, _) in enumerate(us))
+          and x["trimmed"] == len(us) - len(whole) + 1 and not x["held"])
+        t(f"PL4o {label}: counted, and warned only when the property is gone ({x['named']}, {x['namedmiss']})",
+          (x["named"], x["namedmiss"]) == (named, miss) and ("listed DNR propert" in out2) == bool(miss)
+          and ("not found by name" in ns["trim_warn"]("dnr", {**dict.fromkeys(map_data.TRIM_STATS, 0), "namedmiss": x["namedmiss"]})) == bool(miss)
+          and ("; 1 listed DNR unit(s) left whole" in ns["trim_line"]("dnr", x)) == bool(named)
+          and "Ottawa" not in out2 + ns["trim_line"]("dnr", x) and "13300000" not in out2)
     # PL4k: the trail skip failing silently: trail-named units but none skipped (ADMIN_CODE gone) warns, counts only; blocks
     # (SIATA, Trail Areas) and the National Scenic Trail alone don't.
     for label, names, adm, warn in (("ADMIN_CODE missing", ("Gandy Dancer State Trail", "Wild Rivers State Trail"), "", True),
@@ -27802,6 +27832,9 @@ def check_pl4g():
     check(set(map_data.TRIM_HOLD) <= set(map_data.TRIM) and all(f in fipss for v in map_data.TRIM_HOLD.values() for f in v)
           and "025" in map_data.TRIM_HOLD.get("dnr", ()) and not hasattr(map_data, "TRIM_LAYER_CAPPED"),
           "PL4k: TRIM_HOLD lists real county FIPS per trimmed layer (Dane's DNR land); TRIM_LAYER_CAPPED is gone (guard by area)")
+    check(map_data.TRIM_NAMED == {"dnr": {"133": ("OTTAWA SIATA",)}} and "133" not in map_data.TRIM_HOLD["dnr"]
+          and "133" not in map_data.TRIM_EXEMPT_STATE["dnr"],
+          "PL4o: TRIM_NAMED is Waukesha's Ottawa SIATA only (a new entry needs its own evidence); 133 is neither held nor exempt-listed")
     ex = map_data.TRIM_EXEMPT_STATE
     pg = re.search(r"const DNR_EXEMPT_STATE=\[([^\]]*)\]", mp_src)
     names = {c.get("fips"): c.get("name") for c in json.loads((ROOT / "data" / "map-counties.json").read_text(encoding="utf-8")).get("counties", [])}
