@@ -38,7 +38,7 @@ function lowFit(bar,open){const R=document.documentElement,lo=document.querySele
 // UX-TP2: show() writes the spot's title row (#sph) for the panel content it just wrote (headOf = that content's first
 // node); any other writer of #panel (Check a spot's instructions, My location's messages, ×) replaces that node, and
 // spotSync then empties the title, so a title never sits over another spot's or a message's content.
-function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null}
+function spotHead(t,m){$('sph').innerHTML=`<h2>${t}</h2><p>${m}</p>`;headOf=$('panel').childNodes[0]||null;sendBtn()}
 const mapSized=()=>{const c=map.getContainer(),v=map.getCanvas();return v.clientWidth===c.clientWidth&&v.clientHeight===c.clientHeight};
 // IN3-1: the phone peek's height. need = the sheet's top to the bottom of "Use this spot", plus the panel's scrollTop
 // and the sheet's bottom padding (independent of the sheet's own height, so setting it never feeds back); cap = what's

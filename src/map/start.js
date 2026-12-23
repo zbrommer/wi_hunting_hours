@@ -8,7 +8,7 @@ function plainMap(){if(map||typeof maplibregl==='undefined'||!maplibregl.Map)ret
   try{map=new maplibregl.Map({container:'map',style:style(),center:v?[v[0],v[1]]:[-89.8,44.6],zoom:v?v[2]:7.5,maxBounds:[-93.2,42.2,-86.4,47.4],...MAPZ,attributionControl:false,dragRotate:false,pitchWithRotate:false,touchPitch:false,
     locale:{'Map.Title':'Land map. Arrow keys move it; with Check a spot on, Enter checks the spot under the cross-hair.'}})}catch(e){console.warn('Plain map not drawn:',e&&e.name);map=null;PLAIN=false;return}
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
-  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.on('error',e=>console.error(e&&e.error||e));
+  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentShow);map.on('error',e=>console.error(e&&e.error||e));
   map.on('moveend',viewSave);liveHooks();
   padNow=null;fitSheet();map.on('resize',mapResized);map.on('movestart',e=>{if(e.originalEvent)pinDue=0});liveDraw()}
 // Try again (start) replaces it with the real map.
@@ -82,7 +82,7 @@ async function start(){plainEnd();
   }
   map.touchZoomRotate.disableRotation();map.keyboard.disableRotation();
   map.addControl(new maplibregl.NavigationControl({showCompass:false}),'top-right');
-  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);
+  map.on('click',mapTap);map.on('styleimagemissing',markImage);map.on('style.load',marksDraw);map.once('style.load',sentShow);
   map.on('styleimagemissing',e=>{const m=/^hatch-(day|night|photo)$/.exec(e.id);if(m&&!map.hasImage(e.id))map.addImage(e.id,hatch(m[1]==='photo'?PHOTO.day.closed:COLORS[m[1]].closed))});
   // The last view the hunter chose by hand stays on this device only (viewSave), so the map opens there. A move that follows
   // the hunter (folMove) resets nothing, counts nothing and uses up none of reprobe's tries.
@@ -105,14 +105,17 @@ async function start(){plainEnd();
 // never the county of "My location"). The path holds only that county's 3-digit FIPS code from the manifest's county list.
 const CSEEN=new Set();
 let HASHV;
-// #lat,lon[,zoom] (lat 42.4-47.4, lon -93 to -86.7, zoom 7.5-17, default 13) inside Wisconsin (outline or a county),
+// #lat,lon[,zoom[,kind]] (lat 42.4-47.4, lon -93 to -86.7, zoom 7.5-17, default 13) inside Wisconsin (outline or a county),
 // as [lon, lat, zoom]; anything else is ignored (null). The hours page's "Land map here" (zoom 14) can be the phone's own
 // location, and nothing in the link says which or how exact it is: its label squares are held (gpsHold, FT2b) before there is
-// a map. Its "Land map at <town>" (zoom 12) is a town's center, so that one isn't.
-function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})?)(?:,(\d{1,2}(?:\.\d{1,2})?))?$/.exec(location.hash||'');if(!m)return null;
-  const lat=+m[1],lng=+m[2],z=m[3]===undefined?13:+m[3];
-  if(!(lat>=42.4&&lat<=47.4&&lng>=-93&&lng<=-86.7&&z>=7.5&&z<=17)||!(inLand(lat,-lng)||countyAt(lat,lng)))return null;
-  if(z>12)gpsHold(lng,lat,HOLD_M);
+// a map. Its "Land map at <town>" (zoom 12) is a town's center, so that one isn't. A kind (one of MKK's, FT3) makes it a spot
+// someone sent: held at any zoom, and shown once there is a map (SPOTIN, sentShow). A copy of the page from before FT3 ignores
+// such a link.
+const linkIn=(lat,lng)=>lat>=42.4&&lat<=47.4&&lng>=-93&&lng<=-86.7&&!!(inLand(lat,-lng)||countyAt(lat,lng));
+function hashView(){const m=/^#(-?\d{1,2}(?:\.\d{1,7})?),(-?\d{1,3}(?:\.\d{1,7})?)(?:,(\d{1,2}(?:\.\d{1,2})?)(?:,([a-z]{1,12}))?)?$/.exec(location.hash||'');if(!m)return null;
+  const lat=+m[1],lng=+m[2],z=m[3]===undefined?13:+m[3],k=m[4];
+  if(!(z>=7.5&&z<=17)||!linkIn(lat,lng)||k!==undefined&&!ownKind(k))return null;
+  if(z>12||k)gpsHold(lng,lat,HOLD_M);if(k)SPOTIN={kind:k,lat,lon:lng};
   return [lng,lat,z]}
 function countCounty(){if(!map||!MAN||map.getZoom()<10)return;const m=map.getCenter(),n=countyAt(m.lat,m.lng),
   c=n&&MAN.counties.find(x=>x.name===n&&hasData(x));if(!c||!/^\d{3}$/.test(c.fips)||CSEEN.has(c.fips))return;

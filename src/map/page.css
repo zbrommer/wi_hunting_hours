@@ -123,6 +123,7 @@ a{color:var(--blazeInk)}
 #sph:has(>.plate){position:relative;padding-left:46px;min-height:40px}#sph>.plate{position:absolute;left:0;top:2px}#sph h2{overflow-wrap:anywhere}.mk-open .pin{display:none}
 .mkacts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.mkacts .btn{border-color:var(--ink)}.mkll{margin:12px 0 6px!important;font:700 22px/1.2 var(--cond);font-variant-numeric:tabular-nums;user-select:all;-webkit-user-select:all}
 .mkbad{margin:10px 0!important;padding:8px 10px;border:2px solid var(--blazeInk);border-radius:10px;font-size:15px;line-height:1.4}
+.sendtxt{margin:10px 0 0;padding:10px 12px;border:2px solid var(--line);border-radius:10px;font-size:16px;line-height:1.4;overflow-wrap:anywhere;white-space:pre-line;user-select:all;-webkit-user-select:all}
 /* FT2: the way back. The bar (#gobar: the bar's frame, one distance to read at a glance) and its pill in the county list's place. */
 .goc{flex:none;display:grid;place-items:center;width:72px;height:72px;border:3px solid var(--ink);border-radius:50%;font:700 26px/1 var(--cond);color:var(--ink)}.goc>*{grid-area:1/1}.goc svg{width:46px;height:46px}
 .god{display:block;font:700 38px/1.05 var(--cond);font-variant-numeric:tabular-nums}.god.txt{font-size:24px;line-height:1.15}#gobar .tbr{flex-wrap:wrap}#gobar .tbt{min-width:min-content}#gobar .tbt b{font-size:16px;color:var(--mute);overflow-wrap:break-word}#gobar .tbt small{color:var(--ink)}
