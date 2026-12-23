@@ -22,11 +22,29 @@
 const CACHE = 'wi-v6';
 const CORE = ['./', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 
+// Pages kept for no signal besides the hours page: each by itself, given up after 10 seconds, and then the copy that was there
+// stays. A new worker asks for all of them; after that a visit to the hours page, once the page itself has come from the network,
+// asks for one that is missing or whose copy (x-kept: when it was put there) is over a day old, so a corrected time gets here.
+const EXTRA = ['questions/', 'chart/'];
+const extras = all => Promise.all(EXTRA.map(async p => {
+  const ac = new AbortController(), to = setTimeout(() => ac.abort(), 1e4);
+  try {
+    const c = await caches.open(CACHE);
+    const old = all ? null : await c.match(p), at = old ? +old.headers.get('x-kept') : 0;
+    if (at && Math.abs(Date.now() - at) < 864e5) return;
+    const r = await fetch(p, { cache: 'no-cache', signal: ac.signal });
+    if (!r.ok) return;
+    const h = new Headers(r.headers);
+    h.set('x-kept', Date.now());
+    await c.put(p, new Response(await r.blob(), { headers: h }));
+  } catch (err) {} finally { clearTimeout(to); }
+}));
+
 self.addEventListener('install', e => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).catch(() => {}));
-  // By itself: addAll keeps nothing when one address fails, and a new page can still be missing while a deploy runs.
-  e.waitUntil(caches.open(CACHE).then(c => c.add('questions/')).catch(() => {}));
+  // Not waited for: a stalled answer must not keep this worker, and so the hours page, from working with no signal.
+  extras(true);
 });
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
@@ -106,6 +124,7 @@ self.addEventListener('fetch', e => {
       return r;
     });
     e.waitUntil(net.catch(() => {}));
+    if (key === './') e.waitUntil(net.then(r => r.ok ? extras() : 0).catch(() => {}));
     e.respondWith(new Promise(resolve => {
       let done = false;
       const fromCache = () => caches.match(key);
