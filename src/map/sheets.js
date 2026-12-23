@@ -68,6 +68,8 @@ function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg|
 const lowRects=()=>[...document.querySelectorAll('.col>*,.maplibregl-ctrl-top-right,.lcol>*,#cbar')].filter(e=>e.getClientRects().length).map(e=>e.getBoundingClientRect());
 // The part of the map nothing covers, less a label's half width: [west, south, east, north], or null where that is too small to matter.
 function lblSight(){const m=map.getContainer(),p=padNow||{left:0,right:0,bottom:0},x0=p.left+50,x1=m.clientWidth-p.right-50,y0=topY()+20,y1=m.clientHeight-p.bottom-20;if(!(x1>x0&&y1>y0))return null;const a=map.unproject([x0,y1]),b=map.unproject([x1,y0]);return [a.lng,a.lat,b.lng,b.lat]}
+// The number of the ownership shape drawn at a place in sight, or null: lblThin tells one block of public land from the next by it.
+function blockAt(x,y){try{const f=map.queryRenderedFeatures(map.project([x,y]),{layers:['hit-own']})[0];return f?f.properties.o:null}catch(e){return null}}
 // What the wind tag must not go behind (windPlace): those, the header, the search box's row, and a panel that stands beside the map.
 const tagRects=()=>[...lowRects(),...[$('hd'),$('toprow'),WIDE.matches?dlg:null].filter(e=>e&&e.getClientRects().length).map(e=>e.getBoundingClientRect())];
 function panPin(){const p=dlg?null:$('spot').hidden?(BAR==='said'?pinAt:null):pinAt||pin&&pin.getLngLat();
@@ -89,6 +91,8 @@ function spotSync(){if(!headOf||$('panel').childNodes[0]!==headOf){headOf=null;$
   if(fresh)credBegin();if(fresh||!has)spotFull(false);if(fresh)pinDue=Date.now();
   if(has&&BAR)barHide();if(!has&&!pinAt)pinDue=0;$('spot').hidden=!has;if(has)$('maphelp').classList.add('used');fitSheet();panPin();windPlace()}
 new MutationObserver(spotSync).observe($('panel'),{childList:true});
+// The website's font arrives after the first words are drawn (swap): the tag and the card are measured again.
+try{document.fonts.addEventListener('loadingdone',()=>{fitSheet();windPlace()})}catch(e){}
 if(window.ResizeObserver){const ro=new ResizeObserver(()=>{fitSheet();panPin();windPlace()});for(const id of ['spot','tbar','gobar','hd','lowbar','mbot','lcol','toprow','cbar'])ro.observe($(id))}
 // Before the map exists the page's own resize is enough; after, MapLibre's 'resize' (start()) reruns fitSheet and reopens
 // the pin check, so a rotation never leaves the spot under the sheet or the docked card.

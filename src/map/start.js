@@ -124,6 +124,6 @@ $('retry').addEventListener('click',start);
 if(typeof maplibregl==='undefined'||typeof pmtiles==='undefined')$('mstat').textContent='The map code didn’t load. Reload the page to try again.';else start();
 // FT1b: a first visit loads this page and MapLibre before the service worker has it, so nothing of them would be there with no
 // signal. Once a worker runs (and again when a new one takes over) it is asked to keep them (sw.js keepMap; no request of its
-// own when it has them; keep-map-new: this visit's address isn't the plain one, so the browser's copy of that may be old). Not in the iPhone app: its page is in the app, not on https.
-if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,keep=()=>sw.ready.then(r=>r.active.postMessage(location.pathname.endsWith('/map/')&&!location.search?'keep-map':'keep-map-new')).catch(()=>{});
+// own when it has them; keep-map-new: this visit's address isn't the plain one, so the browser's copy of that may be old). The fonts are asked for apart, on the website only. Not in the iPhone app: its page is in the app, not on https.
+if('serviceWorker' in navigator&&location.protocol==='https:'){const sw=navigator.serviceWorker,keep=()=>sw.ready.then(r=>{r.active.postMessage(location.pathname.endsWith('/map/')&&!location.search?'keep-map':'keep-map-new');if(!wiApp)r.active.postMessage('keep-fonts')}).catch(()=>{});
   sw.addEventListener('controllerchange',keep);sw.register('../sw.js').then(keep,()=>{})}

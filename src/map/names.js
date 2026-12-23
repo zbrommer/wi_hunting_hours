@@ -827,25 +827,26 @@ const resCard=(n,priv)=>(priv?stopCard:card)(`Inside the ${esc(n)} reservation`,
 function lblShp(box,z){try{return lblShapes(map.querySourceFeatures('own',{sourceLayer:'own'}),z,box)}
   catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}
 // MP1, a quieter map: below z16 an owner's words stand once per LBLREP px on screen (from z16, where people read lot by lot, all stay). Public land, whose
-// name repeats across the whole block, has them once per LBLPUB of the clear map's longer side at every zoom: first the labels already up (LBLUP, so they don't
-// hop when the map moves), then those nearest the middle of what is in sight, so a block in sight keeps one. Every shape is still drawn and answers a tap.
+// name repeats across the whole block, has them at every zoom once per LBLPUB of the clear map's longer side within one block (over(x, y): the ownership shape
+// drawn there, asked only for places in sight); between two blocks the owner's rule holds, so neither takes the other's name. First the labels already up
+// (LBLUP, so they don't hop when the map moves), then those nearest the middle of what is in sight. Every shape is still drawn and answers a tap.
 const LBLREP=200,LBLPUB=.7;let LBLUP=new Set();
-function lblThin(c,z,v){const k=512*2**z/360,at=new Map(),P=f=>f.geometry.type==='Point'?f.geometry.coordinates:f.geometry.coordinates[0],id=f=>f.properties.t+P(f),pub=f=>f.properties.r>0,yk=y=>k/Math.cos(y*Math.PI/180),keep=new Set(),far=v?Math.max(LBLREP,LBLPUB*Math.max((v[2]-v[0])*k,(v[3]-v[1])*yk(v[1]))):LBLREP,
-  inn=f=>{const [x,y]=P(f);return !v||x>=v[0]&&x<=v[2]&&y>=v[1]&&y<=v[3]},mid=f=>{const [x,y]=P(f);return v?Math.hypot((x-(v[0]+v[2])/2)*k,(y-(v[1]+v[3])/2)*yk(y)):0},rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2,
-  take=(f,d)=>{const [x,y]=P(f),t=f.properties.t,s=at.get(t)||[],ky=yk(y);if(s.some(q=>Math.hypot((q[0]-x)*k,(q[1]-y)*ky)<d))return;s.push([x,y]);at.set(t,s);keep.add(f)};
-  for(const f of c.features)if(!pub(f)){if(z>=16)keep.add(f);else take(f,LBLREP)}
-  const ps=c.features.filter(pub).map(f=>[f,rank(f),mid(f)]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]);for(const [f] of ps)take(f,far);
+function lblThin(c,z,v,over){const k=512*2**z/360,near=z>=16?0:LBLREP,at=new Map(),keep=new Set(),yk=y=>k/Math.cos(y*Math.PI/180),P=f=>f.geometry.type==='Point'?f.geometry.coordinates:f.geometry.coordinates[0],id=f=>f.properties.t+P(f),pub=f=>f.properties.r>0,
+  far=v?Math.max(LBLREP,LBLPUB*Math.max((v[2]-v[0])*k,(v[3]-v[1])*yk(v[1]))):LBLREP,inn=f=>{const [x,y]=P(f);return !!v&&x>=v[0]&&x<=v[2]&&y>=v[1]&&y<=v[3]},mid=f=>{const [x,y]=P(f);return v?Math.hypot((x-(v[0]+v[2])/2)*k,(y-(v[1]+v[3])/2)*yk(y)):0},rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2,
+  take=(f,d,o)=>{const [x,y]=P(f),t=f.properties.t,s=at.get(t)||[],ky=yk(y);if(s.some(q=>Math.hypot((q[0]-x)*k,(q[1]-y)*ky)<(o!=null&&q[2]!=null&&q[2]!==o?near:d)))return;s.push([x,y,o]);at.set(t,s);keep.add(f)};
+  for(const f of c.features)if(!pub(f)){if(near)take(f,near,null);else keep.add(f)}
+  const ps=c.features.filter(pub).map(f=>[f,rank(f),mid(f)]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]);for(const [f,r] of ps)take(f,far,r<2&&over?over(...P(f)):null);
   LBLUP=new Set(ps.filter(q=>keep.has(q[0])).map(q=>id(q[0])));return {...c,features:c.features.filter(f=>keep.has(f))}}
 function refreshLabels(){const s=map&&OWN&&map.getSource('ownlbl'),z=map&&map.getZoom(),r=LBLR,
     priv=NAPI.on?!NAPI.off&&(NAPI.t.size||SECS.length):NAMES.size,pub=!(NAPI.on&&NAPI.off)&&OWNF.size;
   if(!s||!(priv||pub)||z<OWNZ-.5){LBL=ownLabels([],null);LBLR=null;if(s&&LBLS){LBLS=false;s.setData(LBL)}return}
-  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN;
+  const b=map.getBounds(),w=b.getWest(),so=b.getSouth(),e=b.getEast(),n=b.getNorth(),sight=lblSight(),k=[w,so,e,n,z].map(v=>v.toFixed(6))+'|'+LBLG+'|'+LBLN+'|'+(sight||[]).map(v=>v.toFixed(4));
   if(r&&r.k===k)return;const dx=(e-w)*LBLM,dy=(n-so)*LBLM;
   // OL1b review: a build that throws clears the labels (once: no stale names stay drawn) and records its key, so it is
   // retried only when the view, tiles or names change (not on every idle, which its own setData would trigger); the
   // warning carries the error's type only, no name or ID.
   try{const box=[w-dx,so-dy,e+dx,n+dy],zh=Math.floor(z*2)/2;LBL=ownLabels(lblFeats(map.querySourceFeatures('own',{sourceLayer:'ownpt'}),box),priv?nameOf:null,box,zh,pub?pubLabel:null,
-    zh>=16?lblShp(box,zh):null,LBLORD);LBL=lblThin(LBL,z,lblSight())}
+    zh>=16?lblShp(box,zh):null,LBLORD);LBL=lblThin(LBL,z,sight,blockAt)}
   catch(err){LBLR={k,err:1};LBL=ownLabels([],null);if(LBLS){LBLS=false;s.setData(LBL)}console.warn('Owner labels: build failed, cleared ('+(err&&err.name||'Error')+')');return}
   LBLR={k};LBLS=true;s.setData(lblTurned())}
 // The one owner path. A parcel whose name is blank, county-redacted, removed on request or picked as a removal decoy is

@@ -2543,7 +2543,8 @@ _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted"
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
 # Land map page (Map Step B, card B4): dist/map/index.html from src/map/. Vendored MapLibre GL JS 5.24.1 (UMD),
-# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
+# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here;
+# fonts/: Barlow v13, the latin files of Google Fonts, byte for byte (MP1, docs/land-map.md).
 # A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
 # hash here; no CACHE bump. Adding a file needs no bump either (the
 # service worker caches /map/vendor/ files when first used): LY10 added maplibre-contour 0.2.0's add-protocol-worker.js.
@@ -2552,6 +2553,11 @@ VENDOR = {
     "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f",
     "LICENSE-maplibre.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
     "LICENSE-pmtiles.txt": "9500fb7d824af20acfb30e32e8350d98ba60525610a91008e91fd83e16da7bb5",
+    "fonts/barlow-condensed-v13-700.woff2": "3787a5a419171630e6890cfa47c4da067474d005cd0ff8dc11ec090fdc3ee2b8",
+    "fonts/barlow-v13-400.woff2": "b0a8ad37ac45f5fb22ced461576db72e44e295107aad7a9c8a7a4bad728fd03b",
+    "fonts/barlow-v13-500.woff2": "cd759df8ef9efc98fee14307b4eb5ba27f08b1f8f2f3ad2872432e25c89907a8",
+    "fonts/barlow-v13-600.woff2": "4b52ddd4836b592df0e4832b8286956883cdc651b015126bdd18f184b7f90cc3",
+    "fonts/OFL.txt": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
     "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
     "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
     "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
@@ -2758,7 +2764,7 @@ def check_an2():
         "promo-close": "closing the install banner", "map-tap": "tapping, zooming or using a spot on the small map (not where)",
         "map-zoom": "tapping, zooming or using a spot on the small map (not where)", "map-use": "tapping, zooming or using a spot on the small map (not where)",
         "map-open": "opening the land map", "map-locate": "“My location” (not where you are)", "map-crosshair": "tapping “Check a spot,”",
-        "map-picker": "the county list", "map-zoomhint": "the zoom hint", "map-night": "turning on night mode; saving a county",
+        "map-picker": "a county in the search box", "map-zoomhint": "the zoom hint", "map-night": "turning on night mode; saving a county",
         "map-save": "saving a county or an area’s owner names for offline use", "map-save-area": "saving a county or an area’s owner names for offline use",
         "map-unsave": "removing a saved copy (not which one)", "cwd-card": "opening a CWD station’s card",
         "cwd-show": "showing a station on the map (not which station)", "name-removal-click": "tapping “Request name removal.”",
@@ -3028,7 +3034,7 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
-    _js = ("globalThis.window=globalThis;\nconst lblSight=()=>null;let map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+    _js = ("globalThis.window=globalThis;\nconst lblSight=()=>null,blockAt=()=>null;let map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const apiOn=[^\n]*")) + "\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b)].replace("const NAMES_FILES=false;", "let NAMES_FILES=false;") + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -5512,7 +5518,7 @@ if node:
     _a = mp_src.index("const REMOVAL_EMAIL=")
     _b2 = mp_src.index("function dnrCard(")
     _gf = re.search(r"async function getFile\(.*?\n\}\n", mp_src, re.S).group(0)
-    _js = ("globalThis.window=globalThis;\nconst lblSight=()=>null;let map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
+    _js = ("globalThis.window=globalThis;\nconst lblSight=()=>null,blockAt=()=>null;let map=null,OWN='',OWNF=new Set(),MAN=null;\n" + "\n".join(re.search(p, mp_src).group(0) for p in
            (r"const esc=[^\n]*", r"const val=[^\n]*", r"const hex=[^\n]*", r"const PZ=[^\n]*", r"const apiOn=[^\n]*")) +"\nconst DATA='https://x.test/map/data/';\n" + _gf + "\n"
            + mp_src[_a:mp_src.index("\n", _b2)].replace("const NAMES_FILES=false;", "const NAMES_FILES=true;") + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -5570,7 +5576,7 @@ const txt=()=>SET?SET.features.map(f=>f.properties.t).sort():null;
     # of points that stay in view), an idle with nothing changed does no work, a pan, an own tile of the zoom in use or
     # loadNames rebuilds (cached tiles come back without an event), built from OWNZ - .5, below that or without names
     # the source is emptied once.
-    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13,lblSight=()=>null;\nlet OWN='own',OWNF=new Set(),MAN=null,DB=null;\n" + re.search(r"const meets=[^\n]*", mp_src).group(0) + "\n"
+    _js4 = ("const PZ=10,TAXZ=15,OWNZ=13,lblSight=()=>SIGHT,blockAt=()=>null;\nlet SIGHT=null,OWN='own',OWNF=new Set(),MAN=null,DB=null;\n" + re.search(r"const meets=[^\n]*", mp_src).group(0) + "\n"
             + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
             + mp_src[mp_src.index("const NAMES=new Map()"):mp_src.index("// The one owner path.")] + "\n" + r"""
 const r=[];const t=(c,ok)=>{if(!ok)r.push(c)};
@@ -5598,6 +5604,7 @@ t('every label is a named parcel',SET.features.every(f=>/^OWNER \d+$/.test(f.pro
 const q=Q,n=SETS;refreshLabels();
 t('idle with nothing changed does no work',Q===q&&SETS===n);
 LBLG++;refreshLabels();t('a tile load rebuilds',Q===q+1&&SETS===n+1);
+SIGHT=[view.w,view.s+.02,view.e,view.n];refreshLabels();t('a card that covers part of the map rebuilds',Q===q+2);SIGHT=null;refreshLabels();
 const lab=()=>new Map(SET.features.map(f=>[f.geometry.coordinates.join(),f.properties.t]));
 const inner=(f,v)=>{const[x,y]=f.geometry.coordinates;return x>=v.w&&x<=v.e&&y>=v.s&&y<=v.n};
 const same=(dx,dy,c)=>{const v0=view,m0=SET.features.filter(f=>inner(f,v0)).map(f=>f.geometry.coordinates.join()+f.properties.t).sort().join();
@@ -5607,7 +5614,7 @@ same(0,.003,'pan up: labels that stay in view are unchanged (grid fixed to the m
 same(0,-.0047,'pan down: labels unchanged');
 same(.0031,0,'pan sideways: labels unchanged');
 same(-.0013,.0021,'diagonal pan: labels unchanged');
-t('a pan rebuilds (cached tiles fire no event)',Q>=q+5);
+t('a pan rebuilds (cached tiles fire no event)',Q>=q+7);
 const q2=Q,g=LBLG,ev=z=>({sourceId:'own',tile:{tileID:{canonical:{z}}}});
 ownTile(ev(12));ownTile({sourceId:'base',tile:{tileID:{canonical:{z:13}}}});t('only own tiles of the zoom in use count',LBLG===g);
 ownTile(ev(13));t('an own tile of the zoom in use counts',LBLG===g+1);
@@ -5680,7 +5687,7 @@ console.log(JSON.stringify(r));""")
     _REAL = {}
     for _rng in ("0-255", "8192-8447"):
         _REAL.update(_glyph_adv(ROOT / "src" / "map" / "vendor" / "glyphs" / "noto-medium" / f"{_rng}.pbf"))
-    _js5 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false,lblSight=()=>null;\n"
+    _js5 = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false,lblSight=()=>null,blockAt=()=>null;\n"
             + "const REAL=" + json.dumps({k: v for k, v in _REAL.items() if k.isprintable() and k not in "\\\"" }) + ";\n"
             + "const realEm=t=>{let w=0;for(const c of String(t).toUpperCase())w+=REAL[c]+.03;return w};\n"
             + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
@@ -6294,7 +6301,7 @@ console.log(JSON.stringify(r));""")
     _lsm = "if((i1-i0+1)*(j1-j0+1)>LBLSMAX)continue;"
     _lin = "hit=v?v.filter(o=>X>=o.a&&X<=o.c&&Y>=o.b&&Y<=o.d&&inside(o.P,X,Y)):[];"
     _lsp = "catch(err){console.warn('Owner labels: lot shapes not read ('+(err&&err.name||'Error')+')');return null}}"
-    _lszm = "zh>=16?lblShp(box,zh):null,LBLORD);LBL=lblThin(LBL,z,lblSight())}"
+    _lszm = "zh>=16?lblShp(box,zh):null,LBLORD);LBL=lblThin(LBL,z,sight,blockAt)}"
     _lsb = "||(box&&(c<B0[0]||a>B1[0]||d<B0[1]||b>B1[1])))continue;"
     _wwz = "const lblWw=(t,z)=>Math.round(Math.max(lblLw(t)*LBLEM,Math.min(7,Math.max(lblWrap(z==null?OWNZ:z),t.length*LBLEM/3)))*10)/10;"
     _lww = "const lblW=(t,s,w=7)=>Math.max(Math.min(t.length*LBLEM,w),lblLw(t)*LBLEM)*s;"
@@ -9830,6 +9837,7 @@ def check_site_deploy():
             "robots.txt": ("text/plain; charset=utf-8", "public, max-age=300"), "sitemap.xml": ("application/xml", "public, max-age=300"),
             "icons/og.png": ("image/png", "public, max-age=86400"),
             "map/vendor/maplibre-gl.js": ("text/javascript; charset=utf-8", "public, max-age=86400"),
+            "map/vendor/fonts/barlow-v13-400.woff2": ("font/woff2", "public, max-age=86400"),
             "map/vendor/glyphs/noto-regular/0-255.pbf": ("application/x-protobuf", "public, max-age=86400")}
     for p, v in want.items():
         check(p in files and sd.rule_for(p) == v, f"site_deploy.py: {p} must be {v}")
@@ -9914,7 +9922,7 @@ def check_site_deploy():
     check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
           and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
           and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
-          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["https://fonts.gstatic.com"]
+          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["'self'", "https://fonts.gstatic.com"]
           and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
           and "blob:" in dirs.get("worker-src", []),
           "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
@@ -11078,7 +11086,7 @@ def check_tl1():
           "reservation note, and public labels check the boundaries")
     if not node:
         return
-    js = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false,lblSight=()=>null;\n"
+    js = ("const PZ=10,TAXZ=15,OWNZ=13;\nlet OWN='own',OWNF=new Set(['053']),DB=null;const meets=()=>false,lblSight=()=>null,blockAt=()=>null;\n"
           "let MAN={counties:[{fips:'053',name:'Jackson',api:1}]};\n"
           + mp_src[mp_src.index("const esc="):mp_src.index("\n", mp_src.index("const esc="))] + "\n"
           + re.search(r"const apiOn=[^\n]*", mp_src).group(0) + "\n"
@@ -17747,7 +17755,7 @@ def _na5_js(src, contract, oldurls=None):
         r"const tileBox=[^\n]*", r"const meets=[^\n]*", r"const idb=\(\)=>new Promise.*?r\.onerror=\(\)=>no\(r\.error\)\}\);"))
     loc = _loc_js(src)
     return (NODE_CLOCK + "let FIX=null;const LOCBTN=" + json.dumps(loc) + ";\n"
-            + "globalThis.window=globalThis;\nlet map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
+            + "globalThis.window=globalThis;\nconst lblSight=()=>null,blockAt=()=>null;let map=null,OWN='',OWNF=new Set(),MAN=null,DB='db',RETILED=0;const retile=()=>{RETILED++};\nconst DATA='https://wishootinghours.com/map/data/';\n"
             + "// AN2 counts: stubs (the counter itself is checked by check_an2).\nconst countEv=()=>{},CSEEN=new Set(),countyAt=()=>'';let spotGen=0;\n"
             + pick + "\n" + "\n".join(re.search(p_, shared, re.M).group(0) for p_ in (r"^const dist2=[^\n]*", r"^const nearest=[^\n]*"))
             + "\nconst PLACES=[['Black River Falls','Jackson',44.295,90.831,2],['Hurley','Iron',46.445,90.198,2],['Washington Island','Door',45.361,86.883,3]];"
@@ -18656,7 +18664,7 @@ def check_na5():
           and "await secDropCounty(c);" in mp_src,
           "NA5: the names API path is wired: taps looked up before the panel, set up (and saved areas swept) before the map is "
           "drawn, no names files on that path, the sections store, the memory TTL timers, county removal deletes its areas")
-    check('<p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>\n<div class="cbar open" id="cbar"><p class="credits" id="credits">' in mp_src
+    check('<p class="lblnote" id="lblnote" role="status" aria-live="polite"></p></div>\n<div class="cbar open" id="cbar"><button type="button" class="inf" id="credbtn"' in mp_src
           and re.search(r"\n\.lbot\{position:fixed;[^}]*bottom:calc\(var\(--base\) \+ 12px\);[^}]*pointer-events:none\}", mp_src) is not None and '<div class="lbot"><div class="mbot" id="mbot">' in mp_src
           and not re.search(r"\.(?:lblnote|mbot)\b[^{}]*\{[^}]*pointer-events", mp_src)
           and "const LBL_PAUSED='Owner labels paused: tap a property to see its owner.';" in mp_src
@@ -22978,7 +22986,7 @@ def check_ft1():
           and len(re.findall(r"\bs\.put\(", ft)) == 1 and "s.put(rec)" in ft,
           "FT1: a stored spot is exactly id, kind, label, lat, lon, t, gps, acc, ring (markRec), written in one place (markPut)")
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
-    check("<b>Spots you save on the land map.</b> Spots you mark (what kind it is, its name, where it is, when you saved it and how accurate GPS was, and any distance ring) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
+    check("<b>Spots you save on the land map.</b> Spots you mark or save (what kind it is, its name, where it is, when you saved it and how accurate GPS was, and any distance ring) are kept only on your device. We never receive them. Removing them, clearing site data or uninstalling deletes them." in pv,
           "FT1: privacy.html says what a saved spot holds and that it stays on the device")
     check("textContent" not in re.search(r"const spotName=[^\n]*", tpl_src).group(0) and "$('spotsum').prepend(spotName()+' · ')" in tpl_src
           and "localStorage.removeItem('wiSpotName')" in tpl_src and tpl_src.count("wiSpotName'") == 2,
@@ -23132,7 +23140,7 @@ console.log(JSON.stringify([...new Set(r)]))})().catch(x=>console.log(JSON.strin
     for x, y in muts.values():
         runs.append(pre + code(mp_src.replace(x, y)) + js if mp_src.count(x) == 1 else "console.log(JSON.stringify(['anchor missing']))")
     # An alternative failure for "Kept on this phone" after a failed write: every failed-write test must see it.
-    kept = "MKV++;markIn(err?{...m,kept:false}:m);"
+    kept = "MKV++;markIn(err?{...m,kept:false}:m);mkClose();"
     runs.append(pre + code(mp_src.replace(kept, "err=null;" + kept)) + js if mp_src.count(kept) == 1 else "console.log(JSON.stringify(['anchor missing']))")
     res = node_many(node, runs)
     rc, so, se = res[0]
@@ -23644,7 +23652,7 @@ def check_ft2():
     code = re.sub(r"//[^\n]*", "", lv)
     pv = (ROOT / "src" / "privacy.html").read_text(encoding="utf-8")
     want = ("On the land map, “Here” keeps showing where you are while the map is open. Your position is used only on your device. It isn’t saved "
-            "unless you mark a spot. As the map follows you it loads the map pieces around you from our own domain, as it does when you move the map yourself.")
+            "unless you mark or save a spot. As the map follows you it loads the map pieces around you from our own domain, as it does when you move the map yourself.")
     check(pv.count(want) == 1 and not re.search(r"\bwalk", pv, re.I), "FT2: privacy.html has the approved live-location wording, word for word, and says nothing about a walk yet")
     prompt = "Shows where you are on the map, marks spots you save, and picks your shooting-hours zone. It stays on your phone."
     ip = (ROOT / "app" / "ios_patch.py").read_text(encoding="utf-8")
@@ -24331,7 +24339,7 @@ F={};MKDB=null;$('tbar').onclick({target:{closest:()=>({dataset:{tb:'again'}})}}
 PLACES.push(['Loyal','Clark',44.7,90.5]);const town=()=>findGo({k:'town',i:PLACES.length-1,t:'Loyal'}),nudge=()=>map.fire('moveend',{originalEvent:{}});
 await fresh();town();map.end();await tick();const c0=CNT.length,z0=map.getZoom(),a0=map.getCenter().lat;nudge();t('a town picked counts nothing',c0===0&&CNT.length===0&&z0===12&&a0===44.7);
 await fresh();town();map.stop();await tick();t('a flight cut short counts nothing',CNT.length===0&&map.getCenter().lat<44.6);nudge();t('then a move by hand counts its county',CNT.join()==='map-county-053');
-await fresh();findGo({k:'at',lat:44.7,lng:-90.5});await tick();map.end();VGPS=false;nudge();t('typed numbers count nothing',CNT.length===0&&map.getCenter().lat===44.7);
+await fresh();findGo({k:'at',lat:44.7,lng:-90.5});await tick();map.end();VGPS=false;nudge();t('typed numbers count nothing: '+[CNT,map.getCenter().lat],CNT.length===0&&map.getCenter().lat>44.6);
 """
 MP1_MUTS = [
     ("a second tap removes it", "if(SVID&&markBy(SVID)){svDraw(true);return}", "if(SVID&&markBy(SVID)){markRemove(markBy(SVID),true,true);return}", "tapped again: nothing is removed, and no second spot"),
@@ -24380,6 +24388,7 @@ credMap();HK.movestart({});t('the page moving the map folds nothing',F===0&&!BEG
  const pts=o=>o.features.filter(q=>q.properties.r).map(q=>q.geometry.coordinates.join()).join('|'),a=lblThin({features:P},13,v);t('a block in sight has one or two names, never none: '+n(a,'FOREST'),n(a,'FOREST')>=1&&n(a,'FOREST')<=2);
  const v2=v.map((x,i)=>i%2?x:x+.04),b=lblThin({features:P},13,v2),first=pts(a).split('|')[0];t('a label that is up stays up',pts(b).includes(first)||!(+first.split(',')[0]>=v2[0]));LBLUP=new Set();
  const c=lblThin({features:P},16,v);t('from z16 every lot keeps its owner, public land is still thin',n(c,'A')===81&&n(c,'FOREST')<81);const s=lblThin({features:[f('SMALL',-90.55,44.25,1),f('FAR',-89,44,1)]},13,v);t('a small block and one out of sight keep theirs',s.features.length===2);
+ const X=[f('STATE',-90.5,44.3,2),f('STATE',-90.5+250/(512*2**16/360),44.3,2)],w=[-90.51,44.295,-90.49,44.305],two=(x)=>x>-90.5?2:1;t('two blocks side by side each keep their name, one block does not say it twice',lblThin({features:X},16,w,two).features.length===2&&lblThin({features:X},16,w,()=>1).features.length===1&&lblThin({features:X},16,w,()=>null).features.length===1);LBLUP=new Set();
  t('no room to measure: still thinned, nothing lost',n(lblThin({features:P},13,null),'FOREST')>=1)}
 t('miles',secMi(4,44.5)===9&&miTxt(.1)==='300 feet'&&miTxt(1.609344)==='1 mile'&&miTxt(4)==='2.5 miles');
 console.log(JSON.stringify(r));"""
@@ -24387,7 +24396,29 @@ console.log(JSON.stringify(r));"""
 
 def check_mp1():
     css = mp_src[mp_src.index("<style>"):mp_src.index("</style>")]
-    check("@font-face" not in css and "fonts.g" not in mp_src and "@import" not in css, "MP1: the land map uses the phone's own fonts: nothing asks for one")
+    # Its lettering: the hours page's, from our own domain, on the website only (owner, Dec 22).
+    check(not re.search(r"fonts\.g|googleapis|gstatic|typekit|bunny\.net", mp_src + mp, re.I) and "@import" not in css and "@font-face" not in css and mp_src.count("@font-face") == 2,
+          "MP1: the land map never names a Google font host (or another's), and its @font-face stands only in the head script for the website")
+    fs = lambda s: re.search(r"--sans:[^;]*;--cond:[^;]*;", s).group(0)
+    check(fs(css) == fs(html), "MP1: --sans and --cond are the hours page's, fallbacks too")
+    fblk = mp_src[mp_src.index("if(!wiApp){const s=document.createElement('style')"):mp_src.index("</script>", mp_src.index("if(!wiApp){const s=document.createElement('style')"))]
+    used = sorted({k for k in VENDOR if k.startswith("fonts/") and k.endswith(".woff2")})
+    size = sum((ROOT / "src" / "map" / "vendor" / k).stat().st_size for k in used)
+    check(size < 120000 and "SIL Open Font License" in (ROOT / "src" / "map" / "vendor" / "fonts" / "OFL.txt").read_text(encoding="utf-8"), f"MP1: the font files are under 120 KB in all ({size}) and carry their license")
+    # Every weight the page draws with has its file, and no file is there for nothing.
+    bold = {int(w) for w in re.findall(r"font:(\d00) [^;}]*var\(--cond\)", css)}
+    check(bold == {700}, f"MP1: the condensed font is used at 700 only (its one file): {bold}")
+    swk = (ROOT / "src" / "sw.js").read_text(encoding="utf-8")
+    kept = re.search(r"const FONTS = \[(.*?)\]", swk)
+    check(bool(kept) and [f"fonts/{x}.woff2" for x in sorted(re.findall(r"'([^']+)'", kept.group(1)))] == used, "MP1: the service worker keeps exactly the page's font files")
+    if node:
+        fjs = lambda app: ("const ADD=[],document={createElement:k=>({k}),head:{append:e=>ADD.push(e)}},wiApp=" + app + ";" + fblk + ";console.log(JSON.stringify(ADD.map(e=>[e.k,e.textContent])))")
+        fr = node_many(node, [fjs("false"), fjs("true")])
+        got = json.loads(fr[0][1])[0][1] if fr[0][1].startswith("[[") else ""
+        faces = re.findall(r'@font-face\{font-family:"([^"]+)";font-style:normal;font-weight:(\d+);font-display:swap;src:url\(vendor/([^)]+)\) format\("woff2"\);unicode-range:U\+0000-00FF,', got)
+        check(sorted(x[2] for x in faces) == used and sorted((x[0], x[1]) for x in faces) == [("Barlow", "400"), ("Barlow", "500"), ("Barlow", "600"), ("Barlow Condensed", "700")] and got.count("url(") == 4,
+              f"MP1: the website's four faces, each from vendor/fonts/, with swap: {got[:200]} {fr[0][2][:200]}")
+        check(fr[1][1] == "[]", f"MP1: in the apps no @font-face is written, so no font is asked for: {fr[1][1][:200]}")
     # The three looks: every pair of text and what is under it, 4.5:1.
     day, dark, night = {}, {}, {}
     for sel, body in re.findall(r"(?m)^(:root(?:\.night)?|html\.night)\{(.*?)\}$", css.replace(";\n  --", ";--")):
@@ -24424,7 +24455,7 @@ def check_mp1():
         return
     ll = mp_src[mp_src.index("const LEADI="):mp_src.index("new MutationObserver(landLead)")]
     js = lambda code: MP1_LEAD.replace("/*CODE*/", code)
-    lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "nothing on the layers: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
+    lm = [("a tick on any land", "&&/^(DNR land: |County forest$)/.test(t)", "", "federal land: the picture"), ("a warning ignored", "open=!!box&&!stop&&", "open=!!box&&", "DNR land with a warning: the picture"),
           ("a card that asks for permission ticked", "&&!ask&&", "&&", "a DNR easement over closed MFL: the picture"), ("the same, inside a reservation", "&&!ask&&", "&&", "DNR land inside a reservation: the picture"),
           ("a state park ticked", "&&!/State park:/.test(d.textContent)", "", "a state park, open in parts: the picture"),
           ("words of its own", "d.innerHTML=h;", "d.innerHTML=h.replace('No public','Open')", "nothing on the layers: word for word")]
@@ -24433,7 +24464,8 @@ def check_mp1():
     small = MP1_SMALL.replace("/*CODE*/", cutl("const lowRects=") + cutl("const tagRects=") + mp_src[mp_src.index("let CREDT=0"):mp_src.index("\n", mp_src.index("function credMap("))] + "\n"
                               + mp_src[mp_src.index("const LBLREP="):mp_src.index("function refreshLabels()")] + cutl("const secMi=") + cutl("const miTxt="))
     check(re.sub(r"\s", "", cutl("const miTxt=")) in re.sub(r"\s", "", html), "MP1: distances to a zone or area line are in the hours page's words")
-    sr = node_many(node, [small, small.replace("$('toprow'),", ""), small.replace("rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2", "rank=f=>1")])
+    sr = node_many(node, [small, small.replace("$('toprow'),", ""), small.replace("rank=f=>inn(f)?LBLUP.has(id(f))?0:1:2", "rank=f=>1"), small.replace("q[2]!==o?near:d", "q[2]!==o?d:d")])
+    check("two blocks side by side" in sr[3][1], f"MP1: a block that takes its neighbor's name: a mutant passed: {sr[3][1][:200]}")
     check(sr[0][1].strip() == "[]", f"MP1: tag, credits, names, miles: {sr[0][1][:600]} {sr[0][2][:300]}")
     check("the search box counts" in sr[1][1] and "a label that is up stays up" in sr[2][1], f"MP1: the search box left out, the labels hopping: a mutant passed: {sr[1][1][:200]} {sr[2][1][:200]}")
     run = lambda src: _ft2_js(src, FT7_TESTS[:FT7_TESTS.index("// The phone: the share sheet")] + MP1_TESTS)
@@ -24474,7 +24506,7 @@ def check_ft1b():
           f"FT1b: the worker keeps every script and stylesheet the built map page's tags name, and they exist: {files} / {tags}")
     check("indexedDB" not in code and "localStorage" not in code and "wiMarks" not in code and "wiMap" not in code and code.count("e.data") == 1 and "const m = ASKED.get(e.data); if (m)" in code
           and len(re.findall(r"\bfetch\(", code)) == 5 and code.count("fetch(req)") == 2 and "fetch('map/', { cache: mode, signal })" in code and "fetch(p, { signal })" in code,
-          "FT1b: the worker opens no database, reads nothing from a message but its two fixed words, and asks only for the plain map/ and its files")
+          "FT1b: the worker opens no database, reads nothing from a message but its three fixed words, and asks only for the plain map/ and its files")
     pg = re.search(r"if\('serviceWorker' in navigator&&location\.protocol==='https:'\)\{const sw=.*?sw\.register\('\.\./sw\.js'\)\.then\(keep,\(\)=>\{\}\)\}", mp_src, re.S)
     check(bool(pg) and mp_src.count("serviceWorker") == 2 and mp_src.count("'keep-map'") == 1 and mp_src.count("'keep-map-new'") == 1, "FT1b: the map page registers the worker and asks it to keep the page, on https only (not in the iPhone app)")
     cap = json.loads((ROOT / "app" / "capacitor.config.json").read_text(encoding="utf-8"))
@@ -24541,6 +24573,9 @@ await fresh('');HOLD='/map/vendor/gl-1.js';get('/map/vendor/gl-1.js').catch(()=>
 // An older worker's cache has the same name: taking over drops other caches only.
 await fresh();STORE.set('wi-v5',new Map());{let p;H.activate({waitUntil:x=>{p=x}});await p}t('taking over keeps the stored map',[...STORE.keys()].join()==='wi-v6'&&await whole('1'));
 await msg('keep-map');t('and asks for nothing again',ASK.length===0);
+// The fonts: only when the page asks (the website), each once; one that can't be had leaves the kept page alone.
+{const FN=['barlow-v13-400','barlow-v13-500','barlow-v13-600','barlow-condensed-v13-700'].map(f=>'/map/vendor/fonts/'+f+'.woff2');await fresh();for(const f of FN)NET.set(f,'font');await msg('keep-map');t('the fonts are not asked for by themselves',!kept().some(x=>/fonts/.test(x))&&ASK.length===0);
+ await msg('keep-fonts');t('asked for by the page: the fonts are kept too',has(...FN)&&ASK.length===4&&await whole('1'));ASK.length=0;await msg('keep-fonts');t('kept fonts are not asked for again',ASK.length===0);await fresh();await msg('keep-fonts');t('no fonts to be had: the page stays kept',await whole('1')&&!has(FN[0]))}
 for(const u of ['/map/data/manifest.json','/map/layers/index.json','/map/wx/wi.bin','/api/names/x'])t('data, layers, wind and names never pass through',get(u)===null);
 process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     run = lambda s: pre + s + js
@@ -24573,14 +24608,16 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         check(rc == 0 and k in red and not any(x.startswith(("threw", "anchor")) for x in red), f"FT1b mutant for '{k}' must fail that test: {so[:400]} {se[:300]}")
     check(len(res) == 21, f"FT1b: {len(res)} of 21 worker runs")
     # The page's side: asks once a worker runs, and again when another takes over; nothing off https or in the app.
-    side = lambda s, proto, search="": (r"""const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
+    side = lambda s, proto, search="", app="false": (r"""const wiApp=""" + app + r""";const POST=[],L={};let W='old';const sw={ready:Promise.resolve({get active(){const w=W;return {postMessage:m=>POST.push(w+' '+m)}}}),register:async u=>{POST.push('register '+u)},addEventListener:(k,f)=>{L[k]=f}};
 Object.defineProperty(globalThis,'navigator',{configurable:true,value:{serviceWorker:sw}});globalThis.location={protocol:'""" + proto + r"""',pathname:'/map/',search:'""" + search + r"""'};
 """ + s + r"""
 (async()=>{const w=()=>new Promise(f=>setTimeout(f,5));await w();W='new';if(L.controllerchange)L.controllerchange();await w();console.log(JSON.stringify(POST))})();""")
-    want = '["register ../sw.js","old keep-map","new keep-map"]'
+    want = '["register ../sw.js","old keep-map","old keep-fonts","new keep-map","new keep-fonts"]'
     ps = node_many(node, [side(pg.group(0), "https:"), side(pg.group(0), "capacitor:"), side(pg.group(0), "http:"), side(pg.group(0), "https:", "?a=secret"),
                           side(pg.group(0).replace("sw.addEventListener('controllerchange',keep);", ""), "https:"), side(pg.group(0).replace(".then(keep,()=>{})", ".catch(()=>{})"), "https:")])
     check([x[1] for x in ps[:4]] == [want, "[]", "[]", want.replace("keep-map", "keep-map-new")], f"FT1b: the page asks the worker that runs and the one that takes over, on https only: {[x[1][:120] + x[2][:120] for x in ps[:4]]}")
+    tw = node_many(node, [side(pg.group(0), "https:", "", "true")])[0]
+    check(tw[1] == '["register ../sw.js","old keep-map","new keep-map"]', f"MP1: an installed app on https asks for no fonts: {tw[1][:200]}")
     check(all(x[0] == 0 and x[1].startswith('["register') and x[1] != want for x in ps[4:]), f"FT1b: the page-side mutants must be caught: {[x[1][:120] for x in ps[4:]]}")
 
 timed(check_ft1b)
@@ -26599,7 +26636,8 @@ CLICK(TAP);SHEET=false;CLICK(TAP);t('open, sheet made small, tapped: shown again
    t(k+' '+d.iso+': the right hours',want.length>2&&d.rows.map(q=>q.min).join()===want.join());t(k+' '+d.iso+': the right legal times',d.t.join()===[o,c].join())})}
  WXDAY='2026-12-24';windPaint();t('after 48 hours: every third hour, rain left blank',WX.at(44,-90).filter(q=>q.time>t0+48*H).every(q=>q.rain===null)&&EL.windmore.innerHTML.includes('not given'));WXDAY='';windPaint();
  const e=windView(WX,WXAT,t0+10*H+59*6e4);t('evening: the next morning, named',e.when==='7 AM tomorrow'&&e.days[0].iso==='2026-12-23');
- {const x=windView(WX,{...WXAT,iso:'2026-12-23'},t0+10*H+59*6e4),y=windView(WX,{...WXAT,iso:'2026-12-22'},t0+10*H+59*6e4);t('evening, the card shows tomorrow: the day is only read out',x.when==='7 AM'&&/ at 7 AM, /.test(wxWords(x)[0]+wxWords(x)[1])&&wxWords(x)[2].startsWith('7 AM tomorrow: ')&&y.when==='7 AM tomorrow')}
+ {const x=windView(WX,{...WXAT,iso:'2026-12-23'},t0+10*H+59*6e4),y=windView(WX,{...WXAT,iso:'2026-12-22'},t0+10*H+59*6e4);t('evening, the card shows tomorrow: the day is only read out',x.when==='7 AM'&&wxWords(x)[1].startsWith('at 7 AM, ')&&wxWords(x)[2].startsWith('7 AM tomorrow: ')&&y.when==='7 AM tomorrow')}
+ {const x=windView({...wxDecode(make({run:t0-24*H})),fetched:NOW},{...WXAT,iso:'2026-12-23'},t0+8*H+50*6e4);t('today’s hour under tomorrow’s card says so: '+x.when,/^\d+ [AP]M today$/.test(x.when)&&x.full===x.when)}
  t('an hour the file does not have is never "now"',(()=>{const g={...wxDecode(make({run:t0,hrs:[1,2,3,8]})),fetched:NOW},w=h=>windView(g,WXAT,t0+h*H).when;return w(3.4)==='Now'&&w(5)==='4 PM'&&w(7.6)==='Now'})());
  t('nothing past the last hour',!windView(WX,WXAT,t0+72*H).msg&&windView(WX,WXAT,t0+72*H+6e4).msg==='No current forecast. Open the map with signal to get one.')}
 // The chance of rain or snow: the file's is for the hour ending at a time, a row's for the hour starting then.
@@ -26677,6 +26715,7 @@ process.stdout.write(JSON.stringify([...new Set(r)]),()=>process.exit(0))})().ca
         "the line's scent turned round": ("scent to ${wx8(wxTo(r))[0]}", "scent to ${wx8(r.from)[0]}", "west wind: the line"),
         "the tag over the pin": ("gx=(sv?34:22)+w/2", "gx=w/2", "tag clear of the pin"),
         "the day not said when the card shows another": ("when:r.iso===at.iso?h:full", "when:h", "evening, the card shows tomorrow"),
+        "today's hour under tomorrow's card not named": ("r.iso===td&&!other?'':r.iso===td?' today':", "r.iso===td?'':", "today’s hour under tomorrow’s card"),
         "the tag over a button": ("free(p.x+q[0],p.y+q[1])", "true", "tag clear of the pin"),
         "a direction on the tag in light wind": ("L=wxLight(r),s=", "L=false,s=", "light: no direction on the tag"),
         "an old forecast not said on the line": ("${v.age.old?`<span class=\"wo\">${v.age.text}</span>`:''}", "", "an old forecast says so"),

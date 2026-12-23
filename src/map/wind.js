@@ -107,8 +107,8 @@ function windView(w,at,now,gone){
   for(let i=0;i<3;i++){const iso=addDays(td,i),t=hoursFor(at.kind,iso,at.rg,at.zn);if(!t)continue;
     const l=rows.filter(r=>r.iso===iso&&r.min>=t[0]-60&&r.min<=t[1]+60);if(l.length)days.push({iso,t,rows:l,name:i?i>1?sname(iso):'Tomorrow, '+sname(iso):'Today'})}
   const age=wxAge(w.run,now);if(!days.length)return{msg:'No wind forecast for the next hunting hours. '+age.text};
-  const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),full=h+(nw||r.iso===td?'':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
-  // The card's own hours are for that day too (at.iso): the day isn't said twice on screen. Read out it always is (full).
+  const r=days[0].rows[0],nw=r.time<=now+WXH/2&&age.old<2,h=nw?'Now':wxHour(r.min),other=!!at.iso&&at.iso!==td,full=h+(nw||r.iso===td&&!other?'':r.iso===td?' today':r.iso===addDays(td,1)?' tomorrow':' '+wxDay(r.iso));
+  // The card's own hours are for that day too (at.iso): the day isn't said twice on screen; today's hour under tomorrow's card says "today". Read out it always is (full).
   return{r,when:r.iso===at.iso?h:full,full,age,days,end:wxLocal(w.end)}}
 const WXLT='Light wind. Direction can’t be trusted.';
 // One hour in words: [shown, its small words, read out]. gusts only when they are above the wind.

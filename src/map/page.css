@@ -1,7 +1,7 @@
 /* Land map (Map Step B; statewide card mbC1; MP1, the owner's design of Dec 22, docs/land-map.md "Page: layout"). System fonts only (no font requests).
    The map draws with MapLibre from the county files on our own domain (range reads, or whole files saved in IndexedDB);
    everything else is plain HTML so screen readers get the answer from the panel (#panel, aria-live), not the canvas. */
-:root{--sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0f1a16);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
+:root{--sans:Barlow,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--cond:"Barlow Condensed","Avenir Next Condensed","Roboto Condensed","sans-serif-condensed","Arial Narrow",var(--sans);color-scheme:light dark;--bg:light-dark(#f4f2ec,#13201b);--card:light-dark(#fff,#1b2b25);--ink:light-dark(#18211d,#eef1ea);--mute:light-dark(#566059,#a9b6ae);--line:light-dark(#e4e1d8,#2c3f37);--blaze:#ff5f00;--blazeInk:light-dark(#c24300,#ff8a3d);--night:light-dark(#2b3a34,#0f1a16);--sky:light-dark(#d7e6ef,#3a5566);--spruce:#13201b;--flare:#ff8a3d;--ink2:#c9d3cd}
 :root.night{color-scheme:dark;--bg:#000;--ink2:#d44834;--flare:#e8553f;--card:#0a0000;--ink:#e8553f;--mute:#d04632;--line:#3b0e08;--blaze:#d8402f;--blazeInk:#e0503a;--night:#120100;--sky:#1a0200}
 /* MP1: the design's other colors. --edge: outlines (3:1), --sel: a pressed choice, --go / --ongo: the one filled button, --on: a switch that is on
    and the "public" tick, --sh: what lifts a control off the map. Night is dim red, with nothing bright: its filled button is dark. --p*, --s*: the style pictures. */
@@ -88,7 +88,7 @@ h2{font:700 22px/1.2 var(--cond);margin:0}
 .maphelp{margin:0;padding:8px 14px;border-radius:18px;background:var(--card);box-shadow:var(--sh);color:var(--ink);font-size:15px;font-weight:500;line-height:1.2}.maphelp.used{padding:0;box-shadow:none}.bar-open .maphelp{display:none}
 .cbar{position:relative;max-width:440px;min-width:44px;min-height:44px;border-radius:12px;pointer-events:auto}.cbar .credits{display:none}
 .cbar.open{padding:7px 10px;background:var(--card);box-shadow:var(--sh)}.cbar.open .credits{display:block}
-.credits{margin:0;font-size:12px;line-height:16px;color:var(--ink)}.credits+.credits{margin-top:4px}
+.credits{margin:0;font-size:13px;line-height:16px;color:var(--ink)}.credits+.credits{margin-top:4px}
 .inf{position:absolute;left:0;bottom:0;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;background:none;color:var(--ink);cursor:pointer}.inf i{width:26px;height:26px;border-radius:50%;background:var(--card);box-shadow:var(--sh);display:grid;place-items:center;font:600 15px/1 var(--sans)}.cbar.open .inf{position:static;float:left;margin:-9px 0 -8px -9px}.cbar.open .inf i{background:var(--sel);box-shadow:none}
 /* One tip at a time: "Tap any spot" until the hunter's first move or tap, then "Zoom in for property lines" where the map is zoomed out. */
 :root:not(.begun):has(#maphelp:not(.used)) #zoomhint,:root.begun:has(#zoomhint:not([hidden])) #maphelp:not(.used){display:none}

@@ -47,7 +47,7 @@ This file is the index: what each part of the repo is, the rules every change ke
 - Jobs that read the removal list or assume AWS roles never have `environment:` (the roles trust only `main`).
 
 ### Outside requests and app privacy
-- The only outside requests are Google Fonts and GoatCounter, only on the website, injected only `if(!wiApp)`; the land map loads no fonts and, besides GoatCounter on the website, only our own domain's files; every counted tap is a fixed path in `shared.js` `countEv` that matches the privacy.html tap list (`check_an2`), never a spot, parcel, town, typed text or the hunter's own county; the apps send no analytics ("Data Not Collected"). Keep `src/privacy.html` true for anything the pages collect or send (`docs/home-page.md`).
+- The only outside requests are Google Fonts and GoatCounter, only on the website, injected only `if(!wiApp)`; the land map's fonts come only from our own domain, on the website only (never in the apps), and besides GoatCounter on the website it loads only our own domain's files; every counted tap is a fixed path in `shared.js` `countEv` that matches the privacy.html tap list (`check_an2`), never a spot, parcel, town, typed text or the hunter's own county; the apps send no analytics ("Data Not Collected"). Keep `src/privacy.html` true for anything the pages collect or send (`docs/home-page.md`).
 
 ### Search (land map, MP1)
 - Towns, counties and typed coordinates only, matched on the phone against data that ships with the page. What is typed is never in a request, a count, a log or storage. A place opened by typed numbers holds its label tile and looks up no owner by itself. `check_mp1`; detail in `docs/land-map.md` (search).
