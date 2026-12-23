@@ -477,7 +477,7 @@ const landIdle=(f,need,soon)=>{let d=false;const tok=landTok,nf=typeof need==='f
 // the same gate (napiLabels: following, the phone's own spot, zoom, limits), and idle asks for nothing they already asked.
 // FT5: while the map turns with the hunter there is a view every 300 ms, so then at most every 2 s.
 let LBLDUE=true,LBLAT=0;
-function landLabels(){if(!styleOn())return;if(!landIn()||AHEAD&&Date.now()-LBLAT<2e3)LBLDUE=true;else if(LBLDUE){LBLDUE=false;LBLAT=Date.now();namesInView();refreshLabels()}}
+function landLabels(){if(AHEAD&&LBLDUE){if(Date.now()-LBLAT<2e3)return;if(landIn())LBLAT=Date.now()}if(!styleOn())return;if(!landIn())LBLDUE=true;else if(LBLDUE){LBLDUE=false;namesInView();refreshLabels()}}
 // LY6d: write the land block again with what is open and focused in it kept (found again by its words).
 function landKeep(l,h){const all=k=>[...l.querySelectorAll(k)],tx=e=>e.textContent,op=all('details').filter(d=>d.open).map(d=>tx(d.querySelector('summary'))),a=document.activeElement,f=a&&a!==l&&l.contains(a)?tx(a):null;l.innerHTML=h;
   for(const d of all('details'))if(op.includes(tx(d.querySelector('summary'))))d.open=true;
