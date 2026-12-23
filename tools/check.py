@@ -27418,7 +27418,7 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 
 def _ly_tag(name):
     """The test tag a Topo mutant's name starts with (a failing test of that tag must catch it: LY..., OFF1d, UX-L1); LY10 when it has none."""
-    return next((p for p in ("LYS1", "LY7m", "LY7n", "LY7p", "LY7", "OFF1d", "UX-L1") if name.startswith(p)), "LY10")
+    return next((p for p in ("LYS1", "LY7m", "LY7n", "LY7p", "LY7", "OFF1d", "UX-L1", "MP2") if name.startswith(p)), "LY10")
 
 
 timed(check_ly4)
@@ -30041,8 +30041,8 @@ OFF1_MUTANTS = {
     "the view check looks at the view's corner only": ("[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),", "[x1,y1]=[x0,y0],"),
     "a view check that can't answer says yes": ("e&&e.name);return false}}", "e&&e.name);return true}}"),
     "a view check that can't answer isn't logged": ("catch(e){console.warn('Land map: the view couldn’t be checked for saved counties:',e&&e.name);return false}}", "catch(e){return false}}"),
-    "Remove leaves the county marked not up to date": ("  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);\n", "  BADSAID.delete(c.fips);\n"),
-    "Remove keeps the unreadable-copy line's mark": ("  NEEDUP.delete(c.fips);BADSAID.delete(c.fips);\n", "  NEEDUP.delete(c.fips);\n"),
+    "Remove leaves the county marked not up to date": ("  NEEDUP.delete(c.fips);SLOWC.delete(c.fips);BADSAID.delete(c.fips);\n", "  SLOWC.delete(c.fips);BADSAID.delete(c.fips);\n"),
+    "Remove keeps the unreadable-copy line's mark": ("  NEEDUP.delete(c.fips);SLOWC.delete(c.fips);BADSAID.delete(c.fips);\n", "  NEEDUP.delete(c.fips);SLOWC.delete(c.fips);\n"),
     "Remove keeps the older-copy note": ("ovForget(c);OLDF.delete(f);", "ovForget(c);"),
     "Reload offered for a host that never answered range reads": ("download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in Tools.',onLine()?REMAP:'']"),
     "Reload for 'not downloaded' offered with no connection": ("download it from Save offline in Tools.',RANGEBACK&&onLine()?REMAP:'']", "download it from Save offline in Tools.',RANGEBACK?REMAP:'']"),
@@ -30077,10 +30077,10 @@ OFF1_MUTANTS = {
     "no public land said while the source loads": ("if(!L.length&&!parcel){if(!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}", "if(!L.length&&!parcel){"),
     "county-line check off": ("if(NODATA_NOT.includes(st)&&borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "}"),
     "county-line check 3 km": ("borderKm(lat,lng,n=>n===c.name)<=EDGE_KM)return [c.name,st]}", "borderKm(lat,lng,n=>n===c.name)<=10*EDGE_KM)return [c.name,st]}"),
-    "a loading neighbour hides the answer": ("const NODATA_NOT=['offline','unsaved','failed','badsave'];", "const NODATA_NOT=['offline','unsaved','failed','badsave','wait'];"),
+    "a loading neighbour hides the answer": ("const NODATA_NOT=['offline','unsaved','slow','failed','badsave'];", "const NODATA_NOT=['offline','unsaved','slow','failed','badsave','wait'];"),
     "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'The map opened", "’s land data isn’t saved on this device.`,'Treat it as private. The map opened"),
     "failed line gives a verdict": ("’s land data didn’t load here.`,'The map", "’s land data didn’t load here.`,'No public land here. The map"),
-    "status keeps the saved claim": ("if(mine){const lead=un?offMsg(n,names,MAN.fresh)", "if(mine){const lead=false?offMsg(n,names,MAN.fresh)"),
+    "status keeps the saved claim": ("if(mine){const lead=un?offMsg(n,names,MAN.fresh,slowC(c))", "if(mine){const lead=false?offMsg(n,names,MAN.fresh,slowC(c))"),
     "status note during a Save": ("else if(un&&moved&&!SAVING){", "else if(un&&moved){"),
     "status note replaces a message without a move": ("else if(un&&moved&&!SAVING){", "else if(un&&!SAVING){"),
     "status note at a wide zoom": ("const c=near&&MAN.counties.find(x=>hasData(x)&&x.name===n)", "const c=MAN.counties.find(x=>hasData(x)&&x.name===n)"),
@@ -30096,7 +30096,7 @@ OFF1_MUTANTS = {
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
     "status note while streaming": ("function offNote(){if(RANGE||!map||!MAN)return;", "function offNote(){if(!map||!MAN)return;"),
 }
-OFF1_MIN_CASES = 211
+OFF1_MIN_CASES = 232
 
 
 def _off1_js(src):
@@ -30110,7 +30110,7 @@ def _off1_js(src):
 // removeCounty's own parts (the saved list, Topo, IndexedDB; the real secDropCounty finds no saved areas) and the Save list, counted.
 const NEEDUP=new Set(),savedSet=()=>new Set(),setSaved=()=>null,demDrop=async()=>{},satDrop=async()=>{};let DRAWN=0,NEEDSAID='',DEMSAID='',DEMSB='';const drawSave=()=>{DRAWN++};
 // IndexedDB for getFile / openPacks (STORE) and the downloads they ask for (FETCHED; every download fails with a 500).
-const STORE=new Map(),FETCHED=[],tx=async(db,mode,fn)=>{const q=fn({get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}}});return q&&q.result};
+const STORE=new Map(),FETCHED=[],tx=async(db,mode,fn)=>{const q=fn({get:k=>({result:STORE.get(k)}),put:v=>{STORE.set(v.file,v);return {}},delete:k=>{STORE.delete(k);return {}},getAllKeys:()=>({result:[...STORE.keys()]})});return q&&q.result};
 globalThis.fetch=async u=>{FETCHED.push(String(u));return {ok:false,status:500}};const DATA='https://x.test/map/data/',filesOf=c=>[c.base,c.overlays];
 globalThis.pmtiles={PMTiles:class{constructor(s){this.s=s}},FileSource:class{constructor(f){this.f=f}}};
 // The map's sources: setTiles is recorded (SET), and RELOAD() is MapLibre asking again for the spot's land tile.
@@ -30157,14 +30157,6 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   // 2. The same with a fresh manifest (a host without range reads): "not downloaded", and where to download it.
   reset();RANGE=false;savePepin();await read();
   {const h=txt();T('no range reads: not downloaded, no verdict',NOD(h,'Vernon County’s land data isn’t downloaded on this device.')&&h.includes('Save offline in Tools')&&!h.includes('without a connection')&&!h.includes('Reload the map'))}
-  // MP2: saved, but the phone was too slow to hand it over: never called missing, in the card, on the plain map or in the status line.
-  for(const fresh of [true,false])for(const how of ['one','all']){reset();RANGE=false;MAN.fresh=fresh;savePepin();if(how==='one')SLOWC.add('123');else SLOWALL=true;await read();const w=(how==='one'?'Your':'Any')+' saved Vernon County map couldn’t be opened on this device',h=txt(),MISS=/isn’t (saved|downloaded)/;
-    T('slow county ('+[fresh,how]+'): the card says so',landState(VERNON,LAT0,LNG0)==='slow'&&NOD(h,w+'.')&&!MISS.test(h)&&h.includes('Reload the map'));
-    T('... the plain map too',plainLand(LAT0,LNG0).includes(w+'.')&&!MISS.test(plainLand(LAT0,LNG0)));
-    MST.textContent='';offNote();T('... and the status line ('+MST.textContent+')',MST.textContent===w+', so its land isn’t shown. Reload the page to try again.');
-    MST.textContent=OFFLEAD='Showing your saved Pepin County map.';offNote();T('... in place of the saved line too',MST.textContent.startsWith(w)&&!MISS.test(MST.textContent));
-    RANGE=true;T('... streamed, it is a county like any other',landState(VERNON,LAT0,LNG0)!=='slow')}
-  reset();RANGE=false;savePepin();SLOWC.add('091');T('another county slow: this one is still just not saved',landState(VERNON,LAT0,LNG0)==='unsaved'&&plainLand(LAT0,LNG0)===PLAINLAND);
   // 3. Online, the county's read fails: didn't load + Try again; the other county's read in the same tile doesn't count for it.
   reset();V123.v='fail';T('failed read: the tile is still served',await read());T('failed read: both counties asked',ASKED.join()==='r91@13,r123@13');
   {const h=txt();T('failed read: did not load, no verdict, Try again',NOD(h,'Vernon County’s land data didn’t load here.')&&h.includes('Try again')&&landHtml(LAT0,LNG0).includes('data-reland'))}
@@ -30228,7 +30220,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
   PACKS.set('o123',file('pv123',V123));T('saved again, tiles not re-read yet: no answer from the old read',landState(VERNON,LAT0,LNG0)==='wait'&&NOD(txt(),'still loading'));
   // The same through the page's own removeCounty (it deletes the packs, forgets the marks and retiles).
   reset();RANGE=false;PACKS.set('o123',file('pv123',V123));PACKS.set('b123',file('pb123',V123));await read();T('save (2): answered',EMPTY(txt()));
-  {const g=GEN;await removeCounty(VERNON);T('removeCounty: packs gone, marks forgotten, every source retiled',!PACKS.has('o123')&&!PACKS.has('b123')&&!OVOK.has('123')&&GEN===g+1&&SET.length===3&&MST.textContent==='Vernon County map removed from this device.')}
+  {const g=GEN;DB='db';await removeCounty(VERNON);DB=null;T('removeCounty: packs gone, marks forgotten, every source retiled',!PACKS.has('o123')&&!PACKS.has('b123')&&!OVOK.has('123')&&GEN===g+1&&SET.length===3&&MST.textContent==='Vernon County map removed from this device.')}
   T('removeCounty: not downloaded',NOD(txt(),'Vernon County’s land data isn’t downloaded on this device.'));
   PACKS.set('o123',file('pv123',V123));T('saved again after removeCounty, tiles not re-read yet: no answer',landState(VERNON,LAT0,LNG0)==='wait'&&NOD(txt(),'still loading'));
   await read();T('saved again, tile re-read: answered',EMPTY(txt()));
@@ -30466,6 +30458,14 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     T('status: a host without range reads says download',MST.textContent==='Vernon County isn’t downloaded on this device, so its land isn’t shown. Download it from Save offline in Tools.')}
   T('offMsg: two / many / none saved',offMsg('Vernon',['A','B'],false).endsWith('Your saved A and B County maps still work.')&&offMsg('Vernon',['A','B','C'],false).endsWith('Your 3 saved county maps still work.')
     &&offMsg('Vernon',[],false)==='Offline: Vernon County isn’t saved on this device, so its land isn’t shown.');
+  // MP2: saved, but the phone was too slow to hand it over: never called missing, in the card, on the plain map or in the status line.
+  for(const fresh of [true,false])for(const how of ['one','all']){reset();RANGE=false;MAN.fresh=fresh;savePepin();if(how==='one')SLOWC.add('123');else SLOWALL=true;await read();const w=(how==='one'?'Your':'Any')+' saved Vernon County map couldn’t be opened on this device',h=txt(),MISS=/isn’t (saved|downloaded)/;
+    T('slow county ('+[fresh,how]+'): the card says so',landState(VERNON,LAT0,LNG0)==='slow'&&NOD(h,w+'.')&&!MISS.test(h)&&h.includes('Reload the map'));
+    T('... the plain map too',plainLand(LAT0,LNG0).includes(w+'.')&&!MISS.test(plainLand(LAT0,LNG0)));
+    MST.textContent='';offNote();T('... and the status line ('+MST.textContent+')',MST.textContent===w+', so its land isn’t shown. Reload the page to try again.');
+    MST.textContent=OFFLEAD='Showing your saved Pepin County map.';offNote();T('... in place of the saved line too',MST.textContent.startsWith(w)&&!MISS.test(MST.textContent));
+    RANGE=true;T('... streamed, it is a county like any other',landState(VERNON,LAT0,LNG0)!=='slow')}
+  reset();RANGE=false;savePepin();SLOWC.add('091');T('another county slow: this one is still just not saved',landState(VERNON,LAT0,LNG0)==='unsaved'&&plainLand(LAT0,LNG0)===PLAINLAND);
   console.log(JSON.stringify({n:N,fail:r}))})().catch(x=>console.log(JSON.stringify({n:N,fail:['threw '+x.stack]})));"""
 
 
