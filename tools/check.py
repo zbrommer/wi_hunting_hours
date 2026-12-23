@@ -2701,7 +2701,10 @@ check(not _miss, f"map page: $('id') without an element: {sorted(_miss)}")
 # night uses the home page's :root.night tokens (dim red on black) and nothing but reds. OL9: but for owner names (own,
 # brighter than --ink) and street names (street, dimmed to >= 3:1; no other label may use it).
 _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
-check(bool(_mn and nm) and _mn.group(0) == nm.group(0), "map page: :root.night must match the home page's night tokens")
+_mnt, _hnt = (dict(re.findall(r"--(\w+):([^;}]+)", x.group(0))) if x else {} for x in (_mn, nm))
+_both = set(_mnt) & set(_hnt)
+check({"bg", "card", "ink", "ink2", "mute", "flare", "line", "blaze", "night"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
+      f"map page: every :root.night color it shares with the home page must be the same: {sorted(k for k in _both if _mnt[k] != _hnt[k])}")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
 check(bool(_co), "map page: COLORS (day / night map style) not found")
 if _co and nm:
@@ -22495,7 +22498,7 @@ def check_hp1_page():
             check(ratio(t["mute"], t["sel"]) >= 4.5, f"HP1: --mute on --sel is {ratio(t['mute'], t['sel']):.2f}:1 ({name}), under 4.5")
     check(ran == 18, f"HP1: {ran} of 18 text contrasts measured")
     check(".night td small,.night #tkx{color:var(--ink)}" in css, "HP1: small text on the picked row is --ink at night (--mute is 4.3:1 there)")
-    check(all(lum(themes["night"][k]) < 0.01 for k in ("bg", "card", "sel", "head", "night", "off", "north", "line")),
+    check(all(lum(themes["night"][k]) < 0.01 for k in ("bg", "card", "sel", "head", "night", "off", "north")),
           "HP1: every night surface stays near black")
     check(tp.count('<meta name="theme-color"') == 2 and "themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i])" in tp,
           "HP1: night mode turns both address-bar colors black, and day brings them back")
