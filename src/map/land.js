@@ -400,11 +400,10 @@ function landGap(lat,lng,cn){if(!MAN)return null;const under=landHits(lat,lng).f
 // mid-load at a retile). Never with no connection (the tiles on the map would be dropped for nothing) unless the county's
 // file is on this device and nothing streamed is in view (its failed copy, or an unmarked tile of it without range
 // reads, or with them when viewOnDevice()), and never for a failure somewhere else on the map.
-function relandRe(lat,lng){if(!MAN)return false;const cn=countyAt(lat,lng),c=MAN.counties.find(x=>x.name===cn&&hasData(x)),st=landState(c,lat,lng),ed=landGap(lat,lng,cn),es=ed?ed[1]:'';
-  if(st==='badsave'||es==='badsave')return true;
+function relandRe(lat,lng){const g=landGap(lat,lng,countyAt(lat,lng));if(!g)return false;const st=g[1],un=st==='wait'&&ovLoaded();if(st==='badsave')return true;
   // !RANGE: no streamed county's tiles are on the map; OFF1c: with range reads, when every county in view is on the device.
-  if(st==='wait'&&ovLoaded()&&PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;
-  return onLine()&&(st==='failed'||st==='wait'&&ovLoaded()||es==='failed'||es==='wait'&&ovLoaded())}
+  if(un&&PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;
+  return onLine()&&(st==='failed'||un)}
 // OFF1c: every county whose land tiles are in view (its data box meets the view's tiles at the map's tile zoom) is on
 // this device and readable (not OVF: an unreadable copy's tiles were streamed), so asking for the land tiles again with
 // no connection loses no streamed tile. No answer = no (logged).
@@ -533,8 +532,8 @@ function landHtml(lat,lng){
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
   const landOut=l=>(dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${l}${after.join('')}</div>`+near+own+disclaimer();
-  // A parcel there, but a county's land isn't in (landGap): the closed areas, then that, then the owner; nothing about the land itself, and no kind counted.
-  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);return landOut(shutL+noDataHtml(...gap,true))}
+  // A parcel there, but a county's land isn't in (landGap): the closed areas, then that, then the owner; nothing about the land itself (nor "Hunting isn’t closed by this area": another one could be missing), and no kind counted.
+  if(gap){for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];highlight(h);after.length=0;return landOut(shutL+noDataHtml(...gap,true))}
   // OFF1: nothing at all here while the overlay source is loading: no answer yet.
   if(!L.length&&!parcel&&!ovLoaded()){highlight({});return noDataHtml(cn,'wait')}
   highlight(h);
@@ -668,9 +667,9 @@ new MutationObserver(landLead).observe($('panel'),{childList:true,subtree:true})
 // as they are and nothing is counted (AN2: only taps are). It is not landHtml either (that sets the tap's county and
 // the highlight): only a spot that is still plainly "not downloaded" is redrawn (at parcel zoom, no parcel under it, its
 // county's landState 'unsaved'), straight from noDataHtml. Anything else (the county was saved meanwhile, the
-// county-line variant of the block) waits for a tap. Focus that was inside the block goes to the block.
+// county-line variant of the block, or a closed area said above it) waits for a tap. Focus that was inside the block goes to the block.
 const NOTDL=/isn’t downloaded on this device/;
-function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.textContent||''))return false;
+function landRedraw(){const l=$('land');if(!lastShow||!l||!map||!NOTDL.test(l.textContent||'')||/Closed or restricted area/.test(l.textContent))return false;
   const [la,ln]=lastShow,cn=countyAt(la,ln);if(map.getZoom()<PZ||map.queryRenderedFeatures(map.project([ln,la]),{layers:['hit-parcel']}).length)return false;
   if(landState(MAN&&MAN.counties.find(x=>x.name===cn&&hasData(x)),la,ln)!=='unsaved')return false;
   const a=document.activeElement,inl=!!a&&a!==l&&!!l.contains&&l.contains(a);l.innerHTML=noDataHtml(cn,'unsaved');if(inl){l.tabIndex=-1;l.focus({preventScroll:true})}return true}

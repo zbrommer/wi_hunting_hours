@@ -30954,7 +30954,7 @@ OFF1_MUTANTS = {
     "a failed read is logged every time": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(true){OVW.add(f);console.warn('Land map"),
     "a failed read isn't logged": ("if(!OVW.has(f)){OVW.add(f);console.warn('Land map", "if(false){OVW.add(f);console.warn('Land map"),
     "a saved copy's failure blames the signal": ("const bad=PACKS.has(c.overlays)&&!RANGE?'badsave':'failed';", "const bad='failed';"),
-    "Try again can't re-read a saved copy offline": ("if(st==='badsave'||es==='badsave')return true;", ""),
+    "Try again can't re-read a saved copy offline": ("if(st==='badsave')return true;", ""),
     "still loading is never drawn again": ("      else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "      }};"),
     "still loading redraws for ever": ("else if(!again||far){if(!far)again=true;landIdle(", "else if(true){if(!far)again=true;landIdle("),
     "the redraw skips the owner lookup": ("else if(!again||far){if(!far)again=true;landIdle(()=>go(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};", "else if(!again||far){if(!far)again=true;landIdle(()=>draw(),far?()=>ovLoaded()||!landWait(lat,lng):true)}}};"),
@@ -31026,10 +31026,10 @@ OFF1_MUTANTS = {
     "no re-read after the timeout redraw": ("if(LANDW&&!healed&&relandRe(lat,lng)){healed=true;", "if(!healed&&!again&&relandRe(lat,lng)){healed=true;"),
     "Try again re-reads twice": ("let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,edge=false,counted=false,healed=false;NOHEAL=false;"),
     "a later tap inherits Try again's flag": ("let again=false,edge=false,counted=false,healed=NOHEAL;NOHEAL=false;", "let again=false,edge=false,counted=false,healed=NOHEAL;"),
-    "a saved county's unmarked tile can't be re-read offline": ("if(st==='wait'&&ovLoaded()&&PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", ""),
-    "the offline re-read drops streamed counties' tiles": ("PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(c.overlays))return true;"),
+    "a saved county's unmarked tile can't be re-read offline": ("if(un&&PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;", ""),
+    "the offline re-read drops streamed counties' tiles": ("PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays))return true;"),
     # OFF1c: with range reads, offline, the re-read also runs when every county in view is on the device.
-    "range reads: a saved view's unmarked tile can't be re-read offline": ("PACKS.has(c.overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(c.overlays)&&!RANGE)return true;"),
+    "range reads: a saved view's unmarked tile can't be re-read offline": ("PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&(!RANGE||viewOnDevice()))return true;", "PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)&&!RANGE)return true;"),
     "the view check counts counties outside the view": ("return MAN.counties.every(c=>!hasData(c)||!c.bbox||!meets(c.bbox,bb)||PACKS.has(", "return MAN.counties.every(c=>!hasData(c)||!c.bbox||PACKS.has("),
     "an unreadable saved copy counts as on the device": ("||PACKS.has(c.overlays)&&!OVF.has(c.overlays))}", "||PACKS.has(c.overlays))}"),
     "the view check looks at the view's corner only": ("[x1,y1]=tileXY(b.getEast(),b.getSouth(),z),", "[x1,y1]=[x0,y0],"),
@@ -31056,7 +31056,7 @@ OFF1_MUTANTS = {
     "the re-probe's redraw counts": ("l.innerHTML=noDataHtml(cn,'unsaved');", "l.innerHTML=noDataHtml(cn,'unsaved');countEv('map-check-'+LANDK,'x');"),
     "the re-probe's redraw re-reads the land tiles": ("l.innerHTML=noDataHtml(cn,'unsaved');", "l.innerHTML=noDataHtml(cn,'unsaved');ovRetile();"),
     "the re-probe's redraw never draws": ("l.innerHTML=noDataHtml(cn,'unsaved');", ""),
-    "any open block is redrawn": ("||!map||!NOTDL.test(l.textContent||''))return false;", "||!map)return false;"),
+    "any open block is redrawn": ("||!map||!NOTDL.test(l.textContent||'')||", "||!map||"),
     "an answer that needs the owner lookup is drawn without it": ("!=='unsaved')return false;\n  const a=document.activeElement", "==='none')return false;\n  const a=document.activeElement"),
     "the re-probe's redraw goes through landHtml (the tap's county, the highlight, the kind)": ("l.innerHTML=noDataHtml(cn,'unsaved');", "LANDK=null;l.innerHTML=landHtml(la,ln);"),
     "a spot with a parcel under it is redrawn as not downloaded": ("||map.queryRenderedFeatures(map.project([ln,la]),{layers:['hit-parcel']}).length)return false;\n  if(landState(", ")return false;\n  if(landState("),
@@ -31081,13 +31081,16 @@ OFF1_MUTANTS = {
     "county line: a closed area is left out, no parcel": ("closedOnly(by('closed'),noDataHtml(...gap,'warn'))||noDataHtml(...gap)", "noDataHtml(...gap)"),
     "county line: a closed area is left out, on a parcel": ("landOut(shutL+noDataHtml(...gap,true))", "landOut(noDataHtml(...gap,true))"),
     "county line: the land cards stay": ("landOut(shutL+noDataHtml(...gap,true))", "landOut(L.join('')+noDataHtml(...gap,true))"),
+    "county line: an area that closes only trapping says hunting isn't closed": ("after.length=0;return landOut(", "return landOut("),
+    "county line: a saved county without a mark can't be re-read offline": ("PACKS.has(MAN.counties.find(x=>x.name===g[0]).overlays)", "PACKS.has((MAN.counties.find(x=>x.name===countyAt(lat,lng))||{}).overlays)"),
+    "the re-probe's redraw takes a closed area away": ("||/Closed or restricted area/.test(l.textContent))return false;", ")return false;"),
     "county line: the DNR land stays outlined": ("for(const k in h)if(!['closed','own','parcel'].includes(k))delete h[k];", ""),
     "county line: a county whose parcel is there is waited for": ("if(!hasData(c)||under.includes(c.fips))continue;", "if(!hasData(c))continue;"),
     "county line: the next tile's failed read isn't seen": ("if(st==='ok'&&!under.length)st=", "if(false)st="),
     "county line: the next tile's failed read hides a parcel's card": ("if(st==='ok'&&!under.length)st=", "if(st==='ok')st="),
     "county line: water past the outlines reads no land data": ("if(!z&&!cn){const g=landGap(lat,lng,cn);", "if(!z&&!cn){const g=null;"),
     "county line: past the outlines only 300 m": ("(cn?EDGE_KM:PAST_KM)", "EDGE_KM"),
-    "county line: Try again leaves a county without a mark": ("||es==='wait'&&ovLoaded())}", ")}"),
+    "county line: Try again leaves a county without a mark": ("return onLine()&&(st==='failed'||un)}", "return onLine()&&(st==='failed'||un&&!g[2])}"),
     "an open-lands point speaks before the spot's own tile is on the map": ("(!parcel&&!ovLoaded()&&got.every(", "(false&&got.every("),
     "no-data line gives a verdict": ("’s land data isn’t saved on this device.`,'The map opened", "’s land data isn’t saved on this device.`,'Treat it as private. The map opened"),
     "failed line gives a verdict": ("’s land data didn’t load here.`,'The map", "’s land data didn’t load here.`,'No public land here. The map"),
@@ -31099,9 +31102,9 @@ OFF1_MUTANTS = {
     "a county is asked outside its data box": ("if(!meets(c.bbox,tileBox(z,xy[0],xy[1])))return 'ok';", ""),
     "no data box reads loaded": ("if(!c.bbox)return 'failed';", "if(!c.bbox)return 'ok';"),
     "Try again retiles for a failure elsewhere": ("return onLine()&&(st==='failed'||", "return onLine()&&([...OVBAD.values()].some(s=>s.size)||st==='failed'||"),
-    "Try again retiles while the source loads": ("st==='wait'&&ovLoaded()||es==='failed'||es==='wait'&&ovLoaded())}", "st==='wait'||es==='failed'||es==='wait'&&ovLoaded())}"),
+    "Try again retiles while the source loads": ("un=st==='wait'&&ovLoaded();", "un=st==='wait';"),
     "Try again retiles with no connection": ("return onLine()&&(st==='failed'||", "return (st==='failed'||"),
-    "Try again never retiles": ("  return onLine()&&(st==='failed'||st==='wait'&&ovLoaded()||es==='failed'||es==='wait'&&ovLoaded())}", "  return false}"),
+    "Try again never retiles": ("  return onLine()&&(st==='failed'||un)}", "  return false}"),
     "Try again drops the base map": ("const s=map.getSource('ov');if(s&&s.setTiles)s.setTiles([tileUrl('ov')])}}", "for(const k of ['base','ov','own']){const s=map.getSource(k);if(s&&s.setTiles)s.setTiles([tileUrl(k)])}}}"),
     "reload offered with no connection": ("reload the map to see it; save this county before you lose signal.',onLine()?REMAP:'']", "reload the map to see it; save this county before you lose signal.',REMAP]"),
     "status note drops what follows it": ("say(lead+m.slice(OFFLEAD.length));", "say(lead);"),
@@ -31249,6 +31252,9 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
    // Water past every outline (Green Bay): a refuge in the missing file; its files reach .004 degrees out, so 450 m there.
    for(const st of ['failed','loading']){let h=await go(st,[],'',.4);T('past the outlines, '+st+': says so',NOD(h,AT+WORD[st]));h=await go(st,[RF],'',.4);T('past the outlines, '+st+', a known refuge: said',h.includes('TEST REFUGE'));h=await go(st,[],'',.5);T('past the outlines, '+st+', 500 m out: no land data here, as before',h.includes('No land data here'))}
    T('past the outlines, all in: no land data here',(await go('in',[],'',.1)).includes('No land data here'));
+   {const SF=hit('closed',{name:'TEST',entry:'Y',rest:'Marten protection area',closed:'Jan 1 - Dec 31'});T('line, on a parcel, an area that closes only trapping, all in: said',/isn.t closed by this area/.test(await go('in',[SF,OWNP('state')])));const h=await go('failed',[SF,OWNP('state')]);T('... that county failed: not that hunting isn’t closed',h.includes(AT)&&!/isn.t closed/.test(h))}
+   // No signal, that county saved but its part of the tile without a mark: Try again reads the copy on the phone.
+   {await go('loading',[],'',.4);NAV.onLine=false;T('no signal, that county streamed: not re-read',!relandRe(LAT0,LNG0));savePepin();PACKS.set('o123',file('p123',V123));PACKS.set('b123',file('pb123',V123));T('no signal, that county saved: re-read',relandRe(LAT0,LNG0));NAV.onLine=true}
    // Two counties at one corner: the one that failed is said (Try again helps), then the one still loading.
    {MAN.counties.unshift({fips:'011',name:'Buffalo',base:'b11',overlays:'o11',bbox:BB});MAN.files.o11={};REM.o11=file('r11',{v:'none'});
     await go('failed',[]);OVOK.get('011').clear();EDGE=()=>.1;T('one loading, one failed: the failed one is said',txt().includes(AT+WORD.failed));MAN.counties.shift();delete MAN.files.o11}
@@ -31374,6 +31380,7 @@ const savePepin=()=>{PACKS.set('o91',file('p91',P91));PACKS.set('b91',file('pb91
     T('that redraw is no tap: nothing counted, the panel not shown again, no tile asked for',COUNTS.length===0&&SHOWS===0&&SET.length===0&&ONCE.length===0);
     T('that redraw keeps the last draw’s kind and wait mark',LANDK==='private'&&LANDW===true&&FOC===0)}
   open();await read();RANGEBACK=true;EL.textContent='No public land here';T('range reads back: another open block is left alone',landRedraw()===false&&EL.innerHTML==='was');
+  open();await read();RANGEBACK=true;EL.textContent='Closed or restricted area: X No hunting here. '+EL.textContent;T('range reads back: a closed area said above that line stays',landRedraw()===false&&EL.innerHTML==='was');
   open();await read();RANGEBACK=true;lastShow=null;T('range reads back: no open spot, nothing drawn',landRedraw()===false&&EL.innerHTML==='was');
   // The county was saved meanwhile: the answer is no longer "isn't downloaded", so the block waits for a tap (landAt's owner lookup).
   open();PACKS.set('o123',file('pv123',V123));await read();RANGEBACK=true;LANDK='private';T('range reads back, the spot has an answer now: left for a tap, the kind kept',landRedraw()===false&&EL.innerHTML==='was'&&LANDK==='private'&&COUNTS.length===0);
