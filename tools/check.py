@@ -15036,29 +15036,33 @@ def check_mbc2t():
         land = {"dnr": [sq(0, 0, 800, tt="1"), sq(5000, 0, 800, tt="2"), sq(9010, 10, 20), ft({"type": "Polygon", "coordinates": []}),
                         ft({"type": "Polygon", "coordinates": [[]]})],
                 "cfl": [sq(0, 3000, 800)], "mfl": [ft({"type": "Point", "coordinates": at(0, 6000)}), ft({"type": "MultiPoint", "coordinates": [at(3000, 6000)]})],
-                "closed": [sq(0, 9000, 800)]}
+                "fed": [sq(0, 15000, 800)], "bcpl": [sq(5000, 15000, 800)], "closed": [sq(0, 9000, 800)]}
         files = {}
         for k, v in land.items():
             files[k] = d / f"{k}.geojson"
             files[k].write_text("\n".join(v) + "\n", encoding="utf-8")
         lots = {"private lot in DNR land": (400, 400, 30, "private"), "no class": (300, 300, 30, None), "state": (500, 500, 30, "state"),
                 "40 m off": (840, 400, 30, "private"), "45 m off, west": (-75, 400, 30, "private"), "200 m off": (1000, 400, 30, "private"),
-                "over the edge": (790, 100, 30, None), "road under an easement": (5400, 400, 30, None),
+                "over the edge": (790, 100, 30, None), "road under an easement": (5400, 400, 30, None, "053 ROW"),
+                "lot under an easement": (5200, 400, 30, "private"), "in federal land": (400, 15400, 30, None), "in trust land": (5400, 15400, 30, None),
+                "40 m off federal land": (840, 15400, 30, None), "federal lot": (0, 12500, 30, "fed"), "closed MFL": (0, 12600, 30, "mfl-closed"),
+                "no county code": (0, 12700, 30, None, "99912345"), "tribal ID": (0, 12800, 30, None, "053 TRIBAL"),
+                "exempt": (0, 12900, 30, "exempt"), "exempt in Menominee": (0, 13000, 30, "exempt", "078123"),
                 "in county forest": (400, 3400, 30, "private"), "around a DNR piece": (8940, -60, 160, "private"),
                 "round an MFL point": (-15, 5985, 30, "mfl-closed"), "by an MFL point": (3040, 6000, 30, None), "in a closed area only": (400, 9400, 30, None),
                 "far": (0, 12000, 30, None), "at the state's edge": (19990, 400, 30, None), "past the outline": (20100, 400, 30, "private")}
-        src.write_text("\n".join(sq(x, y, w, n=n, **({"cls": c} if c else {})) for n, (x, y, w, c) in lots.items()) + "\n", encoding="utf-8")
+        src.write_text("\n".join(sq(x, y, w, n=n, pid=(i or ["053123"])[0], **({"cls": c} if c else {})) for n, (x, y, w, c, *i) in lots.items()) + "\n", encoding="utf-8")
         with contextlib.redirect_stdout(io.StringIO()) as o:
             runs = map_data.zoom_runs(src, d, "p", map_data.fill_near(files, [box(-20000, -20000, 40000, 20000), box(-20000, 0, 40000, 20000)][:2 * edge]))
         return ({z: {json.loads(x)["properties"]["n"] for x in f.read_text(encoding="utf-8").splitlines()} for z, _, f in runs}, o.getvalue(), set(lots))
     kept, said, every = in_land()
-    lose = {"200 m off", "in a closed area only", "far"}
-    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept[12] == every and "z10 13, z11 12" in said,
-          f"mbC2t: small lots in or by DNR, county forest and MFL land, or past the county outlines, stay at z10 and z11: {kept} {said}")
+    lose = {"200 m off", "in a closed area only", "far", "lot under an easement", "40 m off federal land", "exempt"}
+    check(kept.get(10) == every - lose and kept.get(11) == every - lose and kept[12] == every and "z10 20, z11 19" in said,
+          f"mbC2t: small lots in or by public land, with a warning of their own or past the county outlines stay at z10 and z11: {kept} {said}")
     m = map_data
     for what, attr, bad in (("near ignored", "low_keep", lambda a, c, ha, near=False: a >= ha * 10000 or c == "mfl-open"),
-                            ("only inside, not near", "LOW_NEAR_M", 0), ("DNR land left out", "LOW_NEAR", ("cfl", "mfl")),
-                            ("county forest left out", "LOW_NEAR", ("dnr", "mfl")), ("MFL points left out", "LOW_NEAR", ("dnr", "cfl")),
+                            ("only inside, not near", "LOW_NEAR", dict.fromkeys(m.LOW_NEAR, 0)), ("no lots by class or ID", "low_own", lambda *a: False),
+                            *((f"{x} left out", "LOW_NEAR", {k: v for k, v in m.LOW_NEAR.items() if k != x}) for x in m.LOW_NEAR),
                             ("no lot inside a unit", "_in_rings", lambda *a: False), ("no lot past the outline", "_in_rings", lambda *a: True)):
         good = getattr(m, attr)
         try:
@@ -15069,7 +15073,7 @@ def check_mbc2t():
         check((kept.get(10, set()) - broken) - {"at the state's edge", "past the outline"} if what == "no lot inside a unit"
               else kept.get(10, set()) - broken, f"mbC2t: a broken version ({what}) must drop a lot the page needs")
     old = re.search(r"NEAR_M=(\d+)", mp_src)
-    check(old and m.LOW_NEAR_M >= int(old[1]) + 15 and m.LOW_NEAR == ("dnr", "cfl", "mfl")
+    check(old and m.LOW_NEAR == {**dict.fromkeys(("dnr", "cfl", "mfl"), int(old[1]) + 15), "fed": 15, "bcpl": 15}
           and 'zoom_runs(parcel, work, "parcel", fill_near(layers, outlines))' in (ROOT / "tools" / "map_data.py").read_text(encoding="utf-8"),
           "mbC2t: the kept lots go by the page's own NEAR_M, and the county build uses them")
     src.write_text(_low_sq(-90, 44, 0.5) + "\n", encoding="utf-8")

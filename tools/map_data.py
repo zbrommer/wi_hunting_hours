@@ -2480,16 +2480,19 @@ def low_keep(area, cls, ha, near=False):
     return area >= ha * 10000 or cls == "mfl-open" or near
 
 
-# mbC2t review: the page judges DNR, county forest and MFL land by the parcels under the tap and within its NEAR_M (45 m):
+# mbC2t review: the page judges public land by the parcels under the tap and within its NEAR_M (45 m):
 # a private lot turns the card into "treat it as private", a road placeholder into a road line. iOS 1.1.5 has the page
 # without the "Zoom in closer" answer, so every small parcel in or by such land stays in the z10 and z11 tiles, whatever
-# its class: a tap there reads as with all the parcels. LOW_NEAR_M: NEAR_M and about 15 m for how far a z10 tile rounds
-# the two shapes. Tested against the DNR's shapes as read, before the merge, the clip and the cut (PL4g): those only take
+# its class: a tap there reads as with all the parcels. LOW_NEAR: how near, 15 m for how far a z10 tile rounds the two
+# shapes, plus NEAR_M where the page looks at the neighbors too. Under a DNR easement or lease only a road or water
+# placeholder changes the card (dnrVerdict), so only those stay there. Tested against the DNR's shapes as read, before the merge, the clip and the cut (PL4g): those only take
 # land away, so nothing the page can show is missed. A lot reaching past every county outline stays too (the state's edge,
 # ~100 m simplified): the page takes a parcel under the tap as proof that the spot is in Wisconsin.
-LOW_NEAR = ("dnr", "cfl", "mfl")
-LOW_NEAR_M = 60
-LOW_CELL_M = 200
+# By class or ID, anywhere (low_own): the lots with a warning of their own on the page: federal and tribal ones (the tribal
+# card needs the parcel; an exempt one only in Menominee) and closed MFL.
+LOW_NEAR = {"dnr": 60, "cfl": 60, "mfl": 60, "fed": 15, "bcpl": 15}   # metres
+LOW_CLS = ("fed", "tribal", "mfl-closed")
+LOW_ROUND_M, LOW_CELL_M = 15, 200
 
 
 def _seg_near(a, b, c, d, r2):
@@ -2505,41 +2508,48 @@ def _seg_near(a, b, c, d, r2):
     return side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0
 
 
+def low_own(pid, cls):
+    """Pure (mbC2t): has this parcel a warning of its own on the page (LOW_CLS, the page's tribalLand), wherever it is?"""
+    return cls in LOW_CLS or no_fips(pid) or bool(TRIBAL_PID.fullmatch(str(pid or "").strip())) or (
+        cls == "exempt" and str(pid or "").strip()[:3] == "078")   # Menominee County is the reservation (TRIBAL_WHOLE)
+
+
 def fill_near(layers, county=()):
-    """mbC2t: near(polys): is a parcel (polygon coordinates) in, over or within LOW_NEAR_M of the LOW_NEAR land, or past
+    """mbC2t: near(polys, road): is a parcel (polygon coordinates; road: a road or water placeholder) in, over or near (LOW_NEAR) public land, or past
     every county outline? layers: {layer: GeoJSON lines file}. county: the outline rings of the county and its neighbors."""
-    polys = []
+    polys = []   # (metres, or None: a DNR easement or lease, rings)
     for name in LOW_NEAR:
         src = layers.get(name)
         if src and src.stat().st_size:
             with open(src, encoding="utf-8") as lines:
                 for line in lines:
-                    g = (json.loads(line).get("geometry") if line.strip() else None) or {}
+                    ft = json.loads(line) if line.strip() else {}
+                    g, far = ft.get("geometry") or {}, LOW_NEAR[name] if name != "dnr" or dnr_owned(ft.get("properties")) else None
                     pts = g.get("coordinates") or []
-                    polys += ([[[pts, pts]]] if g.get("type") == "Point" else [[[q, q]] for q in pts] if g.get("type") == "MultiPoint"
-                              else polygons(g))   # a point: a "shape" of one spot
-    polys = [q for q in ([ring for ring in poly if ring] for poly in polys) if q]
+                    polys += [(far, q) for q in ([[[pts, pts]]] if g.get("type") == "Point" else [[[q, q]] for q in pts]
+                                                 if g.get("type") == "MultiPoint" else polygons(g))]   # a point: a "shape" of one spot
+    polys = [(far, q) for far, q in ((far, [ring for ring in poly if ring]) for far, poly in polys) if q]
     county = [ring for ring in county if ring]
-    first = polys[0][0][0] if polys else county[0][0] if county else (0, 44.5)
+    first = polys[0][1][0][0] if polys else county[0][0] if county else (0, 44.5)
     kx, ky = 111320 * math.cos(math.radians(first[1])), 110574
-    r, big = LOW_NEAR_M, LOW_CELL_M * 10
+    r, big = max(LOW_NEAR.values()), LOW_CELL_M * 10
     metres = lambda rings: [[(p[0] * kx, p[1] * ky) for p in ring] for ring in rings]
 
-    def add_edges(ring, to):   # cell -> the edges whose box meets it
+    def add_edges(ring, to, far=0):   # cell -> the edges whose box meets it
         for i in range(1, len(ring)):
             a, b = ring[i - 1], ring[i]
             for cx in range(math.floor(min(a[0], b[0]) / LOW_CELL_M), math.floor(max(a[0], b[0]) / LOW_CELL_M) + 1):
                 for cy in range(math.floor(min(a[1], b[1]) / LOW_CELL_M), math.floor(max(a[1], b[1]) / LOW_CELL_M) + 1):
-                    to.setdefault((cx, cy), []).append((a, b))
+                    to.setdefault((cx, cy), []).append((a, b, far))
     edges, boxes, line, inside = {}, {}, {}, {}
-    for poly in polys:
+    for far, poly in polys:
         poly = metres(poly)
         for ring in poly:
-            add_edges(ring, edges)
+            add_edges(ring, edges, far)
         b = _box([poly])
         for cx in range(math.floor(b[0] / big), math.floor(b[2] / big) + 1):
             for cy in range(math.floor(b[1] / big), math.floor(b[3] / big) + 1):
-                boxes.setdefault((cx, cy), []).append((b, poly))
+                boxes.setdefault((cx, cy), []).append((b, poly, far))
     county = metres(county)
     for ring in county:
         add_edges(ring, line)
@@ -2552,28 +2562,32 @@ def fill_near(layers, county=()):
             inside[k] = any(_in_rings(p[0], p[1], [ring]) for ring in county)
         return not inside[k]
 
-    def near(polys):
+    def near(polys, road=False):
         lot = metres([ring for poly in polys for ring in poly if ring])
         for ring in lot:
             x, y = ring[0]   # one corner inside a unit, or an edge near a unit's edge
-            for b, poly in boxes.get((math.floor(x / big), math.floor(y / big)), ()):
-                if b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_rings(x, y, poly):
+            for b, poly, far in boxes.get((math.floor(x / big), math.floor(y / big)), ()):
+                if (road or far is not None) and b[0] <= x <= b[2] and b[1] <= y <= b[3] and _in_rings(x, y, poly):
                     return True
             for i in range(len(ring)):
                 a, b = ring[i - 1], ring[i]
                 x0, x1, y0, y1 = min(a[0], b[0]) - r, max(a[0], b[0]) + r, min(a[1], b[1]) - r, max(a[1], b[1]) + r
                 for cx in range(math.floor(x0 / LOW_CELL_M), math.floor(x1 / LOW_CELL_M) + 1):
                     for cy in range(math.floor(y0 / LOW_CELL_M), math.floor(y1 / LOW_CELL_M) + 1):
-                        for c, d in edges.get((cx, cy), ()):
+                        for c, d, far in edges.get((cx, cy), ()):
+                            if far is None:
+                                if not road:
+                                    continue
+                                far = LOW_ROUND_M
                             if (min(c[0], d[0]) <= x1 and max(c[0], d[0]) >= x0 and min(c[1], d[1]) <= y1
-                                    and max(c[1], d[1]) >= y0 and _seg_near(a, b, c, d, r * r)):
+                                    and max(c[1], d[1]) >= y0 and _seg_near(a, b, c, d, far * far)):
                                 return True
         if not lot:
             return False
         xs, ys = [p[0] for ring in lot for p in ring], [p[1] for ring in lot for p in ring]
         for cx in range(math.floor(min(xs) / LOW_CELL_M), math.floor(max(xs) / LOW_CELL_M) + 1):   # a unit inside the lot
             for cy in range(math.floor(min(ys) / LOW_CELL_M), math.floor(max(ys) / LOW_CELL_M) + 1):
-                if any(_in_rings(c[0], c[1], lot) for c, _ in edges.get((cx, cy), ())):
+                if any((road or far is not None) and _in_rings(c[0], c[1], lot) for c, _, far in edges.get((cx, cy), ())):
                     return True
         return bool(county) and any(out(p) for ring in lot for p in ring)
 
@@ -2596,10 +2610,11 @@ def zoom_runs(src, work, tag, near=None):
                 if not line:
                     continue
                 ft = json.loads(line)
-                polys, cls = polygons(ft.get("geometry")), (ft.get("properties") or {}).get("cls")
+                polys, pr = polygons(ft.get("geometry")), ft.get("properties") or {}
+                cls = pr.get("cls")
                 area, by = area_m2(polys), False
                 if near and not all(low_keep(area, cls, x[3]) for x in files):
-                    by = near(polys)
+                    by = low_own(pr.get("pid"), cls) or near(polys, ph_kind(pr.get("pid")) in ("row", "water"))
                 for x in files:
                     if low_keep(area, cls, x[3], by):
                         x[0].write(line + "\n")
@@ -2609,7 +2624,7 @@ def zoom_runs(src, work, tag, near=None):
         for x in files:
             x[0].close()
     if near:   # from the raw roll and the DNR's shapes only, so it says nothing about removals
-        print("parcel tiles: small lots kept in or by DNR, county forest and MFL land or at the state's edge: "
+        print("parcel tiles: small lots kept in or by public land, with a warning of their own or at the state's edge: "
               + ", ".join(f"z{z} {n}" for z, n in small.items()))
     return [(z, z, f) for _, f, z, _, n in files if n] + [(FULL_Z, PARCEL_ZOOMS[1], src)]
 
