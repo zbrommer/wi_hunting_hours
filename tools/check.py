@@ -27753,7 +27753,7 @@ for(let i=0;i<130;i++)satKeep('k'+i,Promise.resolve(1));t('kept tiles are capped
 // Night: the photo times the dim red, never the photo itself.
 RDATA=async()=>({data:new Uint8Array([1,2]).buffer});d=await T(7,41,60,false,undefined,1);
 t('night: recolored by the dim red, clear parts stay clear',!!d.data.night&&d.data.night.join('|')==='img source-over|fill multiply '+PH_RED+'|img destination-in');
-NIGHT=true;const un=satUrl(false);NIGHT=false;t('night tiles have their own address',un!==satUrl(false)&&un.includes('&n=1'));
+NIGHT=true;const un=satUrl('photo');NIGHT=false;t('night tiles have their own address',un!==satUrl('photo')&&un.includes('&n=1'));
 CVFAIL=true;SATCV=null;d=await T(7,42,60,true,undefined,1).catch(e=>e);CVFAIL=false;t('night: a tile that can’t be recolored isn’t drawn (never a bright photo)',d instanceof Error);
 IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that can’t be decoded is dropped from the kept ones',d instanceof Error&&!SATC.has('7/41/60'));
 // Counts and picks: Satellite <-> Hybrid keep the attempt; none counted.
@@ -27788,6 +27788,19 @@ IMGFAIL=true;d=await T(7,41,60,true).catch(e=>e);IMGFAIL=false;t('a tile that ca
   TOPO='hybrid';const h=satStyle(mk(),{}),HI=ids(h),ho=k=>h.layers.find(l=>l.id===k);t('Hybrid: roads and names too, roads see-through and thin',['roads-minor','roads','road-label','places'].every(k=>HI.includes(k)&&ho(k).maxzoom===undefined)&&ho('roads-minor').paint['line-opacity']<.8&&ho('roads').paint['line-opacity']<.8&&ho('roads').paint['line-width'].slice(-1)[0]<4);
   RANGE=false;t('no range reads: only the saved photos, from z8',!('photo-hi' in satSrc())&&satSrc().photo.minzoom===8&&!ids(satStyle(mk(),{})).includes('photo-hi'));RANGE=true;
   TOPO='map';const m0=mk();t('Map and Topo: the style as it was',satStyle(m0,{})===m0);TOPO='satellite'}
+// LY5c: z17 from its own files where the index lists them; everything else as without them.
+{const CF=(k,s=NS)=>({file:s+'/z17-'+k.replace(/\//g,'-')+'-'+'f'.repeat(12)+'.pmtiles',size:9,sha256:'f'.repeat(64),max:17}),CL=(o={})=>({max:17,chunk_z:9,chunks:{'9/126/185':CF('9/126/185')},...o}),
+    go=async c=>{IXR=()=>resp(200,NX(c===undefined?{}:{close:c}));await demSetup(new Set(['053']));demNote('');AGOOD=ABAD=0},ks=()=>Object.keys(satSrc()).join(),C17=(x,y)=>satFetch({url:`wi://photo-close/17/${x}/${y}?g=${DEMGEN}&n=0&r=0`}),
+    st0={sources:{},layers:[{id:'water-line',type:'line',paint:{}},{id:'dnr-fill',type:'fill',paint:{}}]};
+  await go();const plain=JSON.stringify([satSrc(),satStyle(st0,{})]);t('LY5c: no close-up files: the two photo sources as before',ks()==='photo,photo-hi'&&SAT.close===null);
+  for(const [n,c] of [['null',null],['a list',[]],['z18',CL({max:18})],['another set',CL({chunks:{'9/126/185':CF('9/126/185',NS0)}})],['another square’s name',CL({chunks:{'9/126/185':CF('9/127/185')}})],['the z15-16 file',CL({chunks:{'9/126/185':CH('9/126/185')}})],['no files',CL({chunks:{}})],['chunk_z',CL({chunk_z:'9'})]]){await go(c);t('LY5c: close-up files that aren’t right ('+n+') are none, the photos stay',photoOn()&&SAT.close===null&&Object.keys(SAT.chunks).length===2&&JSON.stringify([satSrc(),satStyle(st0,{})])===plain)}
+  await go(CL());const q=satSrc()['photo-close'],I=satStyle(st0,{}).layers.map(l=>l.id).join();
+  t('LY5c: z17 over the z16 photo, under the land fills; z16 and Save as before',ks()==='photo,photo-hi,photo-close'&&q.minzoom===17&&q.maxzoom===17&&q.tileSize===256&&q.tiles[0].startsWith('wi://photo-close/{z}')&&satSrc()['photo-hi'].maxzoom===16&&I==='water-line,photo,photo-hi,photo-close,dnr-fill'&&SAT.packs['053'].file===N53.file);
+  RDATA=async()=>({data:new Uint8Array([1,2]).buffer});let n=names().length;d=await C17(126*256+5,185*256+7);t('LY5c: a z17 tile from its own file, not counted',d.data.n===2&&names().length===n+1&&names()[n]===CF('9/126/185').file&&AGOOD===0);
+  d=await T(16,126*128+6,185*128+7,true);t('LY5c: z16 still from the z15-16 file',names()[n+1]===CH('9/126/185').file);n=names().length;
+  d=await C17(127*256,185*256).catch(e=>({data:e}));t('LY5c: no close-up file there: a clear tile, no request',d.data instanceof Uint8Array&&d.data.length===0&&names().length===n&&!SMISS);
+  RDATA=async()=>{throw new Error('500')};d=await C17(126*256+9,185*256).catch(e=>e);t('LY5c: a z17 tile that fails is an error to MapLibre (not drawn), the z16 photo under it stays, nothing said',d instanceof Error&&photoOn()&&ABAD===0&&!DEMNOTE&&!SBARE&&SMISS);
+  RANGE=false;t('LY5c: only saved photos: no z17',ks()==='photo');RANGE=true;SMISS=false;await go();SATC.clear()}
 // Save, sizes and Remove.
 {STORE.set('wiX',{file:'wiX'});SVD=new Set(['053']);const c=MAN.counties[0],c2=MAN.counties[1];t('nothing to save for a county that has its photos',satNeed(c)===null&&satNeed(c2).size===4&&satHave(c)===4);
   FC=c2;drawSave();t('Save shows the whole size before the download',/^<span>Save Monroe County offline<small>[\d.,]+ MB/.test(EL.save.innerHTML)&&!EL.satsave.hidden);
@@ -27845,12 +27858,12 @@ console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '
 (async()=>{t('the last open died with Hybrid: Map now, by name',TOPO==='map'&&LS.get('wiMapStyle')==='map');IXR=()=>resp(200,NX());await demSetup(new Set());demShow();t('... said',MSTAT.textContent==='Hybrid didn’t finish loading last time on this device. Showing Map; pick Hybrid to try again.');
 console.log(JSON.stringify(r))})().catch(x=>console.log(JSON.stringify(['threw '+x.stack])));"""
     # (name, code, changed code, the test that must fail)
-    M = [("wrong chunk", "SAT.cz+'/'+(x>>n)+'/'+(y>>n)", "SAT.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
+    M = [("wrong chunk", "q.cz+'/'+(x>>n)+'/'+(y>>n)", "q.cz+'/'+((x>>n)+1)+'/'+(y>>n)", "z16: its own chunk"),
          ("a missing chunk is an error", "if(!f)throw demErr('absent');if(satStream())", "if(!f)throw demErr('server');if(satStream())", "no chunk there"),
          ("saved pack not first", "if(z>=8){const bb=tileBox", "if(false){const bb=tileBox", "a saved county: its pack first"),
          ("tiles read twice", "satKeep(k,h&&h.ok?h:", "satKeep(k,false?h:", "a tile read before"),
          ("kept tiles don't count", "h=SATC.get(k),d=await", "h=SATC.get(k);if(h&&h.ok)AGOOD--;const d=await", "a tile read before"),
-         ("setTiles on failed tiles", "SREL++;demMove();demNote('');drawStyles();demRestyle()}", "SREL++;demMove();demNote('');for(const k of ['photo','photo-hi']){const q=map.getSource&&map.getSource(k);if(q&&q.setTiles)q.setTiles([satUrl(k!=='photo')])}}", "the signal is back: failed"),
+         ("setTiles on failed tiles", "SREL++;demMove();demNote('');drawStyles();demRestyle()}", "SREL++;demMove();demNote('');for(const k of ['photo','photo-hi']){const q=map.getSource&&map.getSource(k);if(q&&q.setTiles)q.setTiles([satUrl(k)])}}", "the signal is back: failed"),
          ("a fallback is for good", "if(t&&TOPO==='map'){", "if(false){", "the signal is back: the photos"),
          ("night bright on failure", "if(!n)return im;const c=SATCV||(SATCV=document.createElement('canvas'));", "if(!n)return im;let c;try{c=document.createElement('canvas');c.getContext('2d')}catch(e){return im}", "night: a tile that can"),
          ("night same address", "&n=${night()?1:0}", "&n=0", "night tiles have"),
