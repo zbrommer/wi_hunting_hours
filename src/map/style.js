@@ -213,8 +213,8 @@ function style(){
       // MFL likely open: one fill per tract from the merged mfla layer (MFL1: a fill per tax parcel read as scattered 40-acre squares).
       {id:'mfl-fill',type:'fill',source:'ov','source-layer':'mfla',layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3,...noEdge}},
       ...(MFLO.size?[{id:'mfl-fill-old',type:'fill',source:'ov','source-layer':'parcel',filter:mflOld(),layout:vis('mfl'),paint:{'fill-color':C.mfl,'fill-opacity':night()?.2:.3,...noEdge}}]:[]),
-      // Closed / restricted areas: hatched fill, no outline (the outline shows only when tapped, hl-closed).
-      {id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',layout:vis('closed'),paint:{'fill-pattern':'hatch-'+(night()?'night':'day'),...noEdge}},
+      // Closed / restricted areas: hatched fill, no outline (the outline shows only when tapped, hl-closed). Not the areas that close no hunting (hatched).
+      {id:'closed-fill',type:'fill',source:'ov','source-layer':'closed',filter:hatched(),layout:vis('closed'),paint:{'fill-pattern':'hatch-'+(night()?'night':'day'),...noEdge}},
       // LY10: contour lines (Topo only) over the land fills, under roads, parcels and labels.
       ...ctrLayers(C),
       {id:'roads-case',type:'line',source:'base','source-layer':'roads',filter:kindIs('highway','major_road'),layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':C.roadCase,'line-width':['interpolate',['linear'],['zoom'],9,2,15,9]}},

@@ -108,20 +108,50 @@ function closedInfo(q,today){const iso=today||todayIso(),rest=val(q.rest)?String
       else{r.no=true;if(en&&!hs)r.entry=true}}
     else if(!sh&&!ql&&fireBan(c)&&BANMK.test(c)){if(t)r.tm=true;else if(/\bfirearms?\b/i.test(c)&&!BOWW.test(c))r.gun=true}}
   r.gun=r.gun&&!/hunt/i.test(all);r.about=r.about||r.tm||!!r.now||/hunt|shoot|waterfowl|refuge|archery|\bfur\b|furbearer|\b(?:firearms?|guns?|rifles?|(?:cross)?bows?)\s+(?:(?:is|are)\s+)?(?:prohibited|forbidden|not\s+(?:permitted|allowed))/i.test(all)||fireBan(all);return r}
-function closedState(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today);
-  return e==='N'||r.no||r.now?'no':r.about?'restricted':'other'}
-const CZ_RANK={'':0,other:1,restricted:2,no:3};
-function closedLead(q,today){const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
-    nw=r.now,lt=r.later,ne=x=>x.ref||x.en;
-  if(k==='no')return e==='N'||r.no?'No hunting here. '+(e==='N'||r.entry?ENTRY.N:'Closed to hunting.')
-    :(ne(nw)?'No entry or hunting here now':'No hunting here now')+`, until ${MONS[nw.w[2]-1]} ${nw.w[3]}. (${nw.ref?'Refuge':ne(nw)?'Closed':'Closed to hunting'} ${winTxt(nw.w)}.)`;
-  if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then. Check the rules below.`
+// CZ1: areas that close only some trapping, noise or one kind of hunting. Each text was read against its rule (Dec 23, 2026) and says what that closes, never less;
+// keyed by the DNR's (or HAND_CLOSED's) exact RESTRICTIONS|CLOSED text, so any other or changed text reads as above. '' = hunting isn't closed: its card
+// is no warning, comes after the land's own cards and changes none of them. [state, title ('' = the usual one with the area's name), words, 1 = it limits
+// one kind of hunting only (czOrder)].
+const NOTHUNT="Hunting isn't closed by this area.",NOTOTHER="Other hunting isn't closed by this area.",ALLY='|Jan 1 - Dec 31',ANNU='|OPEN AND CLOSED DATES ESTABLISHED ANNUALLY',CZ_RULE={
+  ['Marten protection area'+ALLY]:['','Trapping limits: marten protection area','Closed to some trapping all year: only the traps listed in the DNR rule (NR 11.16) may be used. '+NOTHUNT],
+  ['Beaver/otter closed area'+ALLY]:['','Trapping limits: beaver and otter','Closed to beaver and otter trapping all year (NR 11.15). '+NOTHUNT],
+  ['Quiet area zone'+ALLY]:['','Quiet area','No radios, music or other noise-making devices here, unless through a headset (NR 45.04). '+NOTHUNT],
+  ['Horicon Marsh Fur Farm'+ALLY]:['restricted','','No hunting or trapping of furbearing animals here without a DNR permit, all year (NR 11.09). '+NOTOTHER,1],
+  ['Early waterfowl closed area'+ANNU]:['restricted','','No waterfowl hunting here until the duck season starts, except for hunts the DNR rule allows (NR 11.12). '+NOTOTHER,1],
+  ['No hunting of migratory birds (Clark County Code 28-81)|']:['restricted','','No hunting of migratory birds here at any time (Clark County Code 28-81). '+NOTOTHER,1],
+  ['Closed to jump shooting dove hunting'+ALLY]:['restricted','','Dove hunting only from the spots the DNR assigns (NR 10.24). Check the DNR rule for other hunting here.',1],
+  // The DNR's name for these says less than its rule: every animal, not only waterfowl.
+  ['Waterfowl closed area'+ANNU]:['restricted','','No hunting or trapping of any animal here during the waterfowl seasons, which start in early September, except deer in the gun and muzzleloader deer seasons (NR 11.14). The October youth deer hunt isn\'t an exception.']};
+const closedRule=q=>/^Y?$/i.test(String(q.entry||'').trim())?CZ_RULE[`${val(q.rest)?q.rest:''}|${val(q.closed)?q.closed:''}`]:undefined;
+// The map's hatch (style()) leaves out the areas that close no hunting: any other entry code, dates or text is still hatched.
+const hatched=()=>['any',['!',['in',['upcase',['coalesce',['get','entry'],'']],['literal',['Y','']]]],
+  ['!',['in',['concat',['coalesce',['get','rest'],''],'|',['coalesce',['get','closed'],'']],['literal',Object.keys(CZ_RULE).filter(k=>!CZ_RULE[k][0])]]]];
+// CZ2: refuges whose rule lets people in to hunt deer in the gun and muzzleloader seasons (NR 11.05, 11.07) and to trap (NR 11.06), each read in the rule on
+// Dec 23, 2026. Only where the DNR's own rule link names that one refuge's paragraph ('079d' = NR 11.07 (9)(d)) and its dates are the rule's. Horicon Marsh
+// (NR 11.06 (2m): the DNR's dates aren't the rule's) and Meadow Valley (its link names no paragraph) read as before.
+const REF_DEER=new Set('051a 053a 054a 061a 062a 063a 064a 065a 066a 067a 071a 071m 072a 073a 074 075a 076a 078a 079a 079b 079c 079d 0710a 0711a 0712a 0713a 0714b 0715a'.split(' '));
+function refugeDeer(q){const m=/^https:\/\/docs\.legis\.wisconsin\.gov\/(?:document\/administrativecode\/NR(?:%20| )11\.|code\/admin_code\/nr\/001\/11\/ii\/)(0[567])([\w()\/]+)$/.exec(String(q.auth||'').trim());
+  return !!m&&REF_DEER.has(m[1]+m[2].replace(/\W/g,''))&&String(q.entry||'').trim().toUpperCase()==='L'&&q.rest==='No entry wildlife refuge'&&q.closed===(m[1]==='07'?'Sep 1 - Nov 30':'Sep 1 - Dec 31')?m[1]:''}
+function closedState(q,today){const c=closedRule(q);if(c)return c[0];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today);
+  return e==='N'||r.no?'no':r.now?refugeDeer(q)?'except':'no':r.about?'restricted':'other'}
+const CZ_RANK={'':0,other:1,restricted:2,except:3,no:4};
+// CZ3: the closed areas at a spot, strictest today first, whatever order the data has (qa: at Horicon the Fur Farm's "Other hunting isn't closed" stood
+// above "no public entry"). By CZ_RANK, and within it: a dated refuge or closure outside its dates comes after one that applies today, and an area
+// that limits one kind of hunting comes last of the warnings. A tie keeps the data's order.
+const czOrder=(l,today)=>{const w=q=>{const c=closedRule(q),k=closedState(q,today);if(c&&c[3])return .5;const lt=!c&&k==='restricted'&&closedInfo(q,today).later;
+  return lt&&(lt.ref||lt.en)?1.5:CZ_RANK[k]};return l.map(q=>[w(q),q]).sort((a,b)=>b[0]-a[0]).map(x=>x[1])};
+function closedLead(q,today){const c=closedRule(q);if(c)return c[2];const e=String(q.entry||'').trim().toUpperCase(),r=closedInfo(q,today),k=closedState(q,today),lim=e==='L'?' Limited entry.':'',
+    nw=r.now,lt=r.later,ne=x=>x.ref||x.en,rd=refugeDeer(q),
+    ex=rd?` The refuge rule (NR 11.${rd}) allows ${rd==='06'?'trapping, and ':''}deer hunting during the gun and muzzleloader deer seasons. Not the October youth hunt, ${rd==='07'?'':'the late-December holiday hunt, '}archery or crossbow.`:'';
+  if(k==='no'||k==='except')return e==='N'||r.no?'No hunting here. '+(e==='N'||r.entry?ENTRY.N:'Closed to hunting.')
+    :(ne(nw)?'No entry or hunting here now':'No hunting here now')+`, until ${MONS[nw.w[2]-1]} ${nw.w[3]}. (${nw.ref?'Refuge':ne(nw)?'Closed':'Closed to hunting'} ${winTxt(nw.w)}.)${ex}`;
+  if(k==='restricted')return (lt&&ne(lt)?`${lt.ref?'Refuge':'Closed'} ${winTxt(lt.w)}: no entry or hunting then.${ex} Check the rules below.`
     :'Hunting restricted here'+(r.tm?' at certain times: check':r.gun?': no firearms. Check':': check')+' the rules below.')+lim;
   return ENTRY[e]||ENTRY.Y}
-function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth);return `<div class="lc stop"><p><b>Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}</b></p>`+[warnTxt(esc(closedLead(q,today))),val(q.rest)?'Restrictions: '+esc(q.rest):'',val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
+function closedCard(q,today){const u=dnrHref(q.url)||dnrHref(q.auth),c=closedRule(q),l0=esc(closedLead(q,today)),soft=c&&!c[0];return `<div class="lc${soft?'':' stop'}"><p><b>${c&&c[1]||`Closed or restricted area: ${esc(val(q.name)?q.name:'DNR closed area')}`}</b></p>`+[soft?l0:warnTxt(l0),!c&&val(q.rest)?'Restrictions: '+esc(q.rest):'',!c&&val(q.closed)?'Closed: '+esc(q.closed):'',u?`<a href="${esc(u)}" target="_blank" rel="noopener">${/^https?:\/\/www\.fws\.gov\//.test(u)?'FWS hunting page':'DNR map / rule'}</a>`:''].filter(Boolean).map(l=>`<p class="sub">${l}</p>`).join('')+'</div>'}
 // cz = the strongest closed-area state at the spot ('' none): it replaces the access line (unless that already says no
 // hunting), so a spot inside a closed or restricted area never reads open.
-const CZ_LINE={no:'No hunting here: closed area (see above).',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
+const CZ_LINE={no:'No hunting here: closed area (see above).',except:'No entry or hunting here now, except as the refuge rule above says.',restricted:'Hunting restricted here: see the rules above.',other:'Closed or restricted area here: check its rules above before you hunt.'};
 // PL4a (QA Dec 7, Eau Claire DNR office): a few DNR polygons sit 30-45 m off the tax parcels (the DNR's own data), so the
 // DNR card is judged against the tax parcels at the tap before it can read open. dnrVerdict(q, under, near, ok, mfl, agree)
 // per DNR unit (PL4d: and per county forest unit, agree = CFL_AGREE; DNR units use DNR_AGREE): under = the parcels under the tap (the panel's order), near = the parcels within NEAR_M of it (parcelEvidence, from
@@ -405,7 +435,7 @@ function landHtml(lat,lng){
     if(st!=='ok'){highlight({});return st==='none'?outsideHtml(cn):noDataHtml(cn,st)}
     // Below z12 the tiles may leave parcels out, so no parcel there says nothing: never "No parcel here", "No public land here", or a DNR card as open
     // because no private parcel speaks against it (dnrVerdict). A closed or restricted area is always said, with the same line under it.
-    if(map.getZoom()<12){const z=ovLoaded()?by('closed'):[];highlight(z.length?{closed:z[0].name}:{});
+    if(map.getZoom()<12){const z=ovLoaded()?czOrder(by('closed').filter(q=>closedState(q))):[];highlight(z.length?{closed:z[0].name}:{});
       return z.length?'<h3>Land</h3><div class="land">'+z.map(q=>closedCard(q)).join('')+'</div>'+closer.replace(/^.*?class="sub"/,'<p class="warn"'):ovLoaded()?closer:noDataHtml(cn,'wait')}}
   // The tap's county (removal email, public owner, as-of dates): the parcel's own county (STATEID starts with its FIPS
   // code), else the county outline under the tap. Taps work across county lines.
@@ -413,7 +443,7 @@ function landHtml(lat,lng){
   const cls=parcel&&parcel.cls,ta=tribalAt(lat,lng),trl=!!parcel&&tribalLand(ta,cls,parcel.pid,by('fed').length>0),yr=String((ASOF||{}).dnr||'').slice(0,4)||'current';
   const dmu=by('dmu').map(q=>card(`<span class="vh">Deer unit </span>${esc(val(q.unit)?q.unit:q.name||'?')}`,[val(q.zone)?esc(q.zone):'',val(q.metro)?'Metro sub-unit: '+esc(q.metro):''])).join('');
   // Closed / restricted areas first (above the DNR land card), then the DNR parcel with its hunting access line.
-  let cz='';for(const q of by('closed')){if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
+  let cz='';const after=[];for(const q of czOrder(by('closed'))){if(!closedState(q)){after.push(closedCard(q));continue}if(h.closed==null)h.closed=q.name;L.push(closedCard(q));const k=closedState(q);if(CZ_RANK[k]>CZ_RANK[cz])cz=k}
   // A closed or restricted area says nothing about whose land it is: the parcel's own card (private: ask) still follows its card (nc: how many of those), and a
   // card that reads as an invitation (open MFL, public access, trust land) says the closed line first (lim).
   const nc=L.length,lim=(t,ls)=>cz?stopCard(t,[warnTxt(esc(CZ_LINE[cz])),...ls]):card(t,ls);
@@ -474,7 +504,7 @@ function landHtml(lat,lng){
   if(!trl&&ta&&ta.k==='r'&&!ta.h){if(priv)L[L.length-1]=resCard(ta.n,cls==='exempt'?'exempt':true);else L.push(resCard(ta.n,false))}
   // Below z12 the tiles are generalized, so a tap near an edge can land on the wrong side (QA MB3).
   const near=map.getZoom()<12?'<p class="warn">Zoom in to check exact boundaries.</p><button type="button" class="qbtn" data-zoomin><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M10.5 7.5v6M7.5 10.5h6M15.5 15.5 21 21"/></svg>Zoom in here</button>':'';
-  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${L.join('')}</div>`+near+own+disclaimer();
+  return (dmu?`<h3>Deer unit</h3>${dmu}`:'')+`<h3>Land</h3><div class="land">${L.join('')}${after.join('')}</div>`+near+own+disclaimer();
 }
 let landTok=0;
 // PLAIN (FT1): the map drawn with no map data (plainMap).
