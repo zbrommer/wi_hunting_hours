@@ -60,7 +60,7 @@ function peekFit(open,wide){if(!open){RS.setProperty('--peekh','60vh');return}co
 // sight in their bar: there it is the last thing in the card, right over the bar, and scrolls with it (a tap on Saved brings it up). Decided when it opens
 // (anew), so nothing moves under a finger; once more only when the land's answer comes in after that (landLead), and then the buttons stay where they are.
 function svPlace(anew){const x=$('svbox'),p=$('panel'),g=x&&!x.hidden&&p.querySelector('.go1'),sp=$('spot');if(!g)return;if(anew&&x.parentNode!==g)g.prepend(x);if(x.parentNode!==g||sp.classList.contains('golow'))return;
-  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
+  const a=document.activeElement,full=()=>g.scrollHeight>g.clientHeight+1,out=()=>{g.before(x);if(a&&x.contains(a))a.focus({preventScroll:true})},y=lineOne(),h=WIDE.matches?parseFloat(getComputedStyle(sp).maxHeight)+(parseFloat(RS.getPropertyValue('--cutw'))||0):PEEKH;if(full()||y&&y+p.scrollTop-sp.getBoundingClientRect().top+g.offsetHeight>h-6)out();else if(!anew)return;
   fitSheet();if(x.parentNode===g&&full()){out();fitSheet()}}
 // Where the box is not over the buttons (it scrolls with the card, or they stand at the card's end) it can be under the fold. all: the box comes up; always
 // its warning of a weak place, if it has one. The card opens in full where the box needs that.
@@ -69,7 +69,9 @@ function svShow(all){const x=$('svbox'),p=$('panel');if(!x)return;const g=p.quer
   if(w){const t=w.getBoundingClientRect();p.scrollTop+=Math.min(Math.max(0,t.bottom+8-foot),t.top-8-q.top)}}
 // The land's answer came in (landLead). SVW: a weak place was saved before it: what is written over its warning pushes it down, so it comes up again,
 // until the land's cards are in or the hunter touches the card.
-function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow()}
+function svLate(){svPlace();if(!SVW)return;if(($('lead')||{}).className)SVW=false;svShow();svAt()}
+// Where our own moves left the card (SVB.at): Undo puts back only those, never what the hunter scrolled or opened since.
+function svAt(){if(SVB)SVB.at=$('panel').scrollTop}
 for(const e of ['pointerdown','wheel','keydown'])$('spot').addEventListener(e,()=>{SVW=false},{passive:true});
 function fitSheet(){const sp=$('spot'),wide=WIDE.matches,open=!sp.hidden&&(!dlg||wide),go=goUp();$('gobar').hidden=!go;$('gopill').hidden=!GOID||go;$('find').hidden=!!GOID&&!go;if(TOP0&&open){TOP0=false;$('panel').scrollTop=0}const HC=document.documentElement.classList,pt=$('panel').scrollTop,bt=$(go?'gobar':'tbar').scrollTop;HC.remove('low-tight','place-tight','place-top','place-low');const lc=$('lcol').offsetHeight;
   const bar=(!!BAR||go)&&!open&&!dlg,be=bar?$(go?'gobar':'tbar'):null,side=bar?DOCK.matches:wide,low=DOCK.matches?0:$('lowbar').offsetHeight;
@@ -138,7 +140,7 @@ function mapResized(){if(pin&&lastShow&&!$('spot').hidden&&!FOL)pinDue=Date.now(
 // The card's first height (peekFit) or full height, by the handle at its top; a new spot opens at the first. Back to it (Show less, a new spot) scrolls the
 // panel to its top so the land and the hours show (BUG-TP2-1); Show more keeps the scroll. A panel nobody can see doesn't take a new scroll (closed, or under another
 // panel), so fitSheet does it once the card is on screen (TOP0), whatever opened it.
-function spotFull(f){if(!f)TOP0=true;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
+function spotFull(f){if(!f)TOP0=true;if(SVB)SVB.full=false;$('spot').classList.toggle('full',f);$('spotmore').setAttribute('aria-expanded',f);$('spotmore').setAttribute('aria-label',f?'Show less':'Show more');fitSheet()}
 $('spotmore').addEventListener('click',()=>spotFull(!$('spot').classList.contains('full')));
 // × / Esc: back to the state before a tap (no panel, pin or highlight; Check a spot ends).
 // spotGen drops a re-show already queued by the panel ("Zoom in here", "Show it on the map").
