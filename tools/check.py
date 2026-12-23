@@ -1161,6 +1161,12 @@ p.locks.held[0].release();await wait();await wait();p.run1();t('says when the ph
 for(const okay of [true,false]){let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f,e){done=()=>okay?f({coords:{latitude:43.07,longitude:-89.4,accuracy:20}}):e({code:3})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();done();p.run1();
   t('a location request finishes over it',okay?/Zone C, deer/.test(tx(p,'stspot'))&&p.$('stnum').innerHTML===p.$('tbmain').innerHTML&&/^Spot set: Near/.test(tx(p,'tbnote')):/Eau Claire Zone E/.test(tx(p,'stspot'))&&/^Couldn’t get a location fix.*still show Eau Claire/.test(tx(p,'tbnote')),tx(p,'stspot')+' / '+tx(p,'tbnote'))}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();p.leave();await wait();await wait();t('left before the lock came',p.locks.held.length===0)}
+// A fix near a line opens Your spot: the countdown is closed first, so Back finds nothing of it underneath and the page's history is as it was.
+{let done;const p=mk(N,HUNT.big,{geo:{getCurrentPosition(f){done=()=>f({coords:{latitude:44.68,longitude:-90.001,accuracy:20}})}}});p.$('spotbtn').click();p.$('here').click();p.root.querySelector('#settings [data-x]').click();p.$('standbtn').click();await wait();done();const now=!p.$('stand').open&&p.$('settings').open;await wait();await wait();
+t('closed before Your spot opens over it',now&&p.$('settings').open&&p.w.history.length===1&&p.locks.held.length===0&&p.doc.activeElement.id==='found',`${now} ${p.w.history.length} ${p.doc.activeElement.id}`)}
+// The second tap of a double tap to leave does nothing on the page behind; a key (a click with detail 0) and a later tap do.
+{const p=mk(N,HUNT.big),tap=i=>p.$(i).click(1);p.$('standbtn').click();p.clock.t+=1000;tap('stnum');p.clock.t+=300;tap('spotbtn');t('a second tap does nothing on the page',!p.$('stand').open&&!p.$('settings').open);
+p.$('spotbtn').click();t('a key works at once after leaving',p.$('settings').open);p.$('settings').close();p.clock.t+=300;tap('spotbtn');t('a later tap works',p.$('settings').open)}
 for(const w of ['no','none']){const p=mk(N,HUNT.big,{wake:w});p.$('standbtn').click();await wait();p.run1();t('says when the phone refuses',tx(p,'stwake')==='Can’t keep the screen on here. It may go dark.',w)}
 {const p=mk(N,HUNT.big);p.$('standbtn').click();await wait();t('says nothing when it is kept on',tx(p,'stwake')==='')}
 // iPhone app: opening it starts no second banner and asks for no rating over it.
@@ -1189,7 +1195,9 @@ def check_in11():
     if not (node := shutil.which("node")):
         return check(os.environ.get("GITHUB_ACTIONS") != "true", "IN11: Node is missing on the runner")
     muts = {"not offered for the example": ("$('share').hidden=$('standbtn').hidden=first;", "$('share').hidden=first;$('standbtn').hidden=false;"), "the state in legal light": ("head=lastL?'Last half hour':'Legal now'", "head='Legal now'"),
-            "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)")}
+            "left (tap)": ("if(!needWake()&&lock)", "if(false)"), "says when the phone refuses": ("wakeNo=!document.hidden", "wakeNo=false"), "the number is the page’s own": ("tbSet($('stnum'),hero,true)", "tbSet($('stnum'),tbLeft(60),true)"),
+            "closed before Your spot opens": ("winClose('stand');setOpen(true)", "setOpen(true)"), "a second tap does nothing": ("if(e.detail&&Math.abs(Date.now()-stOff)<500)", "if(false)"),
+            "a key works at once": ("if(e.detail&&Math.abs(Date.now()-stOff)", "if(Math.abs(Date.now()-stOff)")}
     check(all(html.count(o) == 1 for o, _ in muts.values()), f"IN11: a broken copy no longer applies (update it): {[k for k, (o, _) in muts.items() if html.count(o) != 1]}")
     r = subprocess.run([node, "-e", IN11_JS, str(ROOT / "tools" / "page_dom.js")], input=json.dumps([html, *(html.replace(o, n) for o, n in muts.values())]), capture_output=True, text=True, encoding="utf-8", timeout=240)
     if r.returncode:

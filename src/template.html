@@ -1068,7 +1068,7 @@ function locate(src){
     if(!inWI(lat,lon)){fail(still('You don’t appear to be in Wisconsin'));return}
     const i=nearest(lat,lon),iso=chi().iso,t0=get(iso),r0=region,z0=zone;$('q').value='';
     const near=choose(`Your location, near ${PLACES[i][0]}`,PLACES[i][1],lat,lon,true,acc);
-    if(near){setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
+    if(near){winClose('stand');setOpen(true);$('found').scrollIntoView({block:'start',behavior:'auto'});$('found').focus({preventScroll:true});return}
     const t1=get(iso),dO=t0&&t1?t1[0]-t0[0]:0,dC=t0&&t1?t1[1]-t0[1]:0,rn=r=>r==='N'?'Northern':'Southern',
       mv=d=>d?`${Math.abs(d)} min ${d>0?'later':'earlier'}`:'at the same time';
     note(`Spot set: ${place} · ${rn(region)} · Zone ${zone}.`+(!was0&&(r0!==region||z0!==zone)?` Was ${r0!==region?rn(r0)+', ':''}Zone ${z0}`+
@@ -1185,7 +1185,7 @@ const themes=[...document.querySelectorAll('meta[name=theme-color]')],themeDay=t
 function setNight(on){night=on;document.documentElement.classList.toggle('night',on);themes.forEach((m,i)=>m.content=on?'#000000':themeDay[i]);$('nightbtn').setAttribute('aria-pressed',on);$('moonbtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiNight',on?'1':'0')}catch(e){}}
 // One lock for the Keep screen on switch and the stand countdown (IN11): held while either needs it. wakeNo = the phone refused it, or took it
 // away while the page was on screen; only the stand countdown says so.
-let asking=false,again=false,stAt=0;
+let asking=false,again=false,stAt=0,stOff=0;
 const needWake=()=>wantWake||$('stand').open;
 // Asked again every 30 seconds (render) while it is wanted and not held, and at once when the page came back during a request.
 async function wake(){if(asking){again=true;return}if(!needWake()||document.hidden||lock&&!lock.released)return;asking=true;
@@ -1196,7 +1196,9 @@ function letGo(){if(!needWake()&&lock){const l=lock;lock=null;l.release().catch(
 $('standbtn').addEventListener('click',()=>{if(first)return;stAt=Date.now();tick();winOpen('stand');fitStand();try{history.pushState({stand:1},'')}catch(e){}wake()});
 // The second tap of a double tap on the row isn't a tap to leave.
 $('stand').querySelector('.sx').addEventListener('click',e=>{if(Math.abs(Date.now()-stAt)<500)e.stopPropagation()});
-$('stand').addEventListener('close',()=>{letGo();if(history.state?.stand)history.back()});
+$('stand').addEventListener('close',()=>{stOff=Date.now();letGo();if(history.state?.stand)history.back()});
+// The second tap of a double tap to leave isn't for the page behind. A key press (a click with detail 0) always works.
+document.addEventListener('click',e=>{if(e.detail&&Math.abs(Date.now()-stOff)<500){e.preventDefault();e.stopPropagation()}},true);
 addEventListener('popstate',()=>{if($('stand').open)winClose('stand')});
 if(history.state?.stand)history.replaceState(null,'');// the page was loaded again with it open
 function setWake(on){wantWake=on;$('wakebtn').setAttribute('aria-pressed',on);try{localStorage.setItem('wiWake',on?'1':'0')}catch(e){}if(on)wake();else letGo()}
