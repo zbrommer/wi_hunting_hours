@@ -30094,7 +30094,7 @@ const PZ=12,DATA='https://x.test/map/data/',EL={},$=k=>EL[k]||(EL[k]={textConten
 let map=null,PLAIN=false,SAVING=false,DEMSAID='',DEMSB='',DEMNK='',DEMLATE=false,DEMGEN=0,APEND=0,RANGEBACK=false,ONL=true,PLAINS=0,MAPS=0,VGPS=false,HASHV=null,TOPO='map',STY=0,VIEW=null,SAVES=[],SAVEOK=true,SAVET=0,C0=null;const document={hidden:false},onLine=()=>ONL;
 const location={protocol:'https:',hash:'',pathname:'/map/',search:''},LSV=new Map();globalThis.localStorage={getItem:k=>k==='wiMapView'&&VIEW?JSON.stringify(VIEW):LSV.has(k)?LSV.get(k):null,setItem:(k,v)=>LSV.set(k,String(v))};
 const CSEEN=new Set(),MAPZ={},landRedraw=()=>{},drawSave=()=>{},drawStyles=()=>{},topoMark=()=>{},demNote=(t,k)=>{say(t);DEMSAID=t;DEMNK=k},pickNote=()=>'',DEM_FAIL={norange:'Topo didn’t load.'},styleOn=()=>TOPO==='topo'&&RANGE,demRestyle=()=>{STY++},style=()=>({}),plainMap=()=>{PLAINS++},demFetch=()=>{throw 0};
-const LOST=new Map(),lostDraw=()=>{},lostTile=(p,ac)=>wiTile(p,ac);
+const LOST=new Map(),lostDraw=()=>{},ctrReq=()=>undefined,lostTile=(p,ac)=>wiTile(p,ac);
 // The site: every request in order. MODE for parts: ok, whole (200, the whole file), refuse (rejected, as the iPhone app would see it), hang; GAP: nothing at all gets through; BAD: files with a 403.
 let REQ=[],MODE='ok',GAP=false,HOLD=0;const BAD=new Set(),n=f=>REQ.filter(x=>x===f).length;
 globalThis.fetch=async(u,o)=>{const f=String(u).split('?')[0].split('/').pop(),m=/bytes=(\d+)-(\d+)/.exec(new Headers(o&&o.headers).get('range')||'');REQ.push(f);if(HOLD)await (HOLD.then?HOLD:sleep(HOLD));
