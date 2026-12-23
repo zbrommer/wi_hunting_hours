@@ -183,10 +183,18 @@ def _short_of(a: str, b: str) -> bool:
     return a != b and len(a) < len(b) and len(wa) == len(wb) and all(sub(x, y) for x, y in zip(wa, wb))
 
 
-def build_places():
-    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier, aliases?] (tier: see TOWN_TIER1 / COUNTY_SEATS;
-    aliases = the USPS short names folded into this row, "|"-joined, present only when there are any; town search
-    matches them too)."""
+# The switch for the hours of a town: False = from the middle of its ZIP area, as always; True = from where the town really is
+# (data/town-centres.json). It moves the hours of the 22 towns in tools/check.py's HOURS_MOVE and no others. The owner's decision.
+HOURS_AT_CENTRES = False
+
+
+def build_places(centres=HOURS_AT_CENTRES):
+    """Wisconsin towns from ZIP data: [name, county, lat, lon_west, tier, aliases, d_lat, d_lon, other_county, 1] (tier: see TOWN_TIER1 /
+    COUNTY_SEATS; aliases = the USPS short names folded into this row, "|"-joined; town search matches them too).
+    The first four give a town's hours. The next three lead to where it really is (tools/make_town_centres.py), for places on a map and
+    "Near <town>" only (townAt() in src/shared.js): how far from lat, lon_west in thousandths of a degree, and its county when it isn't county.
+    centres=True: hours from the real place too. It is in the first four then, the three lead back to the ZIP area, which older saved
+    "Near <town>" names go by, and a last 1 says so. Empty ends of a row are left off. None: without the real places."""
     import zipcodes
     g = collections.defaultdict(list)
     for z in zipcodes.filter_by(state="WI"):
@@ -228,6 +236,15 @@ def build_places():
         p.append(1 if (p[0], p[1]) in TOWN_TIER1 else 2 if (p[0], p[1]) in seats else 3)
         if (p[0], p[1]) in alias:
             p.append("|".join(sorted(set(alias[(p[0], p[1])]))))
+    real = {} if centres is None else {(n, c): r for n, c, *r in json.loads((ROOT / "data" / "town-centres.json").read_text(encoding="utf-8"))["towns"]}
+    for p in out:
+        lat, lon, *county = real.get((p[0], p[1]), (None, None))
+        if lat is None:
+            continue
+        here, there = (p[1:4], [*(county or [p[1]]), lat, lon])[::-1 if centres else 1]
+        p[1:4] = here
+        p += [""] * (6 - len(p)) + [round((there[1] - here[1]) * 1000), round((there[2] - here[2]) * 1000)]
+        p += [there[0] if county else "", 1] if centres else county
     return sorted(out)
 
 
@@ -288,6 +305,40 @@ def build_map(home: str):
     print(f"wrote dist/map/index.html ({len(m.encode()) // 1024} KB, {whole} with its comments) + dist/map/vendor")
 
 
+def year_words(charts: list, estimated: list) -> tuple:
+    """("2026 and 2027", "2028–2029")"""
+    return ", ".join(map(str, charts[:-1])) + " and " * (len(charts) > 1) + str(charts[-1]), f"{estimated[0]}–{estimated[-1]}"
+
+
+def home_page(ctx: dict, live: list) -> str:
+    """The hours page, filled in; its comments are still in it. ctx, live: site_pages.pages()."""
+    years, est = year_words(ctx["charts"], ctx["estimated"])
+    t = home_src()
+    # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
+    t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
+    t = fill_seo(t, ctx["copy"]).replace("__PAGE_LINKS__", site_pages.home_links(live))
+    t = t.replace("__YEAR__", years)
+    t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
+                                  f" (they matched the {ctx['charts'][-1]} charts to within a minute) and are marked “Estimated”.")
+    t = t.replace("__EST__", json.dumps([str(y) for y in ctx["estimated"]]))
+    t = t.replace("__DATA__", json.dumps(ctx["data"], separators=(",", ":")))
+    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields.
+    seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
+    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
+    t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
+                                            ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
+    t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
+    # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
+    t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
+    # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
+    co = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
+    t = t.replace("__COUNTIES__", json.dumps({"a": co["arcs"], "c": co["counties"]}, separators=(",", ":")))
+    # IN5: the lines between the DNR's zones, to show only the seasons of the hunter's own (tools/make_season_zones.py).
+    t = t.replace("__ZONES__", json.dumps(json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))["sets"], separators=(",", ":")))
+    t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
+    return t
+
+
 def main():
     pdfs = ROOT / "data"
     chart_years = sorted({int(p.name[:4]) for p in pdfs.glob("*-*-shooting-hours.pdf")})
@@ -313,36 +364,12 @@ def main():
     print(f"computed vs {last} charts: {off} of {len(diffs)} times differ, worst by {max(diffs)} min")
     if max(diffs) > 2:
         print("WARNING: the sunrise/sunset fit no longer matches the DNR charts; refit SUN_FIT", file=sys.stderr)
-    years = ", ".join(map(str, chart_years[:-1])) + " and " * (len(chart_years) > 1) + str(chart_years[-1])   # "2027" / "2026 and 2027"
-    est = f"{est_years[0]}–{est_years[-1]}"
-    t = home_src()
-    # Zones, Chicago time and the Step A spot logic (inNorth, zoneFor, hoursAt), shared with the land map page.
-    t = t.replace("__SHARED__", (ROOT / "src" / "shared.js").read_text(encoding="utf-8").rstrip())
-    copy = site_pages.seo_copy(last)
-    ctx = {"copy": copy, "data": data, "charts": chart_years, "estimated": est_years, "places": build_places()}
+    years, est = year_words(chart_years, est_years)
+    ctx = {"copy": site_pages.seo_copy(last), "data": data, "charts": chart_years, "estimated": est_years, "places": build_places(), "at_centres": HOURS_AT_CENTRES}
     live = site_pages.pages(ctx)
-    t = fill_seo(t, copy).replace("__PAGE_LINKS__", site_pages.home_links(live))
-    t = t.replace("__YEAR__", years)
-    t = t.replace("__EST_NOTE__", f" Dates in {est}, before the DNR publishes those charts, are estimated from sunrise and sunset"
-                                  f" (they matched the {last} charts to within a minute) and are marked “Estimated”.")
-    t = t.replace("__EST__", json.dumps([str(y) for y in est_years]))
-    t = t.replace("__DATA__", json.dumps(data, separators=(",", ":")))
-    # Season openers (data/season-dates.json; tools/check.py validates it). The page only needs these fields.
-    seasons = json.loads((ROOT / "data" / "season-dates.json").read_text(encoding="utf-8"))
-    keep = ("id", "season", "area", "label", "zone", "region", "kind", "mode", "open", "close", "status", "opens_9am")
-    t = t.replace("__SEASONS__", json.dumps(sorted(({k: r[k] for k in keep if k in r} for r in seasons), key=lambda r: (r["open"], r["season"])),
-                                            ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/"))
-    t = t.replace("__PLACES__", json.dumps(ctx["places"], separators=(",", ":")))
-    # Northern/Southern Area line from Census county boundaries (tools/make_area_line.py writes it).
-    t = t.replace("__OUTLINE__", json.dumps(json.loads((ROOT / "data" / "wi-outline.json").read_text(encoding="utf-8"))["rings"], separators=(",", ":")))
-    # County outlines for the mini map (tools/make_counties.py): shared arcs, delta-encoded, ~22 KB.
-    co = json.loads((ROOT / "data" / "wi-counties.json").read_text(encoding="utf-8"))
-    t = t.replace("__COUNTIES__", json.dumps({"a": co["arcs"], "c": co["counties"]}, separators=(",", ":")))
-    # IN5: the lines between the DNR's zones, to show only the seasons of the hunter's own (tools/make_season_zones.py).
-    t = t.replace("__ZONES__", json.dumps(json.loads((ROOT / "data" / "season-zones.json").read_text(encoding="utf-8"))["sets"], separators=(",", ":")))
-    t = t.replace("__AREALINE__", json.dumps(json.loads((ROOT / "data" / "area-line.json").read_text(encoding="utf-8"))["line"], separators=(",", ":")))
+    t = home_page(ctx, live)
     (ROOT / "dist").mkdir(exist_ok=True)
-    (ROOT / "dist" / "index.html").write_text(t, encoding="utf-8")
+    (ROOT / "dist" / "index.html").write_text(strip_comments.page(t), encoding="utf-8")
     build_map(t)
     for f in STATIC:  # service worker, web app manifest, icons: copied as-is
         (ROOT / "dist" / f).parent.mkdir(parents=True, exist_ok=True)
