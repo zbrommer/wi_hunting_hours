@@ -1,0 +1,14 @@
+{"about": "Land trusts whose own page says where and when their land can be hunted (LA3a, docs/land-map.md, State grant land). names: how the owner name starts, in capitals without punctuation, 'THE' or 'AND'. Read each page again every August; until: the link stops then, 13 months after checked at most.",
+ "owners": [
+  {"id": "tnc", "names": ["NATURE CONSERVANCY"], "url": "https://www.nature.org/en-us/about-us/where-we-work/united-states/wisconsin/stories-in-wisconsin/hunting-opportunities-at-wisconsin-preserves/", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "mvc", "names": ["MISSISSIPPI VALLEY CONSERV"], "url": "https://www.mississippivalleyconservancy.org/node/105", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "landmark", "names": ["LANDMARK CONSERV", "WEST WISCONSIN LAND TR", "BAYFIELD REGIONAL CONSERV"], "url": "https://landmarkwi.org/hunting-regulations/", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "dclt", "names": ["DOOR COUNTY LAND TR", "DOOR CO LAND TR"], "url": "https://www.doorcountylandtrust.org/what-we-do/hunting-program", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "tpe", "names": ["PRAIRIE ENTHUSIASTS"], "url": "https://theprairieenthusiasts.org/our-work/protected-land/hunting-and-fishing/", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "restoring", "names": ["RESTORING LANDS", "OZAUKEE WASHINGTON LAND TR", "OZAUKEE WASH LAND TR"], "url": "https://www.owlt.org/hunting-policy", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "groundswell", "names": ["GROUNDSWELL CONSERV"], "url": "https://groundswellconservancy.org/view-all-projects/?hunting_allowed=1", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "iata", "names": ["ICE AGE TRAIL ALLIANCE", "ICE AGE PARK TRAIL FOUND"], "url": "https://iceagetrail.org/hunting-season-iata", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "cedars", "names": ["STANDING CEDARS"], "url": "https://standingcedars.org/volunteer-hunting/", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "newlt", "names": ["NORTHEAST WISCONSIN LAND TR", "NORTHEAST WI LAND TR"], "url": "https://newlt.org/hunting-rules/", "checked": "2026-12-23", "until": "2028-01-23"},
+  {"id": "tallpines", "names": ["TALL PINES CONSERV"], "url": "https://tallpinesconservancy.org/hunting-guidelines", "checked": "2026-12-23", "until": "2028-01-23"}
+ ]}

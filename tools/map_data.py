@@ -86,7 +86,7 @@ LAYERS = [
     # fws (LA2): more closed areas, joined to the layer `closed` by dnr_layers (fws_props makes their properties). U.S. Fish
     # and Wildlife Service hunt units (their public view, the current season), Huntable = "No" only: any other status, or
     # none, is left out, so that land keeps the federal card's own words. Not the DNR's Stewardship grant records ("No
-    # Hunting"): they date from the purchase (1992-2007) and disagree with the owners' rules today (LA2 review).
+    # Hunting"): they date from the purchase (1984-2025) and disagree with the owners' rules today (LA2 review).
     ("fws", "https://services.arcgis.com/QVENGdaPbd4LUkLV/arcgis/rest/services/FWS_NWRS_HQ_PublicHuntUnits_view/FeatureServer/0",
      "State='WI' AND Huntable='No'", {"org": "Organization_Name", "unit": "Hunt_Unit_Name", "hunt": "Huntable", "web": "Hunting_Website"}, {}),
     ("vpa", DNR + "WM_VPA/WM_VPA_HUNT_LEASE_LAND_WTM/MapServer/0", "1=1",
@@ -96,6 +96,13 @@ LAYERS = [
     # MFL/FCL points: open (O) and partly open (B) only. The service also has OWNER_TEXT: never requested.
     ("mfl", "https://services5.arcgis.com/Ul9AyFFeFTjf08DW/arcgis/rest/services/X13661_FR_GIS_TAXLAW_PT_SV/FeatureServer/0",
      "ACCESS IN ('O','B')", {"access": "ACCESS", "tax": "TAX_TYPE", "exp": "ORDER_EXP", "acres": "AC_OP_PLS"}, {}),
+    # grant (LA3a): land bought outright with a state (Stewardship) grant whose record lists hunting and has no restriction
+    # text (742 shapes on Dec 23 2026). The shapes only: no field is asked for but the object number arcgis() pages by, so
+    # neither the tiles nor the cache carry the project title (often the seller's name), the contact columns, the parcel ID
+    # or who got the grant. A shape here means "check the rules", never "open" (docs/land-map.md, State grant land).
+    ("grant", DNR + "LF_DML/CF_Stewardship_Grant_Acquisitions_WTM_Ext/MapServer/0",
+     "TRANS_TYPE_CODE=1 AND PUBLIC_ACCESS_TEXT LIKE '%Hunting%' AND PUBLIC_ACCESS_TEXT NOT LIKE '%No Hunting%' "
+     "AND SPECIAL_RESTRICTION_TEXT IS NULL", {}, {}),
 ]
 # DNR1: bumping this makes all 72 counties download every layer at once (the cache key has it), and on Dec 23 2026 eight of
 # them got no answer. So bump it only when the copy's own format changes. When one layer's row in LAYERS changes, raise
@@ -107,13 +114,16 @@ DNR_OLD_DAYS = 62   # last month's copy, used only when a fresh read fails (dnr_
 # LA2: the layers whose shapes come and go, asked for again on every build (small answers, this county's box only). The
 # cached copy above can be 30 days old, and ended leases were still drawn (Dec 2026: Rock V76, parts of four others). A
 # layer that fails keeps the cached copy, whose date is the county's as-of date. Each with two statewide shape counts
-# (Dec 23 2026: 146, 290, 12), so a half-loaded service can't empty the map and a real drop can't stop the counties:
+# (Dec 23 2026: 146, 290, 12, grant 742), so a half-loaded service can't empty the map and a real drop can't stop the counties:
 # (refused under this: the service is broken, usual). Under "usual" it always warns, and is used only by a county that has
 # no copy to keep, i.e. from the first build of the next month (the cache key has the month). A drop that turns out to be
 # real: lower "usual"; a layer that ends for good: take it out of LAYERS.
-FRESH = {"vpa": (15, 90), "closed": (60, 200), "fws": (1, 8)}
+FRESH = {"vpa": (15, 90), "closed": (60, 200), "fws": (1, 8), "grant": (300, 600)}
 JOIN = {"fws": "closed"}   # read as its own file, drawn as part of this layer
-FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting"}
+OPTIONAL = {*JOIN, "grant"}   # a county without a copy builds without it (dnr_layers warns): its land then reads as before
+GRANT_LAND = True   # LA3a, the switch: False leaves the grant layer out of every county's tiles (docs/land-map.md, State grant land)
+FRESH_NAMES = {"vpa": "hunting leases", "closed": "DNR closed areas", "fws": "FWS units closed to hunting",
+               "grant": "state grant land"}
 # Zoom ranges of the overlay tiles. Land layers from z7 (the map's minZoom is 7.5, so land shows at every zoom, QA M1/M12);
 # parcel outlines ("property lines") from z10, one press of + from the opening view (z9+, QA M9). Two tippecanoe runs
 # joined with tile-join, NOT a per-feature "tippecanoe": {"minzoom"}: with that key tippecanoe 2.49 kept ~1 parcel per
@@ -197,7 +207,7 @@ ROOM_CELL_M = 100   # grid_room's edge index cell (metres); public_grid's is ROO
 # deer units span counties and their outline is drawn as a line, so a clip would draw the county line as a DMU line.
 # Not mfla (MFL1 review): it comes only from this county's own parcels (CROSS_PREFIX ones included), so a cut on the
 # ~100 m county outline would leave a strip no neighbor draws.
-CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl")
+CLIP = ("closed", "dnr", "cfl", "bcpl", "fed", "vpa", "mfl", "grant")
 CLIP_PAD = 0.004
 CLIP_PREC = 6   # decimals of the clipped shapes (~0.1 m), as COORDINATE_PRECISION=6 gave before CF-DUP2
 CLIP_ERR = "ERR"   # clip_sql's gj for a shape that meets the county but GEOS couldn't cut: kept whole (counted)
@@ -1761,11 +1771,11 @@ def pm_tile(f, head, z, x, y, dirs=None):
 # from the published county files only. Any failure: no low archives this run (a warning), the page reads county files
 # at every zoom as before.
 LOW_MAX = 9
-LOW_OV_LAYERS = frozenset([x[0] for x in LAYERS if x[0] not in JOIN] + ["mfla"])
+LOW_OV_LAYERS = frozenset([x[0] for x in LAYERS if x[0] not in OPTIONAL] + ["mfla"])   # not grant: read by taps only
 # The only tile properties a low-zoom land layer may carry: the ones LAYERS declares (field map + constants), plus the BCPL
 # piece number n and the MFL point flag h (an allowlist, so a new owner-like field can't reach the statewide file unnoticed).
 LOW_KEYS = {}
-for _l in [x for x in LAYERS if x[0] not in JOIN]:   # a joined layer (LA2) has only its target's properties
+for _l in [x for x in LAYERS if x[0] not in OPTIONAL]:   # a joined layer (LA2) has only its target's properties
     LOW_KEYS.setdefault(_l[0], set()).update(_l[3], _l[4])
 LOW_KEYS["bcpl"].add("n")
 LOW_KEYS["mfla"] = set()     # MFL1: the open MFL area layer has no properties
@@ -3616,7 +3626,7 @@ def dnr_base(cfg, cache):
         return dnr_read(cfg, cache)
     except Exception as e:   # noqa: BLE001
         asof, files = dnr_copy(old, DNR_OLD_DAYS) or (None, {})
-        if not all(x[0] in files or x[0] in JOIN for x in LAYERS):   # none, too old, or a changed layer isn't in it
+        if not all(x[0] in files or x[0] in OPTIONAL for x in LAYERS):   # none, too old, or a changed layer isn't in it
             raise
         print(f"::warning::map data: couldn't read the DNR layers ({where(e)}); using last month's copy from {asof}")
         return asof, files, set()
@@ -3633,7 +3643,7 @@ def dnr_read(cfg, cache):
     if copy:
         asof, files = copy
         print(f"DNR layers: cached copy from {asof}")
-        if all(n in files or n in JOIN for n in names):   # a JOIN layer the copy lacks: dnr_layers asks for it
+        if all(n in files or n in OPTIONAL for n in names):   # an OPTIONAL layer the copy lacks: dnr_layers asks for it
             return asof, files, set()
     whole = not files
     shutil.rmtree(part, ignore_errors=True)
@@ -3641,10 +3651,10 @@ def dnr_read(cfg, cache):
     new = set()
     for name in [n for n in names if n not in files]:
         try:
-            lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in JOIN
+            lines = (layer_lines(name, cfg["bbox"]) if name not in FRESH else fresh_lines(name, cfg["bbox"], None) if name in OPTIONAL
                      else fresh_lines(name, cfg["bbox"], None, None, 120))   # needed, so all the tries
         except Exception as e:
-            if name in JOIN:   # LA2: it only adds closed areas; without it the county still builds (dnr_layers warns)
+            if name in OPTIONAL:   # LA2: it only adds a caution; without it the county still builds (dnr_layers warns)
                 continue
             e.layer = name
             raise
@@ -4314,7 +4324,7 @@ def _rings_of(c, arcs):
 
 # Closed areas listed by hand (LA4), by county FIPS: places the owner closes to hunting on its own map that no state layer
 # has. Added to the layer `closed` on every build (with_hand_closed). In this file on purpose: a change here starts a map
-# build (pages.yml). `source` / `map_date` / `page` / `checked`: where the line comes from; open `page` each summer with
+# build (pages.yml); the land trusts' list in data/ starts one through its hash here (TRUST_SHA). `source` / `map_date` / `page` / `checked`: where the line comes from; open `page` each summer with
 # the season dates, and when the county's map changes, redraw the line or take the entry out.
 # Wazee Lake: the county's georeferenced PDF holds the area as one vector shape ("No Hunt/No Trap area", 77 points), read
 # from the file, not traced by eye. Its roads are 1.8 m (median) from the Census roads; the line has a 5 m margin outward
@@ -4829,16 +4839,46 @@ HAND_CLOSED = {"053": [{
 }]}
 
 
-def with_hand_closed(layers, fips, work):
-    """`layers` with the county's HAND_CLOSED areas added to `closed`, in a new file: the cached DNR copy stays as read."""
-    mine = HAND_CLOSED.get(fips)
+TRUST_DAYS = 396   # 13 months: the owners' pages are read again every August
+# The SHA-256 of data/closed-trust.json (line endings as LF: Windows checks it out with CRLF). pages.yml starts a map build for a change to this
+# file, not to that one, so an edit of the list must change this line too: trust_places() refuses the list otherwise, and check.py fails.
+TRUST_SHA = "88169ae057a0b424e9ca41cfc3fda57b70aa25086d1661a5f67d257df6b5af86"
+
+
+def trust_places():
+    """data/closed-trust.json's places, only while the file is the one TRUST_SHA names."""
+    b = (ROOT / "data" / "closed-trust.json").read_bytes().replace(b"\r\n", b"\n")
+    got = hashlib.sha256(b).hexdigest()
+    if got != TRUST_SHA:
+        raise Fail(f"data/closed-trust.json was changed but TRUST_SHA in tools/map_data.py wasn't: set TRUST_SHA to {got} in the same "
+                   "commit (that also starts the map build that shows the change)")
+    return json.loads(b.decode("utf-8"))["places"]
+
+
+def trust_closed(fips, today=None):
+    """LA3a: data/closed-trust.json's places in this county: land trust land its owner closes to hunting (whole places only).
+    page, source and dates are for the yearly recheck; only the name, the text and the shape go into the tiles (no link: the
+    owner's page is never offered from a closed place)."""
+    mine = [h for h in trust_places() if h["fips"] == fips]
+    good = [h for h in mine if ((today or dt.date.today()) - dt.date.fromisoformat(h["checked"])).days <= TRUST_DAYS]
+    if len(good) < len(mine):
+        print(f"::warning::map data: {len(mine) - len(good)} land trust place(s) in closed-trust.json not read for {TRUST_DAYS} days, left "
+              "out (that land reads as private): read the owners' pages again")
+    return good
+
+
+def with_hand_closed(layers, fips, work, today=None):
+    """`layers` with the county's HAND_CLOSED areas and land trust places (trust_closed) added to `closed`, in a new file: the
+    cached DNR copy stays as read."""
+    mine = [({"name": h["name"], "rest": h["rest"], "url": h["page"]}, [[[list(p) for p in h["ring"]]]]) for h in HAND_CLOSED.get(fips, ())]
+    mine += [({"name": h["name"], "rest": h["rest"]}, h["polys"]) for h in trust_closed(fips, today)]
     if not mine:
         return layers
     old = layers["closed"].read_text(encoding="utf-8") if "closed" in layers else ""
     dst = work / "closed-hand.geojson"
-    dst.write_text(old + "".join(json.dumps(feature("closed", {"name": h["name"], "rest": h["rest"], "url": h["page"]},
-                                                    {"type": "Polygon", "coordinates": [[list(p) for p in h["ring"]]]}),
-                                            separators=(",", ":")) + "\n" for h in mine), encoding="utf-8")
+    dst.write_text(old + "".join(json.dumps(feature("closed", props, {"type": "Polygon", "coordinates": polys[0]} if len(polys) == 1
+                                                    else {"type": "MultiPolygon", "coordinates": polys}),
+                                            separators=(",", ":")) + "\n" for props, polys in mine), encoding="utf-8")
     print(f"closed areas listed by hand: {len(mine)}")
     return {**layers, "closed": dst}
 
@@ -5663,6 +5703,79 @@ def trim_land(name, src, work, parcel, timeout=TRIM_SECS, fips=None):
                              else {"type": "Polygon", "coordinates": polys[0]})
             f.write(json.dumps(ft, separators=(",", ":")) + "\n")
     return dst, st
+
+
+def grant_exempt(src, work, parcel, timeout=TRIM_SECS):
+    """LA3a: the state grant shapes without the tax parcels that aren't tax-exempt (cls "exempt", X4), so the flag never lies
+    on taxed or public land beside them. Same GDAL steps and SQL as trim_land (trim_sql; trim_selftest passed first), but the
+    other way when in doubt: a shape GDAL gave no sound answer for is left out, because without the flag the land just reads
+    "Private land". The page checks the parcels under the tap again. The class decides: never a name or the removal list.
+    Returns (file to tile, shapes in, shapes out); raises when nothing can be said (the caller drops the layer)."""
+    feats = [json.loads(x) for x in src.read_text(encoding="utf-8").splitlines() if x.strip()]
+    shapes = [polygons(ft.get("geometry")) for ft in feats]
+    boxes = [(u, _box(p)) for u, p in enumerate(shapes) if p]
+    boxes = [(u, b) for u, b in boxes if b]
+    tmp_in, fixed, tmp_out = (work / f"grant-{x}.geojsonl" for x in ("in", "valid", "cut"))
+    dst, out = work / "grant-exempt.geojson", {}
+    try:
+        with open(tmp_in, "w", encoding="utf-8") as f, open(parcel, encoding="utf-8") as ps:
+            put = lambda u, r, g: f.write(json.dumps({"type": "Feature", "properties": {"u": u, "r": r}, "geometry": g},
+                                                     separators=(",", ":")) + "\n")
+            for u, _ in boxes:
+                put(u, 0, {"type": "MultiPolygon", "coordinates": shapes[u]})
+            for line in ps:
+                ft = json.loads(line.strip().lstrip("\x1e") or "{}")
+                if (ft.get("properties") or {}).get("cls") == "exempt":
+                    continue
+                b = _box(polygons(ft.get("geometry")))
+                for u, ub in boxes if b else ():
+                    if b[0] <= ub[2] and ub[0] <= b[2] and b[1] <= ub[3] and ub[1] <= b[3]:
+                        put(u, TRIM_CUT, ft["geometry"])
+        if boxes:
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-makevalid", "-lco", "COORDINATE_PRECISION=9", str(fixed), str(tmp_in)],
+                timeout=timeout)
+            rows, kept = [], {}
+            for line in fixed.read_text(encoding="utf-8").splitlines():
+                line = line.strip().lstrip("\x1e")
+                ft = json.loads(line) if line else {}
+                pr, polys = ft.get("properties") or {}, polygons(ft.get("geometry"))
+                if polys:   # polygons only, as trim_land: the repair can leave points and lines beside them
+                    rows.append(json.dumps({"type": "Feature", "properties": {"u": pr["u"], "r": pr["r"]},
+                                            "geometry": {"type": "MultiPolygon", "coordinates": polys}}, separators=(",", ":")))
+                    if pr["r"] == TRIM_CUT:
+                        kept[pr["u"]] = kept.get(pr["u"], 0) + 1
+            fixed.write_text("".join(x + "\n" for x in rows), encoding="utf-8")
+            run(["ogr2ogr", "-f", "GeoJSONSeq", "-dialect", "SQLite", "-sql", trim_sql(fixed.stem), str(tmp_out), str(fixed)],
+                timeout=timeout)
+            for line in tmp_out.read_text(encoding="utf-8").splitlines():
+                line = line.strip().lstrip("\x1e")
+                pr = (json.loads(line).get("properties") or {}) if line else {}
+                u, gj = pr.get("u"), pr.get("gj")
+                if type(u) is not int or not 0 <= u < len(feats):
+                    raise Fail("grant land: unexpected feature in the cut output")
+                if gj == TRIM_NONE:   # nothing to cut off, or (parcels were sent) GDAL couldn't join them
+                    out[u] = shapes[u] if not kept.get(u) else None
+                elif gj not in (TRIM_EMPTY, TRIM_ERR):
+                    out[u] = polygons(gj if isinstance(gj, dict) else json.loads(gj or "null"))
+    finally:
+        for t in (tmp_in, fixed, tmp_out):
+            t.unlink(missing_ok=True)
+    got = [p for u, p in sorted(out.items()) if p]
+    dst.write_text("".join(json.dumps(feature("grant", {}, {"type": "MultiPolygon", "coordinates": p}), separators=(",", ":")) + "\n"
+                           for p in got), encoding="utf-8")
+    return dst, len(feats), len(got)
+
+
+def grant_owners():
+    """LA3a: data/grant-owners.json's land trusts, the list the page links from (build.py puts it in the page)."""
+    return json.loads((ROOT / "data" / "grant-owners.json").read_text(encoding="utf-8"))["owners"]
+
+
+def grant_owner(names, owners):
+    """Pure: the listed land trust a parcel's first owner name is, or ''. The page's grantOwner (check_la3a compares them)."""
+    n = re.sub(r"[^A-Z0-9]+", " ", str((names or [""])[0]).upper())
+    n = " ".join(w for w in n.split() if w not in ("THE", "AND"))
+    return next((o["id"] for o in owners if n.startswith(tuple(o["names"]))), "") if n else ""
 
 
 def _st_rect(i0, j0, i1, j1):
@@ -6598,6 +6711,18 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
     r["thin"] = names_thin(tb)   # S92c: finish() warns for names counties
     r["thin_ack"] = r["thin"] and thin_acked(tb, 0, fips)   # M3: accepted and still at or above its own floor
     r["no_names"] = tb["named"] == 0   # S92e: no owner name at all on the raw roll (names_none, the build issue)
+    # LA3a: how many parcels on the raw roll each listed land trust's spellings find, by our own short code: a 0 says the page's
+    # link never shows for it. The published roll alone (never the removal list or a grant shape), and never a name.
+    ow = grant_owners()
+    tr = {o["id"]: 0 for o in ow}
+    for _, own in rows:
+        g = grant_owner(own, ow)
+        if g:
+            tr[g] += 1
+    if multi:
+        lines.append({"k": "trusts", **tr})   # statewide totals only (print_lines)
+    else:
+        print("land trusts found on the tax roll (parcels): " + ", ".join(f"{k} {n}" for k, n in tr.items()))
     del rows, names
     # With several counties no per-county named count: next to the published count it would give the county's removals.
     print(f"parcel IDs: {b['ids']} ({b['dup_ids']} on more than one row; {b['no_id']} rows without one)"
@@ -6685,6 +6810,18 @@ def build_county(a, cfg, out, work, supp, pub, multi, errs, dry_errs):
                 print(w)
             if multi:   # the assemble job prints the run's totals (print_lines)
                 lines.append({"k": f"trim-{name}", **tst})
+    if not GRANT_LAND:
+        layers.pop("grant", None)
+    if "grant" in layers and layers["grant"].stat().st_size:   # LA3a: tax-exempt parcels only, or not at all
+        try:
+            if trim_selftest(work) is not True:
+                raise Fail("the trim self-test didn't pass")
+            layers["grant"], n_in, n_out = grant_exempt(layers["grant"], work, parcel)
+            print(f"state grant land: {n_in} shapes -> {n_out} with tax-exempt parcels")
+        except Exception as e:
+            del layers["grant"]
+            print(f"::warning::map data: couldn't cut the state grant land to the tax-exempt parcels ({where(e)}); left out "
+                  "this build, so that land reads as private land")
     if "mfl" in layers and layers["mfl"].stat().st_size:   # MFL1: one drawn open-lands point per tract
         layers["mfl"], n_pt, n_shown = mark_mfl(layers["mfl"], layers.get("mfla"), work)
         if n_pt is not None:
@@ -7028,7 +7165,7 @@ def finish(a, results, names_fips, out, names_live, lst, multi, api=None):
     return st
 
 
-LINE_KINDS = {"dry", "own-dry", "own", "own-tiles"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
+LINE_KINDS = {"dry", "own-dry", "own", "own-tiles", "trusts"} | {f"trim-{n}" for n in TRIM}   # PL4g: the land trim counts
 MAX_KEYS = {"entries", "pending"}   # the removal list's own counts: the same in every county, so not summed
 
 
@@ -7058,7 +7195,7 @@ def print_lines(results, all_pass=False, totals=True):
     to run, so a removal-dependent total would give one county's removals by subtraction, S92); and the names-dry-run / ownership-dry-run
     counts as totals only when every built county passed (all_pass), else no numbers: a total over just the counties
     that passed could be subtracted from another run's to give one county's counts (mbC1b-2 review)."""
-    tot, mv, trim, sizes = {}, [0, 0], {}, []
+    tot, mv, trim, sizes, trusts = {}, [0, 0], {}, [], {}
     for r in results:
         for ln in r.get("lines") or []:
             if isinstance(ln, str):
@@ -7068,6 +7205,11 @@ def print_lines(results, all_pass=False, totals=True):
                 t = trim.setdefault(ln["k"][5:], dict.fromkeys(TRIM_STATS, 0))
                 for k in TRIM_STATS:
                     t[k] += ln.get(k, 0)
+                continue
+            if ln.get("k") == "trusts":   # LA3a: removal-free too (the raw roll)
+                for k, v in ln.items():
+                    if k != "k":
+                        trusts[k] = trusts.get(k, 0) + v
                 continue
             if ln.get("k") == "own":   # PL3: removal-free (public shapes only), so warned whatever totals says
                 mv[0] += ln.get("gridcoarse", 0)
@@ -7099,6 +7241,8 @@ def print_lines(results, all_pass=False, totals=True):
                   f"build; those public shapes show only their pole labels until the next build")
     if sizes:
         print(own_sizes(sizes))
+    if trusts:
+        print("land trusts found on the tax roll (parcels, totals): " + ", ".join(f"{k} {n}" for k, n in trusts.items()))
     for name in TRIM:
         if name in trim:
             print(f"land trim (totals): {trim_line(name, trim[name])}")
