@@ -1003,9 +1003,9 @@ def faq9_problems(page, want):
     if rows != want:
         bad.append(f"the closed FAQ rows don't match the FAQ entries one for one, in order ({len(rows)} rows, {len(want)} entries)")
     rest = re.sub(r"\n+", "\n", re.sub(row_re, "", main, flags=re.S))
-    frame = "<h1>Questions</h1>\n" + "".join(f"<section><h2>{g}</h2>\n</section>\n" for g in ("Hours", "Zones", "Land map"))   # none is emptied by the flag
+    frame = '<div><h1>Questions</h1><p>Your times, the countdown and the spot picker are on the <a href="./">hours page</a>.</p></div>\n' + "".join(f"<section><h2>{g}</h2>\n</section>\n" for g in ("Hours", "Zones", "Land map"))   # none is emptied by the flag
     if not rest.startswith(frame) or "<h3" in rest or "<details" in rest or rest[len(frame):].count("<p") != 1:
-        bad.append("outside the rows the page is its title, the three group headings (Hours, Zones, Land map) and one closing line")
+        bad.append("outside the rows the page is its title with the way to the hours page (answers say "above" of its controls), the three group headings and one closing line")
     return bad
 
 
@@ -1036,7 +1036,7 @@ def check_hp3_questions():
         for name, mutant, word in (
                 ("a row starts open", qpage.replace('<details class="q">', '<details class="q" open>', 1), "rows"),
                 ("a row is dropped", qpage.replace(row0, "", 1), "rows"),
-                ("a loose question", qpage.replace("<h1>Questions</h1>", "<h1>Questions</h1>\n<h3>Loose question?</h3><p>Loose answer.</p>", 1), "outside"),
+                ("a loose question", qpage.replace("<h1>Questions</h1>", "<h1>Questions</h1><h3>Loose question?</h3><p>Loose answer.</p>", 1), "outside"),
                 ("a group heading is gone", qpage.replace("<h2>Zones</h2>", "", 1), "outside"),
                 ("two rows swap answers", qpage.replace(ans[0], "\0", 1).replace(ans[1], ans[0], 1).replace("\0", ans[1], 1), "rows")):
             got = faq9_problems(mutant, want)

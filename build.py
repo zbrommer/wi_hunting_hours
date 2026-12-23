@@ -93,7 +93,7 @@ def build_questions(home: str, s: dict) -> str:
     FAQPage JSON-LD with the same text."""
     rest, arrow = [f for f in s["faq"] if not f["home"]], site_arrow(home)
     groups = [(g, [f for f in rest if f["group"] == g]) for g in FAQ_GROUPS]
-    main = "\n".join(["<h1>Questions</h1>"] + [f"<section><h2>{g}</h2>\n{faq_rows(fs, arrow)}\n</section>" for g, fs in groups if fs])
+    main = "\n".join(['<div><h1>Questions</h1><p>Your times, the countdown and the spot picker are on the <a href="./">hours page</a>.</p></div>'] + [f"<section><h2>{g}</h2>\n{faq_rows(fs, arrow)}\n</section>" for g, fs in groups if fs])
     return site_page(home, "questions.html", s["questions_title"], s["questions_description"], main, faq_ld(rest))
 
 
