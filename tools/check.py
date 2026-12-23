@@ -29280,14 +29280,15 @@ timed(check_cz3)
 def check_mw2():
     """MW2: every piece read of a map file has its own address, and the vendored library still sees one file: a small real archive read through streamed()
     against a fake server, whole, then after the file changed under it."""
-    m = re.search(r"^const partOf=.*?^function streamed\(url,part\)\{.*?return pm\}$", mp_src, re.S | re.M)
+    m = re.search(r"^let FIRST=false,ORDER=null.*?^function streamed\(url\)\{.*?return pm\}$", mp_src, re.S | re.M)
     check(bool(m) and mp_src.count("new pmtiles.PMTiles(DATA") == 0 and mp_src.count("new pmtiles.PMTiles(LYR") == 0
           and all(s in mp_src for s in ("streamed(DATA+f+'?v='", "streamed(LYR+f)", "streamed(LYR+DEM.file)")),
           "MW2: the map, photo and height files are all opened through streamed()")
     if not (node and m):
         return
+    lt = re.search(r"^const LOST=new Map.*?^// The lost tiles the map is showing now", mp_src, re.S | re.M)
     mf = re.search(r"^async function manifest\(db\)\{.*?^\}$", mp_src, re.S | re.M)
-    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\n" + re.search(r"^const inShell=.*$", mp_src, re.M).group(0) + "\n" + "".join(re.search(rf"^const {k}=[^\n]*\n", mp_src, re.M).group(0) for k in ("limit", "within")) + "let DBSLOW=false;const DATA='/d/',slowDb=()=>false,OPEN={man:6e4,kept:15e3},WAIT={open:8e3},savedSet=()=>new Set();\n" + (mf.group(0) if mf else "") + r"""
+    js = (ROOT / "src" / "map" / "vendor" / "pmtiles.js").read_text(encoding="utf-8") + "\nglobalThis.pmtiles=pmtiles;\n" + m.group(0) + "\n" + lt.group(0) + "\nlet SIZE=20000,wiTile;const MAN={low:{max:9}},lowOf=x=>x.low,ovMark=()=>{},lostDraw=()=>{},lostDue=()=>{},landHeal=()=>{};\n" + re.search(r"^const inShell=.*$", mp_src, re.M).group(0) + "\n" + "".join(re.search(rf"^const {k}=[^\n]*\n", mp_src, re.M).group(0) for k in ("limit", "within")) + "let DBSLOW=false;const DATA='/d/',slowDb=()=>false,OPEN={man:6e4,kept:15e3},WAIT={open:8e3},savedSet=()=>new Set();\n" + (mf.group(0) if mf else "") + r"""
 const arc=t=>{const b=new Uint8Array(127+5+t.length),d=new DataView(b.buffer),L=(o,v)=>d.setBigUint64(o,BigInt(v),true);b.set(new TextEncoder().encode('PMTiles'));b[7]=3;
   L(8,127);L(16,5);L(24,132);L(32,0);L(40,132);L(48,0);L(56,132);L(64,t.length);L(72,1);L(80,1);L(88,1);b[96]=1;b[97]=1;b[98]=1;b[99]=1;b[100]=0;b[101]=0;
   b.set([1,0,1,t.length,1],127);b.set(t,132);return b};
@@ -29303,8 +29304,7 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
   o['a changed file: read past the browser cache']=REQ.length>=3&&REQ.slice(1).every(r=>r[2]==='reload');
   const ac=new AbortController();SIG=null;await pm.source.getBytes(0,4,ac.signal);o['an abort reaches the request']=SIG===ac.signal;
   REQ=[];const l=streamed('/map/layers/a.pmtiles');await get(l);o['an address without ?']=REQ[0][0]==='/map/layers/a.pmtiles?r=0-16384';
-  o['base first: which files wait']=['base-025-a.pmtiles','low-base-a.pmtiles','low-ov-a.pmtiles','overlays-025-a.pmtiles','own-025-a.pmtiles'].map(partOf).join()==='base,base,,land,land';
-  location.protocol='capacitor:';REQ=[];const ap=streamed(U,'land');location.protocol='https:';await get(ap);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);
+  location.protocol='capacitor:';REQ=[];const ap=streamed(U);location.protocol='https:';await get(ap);o['the iPhone app: the plain address, as before']=REQ.length>1&&REQ.every(q=>q[0]===U);
   // A first visit: the page's own store has no manifest yet, asked before this open writes one. No storage, or one that fails or is late, is not.
   {const f0=globalThis.fetch,KEPT=new Set();let mode='';globalThis.fetch=async()=>new Response('{"counties":[]}');
    globalThis.tx=(db,m,f)=>mode==='fails'?(m==='readonly'?Promise.reject(new Error('late')):Promise.resolve()):mode==='late'?new Promise(()=>{}):mode==='slow'?new Promise(r=>{if(m==='readonly')setTimeout(()=>r(0),90)}):mode==='full'&&m==='readwrite'?Promise.reject(new Error('full')):Promise.resolve(f({count:k=>KEPT.has(k)?1:0,put:r=>KEPT.add(r.file)}));
@@ -29312,31 +29312,33 @@ globalThis.fetch=async(u,o)=>{SIG=o.signal;const h=o.headers.get('range'),[a,b]=
    o['first visit: storage fails, is full, answers late or is not there: no']=!await open({},'fails')&&!await open({},'full')&&!await open({},'late')&&!await open(null);
    {WAIT.open=30;const at=await open({},'slow');await new Promise(r=>setTimeout(r,120));o['first visit: an answer after the page stopped waiting for the store (8 s) changes nothing']=!at&&!FIRST;WAIT.open=8e3}
    o['first visit: yes with nothing kept, no on the next open']=await open({})===true&&await open({})===false;globalThis.fetch=f0}
-  FIRST=true;
-  // Base first: a big land piece waits for the base tile in flight, a header and a photo never; at most BASE_MS; then never again.
-  const T=ms=>new Promise(r=>setTimeout(r,ms)),B=streamed('/base-1.pmtiles','base'),L=streamed('/ov-1.pmtiles','land'),PH=streamed('/ph.pmtiles'),f0=globalThis.fetch,seen=u=>REQ.some(r=>r[0].startsWith(u));let open;
-  globalThis.fetch=async(u,o)=>{const r=await f0(u,o);if(u.startsWith('/base'))await new Promise(k=>open=k);return r};
-  REQ=[];const b=get(B),l1=L.source.getBytes(0,16384),l2=L.source.getBytes(200,16385),p1=PH.source.getBytes(300,16385);await T(20);
-  o['base first: only the big land piece waits']=seen('/ov-1.pmtiles?r=0-')&&seen('/ph')&&!seen('/ov-1.pmtiles?r=200-');
-  open();await T(30);o['base first: still waiting between the base header and its tile']=!seen('/ov-1.pmtiles?r=200-');open();await b;await l2;await T(5);
-  o['base first: the land piece goes once the base tile is in']=seen('/ov-1.pmtiles?r=200-');
-  const B2=streamed('/base-2.pmtiles','base');get(B2);await T(5);REQ=[];await L.source.getBytes(400,16385);o['base first: the first screen only']=seen('/ov-1.pmtiles?r=400-');
+  // The order of the first screen, through the page's own lostTile: every request waits for OPEN; OUT = what was asked, by source and place.
+  const T=ms=>new Promise(r=>setTimeout(r,ms)),ST=Object.fromEntries(['base','ov','own'].map(k=>[k,streamed('/'+k+'.pmtiles')])),f0=globalThis.fetch;let WAITS=new Map(),OUT=[];
+  globalThis.fetch=(u,q)=>new Promise((ok,no)=>{const k=/^\/(\w+)\.pmtiles\?r=(\d+)-/.exec(u).slice(1).join('');OUT.push(k);q.signal&&q.signal.addEventListener('abort',()=>no(new Error('gone')));WAITS.set(k,()=>ok(f0(u,q)))});
+  wiTile=(p,ac)=>{const [,k,x]=/^wi:\/\/(\w+)\/\d+\/(\d+)/.exec(p.url);return ST[k].source.getBytes(+x,SIZE,ac.signal).then(()=>({data:1}))};
+  const ask=(k,x,z=14)=>{const ac=new AbortController();lostTile({url:`wi://${k}/${z}/${x}/0?g=1`},ac).catch(()=>{});return ac},open=async(...k)=>{for(const x of k)WAITS.get(x)();await T(5)},out=()=>OUT.splice(0).join(),
+    fresh=()=>{FIRST=true;ORDER=null;OUT=[];WAITS=new Map();SIZE=20000;BODY=new Uint8Array(3e4)};
+  fresh();for(const k of ['base','ov','own'])for(const x of [1,2,3])ask(k,x);await T(5);o['order: the middle tile of each source goes, the others wait']=out()==='base1,ov1,own1';
+  ST.base.source.getBytes(9,16384);ST.ov.source.getBytes(9,20000);streamed('/ph.pmtiles').source.getBytes(9,20000,new AbortController().signal);o['order: a header, a file’s lists and a photo never wait']=out()==='base9,ov9,ph9';
+  await open('base1','ov1');o['order: the lines of the middle tile are still on their way: nothing else goes']=out()==='';
+  await open('own1');o['order: then the rest of the base map, alone']=out()==='base2,base3';
+  await open('base2');o['order: the last base tile is waited for']=out()==='';await open('base3');o['order: then the rest of the land and lines']=out()==='ov2,ov3,own2,own3';
+  ask('ov',5);ask('base',6);await T(5);o['order: over for good after the first screen']=out()==='ov5,base6'&&!FIRST;
+  fresh();FIRST=false;for(const x of [1,2]){ask('base',x);ask('ov',x)}await T(5);o['order: none on a later visit']=out()==='base1,ov1,base2,ov2';
+  fresh();ask('base',1,9);ask('ov',1,9);ask('ov',2,9);await T(5);const lz=out();ask('ov',3);ask('ov',4);await T(5);o['order: the statewide low zooms go at once and use no turn']=lz==='base1,ov1,ov2'&&out()==='ov3';
+  fresh();const gone=ask('base',1);ask('ov',1);ask('base',2);await T(5);out();gone.abort();await open('ov1');o['order: a middle tile the map dropped holds nothing back']=out()==='base2';
+  fresh();SIZE=9000;ask('base',1);ask('base',2);ask('ov',1);ask('ov',2);await T(5);o['order: small pieces go at once']=out()==='base1,base2,ov1,ov2';
+  fresh();ask('base',1);ask('base',2);ask('ov',1);ask('ov',2);await T(20);const early=out();await T(ORDER_MS+80);o['order: a middle tile that hangs holds the rest back only so long']=early==='base1,ov1'&&out()==='base2,ov2'&&!FIRST;
   console.log(JSON.stringify(o));process.exit(0)})();"""
-    late = js[:js.index("(async()=>{const o={}")] + r'''globalThis.fetch=()=>new Promise(()=>{});let N=0;const F=pmtiles.FetchSource.prototype;F.getBytes=async function(){N++;if(this.url.startsWith('/base'))return new Promise(()=>{})};
-(async()=>{const o={};streamed('/base-1.pmtiles','base').getZxy(0,0,0).catch(()=>{});let t=Date.now();const l=streamed('/own-1.pmtiles','land').source;await l.getBytes(9,20000);
-  o['a later visit: the land never waits']=Date.now()-t<150;FIRST=true;t=Date.now();await streamed('/own-1.pmtiles','land').source.getBytes(9,20000);const w=Date.now()-t;
-  o['base first: a stalled base map holds the land for BASE_MS at most']=w>=120&&w<1500;console.log(JSON.stringify(o));process.exit(0)})();'''.replace("\\'", "'")
-    late = late.replace("BASE_MS=3000", "BASE_MS=200")
+    js = js.replace("ORDER_MS=4000", "ORDER_MS=250")
+    check("ORDER_MS=250" in js, "MW2: the order's limit is gone")
     cases = [js] + [js.replace(a, b) for a, b in MW2_MUTANTS.values()]
     check(all(js.count(a) == 1 for a, _ in MW2_MUTANTS.values()), "MW2: a mutant's text is gone from streamed()")
     red = []
     for rc, so, se in node_many(node, cases):
         got = json.loads(so.splitlines()[-1]) if rc == 0 and so else {"ran": False, (se or "")[-300:]: False}
-        red.append([k for k, v in got.items() if not v] if len(got) >= 16 or rc else ["fewer than 16 cases"])
+        red.append([k for k, v in got.items() if not v] if len(got) >= 22 or rc else ["fewer than 22 cases"])
     check(not red[0], f"MW2: {red[0]}")
-    (rc, so, se), (_, every, _) = node_many(node, [late, late.replace("FIRST&&BASEN&&n", "BASEN&&n")])
-    check('"a later visit: the land never waits":false' in every, f"MW2: a land piece that waits on every visit passes: {every[-200:]}")
-    check("BASE_MS=200" in late and rc == 0 and so.count(":true") == 2, f"MW2: a stalled base map holds the land back: {so[-200:]} {(se or '')[-300:]}")
     check(all(red[1:]), f"MW2: a broken streamed() passes: {[k for k, r in zip(MW2_MUTANTS, red[1:]) if not r]}")
 
 
@@ -29344,15 +29346,20 @@ MW2_MUTANTS = {"one address for every piece": ("+'r='+at+'-'+n", "+'r=0'"),
                "a changed file isn't remembered": ("if(p.mustReload)s.mustReload=true;", ""),
                "the reload isn't passed on": ("p.mustReload=s.mustReload;", ""),
                "the file's tag isn't compared": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,sig)"),
-               "the land doesn't wait": ("part==='land'&&FIRST&&BASEN&&n>16384", "false"),
                "full storage makes every visit the first": (".catch(()=>{FIRST=false;done=true})", ".catch(()=>{done=true})"),
                "a late answer makes it a first visit": ("FIRST=!done&&n===0", "FIRST=n===0"),
                "storage that fails is a first visit": ("n===0},()=>{}", "n===0},()=>{FIRST=true}"),
-               "the statewide low-zoom land file waits": (":/^low-/.test(f)?'':'land'", ":'land'"),
                "the iPhone app gets an address per piece": ("||inShell()", ""),
-               "headers wait too": ("&&n>16384", ""),
-               "photos wait too": ("part==='land'&&", "part!=='base'&&"),
-               "the wait ends at the base map's header": ("for(const k of ['getHeader','getZxy'])", "for(const k of ['getHeader'])"),
+               "no order": ("const w=n>16384&&sig&&TURN.get(sig);", "const w=0;"),
+               "an order on every visit": ("if(!FIRST)return ()=>{};", ""),
+               "small pieces wait": ("n>16384&&sig&&TURN", "sig&&TURN"),
+               "the middle tile gets no turn of its own": ("!o.seen.has(k)?o.mid:k==='base'", "k==='base'"),
+               "the rest of the base map waits for the land": ("g?o.mid.p:Promise.all", "g?Promise.all([o.mid.p,new Promise(()=>{})]):Promise.all"),
+               "the rest of the land doesn't wait for the base map": ("Promise.all([o.mid.p,o.base.p])", "o.mid.p"),
+               "a dropped middle tile holds the rest back": ("await wiTile(p,ac).finally(done);", "await wiTile(p,ac);done();"),
+               "a middle tile that hangs holds the rest back": ("setTimeout(orderEnd,ORDER_MS)", ""),
+               "the low zooms use up the order": ("lo&&q.z<=lo.max?()=>{}:turn(q.k,ac.signal)", "turn(q.k,ac.signal)"),
+               "the order never ends": ("function orderEnd(){FIRST=false;", "function orderEnd(){"),
                "the abort isn't passed on": ("p.getBytes(at,n,sig,tag)", "p.getBytes(at,n,undefined,tag)")}
 
 

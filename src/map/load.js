@@ -168,20 +168,24 @@ const slowMsg=(n,part)=>part?`Your saved ${n.length===1?n[0]+' County map':'coun
 // request at a time through to one address, so 12 pieces of one file took 7.2 s on a slow line and 1.8 s this way (qa, Dec 23). The library still sees one
 // file (getKey, and one ETag for all its pieces); once the file has changed under it (mustReload), every piece is read past the browser's cache.
 // Not in the iPhone app (inShell): its page isn't on our domain, so WebKit may ask the server's permission once per address (a second request per piece). Untested there.
-// The base map first, on a first visit only (FIRST): with every piece in parallel it shared the line with the bigger land tiles and showed 3 s later (qa, Dec 23: 11.7 s,
-// 9.3 s this way); on a later visit the base map is mostly in the browser's cache and the wait only made the answer later (6.3 s, 5.2 s without). So a county's
-// land and ownership pieces over 16 KB (never a file's header) wait until the base tiles asked for are in (baseUp), BASE_MS at most. It is for the first screen, used up by the first
-// streamed base read, which can come later when the map opens on a saved county; once it is over, for good.
-// part: 'base', 'land' (these wait) or nothing (photos, heights and the statewide low-zoom land file, whose read has a time limit of its own, LOW_MS: never held).
-const partOf=f=>/^(low-)?base-/.test(f)?'base':/^low-/.test(f)?'':'land';
-let FIRST=false,BASEN=0,baseGo;const BASE_MS=3000,baseUp=new Promise(r=>baseGo=r);
-function baseHold(pm){for(const k of ['getHeader','getZxy']){const f=pm[k].bind(pm);pm[k]=(...a)=>{if(!BASEN++)setTimeout(baseGo,BASE_MS);
-    const p=f(...a),d=()=>setTimeout(()=>{if(!--BASEN)baseGo()},0);p.then(d,d);return p}}}
-function streamed(url,part){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s||!s.getBytes||inShell())return pm;if(part==='base')baseHold(pm);
+// The first screen of a first visit (FIRST) in order: the middle of the screen (its base map, land and property lines: what a hunter looks at and taps), then the rest of the base
+// map, then the rest of the land and lines. With every piece at once they shared the line and all came late (qa, Dec 23, to the end of the base map and to the answer of a tap: 14.3 s
+// and 14.8 s, in order 10.6 s and 9.5 s). MapLibre asks for the tiles nearest the middle first, so the first tile asked of each source is the middle one (turn, from lostTile, for tiles above the low
+// zooms). Only a tile's own piece over 16 KB waits, never a file's header or its lists (they come without the tile's signal), and ORDER_MS at most from the first tile; then the
+// order is over for good. A later visit has most of it in the browser's cache, where waiting only made the answer later: no order.
+let FIRST=false,ORDER=null;const TURN=new WeakMap(),ORDER_MS=4000;
+// Tells a tile (its source k, its request's signal) its place; the caller calls what it gives back once the tile is in, failed or was dropped.
+function turn(k,sig){if(!FIRST)return ()=>{};
+  if(!ORDER){const gate=()=>{let go;const p=new Promise(r=>go=r);return {p,go,n:0}};ORDER={mid:gate(),base:gate(),seen:new Set()};setTimeout(orderEnd,ORDER_MS)}
+  const o=ORDER,g=!o.seen.has(k)?o.mid:k==='base'?o.base:null;o.seen.add(k);if(g)g.n++;
+  if(g!==o.mid)TURN.set(sig,g?o.mid.p:Promise.all([o.mid.p,o.base.p]));
+  return ()=>{if(g)g.n--;if(!o.mid.n){o.mid.go();if(!o.base.n)orderEnd()}}}
+function orderEnd(){FIRST=false;ORDER.mid.go();ORDER.base.go()}
+function streamed(url){const pm=new pmtiles.PMTiles(url),s=pm.source;if(!s||!s.getBytes||inShell())return pm;
   s.getBytes=(at,n,sig,tag)=>{const go=()=>{const p=new pmtiles.FetchSource(url+(url.includes('?')?'&':'?')+'r='+at+'-'+n);
     p.mustReload=s.mustReload;return p.getBytes(at,n,sig,tag).catch(e=>{if(p.mustReload)s.mustReload=true;throw e})};
-    return part==='land'&&FIRST&&BASEN&&n>16384?baseUp.then(go):go()};return pm}
-function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12),partOf(f)));return REMOTE.get(f)}
+    const w=n>16384&&sig&&TURN.get(sig);return w?w.then(go):go()};return pm}
+function remote(f){if(!REMOTE.has(f))REMOTE.set(f,streamed(DATA+f+'?v='+String(MAN.files[f].sha256||'').slice(0,12)));return REMOTE.get(f)}
 // Range streaming works here? (the host answers a range request for the start of a county file). No: whole files.
 // PIECED: a part of a file came from our server on this open (wiTile, pieceCheck in pieces.js).
 // PROBEWHY: why the last probe that asked got no answer (the error's name only; '' = it answered or asked nothing).

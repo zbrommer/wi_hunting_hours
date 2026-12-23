@@ -19,8 +19,8 @@ async function lostTile(p,mac){const m=/^wi:\/\/(base|ov|own)\/(\d+)\/(\d+)\/(\d
   if(q.g>LOSTG[q.k]){LOSTG[q.k]=q.g;for(const [i,o] of LOST)if(o.k===q.k)LOST.delete(i)}
   const h=LOSTA.get(id);LOSTA.delete(id);
   if(h&&h.g===q.g&&!ac.signal.aborted){end();for(const [f,ok] of h.note)ovMark(q.g,f,[q.z,q.x,q.y].join('/'),ok);put(h.r);return h.r}
-  LOSTF.set(id,at);
-  try{const r=await wiTile(p,ac);end();put(r);return r}
+  LOSTF.set(id,at);const lo=lowOf(MAN),done=lo&&q.z<=lo.max?()=>{}:turn(q.k,ac.signal);
+  try{const r=await wiTile(p,ac).finally(done);end();put(r);return r}
   catch(e){end();if(!(ms&&ms.aborted))put(null);throw e}}
 // The lost tiles the map is showing now.
 function lostSeen(){if(!LOST.size||!map||!map.style)return [];
