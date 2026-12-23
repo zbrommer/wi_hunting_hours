@@ -880,7 +880,7 @@ $('cal').addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return
   try{const u=URL.createObjectURL(new Blob([calFile(L)],{type:'text/calendar;charset=utf-8'}));if(calUrl)URL.revokeObjectURL(calUrl);calUrl=u;a.setAttribute('href',u);a.setAttribute('download','wi-season-openers.ics')}
   catch(x){e.preventDefault();say.textContent='The calendar file couldn’t be made. Try again.';return}
   say.textContent='Calendar file made. If it didn’t open, look for wi-season-openers.ics in your downloads. Google Calendar takes it on a computer: Settings, then Import & export.'});
-$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
+$('zones').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('zone-pick','Zone picked');zone=b.dataset.z;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('z');renderZones();render()});
 const norm=s=>s.toLowerCase().replace(/\bst\.?\s+/g,'saint ').replace(/\bmt\.?\s+/g,'mount ').replace(/[^a-z]/g,'');
 // What is typed for a town, without a ZIP and the state after it ("Eau Claire, WI 54701"). "wi" by itself is the start of Wild Rose or Winter,
 // unless a ZIP came with it. src/site/zones.js has the same function.
@@ -1246,7 +1246,7 @@ $('sugg').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)
   else{const p=PLACES[+b.dataset.i];$('q').value=p[0];near=choose(p[0],p[1],p[2],p[3],false)}
   // Focus: the result when it warns about a line, else the spot button (showAnswer).
   if(near)$('found').focus({preventScroll:true})});
-$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
+$('regions').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;countEv('area-pick','Area picked');region=b.dataset.r;$('found').innerHTML='';qSay('');spotPt=probe=null;mapReset();setPlace('');picked('r');renderZones();render()});
 function setHunt(k){
   if(k!==hunt){if(k==='turkey')countEv('mode-turkey','Hunt type: spring turkey');else if(k==='bird')countEv('mode-bird','Hunt type: waterfowl');else countEv('mode-big','Hunt type: deer')}
   hunt=k;kind=KINDS[k].data;try{saveKind()}catch(e){}renderZones();render()}
