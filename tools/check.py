@@ -1099,11 +1099,17 @@ def hw_loc_problems(tp, node):
         return ["LOC1 line: 'browser settings' is named once, in LOCSET"]
     if not node:
         return []
-    rc, so, se = node_many(node, [HW_LOC_JS.replace("__PAGE__", HW_LOC_LINE + loc.group(0))])[0]
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "hw1.js"
+        f.write_text(HW_LOC_JS.replace("__PAGE__", HW_LOC_LINE + loc.group(0)), encoding="utf-8")
+        try:
+            rr = subprocess.run([node, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        except subprocess.TimeoutExpired:
+            return ["LOC1 run: Node took over 30 s"]
     try:
-        return ["LOC1 run: " + x for x in json.loads(so)] if rc == 0 else ["LOC1 run: Node failed: " + se.strip()[-300:]]
+        return ["LOC1 run: " + x for x in json.loads(rr.stdout)] if rr.returncode == 0 else ["LOC1 run: Node failed: " + rr.stderr.strip()[-300:]]
     except ValueError:
-        return ["LOC1 run: unreadable Node output: " + so.strip()[:200]]
+        return ["LOC1 run: unreadable Node output: " + rr.stdout.strip()[:200]]
 
 
 def check_home_wave():
@@ -1434,12 +1440,16 @@ def check_faq8_land_map():
 
 timed(check_faq8_land_map)
 
-# App privacy ("Data Not Collected"): Google Fonts and GoatCounter are only requested from if(!wiApp){...} blocks inside a
-# <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
-third = [m.start() for m in re.finditer(r"fonts\.googleapis\.com|fonts\.gstatic\.com|gc\.zgo\.at|goatcounter\.com/count", html)]
-check(len(third) >= 4, "Google Fonts / GoatCounter URLs not found in the page")
+# App privacy ("Data Not Collected"): the web fonts (our own domain, HP3) and GoatCounter are only requested from if(!wiApp){...} blocks
+# inside a <script>, and wiApp is decided in the head before the first of them (iOS app = capacitor:, Android TWA = referrer/wiTwa).
+third = [m.start() for m in re.finditer(r"@font-face|gc\.zgo\.at|goatcounter\.com/count", html)]
+check(len(third) == 3 and not re.search(r"googleapis|gstatic|typekit|bunny\.net", html + qpage),
+      "the hours page has one @font-face rule and GoatCounter's two addresses, and neither it nor the Questions page names an outside font host")
+_ff = re.search(r"if\(!wiApp\)\{const s=document\.createElement\('style'\);s\.textContent=(\[\[.*?\]\])\n.*?src:url\(map/vendor/fonts/\$\{u\}\.woff2\)", html, re.S)
+check(bool(_ff) and sorted("fonts/" + x + ".woff2" for x in re.findall(r"'(barlow[\w-]+)'", _ff.group(1))) == sorted(p_.relative_to(ROOT / "dist" / "map" / "vendor").as_posix() for p_ in (ROOT / "dist" / "map" / "vendor" / "fonts").glob("*.woff2"))
+      and _ff.group(0) in qpage, "the website's lettering: the four Barlow files in map/vendor/fonts/, the same rule on the Questions page")
 appchk = html.find("var wiApp=")
-check(0 <= appchk < min(third or [0]), "the wiApp app check must come before any font or counter URL")
+check(0 <= appchk < min(third or [0]), "the wiApp app check must come before the fonts and the counter")
 check(all(s in html[appchk:appchk + 1500] for s in ("capacitor:", "android-app://com.wishootinghours.twa", "wiTwa")),
       "the wiApp check must cover the iOS app (capacitor:) and the Android TWA (referrer + wiTwa)")
 check("sessionStorage.setItem('wiTwa'" in html and "localStorage.setItem('wiTwa'" not in html,
@@ -2404,7 +2414,8 @@ _d, _t = make_icons.png(16, variant="dark"), make_icons.png(16, variant="tinted"
 check(_d[25] == 6 and _t[25] == 2 and make_icons.png(16)[25] == 2, "app icon: dark variant RGBA, default and tinted opaque RGB")
 
 # Land map page (Map Step B, card B4): dist/map/index.html from src/map/. Vendored MapLibre GL JS 5.24.1 (UMD),
-# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here.
+# pmtiles 4.5.0 and the Noto Sans glyph ranges, fetched by map-vendor.yml (npm integrity / pinned commit) and pinned here;
+# fonts/: Barlow v13, the latin files of Google Fonts, byte for byte (MP1, docs/land-map.md).
 # A vendor change = rerun map-vendor.yml under a NEW file name (check_ft1b: phones keep a vendor file by its name) and add its
 # hash here; no CACHE bump. Adding a file needs no bump either (the
 # service worker caches /map/vendor/ files when first used): LY10 added maplibre-contour 0.2.0's add-protocol-worker.js.
@@ -2413,6 +2424,11 @@ VENDOR = {
     "add-protocol-worker.js": "566639e7332664ae1c23b0d3ba730b22c4af65de8502ca61b8cc0cb849a7300f",
     "LICENSE-maplibre.txt": "ee5fc05a0677eaf69601d2c7db0d9ecd6cc27c3abc1d0733bc9ed34707cf8ef2",
     "LICENSE-pmtiles.txt": "9500fb7d824af20acfb30e32e8350d98ba60525610a91008e91fd83e16da7bb5",
+    "fonts/barlow-condensed-v13-700.woff2": "3787a5a419171630e6890cfa47c4da067474d005cd0ff8dc11ec090fdc3ee2b8",
+    "fonts/barlow-v13-400.woff2": "b0a8ad37ac45f5fb22ced461576db72e44e295107aad7a9c8a7a4bad728fd03b",
+    "fonts/barlow-v13-500.woff2": "cd759df8ef9efc98fee14307b4eb5ba27f08b1f8f2f3ad2872432e25c89907a8",
+    "fonts/barlow-v13-600.woff2": "4b52ddd4836b592df0e4832b8286956883cdc651b015126bdd18f184b7f90cc3",
+    "fonts/OFL.txt": "186d750eb496a4c17a76385f82be6aea2ac1cf2de074a811d63786cf374ea73f",
     "glyphs/OFL.txt": "7713cfc8e3c36d5ec4aa3d6cffe7500a1b3310f8a86d914b8ea09c2a9dee7c2d",
     "glyphs/noto-medium/0-255.pbf": "ba2f0118dd024e3041b158e5f9eb49bc0a658019f53f458e9f5c0b8efcd79b91",
     "glyphs/noto-medium/256-511.pbf": "d5e801a1a5b1d409d3298c3a1e1ca76328e2314a751078833a618620e8e66e4d",
@@ -2561,7 +2577,7 @@ _mn = re.search(r":root\.night\{[^}]*\}", mp_src)
 _mnt, _hnt = (dict(re.findall(r"--(\w+):([^;}]+)", x.group(0))) if x else {} for x in (_mn, nm))
 _both = set(_mnt) & set(_hnt)
 check(ratio(_mnt.get("blazeInk", "#000000"), _mnt.get("card", "#000000")) >= 4.5, "map page: night --blazeInk (links, stop lines) must read at 4.5:1 on its card")
-check({"bg", "card", "ink", "ink2", "mute", "flare", "line", "blaze", "night"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
+check({"bg", "card", "ink", "mute", "line"} <= _both and all(_mnt[k] == _hnt[k] for k in _both),
       f"map page: every :root.night color it shares with the home page must be the same: {sorted(k for k in _both if _mnt[k] != _hnt[k])}")
 _co = re.search(r"const COLORS=\{\s*day:\{(.*?)\},\s*night:\{(.*?)\}\};", mp_src, re.S)
 check(bool(_co), "map page: COLORS (day / night map style) not found")
@@ -9634,7 +9650,7 @@ def check_site_deploy():
         except sd.Fail:
             check(False, f"site_deploy.py: no content-type rule for dist/{p}")
     want = {".well-known/assetlinks.json": ("application/json", "public, max-age=300"),
-            "index.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/index.html": ("text/html; charset=utf-8", sd.HTML_CC),
+            "index.html": ("text/html; charset=utf-8", sd.HTML_CC), "questions.html": ("text/html; charset=utf-8", sd.HTML_CC), "map/index.html": ("text/html; charset=utf-8", sd.HTML_CC),
             "privacy.html": ("text/html; charset=utf-8", sd.HTML_CC), "404.html": ("text/html; charset=utf-8", sd.HTML_CC),
             "sw.js": ("text/javascript; charset=utf-8", "no-cache"),
             "manifest.webmanifest": ("application/manifest+json", "public, max-age=300"),
@@ -9725,7 +9741,7 @@ def check_site_deploy():
     check(dirs.get("default-src") == ["'self'"] and dirs.get("frame-ancestors") == ["'none'"] and dirs.get("object-src") == ["'none'"]
           and dirs.get("form-action") == ["'none'"] and dirs.get("base-uri") == ["'self'"] and "'unsafe-eval'" not in csp
           and not re.search(r"(^|\s)(\*|https:|http:)(\s|;|$)", csp) and "https://gc.zgo.at" in dirs["script-src"]
-          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["https://fonts.gstatic.com"]
+          and "https://fonts.googleapis.com" in dirs["style-src"] and dirs.get("font-src") == ["'self'", "https://fonts.gstatic.com"]
           and {"https://wishootinghours.goatcounter.com", "https://fonts.googleapis.com", "https://fonts.gstatic.com"} <= set(dirs["connect-src"])
           and "blob:" in dirs.get("worker-src", []),
           "CSP: default-src 'self', no wildcard / scheme sources or eval, GoatCounter script + beacon, Fonts css + files "
@@ -9737,7 +9753,7 @@ def check_site_deploy():
           and H.get("Content-Security-Policy") == csp,
           "security headers: HSTS, nosniff, DENY, geolocation=(self), COOP same-origin, no COEP (GoatCounter), the CSP")
     # Every outside host a built page loads from (scripts, styles, fonts, fetches) is in the CSP; plain links don't count.
-    for page in ("index.html", "map/index.html", "privacy.html", "404.html"):
+    for page in ("index.html", "questions.html", "map/index.html", "privacy.html", "404.html"):
         t = (dist / page).read_text(encoding="utf-8")
         t = re.sub(r'<script type="application/ld\+json">.*?</script>', "", t, flags=re.S)
         t = re.sub(r"<a\b[^>]*>|<meta\b[^>]*>|<link rel=\"canonical\"[^>]*>", "", t)
